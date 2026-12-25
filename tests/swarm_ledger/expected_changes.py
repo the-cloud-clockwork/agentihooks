@@ -91,6 +91,11 @@ def _document(value: object) -> object:
     return value
 
 
+def _under(path: str, key: str) -> str:
+    named = json.dumps(key) if not key or "." in key or "[" in key else key
+    return f"{path}.{named}" if path else named
+
+
 def differences(base: object, head: object, path: str = "") -> Iterator[str]:
     """The path of every place where the two differ, list positions written as []."""
     if type(base) is type(head) and base == head and json.dumps(base) == json.dumps(head):
@@ -101,9 +106,7 @@ def differences(base: object, head: object, path: str = "") -> Iterator[str]:
             place
             for key in [*old, *(key for key in new if key not in old)]
             for place in (
-                differences(old[key], new[key], f"{path}.{key}".lstrip("."))
-                if key in old and key in new
-                else [f"{path}.{key}".lstrip(".")]
+                differences(old[key], new[key], _under(path, key)) if key in old and key in new else [_under(path, key)]
             )
         ]
         if [key for key in old if key in new] != [key for key in new if key in old]:
@@ -118,9 +121,9 @@ def differences(base: object, head: object, path: str = "") -> Iterator[str]:
 
 def undeclared(base: list[Any], head: list[Any], wanted: list[Entry]) -> list[str]:
     """What keeps the head's answers from being the released ones with only the wanted changes."""
-    made: Counter[str] = Counter(place for pair in zip(base, head, strict=False) for place in differences(*pair))
     if len(base) != len(head):
-        made["the number of answers"] += 1
+        return [f"the released replay gave {len(base)} answers and the head {len(head)}; no change can declare that"]
+    made: Counter[str] = Counter(place for pair in zip(base, head, strict=True) for place in differences(*pair))
     named = {entry["path"]: entry["matches"] for entry in wanted}
     return [
         f"{path} differs in {count} places and no expected change names it"

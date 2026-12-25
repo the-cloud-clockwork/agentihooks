@@ -131,8 +131,8 @@ def _dropped(answers: list[dict[str, Any]]) -> None:
     del answers[0]["stored"]["title"]
 
 
-def _shorter(answers: list[dict[str, Any]]) -> None:
-    answers.pop()
+def _dotted(answers: list[dict[str, Any]]) -> None:
+    answers[0]["stored.title"] = "x"
 
 
 @pytest.mark.feature("ledger-wanted-changes-declared")
@@ -145,7 +145,7 @@ def _shorter(answers: list[dict[str, Any]]) -> None:
         (_nested, "stored.tasks[].id"),
         (_typed, "created"),
         (_dropped, "stored.title"),
-        (_shorter, "the number of answers"),
+        (_dotted, '"stored.title"'),
     ],
 )
 def test_each_kind_of_difference_is_named_by_its_path(change: Any, path: str) -> None:
@@ -154,6 +154,12 @@ def test_each_kind_of_difference_is_named_by_its_path(change: Any, path: str) ->
     assert expected_changes.undeclared(RELEASED, graded, []) == [
         f"{path} differs in 1 places and no expected change names it"
     ]
+
+
+@pytest.mark.feature("ledger-wanted-changes-declared")
+def test_no_change_can_declare_a_different_number_of_answers() -> None:
+    told = "the released replay gave 2 answers and the head 3; no change can declare that"
+    assert expected_changes.undeclared(RELEASED, [*RELEASED, {}], [{**OWNER, "path": told}]) == [told]
 
 
 def store_step(tmp_path: Path, graded: object, fault: object) -> subprocess.CompletedProcess[str]:

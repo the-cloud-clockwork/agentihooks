@@ -86,7 +86,9 @@ since the last release count together and nobody edits another author's file. It
 | `stored` | the `path` of a stored answer that differs, list positions written as `[]`, such as `stored.tasks[].owner` or `response.body.owner` | the places that differ over the whole replay |
 
 A red run prints each undeclared path of the stored answers with its count, ready to copy. `reviewed_by`, `order` and an
-exact `matches` are required. A path names that one place, never what lies below it. When a later change alters what an
+exact `matches` are required. A path names that one place, never a
+difference below it; a key that holds a dot or a bracket is written in quotes. A `selector` hides the element with
+everything inside it from the compare, so name the smallest element that changed. When a later change alters what an
 unreleased file names, correct that file. A file that has been released has no effect and can be deleted.
 
 ## Hierarchy CPU proof at promotion
