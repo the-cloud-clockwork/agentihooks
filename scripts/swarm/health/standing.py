@@ -10,7 +10,7 @@ from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import PREFIX
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 KIND = "bottleneck stage"
 STALE_MS = 6 * 3_600_000
@@ -34,7 +34,7 @@ def key(slug: str) -> str:
     return f"{PREFIX}:{slug}:standing-findings"
 
 
-def read(redis: Redis, slug: str) -> dict[str, Any]:
+def read(redis: StoreClient, slug: str) -> dict[str, Any]:
     return {stage: json.loads(raw) for stage, raw in sorted(redis.hgetall(key(slug)).items())}
 
 
@@ -115,19 +115,19 @@ def _detector(old: dict[str, Any], reading: dict[str, Any], now_ms: int, thresho
     return row
 
 
-def fire(redis: Redis, slug: str, stage: str, reading: Reading, now_ms: int) -> dict[str, Any]:
+def fire(redis: StoreClient, slug: str, stage: str, reading: Reading, now_ms: int) -> dict[str, Any]:
     return _update(redis, slug, stage, lambda old: _fire(old, stage, reading, now_ms))
 
 
-def update_detector(redis: Redis, slug: str, reading: dict, now_ms: int, threshold: float) -> dict:
+def update_detector(redis: StoreClient, slug: str, reading: dict, now_ms: int, threshold: float) -> dict:
     return _update(redis, slug, reading["stage"], lambda old: _detector(old, reading, now_ms, threshold))
 
 
-def clear(redis: Redis, slug: str, stage: str) -> bool:
+def clear(redis: StoreClient, slug: str, stage: str) -> bool:
     return bool(redis.hdel(key(slug), stage))
 
 
-def clear_detector(redis: Redis, slug: str, stage: str) -> bool:
+def clear_detector(redis: StoreClient, slug: str, stage: str) -> bool:
     def apply(pipe):
         raw = pipe.hget(key(slug), stage)
         if not raw or json.loads(raw).get("unit") != DETECTOR_UNIT:
@@ -164,5 +164,5 @@ def _finding(row: dict) -> Finding:
     )
 
 
-def findings(redis: Redis, slug: str, now_ms: int) -> list[Finding]:
+def findings(redis: StoreClient, slug: str, now_ms: int) -> list[Finding]:
     return [_finding(row) for row in read(redis, slug).values() if now_ms - row["updated_at"] < STALE_MS]

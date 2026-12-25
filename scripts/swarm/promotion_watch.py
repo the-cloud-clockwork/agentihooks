@@ -29,8 +29,7 @@ from scripts.swarm.store import PREFIX
 from scripts.swarm_ledger import ledger_alerts, ledger_comments
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -242,7 +241,7 @@ def failing_tests(repo: str, job: dict, run: Callable) -> set[str]:
 
 
 def read_tests(
-    redis: Redis, slug: str, run_id: int, failed: list[dict[str, Any]], repo: str, run: Callable[..., Any]
+    redis: StoreClient, slug: str, run_id: int, failed: list[dict[str, Any]], repo: str, run: Callable[..., Any]
 ) -> dict[str, set[str] | None]:
     """Return the failing tests each job's log names, None for a log no pass of UNREAD_PASSES could read.
 
@@ -353,7 +352,7 @@ def _alerted(doc: dict, run_id: int) -> bool:
     )
 
 
-def _held_causes(redis: Redis, slug: str, doc: dict[str, Any]) -> set[str]:
+def _held_causes(redis: StoreClient, slug: str, doc: dict[str, Any]) -> set[str]:
     filed = redis.hgetall(key(slug, "jobs"))
     live = {t["id"] for t in _promotion_tasks(doc) if t.get("state") != "done"}
     if gone := [task_id for task_id in filed if task_id not in live]:

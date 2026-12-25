@@ -34,7 +34,7 @@ from scripts.swarm_v2.kubernetes import operator_terminal
 from scripts.swarm_v2.kubernetes.operator_terminal import CA_KEY_ENV, authority
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 CA_PATH = "agentihooks-swarm/terminal-attach"
 CA_FIELD = "user_ca"
@@ -363,7 +363,7 @@ def _setup_environ(address: str) -> dict[str, str]:
     return environ
 
 
-def refresh(event: dict, _delivery_id: str, _redis: "Redis") -> None:
+def refresh(event: dict, _delivery_id: str, _redis: "StoreClient") -> None:
     root, address = _job(event)
     _contained("setup", lambda: setup(root, _setup_environ(address)))
 
@@ -372,7 +372,7 @@ def _awaiting_setup(placement: Placement) -> bool:
     return placement.alarm.exists() and not placement.env.exists()
 
 
-def sync(event: dict, _delivery_id: str, _redis: "Redis") -> None:
+def sync(event: dict, _delivery_id: str, _redis: "StoreClient") -> None:
     root, _ = _job(event)
     if _awaiting_setup(Placement(root / FOLDER)):
         return

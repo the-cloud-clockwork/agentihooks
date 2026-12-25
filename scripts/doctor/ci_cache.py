@@ -8,7 +8,7 @@ import orjson
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 PREFIX = f"{ROOT}:doctor:ci-attempt:"
 TTL = 3600
@@ -23,7 +23,7 @@ def encode(attempt: dict) -> str:
     return VERSION + base64.b64encode(lz4.frame.compress(orjson.dumps(attempt))).decode()
 
 
-def read(cache: Redis, key: str) -> dict | None:
+def read(cache: StoreClient, key: str) -> dict | None:
     import lz4.frame
 
     saved = cache.get(key)
@@ -36,7 +36,7 @@ def read(cache: Redis, key: str) -> dict | None:
     return attempt
 
 
-def write(cache: Redis, key: str, attempt: dict) -> None:
+def write(cache: StoreClient, key: str, attempt: dict) -> None:
     encoded = encode(attempt)
     with cache.lock(f"{PREFIX}lock", timeout=30, blocking_timeout=10):
         if len(encoded) <= ENTRY_BYTES:
@@ -49,7 +49,7 @@ def write(cache: Redis, key: str, attempt: dict) -> None:
         _trim(cache, key)
 
 
-def _trim(cache: Redis, current: str) -> None:
+def _trim(cache: StoreClient, current: str) -> None:
     keys = sorted(set(cache.scan_iter(match=f"{PREFIX}*", count=1000)) - {f"{PREFIX}lock"})
     keys.sort(key=lambda key: key != current)
     lengths = cache.pipeline(transaction=False)

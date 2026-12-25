@@ -11,7 +11,7 @@ from scripts.swarm_ledger import plan_read, ports
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 type Copy = dict[str, dict[str, dict[str, str]]]
 
@@ -202,7 +202,7 @@ def lines(found: "Mapping[str, Copy | None]") -> "Copy":
 
 
 def sync(
-    redis: "Redis",
+    redis: "StoreClient",
     hive: str,
     hosted: list[tuple[str, str]],
     ttl: int,
