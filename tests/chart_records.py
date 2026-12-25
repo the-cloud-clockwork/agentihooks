@@ -1,5 +1,5 @@
-"""The chart with no value set runs the swarm on its bundled NATS and holds no Redis; one that names its store keeps
-it, and one that names a Redis is refused."""
+"""The chart with no value set runs the swarm on its bundled NATS and holds no Redis; one that names its store tells
+every part that opens it the same address and login, and one that names a Redis is refused."""
 
 import json
 import subprocess
@@ -19,7 +19,45 @@ EVERY += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/2
 EVERY += ["--set", "workers.replicas=1", "--set", "workers.credentialSecret.name=member"]
 EVERY += ["--set", "workers.credentialSecret.key=credential"]
 OWN = {STORE: "records", BUS: "nats", BUS_URL: "tls://bus.example:4222"}
-JOINED = {**OWN, "AGENTIHOOKS_BUS_SCOPED": "1"}
+LOGIN = "AGENTIHOOKS_BUS_CREDENTIALS"
+OTHERS = ["--set", "auth.enabled=true", "--set", "worker.enabled=true", "--set", "worker.replicas=1"]
+FULL = f"{RELEASE}-agentihooks-swarm"
+OPENERS = (
+    f"Deployment {FULL}-controller wait",
+    f"Deployment {FULL}-controller controller",
+    f"Deployment {FULL}-hub hub",
+    f"StatefulSet {FULL}-ledger ledger",
+    f"Deployment {FULL}-api api",
+    f"Deployment {FULL}-hive-join hive-join",
+)
+
+
+def in_secret(*names: str) -> list[str]:
+    rows = [{"name": name, "secretName": "bus", "key": name} for name in names]
+    return ["--set-json", f"controller.secretEnv={json.dumps(rows)}"]
+
+
+HELD_URL, HELD_LOGIN = {"name": "bus", "key": BUS_URL}, {"name": "bus", "key": LOGIN}
+WORDS = json.dumps({STORE: "records", BUS: "nats"})
+OUTSIDE = ["--set", "nats.enabled=false"]
+BY_HAND: list[tuple[str, list[str], dict[str, Any]]] = [
+    ("a store named in controller.env", ["--set-json", f"controller.env={json.dumps(OWN)}"], OWN),
+    (
+        "a store whose address and login are in a Secret",
+        [*OUTSIDE, "--set-json", f"controller.env={WORDS}", *in_secret(BUS_URL, LOGIN)],
+        {STORE: "records", BUS: "nats", BUS_URL: HELD_URL, LOGIN: HELD_LOGIN},
+    ),
+    (
+        "an address in a Secret with no store word",
+        [*OUTSIDE, *in_secret(BUS_URL)],
+        {STORE: "records", BUS: "nats", BUS_URL: HELD_URL},
+    ),
+    (
+        "the hub's address with its login in a Secret",
+        [*OUTSIDE, "--set", f"hub.bus.url={OWN[BUS_URL]}", *in_secret(LOGIN)],
+        {**OWN, LOGIN: HELD_LOGIN},
+    ),
+]
 HIVE_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
 ADDRESS, HELD = "redis://keys.example:6379/0", {"name": "keys", "key": "url"}
 NAMED: list[tuple[str, str, Any]] = [
@@ -72,19 +110,72 @@ def default_problems(chart: str, *extra: str) -> list[str]:
     return found
 
 
+def store_settings(text: str) -> dict[str, dict[str, list[Any]]]:
+    """What each swarm container is told of the store: every value or Secret key it gets under each name."""
+    return {
+        name: {
+            key: [row.get("value") or row["valueFrom"]["secretKeyRef"] for row in rows if row["name"] == key]
+            for key in (STORE, BUS, BUS_URL, LOGIN)
+        }
+        for name, rows in containers(text).items()
+    }
+
+
 def named_problems(chart: str) -> list[str]:
-    own = render(chart, *EVERY, "--set-json", f"controller.env={json.dumps(OWN)}")
-    if own.returncode:
-        return [f"the chart with its own store does not render: {own.stderr.strip()}"]
     found: list[str] = []
-    for name, rows in containers(own.stdout).items():
-        if any(row["name"] == CREATE for row in rows):
-            found.append(f"{name} may open a fresh store although the release names its own")
-        if "-ledger" in name and any(row["name"] == STORE for row in rows):
-            found.append(f"{name} gets a store the release did not give it")
-        for key, value in JOINED.items() if name.endswith(" hive-join") else ():
-            if (given := [row.get("value") for row in rows if row["name"] == key]) != [value]:
-                found.append(f"{name} without a signer has {key} {given}, expected once {value}")
+    for label, options, expected in BY_HAND:
+        result = render(chart, *EVERY, *OTHERS, *options)
+        if result.returncode:
+            found.append(f"{label} does not render: {result.stderr.strip()}")
+            continue
+        told = store_settings(result.stdout)
+        for part in OPENERS:
+            for key in (STORE, BUS, BUS_URL, LOGIN):
+                wanted = [expected[key]] if key in expected else []
+                if (given := told.get(part, {}).get(key)) != wanted:
+                    found.append(f"{label}: {part} has {key} {given}, expected {wanted}")
+        for name in sorted(set(told) - set(OPENERS)):
+            if any(isinstance(value, dict) for values in told[name].values() for value in values):
+                found.append(f"{label}: {name} gets the login of the store and does not open it")
+        if "controller.env" in " ".join(options) and f"name: {CREATE}" in result.stdout:
+            found.append(f"{label}: a container may open a fresh store although the release names its own")
+    return found
+
+
+def own_address_problems(chart: str) -> list[str]:
+    """A part with an address of its own never gets the login of another one, and a join that signs its own keeps it."""
+    found: list[str] = []
+    login = ["--set-json", f"controller.env={json.dumps(OWN)}", *in_secret(LOGIN)]
+    elsewhere = "tls://other.example:4222"
+    ledger, api, hub, join = OPENERS[3], OPENERS[4], OPENERS[2], OPENERS[5]
+    signer = ["--set", "hive.join.natsSigner.secretName=signer", "--set", "hive.join.natsSigner.trustedOperator=OA"]
+    env = json.dumps({"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@db/ledger", BUS_URL: elsewhere})
+    own: dict[str, list[Any]] = {STORE: ["records"], BUS: ["nats"], BUS_URL: [elsewhere], LOGIN: []}
+    signed: dict[str, list[Any]] = {STORE: ["records"], BUS: [], BUS_URL: [], LOGIN: []}
+    cases: list[tuple[list[str], tuple[str, ...], dict[str, list[Any]]]] = [
+        (["--set-json", f"ledger.env={env}"], (ledger, api), own),
+        (["--set", f"hub.bus.url={elsewhere}"], (hub,), own),
+        (signer, (join,), signed),
+    ]
+    for options, parts, expected in cases:
+        result = render(chart, *EVERY, *login, *options)
+        told = store_settings(result.stdout) if not result.returncode else {}
+        found += [
+            f"{part} beside a store named by hand has {told.get(part)}, expected {expected} {result.stderr.strip()}"
+            for part in parts
+            if told.get(part) != expected
+        ]
+    return found
+
+
+def typed_login_problems(chart: str) -> list[str]:
+    found: list[str] = []
+    for path in ("hub.bus.url", f"controller.env.{BUS_URL}"):
+        result = render(chart, *EVERY, "--set", f"{path}=nats://swarm:typed-word@bus.example:4222")
+        if not result.returncode or "controller.secretEnv" not in result.stderr:
+            found.append(f"a login typed in {path} is not refused with the way to a Secret")
+        if "typed-word" in result.stdout + result.stderr:
+            found.append(f"the login typed in {path} is printed")
     return found
 
 
@@ -121,7 +212,8 @@ def nats_problems(chart: str) -> list[str]:
 
 def problems(chart: str) -> list[str]:
     plain = [*default_problems(chart), *default_problems(chart, *EVERY)]
-    return [*plain, *named_problems(chart), *redis_problems(chart), *nats_problems(chart)]
+    named = [*named_problems(chart), *own_address_problems(chart), *typed_login_problems(chart)]
+    return [*plain, *named, *redis_problems(chart), *nats_problems(chart)]
 
 
 if __name__ == "__main__":
