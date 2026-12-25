@@ -70,7 +70,6 @@ PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "tick-scale",
     "tick-pattern-tree",
     "type-gate-tree",
-    "launch-hotfix",
     "kind-due",
     "helm-kind",
     "stage-budget",
