@@ -753,3 +753,85 @@ def test_troubleshooting_mode_does_not_open_local_tests(monkeypatch: pytest.Monk
     monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")
     check_local_tests(payload)
     master_coding.close("trouble")
+
+
+CRON_ORDER = (
+    'agentihooks cron add --expr "0 3 * * *" --tz CET --seat master@rig "$(cat <<\'E\'\n'
+    'DOC EMAIL, his words: "Every 6 hours, like the same order, but it\'s going to be again until all of it is done." '
+    "Say what runs: pytest -q; `pytest`, $(pytest) and (pytest).\n"
+    'E\n)" | cut -c1-400; agentihooks cron list 2>/dev/null | python3 -c "\n'
+    "import sys,json\n"
+    "s=sys.stdin.read(); s=s[:s.rfind(']')+1]\n"
+    "for c in json.loads(s):\n"
+    "    if 'EMAIL' in c['payload'][:30]: print(c['id'],c.get('expression'))\""
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        CRON_ORDER,
+        "agentihooks cron add \"$(cat <<'E'\nit's one\nE\n)\"",
+        "agentihooks cron add $(cat <<'E'\nrun \"a\"; pytest -q; it's\nE\n)",
+        "git commit -m \"$(cat <<'E'\nDon't run `pytest -q` here; pytest\nE\n)\" && git push",
+        "agentihooks cron add ';' pytest",
+        'agentihooks msg send a "run; pytest -q"',
+        "agentihooks msg send a 'run `pytest -q` $(pytest) now; pytest'",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_the_quoted_text_of_a_message_is_not_a_command(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pytest -q",
+        "bash -c 'pytest -q'",
+        "env bash -c 'pytest -q'",
+        "env T=1 pytest -q",
+        "T=1 pytest -q",
+        "$VENV/bin/pytest -q",
+        "cat x | pytest -q",
+        "pytest -q | tail -5",
+        "mutmut run | tail -5",
+        "bash <<'E'\npytest -q\nE",
+        'agentihooks cron add "$(pytest -q)"',
+        'agentihooks cron add "$(echo "a b"; pytest -q)"',
+        'agentihooks cron add "$(echo $(pytest -q))"',
+        "python3 -c \"$(cat <<'E'\nimport pytest; pytest.main()\nE\n)\"",
+        'D="$(dirname "$(readlink -f x)")" pytest -q',
+        'D="$(dirname "$(readlink -f x)"\n)" pytest -q',
+        "agentihooks cron add 'one; two'; pytest -q",
+        "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\"; pytest -q",
+        "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\" | mutmut run",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_a_real_run_beside_or_behind_quoted_text_stays_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs"):
+        check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c \"$(cat <<'E'\npytest -q\nE\n)\"",
+        'agentihooks cron add "$(cat <<E\nrun `pytest -q` now\nE\n)"',
+        "cat <<E\nit's $(pytest -q)\nE",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_a_run_a_heredoc_really_starts_is_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs"):
+        check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})

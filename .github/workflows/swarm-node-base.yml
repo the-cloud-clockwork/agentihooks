@@ -7,6 +7,8 @@ on:
       - docker/swarm-node/versions.lock
       - docker/swarm-node/base-copy.sh
       - docker/swarm-node/copy-base.sh
+      - docker/swarm-node/copy-tools.sh
+      - scripts/packaging/herdr.json
       - .github/workflows/swarm-node-base.yml
       - .github/jobs/swarm-node-base/**
 

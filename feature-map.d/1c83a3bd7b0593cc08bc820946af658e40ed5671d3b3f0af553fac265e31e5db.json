@@ -1,0 +1,11 @@
+{
+  "id": "hub-timers-index-stays-small",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The timers index, one document the lease holding hub reads and writes at every deadline, keeps an ended deadline ten minutes, longer than the longest retry of its request, so it stays small and the claims that hub answers do not wait beside megabytes of bus traffic.",
+  "seam": "scripts.hub.timers.Timers.handle and fire",
+  "tests": [
+    "tests/hub/test_timers.py::test_an_ended_deadline_is_kept_longer_than_the_longest_retry_of_its_request",
+    "tests/hub/test_timers.py::test_an_hour_of_ended_deadlines_leaves_the_last_ten_minutes_in_the_index"
+  ]
+}

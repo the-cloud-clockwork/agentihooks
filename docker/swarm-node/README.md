@@ -167,8 +167,14 @@ builds an archived clean context, scans the built image for credentials with
 disabled, rejects three invalid locks, rebuilds the worker stage without cache and starts
 the retained image again. The rebuild reuses the pip wheels of the `python-downloads`
 stage and the tool binaries of the `tool-downloads` stage, which fetches the locked tools
-concurrently; each is checked against its locked sha256 before use. It
-also bootstraps the fixture profiles in `fixtures/profiles` inside fresh
+concurrently; each is checked against its locked sha256 before use. The stage reads
+each tool first from the copy in the public package
+`ghcr.io/the-cloud-clockwork/agentihooks-worker-base`, by its locked sha256 and with
+no login, and turns to the public address when the copy is missing, slow or wrong. The
+build log names host, bytes and seconds for each file. A dev push that changes
+`versions.lock` or `scripts/packaging/herdr.json` runs `copy-tools.sh`, which uploads
+the copies. The smoke also bootstraps
+the fixture profiles in `fixtures/profiles` inside fresh
 containers, runs `claude mcp list`, `codex mcp list` and `claude -p` offline,
 and replays a fixture SessionStart event through the rendered Codex hook.
 The startup proof also runs one Codex shell command offline through the code

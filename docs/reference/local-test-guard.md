@@ -67,6 +67,24 @@ string contents as executable code. Identifier literals such as `'system'` and
 An actual subprocess, dynamic import, `eval`, `exec` or `runpy` launch keeps
 runner strings subject to execution checks.
 
+## Send a message that mentions runners
+
+The quoted arguments of a program that runs no test are text, whatever they
+say. This holds for a plain quoted argument, for a quoted `;` and for a heredoc
+in a command substitution:
+
+```bash
+agentihooks msg send ci@example "$(cat <<'E'
+He said: "it's red"; run pytest -q in CI.
+E
+)"
+```
+
+The guard still reads what the shell really runs: a substitution in double
+quotes or in a heredoc with an unquoted delimiter, and a heredoc that becomes
+the script of `bash -c` or `python3 -c`. Quote the delimiter, as in `<<'E'`,
+when the text holds backticks or `$(`.
+
 ## Commands that remain refused
 
 With local tests disabled, these examples are blocked:
@@ -80,6 +98,7 @@ With local tests disabled, these examples are blocked:
 | `python3 -c 'import pytest; pytest.main()'` | Calls a test runner |
 | `python3 -c "import runpy; runpy._run_module_as_main('pytest')"` | Launches a runner through `runpy` |
 | `npm test` or `node --test` | Executes JavaScript tests |
+| `bash -c "$(cat <<'E' ... E)"` with a runner in the text | The text is the script |
 
 Adding a reader does not exempt execution elsewhere in the command. Both
 `print(inspect.getsource(runner.cli()))` and a source read followed by

@@ -83,9 +83,10 @@ is what fails if it is removed.
 
 ## Install and identity check
 
-The `tool-downloads` build stage fetches every locked tool concurrently and
-checks each archive against its `sha256` before caching it by checksum. The
-worker stage runs `worker_image.py install`, which extracts each `member`,
+The `tool-downloads` build stage fetches every locked tool concurrently, from
+the org registry copy first and the public address otherwise, and checks each
+archive against its `sha256` before caching it by checksum. The worker
+stage runs `worker_image.py install`, which extracts each `member`,
 writes it to `/usr/local/bin/<name>` with mode `0755`, and then checks every
 installed binary:
 

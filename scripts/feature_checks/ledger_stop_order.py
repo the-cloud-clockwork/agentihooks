@@ -2,7 +2,6 @@
 in a new process that signals itself. No ledger is contacted."""
 
 import io
-import os
 import signal
 import subprocess
 import sys
@@ -30,11 +29,11 @@ def _stop(*_: object) -> NoReturn:
 
 
 def _refuse(*_: object) -> NoReturn:
-    raise HTTPError("http://ledger", 409, "Conflict", Message(), io.BytesIO(b"moved"))
+    raise HTTPError("https://ledger", 409, "Conflict", Message(), io.BytesIO(b"moved"))
 
 
 def _cut(*_: object) -> None:
-    os.kill(os.getpid(), signal.SIGTERM)
+    signal.raise_signal(signal.SIGTERM)
     time.sleep(SECONDS)
 
 

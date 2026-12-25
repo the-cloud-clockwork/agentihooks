@@ -6,6 +6,7 @@ import subprocess
 import tarfile
 import threading
 import urllib.error
+import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -249,7 +250,8 @@ def test_committed_image_inputs_pin_base_and_keep_profiles_outside_home():
     assert python_stage.splitlines()[0] == "COPY docker/swarm-node/requirements.lock /opt/swarm-node/"
     assert "versions.lock" not in python_stage
     assert (
-        'worker_image.py download --architecture "$TARGETARCH" --cache /downloads/tools\n\nFROM ${BASE_IMAGE} AS worker\n'
+        'worker_image.py download --architecture "$TARGETARCH" --cache /downloads/tools \\\n'
+        "        --copies ghcr.io/the-cloud-clockwork/agentihooks-worker-base\n\nFROM ${BASE_IMAGE} AS worker\n"
         in dockerfile.split("FROM ${BASE_IMAGE} AS tool-downloads\n", 1)[1]
     )
     assert 'worker_image.py install --architecture "$TARGETARCH" --cache /downloads/tools \\\n' in dockerfile
@@ -888,6 +890,131 @@ def test_tool_download_gives_up_on_a_persistent_outage_at_its_total_budget(
         worker_image.fetch("herdr", tool, tmp_path)
     assert sleeps == [1, 2, 4, 8, 16] + [30] * 28
     assert len(attempts) == len(sleeps) + 1
+    assert not (tmp_path / tool["sha256"]).exists()
+
+
+COPIES = "ghcr.io/example/tools"
+
+
+def answer_from_copies(
+    monkeypatch: pytest.MonkeyPatch, payloads: dict[str, bytes], blobs: dict[str, bytes | Exception]
+) -> list[tuple[str, str | None, int]]:
+    calls: list[tuple[str, str | None, int]] = []
+
+    def opened(source: str | urllib.request.Request, timeout: int) -> io.BytesIO:
+        if isinstance(source, str):
+            calls.append((source, None, timeout))
+            if source == "https://ghcr.io/token?scope=repository:example/tools:pull":
+                return io.BytesIO(b'{"token": "anonymous"}')
+            return io.BytesIO(payloads[source])
+        assert "Authorization" not in source.headers
+        calls.append((source.full_url, source.unredirected_hdrs["Authorization"], timeout))
+        blob = blobs[source.full_url.removeprefix("https://ghcr.io/v2/example/tools/blobs/sha256:")]
+        if isinstance(blob, Exception):
+            raise blob
+        return io.BytesIO(blob)
+
+    monkeypatch.setattr(worker_image.urllib.request, "urlopen", opened)
+    return calls
+
+
+def run_download(path: Path, cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cache.mkdir()
+    argv = ["worker_image", "download", "--lock", str(path), "--cache", str(cache), "--copies", COPIES]
+    monkeypatch.setattr("sys.argv", argv)
+    worker_image.main()
+
+
+@pytest.mark.feature("worker-tools-registry-copy")
+def test_download_reads_each_tool_from_the_registry_copy_by_its_checksum(
+    locked: tuple[Path, dict, dict],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path, lock, payloads = locked
+    blobs: dict[str, bytes | Exception] = {tool["sha256"]: payloads[tool["url"]] for tool in lock["tools"].values()}
+    calls = answer_from_copies(monkeypatch, payloads, blobs)
+    monkeypatch.setattr(worker_image.time, "monotonic", lambda: 7.0)
+    run_download(path, tmp_path / "cache", monkeypatch)
+    assert {p.name: p.read_bytes() for p in (tmp_path / "cache").iterdir()} == blobs
+    assert not {url for url, _, _ in calls} & set(payloads)
+    assert {authorization for url, authorization, _ in calls if "/blobs/" in url} == {"Bearer anonymous"}
+    assert sorted(capsys.readouterr().out.splitlines()) == sorted(
+        f"{name}: {len(payloads[tool['url']])} bytes from ghcr.io in 0.0 seconds"
+        for name, tool in lock["tools"].items()
+    )
+
+
+@pytest.mark.feature("worker-tools-registry-copy")
+@pytest.mark.parametrize(
+    "blob",
+    [
+        b"corrupt",
+        urllib.error.HTTPError("https://ghcr.io", 404, "Not Found", http.client.HTTPMessage(), None),
+        urllib.error.URLError("name resolution failed"),
+        TimeoutError("timed out"),
+        http.client.IncompleteRead(b"partial", 9),
+    ],
+)
+def test_a_copy_that_cannot_serve_falls_back_to_the_public_address(
+    locked: tuple[Path, dict, dict],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    blob: bytes | Exception,
+) -> None:
+    path, lock, payloads = locked
+    calls = answer_from_copies(monkeypatch, payloads, {tool["sha256"]: blob for tool in lock["tools"].values()})
+    monkeypatch.setattr("time.sleep", Mock(side_effect=AssertionError("no wait expected")))
+    run_download(path, tmp_path / "cache", monkeypatch)
+    assert {p.name: p.read_bytes() for p in (tmp_path / "cache").iterdir()} == {
+        tool["sha256"]: payloads[tool["url"]] for tool in lock["tools"].values()
+    }
+    assert sorted(call for call in calls if call[0] in payloads) == sorted((url, None, 120) for url in payloads)
+    printed = capsys.readouterr().out
+    for name, tool in lock["tools"].items():
+        assert f"{name}: no copy from ghcr.io" in printed
+        assert f"{name}: {len(payloads[tool['url']])} bytes from example.test in " in printed
+
+
+@pytest.mark.feature("worker-tools-registry-copy")
+def test_a_missing_copy_keeps_the_public_checksum_check(
+    locked: tuple[Path, dict, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, lock, payloads = locked
+    payloads[lock["tools"]["codex"]["url"]] = b"wrong binary"
+    answer_from_copies(monkeypatch, payloads, {tool["sha256"]: b"corrupt" for tool in lock["tools"].values()})
+    with pytest.raises(ValueError, match="artifact checksum mismatch: codex"):
+        run_download(path, tmp_path / "cache", monkeypatch)
+    assert not (tmp_path / "cache" / lock["tools"]["codex"]["sha256"]).exists()
+
+
+@pytest.mark.feature("worker-tools-registry-copy")
+def test_a_slow_copy_spends_the_same_total_budget(
+    locked: tuple[Path, dict, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, lock, _ = locked
+    tool = {**lock["tools"]["herdr"], "copy": COPIES}
+    now = [0.0]
+
+    class Trickle(io.BytesIO):
+        def read1(self, size: int | None = -1, /) -> bytes:
+            now[0] += 50
+            return b"x"
+
+    def opened(source: str | urllib.request.Request, timeout: int) -> io.BytesIO:
+        return io.BytesIO(b'{"token": "anonymous"}') if "token" in str(source) else Trickle()
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(worker_image.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(worker_image.time, "sleep", sleep)
+    monkeypatch.setattr(worker_image.urllib.request, "urlopen", opened)
+    with pytest.raises(TimeoutError, match="deadline: herdr"):
+        worker_image.fetch("herdr", tool, tmp_path)
+    assert worker_image.ATTEMPT_SECONDS < now[0] <= worker_image.FETCH_SECONDS + 50
     assert not (tmp_path / tool["sha256"]).exists()
 
 

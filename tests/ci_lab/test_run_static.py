@@ -13,6 +13,8 @@ from scripts.ci_lab import run_static, static_gates
 from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.dep_manifest import _git
+from scripts.feature_checks import lab_semgrep_offline
+from scripts.swarm import fresh_proof
 
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
@@ -167,6 +169,18 @@ def test_a_step_runs_semgrep_without_its_version_check_unless_its_env_asks_for_i
     assert result.log.read_text() == "0\n"
     named = _step('echo "$SEMGREP_ENABLE_VERSION_CHECK"\n', (("SEMGREP_ENABLE_VERSION_CHECK", "1"),))
     assert run_static.run(named, head, base, grader, settings).log.read_text() == "1\n"
+
+
+@pytest.mark.feature("lab-static-semgrep-offline")
+@pytest.mark.parametrize(
+    ("variable", "passes"), [("SEMGREP_ENABLE_VERSION_CHECK", True), ("ANOTHER_NAME", False)], ids=["set", "missing"]
+)
+def test_the_registered_semgrep_check_fails_once_a_step_reads_no_switched_off_version_check(
+    monkeypatch: pytest.MonkeyPatch, variable: str, passes: bool
+) -> None:
+    monkeypatch.setattr(run_static, "SEMGREP_VERSION_CHECK", variable)
+    assert fresh_proof.CHECKS["lab-semgrep-offline"] is lab_semgrep_offline.kept
+    assert lab_semgrep_offline.kept() is passes
 
 
 @pytest.mark.feature("lab-static-step-tools")
