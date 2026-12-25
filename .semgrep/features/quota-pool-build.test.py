@@ -98,7 +98,9 @@ def _reading_room_on_the_lower_window(reading):
 
 def _drain_freshness_on_the_five_hour_reset(account, now):
     # ruleid: week-only-worker-caps
-    return quota_freshness.stale(account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now)
+    return quota_freshness.stale(
+        account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now
+    )
 
 
 def draining(account, now):
@@ -132,3 +134,43 @@ def _account_cap_on_the_week(week):
 
     # ok: week-only-worker-caps
     return session_bands.week_cap(week)
+
+
+def _margin_from_both_windows(status, five_hour, seven_day):
+    # ruleid: week-only-worker-caps
+    return _state(status, five_hour, seven_day)
+
+
+def _snapshot_margin_from_both_windows(five, week):
+    # ruleid: week-only-worker-caps
+    return balancer._state("allowed", five, week)
+
+
+def _margin_from_the_week(status, seven_day, fable):
+    # ok: week-only-worker-caps
+    return _state(status, seven_day, fable)
+
+
+def _snapshot_margin_from_the_week(week):
+    # ok: week-only-worker-caps
+    return balancer._state("allowed", week)
+
+
+def rank_results(results, include_fable=False):
+    # ruleid: week-only-worker-caps
+    return sorted(results, key=lambda result: (-_metric(result.margin), -_metric(result.five_hour.remaining)))
+
+
+def _shown_five_hour_window(result):
+    # ok: week-only-worker-caps
+    return _percent(result.five_hour.remaining)
+
+
+def _ordered(rows):
+    # ruleid: week-only-worker-caps
+    return sorted(rows, key=lambda row: -(row.five_hour_left or 0))
+
+
+def _ordered_on_the_week(rows):
+    # ok: week-only-worker-caps
+    return sorted(rows, key=lambda row: -(row.routing_left or 0))
