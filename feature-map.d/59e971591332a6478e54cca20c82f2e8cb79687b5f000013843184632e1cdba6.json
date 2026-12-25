@@ -11,7 +11,7 @@
     "tests/ci_lab/test_crash_reason.py::test_a_url_query_in_the_message_never_reaches_the_reason",
     "tests/ci_lab/test_crash_reason.py::test_the_scheduler_bounds_the_reason_whatever_a_worker_sends",
     "tests/ci_lab/test_crash_reason.py::test_only_the_live_lease_token_records_a_reason",
-    "tests/ci_lab/test_crash_reason.py::test_each_attempt_keeps_its_own_reason_on_redis_and_on_records",
+    "tests/ci_lab/test_crash_reason.py::test_each_attempt_keeps_its_own_reason_on_records",
     "tests/ci_lab/test_crash_reason.py::test_the_pass_that_loses_a_unit_names_its_crash_reason",
     "tests/ci_lab/test_crash_reason.py::test_a_scheduler_without_the_route_leaves_the_traceback_on_stderr"
   ]
