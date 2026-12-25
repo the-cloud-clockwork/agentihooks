@@ -240,6 +240,28 @@ def test_a_cron_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
     assert run(capsys, cli.cron, ["list"])[1] == []
 
 
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_cron_holder_shows_who_holds_this_scheduler_and_each_swarm_document(
+    capsys: pytest.CaptureFixture[str], scheduler: Any
+) -> None:
+    from scripts.scheduler import lease
+    from scripts.swarm import seat_crons
+    from scripts.swarm.store import RedisStore
+
+    idle = {"document": scheduler.key("entries"), "state": "none", "machine": "", "seat": ""}
+    assert run(capsys, cli.cron, ["holder"]) == (0, [idle], "")
+    run(capsys, cli.cron, ["add", "--expr", "*/10 * * * *", "--seat", "master@sw", "doc", "check"])
+    swarm = seat_crons.document(RedisStore(scheduler.state.redis), "sw")
+    held = lease.acquire(swarm.state, swarm.name("entries"), holder=swarm.holder)
+    _, shown, _ = run(capsys, cli.cron, ["holder"])
+    assert shown is not None and [row["document"] for row in shown] == [scheduler.key("entries"), swarm.key("entries")]
+    assert (shown[1]["state"], shown[1]["machine"], shown[1]["seat"]) == ("held", swarm.machine, "master@sw")
+    lease.release(swarm.state, held)
+    _, shown, _ = run(capsys, cli.cron, ["holder"])
+    assert shown is not None
+    assert (shown[1]["state"], shown[1]["machine"], shown[1]["seat"]) == ("released", swarm.machine, "master@sw")
+
+
 @pytest.mark.feature("seat-crons-swarm-document")
 def test_a_timer_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
     capsys: pytest.CaptureFixture[str], scheduler: Any

@@ -106,7 +106,7 @@ def test_a_renewal_stamps_its_expiry_at_the_attempt_that_writes(monkeypatch, sta
     from scripts.events.bus import StateConflict
     from scripts.scheduler import lease
 
-    held = lease.acquire(state, "proof.lock", now=100.0)
+    held = lease.acquire(state, "proof.lock", now=100.0, holder=lease.Holder("vm"))
     clock = iter([110.0, 125.0])
     monkeypatch.setattr(lease, "time", SimpleNamespace(time=lambda: next(clock)))
     update, raced = state.update, []
@@ -122,6 +122,8 @@ def test_a_renewal_stamps_its_expiry_at_the_attempt_that_writes(monkeypatch, sta
     assert json.loads(state.get("proof.lock").value)["lease"] == {
         "token": held.token,
         "expires": 125.0 + lease.LEASE_SECONDS,
+        "machine": "vm",
+        "seat": "",
     }
 
 
@@ -252,9 +254,68 @@ def test_a_lease_is_written_with_sorted_keys(state, monkeypatch):
     from scripts.scheduler import lease
 
     monkeypatch.setattr(lease.uuid, "uuid4", lambda: Mock(hex="owner"))
+    monkeypatch.setattr(lease.socket, "gethostname", lambda: "vm")
     state.create("proof.lock", b'{"z": 1}')
     lease.acquire(state, "proof.lock", now=100.0)
-    assert state.get("proof.lock").value == b'{"lease": {"expires": 190.0, "token": "owner"}, "z": 1}'
+    written = b'{"lease": {"expires": 190.0, "machine": "vm", "seat": "", "token": "owner"}, "z": 1}'
+    assert state.get("proof.lock").value == written
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_lease_names_the_machine_and_the_seat_that_hold_it_through_a_renewal(state: RedisStateStore) -> None:
+    from scripts.scheduler import lease
+
+    held = lease.acquire(state, "proof.lock", now=100.0, holder=lease.Holder("vm", "master@sw"))
+    lease.renew(state, held, now=120.0)
+    stored = json.loads(state.get("proof.lock").value)
+    assert stored["lease"] == {"token": held.token, "expires": 210.0, "machine": "vm", "seat": "master@sw"}
+    assert lease.held_by(stored, 209.0) == {"state": "held", "machine": "vm", "seat": "master@sw", "until": 210.0}
+    assert lease.held_by(stored, 210.0)["state"] == "expired"
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_released_lease_leaves_its_last_holder_readable(
+    monkeypatch: pytest.MonkeyPatch, state: RedisStateStore
+) -> None:
+    from scripts.scheduler import lease
+
+    monkeypatch.setattr(lease, "time", SimpleNamespace(time=lambda: 130.0))
+    assert lease.held_by({}, 100.0) == {"state": "none", "machine": "", "seat": ""}
+    first = lease.acquire(state, "proof.lock", now=100.0, holder=lease.Holder("vm", "master@sw"))
+    lease.release(state, first)
+    stored = json.loads(state.get("proof.lock").value)
+    assert "lease" not in stored
+    assert lease.held_by(stored, 131.0) == {"state": "released", "machine": "vm", "seat": "master@sw", "at": 130.0}
+    lease.acquire(state, "proof.lock", now=140.0, holder=lease.Holder("hive", "master@sw"))
+    assert lease.held_by(json.loads(state.get("proof.lock").value), 141.0)["machine"] == "hive"
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_lease_written_before_holders_were_named_shows_no_machine(state: RedisStateStore) -> None:
+    from scripts.scheduler import lease
+
+    state.create("proof.lock", json.dumps({"lease": {"token": "old", "expires": 200.0}}).encode())
+    stored = json.loads(state.get("proof.lock").value)
+    assert lease.held_by(stored, 100.0) == {"state": "held", "machine": "", "seat": "", "until": 200.0}
+    lease.release(state, lease.Lease("proof.lock", "old"))
+    released = lease.held_by(json.loads(state.get("proof.lock").value), 100.0)
+    assert (released["state"], released["machine"]) == ("released", "")
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_dispatch_names_the_scheduler_machine_and_its_seat(monkeypatch: pytest.MonkeyPatch) -> None:
+    import fakeredis
+
+    from scripts.scheduler import lease
+    from scripts.scheduler.core import Scheduler
+
+    monkeypatch.setattr(lease, "Thread", Mock())
+    store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    scheduler = Scheduler(store, machine="vm", seat="master@sw")
+    scheduler.timer(owner="operator", payload="notice", delay=1, now=0).start(now=0)
+    assert scheduler.run_due(now=1) == 1
+    shown = lease.held_by(scheduler.document(), 1.0)
+    assert (shown["state"], shown["machine"], shown["seat"]) == ("released", "vm", "master@sw")
 
 
 def test_a_lease_is_lost_at_its_exact_expiry(state):
