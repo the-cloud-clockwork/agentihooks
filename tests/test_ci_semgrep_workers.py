@@ -45,7 +45,7 @@ if [[ "$role" == baseline ]]; then
 fi
 sleep "$(printenv "FAKE_${role^^}_SLEEP_$attempt" || printenv "FAKE_${role^^}_SLEEP" || echo 0)"
 if [[ "$role" == own ]]; then cat probe.txt >> "$FAKE_DIR/own.read"; fi
-if [[ -n "$report" ]]; then printf '%s' "$(printenv "FAKE_REPORT_$attempt" || echo '{"results": [], "errors": []}')" > "$report"; fi
+if [[ -n "$report" ]]; then printf '%s' "$(printenv "FAKE_${role^^}_REPORT" || printenv "FAKE_REPORT_$attempt" || echo '{"results": [], "errors": []}')" > "$report"; fi
 exit "$(printenv "FAKE_${role^^}_EXIT_$attempt" || printenv "FAKE_${role^^}_EXIT" || echo 0)"
 """
 TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
@@ -399,6 +399,27 @@ def test_each_mode_runs_alone_in_the_checkout_it_is_given(repo: Path, mode: str,
 def test_each_mode_alone_returns_its_scan_status(repo: Path, mode: str) -> None:
     code, _ = _run(repo, mode, **{f"FAKE_{mode.upper()}_EXIT": "1"})
     assert code == 1
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_failed_own_scan_names_every_error_of_its_report_and_keeps_its_exit_code(repo: Path) -> None:
+    errors = [
+        {"level": "warn", "type": "Syntax error", "path": "a.py", "message": "`[` was unexpected"},
+        {"level": "warn", "type": ["PartialParsing", []], "path": "b.py", "message": "skipped lines"},
+        {"level": "warn", "type": "Timeout", "rule_id": "slow", "path": "c.py", "message": "took too long"},
+    ]
+    code, output = _run(repo, "own", FAKE_OWN_EXIT="3", FAKE_OWN_REPORT=json.dumps({"results": [], "errors": errors}))
+    assert code == 3, output
+    assert "Semgrep warn, Syntax error: no rule on a.py: `[` was unexpected" in output
+    assert "Semgrep warn, PartialParsing: no rule on b.py: skipped lines" in output
+    assert "Semgrep warn, Timeout: slow on c.py: took too long" in output
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_failed_own_scan_without_a_readable_report_says_so_and_keeps_its_exit_code(repo: Path) -> None:
+    code, output = _run(repo, "own", FAKE_OWN_EXIT="3", FAKE_OWN_REPORT="not json")
+    assert code == 3, output
+    assert "The own scan wrote no readable report to" in output
 
 
 @pytest.mark.feature("lab-worker-memory-admission")
