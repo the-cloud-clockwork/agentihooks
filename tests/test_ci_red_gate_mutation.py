@@ -19,7 +19,25 @@ OUTPUTS = {
     "mutation-plan": {"shards": "[0, 1]", "stats_parts": "[0, 1, 2, 3, 4]", "collected": "false", "forwarded": "false"},
     "mutation-refine": {"shards": "[0, 1]", "probe": "true", "probe_shards": "[0]"},
 }
+PROBE_CHECKS = {
+    "lint",
+    "lint-actions",
+    "type-gate",
+    "tick-pattern-tree",
+    "docs",
+    "test-count",
+    "collect",
+    "semgrep",
+    "writer-lock",
+    "install-smoke",
+    "brain-smoke",
+    "ledger-load",
+    "feature-suite",
+    "split",
+}
+SHARD_CHECKS = PROBE_CHECKS | {"unit", "helm-kind", "worker-image", "swarm-image"}
 LATE = {"sonar", "sonar-after-unit", "dep-manifest", "stage-budget", "queue-fail-fast", "launch-hotfix"}
+LONG = {"type-gate-tree", "tick-scale", "shard-check", "coverage-ratchet", "hierarchy-cpu"}
 SAVE = "Save the test stats of a gate whose shards were skipped"
 
 
@@ -62,8 +80,8 @@ def test_a_red_check_skips_the_mutation_work_a_dev_gate_has_not_started(stage: s
 
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_the_shards_also_read_the_checks_that_end_while_the_probes_run() -> None:
-    assert {"unit", "helm-kind"} <= set(_checks("mutation-shard"))
-    assert set(_checks("mutation-probe")) < set(_checks("mutation-shard"))
+    assert set(_checks("mutation-probe")) == PROBE_CHECKS
+    assert set(_checks("mutation-shard")) == SHARD_CHECKS
 
 
 @pytest.mark.parametrize("stage", STAGES)
@@ -85,7 +103,7 @@ def test_a_pull_request_and_a_branch_gate_mutate_beside_a_red_check(stage: str, 
 @pytest.mark.parametrize("stage", STAGES)
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_no_mutation_stage_waits_for_a_check_that_ends_after_it_could_start(stage: str) -> None:
-    assert not LATE & set(_checks(stage))
+    assert not (LATE | LONG) & set(_checks(stage))
 
 
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
@@ -96,7 +114,7 @@ def test_the_shards_stay_skipped_when_the_probes_were() -> None:
 
 
 @pytest.mark.feature("red-gate-skips-unstarted-mutation")
-def test_a_gate_whose_shards_were_skipped_merges_nothing_and_ends_red() -> None:
+def test_a_gate_whose_shards_were_skipped_ends_red() -> None:
     merge = _jobs()["mutation"]
     results = dict.fromkeys(merge["needs"], "success") | dict.fromkeys(
         ("mutation-probe", "mutation-replan", "mutation-shard"), "skipped"
@@ -125,3 +143,4 @@ def test_the_measured_test_stats_are_saved_once_whether_or_not_a_shard_ran() -> 
         condition = step["if"].partition(" && steps.")[0]
         assert not _runs(condition, results, DEV_GATE)
         assert _runs(condition, results | {"mutation-shard": "skipped"}, DEV_GATE)
+        assert not _runs(condition, results | {"mutation-shard": "skipped", "mutation-stats": "skipped"}, DEV_GATE)

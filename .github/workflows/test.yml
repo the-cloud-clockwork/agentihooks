@@ -6098,7 +6098,7 @@ jobs:
           git archive "$GITHUB_SHA" .github/actions/retry-upload | tar -x -C .workflow-revision
 
       - name: Restore compatible test stats
-        if: needs.mutation-shard.result == 'skipped' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        if: needs.mutation-shard.result == 'skipped' && needs.mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
         uses: actions/cache/restore@v4
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
@@ -6108,7 +6108,7 @@ jobs:
           restore-keys: mutation-test-stats-v2-${{ runner.os }}-
 
       - name: Download every part's test stats cache
-        if: needs.mutation-shard.result == 'skipped' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        if: needs.mutation-shard.result == 'skipped' && needs.mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
         id: download-skipped-shards-test-stats-cache
         continue-on-error: true
         uses: actions/download-artifact@v8.0.2
@@ -6128,7 +6128,7 @@ jobs:
 
       - name: Cap the test stats of a gate whose shards were skipped
         id: merged-stats
-        if: needs.mutation-shard.result == 'skipped' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
+        if: needs.mutation-shard.result == 'skipped' && needs.mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true'
         run: |
           echo "::notice::No mutation shard ran, since a check this gate needs had failed or an earlier mutation stage did not finish. The measured test stats are kept for the next gate."
           mkdir -p .mutation-stats-cache
@@ -6136,7 +6136,7 @@ jobs:
           if [[ -n "$(find .mutation-stats-cache -type f -print -quit)" ]]; then echo found=true >> "$GITHUB_OUTPUT"; fi
 
       - name: Save the test stats of a gate whose shards were skipped
-        if: needs.mutation-shard.result == 'skipped' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true' && steps.merged-stats.outputs.found == 'true'
+        if: needs.mutation-shard.result == 'skipped' && needs.mutation-stats.result == 'success' && needs.mutation-plan.outputs.stats_parts != '[0]' && needs.mutation-plan.outputs.forwarded != 'true' && steps.merged-stats.outputs.found == 'true'
         uses: actions/cache/save@v4
         with:
           path: .mutation-stats-cache

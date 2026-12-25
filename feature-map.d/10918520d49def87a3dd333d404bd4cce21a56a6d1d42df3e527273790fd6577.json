@@ -11,7 +11,7 @@
     "tests/test_ci_red_gate_mutation.py::test_a_pull_request_and_a_branch_gate_mutate_beside_a_red_check",
     "tests/test_ci_red_gate_mutation.py::test_no_mutation_stage_waits_for_a_check_that_ends_after_it_could_start",
     "tests/test_ci_red_gate_mutation.py::test_the_shards_stay_skipped_when_the_probes_were",
-    "tests/test_ci_red_gate_mutation.py::test_a_gate_whose_shards_were_skipped_merges_nothing_and_ends_red",
+    "tests/test_ci_red_gate_mutation.py::test_a_gate_whose_shards_were_skipped_ends_red",
     "tests/test_ci_red_gate_mutation.py::test_the_measured_test_stats_are_saved_once_whether_or_not_a_shard_ran"
   ]
 }
