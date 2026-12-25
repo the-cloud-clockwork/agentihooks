@@ -1324,12 +1324,15 @@ def unstarted_session_freed() -> bool:
 
 
 def unmarked_landing_judged() -> bool:
-    """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests, and
-    judges an earlier commit that names only the task's issue but none of another task that names it."""
+    """Whether the done gate finds the code file of a landing, finds nothing in one of only text, tests and chart CI
+    scripts but the chart values beside such a script, and judges an earlier commit that names only the task's issue
+    but none of another task that names it."""
     from scripts.swarm import done_gate
 
-    text, code = ["docs/probe.md", "tests/test_probe.py"], ["docs/probe.md", "hooks/probe.py"]
-    landed = {"1": text, "2": code, "landing": text, "earlier": code}
+    chart = "deploy/helm/agentihooks-swarm"
+    script, values = f"{chart}/ci/kind-smoke.sh", f"{chart}/values.yaml"
+    text, code = ["docs/probe.md", "tests/test_probe.py", script], ["docs/probe.md", "hooks/probe.py"]
+    landed = {"1": text, "2": code, "3": [script, values], "landing": text, "earlier": code}
     task = {"id": "t-probe", "issue_url": "https://github.com/o/r/issues/7"}
 
     def seen(ref: str, message: str = "") -> str:
@@ -1342,8 +1345,8 @@ def unmarked_landing_judged() -> bool:
 
         return done_gate.visible_change(task, "o/r", ref, read)
 
-    found = (seen("1"), seen("2"), seen("landing", "Probe; task t-other, refs #7"), seen("landing", "Probe, refs #7"))
-    return found == ("", "hooks/probe.py", "", "hooks/probe.py")
+    other, own = seen("landing", "Probe; task t-other, refs #7"), seen("landing", "Probe, refs #7")
+    return (seen("1"), seen("2"), seen("3"), other, own) == ("", "hooks/probe.py", values, "", "hooks/probe.py")
 
 
 def quick_master_grace() -> bool:

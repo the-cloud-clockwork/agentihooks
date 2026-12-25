@@ -22,6 +22,8 @@ COMMIT = f"https://github.com/{REPO}/commit/{SHA}"
 PULL = f"https://github.com/{REPO}/pull/9"
 ELSEWHERE = "https://github.com/o/r/pull/9"
 CODE = "scripts/swarm/idle.py"
+CHART = "deploy/helm/agentihooks-swarm"
+CHART_CI = f"{CHART}/ci/kind-smoke.sh"
 TEXT = (
     "docs/pillars/swarm.md",
     "README.md",
@@ -104,6 +106,21 @@ def test_done_closes_an_unmarked_task_that_landed_only_text_and_tests(
 ) -> None:
     github.landed(ref, *TEXT)
     assert run("sw", "done", flag, url) == 0
+    assert seated[1].rows["t1"]["state"] == "done"
+
+
+@pytest.mark.feature("swarm-unmarked-fresh-session-proof")
+@pytest.mark.parametrize("beside", [f"{CHART}/templates/controller.yaml", f"{CHART}/values.yaml", CODE])
+def test_done_closes_a_landing_of_only_a_chart_ci_script_and_refuses_one_mixed_with_what_runs(
+    seated: Any, github: GitHub, capsys: pytest.CaptureFixture[str], beside: str
+) -> None:
+    github.landed(SHA, *TEXT, CHART_CI, beside)
+    capsys.readouterr()
+    assert run("sw", "done", "--commit", COMMIT) == 1
+    refusal = capsys.readouterr().err
+    assert beside in refusal and CHART_CI not in refusal
+    github.landed(SHA, *TEXT, CHART_CI)
+    assert run("sw", "done", "--commit", COMMIT) == 0
     assert seated[1].rows["t1"]["state"] == "done"
 
 
@@ -284,6 +301,11 @@ def test_a_visible_file_on_a_later_page_or_behind_a_rename_is_found(github: GitH
         ("feature-map.json", False),
         ("profiles/package/skills/pages/tests/test_serve.py", False),
         ("scripts/hive/README.md", False),
+        (CHART_CI, False),
+        (f"{CHART}/templates/controller.yaml", True),
+        (f"{CHART}/values.yaml", True),
+        (f"{CHART}/Chart.yaml", True),
+        ("profiles/package/templates/ci/promotion.yml", True),
         (CODE, True),
         ("CLAUDE.md", True),
         ("profiles/package/rules/durability.md", True),
