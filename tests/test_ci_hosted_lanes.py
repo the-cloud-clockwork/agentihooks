@@ -48,6 +48,7 @@ LANE_USERS = {
     "ci-lab-image.yml",
     "changelog.yml",
     "lab-check.yml:post",
+    "mutation-run.yml",
     "pages.yml:build",
     "pages.yml:deploy",
     "vm-release.yml",

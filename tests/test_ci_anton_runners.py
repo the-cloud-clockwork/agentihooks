@@ -47,6 +47,7 @@ MOVED = {
     ("executor-recipes-proof.yml", "toolchain"): STANDARD,
     ("github-access-audit.yml", "read-back"): LIGHT,
     ("lost-runner.yml", "watch"): LIGHT,
+    ("mutation-run.yml", "not-graded"): LIGHT,
     ("promote.yml", "promote"): LIGHT,
     ("protected-execution-proof.yml", "verify"): LIGHT,
     ("swarm-dev-images.yml", "batch"): LIGHT,

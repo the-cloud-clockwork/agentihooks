@@ -1682,6 +1682,20 @@ def test_a_new_dispatched_mutation_workflow_takes_its_own_slot_on_dev_and_a_shar
 
 
 @pytest.mark.feature("mutation-run-slot")
+def test_the_mutation_workflow_starts_by_dispatch_alone_in_its_slot_and_never_reads_as_graded() -> None:
+    text = (ROOT / lanes.WORKFLOWS / "mutation-run.yml").read_text()
+    head = yaml.safe_load(text)
+    assert lanes.grade(text) == []
+    assert (head["name"], head["concurrency"]) == ("Mutation", lanes.MUTATION_CONCURRENCY)
+    assert set(head[True]) == {"workflow_dispatch"}
+    assert set(head[True]["workflow_dispatch"]["inputs"]) == {"base", "head"}
+    [job] = head["jobs"].values()
+    done = subprocess.run(["bash", "-e", "-c", job["steps"][-1]["run"]], capture_output=True, text=True)
+    assert done.returncode == 1
+    assert "not graded" in done.stdout
+
+
+@pytest.mark.feature("mutation-run-slot")
 @pytest.mark.parametrize("change", ["name", "push", "pull_request", "group", "queue", "cancel", "job"])
 def test_the_mutation_slot_is_refused_to_any_other_workflow_event_or_form(change: str) -> None:
     head = _mutation_run()
