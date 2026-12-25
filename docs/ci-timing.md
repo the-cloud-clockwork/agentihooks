@@ -1160,7 +1160,7 @@ carried no findings at all and is not an equal-load comparison.
 
 ## Delivery tiers
 
-Pull request checks run once on the current head: lint, format, size, static analysis, changed-line coverage and mutation, and touched tests. The `dev` merge queue runs the full unit suite and test count checks on the merge group; it does not repeat the pull request checks. Shard time budgets do not hold the queue.
+No pull request starts the Tests workflow: work lands on `dev` by direct push. The `dev` merge queue runs the full unit suite and test count checks on the merge group. Shard time budgets do not hold the queue.
 
 Each integration push starts the gate: a dispatched Tests run that grades the promotion tier, including module coverage, scheduled mutation reports, image and deployment smoke checks and duration refresh. Gate runs share one `promotion-dev` concurrency group: a running run finishes, a newer gate run replaces only the pending one, and a red run holds only that pending slot. A red promotion keeps `main` unchanged while `dev` keeps merging, and the swarm promotion watch files repair work. Green promotion lets CI alone merge the graded `dev` head into `main`, tag a release and publish versioned and `:release` images. The `:dev` image remains an experimentation image.
 
@@ -1957,7 +1957,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `swarm-node-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released worker image | [51379489126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489126) |
 | `swarm-node-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `swarm-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
-| `test.yml` | pull request into `dev`, merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `test.yml` | merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `test-leaks.yml` | every six hours, dispatch | own events | keep: blocks neither `dev` nor `main` | [51461439394](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51461439394) |
 | `tick-equivalence.yml` | daily, call, dispatch | own events on the batch pool, a person or agent, `writer-lock.yml` | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
 | `vm-release.yml` | push to `dev`, release, twice an hour, dispatch | own events | keep: raises the automation machine to the release | [51533786954](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533786954) |
