@@ -417,7 +417,7 @@ def test_a_stream_made_anew_during_the_copy_is_refused(
 
 @pytest.mark.feature("bus-backup-off-workstation")
 def test_a_read_the_server_answers_too_late_is_asked_again(
-    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     read = JetStreamContext.get_msg
     calls = 0
@@ -432,6 +432,7 @@ def test_a_read_the_server_answers_too_late_is_asked_again(
     monkeypatch.setattr(JetStreamContext, "get_msg", slow)
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
     assert _manifest(store, set_id)["streams"][EVENTS]["messages"] == 4
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

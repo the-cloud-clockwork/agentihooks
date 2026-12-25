@@ -163,7 +163,7 @@ async def _records(js: JetStreamContext, stream: str, state: api.StreamState) ->
     sequence = state.first_seq
     for _ in range(state.messages):
         try:
-            message = await js.get_msg(stream, seq=sequence, subject=EVERY, next=True)
+            message = await _answered(partial(js.get_msg, stream, seq=sequence, subject=EVERY, next=True))
         except NotFoundError:
             return
         found = int(message.seq)  # pyright: ignore[reportArgumentType]
