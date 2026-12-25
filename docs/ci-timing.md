@@ -2107,6 +2107,27 @@ The `tests` and `tests-docker` proofs fetch one commit by default. After the pat
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
+### Why the trust check has its own job
+
+Every call of the protected executor runs two jobs: `admission`, then the job that holds the work. A `tests` proof makes three calls, for its plan, its legs and its verdict. The two jobs stay apart by design, because one job cannot keep these properties:
+
+| Property | Where it is held |
+|---|---|
+| The result of the check picks the machine. GitHub reads `runs-on` before the first step, so a step inside the job comes too late. A refused caller still runs, on `ubuntu-latest`; a check inside the job could only fail it. | `runs-on: ${{ needs.admission.outputs.runner }}` in `.github/workflows/protected-execution.yml`, `admit` in `scripts/ci_runner_trust.py` |
+| The check reads organization membership, App ids and the authors behind a queue entry from the GitHub API. A `runs-on` expression can only compare names. | `_refusal`, `_trusted` and `_identities` in `scripts/ci_runner_trust.py` |
+| The App key of the check never enters the job that runs the code of a branch. | `_behind_guard` and `_execution_problems` in `scripts/ci_executor/authority.py`, held by `tests/test_ci_execution_authority.py` |
+| A refused caller of `tests-docker` never reaches the `anton-oss` pool, whose runners have a privileged Docker sidecar. The light and batch pools have none. | `CLASS_POOLS` in `scripts/ci_runner_trust.py` |
+
+Measured on 20 finished `tests` proofs created on 25 December 2026 from 23:19 to 23:26 UTC, in seconds. A proof with several legs counts its slowest one:
+
+| Median | Plan | Leg | Verdict |
+|---|---|---|---|
+| Wait for the `admission` runner | 8 | 9.5 | 7 |
+| Work of `admission` | 11 | 11 | 10 |
+| Wait for the runner of the work | 8 | 121 | 7 |
+
+The three checks cost such a proof a median of 64.5 seconds, waits included, and 78 at most. The longest wait for a check was 29 seconds, the longest wait of a leg for a batch runner 277.
+
 ### Type gate on a branch
 
 The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch without a pull request:
