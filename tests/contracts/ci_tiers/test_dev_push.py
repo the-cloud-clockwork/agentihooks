@@ -3,7 +3,9 @@ promotes."""
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -280,6 +282,40 @@ def test_the_short_checks_run_behind_the_protected_executor_and_the_other_jobs_t
     direct = {name: job["runs-on"] for name, job in (dev["jobs"] | checks["jobs"]).items() if "runs-on" in job}
     assert direct == dict.fromkeys(("base", "short-set", "gate"), ci_runner_trust.home("light"))
     assert lanes.problems(dev) == lanes.problems(checks) == []
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+@pytest.mark.parametrize(
+    ("file", "job", "command"),
+    [
+        ("dev-short.yml", "base", ["ci_gate_dispatch", "--help"]),
+        ("dev-push.yml", "short-set", ["ci_gate_dispatch", "--help"]),
+        ("dev-push.yml", "gate", ["ci_gate_dispatch", "--help"]),
+        ("swarm-dev-images.yml", "batch", ["swarm_dev_images", "release-tags", "2.0.0"]),
+    ],
+)
+def test_a_home_job_beside_the_short_checks_downloads_only_the_files_it_runs(
+    tmp_path: Path, file: str, job: str, command: list[str]
+) -> None:
+    steps = _workflow(file)["jobs"][job]["steps"]
+    [checkout] = [step["with"] for step in steps if str(step.get("uses", "")).startswith("actions/checkout@")]
+    assert checkout["sparse-checkout-cone-mode"] is False
+    assert checkout.get("filter") == ("tree:0" if "fetch-depth" in checkout else None)
+    for listed in checkout["sparse-checkout"].split():
+        source, target = ROOT / listed.strip("/"), tmp_path / listed.strip("/")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target)
+        else:
+            shutil.copy(source, target)
+    ran = subprocess.run(
+        [sys.executable, "-m", f"scripts.{command[0]}", *command[1:]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_ACTIONS": "true"},
+        capture_output=True,
+        text=True,
+    )
+    assert ran.returncode == 0, ran.stderr
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")

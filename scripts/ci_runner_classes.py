@@ -51,7 +51,7 @@ def check(
 ) -> list[str]:
     from scripts.ci_executor import is_candidate
 
-    held = reasons or {}
+    held: Mapping[str, str] = reasons or {}
     candidate_jobs = {
         f"{file}/{name}"
         for file, workflow in workflows.items()
@@ -101,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     policy = json.loads(Path(ACTORS).read_text())
     recorded = args.root / REASONS
-    reasons = json.loads(recorded.read_text()) if recorded.is_file() else {}
+    reasons: dict[str, str] = json.loads(recorded.read_text()) if recorded.is_file() else {}
     problems = check(workflows, json.loads((args.root / TABLE).read_text()), policy, reasons)
     jobs = sum(len(workflow.get("jobs") or {}) for workflow in workflows.values())
     print(f"Runner classes: {len(workflows)} workflows, {jobs} jobs, {len(problems)} problems")
