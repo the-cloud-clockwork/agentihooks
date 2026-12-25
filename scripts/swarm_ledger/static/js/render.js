@@ -64,11 +64,10 @@ function phaseStatus(phase) {
   return doc.phase_status[phase.id] || { state: "", label: "" };
 }
 
-function phaseState(phase) {
-  const { state, label } = phaseStatus(phase);
-  const closed = state === "done" || state === "out_of_scope";
-  if (phase.done ? !phase.out_of_scope : phase.out_of_scope || closed) return null;
-  return h("span", { class: "phase-state", text: label });
+function phaseState(item) {
+  const closed = ["done", "out_of_scope"].includes(phaseStatus(item).state);
+  if (item.done ? !item.out_of_scope : item.out_of_scope || closed) return null;
+  return h("span", { class: "phase-state", text: phaseStatus(item).label });
 }
 
 function phaseRow(item, n) {
