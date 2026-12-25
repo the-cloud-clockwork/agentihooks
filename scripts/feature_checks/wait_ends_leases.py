@@ -12,6 +12,7 @@ BUSY = "wait-ends-merged"
 NAMES = frozenset(
     {BUSY, "wait-ends-closed", "wait-ends-dequeued", "wait-ends-checks", "task-wait-ends", "reply-wait-ends"}
 )
+BEGUN_S = 10.0
 TAKEN_S = 10.0
 
 
@@ -27,12 +28,15 @@ def taken() -> bool:
 
     def slow(_: object) -> None:
         working.set()
-        done.wait(TAKEN_S * 3)
+        done.wait(BEGUN_S + TAKEN_S)
+
+    def quick(_: object) -> None:
+        return
 
     bus = cast(Bus, MemoryBus(BusConfig(backend="memory"), lambda: 0))
     declared = registry.configured(bus)
     ends = [
-        replace(reactor, handler=slow if reactor.name == BUSY else lambda _: None)
+        replace(reactor, handler=slow if reactor.name == BUSY else quick)
         for reactor in declared
         if reactor.name in NAMES
     ]
@@ -52,13 +56,13 @@ def taken() -> bool:
         serving = threading.Thread(target=hub.run_once, kwargs={"timeout_ms": 0}, daemon=True)
         serving.start()
         try:
-            at_work = working.wait(TAKEN_S)
+            at_work = working.wait(BEGUN_S)
             deadline = monotonic() + TAKEN_S
             while free() and monotonic() < deadline:
                 sleep(0.01)
             left = free()
         finally:
             done.set()
-            serving.join(TAKEN_S)
+            serving.join(BEGUN_S)
             hub.stop()
     return at_work and {reactor.name for reactor in ends} == NAMES and not left

@@ -63,7 +63,8 @@ Every reactor runs on a loop of its own, so a reactor at work never holds back a
 a lease tries it every five seconds. A stopping hub gives each lease back when that reactor's loop ends; a reactor still
 at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
 handled nothing rests as long as its round took, and at least two seconds. The first read of a hub that has just started
-opens the bus view of every swarm, which has taken up to 28 seconds; the leases are taken meanwhile, the events wait.
+opens the bus view of every swarm. First reads of 3 to 28 seconds were measured on 25 December 2026; the leases are
+taken meanwhile, the events wait.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 `agentihooks hub run --once` serves every reactor in turn.
