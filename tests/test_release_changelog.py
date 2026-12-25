@@ -1,6 +1,8 @@
 import io
 import json
+import os
 import subprocess
+import sys
 from email.message import Message
 from http.client import IncompleteRead
 from pathlib import Path
@@ -599,6 +601,65 @@ def test_main_insert_writes_the_section_into_the_changelog(tmp_path):
     changelog.write_text(HEAD + V1)
     assert rc.main(["insert", str(section), str(changelog)]) == 0
     assert changelog.read_text() == HEAD + V2 + "\n" + V1
+
+
+def _edited_notes(tmp_path: Path, notes: str, section: str) -> str:
+    workflow = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/changelog.yml").read_text())
+    job = workflow["jobs"]["changelog"]
+    assert job["steps"][0]["with"]["fetch-depth"] == 0
+    step = next(step for step in job["steps"] if step.get("name") == "Add the explanations to the release notes")
+    (tmp_path / "scripts").symlink_to(Path(rc.__file__).parent)
+    (tmp_path / "section.md").write_text(section)
+    (tmp_path / "body.md").write_text(notes)
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "python").symlink_to(sys.executable)
+    gh = tools / "gh"
+    gh.write_text(
+        '#!/bin/bash\nset -euo pipefail\nif [[ "$2" == view ]]; then cat body.md; else cp "${@: -1}" edited.md; fi\n'
+    )
+    gh.chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "TAG": "v1.0.2"}
+    env["GITHUB_REPOSITORY"] = "org/repo"
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True, timeout=60)
+    return (tmp_path / "edited.md").read_text()
+
+
+@pytest.mark.feature("release-notes-explanations-fit-limit")
+def test_explanations_that_fit_are_added_to_the_release_notes_unchanged(repo: Path) -> None:
+    _promote(repo, _commit(repo, "Base (#1)"), "v1.0.1")
+    section = rc.render_release("v1.0.2", "2026-10-28", [(_change(9), "New."), (_change(8), "Old.")])
+    notes = "## Changelog\n\n### Fixed\n\n- a fix\n\n\n**Full Changelog**: x\n"
+    assert _edited_notes(repo, notes, section) == (
+        notes + "\n## Change explanations\n\n" + section.removeprefix("## v1.0.2 · 2026-10-28\n")
+    )
+
+
+@pytest.mark.feature("release-notes-explanations-fit-limit")
+def test_explanations_over_the_github_limit_keep_the_newest_whole_and_count_the_rest(repo: Path) -> None:
+    _promote(repo, _commit(repo, "Base (#1)"), "v1.0.1")
+    entries = [(_change(number), f"{number} {'x' * 300}") for number in range(1600, 1000, -1)]
+    notes = "## Changelog\n\n### Security\n\n- a repair\n\n"
+
+    edited = _edited_notes(repo, notes, rc.render_release("v1.0.2", "2026-10-28", entries))
+
+    kept = edited.count("\n### 2026-10-28 ")
+    whole = rc.render_release("v1.0.2", "2026-10-28", entries[:kept]).removeprefix("## v1.0.2 · 2026-10-28\n")
+    assert 0 < kept < 600
+    assert 124_000 < len(edited) <= 125_000
+    assert edited == (
+        f"{notes}\n## Change explanations\n\n{whole}\n"
+        f"{600 - kept} older entries were left out to fit the size GitHub accepts; "
+        "[every entry of this release](https://github.com/org/repo/compare/v1.0.1...v1.0.2)"
+        " stands in RELEASES.md on the changelog branch.\n"
+    )
+
+
+@pytest.mark.feature("release-notes-explanations-fit-limit")
+def test_release_notes_with_no_room_for_an_explanation_stay_as_they_are(repo: Path) -> None:
+    _promote(repo, _commit(repo, "Base (#1)"), "v1.0.1")
+    notes = f"## Changelog\n\n### Fixed\n\n- {'x' * 124_900}\n"
+    assert _edited_notes(repo, notes, rc.render_release("v1.0.2", "2026-10-28", [(_change(), "New.")])) == notes
 
 
 def _explain(monkeypatch, tmp_path, tag, pulls):

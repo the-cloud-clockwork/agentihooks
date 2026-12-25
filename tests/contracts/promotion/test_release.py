@@ -160,6 +160,70 @@ def test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry(
     assert f"\n{600 - kept} older entries were left out " in notes
 
 
+@pytest.mark.feature("promotion-names-unpublished-tag")
+@pytest.mark.parametrize(
+    ("releases", "warning"),
+    [
+        ("v1.0.2\nv1.0.0\n", "::warning title=Tag without a release::v1.0.1 of main has no GitHub release\n"),
+        ("v1.0.2\nv1.0.1\nv1.0.0\n", ""),
+        (None, "::warning title=Tag without a release::the GitHub releases could not be read\n"),
+    ],
+    ids=["unpublished", "all-published", "unreadable"],
+)
+def test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release(
+    tmp_path: Path, releases: str | None, warning: str
+) -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())["jobs"]["promote"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Create the release with generated notes")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    for tag in ("v1.0.0", "v1.0.1", "v1.0.2-rc1", "v1.0.3"):
+        _commit(repo, {"file": tag}, tag)
+        _git(repo, "tag", tag)
+    _git(repo, "checkout", "-q", "-b", "side", "v1.0.0")
+    _commit(repo, {"file": "side"}, "side")
+    _git(repo, "tag", "v0.9.9")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "scripts").symlink_to(ROOT / "scripts")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    listed = tmp_path / "releases"
+    if releases is not None:
+        listed.write_text(releases)
+    gh = tools / "gh"
+    gh.write_text(
+        "#!/bin/bash\nset -euo pipefail\n"
+        'case "$1 $2" in\n'
+        '  "release list") cat "$RELEASES" ;;\n'
+        '  "release view") exit 1 ;;\n'
+        '  "release create") echo "created $3" >> "$CALLS" ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    calls = tmp_path / "calls"
+    result = subprocess.run(
+        ["/bin/bash", "-e", "-c", step["run"]],
+        cwd=repo,
+        env={
+            **os.environ,
+            **_GIT_ENV,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "RELEASES": str(listed),
+            "CALLS": str(calls),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REPOSITORY": "the-cloud-clockwork/agentihooks",
+            "RELEASE_SHA": "main",
+            "NEXT": "1.0.3",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == warning
+    assert calls.read_text() == "created v1.0.3\n"
+
+
 @pytest.mark.parametrize("api_status", [0, 1])
 def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, api_status):
     step = next(
