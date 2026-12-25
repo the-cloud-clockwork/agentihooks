@@ -13,6 +13,8 @@
     "tests/hive/test_compare_parity.py::test_a_hive_lacking_a_hive_name_the_workstation_lists_is_red",
     "tests/hive/test_compare_parity.py::test_a_hive_name_one_of_two_hives_lacks_is_red_between_them",
     "tests/hive/test_compare_parity.py::test_each_table_holds_exact_names_with_a_reason_and_none_a_hive_must_get",
-    "tests/hive/test_compare_parity.py::test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts"
+    "tests/hive/test_compare_parity.py::test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts",
+    "tests/hive/test_compare_equal_check.py::test_the_registered_check_reads_an_equal_hive_and_a_missing_needed_name",
+    "tests/hive/test_compare_equal_check.py::test_the_registered_check_fails_once_a_table_changes_the_answer"
   ]
 }
