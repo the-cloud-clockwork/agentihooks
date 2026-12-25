@@ -5,6 +5,12 @@ from scripts.swarm_ledger import ports
 
 class Swarm(ports.Swarm):
     @property
+    def agent_reads(self) -> ModuleType:
+        from scripts.swarm import agent_reads
+
+        return agent_reads
+
+    @property
     def naming(self):
         from scripts.swarm import naming
 
