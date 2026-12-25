@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from nats.errors import NoServersError
+from nats.errors import TimeoutError as BusTimeout
 
 from scripts.events import nats_batch
 from scripts.events.config import BusConfig
@@ -136,6 +137,51 @@ def test_keys_that_came_in_one_answer_are_not_asked_for_again(
     monkeypatch.setattr(records, "at_once", noted)
     assert client.mget("a", "b") == ["1", "1"] and client.mget("c", "d", "e") == [None] * 3
     assert asked == [2, 3]
+
+
+def lose_the_answer(
+    records: Answering, monkeypatch: pytest.MonkeyPatch, stored: bool, change: Callable[[], object]
+) -> None:
+    """Lose the answer to each commit of records after change was made: once the server stored the commit or, without
+    stored, before it was sent."""
+    publish = records._publish
+
+    async def lost(messages: Any, name: str) -> None:
+        if stored:
+            await publish(messages, name)
+        await asyncio.to_thread(change)
+        raise BusTimeout
+
+    monkeypatch.setattr(records, "_publish", lost)
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("held", [3, 500], ids=["small", "split"])
+def test_a_claim_of_one_field_is_told_as_stored_though_others_changed_the_shared_hash(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, held: int
+) -> None:
+    client.hset("claims", mapping={f"task-{number}": "1" for number in range(held)})
+    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+
+    def change() -> None:
+        for number in range(4):
+            other.hset("claims", f"later-{number}", "1")
+
+    lose_the_answer(records, monkeypatch, True, change)
+    assert client.hsetnx("claims", "mine", "1") == 1
+    assert other.hsetnx("claims", "mine", "1") == 0
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_claim_that_was_never_stored_is_told_as_failed_though_another_wrote_the_same_value(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.hset("claims", "task", "1")
+    other = StoreClient(None, lambda: Answering(records.bus, records.bucket))
+    lose_the_answer(records, monkeypatch, False, lambda: other.hsetnx("claims", "mine", "1"))
+    with pytest.raises(StoreSilent):
+        client.hsetnx("claims", "mine", "1")
+    assert other.hget("claims", "mine") == "1"
 
 
 @pytest.fixture
