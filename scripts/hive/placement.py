@@ -38,6 +38,7 @@ UNRANKED = math.inf
 SPREAD = "spread"
 PLACED = "placed"
 MEMORY_ROOM = "memory_room"
+SEAT_ROOMS = "seat_rooms"
 FIRST_RELEASE: dict[str, str] = {"expert": "2.17.1181"}
 OUTDATED = "it runs release {release}, older than {floor}, the first release that hosts {role}"
 

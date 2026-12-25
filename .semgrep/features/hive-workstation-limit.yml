@@ -3,9 +3,9 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Ordered 2026-12-23, at most 20 agents run on the workstation: the hub admission, the placement load and the local
-      launch path must each read reports.sessions_on, the count of every session there, and never only the swarm's own
-      worker records, which let 31 sessions run under the limit.
+      Ordered 2026-12-23, at most 20 agents run on the workstation: the hub admission and the placement load must read
+      reports.sessions_on, the count of every session there, and both local paths must bound their worker slots with
+      local_slots.workstation_bound, never only by the swarm's own worker records, which let 31 sessions run there.
     patterns:
       - pattern-either:
           - patterns:
@@ -33,6 +33,24 @@ rules:
               - pattern-not: |
                   def _workstation_room(...):
                     ...
+                    $MAXIMUM = local_slots.workstation_bound(...)
+                    ...
+          - patterns:
+              - pattern: |
+                  def reserve_room(...):
+                    ...
+              - pattern-not: |
+                  def reserve_room(...):
+                    ...
+                    $BOUND = local_slots.workstation_bound(...)
+                    ...
+          - patterns:
+              - pattern: |
+                  def workstation_bound(...):
+                    ...
+              - pattern-not: |
+                  def workstation_bound(...):
+                    ...
                     $OUTSIDE = max(0, reports.sessions_on(...) - $RUNNING)
                     ...
     paths:
@@ -40,4 +58,5 @@ rules:
         - /scripts/hive/launch.py
         - /scripts/hub/admission.py
         - /scripts/swarm/controller.py
+        - /scripts/swarm/local_slots.py
         - '*.test.py'

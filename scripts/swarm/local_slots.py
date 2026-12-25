@@ -76,6 +76,22 @@ def maximum(store: RedisStore, slug: str, ceiling: int) -> int:
     return bound if cap is None else min(bound, cap)
 
 
+def workstation_bound(
+    store: RedisStore, machine: str, lane: str, bound: int, running: int, reading: dict[str, Any] | None
+) -> int:
+    from scripts.hive import ceiling, registry, reports
+    from scripts.swarm import readiness
+
+    hive = registry.show(store.redis, machine)
+    if machine != readiness.ROOT or lane in (MASTER, SLAVE) or hive is None:
+        return bound
+    top = ceiling.ceiling(hive["max_agents"], reading)
+    if top is None:
+        return bound
+    outside = max(0, reports.sessions_on(store, machine, reading) - running)
+    return min(bound, max(0, top - outside))
+
+
 def claim(
     store: RedisStore, machine: str, slug: str, task: str, name: str, local_max: int, cache: PassCache | None = None
 ) -> int:
