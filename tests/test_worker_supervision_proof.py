@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.integration.swarm_node import container_case
 from tests.integration.swarm_node import supervision_proof as proof
 
 
@@ -263,3 +264,19 @@ def test_a_readiness_timeout_keeps_the_snapshot_error_and_unavailable_evidence(
     assert "processes:\nunavailable: " in message
     assert "partial" not in message
     assert "logs:\nno such container" in message
+
+
+@pytest.mark.feature("worker-proof-checkpoint-budget")
+@pytest.mark.parametrize("mode", ["complete", "natural"])
+def test_a_case_that_must_checkpoint_has_ten_seconds_inside_the_proof_wait(mode):
+    budget = container_case.checkpoint_seconds(mode)
+
+    assert budget >= 10
+    assert 2 + budget + 3 * 1 + 1 < proof.SHUTDOWN_WAIT_SECONDS
+
+
+@pytest.mark.feature("worker-proof-checkpoint-budget")
+def test_a_case_that_must_end_incomplete_keeps_its_short_budget():
+    budgets = {mode: container_case.checkpoint_seconds(mode) for mode in ("late", "missing", "forced")}
+
+    assert budgets == {"late": 0.8, "missing": 0.8, "forced": 3}
