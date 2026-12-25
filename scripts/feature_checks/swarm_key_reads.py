@@ -13,9 +13,13 @@ HELD = {
 }
 
 
+def _kind(key: str) -> str:
+    return "string" if key in HELD else "none"
+
+
 def _store() -> mock.Mock:
     store = mock.Mock(spec=["type", "get"])
-    store.type.side_effect = lambda key: "string" if key in HELD else "none"
+    store.type.side_effect = _kind
     store.get.side_effect = HELD.get
     return store
 
