@@ -107,6 +107,13 @@ def _offline_write(ledger: Any, slug: str, ops: list[dict[str, Any]], service: b
         raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
 
 
+def _failure(slug: str, text: str) -> SwarmError:
+    """The ledger error that the exit ``text`` of a ledger call stands for."""
+    refused = text.startswith("server refused: 4")
+    error = LedgerRefused if refused else LedgerUnreachable if text.startswith(UNREACHABLE) else SwarmError
+    return error(f"ledger {slug}: {text}")
+
+
 def _accepted(slug, state):
     if "queued" in state:
         raise LedgerUnreachable(f"ledger {slug}: the server is not answering, the post waits in the local outbox")
@@ -182,12 +189,10 @@ class LedgerClient:
             from scripts.tick import view
 
             view.stopped(exc.__context__)
-            refused = str(exc).startswith("server refused: 4")
-            unreachable = str(exc).startswith(UNREACHABLE)
-            if unreachable and held_offline and ops:
+            error = _failure(slug, str(exc))
+            if isinstance(error, LedgerUnreachable) and held_offline and ops:
                 return _offline_write(ledger, slug, ops, service)
-            error = LedgerRefused if refused else LedgerUnreachable if unreachable else SwarmError
-            raise error(f"ledger {slug}: {exc}") from exc
+            raise error from exc
         if state.get("rejected"):
             raise LedgerRefused(f"ledger {slug} refused: {_refusal_detail(slug, state)}")
         if ops:
