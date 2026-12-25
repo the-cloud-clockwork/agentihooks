@@ -108,6 +108,25 @@ def test_a_sibling_takes_the_offer_of_a_pod_that_died_while_asking(rig: SimpleNa
     runtime.spawn.assert_called_once()
 
 
+@pytest.mark.feature("hive-pod-owner-acts")
+def test_a_sibling_never_takes_over_the_launch_of_a_pod_that_went_quiet(
+    rig: SimpleNamespace, acting: list[str]
+) -> None:
+    left = {"state": "launching", "owner": "hive-a", "member": "pod-0", "name": "agent-a"}
+    rig.bus.state("spoke-work").create(claim_key(rig.event), json.dumps(left).encode())
+    presence.beat(rig.bus, "hive-a", rig.clock.now)
+    tasks, runtime = Mock(), Mock()
+    acting[0] = "pod-1"
+    sibling = spoke_of(rig, tasks, runtime)
+
+    rig.clock.now += presence.TTL_MS
+    assert sibling.poll() == "uncertain"
+    assert presence.pod_lost(rig.bus, "hive-a", "pod-0", rig.clock.now)
+    tasks.request.assert_not_called()
+    runtime.spawn.assert_not_called()
+    assert claim(rig) == left
+
+
 def kept_under_the_old_key(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     """A launch this hive left pending on a release that did not name its pods."""
     monkeypatch.setenv(pod_identity.SETTING, "false")

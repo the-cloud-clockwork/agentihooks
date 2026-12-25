@@ -240,6 +240,20 @@ def test_orders_left_for_the_sibling_never_hide_the_ones_behind_them(pods: Simpl
 
 
 @pytest.mark.feature("hive-pod-owner-acts")
+def test_a_reap_with_no_readable_generation_never_stops_the_orders_behind_it(pods: SimpleNamespace) -> None:
+    ours = running(pods.store, "pod-1")
+    broken = CommandOrder(f"reap:{ours.name}:{ours.execution_id}:x", "reap", SLUG, ours.name)
+    asked = order("nudge", ours)
+    pods.orders.command(HIVE, broken)
+    pods.orders.command(HIVE, asked)
+
+    poll(pods, "pod-1", runtime(ours.name))
+
+    assert pods.orders.command_ack(HIVE, broken.id).failure == "identity"
+    assert pods.orders.command_ack(HIVE, asked.id).status == "done"
+
+
+@pytest.mark.feature("hive-pod-owner-acts")
 def test_the_switch_off_acts_on_every_order_as_before(pods: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(pod_identity.SETTING, "false")
     unnamed = running(pods.store, "")

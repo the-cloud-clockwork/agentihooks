@@ -287,11 +287,11 @@ class Consumer:
         store: Any = self.store
         slug, targets, pod = order.slug or store.names.slug_of(order.name), _targets(order), ""
         if targets:
-            execution, _, generation = targets[-1].partition(":")
+            execution = targets[-1].partition(":")[0]
             agent = store.execution_or_none(slug, execution) if slug else None
             if agent is None:
                 return False
-            launch = self.orders.launch_receipt(self.hive, slug, execution, int(generation or agent.generation))
+            launch = self.orders.launch_receipt(self.hive, slug, execution, agent.generation)
             raw = store.redis.hget(launch, "ack")
             pod = agent.member or (pod_identity.named(json.loads(raw).get("execution", {})) if raw else "")
         if not pod and self._expired(sent_at):

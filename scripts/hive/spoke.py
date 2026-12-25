@@ -272,9 +272,10 @@ class Spoke:
         hive, now = prior.get("owner"), self.clock()
         if presence.lost(self.bus, hive, now):
             return None
-        if (pod := pod_identity.named(prior)) and presence.pod_lost(self.bus, hive or "", pod, now):
-            return None
-        return "uncertain" if state == "launching" else "busy"
+        if state == "launching":
+            return "uncertain"
+        pod = pod_identity.named(prior)
+        return None if pod and presence.pod_lost(self.bus, hive or "", pod, now) else "busy"
 
     def _own(self, claim: dict[str, Any]) -> bool:
         """Whether this pod wrote the claim, or its hive did before it named its pods."""

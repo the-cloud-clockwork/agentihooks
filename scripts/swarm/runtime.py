@@ -1751,7 +1751,7 @@ class HerdrRuntime:
         }
         return {**local, **managed}
 
-    def _holds(self, agent: AgentRecord) -> bool:
+    def _in_own_pane(self, agent: AgentRecord) -> bool:
         """Whether the agent's pane is open on this pod and is its own; pods of one hive number their panes alike."""
         found = self._get(pane_target(agent))
         return found is not None and _owns(found, agent)
@@ -1776,7 +1776,7 @@ class HerdrRuntime:
 
                 InboxStore(connect().redis).send(BY, agent.name, text, fyi=True)
                 return
-            if pod_identity.enabled() and not self._holds(agent):
+            if pod_identity.enabled() and not self._in_own_pane(agent):
                 return f"pane {pane_target(agent)} does not hold {agent.name}"
             self.herdr(["agent", "prompt", pane_target(agent), marked(text)])
         except Exception as exc:
