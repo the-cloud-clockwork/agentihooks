@@ -290,7 +290,7 @@ def test_a_gate_starts_the_mutation_run_of_its_own_head_and_base(
     other = {"status": "in_progress", "conclusion": None, "display_title": "Proofs"}
     asked, ran = _listed(monkeypatch, [other])
     said = f"Started the mutation run on {commits[2]} for everything since {commits[1]}"
-    command = ["start-mutation", "--repository", REPOSITORY, "--base", commits[1], "--head", commits[2]]
+    command = ["start-mutation", "--repository", REPOSITORY, "--before", commits[1], "--head", commits[2]]
     assert gate.main(command) == 0
     assert capsys.readouterr().out == f"{said}\n"
     assert asked == ["repos/o/r/actions/workflows/proofs.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"]
