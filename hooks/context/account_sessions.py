@@ -364,6 +364,13 @@ def local_processes(proc: Path = _PROC) -> dict[str, dict[int, str]]:
     return {"claude": live_sessions(proc, handed_off_pids()), "codex": sessions | executions}
 
 
+def open_processes(processes: Mapping[str, Mapping[int, str]], proc: Path = _PROC) -> dict[str, list[int]]:
+    """The pids of every session still open by harness: the given ones, and each Claude session that handed off its
+    work, which holds no account slot but runs until it is closed."""
+    handed = {pid for pid in handed_off_pids() if _is_interactive_claude(pid, proc)}
+    return {harness: sorted({*found, *(handed if harness == "claude" else ())}) for harness, found in processes.items()}
+
+
 def handed_off_pids() -> set[int]:
     from hooks.context.broadcast import _load_sessions
 

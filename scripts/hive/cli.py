@@ -672,11 +672,15 @@ def _ceiling_columns(record: Any, reading: Any) -> tuple[str, str]:
 
 
 def _list() -> None:
-    from scripts.hive import headroom, join_report, rollout_halts
+    from scripts.hive import headroom, join_report, reports, rollout_halts
+    from scripts.swarm.store import RedisStore
 
     now = now_ms()
     redis = redis_client()
     hives = registry.hives(redis)
+    readings = {record["id"]: headroom.read(redis, record["id"], now) for record in hives}
+    store = RedisStore(redis)
+    counted = reports.census(readings, (agent for slug in store.slugs() for agent in store.agents(slug)))
     reported: dict[str, list[dict[str, Any]]] = {
         record["id"]: join_report.live(redis, record["id"]) for record in hives
     }
@@ -684,12 +688,13 @@ def _list() -> None:
     for record in hives:
         state = "live" if registry.live(record, now) else "stale"
         excluded = ",".join(record["excluded"]) or "none"
-        top, room = _ceiling_columns(record, headroom.read(redis, record["id"], now))
+        top, room = _ceiling_columns(record, readings[record["id"]])
         label = f"\tname={record['name']}" if record["name"] != record["id"] else ""
         workers = _workers(reported, local, record)
         print(
             f"{record['id']}{label}\t{state}\tui={record['ui']}"
-            f"\tworkers={workers} of {top}\texcluded={excluded}\t{room}"
+            f"\tworkers={workers} of {top}\tagents={sum(counted[record['id']].values())}"
+            f"\texcluded={excluded}\t{room}"
             f"\trelease={record['version'] or 'unknown'}"
         )
         for member, entry in sorted(record.get("members", {}).items()):

@@ -46,6 +46,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         return None
     cpus = os.cpu_count() or 1
     usage = _usage(proc, cpus, previous)
+    processes = account_sessions.local_processes()
     return {
         "cpus": cpus,
         "load1": load1,
@@ -59,9 +60,20 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         **pod,
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
-        "agents": {harness: len(pids) for harness, pids in account_sessions.local_processes().items()},
+        "agents": {harness: len(pids) for harness, pids in processes.items()},
+        "sessions": _sessions(processes, proc),
         "pending": 0,
         "measured_at": now_ms,
+    }
+
+
+def _sessions(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, list[str]]:
+    """The agent name of every open Claude and Codex session by harness, empty for a session that carries none."""
+    from scripts.terminate_agent import agent_environ
+
+    return {
+        harness: sorted(agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0] for pid in pids)
+        for harness, pids in account_sessions.open_processes(processes, proc).items()
     }
 
 
@@ -183,6 +195,11 @@ def joined(readings: list[parts.Part]) -> parts.Part:
     agents: list[dict[str, int]] = [part.get("agents", {}) for part in readings]
     harnesses = sorted({harness for counts in agents for harness in counts})
     whole["agents"] = {harness: sum(counts.get(harness, 0) for counts in agents) for harness in harnesses}
+    named: list[dict[str, list[str]]] = [part.get("sessions", {}) for part in readings]
+    whole["sessions"] = {
+        harness: sorted(name for names in named for name in names.get(harness, []))
+        for harness in sorted({harness for names in named for harness in names})
+    }
     whole["measured_at"] = max(part["measured_at"] for part in readings)
     return whole
 
