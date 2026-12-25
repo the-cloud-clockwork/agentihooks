@@ -1,0 +1,23 @@
+{
+  "id": "every-master-claude-ai-route",
+  "origin": "operator",
+  "operator_words": "All my masters now will run there no exceptions. And all the nasters will use the same claude-ai not token. All masters uses interactive login. Period.",
+  "ordered_at": "2026-12-07",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat",
+  "behaviour": "Every Claude master, the front door and master 2, 3 and up alike, launches and resumes with the claude ai route, whatever route its task orders, whatever account its record names and however spent the declared master account is; its record says interactive and desires interactive. A login that is missing, spent or refused refuses the launch, never a token. A named Claude launch under the master profile is forced the same way by init-agent, while a slave, an unnamed launch, another profile and Codex keep their route. A backend master reopens only while a stored login has room, and the live check fails for any live Claude master on no stored login.",
+  "seam": "front_door_route.check through init_agent and HerdrRuntime.spawn and resume, HerdrRuntime._route_kind, swarm.resume.blocker, routing.claude_ai.launch_claude and feature_checks.front_door_login",
+  "tests": [
+    "tests/swarm/test_every_master_route.py::test_every_named_claude_launch_under_the_master_profile_takes_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_slave_an_unnamed_launch_another_profile_and_codex_keep_their_route",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_spawns_on_the_login_whatever_route_its_task_orders",
+    "tests/swarm/test_every_master_route.py::test_a_spent_declared_account_never_moves_a_master_to_a_token",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_recorded_on_a_token_resumes_on_the_login",
+    "tests/swarm/test_every_master_route.py::test_a_slave_under_the_master_profile_keeps_the_account_of_its_master",
+    "tests/swarm/test_every_master_route.py::test_a_resumed_slave_keeps_the_account_of_its_master",
+    "tests/swarm/test_every_master_route.py::test_a_backend_master_reopens_only_while_a_stored_login_has_room",
+    "tests/swarm/test_every_master_route.py::test_only_a_launch_with_an_agent_name_claims_the_master_slot",
+    "tests/swarm/test_every_master_route.py::test_a_live_backend_master_on_no_stored_login_fails_the_live_check"
+  ],
+  "semgrep_rule": "feature-master-no-token-route",
+  "live_check": ["python", "-m", "scripts.feature_checks.front_door_login"]
+}
