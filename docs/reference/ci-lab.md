@@ -3011,6 +3011,14 @@ of every other grade.
 reads three inputs at that revision from the git mirror and passes them to
 `scripts.ci_lab.static_gates.discover`:
 
+A gate run and the promotion pull request into `main` leave out a step of the grader revision when the graded commit
+removed it (`scripts.ci_lab.removed_steps`), as GitHub does, which grades with the commit's own steps. All of
+these must hold: the commit's workflow has no gate step of that name, the step runs a Python script the base's
+tree holds, every such script is gone from the commit's tree, and no workflow file of the commit names one of
+them. The check text of the job and of `required` names each step left out. A script gone while its step stays
+is graded and fails on the missing file, a removed step that runs no such script stays graded, and every other
+pull request or hotfix grade runs each step of its base.
+
 A pull request or hotfix head resolved against the test merge GitHub built for its pull request reads its static
 gate's head files and its tree from that merge commit instead of the bare head, and its units diff against the
 merge's first parent instead of the git merge base of head and base. That same protected parent supplies the
