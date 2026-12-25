@@ -17,14 +17,16 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_gate_dispatch import graded
+from scripts.ci_gate_dispatch import graded, short_runs
 
 HOST = "ghcr.io"
 OWNER = "the-cloud-clockwork"
@@ -41,6 +43,7 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CLOCK = "%Y%m%d%H%M%S"
 WINDOW = timedelta(minutes=35)
 HIVE_WINDOW = timedelta(hours=3)
+PAUSE = timedelta(minutes=2)
 HISTORY = 2000
 TIMEOUT_S = 60
 ACCEPT = "application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json"
@@ -82,6 +85,12 @@ class HiveBatch:
 class LabMove:
     commit: str
     time: datetime
+
+
+@dataclass(frozen=True)
+class Outcome:
+    text: str
+    due: datetime | None = None
 
 
 def _run(*command: str) -> str:
@@ -178,6 +187,11 @@ def held(last: Batch | HiveBatch | None, candidate: Batch | HiveBatch, window: t
     return None
 
 
+def due(last: Batch | HiveBatch | None, candidate: Batch | HiveBatch, window: timedelta = WINDOW) -> datetime | None:
+    """When a held candidate is published, or None when it carries nothing new."""
+    return None if last is None or last.digests == candidate.digests else last.time + window
+
+
 def write_tags(chart: Path, swarm: str, worker: str) -> None:
     """Replace the chart's own dev tag of both service images, or fail when either is not there exactly once."""
     values = chart / "values.yaml"
@@ -225,28 +239,59 @@ def _push(commit: str, pack: Callable[[Path, Path], Path]) -> None:
         _run("helm", "push", str(pack(root / SOURCE, root)), f"oci://{HOST}/{OWNER}/charts")
 
 
-def publish(repository: str, now: datetime) -> str:
+def publish(repository: str, now: datetime) -> Outcome:
     last = last_batch()
     commit = newest_pair(repository, _history(), last)
     if commit is None:
-        return "Nothing published: no newer commit has a green short set and both images"
+        return Outcome("Nothing published: no newer commit has a green short set and both images")
     batch = Batch(commit, digest(SWARM, f"dev-{commit[:7]}"), digest(WORKER, f"sha-{commit}"), now)
     if reason := held(last, batch):
-        return f"Nothing published: {reason}"
+        return Outcome(f"Nothing published: {reason}", due(last, batch))
     _push(commit, lambda chart, destination: package(batch, chart, destination))
-    return f"Published {batch.version} from {commit}: swarm {batch.swarm}, jump {batch.worker}"
+    return Outcome(f"Published {batch.version} from {commit}: swarm {batch.swarm}, jump {batch.worker}")
 
 
-def publish_hive(repository: str, now: datetime) -> str:
+def publish_hive(repository: str, now: datetime) -> Outcome:
     last = last_hive_batch()
     commit = newest_hive(repository, _history(), last)
     if commit is None:
-        return "No hive chart published: no newer commit has a green short set and a hive image"
+        return Outcome("No hive chart published: no newer commit has a green short set and a hive image")
     batch = HiveBatch(commit, digest(HIVE, f"dev-{commit}"), now)
     if reason := held(last, batch, HIVE_WINDOW):
-        return f"No hive chart published: {reason}"
+        return Outcome(f"No hive chart published: {reason}", due(last, batch, HIVE_WINDOW))
     _push(commit, lambda chart, destination: package_hive(batch, chart, destination))
-    return f"Published hive chart {batch.version} from {commit}: hive {batch.image}"
+    return Outcome(f"Published hive chart {batch.version} from {commit}: hive {batch.image}")
+
+
+def _attempt[T](call: Callable[[], T]) -> T | None:
+    try:
+        return call()
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"Tried again in the next round: {error}", flush=True)
+        return None
+
+
+def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Callable[[float], None]) -> None:
+    """Publish again until no chart waits for its window and no image is being built, or a newer push takes over."""
+    while True:
+        runs = _attempt(partial(short_runs, repository))
+        own = max((run["run_number"] for run in runs or [] if run["head_sha"] == head), default=None)
+        if own is not None and any(run["run_number"] > own for run in runs or []):
+            print("A newer push publishes from here")
+            return
+        pending = runs is None or any(run["status"] != "completed" for run in runs)
+        wait = PAUSE
+        for send in (publish, publish_hive):
+            outcome = _attempt(partial(send, repository, now()))
+            if outcome:
+                print(outcome.text, flush=True)
+            if outcome is None or outcome.due:
+                pending = True
+            if outcome and outcome.due:
+                wait = min(wait, outcome.due - now())
+        if not pending:
+            return
+        sleep(max(wait.total_seconds(), 1))
 
 
 def last_lab_move() -> LabMove | None:
@@ -297,13 +342,21 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_parser("publish")
     actions.add_parser("publish-hive")
     actions.add_parser("move-lab")
+    actions.add_parser("follow").add_argument("--head", required=True)
     actions.add_parser("release-tags").add_argument("version")
     args = parser.parse_args(argv)
     if args.action == "release-tags":
         write_tags(Path(SOURCE), args.version, args.version)
         return 0
-    send = {"publish": publish, "publish-hive": publish_hive, "move-lab": move_lab}[args.action]
-    outcome = send(os.environ["GITHUB_REPOSITORY"], datetime.now(UTC))
+    repository = os.environ["GITHUB_REPOSITORY"]
+    if args.action == "follow":
+        follow(repository, args.head, now=lambda: datetime.now(UTC), sleep=time.sleep)
+        return 0
+    if args.action == "move-lab":
+        outcome = move_lab(repository, datetime.now(UTC))
+    else:
+        send = {"publish": publish, "publish-hive": publish_hive}[args.action]
+        outcome = send(repository, datetime.now(UTC)).text
     print(outcome)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as output:

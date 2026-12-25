@@ -15,8 +15,9 @@ concurrency:
 jobs:
   batch:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 330
     permissions:
+      actions: read
       checks: read
       contents: read
       packages: write
@@ -51,3 +52,10 @@ jobs:
         run: |
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           python -m scripts.swarm_dev_images move-lab
+      - name: Publish what the last push still waits for, until a newer push takes over
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          python -m scripts.swarm_dev_images follow --head "$GITHUB_SHA"

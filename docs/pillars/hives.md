@@ -6297,7 +6297,8 @@ release version such as `2.17.467` nor `dev` fails the render; at `dev` the hook
 
 #### Hives on dev
 
-The Swarm dev images workflow publishes a hive chart `0.2.0-dev.BATCHTIME` at most once in three hours. It takes the
+The Swarm dev images workflow publishes a hive chart `0.2.0-dev.BATCHTIME` at most once in three hours. The
+run of the last push stays until the chart is due, so it comes out also when no push follows. It takes the
 newest dev commit with a green short set and a hive image, and carries that image's digest in `workers.devImage`, so
 chart and image are one version. A hive follows it with the chart range `>=0.2.0-0 <0.2.0` and returns to the release
 with `*`. The worker and the hook Jobs run `workers.devImage` instead of `workers.image.tag`. Never set it in an
