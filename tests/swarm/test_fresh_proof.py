@@ -75,6 +75,7 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
     assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
 
 
+@pytest.mark.timeout(180)
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_every_registered_check_passes_on_the_code_that_registers_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
