@@ -88,6 +88,17 @@ def test_a_batch_that_breaks_once_and_then_passes_is_a_flake(tmp_path: Path) -> 
 
     assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", True, 2), verdict.log.read_text()
     assert set(verdict.durations) == {TEST}
+    [row] = verdict.flakes
+    assert row["errors"] == ["the test run broke: no worker finished collecting"]
+
+
+@pytest.mark.feature("lab-broken-batch-is-red")
+def test_a_file_that_kills_its_worker_is_red_beside_a_healthy_file_on_two_workers(tmp_path: Path) -> None:
+    healthy = "tests/test_healthy.py"
+
+    verdict = _run(tmp_path, {healthy: PASSES, MODULE: KILLS_ITS_WORKER}, (healthy, MODULE), 2)
+
+    assert (verdict.outcome, verdict.attempts) == ("failed", 2), verdict.log.read_text()
 
 
 @pytest.mark.feature("lab-broken-batch-is-red")

@@ -203,7 +203,8 @@ def flake_rows(first: Attempt, batch: Sequence[str]) -> list[dict[str, Any]]:
     ledger = first.folder / "flakes.jsonl"
     rows = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.is_file() else []
     if not rows:
-        error = f"pytest exited with code {first.code}"
+        broken = _broken(first.folder) if first.code == BROKE else ""
+        error = f"the test run broke: {broken}" if broken else f"pytest exited with code {first.code}"
         rows = [{"test": node, "errors": [error], "tracebacks": []} for node in _nodes(batch)]
     return [{**row, "attempts": 2, "outcome": "flaky"} for row in rows]
 

@@ -21,13 +21,13 @@ class Record:
 
     def __init__(self, path: Path) -> None:
         self.path = path
-        self.collections = 0
+        self.reported = False
         self.collected: dict[str, None] = {}
         self.ended: set[str] = set()
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, ids: Iterable[str]) -> None:
-        self.collections += 1
+        self.reported = True
         self.collected.update(dict.fromkeys(ids))
 
     def pytest_runtest_logfinish(self, nodeid: str) -> None:
@@ -35,7 +35,7 @@ class Record:
 
     def pytest_sessionfinish(self) -> None:
         unfinished = [test for test in self.collected if test not in self.ended]
-        self.path.write_text(json.dumps({"collected": self.collections > 0, "unfinished": unfinished}))
+        self.path.write_text(json.dumps({"collected": self.reported, "unfinished": unfinished}))
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:

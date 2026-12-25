@@ -13,7 +13,7 @@ from typing import Any
 from unittest.mock import Mock, patch
 
 MODULE = "tests/test_plant.py"
-EMPTY = {"collected": True, "unfinished": []}
+EMPTY: dict[str, Any] = {"collected": True, "unfinished": []}
 RUNS: tuple[tuple[int, dict[str, Any] | None, str], ...] = (
     (5, EMPTY, "passed"),
     (0, EMPTY, "passed"),
