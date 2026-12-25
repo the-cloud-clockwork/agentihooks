@@ -1,6 +1,6 @@
 {
   "id": "lab-off-switch-names-gates",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
   "behaviour": "The lab off switch takes a comma separated list of jobs beside true: the gates it names go back to GitHub Actions and the others the base lists stay with the lab, on pull requests, merge groups and gate runs alike, so the lab can be given one gate at a time. True, a list with a name no workflow job has, and any other value but false or an empty one hand every gate back, so a misspelled name never gives the lab a gate.",
   "seam": "scripts.ci_lab.delivery cutover and queue_cutover, and scripts.ci_lab_verdict authority, over a grader tree",
