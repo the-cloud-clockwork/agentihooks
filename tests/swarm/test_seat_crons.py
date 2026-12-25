@@ -485,7 +485,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         text = views[expression]["payload"]
         assert views[expression]["owner"] == seat_crons.OWNER
         assert seat_crons.scheduler(SLUG).get(kept[expression]).state == "cancelled"
-        assert str(Path.home()) in text
+        assert (str(Path.home()) in text) == (expression == EMAIL)
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
 
@@ -505,7 +505,7 @@ def test_the_resource_check_follows_its_per_swarm_file(env: Env) -> None:
     assert "above one core for ten minutes" in resource and "Never kill a shared ledger server" in resource
     assert resource.endswith(seat_crons.QUIET)
     assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
-    assert str(where.resources) in resource
+    assert "agentihooks duty-state read sw readings" in resource
     where.resources.unlink()
     run(SLUG, "start")
     assert schedules() == sorted([*ALWAYS, RESOURCES])

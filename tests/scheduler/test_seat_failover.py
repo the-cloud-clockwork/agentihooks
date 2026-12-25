@@ -33,7 +33,7 @@ RELAY = "*/20 * * * *"
 YEARLY = "10 0 2 12 *"
 BY_HAND = {YEARLY: "America/New_York", RELAY: "UTC"}
 CLASSES = sorted([*BY_HAND, *(cron.expression for cron in seat_crons.CRONS)])
-HOMED = {seat_crons.EMAIL_CHECK, "27,57 * * * *"}
+HOMED = {seat_crons.EMAIL_CHECK}
 Row = dict[str, Any]
 Step = Callable[[int, Callable[[], None]], None]
 
