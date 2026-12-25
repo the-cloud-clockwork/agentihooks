@@ -15,7 +15,7 @@ from tests.hive.test_controller_launch import write_hive
 from tests.hive.test_master_fallback_launch import master
 from tests.hive.test_master_placement import NOW, REPO, hive
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-master-no-token-seat")]
+pytestmark = pytest.mark.unit
 
 SEATS = ["master@fixture", "master-2@fixture", "master-3@fixture"]
 LOGINS = [
@@ -24,6 +24,7 @@ LOGINS = [
 ]
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("front", [True, False])
 @pytest.mark.parametrize("kind", ["subscription", "api"])
 def test_a_claude_master_waits_beside_an_open_token_slot(front: bool, kind: str) -> None:
@@ -31,12 +32,16 @@ def test_a_claude_master_waits_beside_an_open_token_slot(front: bool, kind: str)
     assert placement.place_master("claude", "", REPO, hives, NOW, front) == placement.Wait(placement.NO_MASTER_LOGIN)
 
 
-@pytest.mark.parametrize("front", [True, False])
-def test_a_hive_that_reports_no_stored_login_takes_no_claude_master(front: bool) -> None:
+@pytest.mark.feature("hive-master-no-token-seat")
+def test_only_the_front_door_starts_a_sign_in_on_a_hive_that_reports_no_stored_login() -> None:
     hives = [hive("bare", master_login_enabled="yes", master_login={"claude": ""}, interactive={"claude": "native"})]
-    assert placement.place_master("claude", "", REPO, hives, NOW, front) == placement.Wait(placement.NO_MASTER_LOGIN)
+    assert placement.place_master("claude", "", REPO, hives, NOW) == placement.Wait(placement.NO_MASTER_LOGIN)
+    assert placement.place_master("claude", "", REPO, hives, NOW, True) == placement.MasterPlacement(
+        "bare", "", placement.MASTER_LOGIN, False
+    )
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("front", [True, False])
 def test_a_master_takes_the_current_login_of_a_hive_before_a_preferred_hive_of_tokens(front: bool) -> None:
     hives = [hive("tokens", prefer={"master": 0}), hive("logins", master_logins=LOGINS, prefer={"master": 5})]
@@ -45,6 +50,7 @@ def test_a_master_takes_the_current_login_of_a_hive_before_a_preferred_hive_of_t
     )
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 def test_a_codex_master_keeps_the_slots_of_a_hive() -> None:
     slots = [{"harness": "codex", "account": "business", "kind": "subscription"}]
     assert placement.place_master("codex", "", REPO, [hive("codex", slots=slots)], NOW) == placement.MasterPlacement(
@@ -52,6 +58,7 @@ def test_a_codex_master_keeps_the_slots_of_a_hive() -> None:
     )
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("seat", SEATS)
 @pytest.mark.parametrize("extra", [{}, {"route_kind": "subscription"}, {"route_kind": "api"}, {"forced": True}])
 def test_every_master_seat_is_ordered_on_the_current_slot_login(setup: Any, seat: str, extra: dict[str, Any]) -> None:
@@ -63,6 +70,7 @@ def test_every_master_seat_is_ordered_on_the_current_slot_login(setup: Any, seat
     assert (selected.account.name, selected.account.cap) == ("current", None)
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("seat", SEATS)
 @pytest.mark.parametrize("extra", [{}, {"route_kind": "subscription"}, {"route_kind": "api"}, {"forced": True}])
 def test_a_master_with_no_login_on_any_hive_is_held_and_not_failed(
@@ -75,6 +83,7 @@ def test_a_master_with_no_login_on_any_hive_is_held_and_not_failed(
     assert seat_spawn.room_refused(SpawnError(waited.reason, "unavailable"))
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize("seat", SEATS)
 def test_the_hold_names_each_login_at_the_master_floor(setup: Any, seat: str) -> None:
     task = {**master(setup), "seat": seat}
@@ -91,6 +100,7 @@ def test_the_hold_names_each_login_at_the_master_floor(setup: Any, seat: str) ->
     assert seat_spawn.room_refused(SpawnError(waited.reason, "unavailable"))
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 def test_a_worker_still_takes_the_token_slot_of_the_same_hive(setup: Any) -> None:
     write_hive(setup, excluded=[], ui="yes", master_logins=LOGINS)
     selected = setup.launcher.select(setup.config, "eng", {"id": "task"})
@@ -98,6 +108,7 @@ def test_a_worker_still_takes_the_token_slot_of_the_same_hive(setup: Any) -> Non
     assert (selected.account.name, selected.route_kind) == ("account", "subscription")
 
 
+@pytest.mark.feature("hive-master-no-token-seat")
 @pytest.mark.parametrize(
     ("harness", "lane", "seated"),
     [("claude", "master", False), ("claude", "eng", True), ("codex", "master", True), ("codex", "eng", True)],
