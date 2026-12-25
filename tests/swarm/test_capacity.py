@@ -880,9 +880,9 @@ def test_status_names_each_hive_admission_count_a_restricted_redis_user_may_not_
     monkeypatch.setattr(capacity, "accounts", lambda env, now, refresh=True: [account(cap=6)])
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out.splitlines()
-    assert "hive near  admission room 0  missing telemetry: no fresh headroom reading" in out
-    assert "hive far  admission count unreadable: No permissions to access a key" in out
-    assert "binding limit hive admission, room 0: hive near missing telemetry: no fresh headroom reading" in out
+    assert "unnamed hive  admission room 0  missing telemetry: no fresh headroom reading" in out
+    assert "unnamed hive  admission count unreadable: No permissions to access a key" in out
+    assert "binding limit hive admission, room 0: unnamed hive missing telemetry: no fresh headroom reading" in out
     assert not [line for line in out if line.startswith("hive admission unreadable")]
     assert any(line.startswith("Agent\tLane\tHarness\tProfile") for line in out)
 

@@ -68,6 +68,7 @@ def test_a_hive_whose_record_cannot_be_read_is_unnamed_and_hides_no_other(client
         (f"no hive has room: {CODED} cpu; root ram", "no hive has room: hive-jr63 cpu; swarm-master ram"),
         (f"cpu on {CODED} (2 tasks), cpu on root (1 task)", "cpu on hive-jr63 (2 tasks), cpu on swarm-master (1 task)"),
         ("hive root is not in the master hive list: root", "swarm-master is not in the master hive list: swarm-master"),
+        (f"room across root, {CODED}", "room across swarm-master, hive-jr63"),
         ("the root checkout is on root.local", "the root checkout is on root.local"),
         (f"{CODED}0 is another id", f"{CODED}0 is another id"),
         ("probe timed out", "probe timed out"),
