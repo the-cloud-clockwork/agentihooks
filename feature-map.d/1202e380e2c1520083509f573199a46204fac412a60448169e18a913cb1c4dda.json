@@ -12,6 +12,7 @@
     "tests/hive/test_hive_roll_members.py::test_a_pod_that_stops_during_a_set_drain_leaves_its_reason_in_place",
     "tests/hive/test_hive_roll_members.py::test_a_setting_other_than_the_drain_records_nothing_on_a_draining_hive",
     "tests/hive/test_hive_roll_members.py::test_a_second_drain_adds_no_entry_while_the_switch_is_off",
+    "tests/hive/test_hive_roll_members.py::test_a_started_flag_lifts_no_drain_while_the_switch_is_off",
     "tests/deployment/test_worker_hive.py::test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods"
   ]
 }

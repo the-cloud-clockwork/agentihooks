@@ -463,6 +463,15 @@ def test_a_second_drain_adds_no_entry_while_the_switch_is_off(client: Any, monke
     assert _reasons(client) == [STOPPING]
 
 
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_started_flag_lifts_no_drain_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    assert _start(client, monkeypatch)["draining"] == "yes"
+    assert _reasons(client) == [STOPPING]
+
+
 def _names(remaining: list[tuple[str, AgentRecord]]) -> list[str]:
     return [agent.name for _, agent in remaining]
 

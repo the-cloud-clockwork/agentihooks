@@ -754,7 +754,7 @@ def _local_agents(redis: "Redis", reported: set[tuple[str, str]]) -> dict[str, l
 
 def _registry(args: argparse.Namespace) -> None:
     if args.command == "set":
-        from scripts.hive import machine, master_notice, scope, sweep
+        from scripts.hive import machine, master_notice, pod_identity, scope, sweep
         from scripts.swarm.store import RedisStore
 
         client = redis_client()
@@ -766,7 +766,7 @@ def _registry(args: argparse.Namespace) -> None:
         ):
             raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
         drain = registry.Drain(registry.drain_owner(), args.reason)
-        lifts = (registry.STOPPING, sweep.REASON) if args.started else ()
+        lifts = (registry.STOPPING, sweep.REASON) if args.started and pod_identity.enabled() else ()
         record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain, lifts=lifts)
         if any(setting.startswith("draining=") for setting in args.settings):
             master_notice.drained(RedisStore(client), args.id, record)
