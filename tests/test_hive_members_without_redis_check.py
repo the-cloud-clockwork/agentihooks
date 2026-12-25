@@ -34,6 +34,7 @@ def test_the_member_check_fails_on_each_way_redis_comes_back(monkeypatch: pytest
         ("import redis\n", False),
         ("from redis.exceptions import RedisError\n", False),
         ("from scripts.storage import redis_backend\n", False),
+        ('client = import_module("redis")\n', False),
         ("import redis_like\n", True),
     ],
 )

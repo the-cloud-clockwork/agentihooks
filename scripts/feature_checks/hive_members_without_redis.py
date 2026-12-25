@@ -9,6 +9,7 @@ import subprocess
 import sys
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 SECONDS = 60
@@ -19,13 +20,16 @@ ON_REDIS = {"AGENTIHOOKS_SWARM_STORE": "redis", "AGENTIHOOKS_SWARM_REDIS_URL": "
 
 
 def _names_client(path: Path) -> bool:
-    """Whether the file imports the Redis client, type checking blocks included."""
+    """Whether the file imports the Redis client, type checking blocks and import_module calls included."""
     found: set[str] = set()
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
             found.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             found.update((node.module, *(f"{node.module}.{alias.name}" for alias in node.names)))
+        elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith("import_module") and node.args:
+            if isinstance(node.args[0], ast.Constant):
+                found.add(str(node.args[0].value))
     return any(name == client or name.startswith(f"{client}.") for name in found for client in CLIENT)
 
 
@@ -38,7 +42,8 @@ def clean(root: Path = ROOT) -> bool:
 def _saved() -> str:
     from scripts.hive import auth
 
-    return auth.env_text("https://hive.example", {"id": "probe", "name": "probe", "ledger_credential": "probe"})
+    logins: Any = auth
+    return logins.env_text("https://hive.example", {"id": "probe", "name": "probe", "ledger_credential": "probe"})
 
 
 def _refusal() -> tuple[int, str]:
