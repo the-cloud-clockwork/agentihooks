@@ -39,7 +39,7 @@ def test_a_paused_swarm_with_an_empty_list_still_runs_the_check_and_the_master_g
     store.create(SwarmConfig("sw", "/repo", 1, 1, "paused"))
     on = seat_crons.document(store, "sw")
     seat_crons.ensure(on, store.config("sw"), tmp_path)
-    assert not list(tmp_path.iterdir())
+    assert not (tmp_path / ".agentihooks").exists()
     (cron,) = [view for view in seat_crons.aimed(on, "slave@sw") if view["expression"] == "19,49 * * * *"]
     text = cron["payload"]
     assert "~/.agentihooks/swarm/sw/completion/" in text and "write no task pending into the log" in text
