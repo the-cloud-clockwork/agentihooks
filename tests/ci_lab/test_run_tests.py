@@ -476,6 +476,30 @@ def test_a_crash_in_native_code_keeps_its_stack_in_the_log(tmp_path: Path) -> No
     assert "Timeout: " not in log, log
 
 
+@pytest.mark.feature("lab-ends-a-native-hang")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("LIMIT", None),
+        ("LIMIT", ("-p", "tests.ci_leg_evidence")),
+        ("LIMIT", ("--timeout-method=thread",)),
+        ("COVERAGE", ()),
+        ("_add_native_stacks", lambda folder, log: None),
+        ("PYTEST_INVOCATION", ("pytest", "--timeout-method=thread")),
+    ],
+    ids=["whole", "no-method", "no-plugin", "no-append", "no-stacks", "keyed"],
+)
+def test_the_registered_check_fails_once_a_part_of_the_limit_is_gone(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: object
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    if value is not None:
+        monkeypatch.setattr(run_tests, name, value)
+
+    assert fresh_proof.CHECKS["lab-native-hang-ends"]() is (value is None)
+
+
 def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_folder(tmp_path: Path) -> None:
     tree, venv, folder = tmp_path / "tree", tmp_path / "venv", tmp_path / "attempt"
 
