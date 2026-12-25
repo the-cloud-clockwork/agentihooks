@@ -1964,6 +1964,7 @@ agentihooks pod-code scripts/hub/admission.py --commit 34cd69785a --pod NAME  # 
 ```
 
 It reads every container of an agentihooks image in namespace `agentihooks-swarm`; `--namespace` names another one.
+The file must be one the images install: code under `scripts`, `hooks` or `profiles`. A test or most of the docs read `absent`.
 
 | State | Meaning |
 |---|---|

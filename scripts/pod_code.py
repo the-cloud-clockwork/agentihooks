@@ -79,8 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         wanted = hashlib.sha256(_output(["git", "cat-file", "blob", f"{args.commit}:{args.file}"])).hexdigest()
         containers = _containers(args.namespace, args.pod)
-    except ValueError as error:
-        print(f"pod-code: {error}", file=sys.stderr)
+    except (ValueError, KeyError, TypeError) as error:
+        print(f"pod-code: nothing read: {error}", file=sys.stderr)
         return 2
     if not containers:
         print(f"pod-code: no running container of an agentihooks image in {args.namespace}", file=sys.stderr)

@@ -145,6 +145,21 @@ def test_nothing_read_is_not_a_pass(cluster: Start, capsys: pytest.CaptureFixtur
     assert "no running container" in capsys.readouterr().err
 
 
+@pytest.mark.feature("service-pod-code-compare")
+def test_reads_that_all_fail_are_not_a_pass(cluster: Start) -> None:
+    cluster(api={"api": (SERVICE, REFUSED)}, hub={"hub": (SERVICE, REFUSED)})
+
+    assert pod_code.main([FILE, "--commit", "abc1234"]) == 2
+
+
+@pytest.mark.parametrize("listing", [b"not json", b"{}", b'{"items": [{}]}', b'{"items": null}'])
+@pytest.mark.feature("service-pod-code-compare")
+def test_an_unreadable_pod_listing_is_not_a_difference(cluster: Start, listing: bytes) -> None:
+    cluster().listed = Done([], 0, listing, b"")
+
+    assert pod_code.main([FILE, "--commit", "abc1234"]) == 2
+
+
 @pytest.mark.parametrize("failing", ["blob", "listed"])
 @pytest.mark.feature("service-pod-code-compare")
 def test_an_unknown_commit_or_an_unreachable_cluster_reads_no_pod(
