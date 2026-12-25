@@ -24,6 +24,21 @@ def _five_hour_target_filter(candidate: object, limit: float) -> bool:
     return candidate.five_used < limit
 
 
+def _five_hour_window_left(account: object) -> float:
+    # ruleid: quota-handoff-reads-week-only
+    return account.five_left
+
+
+def _five_hour_notice(row: dict) -> bool:
+    # ruleid: quota-handoff-reads-week-only
+    return row["five_left"] <= 5
+
+
+def _week_notice(row: dict) -> bool:
+    # ok: quota-handoff-reads-week-only
+    return row["week_left"] <= 2
+
+
 def _week_handoff(week_used: float) -> bool:
     # ok: quota-handoff-reads-week-only
     return week_used >= QUOTA_HANDOFF_WEEK_PCT

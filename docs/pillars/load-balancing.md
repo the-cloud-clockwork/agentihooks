@@ -267,11 +267,11 @@ validation, closes the api side for that launch with a line on stderr
 ### Api in the quota policy
 
 A session on the api is never subject to the quota policy below: it is never
-handed off, made to wait or stopped. For a spent subscription session, an api
+handed off or stopped. For a spent subscription session, an api
 slot below its cap is the successor of last resort. Pool targets come first,
 including the least-used account with 5% or more routing left wherever the
 table below hands off to it; only where the policy would otherwise answer
-`QUOTA WAIT` or `QUOTA STOP` does it hand off to the api instead, unless the
+`QUOTA STOP` does it hand off to the api instead, unless the
 operator said "keep pushing".
 
 ## Environment isolation
@@ -739,23 +739,19 @@ launcher refreshes it and applies the placement rule.
 | 7d used ≥ 98% | one with ≥ 20% routing left | `QUOTA HANDOFF REQUIRED` to it (accounts below the session cap first) |
 | 7d used ≥ 98% | only accounts with 5–20% left | `QUOTA HANDOFF REQUIRED` to the least-used |
 | 7d used ≥ 98% | none | `QUOTA STOP` |
-| 5h used ≥ 99% | one with ≥ 20% routing left | `QUOTA HANDOFF REQUIRED` |
-| 5h used ≥ 99%, week ≥ 10% left | none with ≥ 20% | `QUOTA WAIT` for the 5h reset |
-| 5h used ≥ 99%, week < 10% left | only accounts with 5–20% left / none | `QUOTA HANDOFF REQUIRED` to the least-used / `QUOTA STOP` |
 
-Routing left uses both windows, so an account with a fresh 5-hour window but 90%
-of its week spent (10% left) is not a handoff target: the session waits for its
-own reset instead. Handoffs need at least two accounts; with one, the session
-waits or stops.
+Only the week decides. The five hour window never causes a handoff, a stop or a
+warning, and routing left is the week left alone, so an account with 90% of its
+week spent (10% left) is not a handoff target while another has more. Handoffs
+need at least two accounts; with one, the session stops.
 
 | Directive | What the agent does | Enforcement |
 |---|---|---|
 | `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat | Injected on every tool call until done |
-| `QUOTA WAIT` | In a swarm, runs `agentihooks swarm <slug> wait <minutes> --reason "quota reset at <time>"`, at most 60 minutes, repeating until reset. Outside a swarm, creates a scheduler timer with `agentihooks timer add --at <time> --session <session id> <prompt>`. Both keep the two minute reset buffer. Tells the operator, stops | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA STOP` | Tells the operator to add another account or say "keep pushing" | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session |
 
-A window whose reset time has passed counts as empty, so a waiting session is
+A window whose reset time has passed counts as empty, so a stopped session is
 released by the reset itself.
 
 ## Quota usage banner
@@ -781,7 +777,7 @@ printed with that spelling:
 A band is the space between two levels of quota left: 60, 40, 10 and 5 percent, for the five hour window and the week
 alike. The first reading of a session always tells, and so does the first one after a compaction. Inside one band the
 session hears nothing more, whether the numbers fall or rise. The bands told are kept beside the quota policy records in
-`~/.agentihooks/quota_policy/<session id>.band`. The handoff, wait and stop directives of the
+`~/.agentihooks/quota_policy/<session id>.band`. The handoff and stop directives of the
 [quota policy](#quota-policy) do not depend on the band.
 
 Where the numbers come from, the newest reading of the session's account wins:
@@ -822,9 +818,9 @@ percent used, the level that caused the message and its time.
 
 | Message | Level on record |
 |---|---|
-| Swarm notice, handoff order | 85% used, 98% of the week or 95% of the five hour window |
+| Swarm notice, handoff order | 85% of the week used, 98% of the week used |
 | Swarm early warning | The warning threshold, or 30% on a reserved account |
-| `QUOTA HANDOFF REQUIRED`, `QUOTA WAIT`, `QUOTA STOP` | The line that caused it |
+| `QUOTA HANDOFF REQUIRED`, `QUOTA STOP` | The line that caused it |
 | Codex `QUOTA WARNING` | The warning threshold |
 | Fable block | 100% of the Fable week |
 
@@ -865,12 +861,10 @@ measures it again.
 ## Early swarm quota warnings
 
 The swarm tick checks its account quota readings and sends each unfinished agent
-one `QUOTA HANDOFF WARNING` through its inbox when either window reaches the
-warning threshold. Defaults are **90% of the week used** or **95% of the five hour
-window used**, for Claude and Codex accounts. Each known window is checked
-independently; an unknown window does not suppress a warning from the other one.
-Accounts with an unknown quota state do not trigger a warning. If both thresholds
-are reached, the warning names the week.
+one `QUOTA HANDOFF WARNING` through its inbox when the week reaches the
+warning threshold, by default **90% of the week used**, for Claude and Codex
+accounts. The five hour window is never checked. Accounts with an unknown quota
+state or an unknown week do not trigger a warning.
 
 These warnings give the agent time to finish its current step and write its
 Handoff v2 with the handoff skill. The agent submits the document with the quota
@@ -889,14 +883,13 @@ keeps the seat and task for the successor.
 
 For a quota handoff, the tick excludes the predecessor's account and considers
 accounts allowed by the successor's lane, task reservation and required harness. A candidate
-must have a free session slot, a known quota state and at least one known window,
-with usage below the warning threshold in every known window. Accounts already
+must have a free session slot, a known quota state and a known week,
+with its usage below the warning threshold. Accounts already
 at a warning threshold are excluded even
 when their normal launch cap still has room.
 
 Among eligible Claude accounts, the tick chooses the one with the most routing
-left: the smaller of its known five hour and weekly percentages left, or the
-weekly percentage alone when Codex reports only that window. Equal readings
+left, which is its weekly percentage left. Equal readings
 are resolved by account name. If no Claude account qualifies, it considers Codex
 accounts by the same ranking, provided the lane and required harness permit
 Codex and the profile has no required Claude only plugin. With no eligible
@@ -911,9 +904,9 @@ the launching execution, and otherwise the launch picks its account by
 
 ### Worked example
 
-With the default settings, a Claude engineer on `work` has 10% of its week left
-and 60% of its five hour window left. Its weekly usage is exactly 90%, so it gets
-an early warning while still below the hard weekly threshold of 98% used. It
+With the default settings, a Claude engineer on `work` has 10% of its week left.
+Its weekly usage is exactly 90%, so it gets an early warning while still below
+the hard weekly threshold of 98% used. It
 finishes the current step, writes its Handoff v2 and submits it with `--reason
 quota`.
 
@@ -1236,11 +1229,8 @@ on becomes the refresh authority.
 | Variable | Default | Meaning |
 |---|---|---|
 | `AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT` | `90` | Weekly used % that triggers an early swarm handoff warning |
-| `AGENTIHOOKS_HANDOFF_WARN_5H_PCT` | `95` | Five hour used % that triggers an early swarm handoff warning |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the policy |
-| `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the policy |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % a handoff target needs |
-| `AGENTIHOOKS_WAIT_MIN_WEEK_LEFT` | `10` | 7-day left % that makes a spent 5h window wait instead of stop |
 | `QUOTA_POLICY_ENABLED` | `true` | Turn the quota policy off |
 | `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when a quota window enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |

@@ -19135,6 +19135,11 @@
       "id": "launch-hotfix-promotion",
       "reason": "The route opened only for a pull request with its own green Tests run and a place in the merge queue. The operator ended pull requests and the queue for dev on 22 December 2026, and the front door ordered the dead route deleted on 25 December 2026.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier"
+    },
+    {
+      "id": "quota-wait-no-session-cron",
+      "reason": "The wait directive fired only on a spent five hour window. The operator ruled on 7 December 2026 that only the weekly quota gates, so the directive is gone; week-only-quota-handoff holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-handoff"
     }
   ]
 }

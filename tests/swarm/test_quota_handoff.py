@@ -114,15 +114,14 @@ def test_a_refresh_withdraws_the_early_warning_and_its_health_proof() -> None:
 
     assert pass_with(96, 91)
     item = inbox.pending_items("same")[0]
-    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90), "five_hour": (96, 95)}
+    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90)}
     pass_with(0, 0, "UNKNOWN")
-    pass_with(96, 8)
     assert inbox.get(item.id).state == "pending"
     inbox.deliver(item.id, "same")
-    pass_with(1, 8)
+    pass_with(99, 8)
     assert (inbox.get(item.id).state, storage.redis.hget(lives, "same")) == ("delivered", "1")
     inbox.confirm(item.id, "same")
-    pass_with(1, 8)
+    pass_with(99, 8)
     assert inbox.get(item.id).state == "cancelled"
     assert storage.redis.hget(lives, "same") is None and storage.redis.hget(warned, "same") is None
 
@@ -241,7 +240,7 @@ def test_an_old_warning_does_not_suppress_a_new_lifes_quota_notice():
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
     assert quota_notice.apply("sw", storage, {"accounts": [account().__dict__]}) == []
     storage.put_agent("sw", replace(row, started_at=2))
-    observation = account(five=85, week=50).__dict__
+    observation = account(week=85).__dict__
     assert quota_notice.apply("sw", storage, {"accounts": [observation]}) == ["sent same the quota hurry"]
 
 

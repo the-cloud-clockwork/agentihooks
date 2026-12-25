@@ -345,21 +345,16 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
 
 | Directive | Fires when | Do |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98%, or 5h used ≥ 99% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
-| `QUOTA WAIT` | 5h used ≥ 99%, the week has ≥ 10% left, and no other account qualifies | In a swarm, run the given `agentihooks swarm <slug> wait <minutes> --reason "quota reset at <time>"`, at most 60 minutes, repeating until reset. Outside a swarm, run the given `agentihooks timer add --at <time> --session <session id> <prompt>`. Both keep the two minute reset buffer. Tell the operator when work resumes, stop |
+| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
 | `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing" |
 | `QUOTA PUSH` | The operator said "keep pushing" | Continue on this account until 100% |
 
-A handoff target needs ≥ 20% routing left, measured on both windows, so an
-account with a fresh 5h window but a spent week does not qualify. With no such
-target, the least-used account (≥ 5% left) still takes a weekly handoff; on a
-5-hour limit it does so only when this account's week has under 10% left,
-otherwise the session waits for the reset. At least 2 accounts are needed for
-any handoff. `QUOTA STOP`
-and `QUOTA WAIT` are alerts and never block a tool; a session that handed
-off is blocked from further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
-`AGENTIHOOKS_HANDOFF_5H_PCT`, `AGENTIHOOKS_HANDOFF_MIN_LEFT`,
-`AGENTIHOOKS_WAIT_MIN_WEEK_LEFT`; `QUOTA_POLICY_ENABLED=false` turns it off.
+The five hour window decides nothing. A handoff target needs ≥ 20% of its week
+left; with no such target, the least-used account (≥ 5% left) still takes the
+handoff. At least 2 accounts are needed for any handoff. `QUOTA STOP` is an
+alert and never blocks a tool; a session that handed off is blocked from
+further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
+`AGENTIHOOKS_HANDOFF_MIN_LEFT`; `QUOTA_POLICY_ENABLED=false` turns it off.
 
 ## Enforcements
 
