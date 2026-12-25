@@ -89,7 +89,7 @@ jobs:
           RELEASE_SHA: ${{ steps.promote.outputs.main }}
         run: |
           if released=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName --jq '.[].tagName'); then
-            bash scripts/ci_release.sh unpublished "$RELEASE_SHA" "$NEXT" <<< "$released"
+            bash scripts/ci_release.sh unpublished "$RELEASE_SHA" "$NEXT" <<< "$released" || echo '::warning title=Tag without a release::the tags of main could not be read'
           else
             echo '::warning title=Tag without a release::the GitHub releases could not be read'
           fi

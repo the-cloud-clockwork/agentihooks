@@ -167,8 +167,9 @@ def test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry(
         ("v1.0.2\nv1.0.0\n", "::warning title=Tag without a release::v1.0.1 of main has no GitHub release\n"),
         ("v1.0.2\nv1.0.1\nv1.0.0\n", ""),
         (None, "::warning title=Tag without a release::the GitHub releases could not be read\n"),
+        ("no tags", "::warning title=Tag without a release::the tags of main could not be read\n"),
     ],
-    ids=["unpublished", "all-published", "unreadable"],
+    ids=["unpublished", "all-published", "unreadable", "unreadable-tags"],
 )
 def test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release(
     tmp_path: Path, releases: str | None, warning: str
@@ -201,9 +202,13 @@ def test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release(
         "esac\n"
     )
     gh.chmod(0o755)
+    if releases == "no tags":
+        git = tools / "git"
+        git.write_text('#!/bin/bash\n[[ "$1 $2" != "tag --merged" ]] || exit 1\nPATH="${PATH#*:}"\nexec git "$@"\n')
+        git.chmod(0o755)
     calls = tmp_path / "calls"
     result = subprocess.run(
-        ["/bin/bash", "-e", "-c", step["run"]],
+        ["/bin/bash", "-eo", "pipefail", "-c", step["run"]],
         cwd=repo,
         env={
             **os.environ,
