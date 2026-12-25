@@ -14,7 +14,7 @@ from scripts.handoff import transfers
 from scripts.hive import reports
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, dead_resume, resume, snapshot
+from scripts.swarm import commands, dead_resume, operator_grace, resume, snapshot
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
 
 RECORD = "reboot.json"
@@ -187,7 +187,7 @@ def _await_decision(slug: str, store: RedisStore, ledger: Any, agent: AgentRecor
     """A failed reboot resume waits for the master or operator to choose resume or fresh, never a silent fresh start;
     the agent keeps its recorded account for that choice."""
     if peer := resume.waiting_peer(store, slug, agent):
-        store.put_agent(slug, replace(agent, state="finished"))
+        operator_grace.end(store, slug, agent)
         action = f"{agent.name} was not left waiting because seat {agent.seat} already waits on {peer}"
         ledger.notify(slug, f"{action}; one restore decision covers the seat.")
         return action
