@@ -148,11 +148,25 @@ def _repeats_read(tokens: list[str], variable: str) -> bool:
     return not (variable and any(re.search(rf"\$\{{?{variable}(?!\w)", arg) for arg in tokens))
 
 
+def _without_written_text(command: str) -> str:
+    """The command without the heredoc text it only writes or passes on; a heredoc a shell reads is a script and stays."""
+    from pathlib import Path
+
+    from hooks.context.credential_guard import HEREDOC, SHELLS
+
+    def keep(heredoc: re.Match[str]) -> str:
+        opener = re.split(r"[;&|(\n]", command[: heredoc.start()])[-1]
+        readers = f"{opener} {heredoc.group(3).replace('|', ' ')}".split()
+        return heredoc.group() if any(Path(word).name in SHELLS for word in readers) else heredoc.group(3)
+
+    return HEREDOC.sub(keep, command)
+
+
 def _counted_check_loop(command: str) -> bool:
     """Whether a ``for`` loop of the command sleeps between repeated reads of the same check status."""
     from pathlib import Path
 
-    for variable, loop in _for_loops(command):
+    for variable, loop in _for_loops(_without_written_text(command)):
         if variable:
             loop = re.sub(rf"\$\(\([^()]*\b{variable}\b[^()]*\)\)", f"${variable}", loop)
         found = _loop_commands(loop)
