@@ -1,6 +1,7 @@
 import json
 from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -28,6 +29,12 @@ class InlineThread:
 
     def join(self):
         self.joined = True
+
+
+def kept(state: RedisStateStore) -> dict[str, Any]:
+    entry = state.get("proof.lock")
+    assert entry is not None
+    return json.loads(entry.value)
 
 
 @pytest.mark.parametrize("lose_ownership", [False, True])
@@ -267,7 +274,7 @@ def test_a_lease_names_the_machine_and_the_seat_that_hold_it_through_a_renewal(s
 
     held = lease.acquire(state, "proof.lock", now=100.0, holder=lease.Holder("vm", "master@sw"))
     lease.renew(state, held, now=120.0)
-    stored = json.loads(state.get("proof.lock").value)
+    stored = kept(state)
     assert stored["lease"] == {"token": held.token, "expires": 210.0, "machine": "vm", "seat": "master@sw"}
     assert lease.held_by(stored, 209.0) == {"state": "held", "machine": "vm", "seat": "master@sw", "until": 210.0}
     assert lease.held_by(stored, 210.0)["state"] == "expired"
@@ -283,11 +290,11 @@ def test_a_released_lease_leaves_its_last_holder_readable(
     assert lease.held_by({}, 100.0) == {"state": "none", "machine": "", "seat": ""}
     first = lease.acquire(state, "proof.lock", now=100.0, holder=lease.Holder("vm", "master@sw"))
     lease.release(state, first)
-    stored = json.loads(state.get("proof.lock").value)
+    stored = kept(state)
     assert "lease" not in stored
     assert lease.held_by(stored, 131.0) == {"state": "released", "machine": "vm", "seat": "master@sw", "at": 130.0}
     lease.acquire(state, "proof.lock", now=140.0, holder=lease.Holder("hive", "master@sw"))
-    assert lease.held_by(json.loads(state.get("proof.lock").value), 141.0)["machine"] == "hive"
+    assert lease.held_by(kept(state), 141.0)["machine"] == "hive"
 
 
 @pytest.mark.feature("scheduler-lease-names-its-holder")
@@ -295,10 +302,10 @@ def test_a_lease_written_before_holders_were_named_shows_no_machine(state: Redis
     from scripts.scheduler import lease
 
     state.create("proof.lock", json.dumps({"lease": {"token": "old", "expires": 200.0}}).encode())
-    stored = json.loads(state.get("proof.lock").value)
+    stored = kept(state)
     assert lease.held_by(stored, 100.0) == {"state": "held", "machine": "", "seat": "", "until": 200.0}
     lease.release(state, lease.Lease("proof.lock", "old"))
-    released = lease.held_by(json.loads(state.get("proof.lock").value), 100.0)
+    released = lease.held_by(kept(state), 100.0)
     assert (released["state"], released["machine"]) == ("released", "")
 
 

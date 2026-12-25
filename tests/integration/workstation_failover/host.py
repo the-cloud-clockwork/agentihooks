@@ -160,7 +160,7 @@ def hold(client: Any, scheduler: Scheduler) -> None:
 def dispatch(
     client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConfig, masters: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    inbox = InboxStore(client)
+    inbox = InboxStore(client, keep_seat=True)
     for master in masters:
         master["probe"] = inbox.send(
             "failover-observer", f"{master['seat']}@{config.slug}", json.dumps({"probe": master["seat"]})
