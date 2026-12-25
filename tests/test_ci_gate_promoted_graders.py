@@ -16,10 +16,7 @@ from tests.test_ci_grader_gates import (
     _steps,
 )
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.feature("gate-run-graders-come-from-the-promoted-revision"),
-]
+pytestmark = pytest.mark.unit
 
 LINT = "scripts/ci_for_substitution.py"
 MUTATION = "scripts/ci_mutation/regrade.py"
@@ -62,6 +59,7 @@ def _dispatch(base: str) -> dict[str, Any]:
     return {"event_name": "workflow_dispatch", "ref": "refs/heads/dev", "event": {}, "inputs": {"base": base}}
 
 
+@pytest.mark.feature("gate-run-graders-come-from-the-promoted-revision")
 @pytest.mark.parametrize("job,checkouts,grade", GRADES, ids=[job for job, _, _ in GRADES])
 def test_a_gate_head_whose_grader_passes_itself_is_refused_by_the_promoted_copy(
     tmp_path: Path, job: str, checkouts: tuple[str, ...], grade: str
