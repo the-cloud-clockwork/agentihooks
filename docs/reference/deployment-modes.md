@@ -59,11 +59,11 @@ Every swarm runs the `events` engine, the only value its `engine` setting takes;
 `hub-<name>`. Singleton reactors hold a lease in `hub-leases`, so with two replicas only one replica runs each of
 them. The hub that holds none keeps the lease `claims` and answers the claims of both. The reactors move to the hub on the clearly busier machine. Every reactor takes up to 50 deliveries of an event, waiting 1, 5, 15, 60 and then 300 seconds between attempts.
 
-Every reactor but the wait ends runs on a loop of its own, so a reactor at work never holds back another. A hub without
+Every reactor runs on a loop of its own, so a reactor at work never holds back another. A hub without
 a lease tries it every five seconds. A stopping hub gives each lease back when that reactor's loop ends; a reactor still
 at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
-handled nothing rests as long as its round took, and at least two seconds. The six wait ends reactors share one loop,
-so while one of them is still at work five seconds after the stop, all six keep their leases.
+handled nothing rests as long as its round took, and at least two seconds. The first read of a hub that has just started
+opens the bus view of every swarm, which has taken up to 28 seconds; the leases are taken meanwhile, the events wait.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 `agentihooks hub run --once` serves every reactor in turn.

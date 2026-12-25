@@ -2,7 +2,7 @@
   "id": "hub-main-reactors-own-loops",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-main-leases-own-loops",
-  "behaviour": "A running hub serves every reactor outside the wait ends on a loop thread of its own, so each free lease of a leaving hub is taken within the loop's own wait while another reactor is still at work. A loop gives its lease back when it ends: at the stop of the hub, later when it was still at work, and with a line when it ends while the hub runs, where no renewal takes the lease again. Anything a reactor raises leaves its traceback and a failed outcome, and the loop goes on. A loop rests after a round that handled nothing, as long as that round took and at least two seconds, and starts the next round at once after one that handled an event.",
+  "behaviour": "A running hub serves every reactor on a loop thread of its own, so each free lease of a leaving hub is taken within the loop's own wait while another reactor is still at work. A loop gives its lease back when it ends: at the stop of the hub, later when it was still at work, and with a line when it ends while the hub runs, where no renewal takes the lease again. Anything a reactor raises leaves its traceback and a failed outcome, and the loop goes on. A loop rests after a round that handled nothing, as long as that round took and at least two seconds, and starts the next round at once after one that handled an event.",
   "seam": "scripts.hub.registry.configured, scripts.hub.runner.HubRunner.run_once, HubRunner.renew and HubRunner.stop",
   "tests": [
     "tests/hub/test_runner.py::test_every_free_lease_of_a_leaving_hub_is_taken_while_another_reactor_is_held",

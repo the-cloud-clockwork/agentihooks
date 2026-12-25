@@ -2,8 +2,8 @@ from typing import Any
 
 
 class Registry:
-    def __init__(self, reactors: list[Any], own_loop: list[Any] | None = None) -> None:
-        self.reactors = [*reactors, *(own_loop or [])]
+    def __init__(self, reactors: list[Any], detached: list[Any] | None = None) -> None:
+        self.reactors = [*reactors, *(detached or [])]
 
 
 class WaitEnds:
@@ -19,6 +19,6 @@ def configured(pulls: Any, clock: Any) -> Registry:
     return Registry([pulls, *WaitEnds(clock=clock).reactors()])
 
 
-def configured_on_its_own_loop(pulls: Any, clock: Any) -> Registry:
+def configured_on_loops_of_their_own(pulls: Any, clock: Any) -> Registry:
     # ok: hub-wait-ends-off-own-loop
-    return Registry([pulls], own_loop=WaitEnds(clock=clock).reactors())
+    return Registry([pulls], detached=WaitEnds(clock=clock).reactors())
