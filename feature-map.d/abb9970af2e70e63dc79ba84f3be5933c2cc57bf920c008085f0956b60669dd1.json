@@ -18,6 +18,7 @@
     "tests/context/test_broadcast_held.py::test_text_cut_from_a_tool_call_comes_with_the_prompt",
     "tests/context/test_broadcast_held.py::test_text_only_a_sub_agent_saw_still_reaches_its_session",
     "tests/context/test_broadcast_held.py::test_a_tool_call_records_what_its_context_carried",
+    "tests/context/test_broadcast_held.py::test_text_the_host_cut_from_a_tool_call_comes_with_the_prompt",
     "tests/test_broadcast_held_check.py::test_the_check_passes_on_the_installed_code",
     "tests/test_broadcast_held_check.py::test_the_check_fails_when_text_repeats_or_stays_away"
   ]

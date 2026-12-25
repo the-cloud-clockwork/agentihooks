@@ -19,7 +19,10 @@ def sent_once() -> bool:
     def publish(text: str, severity: str = "warning") -> None:
         broadcast.clear_broadcasts(channel=CHANNEL)
         entry = {"message": text, "severity": severity, "persistent": True, "origin": {"id": "probe"}}
-        broadcast.reconcile_channel_broadcasts(CHANNEL, [entry])
+        broadcast.reconcile_channel_broadcasts(CHANNEL, [entry])  # pyright: ignore[reportUnknownMemberType]
+
+    def channels(session_id: str) -> list[str]:
+        return [CHANNEL] if session_id == SESSION else []
 
     def said(text: str) -> bool:
         out = io.StringIO()
@@ -31,7 +34,7 @@ def sent_once() -> bool:
         TemporaryDirectory() as folder,
         patch.object(broadcast, "_broadcast_path", lambda: Path(folder) / "feed.json"),
         patch.object(broadcast, "_delivery_state_path", lambda: Path(folder) / "told.json"),
-        patch.object(broadcast, "_get_session_channels", lambda session_id: [CHANNEL]),
+        patch.object(broadcast, "_get_session_channels", channels),
         patch.multiple(
             broadcast,
             BROADCAST_ENABLED=True,
