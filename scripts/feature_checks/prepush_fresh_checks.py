@@ -5,6 +5,7 @@ import io
 import json
 import subprocess
 import zipfile
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, cast
@@ -32,13 +33,13 @@ def _commit(root: Path, register: str) -> str:
     return _git(root, "rev-parse", "HEAD")
 
 
-def _answers(path: str, head: str) -> bytes:
+def _answers(head: str, path: str) -> bytes:
     """What GitHub answers a read of ``path`` when ``head`` has a green run of the whole test, or no run without one."""
     from scripts.ci_prepush import fresh_checks_proof
 
     if "/workflows/" in path:
         run = {"id": 1, "head_sha": head, "html_url": "", "status": "completed", "conclusion": "success"}
-        return json.dumps({"workflow_runs": [run] if head else []}).encode()
+        return json.dumps({"workflow_runs": [run][: bool(head)]}).encode()
     if not path.endswith("/zip"):
         return json.dumps({"artifacts": [{"id": 1, "expired": False}]}).encode()
     packed = io.BytesIO()
@@ -50,7 +51,7 @@ def _answers(path: str, head: str) -> bytes:
 def _missing(root: Path, head: str) -> bool:
     from scripts.ci_prepush import fresh_checks_proof
 
-    with patch.object(fresh_checks_proof, "_read", side_effect=lambda path: _answers(path, head)):
+    with patch.object(fresh_checks_proof, "_read", side_effect=partial(_answers, head)):
         return bool(fresh_checks_proof.refusal(root, "base", "probe/probe", "new"))
 
 

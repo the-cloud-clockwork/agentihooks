@@ -449,21 +449,11 @@ def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     return [*command, "--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
 
 
-def _tell_fresh_checks(root: Path, base: str, branch: str, landing: bool, ask: Callable[[list[str]], Any]) -> bool:
-    """Have a landing that changes a fresh session check ask GitHub for its green run, tell any other push the command
-    that starts it, and return whether the landing of this head still has to ask."""
+def _fresh_checks_notice(branch: str) -> str:
     from scripts.ci_prepush import fresh_checks_proof
 
-    if not (command := _fresh_checks_command(root, base, branch)):
-        return False
-    if landing:
-        print("ci_prepush: fresh session checks")
-        sys.stdout.flush()
-        ask(command)
-        return False
-    run = fresh_checks_proof.command(command[-1])
-    print(f"{WARNED}this push changes a fresh session check; run its test and land on green: {run}")
-    return True
+    run = fresh_checks_proof.command(branch)
+    return f"this push changes a fresh session check; run its test and land on green: {run}"
 
 
 def _differing(root: Path, older: str, newer: str) -> set[str]:
@@ -565,8 +555,14 @@ def run(
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1
     head = _git(root, "rev-parse", "HEAD")
-    owed = _tell_fresh_checks(root, base, branch, landing, lambda command: execute(command, cwd=root, env=env))
-    stamp.with_name(OWED).write_text(head if owed else "")
+    proof = _fresh_checks_command(root, base, branch)
+    if proof and landing:
+        print("ci_prepush: fresh session checks")
+        sys.stdout.flush()
+        execute(proof, cwd=root, env=env)
+    elif proof:
+        print(f"{WARNED}{_fresh_checks_notice(proof[-1])}")
+    stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
     stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
