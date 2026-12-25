@@ -234,7 +234,7 @@ def _list_due(pushed: Pushed, rest: list[Item], now: int) -> bool:
     if len(rest) <= WHOLE_MAX:
         return False
     since = now - pushed.listed_at
-    return since >= redelivery_ms() or (since >= MINUTE_MS and any(item.id not in pushed.listed for item in rest))
+    return since >= MINUTE_MS and (since >= redelivery_ms() or any(item.id not in pushed.listed for item in rest))
 
 
 def _held(store: InboxStore, item_id: str) -> bool:

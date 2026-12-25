@@ -177,6 +177,21 @@ def test_a_list_nobody_acted_on_is_sent_again_after_the_redelivery_window(inbox:
 
 
 @pytest.mark.feature("inbox-backlog-one-list")
+def test_a_redelivery_window_of_zero_repeats_the_list_no_more_than_once_a_minute(
+    inbox: InboxStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_INBOX_REDELIVER_S", "0")
+    _mail(inbox, 6)
+    session, pushed = Session(), channel.Pushed()
+    for _ in range(3):
+        _pass(inbox, session, pushed)
+    assert len(session.lists) == 1
+    clock.at += channel.MINUTE_MS
+    _pass(inbox, session, pushed)
+    assert len(session.lists) == 2
+
+
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_arrivals_one_by_one_are_held_to_five_pushes_a_minute_though_each_is_confirmed(
     inbox: InboxStore, clock: Clock
 ) -> None:
