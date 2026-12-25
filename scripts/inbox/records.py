@@ -628,5 +628,4 @@ class Records:
         those of a stream in turn and answers the mark after them."""
         with suppress(NatsError, StateRefused):
             self._run(self._mark())
-            return self._holds(step, name)
-        return False
+        return self._holds(step, name)

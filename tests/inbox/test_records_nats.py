@@ -407,8 +407,10 @@ def test_a_claim_the_server_had_not_reached_when_its_answer_was_lost_is_told_as_
     nc = records.bus._nc
     request = nc.request
 
-    async def behind_others(subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> Any:
-        if "Nats-Batch-Commit" not in headers:
+    async def behind_others(
+        subject: str, data: bytes = b"", timeout: float = 5, headers: dict[str, str] | None = None
+    ) -> Any:
+        if "Nats-Batch-Commit" not in (headers or {}):
             return await request(subject, data, timeout=timeout, headers=headers)
         for number in range(2000):
             ahead = {"Nats-Batch-Id": f"ahead-{number}", "Nats-Batch-Sequence": "1", "Nats-Batch-Commit": "1"}
