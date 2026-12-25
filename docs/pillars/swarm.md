@@ -671,6 +671,12 @@ Renew the private login with `agentihooks claude login --master`; see
 
 ### Master outage and promotion
 
+The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item that
+names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A seat is down when its
+master left it, and also when its master was killed in it: a working master past its start deadline (two minutes, or
+the launch budget it carries) whose session no longer runs on this host, or that the report of its own hive leaves
+out. A hive that sends no report never makes a master down.
+
 When a swarm has had no live master (none whose hook reported) for `AGENTIHOOKS_MASTER_DOWN_MINUTES` (default 5),
 the tick forces a master launch through its own master launch path, even after the startup retry gave up, and
 forces another every window while the outage lasts. When the forced launch fails, or its master reports no hook

@@ -187,6 +187,13 @@ class Reports:
             return True
         return bool(agent.pane_id) and agent.pane_id not in panes
 
+    def leaves_out(self, agent: "AgentRecord", after: int) -> bool:
+        """True when the hive ``agent`` runs on reported at or past ``after`` and names others but not it."""
+        report = judged(self.read(workspace_host(agent)), agent)
+        if report is None or report.get("observed_at", 0) < after:
+            return False
+        return bool(report.get("names")) and agent.name not in report["names"]
+
     def vanished(self, agent: "AgentRecord", now_ms: int) -> bool:
         """True past startup when the beating hive that admitted ``agent`` no longer lists it, while it lists others
         or its pod started after the launch, or when that hive left the hive index without a live heartbeat."""

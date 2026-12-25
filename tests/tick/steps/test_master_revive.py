@@ -325,6 +325,7 @@ def test_respawn_seat_refills_a_numbered_seat_only_once_its_master_is_gone(
 def test_the_registered_check_fails_once_a_killed_master_wakes_nobody(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    from scripts.feature_checks import killed_master_wakes
     from scripts.swarm import fresh_proof, master_start
 
     if fault == "never judged":
@@ -333,6 +334,7 @@ def test_the_registered_check_fails_once_a_killed_master_wakes_nobody(
         monkeypatch.setattr(master_start, "killed", lambda *_given: True)
     elif fault:
         monkeypatch.setattr(reports.Reports, "leaves_out", lambda *_given: True)
+    assert fresh_proof.CHECKS["killed-master-wakes-its-slave"] is killed_master_wakes.woken
     assert fresh_proof._observe("killed-master-wakes-its-slave") is not bool(fault)
 
 
