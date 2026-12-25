@@ -18,7 +18,7 @@ from scripts.storage.errors import StoreSilent
 from scripts.swarm import commands, controller, lease, redis_grace, replica
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_link
-from scripts.swarm_v2 import control_service, proof_swarm, standby, starting
+from scripts.swarm_v2 import proof_swarm, standby, starting
 
 pytestmark = pytest.mark.unit
 
@@ -36,6 +36,7 @@ class _Start:
     """One controller start on a fake clock, whose ``failing`` step gets no answer for its first ``silent`` reads."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, failing: str, silent: float, owner: str = "pod-a") -> None:
+        from scripts.swarm_v2 import control_service
         from tests.store_double import StoreDouble
 
         self.failing, self.silent, self.now = failing, silent, 0.0
@@ -56,7 +57,7 @@ class _Start:
         monkeypatch.setattr(commands, "hive_id", lambda: HIVE)
         monkeypatch.setattr(redis_grace.Outage, "from_environ", lambda: redis_grace.Outage(120, lambda: self.now))
         monkeypatch.setattr(controller, "connect", lambda: self.store)
-        monkeypatch.setattr(controller, "sleep", self._wait)
+        monkeypatch.setattr(controller, "scheduled_wait", self._wait)
         monkeypatch.setattr(controller, "_keep_credential", lambda env, at: None)
         monkeypatch.setattr(controller, "_lead", lambda at, env, lock: lock.take())
         monkeypatch.setattr(controller, "_lost", self._lost)
@@ -147,6 +148,7 @@ def test_a_start_that_lost_the_lead_while_it_waited_runs_no_further_step(monkeyp
 def test_the_health_path_answers_while_a_real_service_start_waits_for_the_store(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, module: ModuleType, name: str, during: str
 ) -> None:
+    from scripts.swarm_v2 import control_service
     from tests.test_swarm_v2_control_service import _free_port, _hosted_environ, _store
 
     store, port = _store(), _free_port()
@@ -171,7 +173,7 @@ def test_the_health_path_answers_while_a_real_service_start_waits_for_the_store(
         assert refused.value.code == 503
 
     monkeypatch.setattr(module, name, silent_once)
-    monkeypatch.setattr(controller, "sleep", wait)
+    monkeypatch.setattr(controller, "scheduled_wait", wait)
     service = controller._started(
         lambda: control_service.host(environ, store, "hive-fixture"), environ, None, redis_grace.Outage(120)
     )
@@ -197,6 +199,7 @@ def test_a_starting_controller_answers_the_live_probe_and_refuses_the_rest(metho
 
 @pytest.mark.feature("controller-start-rides-out-slow-store")
 def test_the_live_probe_is_answered_while_the_proof_swarms_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm_v2 import control_service
     from tests.test_swarm_v2_control_service import _free_port
 
     port, answers = _free_port(), list[int]()

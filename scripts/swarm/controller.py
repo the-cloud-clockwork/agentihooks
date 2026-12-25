@@ -766,7 +766,7 @@ def _started[T](
         try:
             if pause:
                 with control_service.starting(environ):
-                    sleep(pause)
+                    _tick_wait(pause)
                     if lock is not None and not lock.take():
                         _lost()
             return step()

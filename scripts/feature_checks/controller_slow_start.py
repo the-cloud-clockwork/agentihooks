@@ -31,7 +31,7 @@ def _start(silent: float) -> tuple[str, list[float], int, int]:
     outage = redis_grace.Outage(GRACE_S, lambda: sum(pauses))
     with (
         redirect_stderr(StringIO()),
-        patch.object(controller, "sleep", pauses.append),
+        patch.object(controller, "scheduled_wait", pauses.append),
         patch.object(control_service, "starting") as answered,
     ):
         answered.return_value.__exit__.return_value = False
