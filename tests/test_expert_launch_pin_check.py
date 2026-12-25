@@ -128,7 +128,6 @@ def test_an_expert_that_is_not_working_or_whose_swarm_stopped_is_not_judged(
     assert capsys.readouterr().out == "no working expert\n"
 
 
-@pytest.mark.feature("expert-kind-and-launch-pin")
 def test_a_swarm_listed_without_saved_settings_is_passed_over_and_the_others_are_judged(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
