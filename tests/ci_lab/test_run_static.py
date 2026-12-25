@@ -13,6 +13,7 @@ from scripts.ci_lab import run_static, static_gates
 from scripts.ci_lab.sandbox import PortAllocator
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.dep_manifest import _git
+from scripts.feature_checks import lab_semgrep_offline
 from scripts.swarm import fresh_proof
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -178,7 +179,8 @@ def test_the_registered_semgrep_check_fails_once_a_step_reads_no_switched_off_ve
     monkeypatch: pytest.MonkeyPatch, variable: str, passes: bool
 ) -> None:
     monkeypatch.setattr(run_static, "SEMGREP_VERSION_CHECK", variable)
-    assert fresh_proof.CHECKS["lab-semgrep-offline"]() is passes
+    assert fresh_proof.CHECKS["lab-semgrep-offline"] is lab_semgrep_offline.kept
+    assert lab_semgrep_offline.kept() is passes
 
 
 @pytest.mark.feature("lab-static-step-tools")
