@@ -19151,6 +19151,11 @@
       "id": "counted-check-loop-logged",
       "reason": "The log only step ended: the counted loop is refused instead of written down; counted-check-loop-refused holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-poll-loops-still-run"
+    },
+    {
+      "id": "queue-shards-balance-cpu-seconds",
+      "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
     }
   ]
 }

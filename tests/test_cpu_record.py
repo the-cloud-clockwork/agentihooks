@@ -50,31 +50,37 @@ def _env() -> dict[str, str]:
     return {**env, "PYTHONPATH": str(ROOT)}
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-leg-live-evidence")
 @pytest.mark.parametrize("workers", ["0", "2"])
-def test_each_test_records_its_own_and_its_childrens_cpu_seconds_summed_over_reruns(
-    tmp_path: Path, workers: str
-) -> None:
+def test_each_attempt_records_its_own_and_its_childrens_cpu_seconds(tmp_path: Path, workers: str) -> None:
     (tmp_path / "test_sample.py").write_text(SAMPLE)
     run = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "tests.cpu_record", "-p", "no:cacheprovider", "-n", workers]
-        + ["--reruns", "1", "--cpu-path", "cpu.json", "test_sample.py"],
+        + ["--reruns", "1", "--cpu-path", "cpu.jsonl", "test_sample.py"],
         cwd=tmp_path,
         env=_env(),
         capture_output=True,
         text=True,
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    spent = json.loads((tmp_path / "cpu.json").read_text())
-    names = ("test_burns", "test_child_burns", "test_sleeps", "test_retried")
-    assert set(spent) == {f"test_sample.py::{name}" for name in names}
-    assert spent["test_sample.py::test_burns"] >= 0.3
-    assert spent["test_sample.py::test_child_burns"] >= 0.3
-    assert spent["test_sample.py::test_retried"] >= 0.4
-    assert spent["test_sample.py::test_sleeps"] < 0.15
+    assert [path.name for path in tmp_path.glob("cpu*")] == ["cpu.jsonl"]
+    spent: dict[str, list[float]] = {}
+    for line in (tmp_path / "cpu.jsonl").read_text().splitlines():
+        row = json.loads(line)
+        spent.setdefault(row["nodeid"].split("::")[1], []).append(row["cpu_seconds"])
+    assert {name: len(attempts) for name, attempts in spent.items()} == {
+        "test_burns": 1,
+        "test_child_burns": 1,
+        "test_sleeps": 1,
+        "test_retried": 2,
+    }
+    assert spent["test_burns"][0] >= 0.3
+    assert spent["test_child_burns"][0] >= 0.3
+    assert min(spent["test_retried"]) >= 0.2
+    assert spent["test_sleeps"][0] < 0.15
 
 
-@pytest.mark.feature("queue-shards-balance-cpu-seconds")
+@pytest.mark.feature("queue-leg-live-evidence")
 def test_a_run_without_a_cpu_path_writes_no_cpu_file(tmp_path: Path) -> None:
     (tmp_path / "test_sample.py").write_text("def test_passes():\n    pass\n")
     run = subprocess.run(
@@ -85,7 +91,7 @@ def test_a_run_without_a_cpu_path_writes_no_cpu_file(tmp_path: Path) -> None:
         text=True,
     )
     assert run.returncode == 0, run.stdout + run.stderr
-    assert list(tmp_path.glob("*.json")) == []
+    assert list(tmp_path.glob("*.json*")) == []
 
 
 @pytest.mark.feature("measured-test-time-bound")
@@ -102,7 +108,7 @@ def test_each_record_carries_the_limit_the_test_ran_under(tmp_path: Path, worker
     )
     plugins = ["-p", "tests.cpu_record", "-p", "no:cacheprovider"]
     run = subprocess.run(
-        [sys.executable, "-m", "pytest", "-q", *plugins, *option, "-n", workers, "--cpu-path", "cpu.json", "."],
+        [sys.executable, "-m", "pytest", "-q", *plugins, *option, "-n", workers, "--cpu-path", "cpu.jsonl", "."],
         cwd=tmp_path,
         env=_env(),
         capture_output=True,
@@ -142,7 +148,7 @@ def test_completed_duration_and_cpu_records_survive_a_killed_session(tmp_path: P
             "-n",
             workers,
             "--cpu-path",
-            "cpu.json",
+            "cpu.jsonl",
             "test_live.py",
         ],
         cwd=tmp_path,
@@ -166,4 +172,3 @@ def test_completed_duration_and_cpu_records_survive_a_killed_session(tmp_path: P
     assert rows[0]["nodeid"] == "test_live.py::test_done"
     assert rows[0]["cpu_seconds"] >= 0.03
     assert rows[0]["seconds"] >= 0.03
-    assert not (tmp_path / "cpu.json").exists()
