@@ -132,3 +132,36 @@ def test_a_slow_read_of_one_part_leaves_the_others_readable(
     monkeypatch.setattr(repository, "read", slow)
     refresh.read_kept(repository, SLUG, "notes")
     assert [phase["title"] for phase in answered[0]["phases"]] == ["One", "Two"]
+
+
+class Stopped(BaseException):
+    """Ends the keeper after one pass."""
+
+
+@pytest.mark.feature("ledger-page-parts-warm")
+def test_a_started_server_reads_the_parts_before_the_first_visit_without_the_message_store(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    repository, asked = ledger
+    waits: list[float] = []
+
+    def stop(interval: float, timeout: float | None = None) -> None:
+        waits.append(interval)
+        raise Stopped
+
+    def refused(*_: Any) -> None:
+        raise AssertionError("the keeper asked the message store")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(ledger_server, "ledger_summaries", lambda: [{"slug": "gone"}, {"slug": SLUG}])
+        patched.setattr(ledger_server, "scheduled_wait", stop)
+        patched.setattr(ledger_server, "doctor_holds", refused)
+        patched.setattr(ledger_server, "swarm_store", refused)
+        with pytest.raises(Stopped):
+            ledger_server.keep_parts()
+    assert waits == [ledger_server.KEEP_S]
+    assert "keep parts gone" in capsys.readouterr().err
+    asked.clear()
+    first = shown(repository)
+    assert asked == []
+    assert first == fresh(repository, monkeypatch)
