@@ -7,7 +7,7 @@ from scripts.feature_checks import dev_push_at_home
 from scripts.swarm import fresh_proof, lab_start_check, merge_queue
 from scripts.swarm.store import SwarmError
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("dev-push-jobs-at-home")]
+pytestmark = pytest.mark.unit
 
 HOME = {"conclusion": "success", "labels": ["anton-oss"]}
 LIGHT = {"conclusion": "success", "labels": ["anton-oss-light"]}
@@ -32,10 +32,12 @@ def github(jobs: list[Job], total: int | None = None, runs: int = 1) -> Callable
     return rest
 
 
+@pytest.mark.feature("dev-push-jobs-at-home")
 def test_the_check_is_registered() -> None:
     assert fresh_proof.CHECKS["dev-push-jobs-at-home"] is dev_push_at_home.holds
 
 
+@pytest.mark.feature("dev-push-jobs-at-home")
 @pytest.mark.parametrize(
     ("jobs", "passes"),
     [
@@ -57,6 +59,7 @@ def test_it_passes_only_when_every_job_that_ran_was_at_home(
     assert dev_push_at_home.holds() is passes
 
 
+@pytest.mark.feature("dev-push-jobs-at-home")
 @pytest.mark.parametrize("fault", ["no-answer", "no-green-run", "short-page"])
 def test_it_cannot_tell_without_a_whole_reading(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     def silent(_path: str, _run: Any) -> Any:
