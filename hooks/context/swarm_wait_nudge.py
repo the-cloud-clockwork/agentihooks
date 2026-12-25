@@ -19,7 +19,8 @@ LOOP_RE = re.compile(
     r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
 )
 LOOP_WORD_RE = re.compile(
-    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else)\s+)*(?:(?P<for>for)\s+(?:(?P<variable>\w+)\s+in\b|\(\()"
+    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else)\s+)*"
+    r"(?:(?P<for>for)\s+(?P<counting>\(\(\s*)?(?P<variable>\w*)(?(counting)|\s+in\b)"
     r"|(?P<other>while|until)\s)|[;&)}\n]\s*(?P<done>done)\b"
 )
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
@@ -152,6 +153,8 @@ def _counted_check_loop(command: str) -> bool:
     from pathlib import Path
 
     for variable, loop in _for_loops(command):
+        if variable:
+            loop = re.sub(rf"\$\(\([^()]*\b{variable}\b[^()]*\)\)", f"${variable}", loop)
         found = _loop_commands(loop)
         if any(Path(tokens[0]).name == "sleep" for tokens in found) and any(
             _repeats_read(tokens, variable) for tokens in found
