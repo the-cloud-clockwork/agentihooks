@@ -17221,7 +17221,7 @@
       "id": "type-gate-one-context",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-type-gate-cross-file-baseline",
-      "behaviour": "The strict type gate counts each source in its run of the head's every source layout, checked from the run's first source through its last graded one with up to four runs checked at once according to CPU availability and load, so a pull request, prepush and a baseline refresh count a file the same type errors at one commit whichever other files they grade. The borders of the runs follow the paths of the sources, so an added file leaves the other runs as they were, and a source above its record is counted once more alone and keeps the lower count.",
+      "behaviour": "The strict type gate counts each source in its run of the head's every source layout, checked from the run's first source through its last graded one with up to four runs checked at once according to CPU availability and load, so the whole tree gate, a baseline refresh and the count that refuses a file of a pull request give it the same type errors at one commit whichever other files they grade (type-gate-reads-graded-sources-first says when that count is made). The borders of the runs follow the paths of the sources, so an added file leaves the other runs as they were, and a source above its record is counted once more alone and keeps the lower count.",
       "seam": "scripts.type_gate.measure through the source lists of its basedpyright runs",
       "tests": [
         "tests/test_type_gate.py::test_a_file_counts_the_same_errors_whichever_other_files_the_gate_checks",
