@@ -97,7 +97,8 @@ def counted(folder: Path, releases: str | None, grader: str | None = None) -> su
     """Run the step that counts the releases with a gh that gives both answers, or fails where there is none."""
     [step] = [step for step in workflow()[READY]["steps"] if step.get("name") == LIMIT]
     literal = {"LAST": LAST, "GRADER": ANNOUNCED}
-    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", **literal}
+    graded = "${{ github.event.inputs.head || github.sha }}"
+    assert step["env"] == {"GH_TOKEN": "${{ github.token }}", **literal, "GRADED": graded}
     count, blob = (
         "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'" for answer in (releases, grader)
     )
@@ -108,7 +109,8 @@ def counted(folder: Path, releases: str | None, grader: str | None = None) -> su
     )
     tool.chmod(0o755)
     path = f"{folder}{os.pathsep}{os.environ['PATH']}"
-    env = {**os.environ, **literal, "PATH": path, "GITHUB_REPOSITORY": "owner/repo", "GITHUB_SHA": "a" * 40}
+    commits = {"GRADED": "a" * 40, "GITHUB_SHA": "b" * 40}
+    env = {**os.environ, **literal, "PATH": path, "GITHUB_REPOSITORY": "owner/repo", **commits}
     return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
 
 
