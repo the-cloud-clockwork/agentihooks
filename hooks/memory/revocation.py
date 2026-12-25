@@ -57,7 +57,7 @@ LESSON = (
 NAMED = f"SELECT DISTINCT project_id FROM session_event WHERE {SESSION_KEY} AND project_id IS NOT NULL"
 LESSON_COLUMNS = "SELECT * FROM derived_lesson LIMIT 0"
 OLD_PACKS = "SELECT access_domain, pack_id, body, sessions FROM context_pack"
-OLD_LESSONS = "SELECT access_domain, lesson_id, text, support, state FROM derived_lesson"
+OLD_LESSONS = "SELECT access_domain, lesson_id, text, support FROM derived_lesson WHERE state = ?"
 CURSOR = "SELECT through FROM revocation_cursor WHERE access_domain = ? AND consumer = ?"
 ADVANCE = (
     "INSERT INTO revocation_cursor VALUES (?, ?, ?) "
@@ -122,17 +122,15 @@ class Propagator:
 
     def _rebuild(self) -> None:
         """Key the stored entries by owner. A lesson that a revocation touched no longer tells what it was made from, so
-        it is kept with no source and withheld from every reader."""
+        nobody can be shown to hold the right to it and it is not carried over."""
         db = self.catalog.db
-        packs, lessons = db.execute(OLD_PACKS).fetchall(), db.execute(OLD_LESSONS).fetchall()
+        packs, lessons = db.execute(OLD_PACKS).fetchall(), db.execute(OLD_LESSONS, (INFERRED,)).fetchall()
         for statement in ("DROP TABLE context_pack", "DROP TABLE derived_lesson", *SCHEMA):
             db.execute(statement)
         for domain, pack_id, body, sessions in packs:
             self.put_pack(domain, pack_id, json.loads(body), json.loads(sessions))
-        for domain, lesson_id, text, support, state in lessons:
-            sources = support if state == INFERRED else "[]"
-            row = (domain, lesson_id, text, support, state, _owners(json.loads(support)), sources)
-            db.execute(PUT_LESSON, row)
+        for domain, lesson_id, text, support in lessons:
+            self.put_lesson(domain, lesson_id, text, json.loads(support))
 
     def _citing(self, table: str, domain: str, session_uid: str) -> list[tuple]:
         rows = self.catalog.db.execute(CITING[table], (domain,)).fetchall()
@@ -202,8 +200,6 @@ class Propagator:
         return {name: count for name, count in counts.items() if count}
 
     def _held(self, query: str, grant: Grant, domain: str, name: str) -> list[tuple]:
-        """The entries of this name, each led by its owners and sources, that the grant covers with every project
-        behind them."""
         if domain != grant.corpus:
             return []
         rows = self.catalog.db.execute(query, (domain, name)).fetchall()
