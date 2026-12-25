@@ -34,10 +34,10 @@ def _chosen(agent: str, *harnesses: str) -> str:
     herdr._profile_decision.return_value = ProfileDecision("master", "lane", "master")
     herdr._quota_accounts = [Account(name, name, "room", 0, 80, 80, 2) for name in harnesses]
     config = SwarmConfig("probe", REPO, 1, 1, lanes={"master": {"agent": agent}} if agent else {})
-    launcher = launch.HiveLaunch(Mock(), config.slug, Mock(), herdr)
+    launcher: Any = launch.HiveLaunch(Mock(), config.slug, Mock(), herdr)
     with (
         patch.object(launcher, "hives", return_value=[hive]),
-        patch.object(launcher, "_record_wait", side_effect=lambda lane, task, selected: selected),
+        patch.object(launch.placement_waits, "observe"),
         patch.object(launch, "hosted_profiles", return_value={"probe": frozenset({"master"})}),
         patch.object(launch.lease, "now_ms", return_value=NOW),
     ):
