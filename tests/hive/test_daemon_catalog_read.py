@@ -82,7 +82,6 @@ def _drive(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon, "_master_login_inventory", lambda: [])
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(master_claude_login, "signed_in", lambda: "")
     monkeypatch.setattr(config, "_deps", lambda: [])
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: bao)

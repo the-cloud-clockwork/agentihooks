@@ -25,7 +25,6 @@ def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     for name in (login.SLOT_ENV, login.ORDER_ENV, "AGENTIHOOKS_HIVE_POD_IDENTITY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(

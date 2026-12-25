@@ -966,7 +966,6 @@ def test_a_start_with_missing_master_inputs_names_them_and_still_runs_the_hive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao claude-login")
-    monkeypatch.setenv("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "true")
     monkeypatch.setenv("OPENBAO_URL", "https://bao.example.test")
     monkeypatch.delenv("OPENBAO_TOKEN", raising=False)
     result, commands, home, _ = startup(tmp_path)

@@ -848,19 +848,9 @@ class HerdrRuntime:
     def _route_kind(self, lane: str, harness: str, task: dict[str, Any], slug: str, forced: Sequence[str] = ()) -> str:
         if forced:
             return "interactive"
-        if master_claude_login.enabled(slug, task.get("seat", ""), lane, harness or "claude"):
+        if master_claude_login.enabled(lane, harness or "claude") and front_door.holds(slug, task.get("seat", "")):
             return "subscription" if self._master_account_spent() else "interactive"
-        explicit = task.get("route_kind")
-        if lane == SLAVE:
-            return explicit or "subscription"
-        front = front_door.holds(slug, task.get("seat", ""))
-        if explicit or lane != MASTER or harness not in ("", "claude") or not front:
-            return explicit or "subscription"
-        try:
-            native_login.check(os.environ, "native", self.run)
-        except native_login.LoginError:
-            return "subscription"
-        return "subscription" if self._master_account_spent() else "interactive"
+        return task.get("route_kind") or "subscription"
 
     def _master_account_spent(self) -> bool:
         from scripts.routing import master_account
@@ -1017,7 +1007,6 @@ class HerdrRuntime:
                     *argv,
                     "--",
                     *route,
-                    *([front_door_route.FORCED] if forced and task.get("forced") else []),
                     *remote_control.arguments(rc),
                     *_model_args(
                         agent,

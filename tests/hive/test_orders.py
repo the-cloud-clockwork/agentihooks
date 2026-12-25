@@ -347,10 +347,8 @@ def test_runtime_substitution_is_refused_and_terminated(setup, field, value):
     ],
 )
 def test_only_an_authorized_native_master_may_acknowledge_a_token_account(setup, monkeypatch, changed):
-    from scripts import master_claude_login
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     agent = replace(setup.agent, lane="master", profile="master", harness="claude", seat="master@fixture")
     order = replace(setup.order, lane="master", profile="master", harness="claude", route_kind="master-login")
     placed = replace(
@@ -376,10 +374,8 @@ def test_only_an_authorized_native_master_may_acknowledge_a_token_account(setup,
 
 
 def test_a_private_master_may_resolve_an_initially_unknown_native_account(setup, monkeypatch):
-    from scripts import master_claude_login
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     agent = replace(setup.agent, lane="master", profile="master", harness="claude", account="", seat="master@fixture")
     order = replace(setup.order, lane="master", profile="master", harness="claude", slot="", route_kind="master-login")
     placed = replace(
@@ -832,9 +828,7 @@ def test_a_hive_master_launch_falls_back_to_the_master_model_never_the_worker_mo
     master_model: str,
     launched: str,
 ) -> None:
-    from scripts import master_claude_login
 
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     agent = replace(
         setup.agent,
         lane="master",
@@ -1005,7 +999,6 @@ def test_launch_names_the_hive_slot_for_a_secret_key_account(setup, monkeypatch)
 
 @pytest.fixture
 def failed_master(setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    from scripts import master_claude_login
     from scripts.hive.orders import Consumer, carried
     from scripts.swarm import commands, runtime
     from scripts.swarm.store import AgentRecord
@@ -1061,7 +1054,6 @@ def failed_master(setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     monkeypatch.setattr(herdr, "live_names", Mock(return_value=set()))
     monkeypatch.setattr(runtime, "_pane_process", Mock(return_value=None))
     monkeypatch.setattr(commands, "hive_id", Mock(return_value="host"))
-    monkeypatch.setattr(master_claude_login, "unusable", Mock(return_value=""))
     adapter = LocalHerdrRuntime(herdr)
     consumer = Consumer(setup.redis, "host", adapter)
     return SimpleNamespace(

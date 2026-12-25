@@ -3879,31 +3879,14 @@
       ]
     },
     {
-      "id": "master-token-slot-route-report",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2129",
-      "behaviour": "Master token launch reports routed only after hive account admission; refused slots report the refusal without a routed report.",
-      "seam": "launch_token account slot callback and route report",
-      "tests": [
-        "tests/test_master_claude_login.py::test_a_refused_master_token_hive_slot_reports_only_the_refusal",
-        "tests/test_master_claude_login.py::test_the_master_token_route_reports_routed_only_inside_the_admitted_callback"
-      ]
-    },
-    {
       "id": "forced-master-start",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/crew-1116073743-fix-6",
-      "behaviour": "A forced master start, agentihooks swarm SLUG master up --forced or the night watch front door respawn, is never refused by a quota floor: the master task carries forced, the tick master launch skips the session slot wait and asks placement with the forced task, hive master selection closes no Claude account at a floor, herdr spawn never refuses all full and hands the claude ai route --agentihooks-forced, the claude ai launch takes the token fallback on any login refusal, reported as route token fallback and placement fallback, and the token fallback takes the probed account with the most room when every account is under its floor. An unforced launch keeps every floor.",
-      "seam": "master_launch.up forced choice, masters._master forced and the night watch respawn, HiveLaunch master selection, HerdrRuntime.spawn, routing.claude_ai.launch_claude, master_claude_login.launch_token and claude_quota_balancer.forced_credential",
+      "behaviour": "A forced master start, agentihooks swarm SLUG master up --forced or the night watch front door respawn, is never refused by a quota floor: the master task carries forced, the tick master launch skips the session slot wait and asks placement with the forced task, hive master selection closes no Claude account at a floor, and herdr spawn never refuses all full. The claude ai login keeps its own floors: with no usable stored login a forced start refuses like any other and never takes a token. An unforced launch keeps every floor.",
+      "seam": "master_launch.up forced choice, masters._master forced and the night watch respawn, HiveLaunch master selection, HerdrRuntime.spawn and routing.claude_ai.launch_claude",
       "tests": [
-        "tests/test_claude_ai_route.py::test_a_forced_front_door_launch_at_the_master_floor_starts_on_the_token_fallback",
-        "tests/test_claude_ai_route.py::test_a_forced_launch_hands_the_token_fallback_a_forced_start_without_the_flag",
-        "tests/test_claude_ai_route.py::test_a_forced_launch_outside_the_front_door_also_takes_the_token_fallback",
-        "tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route",
-        "tests/test_claude_quota_balancer.py::test_a_forced_master_takes_the_account_with_most_room_under_every_floor",
-        "tests/test_claude_quota_balancer.py::test_a_forced_master_with_every_account_excluded_still_fails",
-        "tests/test_master_claude_login.py::test_a_forced_token_launch_asks_the_forced_credential_after_a_refusal",
-        "tests/swarm/test_front_door_login_route.py::test_a_forced_front_door_spawn_hands_the_claude_ai_route_the_forced_flag",
+        "tests/test_claude_ai_route.py::test_a_front_door_launch_at_the_master_floor_fails_the_route",
+        "tests/swarm/test_front_door_login_route.py::test_a_forced_front_door_spawn_takes_the_claude_ai_route_like_any_other",
         "tests/swarm/test_front_door_login_route.py::test_a_forced_master_off_the_interactive_route_is_never_refused_all_full",
         "tests/swarm/test_front_door_login_route.py::test_an_interactive_route_spawn_is_never_refused_all_full",
         "tests/swarm/test_master_launch.py::test_a_forced_master_replaces_the_live_front_door_and_launches_forced",
@@ -3917,28 +3900,14 @@
       ]
     },
     {
-      "id": "front-door-drained-token-fallback",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-drain-route",
-      "behaviour": "An unforced front door launch (a quota handoff successor or the tick front door launch and refill) whose every stored master claude ai login is refused only because it is drained or held by a live master takes the same token fallback the forced mode takes, reported as route token-fallback, instead of exiting 3. A refusal that includes the primary login's worker quota reservation (tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_at_the_master_floor_still_fails_the_route, feature forced-master-start) still fails the route unforced, and a backend master or worker launch is unaffected.",
-      "seam": "master_claude_login.drained_or_held and routing.claude_ai.launch_claude's LoginRefused handling",
-      "tests": [
-        "tests/test_claude_ai_route.py::test_an_unforced_front_door_launch_with_every_login_drained_takes_the_token_fallback",
-        "tests/test_claude_ai_route.py::test_a_drained_login_refusal_outside_the_front_door_still_fails_the_route",
-        "tests/test_master_claude_login.py::test_drained_or_held_excludes_only_a_reserved_refusal",
-        "tests/test_master_claude_login.py::test_drained_or_held_rejects_the_no_login_refusal"
-      ]
-    },
-    {
       "id": "master-login-launch-folder-trust",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-master-folder-trust",
-      "behaviour": "A master launched on the master login route or its token fallback into a new folder finds that folder trusted in the config home it runs with, even when another master already holds the login home, so it never stops at the Claude folder trust question before its opening prompt; with launch folder trust turned off it marks nothing and reports the wait.",
-      "seam": "master_claude_login.launch_claude and launch_token and the Claude config of the home each runs with",
+      "behaviour": "A master launched on the master login route into a new folder finds that folder trusted in the config home it runs with, even when another master already holds the login home, so it never stops at the Claude folder trust question before its opening prompt; with launch folder trust turned off it marks nothing and reports the wait.",
+      "seam": "master_claude_login.launch_claude and the Claude config of the home each runs with",
       "tests": [
         "tests/test_master_claude_login.py::test_a_master_launch_into_a_new_folder_trusts_it_in_a_shared_login_home",
-        "tests/test_master_claude_login.py::test_a_master_launch_with_folder_trust_off_reports_the_wait_and_marks_nothing",
-        "tests/test_master_claude_login.py::test_a_master_token_launch_into_a_new_folder_trusts_it_in_the_token_home"
+        "tests/test_master_claude_login.py::test_a_master_launch_with_folder_trust_off_reports_the_wait_and_marks_nothing"
       ]
     },
     {
@@ -3987,10 +3956,9 @@
       "id": "hive-master-account-seat",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2128",
-      "behaviour": "A front door master token launch on a hive admits one master seat when lane agents fill the Claude account cap, without increasing lane capacity.",
-      "seam": "hive account slot execute and master token launch",
+      "behaviour": "A master launch that asks a hive for its master seat gets one when lane agents fill the Claude account cap, without increasing lane capacity.",
+      "seam": "hive account slot take and launch",
       "tests": [
-        "tests/test_master_claude_login.py::test_the_master_token_route_takes_a_seat_past_full_lane_agents",
         "tests/hive/test_master_account_seat.py::test_one_master_seat_is_independent_of_lane_capacity",
         "tests/hive/test_master_account_seat.py::test_master_admission_respects_quota_and_failed_launch_returns_its_seat",
         "tests/hive/test_master_account_seat.py::test_master_seat_renews_and_expires_with_execution_ownership"
@@ -12867,12 +12835,12 @@
       "id": "front-door-launch-chain",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-launch-proven-tests",
-      "behaviour": "deployed shape: the front door master launch the swarm runtime hands to init-agent reaches claude through the launcher script, the agentihooks claude entry and the claude ai login route with Remote Control on and no token variable in its environment, and the runtime records Remote Control on, read from the report a real init-agent launch prints with its terminal start and profile canary injected; a primary login at its week reserve hands the launch to the next stored login on the same route; an expired login reaches claude on the subscription token fallback without Remote Control, and the runtime records and reports that fallback.",
+      "behaviour": "deployed shape: the front door master launch the swarm runtime hands to init-agent reaches claude through the launcher script, the agentihooks claude entry and the claude ai login route with Remote Control on and no token variable in its environment, and the runtime records Remote Control on, read from the report a real init-agent launch prints with its terminal start and profile canary injected; a primary login at its week reserve hands the launch to the next stored login on the same route; with every login expired no claude starts and the runtime reports the refusal.",
       "seam": "scripts.swarm.runtime.HerdrRuntime.spawn through scripts.init_agent.main, scripts.install.cmd_claude and scripts.routing.claude_ai.launch_claude",
       "tests": [
         "tests/swarm/test_front_door_launch_chain.py::test_the_front_door_launch_execs_claude_on_the_login_slot_with_remote_control_and_no_token",
         "tests/swarm/test_front_door_launch_chain.py::test_a_primary_login_at_its_week_reserve_hands_the_front_door_launch_to_the_next_login",
-        "tests/swarm/test_front_door_launch_chain.py::test_an_expired_front_door_login_execs_the_token_fallback_and_reports_it"
+        "tests/swarm/test_front_door_launch_chain.py::test_a_front_door_whose_every_login_expired_starts_nothing_and_reports_the_refusal"
       ]
     },
     {
@@ -18385,9 +18353,9 @@
         "tests/hive/test_master_login_recovery.py::test_a_hive_offers_a_recovery_only_login_without_restoring_it",
         "tests/hive/test_master_login_recovery.py::test_recovery_inventory_requires_a_grant_and_an_account",
         "tests/hive/test_master_login_recovery.py::test_recovery_reads_through_the_hive_store_with_each_slot",
-        "tests/hive/test_master_login_recovery.py::test_unavailable_or_disabled_recovery_does_not_read_records",
+        "tests/hive/test_master_login_recovery.py::test_recovery_without_a_secret_store_reads_no_records",
         "tests/hive/test_master_login_recovery.py::test_recovery_identities_expire_and_callers_cannot_change_the_cache",
-        "tests/hive/test_master_login_recovery.py::test_local_logins_override_recovery_metadata_and_disabled_inventory_stays_empty",
+        "tests/hive/test_master_login_recovery.py::test_local_logins_override_recovery_metadata",
         "tests/hive/test_master_login_recovery.py::test_a_failed_recovery_read_preserves_local_inventory",
         "tests/hive/test_master_login_recovery.py::test_recovery_refresh_retries_only_after_its_interval",
         "tests/hive/test_master_login_recovery.py::test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_reader"
@@ -19178,6 +19146,16 @@
       "id": "lab-scheduler-load-reads",
       "reason": "It held how a load reads the pending jobs of a plain Redis, which the lab no longer has; lab-load-reads-changes holds the read on records.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
+    },
+    {
+      "id": "master-token-slot-route-report",
+      "reason": "No master launches on a token any more, so there is no token launch whose hive slot could be reported; master-login-no-token holds the refusal.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-no-token"
+    },
+    {
+      "id": "front-door-drained-token-fallback",
+      "reason": "A front door whose every login is drained or held refuses the launch instead of taking a token; master-login-no-token holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-no-token"
     }
   ]
 }
