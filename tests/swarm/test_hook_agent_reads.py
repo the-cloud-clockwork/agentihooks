@@ -159,6 +159,21 @@ def test_the_rows_read_by_name_are_the_rows_of_the_list(layout: str) -> None:
     assert store.agents_named(SLUG, []) == []
 
 
+@pytest.mark.feature("hooks-read-own-agent-rows")
+def test_a_swarm_kept_in_one_document_has_it_read_once_for_all_the_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    store, agents = swarm(FEW, fencing.DOCUMENT)
+    read: list[tuple[str, ...]] = []
+    sections: Any = fencing.WholeDocumentRecords.sections
+
+    def counted(records: Any, slug: str, names: tuple[str, ...]) -> Any:
+        read.append(names)
+        return sections(records, slug, names)
+
+    monkeypatch.setattr(fencing.WholeDocumentRecords, "sections", counted)
+    assert len(store.agents_named(SLUG, [agent.name for agent in agents])) == FEW
+    assert read == [(fencing.BY_NAME, "executions")]
+
+
 def _nobody(store: RedisStore) -> None:
     assert store.seats.occupant(f"{MASTER}@{SLUG}").occupant == ""
 

@@ -10,6 +10,7 @@
     "tests/swarm/test_hook_agent_reads.py::test_the_live_master_look_up_before_a_tool_reads_only_the_master_rows",
     "tests/swarm/test_hook_agent_reads.py::test_the_stop_check_reads_only_the_row_of_the_agent_that_stops",
     "tests/swarm/test_hook_agent_reads.py::test_the_rows_read_by_name_are_the_rows_of_the_list",
+    "tests/swarm/test_hook_agent_reads.py::test_a_swarm_kept_in_one_document_has_it_read_once_for_all_the_names",
     "tests/swarm/test_hook_agent_reads.py::test_the_rows_of_the_seat_holders_name_the_live_masters_the_whole_list_names"
   ]
 }

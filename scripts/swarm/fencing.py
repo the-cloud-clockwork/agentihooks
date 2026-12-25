@@ -3,7 +3,7 @@
 import copy
 import json
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from contextvars import ContextVar
 from hashlib import sha256
 from itertools import batched
@@ -837,16 +837,20 @@ def newest_rows(store: Any, slug: str, names: Iterable[str]) -> list[dict[str, A
     return found
 
 
-def head_rows(store: Any, slug: str, index: str, keys: Iterable[str]) -> dict[str, dict[str, Any]]:
-    """The current execution that index, BY_NAME or BY_SEAT, holds for each of keys, without one that has none."""
+def head_rows(store: Any, slug: str, index: str, keys: Collection[str]) -> dict[str, dict[str, Any]]:
+    """The current execution that index, BY_NAME or BY_SEAT, holds for each of keys, without one that has none. A swarm
+    not yet on per record keys has its one document read once."""
+    if not keys:
+        return {}
     port = records(store, slug)
-    found: dict[str, dict[str, Any]] = {}
-    for key in keys:
-        head = port.record(slug, index, key)
-        row = port.record(slug, "executions", cast(str, head.value)) if head is not None else None
-        if row is not None:
-            found[key] = cast(dict[str, Any], row.value)
-    return found
+    if isinstance(port, WholeDocumentRecords):
+        held = port.sections(slug, (index, "executions"))
+        heads = {key: held[index].get(key) for key in keys}
+        rows = {key: held["executions"].get(cast(str, head.value)) for key, head in heads.items() if head}
+    else:
+        heads = {key: port.record(slug, index, key) for key in keys}
+        rows = {key: port.record(slug, "executions", cast(str, head.value)) for key, head in heads.items() if head}
+    return {key: cast(dict[str, Any], row.value) for key, row in rows.items() if row}
 
 
 def migrate_records(store: Any, slug: str, *, writers_upgraded: bool = False) -> int:
