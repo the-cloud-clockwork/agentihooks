@@ -1,0 +1,10 @@
+{
+  "id": "ci-prepush-frozen-gate-warning",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-red-claim-hold-cut",
+  "behaviour": "The prepush check warns, and never refuses, when a push changes a frozen gate file to content the frozen registry on main has not accepted, and names the file, because the promotion to main refuses it and the branch tests do not show it.",
+  "seam": "scripts.ci_prepush.run on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush.py::test_prepush_warns_of_frozen_gate_content_that_main_does_not_accept"
+  ]
+}
