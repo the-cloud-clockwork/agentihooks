@@ -43,5 +43,6 @@ def test_the_live_check_fails_on_a_limit_the_slow_checkout_uses_up(tmp_path: Pat
     )
     (workflows / "b.yml").write_text(f"jobs: {{inner: {{timeout-minutes: 6, {checkout}}}}}\n")
     assert gate_checkout_room.held(tmp_path) is holds
-    (workflows / "b.yml").write_text(f"jobs: {{inner: {{timeout-minutes: 5, {checkout}}}}}\n")
-    assert "called / inner" in gate_checkout_room.short(tmp_path)
+    for limit in ("5", "\"${{ github.event_name == 'push' && 60 || 5 }}\""):
+        (workflows / "b.yml").write_text(f"jobs: {{inner: {{timeout-minutes: {limit}, {checkout}}}}}\n")
+        assert "called / inner" in gate_checkout_room.short(tmp_path)

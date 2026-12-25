@@ -1,6 +1,7 @@
 """Live check that every job of the release gate that downloads the commit may run longer than the slowest measured
 download and the slowest measured work of that job together, read from the workflows of this checkout."""
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -45,9 +46,9 @@ def short(root: Path = ROOT) -> list[str]:
         name
         for name, job in _jobs(root, "test.yml")
         if name not in exempt
-        and isinstance(limit := job.get("timeout-minutes"), int)
+        and (minutes := re.findall(r"\b\d+\b", str(job.get("timeout-minutes", ""))))
         and any(str(step.get("uses", "")).startswith("actions/checkout@") for step in job.get("steps", ()))
-        and limit * 60 <= SLOWEST_CHECKOUT_SECONDS + WORK_SECONDS.get(name, 0)
+        and min(map(int, minutes)) * 60 <= SLOWEST_CHECKOUT_SECONDS + WORK_SECONDS.get(name, 0)
     ]
 
 
