@@ -1,8 +1,10 @@
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
 from scripts.events import memory
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.inbox import bus
 from scripts.inbox.bus import FeedError, Message, SeatFeed, SeatInbox, SeatPublisher
@@ -117,7 +119,7 @@ def run_round(feed: SeatFeed, order: tuple[str, str]) -> None:
 def test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds(
     seated: InboxStore, monkeypatch: pytest.MonkeyPatch, order: tuple[str, str]
 ) -> None:
-    shared = memory.open_bus(BusConfig())
+    shared = cast(Bus, memory.open_bus(BusConfig()))
     asked: list[str] = []
     left = seated.seats.left
     monkeypatch.setattr(seated.seats, "left", lambda name, seat: asked.append(name) or left(name, seat))
@@ -137,7 +139,8 @@ def test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds
 @ORDERS
 def test_a_round_without_a_seat_asks_once(order: tuple[str, str]) -> None:
     asked: list[str] = []
-    feed = SeatFeed(lambda: None, Items(), "bob", "session-1", seat=lambda: asked.append("bob") or "")
+    shared = cast(Bus, memory.open_bus(BusConfig()))
+    feed = SeatFeed(lambda: shared, Items(), "bob", "session-1", seat=lambda: asked.append("bob") or "")
     run_round(feed, order)
     run_round(feed, order)
     assert len(asked) == 2
@@ -148,7 +151,7 @@ def test_a_round_without_a_seat_asks_once(order: tuple[str, str]) -> None:
 def test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_gets_the_item_once(
     seated: InboxStore, order: tuple[str, str]
 ) -> None:
-    shared = memory.open_bus(BusConfig())
+    shared = cast(Bus, memory.open_bus(BusConfig()))
     leaving = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
     run_round(leaving, order)
     seated.seats.record_exit("sw-eng-1", "eng-1@sw", "left")
@@ -168,7 +171,7 @@ def test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_ge
 def test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh(monkeypatch: pytest.MonkeyPatch) -> None:
     clock = Clock(0.5)
     monkeypatch.setattr(bus.time, "monotonic", clock)
-    shared = memory.open_bus(BusConfig())
+    shared = cast(Bus, memory.open_bus(BusConfig()))
     monkeypatch.setattr(shared, "close", lambda: None)
     seat = [SEAT]
     asked: list[str] = []
