@@ -11,11 +11,12 @@ import pytest
 
 from scripts.swarm import expert_lineage, launch_lines, panic, seat_launch
 from scripts.swarm.store import RedisStore
-from scripts.swarm.tick import SpawnError
+from scripts.swarm.tick import STARTUP_GRACE_MS, SpawnError
 from scripts.tick import registry
-from scripts.tick.steps import placed
+from scripts.tick.steps import agents, placed
 from tests.swarm.expert_fixture import MASTER, started, store
 from tests.swarm.test_expert_seat import MINUTE, NOW, REFUSED, ROOM, experts, failure, go, handed_off, rows
+from tests.swarm.test_tick import tasks
 from tests.tick.steps.test_dispatch_launch_detached import WAIT_S, Child, SlowRuntime, child, runtime
 
 SEAT_LAUNCH_SPAWN = True
@@ -152,6 +153,27 @@ def test_a_launch_that_outlives_its_reservation_gets_no_second_expert(
         child.join()
     [expert] = experts(store)
     assert (len(runtime.spawned), expert.state) == (1, "working")
+
+
+@pytest.mark.feature("expert-seat-launch-detached")
+def test_the_reap_keeps_an_expert_whose_launch_outlives_the_start_grace(
+    store: RedisStore, runtime: SlowRuntime, child: Child
+) -> None:
+    for agent in store.agents("sw"):
+        store.drop_agent("sw", agent.name)
+    started(store)
+    go(store, runtime)
+    try:
+        assert runtime.launching.wait(WAIT_S)
+        [starting] = experts(store)
+        late = starting.started_at + STARTUP_GRACE_MS + 1
+        ledger = tasks()
+        assert agents._reap("sw", store, ledger, runtime, ledger.rows, late) == []
+        assert experts(store) == [starting]
+    finally:
+        runtime.release.set()
+        child.join()
+    assert [expert.state for expert in experts(store)] == ["working"]
 
 
 @pytest.mark.feature("expert-seat-launch-detached")
