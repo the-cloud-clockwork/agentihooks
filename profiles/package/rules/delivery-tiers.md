@@ -18,4 +18,4 @@ description: Fast to dev, gate at main; the minimum runs on the way to the integ
 - **Promotion owns the slow checks.** A check outside the minimum moves to promotion, never off the books.
 - **A red promotion must produce one fixer task per failing check.** Each must be a `ci` task naming the check, the run and the commit, raised with an api alert, and closed by the next green promotion run. Fix the cause in code, pushed straight to the integration branch; never rerun a promotion until it happens to pass.
 - A runner lost mid run is retried once; a retry is not a pass on a failed check.
-- **A long lab wait holds claims and is never a red.** When the lab's predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES`, the swarm holds new eng claims outside the fix phase and raises the standing `lab_wait` finding. Nobody retries or dispatches to catch up.
+- **A long lab wait is never a red and holds no claim.** When the lab's predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES`, the Doctor raises a `lab-behind` finding. Nobody retries or dispatches to catch up.

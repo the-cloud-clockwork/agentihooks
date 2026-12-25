@@ -161,7 +161,7 @@ off by moving routes alone; the chain has to leave the transaction first.
 | `ledger_comments.check` and the condition screen (`hooks.filters.check.screen`) | Agent text: ids, paths, hashes, dashes, word limits | App server |
 | `ledger_kinds.check`, `check_workflow`, `unmet` | Task kinds, contracts, proof needed for done | App server |
 | `ledger_tasks` refusals (`add_refusal`, `rank_refusal`, `update_refusal`, `pinned_refusal`, `park_refusal`, slice and parent refusals) | Who adds, ranks and updates tasks | App server |
-| `ledger_rank.apply`, `urgent_refusal` | Urgent on phase held or frozen tasks | App server |
+| `ledger_rank.apply`, `urgent_promotion_refusal` | Urgent rank on a follow up without the operator's words | App server |
 | `ledger_plans.task_refusal`, `drop_refused` | Tasks against the plan; atomic plan writes | App server |
 | `ledger_freezes.check`, `author` | Freeze and focus authorship, autonomy from Redis | App server |
 | `ledger_verdict.check`, `ledger_close.check`, `ledger_relay` (verified operator words) | Operator only verdicts, close shape, relay quotes | App server |

@@ -113,37 +113,16 @@ produce the alert at the second pass. Faster or slower sampling still affects
 when those two observations exist. Prompt backlog counts changes in prompt
 values, rather than controller passes, and is unchanged.
 
-## Lab behind claim hold
+## Lab behind finding
 
 The tick reads the CI lab's capacity into the swarm's lab block every pass. While
 that reading is at most ten minutes old and predicts more than
 `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20) whole minutes of pull request
-grading wait, neither the tick nor the events readiness hub claims an eng task
-outside the fix phase. Running agents keep their tasks and finish them; only
-new claims wait. Ci, plan and fix phase tasks are never held.
-
-| Surface | What it shows |
-|---|---|
-| Urgent hold | An urgent eng task the lab holds records "the lab is N minutes behind on pull request grading" instead of reading as claimable but unclaimed |
-| Standing finding | `bottleneck-stage/lab_wait` at N minutes behind on pull request grading, over the threshold, with "eng claims are held" in its evidence; it clears on the first detector pass under the threshold |
-| Stage report | Claim wait of a held task during a behind sample is `lab_wait` rather than seat or queue wait; the detector raises its own `lab_wait` finding past 1.0 task hours |
-| Remedy | The bottleneck hunter proposes one ci task titled Lab capacity, or raises an open one to urgent |
-
-A missing reading, or one taken more than ten minutes ago, never holds a claim;
-a failed read keeps the last good reading and its time, so it holds only until
-that reading ages past ten minutes. A lab with every slot busy predicts its
-pull request wait from when its running units free their slots, so a full lab
-holds claims once that wait passes the threshold: 2250 seconds predicted is 37
-whole minutes, and the urgent hold reads "the lab is 37 minutes behind on pull
-request grading". Only a `null` wait, a full pool whose snapshot carries no
-free times, never holds. [Capacity document](ci-lab.md#capacity-document)
-gives the rule and examples.
-Set the threshold on the controller, the events hub and the status command
-alike; raising it to silence the finding hides a lab that cannot keep up.
-
-```bash
-AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES=30 agentihooks swarm example-swarm status --json
-```
+grading wait, the Doctor raises `lab-behind/<swarm>` with the minutes. The wait
+holds no claim. A lab with every slot busy predicts its pull request wait from
+when its running units free their slots; a `null` wait counts as none.
+[Capacity document](ci-lab.md#capacity-document) gives the rule and examples, and
+[Lab health findings](doctor-verdicts.md#lab-health-findings) the other lab findings.
 
 ## Troubleshooting and evidence
 

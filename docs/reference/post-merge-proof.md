@@ -17,9 +17,6 @@ the released worktree is removed. A live engineer retains ownership until it
 leaves. The task and its issue remain open until the evidence is recorded and
 the task closes. Ordinary code tasks still close on merge.
 
-Verification tasks do not consume an engineer seat while their measurement
-window is pending. Set `contract.after_at` to the window's maturity time as a
-string containing Unix milliseconds. The tick can claim the task at or after
-that time. An absent or empty maturity holds until the master explicitly clears
-`awaiting` with `task set task-name awaiting=`. No worker owns the released
-verification wait, so idle and stale claim checks have no worker to retire.
+A task awaiting its proof is claimable like any other; the engineer who takes it records the proof. While the owner
+of the merged pull request still holds the task, `contract.after_at`, a string containing Unix milliseconds, sets how
+long its declared proof wait lasts. The master clears `awaiting` with `task set task-name awaiting=`.

@@ -2527,16 +2527,15 @@ Python 3.12 is the only unit leg, so its twelve coverage shards set the unit sta
 
 ## Lab wait and capacity
 
-Each tick pass reads the CI lab scheduler's capacity document from the swarm's `lab-url` setting and keeps it in the swarm's Redis lab block ([How the swarm reads it](reference/ci-lab.md#how-the-swarm-reads-it)). The pull request class's `predicted_wait_s` is the lab wait the swarm acts on.
+Each tick pass reads the CI lab scheduler's capacity document from the swarm's `lab-url` setting and keeps it in the swarm's Redis lab block ([How the swarm reads it](reference/ci-lab.md#how-the-swarm-reads-it)). The pull request class's `predicted_wait_s` is the lab wait the Doctor judges. It holds no claim.
 
 | Condition | Effect |
 |---|---|
-| The predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20) | The tick holds new claims of eng tasks outside the fix phase with the reason `the lab is N minutes behind on pull request grading`, and fires the standing `lab_wait` finding |
-| The wait falls back to the limit or below | The finding clears and claims resume on the next pass |
-| The last good reading is older than ten minutes, or there is none | Nothing is held; a failed read keeps the last good reading until it ages out |
-| A task outside the eng lane, or in the fix phase | Never held by the lab wait |
+| The predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20) | The Doctor raises a `lab-behind` finding with `the lab is N minutes behind on pull request grading` |
+| The wait falls back to the limit or below | The finding is no longer raised |
+| The last good reading is older than ten minutes, or there is none | No finding; a failed read keeps the last good reading until it ages out |
 
-A lab wait is back pressure, never a red: nobody retries a run or dispatches work to catch up. The bottleneck hunter proposes a ci task titled Lab capacity when the `lab_wait` stage keeps firing.
+A lab wait is back pressure, never a red: nobody retries a run or dispatches work to catch up.
 
 Read the wait the swarm last captured:
 
