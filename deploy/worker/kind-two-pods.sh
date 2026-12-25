@@ -10,7 +10,7 @@ node="$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')"
 
 render() {
   helm template proof deploy/helm/agentihooks-swarm --show-only "templates/$1.yaml" \
-    --set redis.url=redis://hive-redis:6379/0 \
+    --set hiveOnly=true \
     --set workers.replicas=1 --set workers.members=2 --set workers.maxAgents=2 \
     --set "workers.image.repository=${image%:*}" --set workers.image.pullPolicy=IfNotPresent \
     --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \

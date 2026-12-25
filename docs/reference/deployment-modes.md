@@ -21,7 +21,7 @@ one store for the swarm's keys, NATS records or a named Redis, which every ledge
 |---|---|---|---|---|
 | `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; NATS records, or the Redis `AGENTIHOOKS_SWARM_REDIS_URL` names | On the workstation, in herdr panes, inside its host capacity. |
 | `compose` | `compose.yaml`: services `swarm`, `api`, `front`, `controller`, `nats`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the swarm's keys in the stack's NATS, or in a Redis `.env` names | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
-| `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica, or the hosted ledger through `SWARM_URL`; the swarm's keys in the NATS of the chart or of `hub.bus.url`, or in a Redis the values name | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
+| `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica, or the hosted ledger through `SWARM_URL`; the swarm's keys in the NATS of the chart or of `hub.bus.url` | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
 
 - With `distributed` set on a workstation the hub runs the swarm engine: `agentihooks swarm tick` ticks no swarm, and
   the swarm user services hold only the `agentihooks-spoke` service, which takes master work from the bus. The tick,
@@ -555,10 +555,9 @@ bus](#the-hub-and-the-bus); [Shared ledger database sessions](shared-ledger-data
 writer, including a worker Pod's, already shares the one database once that setting is the same everywhere. The
 API service, its chart values and the method routing are in [Ledger write path](ledger-write-path.md).
 
-Moving a swarm onto a distributed controller is therefore only a Redis and database change, with no staged
-activation step: point the chart's controller at the same `AGENTIHOOKS_SWARM_REDIS_URL` (or
-`AGENTIHOOKS_HIVE_REDIS_URL`) and the same `AGENTIHOOKS_SWARM_DATABASE_URL` the workstation uses, and let it take
-the swarm's controller lease the way any hive takes over a swarm it does not already hold (fencing; see
+Moving a swarm onto a distributed controller is therefore only a NATS and database change, with no staged
+activation step: point the chart's `hub.bus.url` at the NATS that holds the workstation's keys and its controller at
+the same `AGENTIHOOKS_SWARM_DATABASE_URL` the workstation uses, and let it take the swarm's controller lease the way any hive takes over a swarm it does not already hold (fencing; see
 [Fencing](../pillars/hives.md#fencing)). There is no `api-url-pending` setting, no `ledger-ready` command and no
 activation refusal to work through; `agentihooks swarm <id> set api-url=...` is gone, since `api_url` is written
 only by the controller itself, naming its own worker-registration address ([Configure the
@@ -667,7 +666,6 @@ members post `hive refresh` to is the chart's `hive-join` Deployment. The antonc
 hive:
   join:
     enabled: true
-    memberRedisUrl: rediss://swarm-internal.example.com:6379/0
     tlsSecretName: agentihooks-swarm-redis-tls
     serveLedgerCa: false        # hives keep trusting the workstation ledger's CA
     natsSigner:
