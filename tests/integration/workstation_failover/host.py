@@ -14,13 +14,14 @@ from scripts.events.bus import StateStore
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import registry
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.packaging.failover_evidence import CRONS
+from scripts.packaging.failover_evidence import crons
 from scripts.scheduler import lease
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import InboxSlot
 from scripts.storage.redis_backend import redis
 from scripts.swarm import master_move
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import front_door
 from scripts.swarm_v2.masters import MasterSeats
 
 
@@ -44,7 +45,7 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
     claim = cast(Callable[[dict[str, Any], float], int], getattr(scheduler, "_claim"))
     deliver = cast(Callable[[str, float, lease.Lease], None], getattr(scheduler, "_deliver"))
     document = cast(Callable[[], dict[str, Any]], scheduler.document)
-    with lease.held(scheduler.state, scheduler.name("entries"), lease.LEASE_SECONDS + 5) as held:
+    with lease.held(scheduler.state, scheduler.name("entries"), lease.LEASE_SECONDS + 5, scheduler.holder) as held:
         if stale is not None:
             lease.verify_lease(scheduler.state, stale)
         next_due = min(float(entry["due"]) for entry in records())
@@ -64,15 +65,24 @@ def dispatch_scheduler(scheduler: Scheduler, stale: lease.Lease | None = None) -
         current = scheduler.state.get(held.name)
         if current is None:
             raise RuntimeError("dispatch lease disappeared")
-        token = json.loads(current.value)["lease"]["token"]
-    return {"fired": fired, "occurrences": occurrences, "dispatch_token": held.token, "current_token": token}
+        stored = json.loads(current.value)
+    named = lease.held_by(stored, time.time())
+    return {
+        "fired": fired,
+        "occurrences": occurrences,
+        "dispatch_token": held.token,
+        "current_token": stored["lease"]["token"],
+        "holder": named["machine"],
+        "seat": named["seat"],
+    }
 
 
 def context() -> tuple[Any, RedisStore, Scheduler, SwarmConfig]:
     client = cast(Callable[..., Any], redis.Redis.from_url)(os.environ["FAILOVER_REDIS"], decode_responses=True)
     config = SwarmConfig("proof-failover", "/repo", 0, 0, max_plan=0, scratch=True, master_move_grace=1)
     state = RedisStateStore(client, "failover")
-    return client, RedisStore(client), Scheduler(state, namespace="proof:failover"), config
+    scheduler = Scheduler(state, namespace="proof:failover", seat=front_door.seat(config.slug))
+    return client, RedisStore(client), scheduler, config
 
 
 def beat(client: Any) -> None:
@@ -118,9 +128,9 @@ def seed(client: Any, store: RedisStore, scheduler: Scheduler, config: SwarmConf
     MasterSeats(client).set_count(config.slug, 2)
     masters = occupants(store, config)
     client.set("proof:predecessors", json.dumps(masters))
-    for duty in CRONS:
+    for duty in crons():
         path = str(Path(__file__).resolve())
-        if os.environ.get("FAILOVER_FAULT") == "local-path" and duty == CRONS[0]:
+        if os.environ.get("FAILOVER_FAULT") == "local-path" and duty == crons()[0]:
             path = "/workstation/payload.py"
         payload = json.dumps({"duty": duty, "path": path})
         entry = scheduler.cron(
@@ -136,7 +146,7 @@ def hold(client: Any, scheduler: Scheduler) -> None:
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, terminate)
-    held = lease.acquire(scheduler.state, scheduler.name("entries"))
+    held = lease.acquire(scheduler.state, scheduler.name("entries"), holder=scheduler.holder)
     client.set("proof:old-lease", json.dumps({"name": held.name, "token": held.token, "pid": os.getpid()}))
     deadline = time.monotonic() + 600
     try:
@@ -159,7 +169,7 @@ def dispatch(
     if os.environ.get("FAILOVER_FAULT") == "stale-lease":
         old = json.loads(client.get("proof:old-lease"))
         stale = lease.Lease(old["name"], old["token"])
-    return {"masters": masters, "holder": socket.gethostname(), **dispatch_scheduler(scheduler, stale)}
+    return {"masters": masters, **dispatch_scheduler(scheduler, stale)}
 
 
 def graceful(client: Any, store: RedisStore, config: SwarmConfig) -> dict[str, Any]:
@@ -219,8 +229,8 @@ def receive(client: Any, config: SwarmConfig) -> list[dict[str, Any]]:
                 "path": payload["path"],
             }
         )
-    if len(receipts) != len(CRONS):
-        raise RuntimeError(f"missing payload receipt: observed {len(receipts)} of {len(CRONS)}")
+    if len(receipts) != len(crons()):
+        raise RuntimeError(f"missing payload receipt: observed {len(receipts)} of {len(crons())}")
     return receipts
 
 

@@ -62,9 +62,10 @@ class Place:
 
 @dataclass(frozen=True)
 class SeatCron:
-    """One standing master seat cron: its schedule, the prompt it delivers, what this host lacks to run it (None when
-    the swarm wants none), the executables it declares and whether it stays at the master's own seat."""
+    """One standing master seat cron: the duty's name, its schedule, the prompt it delivers, what this host lacks to run
+    it (None when the swarm wants none), the executables it declares and whether it stays at the master's own seat."""
 
+    name: str
     expression: str
     prompt: str
     lacks: Callable[[Place], list[str] | None]
@@ -131,6 +132,7 @@ RETIRED = ("7,37 * * * *", "11,41 * * * *", "3,23,53 * * * *", "5,35 * * * *")
 SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
     SeatCron(
+        "progress-email",
         EMAIL_CHECK,
         "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
         "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
@@ -138,6 +140,7 @@ CRONS = (
         ("jq",),
     ),
     SeatCron(
+        "safety-nudge",
         "17 * * * *",
         safety_nudge.TEXT + ", read agentihooks swarm {slug} status for the last tick pass, the controller, spawns "
         "held, host room and the front door seat, and act on whatever it finds stalled, crashed or stale. " + QUIET,
@@ -145,6 +148,7 @@ CRONS = (
         master=True,
     ),
     SeatCron(
+        "resource-check",
         "27,57 * * * *",
         "Resource check (seat cron): find CPU and memory leaks, overuse and misuse by agentihooks and the swarm, and "
         "get them fixed. Where this computer lacks the command agentihooks duty-state, claim nothing and keep the "
@@ -163,6 +167,7 @@ CRONS = (
         ("top", "kubectl"),
     ),
     SeatCron(
+        "completion-check",
         "19,49 * * * *",
         "Task completion check (seat cron), your main duty, paused swarm or not. One whole round now, in this order. Its "
         "list, report and log are in the swarm store, alike on every computer; text to save goes in on standard input. "
@@ -219,7 +224,8 @@ def document(store: RedisStore, slug: str) -> Scheduler:
     """The one scheduler document holding the swarm's seat crons, on the swarm store, whichever host opens it."""
     from scripts.events.redis_state import AtomicStateStore
 
-    return Scheduler(AtomicStateStore(store.redis, BUCKET), namespace=store.key(slug, DOCUMENT))
+    state = AtomicStateStore(store.redis, BUCKET)
+    return Scheduler(state, namespace=store.key(slug, DOCUMENT), seat=front_door.seat(slug))
 
 
 def documents(store: RedisStore) -> list[Scheduler]:
@@ -392,7 +398,7 @@ def serve(host: Scheduler, now: float | None = None) -> None:
     known: set[str] = set(store.slugs()) if found else set()
     moving = [(slug, entry_id) for slug, entry_id in found if slug in known]
     if moving:
-        with dispatch_lock(host.state, host.name("entries")) as lease:
+        with dispatch_lock(host.state, host.name("entries"), host.holder) as lease:
             for slug, entry_id in moving:
                 _move(host, document(store, slug), slug, entry_id, lease)
         served = _typed(host).document().get(SERVED) or {}

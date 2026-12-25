@@ -6,6 +6,7 @@ agentihooks stopwatch start --limit DURATION TARGET MESSAGE...
 agentihooks stopwatch stop ID | show ID
 agentihooks cron add --expr "MIN HOUR DAY MONTH WEEKDAY" [--tz ZONE] TARGET MESSAGE...
 agentihooks cron list | remove ID
+agentihooks cron holder   the machine and seat holding each scheduler document, or the last ones
 
 TARGET is --fleet, --swarm SLUG, --seat SEAT@SLUG, --session NAME or --workflow NAME --case FILE.
 A workflow runs locally, or with --placement hive [--needs NAME,NAME] on a live hive that lists the project.
@@ -99,6 +100,7 @@ def _cron_commands(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -
     _targets(add)
     add.set_defaults(run=_cron_add)
     sub.add_parser("list").set_defaults(run=lambda scheduler, args: commands.listed(scheduler, "cron"))
+    sub.add_parser("holder").set_defaults(run=lambda scheduler, args: commands.holders(scheduler))
     remove = sub.add_parser("remove")
     _identified(remove)
     remove.set_defaults(run=lambda scheduler, args: commands.withdraw(scheduler, "cron", args.id))
