@@ -77,22 +77,32 @@ def _fence_left(switch: str, reader: str, slow: bool = False) -> list[bool]:
     from scripts.swarm_v2.runtime.base import Outcome, Status, Unqualified
 
     clock, rows = [NOW], {"execution": json.dumps({"slug": SWARM})}
-    runtime, redis = MagicMock(), MagicMock()
+    reading = parts.key(headroom.key(HIVE), OWNER)
+
+    def hgetall(key: str) -> dict[str, str]:
+        return dict(rows) if key == master_move.fenced(HIVE) else {}
+
+    def hdel(_key: str, execution: str) -> None:
+        rows.pop(execution)
+
+    def get(key: str) -> str | None:
+        return json.dumps({"measured_at": clock[0]}) if slow and key == reading else None
+
+    def show(*_: object) -> dict[str, Any]:
+        return {"members": {reader: {"heartbeat_at": clock[0]}}}
+
+    runtime: Any = MagicMock()
     runtime.find.return_value = SimpleNamespace(ok=True, value=None)
     runtime.terminate.return_value = Outcome("terminate", Status.REFUSED, "local", Unqualified.FOREIGN_NAMESPACE)
     runtime.reap.return_value = Outcome("reap", Status.OK, "local")
-    redis.hgetall.side_effect = lambda key: dict(rows) if key == master_move.fenced(HIVE) else {}
-    redis.hdel.side_effect = lambda _key, execution: rows.pop(execution, None)
-    redis.get.side_effect = lambda key: (
-        json.dumps({"measured_at": clock[0]}) if slow and key == parts.key(headroom.key(HIVE), OWNER) else None
-    )
+    redis: Any = MagicMock(hgetall=hgetall, hdel=hdel, get=get)
     left: list[bool] = []
     with (
         patch.dict(os.environ, {pod_identity.SETTING: switch}),
         patch.dict(pod_owner.QUIET, clear=True),
         patch.object(registry, "member_name", return_value=reader),
         patch.object(registry, "wall_ms", side_effect=lambda: clock[0]),
-        patch.object(registry, "show", side_effect=lambda *_: {"members": {reader: {"heartbeat_at": clock[0]}}}),
+        patch.object(registry, "show", show),
         patch.object(RedisStore, "execution", return_value=SimpleNamespace(name=AGENT, member=OWNER)),
         patch.object(idle, "heartbeat", return_value=None),
     ):

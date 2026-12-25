@@ -45,7 +45,7 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(pod_owner, "QUIET", {})
     store.create(SwarmConfig(SLUG, ".", 1, 0))
     name = store.next_name(SLUG, "eng")
-    record = AgentRecord(name, "eng", "task", pane_id="pane", launched_at=5, hive=HIVE, member="pod-0")
+    record = AgentRecord(name, "eng", "task", seat=f"eng-1@{SLUG}", launched_at=5, hive=HIVE, member="pod-0")
     agent = store.start_execution(SLUG, record)
     store.put_agent(SLUG, agent)
     row = json.dumps({"slug": SLUG, "generation": 1, "at": 1})
