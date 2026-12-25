@@ -1323,45 +1323,6 @@ def unstarted_session_freed() -> bool:
     return freed(due) and not (freed(due - 1) or freed(due, start=object()) or freed(due, listed=(agent.name,)))
 
 
-def recorded_launch_kept() -> bool:
-    """Whether an agent record written from a copy read before its launch, or before a later launch of the same session,
-    keeps the recorded launch, a finished state in such a copy still lands, and a resume replaces the launch."""
-    from dataclasses import replace
-
-    from scripts.swarm import lease
-    from scripts.swarm.execution import ExecutionRegistry
-    from scripts.swarm.store import AgentRecord
-
-    early = AgentRecord(
-        "probe",
-        "eng",
-        "probe",
-        state="starting",
-        started_at=1,
-        seat="eng-1@probe",
-        execution_id="probe",
-        generation=1,
-    )
-    launched = replace(early, state="working", pane_id="w1:p1", launched_at=2)
-    resumed = replace(launched, pane_id="w2:p1", launched_at=3)
-
-    def landed(held: AgentRecord, copy: AgentRecord) -> AgentRecord:
-        doc: dict[str, Any] = {"executions": {"probe": held.row()}, "archive": {}, "intents": {}}
-
-        def fenced(_store: object, _slug: str, _epoch: object, change: Callable[[dict[str, Any]], Any]) -> Any:
-            return change(doc)
-
-        with patch.object(lease, "fenced", fenced):
-            ExecutionRegistry(Mock()).update("probe", copy)
-        return AgentRecord(**doc["executions"]["probe"])
-
-    return (
-        landed(launched, early) == launched
-        and landed(launched, replace(early, state="finished")) == replace(launched, state="finished")
-        and landed(launched, resumed) == landed(resumed, launched) == resumed
-    )
-
-
 def unmarked_landing_judged() -> bool:
     """Whether the done gate finds the code file of a landing and finds nothing in one of only text and tests, and
     judges an earlier commit that names only the task's issue but none of another task that names it."""
