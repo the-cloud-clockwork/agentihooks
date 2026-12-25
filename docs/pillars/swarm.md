@@ -328,7 +328,7 @@ same answer. A plain GitHub enqueue mutation from any swarm session is refused b
 
 | Route | Admits the master when | Journal `route` and `task` |
 |---|---|---|
-| Hotfix window | The operator typed `allow-master-coding` in the master pane and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
+| Hotfix window | The operator typed `allow-master-coding` in the master pane, outside a pasted block, and has not typed `deny-master-coding` or `disallow-master-coding` since, in the same session | neither field |
 | `spawn stall` | A [spawn stall finding](#spawn-stall-findings) is open, and a task naming the pull request is `urgent`, not done, and inside the open focus or no focus has open work | `spawn stall` and the first such task |
 | `focused urgent` | An `urgent`, not done task naming the pull request sits inside the open focus, or no focus has open work; the head branch does not matter | `focused urgent` and the first such task |
 
@@ -2959,8 +2959,8 @@ To let an agent past the gate, the operator or the master runs
 a pull request, the lift belongs to the task and holds until that pull request's
 head moves; the push that moves the head ends it. The command prints the
 head it is bound to. A task with no pull request gets a one hour lift. The
-operator can also type `lift the one-push gate` in the agent's pane, which lifts
-the gate for that session for one hour.
+operator can also type `lift the one-push gate` in the agent's pane, outside a
+pasted block, which lifts the gate for that session for one hour.
 Every refusal, logged would-be refusal and lift is a row in the swarm gate log.
 A gate that raises lets the call through and records a `fail-open` row.
 

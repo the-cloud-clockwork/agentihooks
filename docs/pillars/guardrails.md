@@ -196,6 +196,8 @@ The prod lockdown guard also refuses `gh pr merge` into a base branch with a mer
 
 The words `emergency`, `prod override` and `--emergency-prod` lift the refusal of a docker push, tag or build with a production tag (`latest`, `prod`, `stable`): for five minutes by themselves, and for four hours as hotfix signals, unless a CI manifesto names other hotfix signals. They count only in a prompt he typed, outside a pasted block: an inbox message, a swarm delivery, a cron prompt or a pasted text leaves the lockdown closed. Codex and Copilot mark no pasted text, so a paste there counts as typed.
 
+Every other word that opens a guard is read the same way: the release, branch and pull request signals, `disable controls`, `lift the <name> gate`, `claude-md-max-lines=<number>`, `keep pushing`, `allow-master-coding` and `operator on`. Words he types beside a paste count. The words that close a guard, `enable controls`, `deny-master-coding` and `operator off`, also work from inside a paste.
+
 All blocked operations return exit code 2 with a human-readable explanation. CI alone promotes green `dev` into `main` and issues release tags. Agents push green work straight to `dev`. An agent may open a pull request into `main`, `master` or `v1` whenever needed, with no signal; merging into those branches stays with CI.
 
 ### What is allowed
@@ -353,7 +355,7 @@ The flag is global (single file at `~/.agentihooks/controls_flags/active.flag`, 
 | `disable controls`, `turn off controls`, `deactivate controls`, `kill controls` | Activate bypass |
 | `enable controls`, `turn on controls`, `activate controls`, `restore controls` | Restore gates |
 
-The phrases count only in a prompt the operator typed. A prompt the swarm sends (an opening or handoff prompt, a learned note, the culture, a wake nudge, an inbox delivery) never flips bypass or voice, even when it quotes a phrase.
+The phrases count only in a prompt the operator typed, and an activating phrase only outside a pasted block. A prompt the swarm sends (an opening or handoff prompt, a learned note, the culture, a wake nudge, an inbox delivery) never flips bypass or voice, even when it quotes a phrase.
 
 A `CONTROLS` banner is injected on every transition and on each turn while bypass is active, so the operator (and the agent) can never silently forget the gates are down.
 

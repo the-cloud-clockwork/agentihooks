@@ -670,7 +670,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
-    run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
+    run("claude_md_cap", _prompt_claude_md_cap, payload, session_id, typed)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
     if connectors.active():
@@ -697,7 +697,7 @@ def _prompt_quota_usage(session_id: str) -> None:
         log("quota usage user prompt failed", {"error": str(e)})
 
 
-def _prompt_quota_policy(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     if sys.platform == "win32":
         return
     try:
@@ -710,7 +710,7 @@ def _prompt_quota_policy(payload: dict, session_id: str, typed: bool) -> None:
             if (
                 typed
                 and session_id not in _KNOWN_SUBAGENT_IDS
-                and record_push_signal(session_id, payload.get("prompt", ""))
+                and record_push_signal(session_id, _opening_words(payload, typed))
             ):
                 log("quota policy: operator push-to-100 signal", {"session_id": session_id})
             _policy_text = prompt_context(session_id, payload.get("cwd", ""))
@@ -742,11 +742,11 @@ def _prompt_secrets(payload: dict) -> None:
         log("Secrets scanning skipped (mode=off)")
 
 
-def _prompt_claude_md_cap(payload: dict, session_id: str) -> None:
+def _prompt_claude_md_cap(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.claude_md_sanity import parse_max_lines_signal, set_session_max_lines
 
-        requested_max_lines = parse_max_lines_signal(payload.get("prompt", ""))
+        requested_max_lines = parse_max_lines_signal(_opening_words(payload, typed))
         if requested_max_lines is not None:
             active_max_lines = set_session_max_lines(session_id, requested_max_lines)
             if active_max_lines is not None:
@@ -793,12 +793,18 @@ def _prompt_amygdala(session_id: str) -> None:
         log("amygdala_hook failed", {"error": str(e)})
 
 
+def _opening_words(payload: dict[str, Any], typed: bool) -> str:
+    """The words of a prompt that may open a guard: those the operator typed outside a pasted block."""
+    from scripts.swarm.order_limits import typed_only
+
+    return typed_only(payload.get("prompt") or "") if typed else ""
+
+
 def _prompt_prod_bypass(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.prod_lockdown import contains_bypass_phrase, set_bypass
-        from scripts.swarm.order_limits import typed_only
 
-        if typed and contains_bypass_phrase(typed_only(payload.get("prompt", ""))):
+        if contains_bypass_phrase(_opening_words(payload, typed)):
             set_bypass(session_id)
             log("prod_lockdown: bypass active this turn", {"session_id": session_id})
     except Exception as e:
@@ -815,17 +821,16 @@ def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> No
             contains_release_signal,
         )
         from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
-        from scripts.swarm.order_limits import typed_only
 
-        prompt = payload.get("prompt", "")
-        if prompt and typed:
+        prompt = _opening_words(payload, typed)
+        if prompt:
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_release_signal(prompt):
                 set_release_signal(session_id)
                 log(
                     "ci_manifesto: release-gate signal active this turn",
                     {"session_id": session_id},
                 )
-            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(typed_only(prompt)):
+            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(prompt):
                 set_hotfix_signal(session_id)
                 log(
                     "ci_manifesto: hotfix signal active this session",
@@ -896,7 +901,7 @@ def _prompt_voice(payload: dict, session_id: str, typed: bool) -> None:
         log("voice_output signal detection failed", {"error": str(e)})
 
 
-def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_controls(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.config import CONTROLS_BYPASS_ENABLED
 
@@ -917,7 +922,7 @@ def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
             if prompt:
                 from hooks.common import inject_banner
 
-                if typed and _ctl_disable(prompt):
+                if _ctl_disable(_opening_words(payload, typed)):
                     set_controls_disabled(session_id)
                     log(
                         "controls_toggle: bypass mode ACTIVE",
@@ -1328,13 +1333,14 @@ def _screen_prompt(payload: dict[str, Any]) -> str:
         return ""
 
 
-def _arm_gate_lifts(payload: dict) -> None:
+def _arm_gate_lifts(payload: dict[str, Any]) -> None:
     try:
         from scripts.gates.base import Who
         from scripts.gates.entry import GATES
         from scripts.gates.lift import arm_from_prompt
 
-        armed = arm_from_prompt(payload["prompt"], payload.get("session_id"), Who.from_env(), GATES)
+        words = _opening_words(payload, typed=True)
+        armed = arm_from_prompt(words, payload.get("session_id"), Who.from_env(), GATES)
     except Exception as e:
         log("gate lift: arming or its ledger record failed", {"error": str(e)})
         return
