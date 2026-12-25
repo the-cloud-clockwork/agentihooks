@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-carry-known-jobs-only",
   "behaviour": "When a newer head replaces an older CI lab grade, the new grade takes over only the unfinished jobs whose record the queue still holds, a running one included, so it does not run twice. A unit whose job the queue lost gets a new job, and the new head gets a verdict for it.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.queue.Queue.held and scripts.feature_checks.lab_carried_jobs.held_only",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, scripts.ci_lab.queue.Queue.held and scripts.feature_checks.lab_carried_jobs.held_only",
   "tests": [
     "tests/ci_lab/test_scheduler_carried_jobs.py::test_a_newer_head_gets_a_new_job_for_a_unit_whose_job_the_queue_lost_and_takes_over_the_running_one",
     "tests/ci_lab/test_scheduler_carried_jobs.py::test_the_jobs_the_queue_holds_are_told_in_one_read_whatever_their_state",
