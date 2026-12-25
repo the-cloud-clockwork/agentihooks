@@ -616,6 +616,7 @@ printf '%s\\n' "$*" >> "$PULL_LOG"
     assert (waits.read_text().splitlines() if waits.exists() else []) == ["10"] * min(failures, 2)
 
 
+@pytest.mark.feature("kind-cluster-second-start")
 def test_kind_smoke_creates_the_cluster_from_the_retried_node_pull():
     text = (ROOT / "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh").read_text()
     creates = [line for line in text.splitlines() if "kind create cluster" in line]
@@ -634,6 +635,7 @@ def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
     assert not [line for line in lines if "kind create cluster" in line]
 
 
+@pytest.mark.feature("kind-cluster-second-start")
 @pytest.mark.parametrize("failures", [0, 1, 2])
 def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(tmp_path, failures):
     tools = tmp_path / "bin"
