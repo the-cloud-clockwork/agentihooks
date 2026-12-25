@@ -1471,7 +1471,7 @@ A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull re
 | **Restore the dev test stats** | Restores the newest `mutation-test-stats-v2-<os>-` dev cache into `.mutation-stats-cache` |
 | **Mint the token that reads the merged pull requests' test stats** | Mints an App token with actions read and pull requests read |
 | **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
-| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>` |
+| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>-seed`. The statistics the gate measures itself are saved without the suffix, and a cache key can be saved only once |
 
 ### What the seed adds
 
@@ -1493,7 +1493,7 @@ python -m scripts.ci_stats_seed FOLDER --head HEAD_SHA --before BEFORE_SHA
 | `--head` | The pushed head commit, required. Subjects are read up to it, and it is written to `seeded.sha` at the end |
 | `--before` | The push's previous head, required. It is the start only when `seeded.sha` is missing |
 
-A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history.
+A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history of the graded commit.
 
 The seed takes no credential argument. Each call runs `gh api repos/{owner}/{repo}/<path>`, where gh fills the owner and repository from the current directory's repository, or from `GH_REPO` when it is set, and authenticates with `GH_TOKEN`. The workflow step sets `GH_TOKEN` to the App token with actions read and pull requests read, `--head` to `$GITHUB_SHA` and `--before` to the push event's `before` commit.
 

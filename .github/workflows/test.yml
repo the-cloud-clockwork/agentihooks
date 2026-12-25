@@ -4501,7 +4501,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
@@ -4538,7 +4538,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .mutation-stats-cache
-          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-seed
 
   flake-budget:
     needs: [unit, admission]
@@ -4731,8 +4731,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git update-ref refs/remotes/origin/dev HEAD
 
       - name: Take the upload action from the workflow revision
         run: |
@@ -5120,13 +5124,17 @@ jobs:
       - uses: actions/checkout@v4
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
 
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -5462,12 +5470,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        run: git update-ref refs/remotes/origin/dev HEAD
 
       - name: Take the helper scripts from the workflow revision
         run: |
@@ -5719,7 +5731,7 @@ jobs:
       - uses: actions/checkout@v4
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - name: Restore compatible test stats
@@ -5776,6 +5788,10 @@ jobs:
         with:
           path: .mutation-stats-cache
           key: mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
 
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
@@ -6062,13 +6078,17 @@ jobs:
       - uses: actions/checkout@v4
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.head }}
 
       - uses: actions/setup-python@v5
         if: needs.mutation-plan.outputs.forwarded != 'true'
         with:
           python-version: "3.12"
+
+      - name: Name the graded commit as dev
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
+        run: git update-ref refs/remotes/origin/dev HEAD
 
       - name: Take the upload action from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'
