@@ -176,12 +176,12 @@ def test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting(monke
         "BRAIN_URL",
         "OPENBAO_TOKEN",
         "REDIS_URL",
-        "AH_CX_TOKEN_a",
+        "AH_CC_TOKEN_a",
         "AWS_PROFILE",
     )
-    base = {"PATH": "/bin", "AH_CC_TOKEN_a": "quota", **dict.fromkeys(withheld, "live")}
+    base = {"PATH": "/bin", "AH_CX_TOKEN_a": "quota", **dict.fromkeys(withheld, "live")}
     record = cut.play(base, said.append)
-    assert given == [{"PATH": "/bin", "AH_CC_TOKEN_a": "quota"}]
+    assert given == [{"PATH": "/bin", "AH_CX_TOKEN_a": "quota"}]
     assert (record["passed"], record["stage"], record["why"][:9]) == (False, "throwaway computer", "stop here")
     assert leaked not in record["why"] + "".join(said)
 
@@ -210,8 +210,43 @@ def test_the_cut_ends_only_the_command_and_only_once_its_session_runs(
     monkeypatch.setattr(live, "_session", lambda: next(answers))
     live.cut()
     assert killed == [(41, signal.SIGKILL)]
-    assert started == ["hive", f"master-up swarm {cut.SLUG} master up --forced", "tick"]
+    assert started == ["hive", f"master-up swarm {cut.SLUG} master up --new", "tick"]
     ended[0] = 0
     with pytest.raises(smoke.Red, match="ended before its session"):
         live.cut()
     assert len(killed) == 1
+
+
+@pytest.mark.feature("hand-started-master-smoke")
+def test_the_codex_home_holds_the_hooks_a_seat_is_checked_for(tmp_path: Path) -> None:
+    from scripts.swarm import live_binding
+
+    home = tmp_path / ".codex"
+    cut.Live.hooks(home)
+    assert not live_binding.hooks(home, "codex")
+    (home / "config.toml").write_text("[features]\nhooks = true\n")
+    assert live_binding.hooks(home, "codex")
+
+
+@pytest.mark.parametrize(
+    ("argv", "home", "name", "found"),
+    [
+        (("codex", "--no-daemon", "the first prompt"), "/h", "master@5ea700-0001", True),
+        (("codex", "exec", "hello"), "/h", "master@5ea700-0001", False),
+        (("codex", "login", "status"), "/h", "master@5ea700-0001", False),
+        (("codex", "--no-daemon"), "/live", "master@323133-0001", False),
+        (("codex", "--no-daemon"), "/h", "slave@5ea700-0001", False),
+        (("python", "-m", "scripts.init_agent", "--agent", "codex"), "/h", "master@5ea700-0001", False),
+    ],
+)
+@pytest.mark.feature("hand-started-master-smoke")
+def test_only_a_master_session_of_this_computer_is_waited_for(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, argv: tuple[str, ...], home: str, name: str, found: bool
+) -> None:
+    from hooks import proc
+    from scripts import terminate_agent
+
+    rig: Any = SimpleNamespace(folder=tmp_path, environ={"HOME": "/h"}, started=[])
+    monkeypatch.setattr(proc, "processes", lambda: {7: proc.Process(7, 1, 7, 7, 1, "S", argv[0], argv)})
+    monkeypatch.setattr(terminate_agent, "agent_environ", lambda pid, keys: (home, name))
+    assert cut.Live(rig)._session() is found

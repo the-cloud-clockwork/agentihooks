@@ -4,7 +4,7 @@
   "operator_words": "make durable the fix with regression test and semgrep we cannot have these features fucking broken",
   "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
-  "behaviour": "python -m scripts.swarm.hand_start_smoke plays a cut master start with a real Claude session on a throwaway computer: master up is killed once the session runs, then the hive makes the record whole in its next whole round after the launch lock ends, the slave sits within two ticks and the page counts both under root alone, and all of it still stands two ticks later. A record the launch itself finished, one written under the lock, one a second launch wrote and any stage that does not come make the run red. The computer gets no mail, brain or secret store setting.",
+  "behaviour": "python -m scripts.swarm.hand_start_smoke plays a cut master start with a real Codex session on a throwaway computer: master up is killed once the session runs, then the hive makes the record whole in its next whole round after the launch lock ends, the slave sits within two ticks and the page counts both under root alone, and all of it still stands two ticks later. A record the launch itself finished, one written under the lock, one a second launch wrote and any stage that does not come make the run red. The computer gets the Codex quota tokens and no mail, brain, secret store or claude ai login; the Claude case is not played live.",
   "seam": "scripts.swarm.hand_start_smoke.main, play and look, over scripts.hive.daemon.run and scripts.swarm.master_start.complete",
   "semgrep_rule": "feature-hive-report-completes-hand-started-master",
   "live_check": [
@@ -17,6 +17,8 @@
     "tests/swarm/test_hand_start_smoke.py::test_the_live_run_is_red_at_the_stage_that_does_not_come",
     "tests/swarm/test_hand_start_smoke.py::test_a_look_reads_the_lock_the_round_the_records_and_the_page",
     "tests/swarm/test_hand_start_smoke.py::test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting",
-    "tests/swarm/test_hand_start_smoke.py::test_the_cut_ends_only_the_command_and_only_once_its_session_runs"
+    "tests/swarm/test_hand_start_smoke.py::test_the_cut_ends_only_the_command_and_only_once_its_session_runs",
+    "tests/swarm/test_hand_start_smoke.py::test_the_codex_home_holds_the_hooks_a_seat_is_checked_for",
+    "tests/swarm/test_hand_start_smoke.py::test_only_a_master_session_of_this_computer_is_waited_for"
   ]
 }

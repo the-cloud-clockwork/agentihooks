@@ -4307,7 +4307,9 @@ check `master-seat-words` passes only on a green run of both kinds on the code t
 `python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, usually in
 about eight minutes: `master up` is killed once its session runs, and the hive that runs the session has to make the
 record whole in its next round after the launch lock ends. Then the slave has to sit within two ticks and the page has to count
-both under the hive `root` alone. No hive plays it by itself. It prints its record and ends with 1 when it is red.
+both under the hive `root` alone. No hive plays it by itself. It prints its record and ends with 1 when it is red. Its
+master runs on Codex, so the session that plays it needs a Codex quota token: a Claude front door master takes a stored
+claude ai login, which a throwaway computer must not share with a live master. The Claude case has tests but no live run.
 
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase

@@ -1,11 +1,13 @@
-"""A front door master whose start was cut, played live: master up on a throwaway swarm with a real Claude session, that
+"""A front door master whose start was cut, played live: master up on a throwaway swarm with a real Codex session, that
 command killed once the session runs, then the record made whole by the hive that runs it, its slave and its hive on the
 page.
 
 It runs on the throwaway computer of ``seat_words_smoke``, with its own home, herdr server, store, ledger server and hive
 daemon, so no live swarm, pane or setting is touched. Of the settings here it gets only what a program needs to run and
-the Claude quota tokens its sessions run on: no mail, brain or secret store, so its slave reaches nobody. With no secret
-store there is no claude ai login, so its master is started in the forced mode, the one that takes a quota token. A stage that does not come in its rounds makes the run red.
+the Codex quota tokens its sessions run on: no mail, brain or secret store, so its slave reaches nobody. Its master runs
+on Codex, because a Claude front door master takes a stored claude ai login, which a throwaway computer must not share
+with a live master; the Claude case is therefore not seen here. A stage that does not come in its rounds makes the run
+red.
 """
 
 import argparse
@@ -34,7 +36,8 @@ GIVEN = (
     *("PATH", "HOME", "USER", "LOGNAME", "LANG", "TERM", "TZ", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"),
     *("SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"),
 )
-GIVEN_KINDS = ("LC_", "AH_CC_TOKEN_")
+GIVEN_KINDS = ("LC_", "AH_CX_TOKEN_")
+ONE_SHOT = frozenset({"exec", "login", "app-server", "mcp-server"})
 LOCK_S, STEP_S = 420, 2
 RED_SHOWN = 1500
 
@@ -97,14 +100,26 @@ class Live(Swarm):
         wait("the throwaway store", smoke.START_S, lambda: smoke.listening(int(port)))
         rig.cli("ledger", "serve", "--ensure")
         rig.run(sys.executable, "-c", smoke.FOUND, SLUG, str(rig.folder / "project"))
-        settings = (f"master-model={smoke.MASTER_MODEL}", "master-effort=medium", "slave-effort=medium")
-        rig.cli("swarm", SLUG, "set", *settings)
+        self.hooks(Path(rig.environ["HOME"]) / ".codex")
+        rig.cli("swarm", SLUG, "set", "master-agent=codex", "master-effort=medium", "slave-effort=medium")
         rig.serve("hive", sys.executable, "-m", MODULE, "hive")
         wait("a round of the hive daemon", smoke.START_S, lambda: self.seen()["round"], every=STEP_S)
 
+    @staticmethod
+    def hooks(home: Path) -> None:
+        """Give the Codex home of this computer the hooks of this code, which a profile render links and trusts."""
+        from scripts.targets import codex_target
+
+        home.mkdir(parents=True)
+        wrapper = home / codex_target.wrapper_name()
+        wrapper.write_text(codex_target.wrapper_text({}, sys.executable))
+        wrapper.chmod(0o755)
+        entry = [{"hooks": [{"type": "command", "command": codex_target.hook_command(wrapper)}]}]
+        (home / "hooks.json").write_text(json.dumps({"hooks": dict.fromkeys(codex_target.CODEX_HOOK_EVENTS, entry)}))
+
     def cut(self) -> None:
         program = str(self.rig.folder / "bin" / "agentihooks")
-        self.rig.serve("master-up", program, "swarm", SLUG, "master", "up", "--forced")
+        self.rig.serve("master-up", program, "swarm", SLUG, "master", "up", "--new")
         command = self.rig.started[-1]
 
         def session() -> bool:
@@ -119,13 +134,13 @@ class Live(Swarm):
         self.rig.serve("tick", "bash", "-c", ticking)
 
     def _session(self) -> bool:
-        """Whether a Claude session of this computer's master runs, the one shot calls of the account router left out."""
+        """Whether a Codex session of this computer's master runs, the one shot calls of the account router left out."""
         from hooks.proc import processes
         from scripts.terminate_agent import agent_environ
 
         for process in processes().values():
             named = {process.comm, *(Path(value).name for value in process.argv[:1])}
-            if "claude" not in named or {"-p", "--print"} & set(process.argv):
+            if "codex" not in named or ONE_SHOT & set(process.argv):
                 continue
             home, name = agent_environ(process.pid, ("HOME", "AGENTIHOOKS_AGENT_NAME"))
             if home == self.rig.environ["HOME"] and name.startswith(f"{MASTER}@"):
