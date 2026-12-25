@@ -1233,6 +1233,10 @@ line naming that seat. `msg read` also marks the item read, so run it only as th
 
 #### How long a message is kept
 
+`agentihooks msg inbox` lists the open messages of a mailbox and reads no closed one from the store, however long the
+seat's list is. `--all` lists the closed messages still kept too and reads every one of them; on a busy seat that is
+thousands of records, so ask for it only when you need the history. `--page N` and `--size N` cut either listing.
+
 An open message is kept until it closes. A closed message, its history and its ledger entry are removed seven days
 after it closed, and the next redelivery pass takes its id out of the mailbox lists. After that `msg read <id>`
 answers `no message <id>`.
@@ -9872,6 +9876,10 @@ kept 24 hours, longer than the time between two sweeps.
 
 A Claude session opened by `init-agent` in herdr loads the inbox channel by default, so an item reaches it
 while it is idle. A session without the channel receives at its next prompt or tool call.
+
+The channel stops once ten of its pushes are unconfirmed, so a burst or a hand over reaches a session at most ten
+items at a time and the rest wait as pending. A push starts a prompt of its own, and that prompt confirms nothing:
+the session's next tool call, the end of its turn or a prompt that no channel pushed does.
 
 Mark pure information with `--fyi` at send time: it closes as `done: information received` on explicit read
 or confirmed receipt. Status reports that request an action, proof checks and unresolved follow ups remain

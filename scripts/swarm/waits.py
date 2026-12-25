@@ -334,11 +334,11 @@ def notice_task(item):
     return found.group(1) if found else ""
 
 
-def settle_notices(inbox, agent, action):
+def settle_notices(inbox: Any, agent: Any, action: str) -> None:
     """Close the open wait ended notices for the agent's task, naming the action it recorded on that task."""
     for world in inbox.worlds():
         for address in dict.fromkeys(filter(None, (agent.seat, agent.name))):
-            for item in world.inbox(address):
-                if item.sender != SENDER or item.state in CLOSED or _pick_up(agent.task) not in item.text:
+            for item in world.open_items(address):
+                if item.sender != SENDER or _pick_up(agent.task) not in item.text:
                     continue
                 world.settle(item.id, SENDER, "done", f"{agent.name} recorded {action} on task {agent.task}")

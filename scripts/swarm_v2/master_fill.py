@@ -5,7 +5,7 @@ from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox.seats import seat_address
-from scripts.inbox.store import CLOSED, InboxStore
+from scripts.inbox.store import InboxStore
 from scripts.swarm import launch_check, launch_lines, master_refusals, master_start, reaper, seat_spawn
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import finished_seats, master_seat_alarm, masters
@@ -94,9 +94,8 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
             continue
         reason = f"master {agent.name} never started"
         for inbox in worlds:
-            for item in inbox.inbox(agent.seat):
-                if item.state not in CLOSED:
-                    inbox.redirect(item.id, SWARM, front, reason, expected_address=agent.seat)
+            for item in inbox.open_items(agent.seat):
+                inbox.redirect(item.id, SWARM, front, reason, expected_address=agent.seat)
         store.drop_agent(slug, agent.name)
         actions.append(f"retired stuck master {agent.name} in seat {agent.seat}")
     return actions

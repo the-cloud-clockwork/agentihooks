@@ -12,7 +12,7 @@ from typing import Any
 
 from scripts.inbox import notices
 from scripts.inbox.seats import seat_address
-from scripts.inbox.store import CLOSED, Gone, InboxStore
+from scripts.inbox.store import Gone, InboxStore
 from scripts.swarm import metrics_outbox
 from scripts.swarm.capacity import SCALED_LANES
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
@@ -147,9 +147,7 @@ def _retire(slug: str, store: RedisStore, address: str, asked: list[Any] | None,
         store.clear_handoff(slug, seat_name)
     reason = f"master seat {address} retired"
     for inbox in controller.worlds():
-        for item in inbox.inbox(address):
-            if item.state in CLOSED:
-                continue
+        for item in inbox.open_items(address):
             if item.id == ask_id:
                 inbox.withdraw(item.id, SENDER, reason, expected_address=address)
             else:

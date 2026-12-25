@@ -659,7 +659,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
     run("amygdala", _prompt_amygdala, session_id)
-    run("confirm_inbox", _confirm_inbox, session_id)
+    if not _pushed_prompt(payload):
+        run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
@@ -963,6 +964,14 @@ def _inject_inbox(session_id: str, cwd: str = "") -> None:
 
     for context in _inbox_blocks(session_id, cwd):
         inject_context(context, also_log=False, skip_compression=True, kind="inbox")
+
+
+def _pushed_prompt(payload: dict[str, Any]) -> bool:
+    """Whether a channel pushed this prompt. It starts without a turn of the model, so it proves nothing was read, and
+    the channel holds back once ten pushes are unconfirmed."""
+    from hooks.common import CHANNEL_PUSH
+
+    return str(payload.get("prompt") or "").lstrip().startswith(CHANNEL_PUSH)
 
 
 def _confirm_inbox(session_id: str) -> None:

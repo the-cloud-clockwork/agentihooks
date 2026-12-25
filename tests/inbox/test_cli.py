@@ -339,7 +339,7 @@ def test_a_listing_across_name_alias_and_seat_reads_no_pipeline_above_the_batch(
     ids = _seed(store, {name: ROW_BATCH + 1, "old-bob": ROW_BATCH, "eng-1@sw": ROW_BATCH + 7})
     reads = _record_reads(store, monkeypatch)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    assert run("inbox") == 0
+    assert run("inbox", "--all") == 0
     assert [line.split("\t")[0] for line in capsys.readouterr().out.splitlines()] == ids
     assert max(reads) == ROW_BATCH
     assert sum(reads) == len(ids)

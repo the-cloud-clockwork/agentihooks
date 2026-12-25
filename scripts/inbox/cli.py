@@ -106,7 +106,7 @@ def cmd_inbox(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     refuse_replaced(store, me)
     if args.of:
         links.check_observe(store, me, args.of)
-    items = store.mailbox(args.of or me)
+    items = (store.mailbox if args.all else store.open_mail)(args.of or me)
     if args.page:
         items = items[(args.page - 1) * args.size : args.page * args.size]
     for item in items:
@@ -239,7 +239,7 @@ APPLY = {
 }
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentihooks msg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -250,6 +250,7 @@ def build_parser():
     send.set_defaults(func=cmd_send)
     inbox = sub.add_parser("inbox")
     inbox.add_argument("--of", default="", metavar="ADDRESS")
+    inbox.add_argument("--all", action="store_true", help="list the closed messages still kept too")
     inbox.add_argument("--page", type=positive_int)
     inbox.add_argument("--size", type=positive_int, default=ROW_BATCH)
     inbox.set_defaults(func=cmd_inbox)

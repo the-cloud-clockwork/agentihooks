@@ -390,20 +390,20 @@ class PushStop:
         except SwarmError:
             pass
 
-    def notify(self, store, who, text):
-        from scripts.inbox.store import CLOSED, InboxStore
+    def notify(self, store: Any, who: Who, text: str) -> None:
+        from scripts.inbox.store import InboxStore
 
         inbox = InboxStore(store.redis)
         address = inbox.names.resolve(who.name)
-        if not any(item.text == text and item.state not in CLOSED for item in inbox.inbox(address)):
+        if not any(item.text == text for item in inbox.open_items(address)):
             inbox.send(SENDER, address, text)
 
-    def settle(self, store, who):
-        from scripts.inbox.store import CLOSED, InboxStore
+    def settle(self, store: Any, who: Who) -> None:
+        from scripts.inbox.store import InboxStore
 
         inbox = InboxStore(store.redis)
-        for item in inbox.inbox(inbox.names.resolve(who.name)):
-            if is_notice(item) and item.state not in CLOSED:
+        for item in inbox.open_items(inbox.names.resolve(who.name)):
+            if is_notice(item):
                 inbox.close(item.id, SENDER, "done", SETTLED)
 
     def root(self):

@@ -40,6 +40,7 @@ __all__ = [
     "get_session_context",
 ]
 
+CHANNEL_PUSH = "<channel source="
 
 _AWS_EXPORTS = {
     "AWSConfigParser",

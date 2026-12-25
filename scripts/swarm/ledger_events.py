@@ -839,12 +839,12 @@ def _open_item(inbox, item_id):
     return None if item.state in CLOSED else item
 
 
-def _backfill_red_notices(mail):
+def _backfill_red_notices(mail: Any) -> None:
     prefix = mail.inbox.key("address", "")
     for key in mail.inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
-        for item in mail.inbox.inbox(key[len(prefix) :]):
+        for item in mail.inbox.open_items(key[len(prefix) :]):
             found = RED_NOTICE.match(item.text)
-            if item.sender == SENDER and item.state not in CLOSED and found:
+            if item.sender == SENDER and found:
                 mail.track_red(item, found.group(1))
 
 

@@ -9,7 +9,7 @@ from collections.abc import Callable, Collection, Mapping
 from datetime import datetime, timezone
 from typing import Any
 
-from scripts.inbox.store import CLOSED, InboxStore
+from scripts.inbox.store import InboxStore
 from scripts.swarm import effort_range, freeze, publish, snapshot
 from scripts.swarm.health import order_check
 from scripts.swarm.ledger_events import RED
@@ -238,6 +238,6 @@ def _checks(rollup):
     return counts
 
 
-def _open_items(store, agent):
-    items = [i for world in InboxStore(store.redis).worlds() for i in world.mailbox(agent.name)]
-    return [{"id": i.id, "from": i.sender, "state": i.state} for i in items if i.state not in CLOSED]
+def _open_items(store: Any, agent: Any) -> list[dict[str, str]]:
+    items = [i for world in InboxStore(store.redis).worlds() for i in world.open_mail(agent.name)]
+    return [{"id": i.id, "from": i.sender, "state": i.state} for i in items]

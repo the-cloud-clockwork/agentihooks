@@ -86,8 +86,8 @@ class _Inbox:
     def pending_items(self, seat: str) -> list[_Item]:
         return [item for item in self.items if item.state == "pending"] if seat == SEAT else []
 
-    def inbox(self, seat: str) -> list[_Item]:
-        return list(self.items) if seat == SEAT else []
+    def open_items(self, seat: str) -> list[_Item]:
+        return [item for item in self.items if item.state not in tick.CLOSED] if seat == SEAT else []
 
     def history(self, item_id: str) -> list[dict[str, str]]:
         return self.histories.get(item_id, [])

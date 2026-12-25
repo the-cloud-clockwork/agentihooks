@@ -233,7 +233,7 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
     if operator_grace.seats(store, slug, live, now_ms):
         return []
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
-    waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
+    waiting = [item for item in inbox.open_items(seat) if tick._operator_line(item)]
     for item in waiting:
         if item.state != "pending":
             inbox.redirect(item.id, "swarm", seat, tick.REDELIVERED)
