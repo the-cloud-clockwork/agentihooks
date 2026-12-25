@@ -1,0 +1,25 @@
+{
+  "id": "prepush-fresh-checks-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-fresh-check-proof",
+  "behaviour": "A landing whose commits change the register of fresh session checks or the code of one is told in one warning, with the command that starts it, while GitHub holds no green proofs run of its branch, with the same change to those files, that ran the whole test of all registered checks. A missing, red, stale or unfinished run and a GitHub that does not answer are named, and each such landing adds one row to the swarm's gate log. The landing always goes, a typed push to dev that asked nobody is logged too, and a landing that touches no check asks GitHub nothing.",
+  "seam": "scripts.ci_prepush.run on a temporary git repository with GitHub's answer replaced, and hooks.context.prepush_guard.check_prepush",
+  "tests": [
+    "tests/test_ci_prepush_fresh_checks.py::test_a_landing_without_a_run_of_the_test_goes_with_the_one_command_and_one_log_row",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_that_did_not_run_the_whole_test_file_counts_for_nothing",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_red_run_newer_than_a_green_one_is_named_with_its_link",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_of_an_older_change_is_stale",
+    "tests/test_ci_prepush_fresh_checks.py::test_the_change_is_compared_without_git_patch_id_and_an_indent_alone_makes_another",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_at_the_head_is_silent",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_green_run_still_counts_after_other_work_and_a_rebase_on_a_dev_that_registered_its_own_check",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_run_that_has_not_ended_is_named",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_github_that_does_not_answer_is_said_and_logged",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_landing_that_touches_no_check_asks_nothing",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_push_of_the_branch_is_told_the_command_and_its_landing_still_asks",
+    "tests/test_ci_prepush_fresh_checks.py::test_a_check_of_commits_dev_already_holds_says_nothing",
+    "tests/swarm/test_landing.py::test_a_head_whose_pass_is_none_for_a_landing_is_checked_again_before_it_lands",
+    "tests/context/test_prepush_guard.py::test_a_typed_push_to_dev_that_asked_nobody_about_its_fresh_checks_goes_and_is_logged",
+    "tests/test_prepush_fresh_checks_check.py::test_the_check_fails_once_no_or_every_push_is_asked_and_no_or_every_landing_is_told",
+    "tests/test_prepush_fresh_checks_check.py::test_the_registered_fresh_checks_check_answers_with_the_landing_notice"
+  ]
+}

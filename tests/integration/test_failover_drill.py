@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts.packaging import failover_drill as drill
-from scripts.packaging.failover_evidence import CRONS, EvidenceError, inventory
+from scripts.packaging.failover_evidence import EvidenceError, crons, inventory
 
 RUNNING = ("inspect", "--format", "{{.State.Running}}")
 LONG = "a" + "b" * 3000
@@ -266,7 +266,8 @@ class World:
 
     def host(self, host: str, action: str) -> dict[str, Any]:
         masters = [{"seat": seat, "name": f"{seat} on {host}"} for seat in ("master", "master-2")]
-        token = {"dispatch_token": "new", "current_token": "new", "holder": host, "masters": masters}
+        lease = {"dispatch_token": "new", "current_token": "new", "holder": host, "seat": "master@proof-failover"}
+        token = {**lease, "masters": masters}
         replies: dict[str, dict[str, Any]] = {
             "seed": {"lease_seconds": 30},
             "ready": {"holder": {"pid": 7}},
@@ -283,7 +284,7 @@ class World:
                         "delivery": f"{duty} due:slot:1",
                         "payload_sha256": "sum",
                     }
-                    for duty in CRONS
+                    for duty in crons()
                 ],
                 "replies": [{"seat": seat, "receipt": "reply", "probe": "probe"} for seat in ("master", "master-2")],
             },
@@ -506,6 +507,8 @@ def test_evidence_passes_only_what_the_hosts_answered(docker: Docker, clock: Clo
     brain = next(row for row in planted["rows"] if row["duty"] == "service:brain")
     assert (brain["status"], brain["source"]) == ("passed", "fixture")
     assert (brain["output"], brain["details"]) == ("fixture answer offered as live", {"receipt": "fixture-only"})
+    short = drill.Drill("net", "image", 3, "missing-duty").evidence("fallback", observed)
+    assert {duty for duty in inventory()} - {row["duty"] for row in short["rows"]} == {"cron:progress-email"}
 
 
 @pytest.mark.parametrize("scenario", list(STEPS))
@@ -518,7 +521,7 @@ def test_a_healthy_run_is_graded_and_leaves_no_container(docker: Docker, clock: 
     assert result["grade"] == {
         "accepted": False,
         "unproven": [*unproven, "service:brain", "service:serena"],
-        "rows": 22,
+        "rows": 17,
         "budget": 75.0,
     }
     started = ["workstation-heartbeat", "vm-heartbeat", "fallback-heartbeat", "workstation-hold"]
@@ -568,7 +571,7 @@ class Subject:
         self.seen.append((*self.args, scenario))
         if self.failure is not None:
             raise self.failure
-        return {"scenario": scenario, "grade": {"rows": 22}}
+        return {"scenario": scenario, "grade": {"rows": 17}}
 
     def start(self, host: str) -> None:
         self.seen.append((*self.args, "start", host))
@@ -589,6 +592,7 @@ def subject(monkeypatch: pytest.MonkeyPatch) -> type[Subject]:
         ("stale-lease", RuntimeError("so scheduler lost its dispatch lock now")),
         ("missing-receipt", RuntimeError("one missing payload receipt left")),
         ("fixture-live", EvidenceError("brain: fixture cannot prove live behavior")),
+        ("missing-duty", EvidenceError("missing, duplicate or unknown inventory row; phases 1.0s")),
     ],
 )
 @pytest.mark.feature("workstation-failover-independent-drill")
@@ -723,7 +727,7 @@ class Pool:
 
 
 CLEAN = ["silence", "drain", "scheduler-death", "fallback", "stale-return"]
-FAULTS = ["local-path", "stale-lease", "missing-receipt", "fixture-live"]
+FAULTS = ["local-path", "stale-lease", "missing-receipt", "fixture-live", "missing-duty"]
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
@@ -735,13 +739,13 @@ def test_the_suite_runs_every_case_in_parallel_and_keeps_its_evidence(
     monkeypatch.setattr(drill, "ThreadPoolExecutor", Pool)
     monkeypatch.setattr(drill, "fault_run", lambda *args: planted.append(args) or {"result": "red", "fault": args[3]})
     drill.suite("net", "image", tmp_path)
-    assert Pool.sizes == [9]
+    assert Pool.sizes == [10]
     assert subject.seen == [("net", "image", index, name) for index, name in enumerate(CLEAN, 1)]
     assert planted == [("net", "image", index, fault) for index, fault in enumerate(FAULTS, 6)]
     assert sorted(path.name for path in tmp_path.glob("*.json")) == sorted(f"{case}.json" for case in CLEAN + FAULTS)
     kept = '{\n  "result": "red",\n  "fault": "stale-lease"\n}\n'
     assert (tmp_path / "stale-lease.json").read_text() == kept
-    lines = [f'{{"case": "{case}", "result": {{"rows": 22}}}}' for case in CLEAN]
+    lines = [f'{{"case": "{case}", "result": {{"rows": 17}}}}' for case in CLEAN]
     lines += [f'{{"case": "{fault}", "result": {{"fault": "{fault}", "result": "red"}}}}' for fault in FAULTS]
     assert capsys.readouterr().out.splitlines() == lines
 
@@ -757,7 +761,7 @@ def test_the_suite_reports_every_failed_case_after_all_have_run(
         drill.suite("net", "image", tmp_path)
     assert str(failed.value) == "\n".join(f"{case}: broken" for case in CLEAN)
     assert json.loads((tmp_path / "silence.json").read_text()) == {"error": "broken"}
-    assert len(list(tmp_path.glob("*.json"))) == 9
+    assert len(list(tmp_path.glob("*.json"))) == 10
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

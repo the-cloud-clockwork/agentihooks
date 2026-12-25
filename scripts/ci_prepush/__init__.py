@@ -47,6 +47,8 @@ UNTESTED_HOLD = "_untested_step"
 MODULE_PAGE_GRADER = "scripts/module_groups.py"
 MODULE_PAGE_HOLD = "_module_page_step"
 RELEASED_MAP_HOLD = "_released_map_step"
+FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
+OWED = "ci_prepush.owed"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -63,6 +65,14 @@ def passed(root: Path) -> bool:
         return path.is_file() and path.read_text().strip() == _git(root, "rev-parse", "HEAD")
     except (subprocess.CalledProcessError, OSError):
         return False
+
+
+def lands(root: Path) -> bool:
+    """Whether HEAD passed and its landing has nothing left to ask GitHub."""
+    if not passed(root):
+        return False
+    owed = stamp_path(root).with_name(OWED)
+    return not owed.is_file() or owed.read_text().strip() != _git(root, "rev-parse", "HEAD")
 
 
 def changed(root: Path, base: str) -> list[str]:
@@ -421,6 +431,31 @@ def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
 
 
+def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
+    """Return the command that asks GitHub for the green run of the changed fresh session checks, or nothing when the
+    push changes none, dev holds HEAD already or the repository holds no such check or no GitHub origin. It only warns
+    and logs, so it is no step of the plan, whose steps are holds."""
+    from scripts.ci_prepush import fresh_checks_proof
+    from scripts.swarm import publish_queue
+
+    own = _differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD")
+    if not fresh_checks_proof.touches(own) or not (root / FRESH_CHECKS_GRADER).is_file():
+        return []
+    held = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", BASE], capture_output=True)
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if not held.returncode or repository is None:
+        return []
+    command = [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof", "--base", base]
+    return [*command, "--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+
+
+def _fresh_checks_notice(branch: str) -> str:
+    from scripts.ci_prepush import fresh_checks_proof
+
+    run = fresh_checks_proof.command(branch)
+    return f"this push changes a fresh session check; run its test and land on green: {run}"
+
+
 def _differing(root: Path, older: str, newer: str) -> set[str]:
     return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
 
@@ -520,6 +555,14 @@ def run(
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1
     head = _git(root, "rev-parse", "HEAD")
+    proof = _fresh_checks_command(root, base, branch)
+    if proof and landing:
+        print("ci_prepush: fresh session checks")
+        sys.stdout.flush()
+        execute(proof, cwd=root, env=env)
+    elif proof:
+        print(f"{WARNED}{_fresh_checks_notice(proof[-1])}")
+    stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
     stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")

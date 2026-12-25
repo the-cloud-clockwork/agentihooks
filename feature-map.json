@@ -4428,7 +4428,7 @@
       "origin": "regression",
       "ordered_at": "2026-11-20",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-seat-durable-crons",
-      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the safety nudge and the task completion check always, the resource check while its payload exists in the swarm's master duty folder and the progress email due check while its state is enabled. A duty whose payload is missing keeps its live cron and is reported instead of cancelled. A rerun adds nothing, a cron made by hand on the schedule of one the code owns is replaced by it, a cron the code owns whose text is no longer the code's is replaced once, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command.",
+      "behaviour": "Swarm start and the front door master's orchestrator join keep one code owned list of standing master seat crons on the host agentihooks scheduler, aimed at the front door seat inbox so they outlive every master recycle: the safety nudge and the task completion check always, the resource check while the swarm store or this computer has its readings and the progress email due check while its state is enabled. A duty whose payload is missing keeps its live cron and is reported instead of cancelled. A rerun adds nothing, a cron made by hand on the schedule of one the code owns is replaced by it, a cron the code owns whose text is no longer the code's is replaced once, a retired drift check cron aimed at the seat is cancelled because release, green promotion and hive drain seat items carry its rollout checks, while crons on other schedules or at other seats stay, a backend master's join adds none, a stopping or stopped swarm keeps none, swarm stop, stop now and close cancel every cron aimed at the front door seat, and a scheduler or store this host cannot reach leaves a warning without failing the command. A join whose ensure finds the setup lock held for 30 seconds, as a master that died leaves it, says so and tries once more when the 90 seconds of that lock have run out, with the swarm's settings read again and at most ten seconds more to wait; a swarm start keeps one try, since the tick runs it.",
       "seam": "agentihooks swarm <slug> start|stop|close and agentihooks api join --role orchestrator, observed through the open crons agentihooks cron list shows aimed at master@<slug>",
       "tests": [
         "tests/swarm/test_seat_crons.py::test_start_puts_the_standing_seat_crons_on_the_scheduler",
@@ -4445,6 +4445,9 @@
         "tests/swarm/test_seat_crons.py::test_a_close_handed_to_the_live_master_keeps_the_seat_crons",
         "tests/swarm/test_seat_crons.py::test_a_join_on_an_ended_swarm_cancels_the_seat_crons",
         "tests/swarm/test_seat_crons.py::test_ensure_holds_the_seat_crons_lock",
+        "tests/swarm/test_seat_crons.py::test_a_join_after_a_master_died_holding_the_lock_ensures_the_seat_crons_once_it_ran_out",
+        "tests/swarm/test_seat_crons.py::test_a_join_gives_up_with_a_warning_when_the_lock_stays_held",
+        "tests/swarm/test_seat_crons.py::test_a_start_never_waits_for_a_second_try_because_the_tick_runs_it",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_scheduler_warns_and_start_and_stop_go_on",
         "tests/swarm/test_seat_crons.py::test_an_unreachable_swarm_store_warns_and_the_join_goes_on"
       ]
@@ -4453,7 +4456,7 @@
       "id": "master-seat-duties-portable",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2980",
-      "behaviour": "The master seat duty crons run from released source on any host: the resource check readings resolve under the per swarm folder of the agentihooks home, the progress email keeps one record in the swarm store so due check and mark sent share one history. A duty whose payload file or declared executable is missing on this host keeps every live cron on its schedule, adds none and is reported at swarm start and front door join; only an explicit email off or an ended swarm cancels. Once the payload is ready a carried workstation duty cron is replaced by the code owned text, and the resource check targets this host and the cluster.",
+      "behaviour": "The master seat duty crons run from released source on any host: the resource check readings are in the swarm store, or in the per swarm folder of the agentihooks home while the store has none, the progress email keeps one record in the swarm store so due check and mark sent share one history. A duty whose payload file or declared executable is missing on this host keeps every live cron on its schedule, adds none and is reported at swarm start and front door join; only an explicit email off or an ended swarm cancels. Once the payload is ready a carried workstation duty cron is replaced by the code owned text, and the resource check targets this host and the cluster.",
       "seam": "scripts.swarm.seat_crons.place under a fresh home, and agentihooks swarm <slug> start or the front door master join, observed through the open crons aimed at master@<slug>, their texts and the stderr readiness warning",
       "tests": [
         "tests/swarm/test_seat_crons.py::test_place_resolves_the_duty_payloads_under_the_agentihooks_home",
@@ -7537,12 +7540,11 @@
       "id": "pooled-claimant-reply",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2807",
-      "behaviour": "A backend master answers a claimant item the master inbox pool gave it: msg reply skips the task owner fence only for an item still at the seat that claimed it from the pool when the replier acts for that seat, so the answer reaches the claimant and closes the item done. A new msg send from that master to a foreign task's claimant, or to the claimant it just answered, is still refused by the fence, and an item the pool gave another master stays fenced.",
+      "behaviour": "A backend master answers a claimant item the master inbox pool gave it: msg reply skips the task owner fence only for an item still at the seat that claimed it from the pool when the replier acts for that seat, so the answer reaches the claimant and closes the item done. Such an answer leaves no cross write record, a new msg send from that master to that claimant does, and an item the pool gave another master is not its to answer.",
       "seam": "msg reply through scripts.inbox.cli._apply_reply, InboxStore.reached_through_pool and master_fence.check_send",
       "tests": [
         "tests/test_swarm_v2_task_owner.py::test_a_backend_master_replies_to_a_claimant_item_it_took_from_the_master_pool",
-        "tests/test_swarm_v2_task_owner.py::test_a_pooled_reply_leaves_a_new_message_to_a_foreign_task_claimant_fenced",
-        "tests/test_swarm_v2_task_owner.py::test_a_pooled_reply_grants_no_unsolicited_message_to_the_claimant_it_answered",
+        "tests/test_swarm_v2_task_owner.py::test_a_pooled_reply_tells_the_owner_nothing_and_a_new_message_to_the_claimant_does",
         "tests/test_swarm_v2_task_owner.py::test_a_backend_master_cannot_answer_a_claimant_item_the_pool_gave_the_front_door",
         "tests/test_swarm_v2_task_owner.py::test_a_replayed_pooled_reply_is_a_duplicate_and_never_a_fence_refusal"
       ]
@@ -17684,10 +17686,12 @@
       "id": "swarm-urgent-hold-hive-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-urgent-hold-names-host-room",
-      "behaviour": "While every live hive the swarm reads has admission room zero, an urgent open task with no other hold records a reason naming each hive and its refusing limit, so no urgent unclaimable finding fires for it; when any live hive has room, a hive admission count is unreadable or no hive is live, the reason stays empty and the finding fires after ten minutes as before.",
+      "behaviour": "While every live hive the swarm reads has admission room zero, an urgent open task with no other hold records a reason naming each hive by its registry name, or as unnamed hive while it has none and never by its id, and its refusing limit, so no urgent unclaimable finding fires for it; when any live hive has room, a hive admission count is unreadable or no hive is live, the reason stays empty and the finding fires after ten minutes as before.",
       "seam": "scripts.swarm.health.urgent_hold.observe over the hive admission rooms scripts.swarm.status.readable_hives reads, then urgent_hold.read and urgent_hold.findings",
       "tests": [
         "tests/swarm/test_urgent_hold.py::test_an_urgent_task_while_no_live_hive_has_admission_room_names_the_hive_and_raises_no_finding",
+        "tests/swarm/test_urgent_hold.py::test_the_panic_call_reads_each_full_hive_by_its_name_or_as_unnamed_and_never_by_its_id",
+        "tests/swarm/test_urgent_hold.py::test_the_hold_names_check_fails_once_the_reason_prints_an_id_or_drops_the_limit",
         "tests/swarm/test_urgent_hold.py::test_the_hive_admission_hold_stands_only_while_every_live_hive_is_read_at_zero_room",
         "tests/swarm/test_urgent_hold.py::test_a_release_wait_is_named_ahead_of_the_hive_admission_hold"
       ]

@@ -6,6 +6,7 @@ import scripts.swarm_ledger.repository  # noqa: F401  puts the ledger folder on 
 from scripts.inbox import cli as inbox_cli
 from scripts.inbox.store import DuplicateItem, InboxError, InboxStore, Item, now_ms
 from scripts.swarm import delivery, master_retire
+from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_v2 import master_fence, master_scale, masters
@@ -18,8 +19,6 @@ LOOSE = "t3"
 CLAIMANT = f"eng-1@{SLUG}"
 OWN_CLAIMANT = f"eng-2@{SLUG}"
 OTHER_ENGINEER = "engineer@abcdef-0006"
-FOREIGN = f"eng-3@{SLUG}"
-FOREIGN_ENGINEER = "engineer@abcdef-0007"
 
 
 @pytest.fixture
@@ -210,15 +209,11 @@ def test_a_linked_doctor_master_cannot_message_another_masters_task_claimant(doc
     assert inbox(world).mailbox(CLAIMANT) == []
 
 
-def test_a_backend_master_message_to_the_claimant_of_a_task_with_no_phase_is_refused(world):
-    with pytest.raises(InboxError) as refused:
-        master_fence.check_send(inbox(world), SECOND_NAME, CLAIMANT)
+def test_a_backend_master_message_to_the_claimant_of_a_task_with_no_phase_passes_naming_its_owner(world):
+    crossing = master_fence.check_send(inbox(world), SECOND_NAME, CLAIMANT)
 
-    assert str(refused.value) == (
-        f"tasks/{LOOSE} belongs to {LEAD}, so {SECOND} cannot message its claimant; ask {LEAD} with agentihooks "
-        f'swarm {SLUG} masters-channel say "<text>"'
-    )
-    assert world.refusals() == 1
+    assert crossing == master_fence.Crossing(SLUG, LOOSE, LEAD, SECOND, SECOND_NAME)
+    assert world.refusals() == 0
 
 
 @pytest.mark.parametrize(
@@ -352,14 +347,19 @@ def test_an_unreadable_ledger_lets_the_message_through_with_a_fail_open_row(worl
     ]
 
 
-def test_swarm_say_from_a_backend_master_to_the_claimant_is_refused(world):
+def test_swarm_say_from_a_master_with_no_live_seat_to_the_claimant_is_refused(world):
+    third_live_master(world)
+    asked_to_retire(world, "")
+
     with pytest.raises(InboxError, match=f"so {SECOND} cannot message its claimant"):
         delivery.send(world.store, SLUG, "Cut over now", sender=SECOND_NAME, to=CLAIMANT)
 
     assert inbox(world).mailbox(ENGINEER) == []
 
 
-def test_a_queued_swarm_say_from_a_backend_master_is_refused_on_replay(world):
+def test_a_queued_swarm_say_from_a_master_with_no_live_seat_is_refused_on_replay(world):
+    third_live_master(world)
+    asked_to_retire(world, "")
     entry = {"args": {"slug": SLUG, "to": CLAIMANT, "text": "Cut over now", "fyi": False}, "item": "i-say"}
 
     with pytest.raises(InboxError, match=f"belongs to {LEAD}, so {SECOND} cannot message its claimant"):
@@ -367,19 +367,21 @@ def test_a_queued_swarm_say_from_a_backend_master_is_refused_on_replay(world):
     assert inbox(world).mailbox(ENGINEER) == []
 
 
-def test_msg_send_from_a_backend_master_to_the_claimant_is_refused(world):
-    record = {"op": "send", "by": SECOND_NAME, "item": "i-send", "args": {"address": CLAIMANT, "text": "Cut over"}}
+def test_msg_send_from_a_master_with_no_live_seat_to_the_claimant_is_refused(world):
+    third_live_master(world)
+    asked_to_retire(world, "")
 
     with pytest.raises(InboxError, match=f"so {SECOND} cannot message its claimant"):
-        inbox_cli.apply(inbox(world), record | {"args": record["args"] | {"fyi": False}})
+        send(world, SECOND_NAME, CLAIMANT)
 
 
-def test_msg_reply_from_a_backend_master_to_the_claimant_is_refused(world):
-    asked = inbox(world).send(CLAIMANT, SECOND, "Replicate without auth?")
-    record = {"op": "reply", "by": SECOND_NAME, "item": "i-reply", "args": {"id": asked.id, "text": "Yes, cut over"}}
+def test_msg_reply_from_a_master_with_no_live_seat_to_the_claimant_is_refused(world):
+    asked = inbox(world).send(CLAIMANT, SECOND_NAME, "Replicate without auth?")
+    third_live_master(world)
+    asked_to_retire(world, "")
 
     with pytest.raises(InboxError, match=f"so {SECOND} cannot message its claimant"):
-        inbox_cli.apply(inbox(world), record | {"args": record["args"] | {"fyi": False}})
+        reply(world, SECOND_NAME, asked.id)
     assert inbox(world).get(asked.id).state != "done"
 
 
@@ -521,29 +523,23 @@ def test_a_backend_master_replies_to_a_claimant_item_it_took_from_the_master_poo
 
 
 @pytest.mark.feature("pooled-claimant-reply")
-def test_a_pooled_reply_leaves_a_new_message_to_a_foreign_task_claimant_fenced(
+def test_a_pooled_reply_tells_the_owner_nothing_and_a_new_message_to_the_claimant_does(
     world: cases.World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    world.store.put_agent(SLUG, AgentRecord(FOREIGN_ENGINEER, "eng", "t1", pane_id="p-foreign", seat=FOREIGN))
-    world.store.seats.occupy(FOREIGN, FOREIGN_ENGINEER, 1)
+    kept: list[tuple[str, str, str]] = []
+
+    def keep(_client: object, _slug: str, task: str, by: str, message: str) -> None:
+        kept.append((task, by, message))
+
+    monkeypatch.setattr(LedgerClient, "cross_message", keep)
     reply(world, SECOND_NAME, pooled_to_the_backend_master(world, monkeypatch)[1].id)
+    assert kept == []
 
-    with pytest.raises(InboxError, match=f"^tasks/t1 belongs to {LEAD}, so {SECOND} cannot message its claimant"):
-        send(world, SECOND_NAME, FOREIGN)
-    assert inbox(world).mailbox(FOREIGN_ENGINEER) == []
-    assert world.refusals() == 1
+    sent = send(world, SECOND_NAME, CLAIMANT)
 
-
-@pytest.mark.feature("pooled-claimant-reply")
-def test_a_pooled_reply_grants_no_unsolicited_message_to_the_claimant_it_answered(
-    world: cases.World, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    reply(world, SECOND_NAME, pooled_to_the_backend_master(world, monkeypatch)[1].id)
-
-    with pytest.raises(InboxError, match=f"^tasks/{LOOSE} belongs to {LEAD}, so {SECOND} cannot message its claimant"):
-        send(world, SECOND_NAME, CLAIMANT)
-    assert [item.text for item in inbox(world).mailbox(ENGINEER)] == ["Yes, cut over"]
-    assert world.refusals() == 1
+    assert [item.text for item in inbox(world).mailbox(ENGINEER)] == ["Yes, cut over", "One more thing"]
+    assert kept == [(LOOSE, SECOND_NAME, sent["id"])]
+    assert world.refusals() == 0
 
 
 @pytest.mark.feature("pooled-claimant-reply")
@@ -552,7 +548,7 @@ def test_a_backend_master_cannot_answer_a_claimant_item_the_pool_gave_the_front_
 ) -> None:
     first, _ = pooled_to_the_backend_master(world, monkeypatch)
 
-    with pytest.raises(InboxError, match=f"^tasks/{LOOSE} belongs to {LEAD}, so {SECOND} cannot message its claimant"):
+    with pytest.raises(InboxError, match=f"^message {first.id} belongs to {LEAD}, not {SECOND_NAME}$"):
         reply(world, SECOND_NAME, first.id)
     assert inbox(world).get(first.id).state != "done"
 
@@ -580,25 +576,27 @@ def waiting_on_the_backend_master(world, age_s, state="pending", fyi=False):
     ("age_s", "state", "fyi"),
     [(None, "", False), (299, "pending", False), (301, "read", False), (301, "pending", True)],
 )
-def test_the_front_door_cannot_message_a_backend_masters_claimant_while_that_master_keeps_up(world, age_s, state, fyi):
+def test_the_front_door_cannot_message_a_backend_masters_slave_while_that_master_keeps_up(world, age_s, state, fyi):
     if age_s is not None:
         waiting_on_the_backend_master(world, age_s, state, fyi)
+    _, address = paired_slave(world)
 
     with pytest.raises(InboxError) as refused:
-        master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
+        master_fence.check_send(inbox(world), LEAD_NAME, address)
 
     assert str(refused.value) == (
-        f"tasks/t2 belongs to {SECOND}, so {LEAD} cannot message its claimant; ask {SECOND} with agentihooks "
+        f"tasks/slave-2 belongs to {SECOND}, so {LEAD} cannot message its claimant; ask {SECOND} with agentihooks "
         f'swarm {SLUG} masters-channel say "<text>"'
     )
     assert world.refusals() == 1
 
 
 @pytest.mark.parametrize("state", ["pending", "delivered", "confirmed"])
-def test_the_front_door_messages_a_backend_masters_claimant_once_its_item_is_unread_past_the_wake_window(world, state):
+def test_the_front_door_messages_a_backend_masters_slave_once_its_item_is_unread_past_the_wake_window(world, state):
     waiting_on_the_backend_master(world, 301, state)
+    _, address = paired_slave(world)
 
-    master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
+    master_fence.check_send(inbox(world), LEAD_NAME, address)
 
     assert world.refusals() == 0
 
@@ -606,8 +604,9 @@ def test_the_front_door_messages_a_backend_masters_claimant_once_its_item_is_unr
 def test_the_wake_window_setting_bounds_how_long_the_front_door_waits(world, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_INBOX_RETRY_WINDOW_S", "60")
     waiting_on_the_backend_master(world, 61)
+    _, address = paired_slave(world)
 
-    master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
+    master_fence.check_send(inbox(world), LEAD_NAME, address)
 
     assert world.refusals() == 0
 
@@ -617,6 +616,7 @@ def test_outage_time_does_not_count_toward_a_backend_masters_wake_window(world, 
     from scripts.swarm import outage
 
     created = inbox(world).get(waiting_on_the_backend_master(world, 0).id).created_at
+    _, address = paired_slave(world)
     now = created + 301_000
     seen = []
 
@@ -628,7 +628,7 @@ def test_outage_time_does_not_count_toward_a_backend_masters_wake_window(world, 
     monkeypatch.setattr(outage, "paused_ms", paused)
 
     with pytest.raises(InboxError, match=f"so {LEAD} cannot message its claimant"):
-        master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
+        master_fence.check_send(inbox(world), LEAD_NAME, address)
     assert seen == [(SLUG, created, now)]
 
 
@@ -640,13 +640,14 @@ def test_the_front_door_replies_to_a_stuck_backend_masters_claimant(world):
     assert inbox_cli.apply(inbox(world), record | {"args": record["args"] | {"fyi": False}})["closed"] == asked.id
 
 
-def test_a_stuck_backend_master_does_not_let_another_backend_master_message_its_claimant(world):
+def test_a_stuck_backend_master_does_not_let_another_backend_master_message_its_slave(world):
     world.redis.hset(masters.MasterSeats(world.redis).key(SLUG), "count", 3)
     world.seat("master@abcdef-0009", f"master-3@{SLUG}")
     waiting_on_the_backend_master(world, 301)
+    _, address = paired_slave(world)
 
     with pytest.raises(InboxError, match=f"so master-3@{SLUG} cannot message its claimant"):
-        master_fence.check_send(inbox(world), "master@abcdef-0009", OWN_CLAIMANT)
+        master_fence.check_send(inbox(world), "master@abcdef-0009", address)
 
 
 def asked_to_retire(world, handoff):
@@ -705,13 +706,9 @@ def test_a_seat_whose_retire_request_was_withdrawn_keeps_its_claimants(world):
     master_scale._withdraw_asks(world.store, retiring)
     world.redis.hdel(masters.MasterSeats(world.redis).key(SLUG), master_scale.RETIRING)
 
-    with pytest.raises(InboxError) as refused:
-        master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
+    crossing = master_fence.check_send(inbox(world), LEAD_NAME, OWN_CLAIMANT)
 
-    assert str(refused.value) == (
-        f"tasks/t2 belongs to {SECOND}, so {LEAD} cannot message its claimant; ask {SECOND} with agentihooks "
-        f'swarm {SLUG} masters-channel say "<text>"'
-    )
+    assert crossing == master_fence.Crossing(SLUG, "t2", SECOND, LEAD, LEAD_NAME)
     assert master_fence.retiring(world.store, SLUG) == set()
 
 

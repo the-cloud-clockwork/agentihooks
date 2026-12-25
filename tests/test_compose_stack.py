@@ -56,12 +56,12 @@ def test_swarm_smoke_runs_the_compose_hive_proof():
     assert any("compose-hive-smoke.sh" in step.get("run", "") for job in jobs.values() for step in job["steps"])
 
 
-def test_hive_join_retries_the_redis_mirror_pull_before_starting_redis():
+def test_hive_join_retries_the_nats_mirror_pull_before_starting_nats() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())["jobs"]
     assert any("hive-join-smoke.sh" in step.get("run", "") for job in jobs.values() for step in job["steps"])
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
-    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7-alpine\n"
-    start = 'docker run --pull never -d --name "$run-redis"'
+    pull = "bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine\n"
+    start = 'docker run --pull never -d --name "$run-nats"'
     retry = (ROOT / "scripts/packaging/pull-runtime-image.sh").read_text()
     assert "attempts=3" in retry
     assert "for ((attempt = 1; attempt <= attempts; attempt++)); do" in retry

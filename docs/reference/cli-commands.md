@@ -122,6 +122,7 @@ linked bundle's development tools.
 agentihooks deps check
 agentihooks deps sync
 agentihooks deps ensure [--quiet]
+agentihooks deps browser [--check]
 agentihooks deps mark-changed --reason "MCP registration changed"
 ```
 
@@ -130,6 +131,7 @@ agentihooks deps mark-changed --reason "MCP registration changed"
 | `check` | Report dangling skill links, missing declared Python distributions and unsatisfied bundle tools; exit 1 if any are missing, otherwise 0. Python reports include a repair command using the current interpreter. |
 | `sync` | Require the CLI's own source checkout to be on `dev`, fast forward from `origin/dev`, install added or changed runtime requirements plus missing distributions into the running Python environment, and report installed specs. Exit 1 on a refused branch, failed pull or failed install. |
 | `ensure` | Repair skill links and refresh the Codex hook wrapper; on an uncached bundle preflight, attempt missing declared Python requirements and bundle tool repairs. A required missing system tool is reported and returns status 4: install it in a pane you open, where the operator only types the sudo password. Declared Python install errors are reported while preflight continues. |
+| `browser` | Install the Chromium build named by the `playwright` of the Python that starts the [task browser](task-browser.md), and the one named by the `playwright` of the system `python3`, where it is missing. It leaves every other build in place. With `--check` it installs nothing, names each Python that lacks its build and exits 1 if there is one. A Python that fails to answer counts as lacking its build and does not hold back the other. It also exits 1 when neither Python has `playwright`. |
 | `mark-changed` | Record a session-affecting dependency change so managed sessions restart at their next stop. `--reason` defaults to `manual`; this action does not install packages. |
 
 `--quiet` suppresses installation messages and declared Python install errors
@@ -1190,6 +1192,32 @@ agentihooks progress-email due agentihooks
 A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
 brings its values into the record at its first command, while there is no record.
 
+## `agentihooks duty-state`
+
+What the resource check and the task completion check of a swarm's master seat keep between
+rounds is in the swarm store, alike on every computer. See
+[Task completion check](../pillars/swarm.md#task-completion-check).
+
+```bash
+agentihooks duty-state read rig-grade-swarm list
+echo "the lab doc" | agentihooks duty-state append rig-grade-swarm list
+agentihooks duty-state claim rig-grade-swarm "resource check"
+```
+
+| Action | What it does |
+|---|---|
+| `read` | Prints `list`, `report`, `log` or `readings` |
+| `write` | Replaces the `report` with standard input |
+| `append` | Adds standard input to the `log` or the `readings` under its time, agent and computer, and keeps their newest 128 KiB; adds to the `list` the lines it does not hold yet |
+| `remove` | Takes the lines on standard input out of the `list` |
+| `claim` | Takes a name for 30 minutes and prints `claimed`. It exits 1 with `refused` while another agent or computer holds it. Its holder claims it again to keep it longer |
+| `release` | Ends the caller's own claim |
+
+It exits 2 when nothing was read or saved, so a state that cannot be read never looks like an empty one.
+A computer that still holds the files `completion/list.md`, `completion/report.md`, `completion/log.md` and
+`master/resource-check.log` in `~/.agentihooks/swarm/<id>/` brings each over at its first command, while the store has
+none of it. An empty file counts as none.
+
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
 Ask the LiteLLM decision models typed questions, and read the decision log. Details in
@@ -1975,6 +2003,32 @@ The file must be one the images install: code under `scripts`, `hooks` or `profi
 
 It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
 no container was found, or the commit, the file name or the cluster could not be used.
+
+## `agentihooks bus-backup`
+
+Copies streams of the message server into an object store and proves the copy: it reads the copy back from the store,
+restores it into a throwaway server on this machine and compares streams, messages and content. It needs a
+`nats-server` program on `PATH` and only reads the live server.
+
+```bash
+agentihooks bus-backup run           # take a copy, restore it, mark it as proven
+agentihooks bus-backup check         # restore the newest proven copy again
+agentihooks bus-backup check NAME    # restore the named copy again
+```
+
+| Variable | Description |
+|----------|-------------|
+| `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_CREDENTIALS` | The live server and a login that may read the streams; `run` only |
+| `AGENTIHOOKS_BACKUP_STREAMS` | Names of the streams to copy, with spaces between; `run` only |
+| `AGENTIHOOKS_BACKUP_INBOX` | Prefix the login may hear its answers on, when it has one of its own |
+| `SWARM_BACKUP_BUCKET`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY_ID`, `MINIO_SECRET_ACCESS_KEY` | The object store |
+
+The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>` alone. Consumers are not copied.
+The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `KV_hive-credentials`, are refused.
+Each copy has a folder of its own under `message-server/`, named after its UTC time.
+
+It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
+with `FAILED: <reason>` and exit 1. It never prints content, a key or a login.
 
 ## `agentihooks lint-claude`
 

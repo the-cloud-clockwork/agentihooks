@@ -3019,6 +3019,7 @@ jobs:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           SONAR_HOST_URL: http://127.0.0.1:9000
           ARGS: ${{ steps.queued.outputs.args || steps.dispatched.outputs.args }}
+          GRADED: ${{ github.event.inputs.head }}
           SONAR_SCANNER_JAVA_OPTS: -Xmx3g -Xlog:gc:file=${{ runner.temp }}/sonar-gc.log
         run: |
           [[ "${SONAR_TEST_ONLY:-false}" != true ]] || exit 0
@@ -3033,6 +3034,7 @@ jobs:
             cp -a "$RUNNER_TEMP/sonar-scanner-$SONAR_SCANNER_VERSION-linux-x64/." "$scanner/"
           fi
           read -ra extra <<< "$ARGS"
+          [[ -z "${GRADED:-}" ]] || extra+=("-Dsonar.scm.revision=$GRADED")
           [[ ! -x "${SONAR_NODE:-}" ]] || extra+=("-Dsonar.nodejs.executable=$SONAR_NODE")
           [[ "${SONAR_COVERAGE_MISSING:-}" != true ]] || extra+=("-Dsonar.coverage.exclusions=**/*")
           threads=$(python "$GITHUB_WORKSPACE/scripts/ci_cpu_quota.py")

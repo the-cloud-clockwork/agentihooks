@@ -6,7 +6,7 @@ from itertools import islice
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import StateConflict
-from scripts.scheduler.lease import Busy, Lease, dispatch_lock
+from scripts.scheduler.lease import Busy, Holder, Lease, dispatch_lock
 
 if TYPE_CHECKING:
     from scripts.events.redis_state import RedisStateStore
@@ -28,10 +28,11 @@ def live_keys(entries: dict[str, Any], prefix: str) -> set[str]:
 
 
 class WakeReaper:
-    def __init__(self, state: RedisStateStore, name: str, prefix: str) -> None:
+    def __init__(self, state: RedisStateStore, name: str, prefix: str, holder: Holder | None = None) -> None:
         self.state = state
         self.name = name
         self.prefix = prefix
+        self.holder = holder
         self.pending: deque[str | bytes] = deque()
         self.cursor = 0
         self.next_scan = 0.0
@@ -71,7 +72,7 @@ class WakeReaper:
         try:
             if held is not None:
                 return unlink_wakes(self.state, candidates, held, self._references)
-            with dispatch_lock(self.state, self.name) as lease:
+            with dispatch_lock(self.state, self.name, self.holder) as lease:
                 return unlink_wakes(self.state, candidates, lease, self._references)
         except (Busy, StateConflict):
             return False

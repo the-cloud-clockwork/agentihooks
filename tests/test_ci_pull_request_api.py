@@ -393,6 +393,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/routing/test_codex_api.py",
         "tests/shards.py",
         "scripts/shard_sizing.py",
+        "tests/ci_leg_evidence.py",
+        "scripts/ci_leg_evidence.py",
         "tests/swarm_ledger/test_postgres_writer_lock.py",
         "tests/swarm_ledger/test_postgres_outbox.py",
         "tests/swarm_ledger/test_postgres_writer_floor.py",
@@ -429,12 +431,14 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         for name in ("scripts/ci_gate_shards.py", "scripts/ci_gate_queue.py", "scripts/type_gate.py")
         if ROOT / name in calls
     ]
-    assert sorted(str(path.relative_to(ROOT)) for path in calls) in (
-        sorted(expected),
-        sorted(expected + routing_contracts),
-        sorted(expected + ["tests/queue_shards.py"]),
-        sorted(expected + routing_contracts + ["tests/queue_shards.py"]),
-    )
+    found = {str(path.relative_to(ROOT)) for path in calls}
+    allowed = [
+        {*expected, *routing, *shards}
+        for routing in ([], routing_contracts)
+        for shards in ([], ["tests/queue_shards.py"])
+    ]
+    nearest = min(allowed, key=lambda names: len(names ^ found))
+    assert (sorted(nearest - found), sorted(found - nearest)) == ([], []), "names missing, names too many"
     assert {path: count for path, count in calls.items() if count} == {}
 
 

@@ -151,22 +151,30 @@ restores it from there.
 ### Warning before a login ends
 
 Native Claude stores the date on which a claude ai login ends beside the login
-itself. At every start of a master or its slave, and once a day while one of
-them runs, agentihooks reads that date for each login stored on the computer.
-A login that ends within three days, or has already ended, gives one message to
-the slave seat (the master seat while no slave is seated) and one mail to the
-operator. The text names the slot, the account, the end date, the command that
-signs in again and the other stored logins.
+itself, about 28 days after the sign in. It renews the access part every eight
+hours by itself, and no renewal moves the end date. A login can therefore not be
+kept past that date without a new sign in, so agentihooks warns the masters
+ahead of it.
+
+An hourly cron on the agentihooks scheduler reads that date for each login
+stored on the computer, with no master session needed. Every
+`agentihooks init` registers it, one per computer. Each start of a master or its
+slave runs the same check, and so does one stop a day. A login that ends within
+three days gives one message to the front door master seat of each open
+swarm, a paused one included, and one more once it has ended. No mail is sent. The text names the slot,
+the account, the end date, the command that signs in again and the other stored
+logins.
 
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or
 stored without one, is not announced here: the launch that finds it refused
 sends the existing expiry alert.
 
-Each login and end date is announced once per computer. A message or mail that
-could not be sent is tried again at the next check. The record is
-`expiry-warning.json` in the slot's folder and holds no credential. A computer
-with no stored master login checks nothing.
+A message that could not be sent is tried again at the next check. The record of
+the warnings is `expiry-warning.json` in the slot's folder. Each check writes the
+time, slots, account names and end dates it read to
+`$AGENTIHOOKS_HOME/login-check.json`. Neither file holds a credential. A
+computer with no stored master login warns nobody.
 
 ## Live sessions on a claude ai login
 

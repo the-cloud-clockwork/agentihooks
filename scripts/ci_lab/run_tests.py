@@ -30,7 +30,9 @@ COVERAGE = (
     "--cov=scripts",
     "--cov-report=",
     "--cov-context=test",
+    "--cov-append",
 )
+LIMIT = ("--timeout-method=thread", "-p", "tests.ci_leg_evidence")
 COVERAGE_CONFIG = ".github/coverage/coverage.ini"
 NO_TESTS = 5
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/", ".hypothesis/")
@@ -105,6 +107,7 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
+        "CI_LEG_EVIDENCE": str(folder / "evidence"),
         open_capture.TREE: str(tree),
         open_capture.OPENED: str(folder / "opened"),
     }
@@ -124,9 +127,18 @@ def _coverage_config(tree: Path, folder: Path) -> Path:
     return path
 
 
+def _add_native_stacks(folder: Path, log: Path) -> None:
+    """Append to the log the stacks a crash in native code left in the attempt's evidence folder."""
+    with log.open("ab") as stream:
+        for dump in sorted((folder / "evidence").glob("native-timeout-*.txt")):
+            stream.write(dump.read_bytes())
+
+
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
     """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
-    writable view of venv made in that folder, which finds the project in the tree, and removed after the run."""
+    writable view of venv made in that folder, which finds the project in the tree, and removed after the run. A test
+    past its limit ends with its worker as in the unit legs, whose options stay out of the test keys, and a worker that
+    replaces it appends its coverage, since it would otherwise erase the live workers' data."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
@@ -135,11 +147,12 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     venvs.grade(viewed, venv, tree)
     outputs = (f"--cov-config={_coverage_config(tree, folder)}", "--store-durations")
     durations = ("--durations-path", str(folder / "durations.json"))
-    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *outputs, *durations]
+    command = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, *LIMIT, "-n", str(slots)]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
-    outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
+    outcome = box.run([*command, *COVERAGE, *outputs, *durations, f"@{selection}"], lab.timeout, lab.net)
+    _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
     return Attempt(code=outcome.code, folder=folder, log=outcome.log)
 

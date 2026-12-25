@@ -511,7 +511,8 @@ def test_init_reconciles_the_host_guard_beside_the_lifecycle_sweep(tmp_path, mon
     monkeypatch.setattr(timer, "remove_timer", lambda: "removed")
     monkeypatch.setattr(sync, "reconcile", lambda home: f"guard {home}")
     monkeypatch.setattr(reinstall, "reconcile_units", lambda python, root, on: f"reinstall {on}")
+    monkeypatch.setattr("scripts.routing.login_schedule.reconcile", lambda: "login check")
     assert timer.reconcile_units("/venv/bin/python", "/opt/agentihooks", enabled) == (
-        f"{schedule}\n  reinstall {enabled}\n  guard {tmp_path}"
+        f"{schedule}\n  reinstall {enabled}\n  guard {tmp_path}\n  login check"
     )
     assert seen == ([("/venv/bin/python", "/opt/agentihooks")] if enabled else [])

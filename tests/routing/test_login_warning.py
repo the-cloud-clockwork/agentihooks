@@ -40,8 +40,8 @@ def _stored(number: int, days: float | None) -> int | None:
 
 
 @pytest.mark.feature("master-login-expiry-warning")
-@pytest.mark.parametrize(("days", "word"), [(2.9, "expires at"), (-1, "expired at")])
-def test_a_login_ending_within_three_days_warns_the_slave_and_the_operator_once(
+@pytest.mark.parametrize(("days", "word"), [(2.9, "ends at"), (-1, "ended at")])
+def test_a_login_ending_within_three_days_warns_the_master_seat_once_and_mails_nobody(
     sent: tuple[Mock, Mock], days: float, word: str
 ) -> None:
     item, mail = sent
@@ -50,50 +50,115 @@ def test_a_login_ending_within_three_days_warns_the_slave_and_the_operator_once(
     login_expiry.warn_ahead()
     login_expiry.warn_ahead()
     item.assert_called_once()
-    mail.assert_called_once()
+    mail.assert_not_called()
     sender, address, text = item.call_args.args
-    assert (sender, address) == ("swarm", "slave@proof")
+    assert (sender, address) == ("swarm", "master@proof")
+    assert item.call_args.kwargs["ref"].startswith("inbox-escalation:")
     assert f"slot 2 ({ACCOUNT})" in text and word in text
     assert "--master --slot 2" in text and "Other stored logins: slot 3." in text
-    assert mail.call_args.args[1] == text
     assert "synthetic" not in text
 
 
 @pytest.mark.feature("master-login-expiry-warning")
 def test_a_new_sign_in_that_ends_soon_warns_again(sent: tuple[Mock, Mock]) -> None:
-    item, mail = sent
+    item, _ = sent
     _stored(2, 1)
     login_expiry.warn_ahead()
     _stored(2, 2)
     login_expiry.warn_ahead()
-    assert item.call_count == mail.call_count == 2
+    assert item.call_count == 2
     assert len({sending.kwargs["item_id"] for sending in item.call_args_list}) == 2
 
 
 @pytest.mark.feature("master-login-expiry-warning")
-def test_a_refused_mail_and_an_undelivered_message_are_each_tried_again(
-    sent: tuple[Mock, Mock], capsys: pytest.CaptureFixture[str]
+def test_a_login_nobody_renewed_is_raised_again_once_it_has_ended(
+    sent: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    item, _ = sent
+    expires = _stored(2, 1)
+    assert expires is not None
+    login_expiry.warn_ahead()
+    monkeypatch.setattr(login_expiry.time, "time", lambda: expires / 1000 + 1)
+    login_expiry.warn_ahead()
+    login_expiry.warn_ahead()
+    first, second = item.call_args_list
+    assert "ends at" in first.args[2] and "ended at" in second.args[2]
+    assert first.kwargs["item_id"] != second.kwargs["item_id"]
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_each_named_swarm_is_warned_and_only_the_one_not_reached_is_tried_again(
+    sent: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    item, _ = sent
+    item.side_effect = [store.InboxError("offline"), None, None]
+    _stored(2, 1)
+    for _ in range(3):
+        login_expiry.warn_ahead(["one", "two"])
+    assert [sending.args[1] for sending in item.call_args_list] == ["master@one", "master@two", "master@one"]
+    assert len({sending.kwargs["item_id"] for sending in item.call_args_list}) == 2
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+@pytest.mark.parametrize("older", ['{"key": "KEY", "item": true, "mail": true}', "[]", "{"])
+def test_an_older_or_broken_record_does_not_silence_the_master(sent: tuple[Mock, Mock], older: str) -> None:
+    expires = _stored(2, 1)
+    (login.root(2) / login_expiry.WARNING).write_text(older.replace("KEY", f"{ACCOUNT}:{expires}"))
+    login_expiry.warn_ahead()
+    sent[0].assert_called_once()
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_two_slots_of_one_account_that_end_together_are_each_announced(
+    sent: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login_expiry.time, "time", lambda: 1_798_200_000.0)
+    _stored(2, 1)
+    _stored(3, 1)
+    login_expiry.warn_ahead()
+    assert len({sending.kwargs["item_id"] for sending in sent[0].call_args_list}) == 2
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_each_check_records_the_slots_accounts_and_end_dates_and_no_credential(
+    sent: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login_expiry.time, "time", lambda: 1_798_200_000.0)
+    _stored(2, 10)
+    _stored(3, None)
+    login_expiry.warn_ahead()
+    written = (Path(login.hooks_config.AGENTIHOOKS_HOME) / login_expiry.CHECK).read_text()
+    assert json.loads(written) == {
+        "at": "2026-12-25 12:00 UTC",
+        "logins": [
+            {"slot": 2, "account": ACCOUNT, "ends": "2027-01-04 12:00 UTC"},
+            {"slot": 3, "account": ACCOUNT, "ends": "unknown"},
+        ],
+    }
+    assert "synthetic" not in written
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_an_undelivered_warning_is_tried_again(sent: tuple[Mock, Mock], capsys: pytest.CaptureFixture[str]) -> None:
     item, mail = sent
     item.side_effect = [store.InboxError("offline"), None]
-    mail.side_effect = ["relay down", ""]
     _stored(2, 1)
     for _ in range(3):
         login_expiry.warn_ahead()
-    assert item.call_count == mail.call_count == 2
-    shown = capsys.readouterr().err
-    assert "not delivered: offline" in shown and "not mailed: relay down" in shown
+    assert item.call_count == 2
+    mail.assert_not_called()
+    assert "not delivered to proof: offline" in capsys.readouterr().err
 
 
 @pytest.mark.feature("master-login-expiry-warning")
 def test_a_message_already_in_the_inbox_counts_as_delivered(sent: tuple[Mock, Mock]) -> None:
-    item, mail = sent
+    item, _ = sent
     item.side_effect = store.DuplicateItem("sent before")
     _stored(2, 1)
     login_expiry.warn_ahead()
     login_expiry.warn_ahead()
     item.assert_called_once()
-    mail.assert_called_once()
 
 
 @pytest.mark.feature("master-login-expiry-warning")

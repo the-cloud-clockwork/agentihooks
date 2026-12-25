@@ -1314,7 +1314,7 @@ push again.
 
 ## Measured shards and split mutants
 
-The pull request Tests run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
+The pull request Tests run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard; a release gate that keeps its results [keeps each file together](#files-on-few-shards) instead. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
 
 The planner splits a heavy function's covering tests into a shared fast head and balanced tail slices. Every mutant of that function runs as several units: each unit runs the head plus one slice on a distinct shard. The head repeats so tests that kill mutants quickly remain available on every unit; the slices together retain every remaining covering test. Other mutants keep one shard assignment.
 
@@ -1922,6 +1922,14 @@ Mutation files kept from earlier gates: 190; graded by this gate: 41; left for t
 ```
 
 A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant grades the file again.
+
+### Files on few shards
+
+A file is kept only when all its rows arrived, so a gate that keeps results places the mutants of one file on as few shards as fit. A shard that loses its runner then costs the files it held and no others. The slices of split mutants go first, each on its own shard as before. Then the files go in order of their work, largest first. A file goes whole to the fullest shard with room for it, else its mutants fill the emptiest shard and the rest goes on to the next. A shard has room up to an even share of the work plus the dearest mutant, or plus 5 percent when that is less. When this pushes a shard past its budget, those mutants stay spread as in any other run. A mutant the early stage settled costs nothing more and always goes to a shard of its file.
+
+The shard budget is that of any other run, but the plan after the early stage fills a shard to 90 percent of it at most, and takes more shards when that needs them. The price of one file can be wrong, and no other files on its shard make up for it. Only a plan step that wrote `.mutation-kept.json` turns this on; every other run spreads its mutants as before.
+
+Gate 51718589995 planned 60 files, 53 of them with mutants, on 36 shards and lost two of them, which left 49 files incomplete. With its plan as input, the gate takes 48 shards and a shard holds at most 5 files. Losing two shards leaves 3.7 files incomplete on average and 10 at worst. Gate 51728345820 lost two of its 24 shards and with them 52 of 56 files. Its plan takes 36 shards this way. With the times that gate measured, the slowest shard would take 1,584 worker seconds of the 2,339 it may, in place of 2,101, and the shard stage about 3.5 minutes more.
 
 ### The key of a file
 

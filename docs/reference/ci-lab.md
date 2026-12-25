@@ -2556,7 +2556,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 | `static` | `commit_ids` | The commit id context values the gate reads, among `static_gates.COMMIT_ID_FIELDS`; empty for a gate that reads none |
 | `test` | `tests` | Test id to its fingerprint from `scripts/dep_manifest.py` |
 | `test` | `opened` | Path to blob id of each file a test opened outside the manifest |
-| `test` | `invocation` | The pytest argument list, plugins included, in order |
+| `test` | `invocation` | `PYTEST_INVOCATION`, the pytest arguments that choose and grade tests, plugins included, in order |
 | `test` | `toolchain` | The toolchain above |
 | `stats` | `path` | The test file |
 | `stats` | `inputs` | Source to digest of every source the test file reaches |
@@ -3024,6 +3024,15 @@ the remote of each repository it serves, one request at a time and each fetch bo
 answers from the store that got it; the route answers 404 only when no served remote gives the commit. Git writes
 that bundle to standard output and the scheduler returns those bytes: its container has a read only root and no
 temp folder, so it makes no file for the bundle.
+
+A gate run and the promotion pull request into `main` leave out a step of the grader revision when the graded
+commit removed it (`scripts.ci_lab.removed_steps`), as GitHub does, which grades with the commit's own steps. All
+of these must hold: no step in any workflow file of the commit has the step's id or title, the step runs a Python
+script the base's tree holds, every such script is gone from the commit's tree, and no workflow file of the commit
+names one of them. The check text of the job and of `required` names each step left out. A script gone while its
+step stays, even emptied, is graded and fails on the missing file. A removed step that runs no such script stays
+graded, and every other pull request or hotfix grade runs each step of its base. A gate head whose workflow files
+do not have the shape GitHub reads cannot be expanded and gets a failed check.
 
 Before it expands such a grade, the scheduler resolves the merge through `scripts.ci_lab.merges`: one GitHub
 read of the pull request and a git read of the merge's parents, run off the scheduler pass and bound in time,
@@ -3566,6 +3575,13 @@ A unit has no Docker daemon and no network. A test that needs one carries `@pyte
 batches and out of the merge group choice, while the plain tests of the same module stay.
 `PYTEST_INVOCATION` also deselects the markers, for a module that runs whole. A module that holds only
 such tests makes no unit. They run in the Tests jobs on GitHub Actions, which have Docker and the network.
+
+A test that runs past its limit, 60 seconds unless its marker says otherwise, ends as in the unit legs: `run_tests`
+adds the thread timeout method and the plugin `tests.ci_leg_evidence`, which ends the worker at once, even inside a
+native call that releases the interpreter lock, and prints the test's name and stacks in the log. The test does not
+run again in the same attempt, since the lab gives it no retries there. These options
+only change how a hung test ends, so they stay out of the test keys. The stacks of a crash in native code are added
+at the end of the log.
 
 Browser tests run in the lab. Every unit, mutation units included, receives the worker's
 `PLAYWRIGHT_BROWSERS_PATH`, the folder of the Chromium its image holds. That Chromium belongs to one Playwright

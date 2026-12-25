@@ -68,6 +68,7 @@ from scripts.ci_lab import (
     open_pulls,
     reconciliation,
     refused_posts,
+    removed_steps,
     rerun_rows,
     service,
     shadow,
@@ -404,7 +405,8 @@ class Plan:
     of, each posted as a skipped check, the gates the grader's delivery.yaml lists as authoritative for the head's
     class, the merge base of the head and its base that its static units diff against, empty when the base is
     that merge base, the test merge GitHub built for the pull request the plan grades, empty when the request
-    named none or none was resolved, and whether its required check posts as `Gate — Required`."""
+    named none or none was resolved, whether its required check posts as `Gate — Required`, and the base's steps it
+    leaves out because the graded commit removed them with their scripts."""
 
     tree: str
     grader: str
@@ -419,6 +421,7 @@ class Plan:
     graded_commit: str = ""
     required: tuple[str, ...] = ()
     posts_gate: bool = False
+    left_out: tuple[str, ...] = ()
 
 
 class Inbox(Protocol):
@@ -546,7 +549,8 @@ class State:
     promotion to main carries, whether its required check posts as `Gate — Required`, its failed expansion,
     the packages the lab's cache lacks when it was refused for them, which try to load them that refusal asked, the
     conclusion and refusal text of each completed check run GitHub answered as invalid, when a gate run asked for it,
-    0 for every other grade, when it started and, once a gate's grade closed, the seconds each part of it took."""
+    0 for every other grade, when it started, once a gate's grade closed, the seconds each part of it took, and the
+    steps of its base it leaves out."""
 
     run: str
     repo: str
@@ -585,6 +589,7 @@ class State:
     asked_ms: int = 0
     started_ms: int = 0
     timing: dict[str, int] = field(default_factory=dict[str, int])
+    left_out: list[str] = field(default_factory=list[str])
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
@@ -1712,6 +1717,7 @@ class Scheduler:
             pull_number=request.pull_number,
             promotion=request.promotion,
             posts_gate=plan.posts_gate,
+            left_out=list(plan.left_out),
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -2043,6 +2049,7 @@ class Scheduler:
         summary = f"{len(units)} units of {check} on {state.head} against {state.base}"
         summary += unbuilt.lines(state.refusal, _checks(state)[check][1] == NEUTRAL, slots, state.loading)
         summary += missing_manifests([slot.key for slot in slots if slot.outcome == MISSING_MANIFEST])
+        summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2469,8 +2476,10 @@ class MirrorExpander:
         excluded = self._exclusions(mirror, grader, head if grader == request.head else base)
         toolchain = keyed(self.toolchain, self.image(), head)
         gates: dict[str, list[Unit]] = {}
-        for gate in discover(workflow, registry, self._workflows(mirror, grader)):
-            if gate.missing or gate.name in excluded:
+        discovered = discover(workflow, registry, self._workflows(mirror, grader))
+        left_out = removed_steps.names(request, discovered, base, head, partial(self._workflows, mirror, reading))
+        for gate in discovered:
+            if gate.missing or gate.name in excluded or gate.name in left_out:
                 continue
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
             inputs = StaticInputs(
@@ -2505,6 +2514,7 @@ class MirrorExpander:
             sorted(listed),
             request.plant,
         )
+        plan = replace(plan, left_out=left_out)
         merged = replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
         if not request.promotion:
             return merged

@@ -39,7 +39,7 @@ def answer(tool: str, action: Callable[[], dict[str, Any]]) -> str:
 
 
 def _listed(kind: str) -> dict:
-    found = commands.entries(commands.connect(), kind)
+    found = commands.listed(commands.connect(), kind)
     return {"entries": found, "count": len(found)}
 
 
@@ -67,24 +67,26 @@ def timer_add(
         JSON with the timer entry and its id.
     """
 
-    def action():
+    def action() -> dict[str, Any]:
         if bool(delay) == bool(at):
             raise commands.CommandError("give delay or at")
         when = {"at": commands.moment(at)} if at else {"delay": commands.seconds(delay)}
         slot = commands.target_slot(target, name)
-        return {"entry": commands.add_timer(commands.connect(), owner(session_id, agent_name), slot, message, **when)}
+        on = commands.seat_home(commands.connect(), slot)
+        return {"entry": commands.add_timer(on, owner(session_id, agent_name), slot, message, **when)}
 
     return answer("timer_add", action)
 
 
 def timer_list() -> str:
-    """List timers still waiting to fire on this machine, soonest first."""
+    """List timers still waiting to fire on this machine, soonest first. Those aimed at a swarm's seats are included,
+    whichever machine made them."""
     return answer("timer_list", lambda: _listed("timer"))
 
 
 def timer_cancel(timer_id: str) -> str:
     """Cancel a timer that has not fired."""
-    return answer("timer_cancel", lambda: {"entry": commands.cancel(commands.connect(), "timer", timer_id)})
+    return answer("timer_cancel", lambda: {"entry": commands.withdraw(commands.connect(), "timer", timer_id)})
 
 
 def stopwatch_start(
@@ -148,10 +150,11 @@ def cron_add(
         JSON with the cron entry and its id.
     """
 
-    def action():
+    def action() -> dict[str, Any]:
         slot = commands.target_slot(target, name)
+        on = commands.seat_home(commands.connect(), slot)
         entry = commands.add_cron(
-            commands.connect(), owner(session_id, agent_name), slot, message, expression=expression, timezone=timezone
+            on, owner(session_id, agent_name), slot, message, expression=expression, timezone=timezone
         )
         return {"entry": entry}
 
@@ -159,13 +162,14 @@ def cron_add(
 
 
 def cron_list() -> str:
-    """List cron schedules on this machine, next firing first."""
+    """List cron schedules on this machine, next firing first. Those aimed at a swarm's seats are included, whichever
+    machine made them."""
     return answer("cron_list", lambda: _listed("cron"))
 
 
 def cron_remove(cron_id: str) -> str:
     """Remove a cron schedule."""
-    return answer("cron_remove", lambda: {"entry": commands.cancel(commands.connect(), "cron", cron_id)})
+    return answer("cron_remove", lambda: {"entry": commands.withdraw(commands.connect(), "cron", cron_id)})
 
 
 TOOLS = (

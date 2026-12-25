@@ -396,6 +396,10 @@ class LedgerClient:
     def ack_events(self, slug: str, revision: int) -> None:
         self._call(slug, [_op("events_ack", "swarm", rev=revision)])
 
+    def cross_message(self, slug: str, task_id: str, by: str, message: str) -> None:
+        op = _op("cross_message", by, item=f"tasks/{task_id}", message=message)
+        self._call(slug, [{**op, "id": f"cross-{message}"}])
+
     def set_phase(self, slug, phase_id, done, status):
         self._call(slug, [_op("set", "swarm", path=f"phases/{phase_id}/done", value=done, status=status)])
 

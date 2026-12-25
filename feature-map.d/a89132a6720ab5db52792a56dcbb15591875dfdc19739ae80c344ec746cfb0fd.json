@@ -21,6 +21,8 @@
     "tests/deployment/test_worker_hive_image.py::test_the_image_gws_command_runs_through_the_holder_only_inside_a_master_session",
     "tests/test_gws_credentials.py::test_a_record_its_key_does_not_open_is_refused_without_a_value",
     "tests/test_gws_credentials.py::test_a_refusal_of_google_is_named_without_a_value",
-    "tests/swarm/test_fresh_checks.py::test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one"
+    "tests/swarm/test_fresh_checks.py::test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one",
+    "tests/swarm/test_fresh_checks.py::test_the_master_google_launch_check_fails_where_a_kept_program_hides_the_wrapper",
+    "tests/swarm/test_fresh_checks.py::test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared"
   ]
 }

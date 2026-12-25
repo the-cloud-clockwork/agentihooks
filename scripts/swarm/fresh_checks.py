@@ -136,15 +136,19 @@ def master_google_grant() -> bool:
 
 
 def master_google_launch() -> bool:
-    """Whether a master's written launcher runs its session under the holder that opens the hub's Google token, and a
-    worker's launcher on the same hive has no holder to ask for one."""
+    """Whether a master's written launcher runs its session under the holder that opens the hub's Google token, a
+    worker's launcher on the same hive has no holder to ask for one, and gws is the wrapper here; CannotTell on a
+    machine that declares no gws."""
+    import os
+    import shutil
     from tempfile import TemporaryDirectory
 
     from scripts import init_agent
     from scripts.events import factory
-    from scripts.hive import master_google
+    from scripts.hive import master_google, master_services
     from scripts.hub import master_grants
     from scripts.swarm import store
+    from scripts.swarm.lab_start_check import CannotTell
 
     def held(lane: str) -> bool:
         with TemporaryDirectory() as folder:
@@ -163,7 +167,11 @@ def master_google_launch() -> bool:
     connected = patch.object(store, "connect", return_value=Mock(execution_registry=registry))
     with connected, patch.object(factory, "open_bus", return_value=Mock(request=hub)):
         token = cast(Any, master_google)._granted(environ).token
-    return held("master") and not held("eng") and token == "probe-token"
+    if not held("master") or held("eng") or token != "probe-token":
+        return False
+    if not master_services.asks_hub(os.environ):
+        raise CannotTell("cannot tell, this machine declares no gws for its masters")
+    return shutil.which("gws") == "/usr/local/bin/gws"
 
 
 def master_fallback_slow_start() -> bool:

@@ -6,10 +6,12 @@ import base64
 import hashlib
 import json
 import os
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections import defaultdict, deque
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import Any
+from itertools import batched
+from typing import Any, Protocol
 
 import nats as nats_client
 from nats.aio.client import Client
@@ -27,6 +29,7 @@ OWNED = ("AGENTIHOOKS-", "AGENTIHOOKS_", "KV_")
 BUCKET = "KV_"
 CHUNK = 512
 FILL = 1024
+MORE = 100_000
 GAP = "agentihooks-backup-gap"
 EVERY = ">"
 EXPECTATION = "Nats-Expected-"
@@ -41,11 +44,20 @@ def _bus_replicas() -> int:
     return int(os.environ.get(REPLICAS_ENV) or 1)
 
 
+class Store(Protocol):
+    """Where a set's parts live, each under the digest of its content; `get` raises when a part is gone or altered."""
+
+    def put(self, data: bytes) -> str: ...
+
+    def get(self, digest: str) -> bytes: ...
+
+
 @dataclass(frozen=True)
 class Server:
     url: str
     credentials: str | None = None
     replicas: int = field(default_factory=_bus_replicas)
+    inbox: str | None = None
 
 
 class Shifted(Exception):
@@ -109,6 +121,8 @@ def _name(info: api.StreamInfo) -> str:
 
 async def _session[T](server: Server, work: Callable[[_Bus], Awaitable[T]]) -> T:
     options: dict[str, Any] = auth_options(server.credentials)  # pyright: ignore[reportUnknownVariableType]
+    if server.inbox:
+        options["inbox_prefix"] = server.inbox
     connect = nats_client.connect  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     client = await connect(server.url, allow_reconnect=False, **options)
     try:
@@ -151,7 +165,7 @@ async def _records(js: JetStreamContext, stream: str, state: api.StreamState) ->
         sequence = found + 1
 
 
-async def _captured(js: JetStreamContext, store: archive.ObjectStore, info: api.StreamInfo) -> dict[str, Any]:
+async def _captured(js: JetStreamContext, store: Store, info: api.StreamInfo) -> dict[str, Any]:
     name, state = _name(info), info.state
     summary = _Summary(name.startswith(BUCKET))
     chunks: list[str] = []
@@ -182,8 +196,52 @@ def _buckets(streams: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     }
 
 
-async def _capture(js: JetStreamContext, store: archive.ObjectStore, now: float) -> str:
-    streams = {_name(info): await _captured(js, store, info) for info in await _streams(js) if owned(_name(info))}
+async def _whole(js: JetStreamContext, info: api.StreamInfo) -> list[dict[str, Any]]:
+    """Read a stream to its end while others write to it, and keep as many records of a subject as the stream does, so
+    one rewritten during the read counts once, as its newest."""
+    kept = info.config.max_msgs_per_subject or 0
+    held: defaultdict[str, deque[dict[str, Any]]] = defaultdict(lambda: deque(maxlen=kept if kept > 0 else None))
+    sequence = max(1, info.state.first_seq)
+    for _ in range(info.state.messages + MORE):
+        try:
+            message = await js.get_msg(_name(info), seq=sequence, subject=EVERY, next=True)
+        except NotFoundError:
+            return sorted((record for records in held.values() for record in records), key=lambda record: record["seq"])
+        record = _record(message)
+        held[record["subject"]].append(record)
+        sequence = record["seq"] + 1
+    raise Refused(f"{_name(info)} never stood still")
+
+
+async def _named(js: JetStreamContext, store: Store, name: str) -> dict[str, Any]:
+    """Copy one stream with the two calls a login that lists nothing may make, so its consumers stay out."""
+    try:
+        info = await js.stream_info(name)
+    except NotFoundError:
+        raise Refused(f"there is no stream {name}") from None
+    records = await _whole(js, info)
+    after = await js.stream_info(name)
+    if after.created != info.created or after.state.last_seq < info.state.last_seq:
+        raise Refused(f"{name} went back while it was copied")
+    summary = _Summary(name.startswith(BUCKET))
+    for record in records:
+        summary.add(record)
+    last = max(info.state.last_seq, records[-1]["seq"] if records else 0)
+    return {
+        "config": info.config.as_dict(),
+        "consumers": [],
+        "first_seq": records[0]["seq"] if records else last and last + 1,
+        "last_seq": last,
+        "chunks": [store.put(_encoded(batch)) for batch in batched(records, CHUNK)],
+        **summary.facts(),
+    }
+
+
+async def _capture(js: JetStreamContext, store: Store, now: float, names: Sequence[str] | None) -> str:
+    if names is None:
+        streams = {_name(info): await _captured(js, store, info) for info in await _streams(js) if owned(_name(info))}
+    else:
+        streams = {name: await _named(js, store, name) for name in names}
     manifest = {"format": FORMAT, "part": PART, "captured_at": now, "streams": streams, "buckets": _buckets(streams)}
     return store.put(_encoded(manifest))
 
@@ -213,7 +271,7 @@ async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict
         await add_consumer(name, api.ConsumerConfig.from_response(consumer))
 
 
-async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dict[str, Any], replicas: int) -> None:
+async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], replicas: int) -> None:
     js = bus.js
     config = api.StreamConfig.from_response(entry["config"])
     gap = f"{GAP}.{name}"
@@ -238,7 +296,7 @@ async def _restored(bus: _Bus, store: archive.ObjectStore, name: str, entry: dic
         await _consumers_added(js, name, entry["consumers"])
 
 
-async def _restore(bus: _Bus, store: archive.ObjectStore, set_id: str, force: bool, replicas: int) -> list[str]:
+async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: int) -> list[str]:
     manifest = json.loads(store.get(set_id))
     present = [_name(info) for info in await _streams(bus.js) if owned(_name(info))]
     if present and not force:
@@ -272,7 +330,7 @@ def _status(total: int, lost: dict[str, list[str]]) -> str:
     return PARTIAL if len(lost) < total else FAILED
 
 
-async def _verify(js: JetStreamContext, store: archive.ObjectStore, set_id: str) -> dict[str, Any]:
+async def _verify(js: JetStreamContext, store: Store, set_id: str) -> dict[str, Any]:
     manifest = json.loads(store.get(set_id))
     present = {_name(info): info for info in await _streams(js)}
     lost: dict[str, list[str]] = {}
@@ -284,23 +342,24 @@ async def _verify(js: JetStreamContext, store: archive.ObjectStore, set_id: str)
     return {"part": PART, "set_id": set_id, "status": _status(len(manifest["streams"]), lost), "lost": lost}
 
 
-def capture(server: Server, store: archive.ObjectStore, now: float) -> str:
-    """Capture every owned stream into the archive with read only calls and return the digest of its manifest."""
-    return asyncio.run(_session(server, lambda bus: _capture(bus.js, store, now)))
+def capture(server: Server, store: Store, now: float, names: Sequence[str] | None = None) -> str:
+    """Capture every owned stream, or the named ones alone and without their consumers, into the archive with read only
+    calls and return the digest of its manifest."""
+    return asyncio.run(_session(server, lambda bus: _capture(bus.js, store, now, names)))
 
 
-def restore(store: archive.ObjectStore, set_id: str, server: Server, force: bool = False) -> list[str]:
+def restore(store: Store, set_id: str, server: Server, force: bool = False) -> list[str]:
     """Restore a captured set into an empty server at its replica count and return the names of the streams it
     recreated."""
     return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas)))
 
 
-def verify(store: archive.ObjectStore, set_id: str, server: Server) -> dict[str, Any]:
+def verify(store: Store, set_id: str, server: Server) -> dict[str, Any]:
     """Compare a server with a captured manifest and report verified, partial or failed."""
     return asyncio.run(_session(server, lambda bus: _verify(bus.js, store, set_id)))
 
 
-def drill(store: archive.ObjectStore, set_id: str, server: Server, force: bool = False) -> dict[str, Any]:
+def drill(store: Store, set_id: str, server: Server, force: bool = False) -> dict[str, Any]:
     """Restore a captured set and verify it.
 
     A missing or altered chunk, a shifted sequence or a server refusal reports failed. A refused non empty target and

@@ -153,6 +153,15 @@ def _unpassed(pushes: Iterator[tuple[Path, list[str]]], seen: list[tuple[Path, l
     return None
 
 
+def _log_unasked(pushes: list[tuple[Path, list[str]]]) -> None:
+    """Log each push to dev whose changed fresh session checks nobody asked GitHub about, and hold none."""
+    from scripts.ci_prepush import fresh_checks_proof, lands, passed
+
+    for root, args in pushes:
+        if passed(root) and not lands(root) and "dev" in _branches(root, args)[1]:
+            fresh_checks_proof.keep(root, "", "typed push", "GitHub was not asked")
+
+
 def _branches(root: Path, args: list[str]) -> tuple[str, list[str]]:
     words, rest = [], iter(args)
     for arg in rest:
@@ -223,6 +232,8 @@ def check_prepush(payload: dict) -> None:
         pushes: list[tuple[Path, list[str]]] = []
         root = _unpassed(_pushes(payload), pushes)
         refused = None if root else _crowded(pushes, time.time())
+        if not root and not refused:
+            _log_unasked(pushes)
     except BlockAction:
         raise
     except Exception as exc:

@@ -200,7 +200,7 @@ def test_crons_name_each_open_cron_by_owner_and_expression(monkeypatch: pytest.M
     monkeypatch.setattr(scheduled_tick, "OWNER", "shared-tick")
     monkeypatch.setattr(scheduled_tick, "EXPRESSION", "* * * * *")
     monkeypatch.setattr(seat_crons, "OWNER", "shared-seat")
-    monkeypatch.setattr(seat_crons, "CRONS", (seat_crons.SeatCron("5 * * * *", SENTINEL, lambda place: []),))
+    monkeypatch.setattr(seat_crons, "CRONS", (seat_crons.SeatCron("probe", "5 * * * *", SENTINEL, lambda place: []),))
     assert config_probes.crons({}) == [
         "scheduler=ready",
         "shared-gc 0 * * * *",

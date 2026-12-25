@@ -3,9 +3,11 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -56,18 +58,41 @@ def published(root: Path) -> int:
     return found.published_ms
 
 
+def failing(checks: Mapping[str, Callable[[], bool]]) -> dict[str, str]:
+    found = {}
+    for name, check in checks.items():
+        try:
+            answer = repr(check())
+        except Exception as error:
+            answer = repr(error)
+        if answer != "True":
+            found[name] = answer
+    return found
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_every_failing_check_is_named_past_one_that_raises() -> None:
+    checks = {"raises": Mock(side_effect=KeyError("gone")), "passes": lambda: True, "refuses": lambda: False}
+    assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
+    assert fresh_proof.CHECKS
+
+
+@pytest.fixture
+def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.feature_checks import chart_refuses_redis
-    from scripts.hive import hive_state, join_report, registry
+    from scripts.hive import hive_state, join_report, master_services, registry
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
-    from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
+    from tests.swarm.test_fresh_checks import (
+        RUNNER_TABLE,
+        progress_email_bundle,
+        review_keyword_guard,
+        runner_settings,
+        starvation_store,
+    )
     from tests.swarm.test_lab_start_check import pod
     from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_bundle_digests import digested_home
@@ -76,6 +101,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
+    review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
@@ -88,6 +114,11 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     registry.beat(rounds, "hive-ab23", {"heartbeat_at": int(time.time() * 1000), "version": "2.17.1582"})
     hive_state.indexed(rounds, "hive-ab23", True)
+    which = shutil.which
+    monkeypatch.setenv(master_services.SERVICES_ENV, "gws")
+    monkeypatch.setattr(
+        shutil, "which", lambda name, **asked: "/usr/local/bin/gws" if name == "gws" else which(name, **asked)
+    )
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
@@ -99,8 +130,19 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         "load_all_enforcements",
         lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
-    assert fresh_proof.CHECKS
-    assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.usefixtures("registering_code")
+@pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    name: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    started = time.monotonic()
+    found = failing({name: fresh_proof.CHECKS[name]})
+    with capfd.disabled():
+        print(f"fresh check {name} took {time.monotonic() - started:.2f} s", file=sys.stderr)
+    assert found == {}
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

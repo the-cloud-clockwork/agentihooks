@@ -11,7 +11,7 @@ from pathlib import Path
 from threading import Event
 from typing import Any
 
-from scripts.packaging.failover_evidence import SCENARIOS, EvidenceError, grade, inventory
+from scripts.packaging.failover_evidence import SCENARIOS, EvidenceError, crons, grade, inventory
 
 HALTED = Event()
 
@@ -215,6 +215,8 @@ class Drill:
             rows["service:brain"].update(
                 status="passed", output="fixture answer offered as live", details={"receipt": "fixture-only"}
             )
+        if self.fault == "missing-duty":
+            del rows[f"cron:{crons()[0]}"]
         return {
             "scenario": scenario,
             "lease_seconds": observed["seeded"]["lease_seconds"],
@@ -248,6 +250,7 @@ def fault_run(network: str, image: str, database: int, fault: str) -> dict[str, 
         "stale-lease": "scheduler lost its dispatch lock",
         "missing-receipt": "missing payload receipt",
         "fixture-live": "fixture cannot prove live",
+        "missing-duty": "missing, duplicate or unknown inventory row",
     }[fault]
     try:
         Drill(network, image, database, fault).run("scheduler-death")
@@ -357,8 +360,8 @@ def start_services(name: str, image: str) -> None:
 
 
 def suite(name: str, image: str, output: Path) -> None:
-    faults = ("local-path", "stale-lease", "missing-receipt", "fixture-live")
-    with ThreadPoolExecutor(max_workers=9) as pool:
+    faults = ("local-path", "stale-lease", "missing-receipt", "fixture-live", "missing-duty")
+    with ThreadPoolExecutor(max_workers=len(SCENARIOS) + len(faults)) as pool:
         clean = {
             scenario: pool.submit(Drill(name, image, index).run, scenario)
             for index, scenario in enumerate(SCENARIOS, 1)

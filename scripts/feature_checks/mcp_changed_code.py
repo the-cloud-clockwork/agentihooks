@@ -9,7 +9,6 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -46,12 +45,16 @@ def called(port: int) -> str:
     params: dict[str, Any] = {"name": "channel_list", "arguments": {}}
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
-    asked = urllib.request.Request(f"http://{HOST}:{port}/mcp", data=json.dumps(body).encode(), headers=headers)
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    connection = http.client.HTTPConnection(HOST, port, timeout=SECONDS)
     try:
-        with direct.open(asked, timeout=SECONDS) as answer:
-            text = answer.read().decode()
+        connection.request("POST", "/mcp", json.dumps(body), headers)
+        answer = connection.getresponse()
+        text = answer.read().decode()
     except (OSError, http.client.HTTPException):
+        return ""
+    finally:
+        connection.close()
+    if answer.status != http.client.OK:
         return ""
     data = next(line.removeprefix("data: ") for line in text.splitlines() if line.startswith("data: "))
     return json.loads(data)["result"]["content"][0]["text"]

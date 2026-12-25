@@ -45,6 +45,7 @@ KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
 WAITING_S = 40.0
 SAVED_CHANGES = 200
+SWITCH_INTERVAL_S = 0.0005
 DETACHED_THREAD = "hub-detached"
 
 
@@ -433,6 +434,7 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    sys.setswitchinterval(SWITCH_INTERVAL_S)
     holder = os.environ.get("HOSTNAME") or socket.gethostname()
     issued = _issued_credential(holder)
     if issued:

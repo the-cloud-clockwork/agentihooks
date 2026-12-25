@@ -1,12 +1,14 @@
 import json
 import math
+import socket
 import sys
 import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from threading import Event, Thread
+from typing import Any
 
 from scripts.events.bus import StateConflict, StateStore
 
@@ -22,6 +24,14 @@ class LostLock(RuntimeError):
 
 class Busy(RuntimeError):
     """Another scheduler holds a live dispatch lease on this machine."""
+
+
+@dataclass(frozen=True)
+class Holder:
+    """Who holds a lease: the machine, and the seat whose duties its document serves, empty for a machine's own."""
+
+    machine: str
+    seat: str = ""
 
 
 @dataclass
@@ -55,6 +65,21 @@ def check(document: dict, lease: Lease, now: float | None = None) -> None:
         raise LostLock("scheduler lost its dispatch lock")
 
 
+def _named(row: dict[str, Any]) -> dict[str, str]:
+    """The holder a lease record names; one written before holders were named gives an empty machine and seat."""
+    return {"machine": row.get("machine", ""), "seat": row.get("seat", "")}
+
+
+def held_by(document: dict[str, Any], now: float) -> dict[str, Any]:
+    """Who holds the document's lease and until when, else who held it last and when it ended."""
+    lease, last = document.get("lease"), document.get("last_lease")
+    if lease:
+        return {"state": "held" if lease["expires"] > now else "expired", **_named(lease), "until": lease["expires"]}
+    if last:
+        return {"state": "released", **_named(last), "at": last["at"]}
+    return {"state": "none", "machine": "", "seat": ""}
+
+
 def _change(state: StateStore, name: str, change) -> None:
     for _ in range(WRITE_TRIES):
         document, revision = _document(state, name)
@@ -68,15 +93,16 @@ def _change(state: StateStore, name: str, change) -> None:
     raise StateConflict(f"scheduler lease {name!r} kept changing")
 
 
-def acquire(state: StateStore, name: str, *, now: float | None = None) -> Lease:
+def acquire(state: StateStore, name: str, *, now: float | None = None, holder: Holder | None = None) -> Lease:
     now = time.time() if now is None else now
     lease = Lease(name, uuid.uuid4().hex)
+    named = asdict(holder or Holder(socket.gethostname()))
 
-    def take(document):
+    def take(document: dict[str, Any]) -> None:
         held = document.get("lease")
         if held is not None and held["expires"] > now:
             raise Busy("another scheduler is dispatching on this machine")
-        document["lease"] = {"token": lease.token, "expires": now + LEASE_SECONDS}
+        document["lease"] = {"token": lease.token, "expires": now + LEASE_SECONDS, **named}
 
     _change(state, name, take)
     return lease
@@ -92,16 +118,16 @@ def renew(state: StateStore, lease: Lease, *, now: float | None = None) -> None:
     def extend(document: dict) -> None:
         stamp = time.time() if now is None else now
         check(document, lease, stamp)
-        document["lease"] = {"token": lease.token, "expires": stamp + LEASE_SECONDS}
+        document["lease"] = {**document["lease"], "expires": stamp + LEASE_SECONDS}
 
     _change(state, lease.name, extend)
 
 
 def release(state: StateStore, lease: Lease) -> None:
-    def drop(document):
+    def drop(document: dict[str, Any]) -> bool | None:
         if not holds(document, lease, -math.inf):
             return False
-        document.pop("lease")
+        document["last_lease"] = {**_named(document.pop("lease")), "at": time.time()}
 
     _change(state, lease.name, drop)
 
@@ -120,8 +146,8 @@ def _renew(state: StateStore, lease: Lease, stopped: Event) -> None:
 
 
 @contextmanager
-def dispatch_lock(state: StateStore, name: str) -> Iterator[Lease]:
-    lease = acquire(state, name)
+def dispatch_lock(state: StateStore, name: str, holder: Holder | None = None) -> Iterator[Lease]:
+    lease = acquire(state, name, holder=holder)
     stopped = Event()
     worker = Thread(target=_renew, args=(state, lease, stopped), daemon=True)
     worker.start()
@@ -134,11 +160,11 @@ def dispatch_lock(state: StateStore, name: str) -> Iterator[Lease]:
 
 
 @contextmanager
-def held(state: StateStore, name: str, wait_s: float) -> Iterator[Lease]:
+def held(state: StateStore, name: str, wait_s: float, holder: Holder | None = None) -> Iterator[Lease]:
     deadline = time.monotonic() + wait_s
     while True:
         try:
-            lease = acquire(state, name)
+            lease = acquire(state, name, holder=holder)
             break
         except RuntimeError:
             if time.monotonic() >= deadline:

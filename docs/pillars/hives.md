@@ -2375,7 +2375,10 @@ A hub also saves its ledger copies, so a restarted container starts from them. A
 25 December, 1.2 seconds on one machine and 3.7 on a busy one. A running hub saves every 200 ledger changes, and a read
 with nothing to save waits for no save. Until then each hub saved every 30 seconds and every read waited for it.
 
-All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. Every hub writes a
+All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. A claim makes a hundred and
+more short waits for the stores, and after each one Python lets a busy thread run on for its switch interval, 5
+milliseconds by default. A hub sets it to 0.5 (`SWITCH_INTERVAL_S` in `scripts/hub/runner.py`). Measured on 25 December,
+40 claim reads beside two busy threads took 2.5 seconds before and 0.6 after. Every hub writes a
 `hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
 used, largest first; `ended` is what threads that are gone used.
 A `hub: bus calls in 60 s:` line beside it counts the calls each of them made to the message bus.
@@ -5096,7 +5099,7 @@ workers:
 | Service | Restored when | Inputs |
 |---|---|---|
 | `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
-| `gws` | the shared gws sign in files and their token caches are deleted; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
+| `gws` | the shared gws sign in files and their token caches are deleted, and so is a `~/.local/bin/gws` kept from an earlier start, which would hide the image's wrapper; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
 | `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL`, `OPENBAO_TOKEN` and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
 
 The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,

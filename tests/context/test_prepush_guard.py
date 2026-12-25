@@ -1,5 +1,6 @@
 """Tests for hooks.context.prepush_guard."""
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -686,6 +687,27 @@ def test_a_second_push_to_dev_goes_at_once_and_still_needs_the_gate(repo: Path) 
     _pushed(repo, "work", (prepush_guard.time.time(), "update by push"))
     with pytest.raises(BlockAction, match="the last push to work was "):
         check_prepush(_bash("git push origin HEAD:dev HEAD:work", repo))
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("refspecs", ["HEAD:dev", "HEAD:refs/heads/dev", "HEAD:work HEAD:dev"])
+def test_a_typed_push_to_dev_that_asked_nobody_about_its_fresh_checks_goes_and_is_logged(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, refspecs: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "probe")
+    kept = Path.home() / ".agentihooks/swarm/probe/gates/log.jsonl"
+    head = _git(repo, "rev-parse", "HEAD")
+    _stamp(repo)
+    check_prepush(_bash("git push origin HEAD:dev", repo))
+    ci_prepush.stamp_path(repo).with_name("ci_prepush.owed").write_text(head)
+    check_prepush(_bash("git push origin HEAD:work", repo))
+    assert not kept.exists()
+
+    check_prepush(_bash(f"git push origin {refspecs}", repo))
+
+    (row,) = [json.loads(line) for line in kept.read_text().splitlines()]
+    assert (row["gate"], row["kind"], row["tool"]) == ("fresh-checks", "observe", "typed push")
+    assert f"head={head}" in row["reason"]
 
 
 def test_an_unpassed_push_names_the_gate_before_the_spacing(repo):

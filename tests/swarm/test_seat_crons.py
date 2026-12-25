@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -10,7 +11,7 @@ import pytest
 
 from scripts.inbox.seats import SeatRegistry
 from scripts.scheduler import commands
-from scripts.scheduler.lease import Busy, held
+from scripts.scheduler.lease import LEASE_SECONDS, Busy, Holder, acquire, held, renew
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import cli, safety_nudge, seat_crons
 from scripts.swarm.store import SwarmError
@@ -148,6 +149,29 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
     assert payload(COMPLETION).startswith("Task completion check (seat cron), your main duty")
     assert payload(NUDGE).startswith(f"{safety_nudge.TEXT}, read agentihooks swarm sw status")
     assert all(view["payload"].endswith("Write nothing to the operator.") for view in views)
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat() -> None:
+    on = seat_crons.document(seat_crons.swarms(), SLUG)
+    assert on.holder == Holder(on.machine, SEAT)
+
+
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+@pytest.mark.parametrize("path", ["ensure", "cancel", "drop_retired", "cancel_slave"])
+def test_every_lock_on_a_swarms_document_names_its_front_door_seat(tmp_path: Path, path: str) -> None:
+    from scripts.swarm.store import SwarmConfig
+
+    on = seat_crons.document(seat_crons.swarms(), SLUG)
+    if path == "ensure":
+        seat_crons.ensure(on, SwarmConfig(SLUG, "/work/repo", 2, 1), tmp_path)
+    elif path == "cancel":
+        seat_crons.cancel(on, SLUG)
+    elif path == "drop_retired":
+        seat_crons.drop_retired(on, SLAVE_SEAT)
+    else:
+        seat_crons.cancel_slave(on, SLAVE_SEAT)
+    assert json.loads(on.read(seat_crons.LOCK))["last_lease"]["seat"] == SEAT
 
 
 @pytest.mark.feature("master-seat-durable-crons")
@@ -369,6 +393,71 @@ def test_ensure_holds_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPa
             seat_crons.cancel(on, SLUG)
 
 
+@pytest.fixture
+def slept(env: Env, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The sleeps since the swarm was created, on a clock that moves only while something sleeps."""
+    created()
+    sleeps: list[float] = []
+    wall, up = time.time(), time.monotonic()
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    monkeypatch.setattr(time, "time", lambda: wall + sum(sleeps))
+    monkeypatch.setattr(time, "monotonic", lambda: up + sum(sleeps))
+    return sleeps
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+@pytest.mark.parametrize("state", ["running", "stopping"])
+def test_a_join_after_a_master_died_holding_the_lock_ensures_the_seat_crons_once_it_ran_out(
+    env: Env, monkeypatch: pytest.MonkeyPatch, slept: list[float], state: str
+) -> None:
+    on = seat_crons.scheduler(SLUG)
+    acquire(on.state, on.name(seat_crons.LOCK))
+    sleep = time.sleep
+
+    def changed(seconds: float) -> None:
+        sleep(seconds)
+        env[0].update(SLUG, state=state)
+
+    monkeypatch.setattr(time, "sleep", changed)
+    join(env, monkeypatch, FRONT)
+
+    assert schedules() == (ALWAYS if state == "running" else [])
+    assert LEASE_SECONDS <= sum(slept) <= LEASE_SECONDS + 1
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+def test_a_join_gives_up_with_a_warning_when_the_lock_stays_held(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slept: list[float]
+) -> None:
+    on = seat_crons.scheduler(SLUG)
+    live = acquire(on.state, on.name(seat_crons.LOCK))
+    sleep = time.sleep
+
+    def renewed(seconds: float) -> None:
+        sleep(seconds)
+        renew(on.state, live)
+
+    monkeypatch.setattr(time, "sleep", renewed)
+    join(env, monkeypatch, FRONT)
+
+    assert schedules() == []
+    assert "warning: the master seat crons of sw were not ensured: " in capsys.readouterr().err
+    assert LEASE_SECONDS < sum(slept) <= LEASE_SECONDS + 11
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+def test_a_start_never_waits_for_a_second_try_because_the_tick_runs_it(
+    env: Env, capsys: pytest.CaptureFixture[str], slept: list[float]
+) -> None:
+    on = seat_crons.scheduler(SLUG)
+    acquire(on.state, on.name(seat_crons.LOCK))
+
+    seat_crons.on_start(env[0], SLUG)
+
+    assert "warning: the master seat crons of sw were not ensured: " in capsys.readouterr().err
+    assert sum(slept) <= seat_crons.WAIT_S + 1
+
+
 @pytest.mark.feature("master-seat-durable-crons")
 @pytest.mark.parametrize(
     "error",
@@ -485,7 +574,7 @@ def test_migrated_payloads_replace_the_carried_workstation_crons_with_portable_c
         text = views[expression]["payload"]
         assert views[expression]["owner"] == seat_crons.OWNER
         assert seat_crons.scheduler(SLUG).get(kept[expression]).state == "cancelled"
-        assert str(Path.home()) in text
+        assert (str(Path.home()) in text) == (expression == EMAIL)
         workstation = ("/home/iamroot", "~/dev/", "tcc-ecosystem", "run python3 ", "scratchpad", "Workstation")
         assert [word for word in workstation if word in text] == []
 
@@ -505,7 +594,7 @@ def test_the_resource_check_follows_its_per_swarm_file(env: Env) -> None:
     assert "above one core for ten minutes" in resource and "Never kill a shared ledger server" in resource
     assert resource.endswith(seat_crons.QUIET)
     assert "1) This host: top sampled" in resource and "2) Cluster: kubectl top pods" in resource
-    assert str(where.resources) in resource
+    assert "agentihooks duty-state read sw readings" in resource
     where.resources.unlink()
     run(SLUG, "start")
     assert schedules() == sorted([*ALWAYS, RESOURCES])
@@ -620,9 +709,9 @@ def test_the_slave_seat_steps_take_the_seat_crons_lock(env: Env, monkeypatch: py
     real_held = seat_crons.held
     captured: list[str] = []
 
-    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+    def spying_held(state: StateStore, name: str, wait_s: float, holder: Holder) -> object:
         captured.append(name)
-        return real_held(state, name, wait_s)
+        return real_held(state, name, wait_s, holder)
 
     monkeypatch.setattr(seat_crons, "held", spying_held)
     getattr(seat_crons, step)(on, SLAVE_SEAT)

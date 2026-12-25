@@ -1263,6 +1263,22 @@ def test_a_single_pass_hub_starts_no_lease_keeper(monkeypatch, hive):
     assert runner.main(["run", "--once"]) == 0
 
 
+@pytest.mark.feature("hub-thread-switch-interval")
+def test_a_hub_shortens_the_thread_switch_interval_before_it_answers_claims(
+    monkeypatch: pytest.MonkeyPatch, hive: object
+) -> None:
+    import sys
+
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
+    serving: list[float] = []
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter: serving.append(sys.getswitchinterval()))
+    sys.setswitchinterval(0.005)
+    assert runner.main(["run", "--once"]) == 0
+    assert serving == [pytest.approx(0.0005)]
+
+
 @pytest.mark.feature("hub-serving-readiness")
 @pytest.mark.parametrize("stale", [True, False])
 def test_the_hub_marks_itself_serving_only_after_its_slots_and_exits_responders_subscribe(

@@ -7,10 +7,11 @@ import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import nats
 import pytest
-from nats.js import api
+from nats.js import JetStreamContext, api
 
 from hooks.memory import archive
 from scripts.events import nats_replicas
@@ -331,6 +332,105 @@ def test_verify_reports_a_planted_missing_message(source: str, target: str, stor
         "status": backup.PARTIAL,
         "lost": {EVENTS: ["digest", "messages"]},
     }
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_capture_by_name_takes_the_named_streams_alone_and_no_consumer(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_jetstream, "CHUNK", 3)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    entry = _manifest(store, set_id)["streams"]
+    assert list(entry) == [EVENTS]
+    assert (entry[EVENTS]["first_seq"], entry[EVENTS]["last_seq"], entry[EVENTS]["messages"]) == (2, 7, 4)
+    assert (entry[EVENTS]["consumers"], len(entry[EVENTS]["chunks"])) == ([], 2)
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_capture_by_name_refuses_a_stream_the_server_does_not_hold(source: str, store: archive.ObjectStore) -> None:
+    with pytest.raises(backup.Refused, match="there is no stream KV_gone"):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [STATE, "KV_gone"])
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_record_rewritten_during_the_copy_is_kept_once_as_its_newest(
+    source: str, target: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = JetStreamContext.get_msg
+    calls = 0
+
+    async def rewriting(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await js.publish(f"$KV.{BUCKET}.alpha", b"newest")
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", rewriting)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [STATE])
+    monkeypatch.undo()
+    entry = _manifest(store, set_id)["streams"][STATE]
+    alpha = [record for record in _records(store, entry) if record["subject"] == f"$KV.{BUCKET}.alpha"]
+    assert [base64.b64decode(record["data"]) for record in alpha] == [b"newest"]
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_an_emptied_stream_is_copied_and_restored_empty(source: str, target: str, store: archive.ObjectStore) -> None:
+    for sequence in (2, 4, 5, 6):
+        asyncio.run(_delete(source, EVENTS, sequence))
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    assert _manifest(store, set_id)["streams"][EVENTS]["messages"] == 0
+    assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_stream_written_faster_than_it_is_read_is_refused(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup_jetstream, "MORE", -1)
+    with pytest.raises(backup.Refused, match=f"{EVENTS} never stood still"):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_stream_made_anew_during_the_copy_is_refused(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = JetStreamContext.get_msg
+    calls = 0
+
+    async def remaking(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await js.delete_stream(EVENTS)
+            await js.add_stream(name=EVENTS, subjects=["drill.>"])
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", remaking)
+    with pytest.raises(backup.Refused, match=f"{EVENTS} went back while it was copied"):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_session_answers_on_the_inbox_its_login_may_hear(
+    store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, object] = {}
+
+    async def refused(url: str, **options: object) -> None:
+        seen.update(options)
+        raise ConnectionRefusedError(url)
+
+    monkeypatch.setattr(backup_jetstream, "auth_options", lambda credentials: {"inbox_prefix": "_INBOX.own"})
+    monkeypatch.setattr(nats, "connect", refused)
+    with pytest.raises(ConnectionRefusedError):
+        backup_jetstream.capture(
+            backup_jetstream.Server("nats://backup.invalid:4222", inbox="_INBOX_BACKUP"), store, NOW
+        )
+    assert seen["inbox_prefix"] == "_INBOX_BACKUP"
 
 
 @pytest.mark.feature("jetstream-backup-restore")

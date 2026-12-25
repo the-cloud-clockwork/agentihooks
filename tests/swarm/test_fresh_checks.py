@@ -26,6 +26,7 @@ from scripts.swarm import (
     capacity,
     fresh_checks,
     fresh_proof,
+    lab_start_check,
     master_critical,
     master_fallback,
     master_move,
@@ -386,7 +387,11 @@ def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_to
 
 
 @pytest.mark.feature("master-google-launch")
-def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one() -> None:
+def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "gws")
+    monkeypatch.setattr(shutil, "which", lambda name, **asked: "/usr/local/bin/gws")
     check = fresh_proof.CHECKS["master-google-launch"]
     assert check()
     with patch.object(master_services, "holder", return_value=[]):
@@ -398,6 +403,25 @@ def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_w
         assert not check()
     with patch.object(master_google, "_opened", return_value=""):
         assert not check()
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize(("found", "passed"), [("/usr/local/bin/gws", True), ("/home/worker/.local/bin/gws", False)])
+def test_the_master_google_launch_check_fails_where_a_kept_program_hides_the_wrapper(
+    monkeypatch: pytest.MonkeyPatch, found: str, passed: bool
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao gws")
+    with patch.object(shutil, "which", return_value=found):
+        assert fresh_proof.CHECKS["master-google-launch"]() is passed
+
+
+@pytest.mark.feature("master-google-launch")
+def test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao")
+    with pytest.raises(lab_start_check.CannotTell, match="declares no gws"):
+        fresh_proof.CHECKS["master-google-launch"]()
+    with patch.object(master_services, "holder", return_value=[]):
+        assert not fresh_proof.CHECKS["master-google-launch"]()
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
@@ -2226,6 +2250,19 @@ def test_the_skill_words_check_fails_without_a_bundle_or_a_skill_text(
     assert check() is True
 
 
+def review_keyword_guard(bundle: Path, rule: str = "keyword") -> Path:
+    """Give the bundle a review keyword guard that refuses a command when rule holds for it."""
+    guard = bundle / ".claude/conditions/pre-bash.gh-review_keyword_guard.py"
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    guard.write_text(
+        "import json, sys\n"
+        "command = json.load(sys.stdin)['tool_input']['command']\n"
+        "keyword = '[READY-FOR-REWORK]' in command\n"
+        f"sys.exit(2 if {rule} else 0)\n"
+    )
+    return guard
+
+
 @pytest.mark.feature("review-keyword-refused")
 @pytest.mark.parametrize(
     ("rule", "expected"),
@@ -2242,14 +2279,7 @@ def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_
 ) -> None:
     from scripts.feature_checks import review_keyword_refused
 
-    guard = tmp_path / ".claude/conditions/pre-bash.gh-review_keyword_guard.py"
-    guard.parent.mkdir(parents=True)
-    guard.write_text(
-        "import json, sys\n"
-        "command = json.load(sys.stdin)['tool_input']['command']\n"
-        "keyword = '[READY-FOR-REWORK]' in command\n"
-        f"sys.exit(2 if {rule} else 0)\n"
-    )
+    guard = review_keyword_guard(tmp_path, rule)
     state: dict[str, Any] = {"bundle": {"path": str(tmp_path)}}
     monkeypatch.delenv("AGENTIHOOKS_BUNDLE_PATH", raising=False)
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)

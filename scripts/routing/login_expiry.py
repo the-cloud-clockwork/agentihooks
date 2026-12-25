@@ -5,8 +5,9 @@ import os
 import socket
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import cast
 
 from hooks import config as hooks_config
 from scripts import master_claude_login as login
@@ -15,6 +16,8 @@ from scripts.storage.errors import StoreError
 
 WARN_MS = 3 * 24 * 3600 * 1000
 WARNING = "expiry-warning.json"
+CHECK = "login-check.json"
+DATE = "%Y-%m-%d %H:%M UTC"
 
 
 def _slot(environ: Mapping[str, str]) -> int | None:
@@ -59,70 +62,70 @@ def notify(environ: Mapping[str, str]) -> None:
         print("[agenti] master login expiry alert could not be delivered", file=sys.stderr)
 
 
-def _record(path: Path, key: str) -> dict[str, object]:
+def _told(path: Path, key: str) -> list[str]:
     try:
-        found: dict[str, object] = json.loads(path.read_text())
+        found: object = json.loads(path.read_text())
     except (OSError, ValueError):
-        found = {}
-    return found if found.get("key") == key else {"key": key, "item": False, "mail": False}
+        return []
+    record = cast("dict[str, object]", found) if isinstance(found, dict) else {}
+    told = record.get("told")
+    return [str(slug) for slug in cast("list[object]", told)] if record.get("key") == key and told else []
 
 
-def _item(text: str, key: str, environ: Mapping[str, str]) -> bool:
-    from scripts.swarm_v2 import front_door, slave_seats
+def _send(text: str, key: str, slug: str) -> bool:
+    from scripts.swarm_v2 import front_door
     from scripts.swarm_v2.masters_channel import SWARM
 
-    swarm = environ["AGENTIHOOKS_SWARM"]
-    identity = repr((socket.gethostname(), key))
+    item = "login-warning-" + hashlib.sha256(repr((socket.gethostname(), slug, key)).encode()).hexdigest()
     try:
-        store.connect(environ).send(
-            SWARM,
-            slave_seats.slave_seat_address(swarm, front_door.seat(swarm)),
-            text,
-            item_id="login-warning-" + hashlib.sha256(identity.encode()).hexdigest(),
-        )
+        store.connect(os.environ).send(SWARM, front_door.seat(slug), text, ref=f"inbox-escalation:{item}", item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
-        print(f"[agenti] master login warning not delivered: {exc}", file=sys.stderr)
+        print(f"[agenti] master login warning not delivered to {slug}: {exc}", file=sys.stderr)
         return False
     return True
 
 
-def _mail(text: str, key: str, environ: Mapping[str, str]) -> bool:
-    from scripts.swarm import operator_email
-
-    subject = "A stored master login needs a new sign in"
-    refused = operator_email.send(subject, text, dict(environ), str(Path.cwd()))  # pyright: ignore[reportUnknownMemberType]
-    if refused:
-        print(f"[agenti] master login warning not mailed: {refused}", file=sys.stderr)
-    return not refused
+def _date(expires: int | None) -> str:
+    return "unknown" if expires is None else time.strftime(DATE, time.gmtime(expires / 1000))
 
 
-def _warn(number: int, account: str, environ: Mapping[str, str]) -> None:
+def _warn(number: int, account: str, slugs: Sequence[str]) -> None:
     expires, now = login.refresh_expires(number), time.time() * 1000
     if expires is None or expires - now > WARN_MS:
         return
-    key = f"{account}:{expires}"
+    ends = "ends" if expires > now else "ended"
+    key = f"{number}:{account}:{expires}:{ends}"
     path = login.root(number) / WARNING
-    record = _record(path, key)
-    ends = "expires" if expires > now else "expired"
-    at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(expires / 1000))
+    told = _told(path, key)
     others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
     text = (
-        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {at}. It then needs a new sign "
-        f"in before a master can start on it: agentihooks claude login --master --slot {number}, while no master "
-        f"holds the slot. Other stored logins: {', '.join(others) or 'none'}."
+        f"Master login slot {number} ({account}) on {socket.gethostname()} {ends} at {_date(expires)}. Using the login "
+        f"does not move that date: a master can start on it afterwards only after a new sign in with agentihooks "
+        f"claude login --master --slot {number}, while no master holds the slot. Other stored logins: "
+        f"{', '.join(others) or 'none'}."
     )
-    for name, send in (("item", _item), ("mail", _mail)):
-        if not record[name]:
-            record[name] = send(text, key, environ)
-            path.write_text(json.dumps(record))
+    for slug in slugs:
+        if slug not in told and _send(text, key, slug):
+            told.append(slug)
+            path.write_text(json.dumps({"key": key, "told": told}))
 
 
-def warn_ahead() -> None:
-    """Warn the slave seat and the operator once of each stored master login whose stored end date is within WARN_MS.
-    It only reads: it never calls Claude and takes no slot's lock."""
-    with (Path(hooks_config.AGENTIHOOKS_HOME) / "login-warning.lock").open("a") as lock:
+def warn_ahead(slugs: Sequence[str] | None = None) -> None:
+    """Warn the front door master seat of each named swarm, else of this session's, of each stored master login whose
+    stored end date is within WARN_MS and again once it has ended, and record the dates read. It only reads the logins:
+    it never calls Claude and takes no slot's lock."""
+    home = Path(hooks_config.AGENTIHOOKS_HOME)
+    named = [os.environ["AGENTIHOOKS_SWARM"]] if slugs is None else slugs
+    with (home / "login-warning.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for number, account in login.logins().items():
-            _warn(number, account, os.environ)
+        found = login.logins()
+        rows = [
+            {"slot": number, "account": account, "ends": _date(login.refresh_expires(number))}
+            for number, account in found.items()
+        ]
+        at = time.strftime(DATE, time.gmtime(time.time()))
+        (home / CHECK).write_text(json.dumps({"at": at, "logins": rows}) + "\n")
+        for number, account in found.items():
+            _warn(number, account, named)

@@ -77,8 +77,10 @@ def _openbao_problem(environ: Mapping[str, str]) -> str:
 
 
 def _gws_problem(environ: Mapping[str, str], home: Path) -> str:
-    """Delete the shared sign in; each master asks the hub for its own, which needs only the OpenBao address here."""
+    """Delete the shared sign in and a kept program that hides the image's wrapper; each master asks the hub for its
+    own sign in, which needs only the OpenBao address here."""
     gws_credentials.remove(home)
+    (home / ".local" / "bin" / "gws").unlink(missing_ok=True)
     return "" if environ.get(openbao_kv.URL_ENV) else f"{openbao_kv.URL_ENV} is missing"
 
 

@@ -90,6 +90,16 @@ def timeout_label(nodeid: str) -> str:
     return f"Timeout: {nodeid} ran past its"
 
 
+def drop_queued(sched: Any, nodeid: str) -> None:
+    """Take a test out of a scope scheduler's queue, and its work unit too once no test of it is left to run."""
+    queue = getattr(sched, "workqueue", {})
+    for scope, unit in list(queue.items()):
+        if nodeid in unit:
+            del unit[nodeid]
+            if all(unit.values()):
+                del queue[scope]
+
+
 def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None:
     """Write what pytest-timeout prints to the report, since a worker's standard output is thrown away."""
     try:
@@ -137,8 +147,9 @@ def pytest_testnodedown(node: Any, error: object) -> None:
 
 
 @pytest.hookimpl(optionalhook=True)
-def pytest_handlecrashitem(crashitem: str, report: Any) -> None:
-    """Name the crash of a worker that ended a test at its limit a timeout; one with no timeout banner died later."""
+def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
+    """Name the crash of a worker that ended a test at its limit a timeout; one with no timeout banner died later.
+    A timed out test with no retries leaves the queue, where a scope scheduler puts it back for another worker."""
     if "CI_LEG_EVIDENCE" not in os.environ:
         return
     written = timeout_report(report.node.workerinput)
@@ -147,6 +158,8 @@ def pytest_handlecrashitem(crashitem: str, report: Any) -> None:
     first, _, stacks = written.read_text(errors="replace").partition("\n")
     if first.startswith(timeout_label(crashitem)) and "+ Timeout +" in stacks:
         setattr(report, "longrepr", first)
+        if not sched.config.failures_db.get_test_reruns(crashitem):
+            drop_queued(sched, crashitem)
 
 
 @pytest.hookimpl(optionalhook=True)
