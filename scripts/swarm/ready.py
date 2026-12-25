@@ -44,7 +44,13 @@ RECORDS = "ready"
 GATED = ("code", "ci")
 QUEUE_TRIES = 5
 REFUSALS = ("GraphQL", "swarm merge queue operations require")
-HOLDS = ("timed out", "error connecting to api.github.com", "HTTP 5", "the current pull request head must pass Tests")
+HOLDS = (
+    "timed out",
+    "error connecting to api.github.com",
+    "HTTP 5",
+    "the current pull request head must pass Tests",
+    merge_queue.OWN_GATE,
+)
 REOPENED = (
     "Reopened by the swarm: its pull request {url} {what}. The next engineer continues it from the handoff its "
     "engineer left."

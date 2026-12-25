@@ -366,7 +366,7 @@ agentihooks swarm <slug> merge queue https://github.com/<owner>/<repo>/pull/<num
 The command:
 
 1. Reads the pull request. It refuses a pull request whose base is not `dev`, and one that is not the calling worker's recorded task pull request.
-2. Reads the required checks of the pull request's own repository: its `dev` branch rules (`repos/<owner>/<repo>/rules/branches/dev`) and `dev` branch protection, each check by name and, where the rule names one, by app. It refuses unless every required check has reported on the current head and none failed. No workflow file name is assumed, so a repository whose required check comes from a workflow other than Tests is graded the same way.
+2. Reads the required checks of the pull request's own repository: its `dev` branch rules (`repos/<owner>/<repo>/rules/branches/dev`) and `dev` branch protection, each check by name and, where the rule names one, by app. It refuses unless every required check has reported on the current head and none failed. No workflow file name is assumed, so a repository whose required check comes from a workflow other than Tests is graded the same way. Where neither names a required check, the command grades the gate the repository declares itself, a job named `Gate — Required` in a workflow file at the head, and refuses until that gate is green on the current head. A repository that declares no gate is not held.
 3. Enqueues that head with `expectedHeadOid`. GitHub refuses the enqueue if the branch moved after step 1.
 4. Prints the pull request's state, head and queue entry:
 
@@ -383,6 +383,7 @@ A repository with no merge queue on `dev` gets a squash merge from the same comm
 | Message | Cause | Action |
 |---|---|---|
 | `required checks on the current pull request head must pass before queueing` | A required check of the pull request's repository has not reported on the current head, is still running, or failed. A failed check is named after `; failed:`. | Wait on checks with `agentihooks swarm <slug> wait --on checks <url>`, or fix the red check, then queue again. |
+| `the repository's own gate Gate — Required must be green on the current pull request head before merging; <why>` | The `dev` rules name no required check and the repository's own gate is not green on the current head. The end of the line names the failed checks, or says that the gate is still running or has not reported, that it ended without passing, or that its checks could not be read. | Wait on checks as above, fix the red check or rerun a skipped or cancelled gate, then queue again. |
 | `staged compatibility: <reason>` | The pull request body declares a staged prerequisite and candidate pair whose proof is incomplete, stale or unreadable on the exact heads. | Fix the reason named in [Staged compatibility before admission](../pillars/swarm.md#staged-compatibility-before-admission), then queue again. |
 | `swarm merge queue operations require a pull request into dev` | The pull request base is not `dev`. | Retarget the pull request to `dev`. |
 | `gh: Not Found (HTTP 404)` | The caller's `gh` cannot read the `dev` branch rules of the repository named in the URL. | Check `gh auth status`; the account must read that repository's branch rules and pull requests. |
@@ -402,7 +403,7 @@ The command works on any repository the caller's `gh` can reach, not only agenti
 agentihooks swarm <slug> merge queue https://github.com/the-cloud-clockwork/agentibrain-kernel/pull/<number>
 ```
 
-For agentibrain-kernel, whose `dev` rules require `Gate — Required` reported by GitHub Actions (`gh api repos/the-cloud-clockwork/agentibrain-kernel/rules/branches/dev` lists it with `integration_id` 15368), the command grades that check, not a Tests run, and enqueues into the kernel's `dev` merge queue. A repository with no merge queue on `dev`, such as antoncore, takes the squash merge described above. The checks wait accepts a pull request or an Actions run in another repository the same way: `agentihooks swarm <slug> wait --on checks https://github.com/<owner>/<repo>/actions/runs/<id>` reads only that repository's run and, when it is red, its jobs.
+For agentibrain-kernel, whose `dev` rules require `Gate — Required` reported by GitHub Actions (`gh api repos/the-cloud-clockwork/agentibrain-kernel/rules/branches/dev` lists it with `integration_id` 15368), the command grades that check, not a Tests run, and enqueues into the kernel's `dev` merge queue. A repository with no merge queue on `dev`, such as antoncore, takes the squash merge described above. The antoncore `dev` rules name no required check, so the command waits for the `Gate — Required` job that antoncore declares in its own workflows. The checks wait accepts a pull request or an Actions run in another repository the same way: `agentihooks swarm <slug> wait --on checks https://github.com/<owner>/<repo>/actions/runs/<id>` reads only that repository's run and, when it is red, its jobs.
 
 ### Merge priority
 

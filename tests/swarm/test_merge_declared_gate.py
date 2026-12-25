@@ -136,7 +136,7 @@ def test_a_declared_gate_whose_checks_cannot_be_read_holds_the_merge() -> None:
     with pytest.raises(SwarmError) as caught:
         merge_queue.operate("queue", URL, github, attempts=3)
     assert str(caught.value) == (
-        f"{OWN} must be green on the current pull request head before merging; this token cannot read its checks"
+        f"{OWN} must be green on the current pull request head before merging; its checks could not be read"
     )
     assert github.merged == []
 
