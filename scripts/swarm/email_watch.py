@@ -6,7 +6,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.scheduler import commands
 from scripts.scheduler.slots import CallableSlot, swarm_store
@@ -38,8 +38,8 @@ class Round:
 
 
 def _read(path: Path) -> dict[str, Any]:
-    found = json.loads(path.read_text()) if path.is_file() else None
-    return found if isinstance(found, dict) else {}
+    found: Any = json.loads(path.read_text()) if path.is_file() else {}
+    return cast(dict[str, Any], found) if isinstance(found, dict) else {}
 
 
 def late(state: Path, now: float) -> Round | None:
@@ -84,11 +84,12 @@ def check(event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
 def keep(host: "Scheduler", slug: str, state: Path | None) -> None:
     """Keep one watch of the swarm on the host's scheduler, reading the email state given, or none without one."""
     payload = json.dumps({"slug": slug, "state": str(state)})
-    views: list[dict[str, Any]] = commands.entries(host, "cron")
+    schedules, callables = cast(Any, commands), cast(Any, CallableSlot)
+    views: list[dict[str, Any]] = schedules.entries(host, "cron")
     live = [view for view in views if view["owner"] == OWNER and json.loads(view["payload"])["slug"] == slug]
     kept = next((view for view in live if state and view["payload"] == payload), None)
     for view in live:
         if view is not kept:
-            commands.cancel(host, "cron", view["id"])
+            schedules.cancel(host, "cron", view["id"])
     if state and kept is None:
-        commands.add_cron(host, OWNER, CallableSlot.from_callback(check), payload, expression=CRON)
+        schedules.add_cron(host, OWNER, callables.from_callback(check), payload, expression=CRON)
