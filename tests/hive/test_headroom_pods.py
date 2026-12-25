@@ -11,7 +11,7 @@ from tests.helpers.hive_pods import Pods
 
 pytestmark = pytest.mark.unit
 HIVE, NOW = "hive", 1_793_166_000_000
-NODE = {"cpus": 16, "load5": 2.0, "available_mb": 40_000, "total_mb": 64_000, "pending": 3}
+NODE = {"cpus": 16, "load5": 2.0, "available_mb": 40_000, "total_mb": 64_000}
 
 
 @pytest.fixture
@@ -30,7 +30,7 @@ def publish(pods: Pods, pod: str, monkeypatch: pytest.MonkeyPatch, own: dict[str
     """Publishes ``own`` as ``pod`` and returns the earlier readings the measurement was given."""
     seen: list[Any] = []
 
-    def measure(pending: int, now_ms: int, proc: Path, previous: dict[str, Any] | None) -> dict[str, Any] | None:
+    def measure(now_ms: int, proc: Path, previous: dict[str, Any] | None) -> dict[str, Any] | None:
         seen.append(previous)
         return own
 
