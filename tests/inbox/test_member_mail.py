@@ -1,4 +1,6 @@
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
 
@@ -777,3 +779,137 @@ def test_mail_moved_to_a_settled_agent_in_another_world_clears_its_mark_there(
     target.redis.sadd(target.key(SETTLED_EXITS), agent.name, "sw-eng-9")
     member.move_world(item.id, target, exits.BY, "moved")
     assert target.settled_exits() == {"sw-eng-9"}
+
+
+OTHER_SEAT = "ci-1@sw"
+
+
+def seat_other(store: RedisStore, hive: str) -> str:
+    from scripts.hive import auth
+
+    if hive:
+        store.redis.hset(f"{auth.PREFIX}:member:{hive}", mapping={"name": hive, "ledger": "digest"})
+        store.redis.sadd(auth.INDEX, hive)
+    name = store.next_name("sw", "ci")
+    store.start_execution("sw", AgentRecord(name, "ci", "t2", seat=OTHER_SEAT, hive=hive))
+    store.seats.occupy(OTHER_SEAT, name, 1)
+    return name
+
+
+@contextmanager
+def on_m1(store: RedisStore, name: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from scripts.hive import scope
+    from scripts.inbox import cli
+
+    with monkeypatch.context() as hive:
+        hive.setattr(scope, "member", lambda environ=None: "m1")
+        hive.setattr(cli, "connect", lambda: InboxStore(store.redis))
+        hive.setenv("AGENTIHOOKS_AGENT_NAME", name)
+        yield
+
+
+@pytest.mark.feature("inbox-list-names-store")
+@pytest.mark.parametrize(
+    ("hive", "stores"), [("", "the main store, hive m1"), ("m2", "the main store, hive m2, hive m1")]
+)
+def test_the_list_of_another_seat_shows_a_passed_on_message_open_and_names_the_stores_it_read(
+    store: RedisStore,
+    agent: AgentRecord,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    hive: str,
+    stores: str,
+) -> None:
+    from scripts.inbox import cli, relay
+
+    seat_other(store, hive)
+    with on_m1(store, agent.name, monkeypatch):
+        item = InboxStore(store.redis).send(agent.name, OTHER_SEAT, "contract")
+        line = f"{item.id}\tpending\t{agent.name}\tcontract\n"
+        assert cli.main(["inbox", "--of", OTHER_SEAT]) == 0
+        waiting = capsys.readouterr()
+    assert relay.relay(store.redis) == [item.id]
+    copy = InboxStore(store.redis, world="m1").get(item.id)
+    assert (copy.state, copy.reason) == ("cancelled", relay.RELAYED)
+    with on_m1(store, agent.name, monkeypatch):
+        assert cli.main(["inbox", "--of", OTHER_SEAT]) == 0
+    passed_on = capsys.readouterr()
+    named = f"messages of {OTHER_SEAT} read from: {stores}\n"
+    assert (passed_on.out, passed_on.err) == (line, named)
+    assert (waiting.out, waiting.err) == (line, named)
+
+
+@pytest.mark.feature("inbox-list-names-store")
+def test_the_list_of_a_hive_seat_reads_the_store_of_its_hive_from_the_workstation(
+    store: RedisStore,
+    mail: tuple[InboxStore, Any],
+    agent: AgentRecord,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.inbox import cli
+
+    _, item = mail
+    monkeypatch.setattr(cli, "connect", lambda: InboxStore(store.redis))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "reader")
+    assert cli.main(["inbox", "--of", agent.name]) == 0
+    listed = capsys.readouterr()
+    assert listed.out == f"{item.id}\tpending\tsender\tcontract\n"
+    assert listed.err == f"messages of {agent.name} read from: the main store, hive m1\n"
+
+
+@pytest.mark.feature("inbox-list-names-store")
+def test_a_list_the_login_may_not_read_says_so_in_one_line_and_shows_no_message(
+    store: RedisStore, agent: AgentRecord, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.inbox import cli
+    from scripts.storage.errors import NotPermitted
+
+    seat_other(store, "")
+    read = InboxStore.inbox
+
+    def refused(self: InboxStore, address: str) -> list[Any]:
+        if self.world != "m1":
+            raise NotPermitted("no permission to read this key")
+        return read(self, address)
+
+    with on_m1(store, agent.name, monkeypatch):
+        InboxStore(store.redis).send(agent.name, OTHER_SEAT, "contract")
+        monkeypatch.setattr(InboxStore, "inbox", refused)
+        assert cli.main(["inbox", "--of", OTHER_SEAT]) == 1
+    answer = capsys.readouterr()
+    assert answer.out == ""
+    assert answer.err == f"agentihooks msg: this login may not read the messages of {OTHER_SEAT}, so none are listed\n"
+
+
+@pytest.mark.feature("inbox-list-names-store")
+def test_a_hive_lists_a_lost_record_of_another_store_without_writing_there(
+    store: RedisStore, agent: AgentRecord, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.inbox import cli
+
+    seat_other(store, "")
+    main = InboxStore(store.redis, world="")
+    lost, kept = (main.send("sender", OTHER_SEAT, text) for text in ("lost", "kept"))
+    store.redis.delete(main.key("item", lost.id))
+    with on_m1(store, agent.name, monkeypatch):
+        assert cli.main(["inbox", "--of", OTHER_SEAT]) == 0
+    assert capsys.readouterr().out == f"{kept.id}\tpending\tsender\tkept\n"
+    assert store.redis.zscore(main.key("address", OTHER_SEAT), lost.id) is not None
+
+
+@pytest.mark.feature("inbox-list-names-store")
+def test_the_list_of_the_own_seat_reads_its_own_store_and_names_none(
+    store: RedisStore,
+    mail: tuple[InboxStore, Any],
+    agent: AgentRecord,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from scripts.inbox import cli
+
+    _, item = mail
+    with on_m1(store, agent.name, monkeypatch):
+        assert cli.main(["inbox"]) == 0
+    listed = capsys.readouterr()
+    assert (listed.out, listed.err) == (f"{item.id}\tpending\tsender\tcontract\n", "")
