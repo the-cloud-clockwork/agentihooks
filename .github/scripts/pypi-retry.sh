@@ -11,20 +11,41 @@ limit="${PYPI_RETRY_ATTEMPT_SECONDS:-60}"
 cap=$((limit * 4))
 out=$(mktemp)
 err=$(mktemp)
-trap 'rm -f "$out" "$err" || true' EXIT
+begun=$(mktemp)
+trap 'rm -f "$out" "$err" "$begun" || true' EXIT
 waited=0
 wait=5
 attempt=0
 
+forget_cut_packages() {
+  local python="" previous="" word
+  for word in "$@"; do
+    [[ "$previous" != --python ]] || python="$word"
+    previous="$word"
+  done
+  [[ -n "$python" ]] || python=$("$1" python find --system --no-project)
+  "$python" -I -c '
+import pathlib, shutil, sys, sysconfig
+
+begun = pathlib.Path(sys.argv[1]).stat().st_mtime_ns
+for site in {sysconfig.get_path("purelib"), sysconfig.get_path("platlib")}:
+    for record in pathlib.Path(site).glob("*.dist-info"):
+        if record.stat().st_ctime_ns > begun:
+            shutil.rmtree(record)
+' "$begun"
+}
+
 while true; do
   attempt=$((attempt + 1))
   status=0
+  cut=false
   started=$SECONDS
   timeout --kill-after=5 "$limit" bash -c '"$@"' bash "$@" > "$out" 2> "$err" || status=$?
   cat "$err" >&2
   cat "$out"
   ((status != 0)) || exit 0
   if (((status == 124 || status == 137) && SECONDS - started >= limit)); then
+    cut=true
     reason="did not finish within ${limit}s"
     limit=$((limit * 2 > cap ? cap : limit * 2))
   else
@@ -39,6 +60,7 @@ while true; do
   fi
   echo "::warning title=Python package index retry::$label attempt $attempt: $reason; retrying in ${wait}s" >&2
   sleep "$wait"
+  [[ "$cut" == false || "${2:-} ${3:-}" != "pip install" ]] || forget_cut_packages "$@"
   waited=$((waited + wait))
   wait=$((wait * 2 > 30 ? 30 : wait * 2))
 done
