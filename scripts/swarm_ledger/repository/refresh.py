@@ -75,13 +75,18 @@ class KeptParts:
 
     def read(self, slug: str, *keys: str) -> dict[str, Any]:
         with self.lock:
-            oldest = min((self.held[key][0] for key in keys if key in self.held), default=0)
-            generation, changed = self.repository.touched_parts(slug, oldest)
-            stale = [key for key in keys if key not in self.held or changed is None or key in changed]
+            labels = {self.held[key][0] for key in keys if key in self.held} or {0}
+            written = {label: self.repository.touched_parts(slug, label) for label in labels}
+            generation = min(newest for newest, _ in written.values())
+            stale = [key for key in keys if key not in self.held or self._touched(key, written[self.held[key][0]][1])]
             found: dict[str, Any] = self.repository.read(slug, *stale) if stale else {}
             for key in keys:
                 self.held[key] = generation, part_of(found, key) if key in stale else self.held[key][1]
             return joined({key: self.held[key][1] for key in keys})
+
+    @staticmethod
+    def _touched(key: str, changed: set[str] | None) -> bool:
+        return changed is None or key in changed
 
 
 def part_of(found: dict[str, Any], key: str) -> Any:
