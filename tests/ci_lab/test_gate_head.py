@@ -95,8 +95,9 @@ def reading(engine: Engine, consumer: Redelivering) -> scheduler.Scheduler:
 
 
 @pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(("step", "stored"), [("_hold", 0), ("confirm", 1)])
 def test_a_scheduler_that_ends_before_it_stores_a_gate_head_leaves_the_event_to_its_successor(
-    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, step: str, stored: int
 ) -> None:
     repo = origin[0]
     _, head = released(repo)
@@ -107,10 +108,10 @@ def test_a_scheduler_that_ends_before_it_stores_a_gate_head_leaves_the_event_to_
         raise KeyboardInterrupt
 
     replaced = reading(engine, consumer)
-    monkeypatch.setattr(replaced, "_hold", ended)
+    monkeypatch.setattr(replaced.ports.inbox if stored else replaced, step, ended)
     with pytest.raises(KeyboardInterrupt):
         replaced.tick(1000)
-    assert not delivery.acked
+    assert (engine.client.hlen(scheduler.WAITING), delivery.acked) == (stored, False)
     successor = reading(engine, consumer)
     successor.tick(2000)
     [run] = engine.runs()
