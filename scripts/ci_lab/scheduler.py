@@ -111,7 +111,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -2083,6 +2083,7 @@ class BusInbox:
         self.batch = batch
         self.timeout_ms = timeout_ms
         self.observe = observe
+        self.runs = gate_runs.Runs()
         self.unconfirmed: list[Delivery] = []
 
     def heads(self) -> list[Head]:
@@ -2092,7 +2093,7 @@ class BusInbox:
         observer in delivery order; heads are acknowledged only by `confirm`, so a pass that ends before it stored
         them leaves them replayable. A rerequested check keeps when its event was recorded."""
         heads: list[Head] = []
-        self.unconfirmed = []
+        self.unconfirmed, self.runs.unanswered = [], {}
         deadline = time.monotonic() + INTAKE_SECONDS
         while time.monotonic() < deadline:
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
@@ -2125,11 +2126,12 @@ class BusInbox:
             delivery.ack()
 
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
-        """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
-        none; leave one whose gate run GitHub did not answer for to be delivered again, and terminate one it cannot read
-        with a logged reason."""
+        """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
+        acknowledging a check that names none; leave one whose run GitHub did not answer for to be delivered again, and
+        terminate one it cannot read with a logged reason."""
         try:
-            asking = gate_runs.heads(check, delivery.event.author)
+            check = self.runs.graded(check)
+            asking = gate_heads(check, delivery.event.author)
             self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchUnanswered as error:

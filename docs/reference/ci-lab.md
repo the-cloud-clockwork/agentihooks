@@ -1779,7 +1779,9 @@ check's sender is the actor the trust list judges. The check's `details_url` nam
 `scripts.ci_lab.gate_runs` reads from GitHub. When GitHub does not answer, the scheduler prints
 `lab check <id> waits` and reads the event again at its next delivery; when it refuses the read, the event
 is terminated and the gate gets no lab grade. An event recorded without a link to
-its run is graded on the check's own head; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
+its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
+a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler
+reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
 the dev revision `main` names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
@@ -1790,7 +1792,7 @@ git or the App token cannot answer the read of that base, the gate waits with an
 start reads it again, under the limit of [unanswered fetches](#test-units), whose tenth in a row
 refuses the gate with that same line as its reason.
 The gate's verdict job and `shadow report --gate <gate> --event workflow_dispatch` count a lab check
-only when its summary names the gate run's base, so the shadow grade of the same push never stands in
+only when its summary names the gate run's base, and read it on the commit the run's title names, so the shadow grade of the same push never stands in
 for it.
 
 A pull request head also carries `lane` in its envelope data: the pull request's head branch, or
@@ -3641,7 +3643,7 @@ The manifest comes from `scheduler.StoredManifests`: the packed manifest at
 the first parent chain of the head's base that has one. Runners cannot reach the lab store, so the
 lab pulls each manifest itself: a commit among the newest `MANIFEST_DEPTH` (10) of that chain with
 none stored goes through `manifests.fetch`, which finds the commit's gate run of the Tests
-workflow, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
+workflow, one that started on the commit or else one of the hundred newest gate runs whose title names it, lists the run's `dep-manifest-packed` artifact and downloads its archive with a token
 the lab's GitHub App scopes to actions read (`manifests.Actions`, one per repository through
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository

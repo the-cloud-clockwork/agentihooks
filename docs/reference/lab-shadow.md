@@ -26,7 +26,7 @@ python -m scripts.ci_lab shadow report --gate <gate> [--heads 50] [--event merge
 |---|---|---|
 | `--gate` | required | The gate id: `tests`, `mutation`, or a static gate id. On dev the static ids are `lint`, `type-gate`, `semgrep/scan`, `semgrep/feature-tests`, `semgrep/charts` and `test-count` |
 | `--heads` | `50` | How many heads the window holds; at least 1 |
-| `--event` | `pull_request` | Read pull request heads, or merge group heads with `merge_group` |
+| `--event` | `pull_request` | Read pull request heads, merge group heads with `merge_group`, or the gate runs of dev with `workflow_dispatch`, each on the commit its title names |
 | `--app` | `AGENTIHOOKS_LAB_APP` | The slug of the lab's GitHub App; the command exits 2 when neither names one |
 
 The repository comes from `GITHUB_REPOSITORY`, or `the-cloud-clockwork/agentihooks` when it is

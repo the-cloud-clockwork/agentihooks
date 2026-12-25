@@ -1,6 +1,6 @@
 """The packed dependency manifest of a dev commit, read from its dev push Tests run through the GitHub API.
 
-`fetch` finds the dev push run of the Tests workflow for one commit, lists that run's `dep-manifest-packed` artifact
+`fetch` finds the dev runs of the Tests workflow that graded one commit, lists each run's `dep-manifest-packed` artifact
 and downloads its archive. A commit with no such run or artifact, an expired artifact, an archive GitHub answers is
 gone and a manifest recorded for another commit answer None; a refused or unanswered request or an archive without a
 readable `packed.json` raises `FetchRefused`, and a request GitHub never answered or answered with a server error raises
@@ -13,12 +13,13 @@ import io
 import json
 import time
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Protocol
 
 import requests
 
+from scripts.ci_gate_dispatch import graded_head
 from scripts.ci_lab.checks import Token
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 
@@ -45,7 +46,9 @@ TIMEOUT = 30
 OK = 200
 GONE = 410
 SERVER_ERROR = 500
-DEV_PUSH_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&head_sha="
+DEV_RUNS_PATH = "actions/workflows/test.yml/runs?branch=dev&"
+DEV_PUSH_RUNS_PATH = f"{DEV_RUNS_PATH}head_sha="
+GATE_RUNS_PATH = f"{DEV_RUNS_PATH}event=workflow_dispatch&per_page=100"
 ARTIFACT = "dep-manifest-packed"
 ARTIFACTS_BY_NAME_QUERY = f"artifacts?name={ARTIFACT}"
 PACKED = "packed.json"
@@ -166,15 +169,24 @@ def _read_packed(data: bytes, path: str) -> tuple[bytes, Any]:
         raise FetchRefused(f"{path} holds no readable {PACKED}") from error
 
 
-def fetch(github: GitHub, commit: str) -> bytes | None:
-    """Return the packed manifest file the dev Tests run of a commit kept, None when no run kept a live one.
+def _runs(github: GitHub, commit: str) -> Iterator[int]:
+    """Yield the ids of the dev Tests runs of a commit: those that started on it, then the gate runs that started on
+    another tip and name it in their title.
 
     A fork's pull request from a branch named dev is listed under the same branch, so its runs are left out.
     """
     for run in github.json(f"{DEV_PUSH_RUNS_PATH}{commit}")["workflow_runs"]:
-        if run["event"] not in ("push", "workflow_dispatch"):
-            continue
-        for artifact in github.json(f"actions/runs/{run['id']}/{ARTIFACTS_BY_NAME_QUERY}")["artifacts"]:
+        if run["event"] in ("push", "workflow_dispatch"):
+            yield run["id"]
+    for run in github.json(GATE_RUNS_PATH)["workflow_runs"]:
+        if run["head_sha"] != commit and graded_head(run) == commit:
+            yield run["id"]
+
+
+def fetch(github: GitHub, commit: str) -> bytes | None:
+    """Return the packed manifest file the dev Tests run of a commit kept, None when no run kept a live one."""
+    for run in _runs(github, commit):
+        for artifact in github.json(f"actions/runs/{run}/{ARTIFACTS_BY_NAME_QUERY}")["artifacts"]:
             path = f"actions/artifacts/{artifact['id']}/zip"
             data = None if artifact["expired"] else github.archive(path)
             if data is None:
