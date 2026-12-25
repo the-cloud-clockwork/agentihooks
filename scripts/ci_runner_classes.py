@@ -15,7 +15,6 @@ CLASSES = (*UNROUTED, *LABELS, ADMITTED)
 PINNED_HOSTED = frozenset(
     {
         "gate-protected.yml/grade",
-        "pages.yml/deploy",
         "publish-pypi.yml/publish",
         "runner-trust.yml/actors",
     }
