@@ -1,0 +1,15 @@
+{
+  "id": "connector-blocks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
+  "behaviour": "The hooks hand every event of a session to the connectors its home names; direct blocks reach the session within the size its profile allows, channel blocks replace what the connector published, and a failing connector loses only its own text.",
+  "seam": "the hook dispatch of hooks.hook_manager and hooks.connectors.lifecycle",
+  "tests": [
+    "tests/connectors/test_host.py::test_direct_blocks_reach_the_session_and_a_severe_one_goes_with_the_alerts",
+    "tests/connectors/test_host.py::test_the_blocks_of_one_event_share_the_size_its_profile_allows",
+    "tests/connectors/test_host.py::test_channel_blocks_replace_what_the_connector_published_and_reach_a_subscriber_once",
+    "tests/connectors/test_host.py::test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text",
+    "tests/connectors/test_host.py::test_the_hooks_hand_every_event_of_a_session_to_its_connectors",
+    "tests/connectors/test_host.py::test_a_home_that_names_no_connector_loads_none_and_keeps_no_file"
+  ]
+}

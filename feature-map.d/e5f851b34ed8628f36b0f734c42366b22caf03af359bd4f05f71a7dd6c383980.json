@@ -1,0 +1,12 @@
+{
+  "id": "connector-mounts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
+  "behaviour": "The shared server serves a connector's provider or proxy under the connector's name to callers whose home names it and to nobody else, sends a proxied server none of the caller's headers, and stays whole when a connector fails.",
+  "seam": "an MCP client over HTTP to hooks.mcp.build_server",
+  "tests": [
+    "tests/connectors/test_mcp_connectors.py::test_a_connector_serves_under_its_name_only_the_callers_whose_home_names_it",
+    "tests/connectors/test_mcp_connectors.py::test_a_connector_that_fails_to_offer_or_to_start_leaves_the_server_whole",
+    "tests/connectors/test_mcp_connectors.py::test_a_proxy_sends_no_header_of_the_caller"
+  ]
+}

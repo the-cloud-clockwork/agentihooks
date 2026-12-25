@@ -1,0 +1,14 @@
+{
+  "id": "connector-session-state",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
+  "behaviour": "Each session and each helper has its own connector state and its own count of tool calls between refreshes, and a compaction makes the next tool call a refresh.",
+  "seam": "hooks.connectors.lifecycle over the files of hooks.connectors.store",
+  "tests": [
+    "tests/connectors/test_host.py::test_each_session_counts_its_own_tool_calls_and_keeps_its_own_state",
+    "tests/connectors/test_host.py::test_a_helper_counts_apart_from_its_session",
+    "tests/connectors/test_host.py::test_a_profile_sets_the_cadence_and_zero_means_never",
+    "tests/connectors/test_host.py::test_a_compaction_makes_the_next_tool_call_a_refresh_for_that_session_alone",
+    "tests/connectors/test_host.py::test_the_end_of_a_session_removes_what_it_kept"
+  ]
+}
