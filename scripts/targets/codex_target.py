@@ -797,6 +797,15 @@ class CodexAdapter:
         before = start.read_text() if start.exists() else ""
         return self.markers[0] in before and current == self._limit_for(before)
 
+    def _withdraw_limit(self, doc: dict[str, Any], managed: dict[str, Any]) -> list[str]:
+        """Take the limit off the record, and off *doc* when an install wrote it. Returns the keys taken off *doc*."""
+        ours = self._wrote_limit(doc, managed)
+        managed.pop(_LIMIT, None)
+        if not ours:
+            return []
+        del doc[_LIMIT]
+        return [_LIMIT]
+
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
         Codex cuts the instruction files of a repository at project_doc_max_bytes, 32 KiB by default; the global
@@ -920,11 +929,7 @@ class CodexAdapter:
         if config_path.exists():
             doc = self._load_toml(config_path)
             managed = self._take_managed(home, doc)
-            removed_keys = []
-            if self._wrote_limit(doc, managed):
-                doc.pop(_LIMIT)
-                removed_keys.append(_LIMIT)
-            managed.pop(_LIMIT, None)
+            removed_keys = self._withdraw_limit(doc, managed)
             for key in list(managed):
                 if doc.get(key) == managed.get(key):
                     doc.pop(key, None)
