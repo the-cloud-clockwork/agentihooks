@@ -147,7 +147,7 @@ class HubRunner:
                 try:
                     passes = self._round([reactor], batch, timeout_ms)
                 except BaseException:
-                    print(f"hub: reactor {name} was refused", file=sys.stderr)
+                    print(f"hub: reactor {name} failed outside its handler", file=sys.stderr)
                     traceback.print_exc()
                     passes = {name: ["failed"]}
                 outcomes = passes[name]
@@ -241,7 +241,6 @@ class HubRunner:
                 self._give_back(name)
 
     def _give_back(self, name: str) -> None:
-        """Release the lease of ``name``, if it has one, and end its renewal."""
         if name not in self._leases:
             return
         try:

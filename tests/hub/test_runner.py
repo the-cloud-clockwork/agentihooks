@@ -483,12 +483,18 @@ MAIN_LANE = {
 MAIN_SUBJECTS = ("swarm.s.inbox-wake.requested", "swarm.s.execution.started", "swarm.s.execution.exited")
 
 
-def _held_reconciler(held: threading.Event, polling: threading.Event) -> registry.Reactor:
+def _held_at(held: threading.Event, polling: threading.Event) -> Callable[[Callable[[], bool]], None]:
     def poll(guard: Callable[[], bool]) -> None:
         polling.set()
         held.wait(60)
 
-    return registry.Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=poll)
+    return poll
+
+
+def _held_reconciler(held: threading.Event, polling: threading.Event) -> registry.Reactor:
+    return registry.Reactor(
+        "reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=_held_at(held, polling)
+    )
 
 
 def _bounded_pass(hosted: runner.HubRunner) -> dict[str, list[str]]:
@@ -644,14 +650,6 @@ def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeyp
         held.set()
 
 
-def _held_at(held: threading.Event, polling: threading.Event) -> Callable[[Callable[[], bool]], None]:
-    def poll(guard: Callable[[], bool]) -> None:
-        polling.set()
-        held.wait(60)
-
-    return poll
-
-
 def _doubled(
     declared: registry.Registry, polls: dict[str, Callable[[Callable[[], bool]], None]], without: str = ""
 ) -> registry.Registry:
@@ -790,7 +788,7 @@ def test_a_loop_that_ends_while_the_hub_runs_says_so_and_gives_its_lease_back(
 def test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event(
     bus: Bus, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner, "QUIET_S", 60, raising=False)
+    monkeypatch.setattr(runner, "QUIET_S", 60)
     polls = list[int]()
     reactor = registry.Reactor(
         "pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=lambda _: polls.append(1)
@@ -815,7 +813,7 @@ def test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event(
 @pytest.mark.wall_clock
 @pytest.mark.feature("hub-main-reactors-own-loops")
 def test_a_quiet_loop_rests_as_long_as_its_round_took(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(runner, "QUIET_S", 0.0, raising=False)
+    monkeypatch.setattr(runner, "QUIET_S", 0.0)
     began, ended = list[float](), list[float]()
 
     def poll(_: Callable[[], bool]) -> None:
