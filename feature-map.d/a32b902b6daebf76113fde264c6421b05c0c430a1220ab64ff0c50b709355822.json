@@ -6,7 +6,7 @@
   "seam": "scripts.events.nats_sweep.sweep; scripts.hub.record_sweep.RecordSweep; scripts.events.nats.NatsStateStore; scripts.events.nats_state.ScopedStateStore; scripts.swarm.fresh_proof.CHECKS first-write-lists-nothing",
   "tests": [
     "tests/events/test_nats_sweep.py::test_the_first_write_of_a_program_lists_no_names",
-    "tests/events/test_nats_sweep.py::test_the_hub_removes_the_parts_no_value_names",
+    "tests/events/test_nats_sweep.py::test_the_hub_removes_the_old_parts_no_value_names",
     "tests/events/test_nats_sweep.py::test_a_stream_that_is_still_imported_keeps_its_parts",
     "tests/events/test_nats_sweep.py::test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept",
     "tests/events/test_nats_sweep.py::test_a_part_that_went_since_it_was_listed_does_not_end_the_sweep",

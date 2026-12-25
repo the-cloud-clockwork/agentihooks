@@ -7,6 +7,7 @@ import json
 import re
 import sys
 from collections.abc import Callable
+from contextlib import suppress
 from typing import TYPE_CHECKING
 
 from nats.errors import Error as NatsError
@@ -25,19 +26,26 @@ STATE = re.compile(rf"((?:\$KV\.[^.*>]+|{PREFIX}\.[^.*>]+\.state\.[^.*>]+)\.)>")
 
 
 def sweep(bus: "NatsBus", may_go_on: Callable[[], bool]) -> None:
-    """Sweep one stream after the other while may_go_on says so. One that fails is named and passed over."""
+    """Sweep one stream after the other, asking may_go_on before each one and before each part that goes. A stream that
+    fails is named and passed over."""
     js, run = bus._js, bus._loop.run  # pyright: ignore[reportPrivateUsage]
     streams: list[tuple[StreamConfig, str]] = run(_state_streams(js))
     for config, prefix in streams:
         if not may_go_on():
             return
+        gone = 0
         try:
-            gone: int = run(_sweep(js, config, prefix))
+            stale: list[str] = run(_stale(js, config.name or "", prefix))
+            for name in stale:
+                if not may_go_on():
+                    return
+                run(_drop(js, config, name))
+                gone += 1
         except (NatsError, OSError) as error:
             print(f"part sweep: {config.name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
-            continue
-        if gone:
-            print(f"part sweep: {config.name} removed {gone} parts", flush=True)
+        finally:
+            if gone:
+                print(f"part sweep: {config.name} removed {gone} parts", flush=True)
 
 
 async def _state_streams(js: JetStreamContext) -> list[tuple[StreamConfig, str]]:
@@ -54,21 +62,17 @@ async def _state_streams(js: JetStreamContext) -> list[tuple[StreamConfig, str]]
     return found
 
 
-async def _sweep(js: JetStreamContext, config: StreamConfig, prefix: str) -> int:
-    """How many parts went. The names of all keys are asked for only when a group of parts is old enough to go."""
-    stream = config.name or ""
+async def _stale(js: JetStreamContext, stream: str, prefix: str) -> list[str]:
+    """The parts to remove. The names of all keys are asked for only when a group of parts is old enough to go."""
     groups: dict[str, list[str]] = {}
     for name in await nats_batch.subjects_under(js, stream, f"{prefix}_chunks.>"):
         if part := nats_payload.STAGED.fullmatch(name.removeprefix(prefix)):
             groups.setdefault(part[1], []).append(name)
     idle = [token for token, names in groups.items() if await _idle(js, stream, names)]
     if not idle:
-        return 0
+        return []
     named = await _named(js, stream, prefix, {token.split(".")[0] for token in idle})
-    stale = [name for token in idle if token not in named for name in groups[token]]
-    for name in stale:
-        await _drop(js, config, stream, name)
-    return len(stale)
+    return [name for token in idle if token not in named for name in groups[token]]
 
 
 async def _idle(js: JetStreamContext, stream: str, names: list[str]) -> bool:
@@ -92,10 +96,13 @@ async def _named(js: JetStreamContext, stream: str, prefix: str, owners: set[str
     return named
 
 
-async def _drop(js: JetStreamContext, config: StreamConfig, stream: str, name: str) -> None:
-    """Remove one part. The hub's login may purge its own buckets, which deny deletes, but no stream of a swarm; there
-    it may delete a message."""
+async def _drop(js: JetStreamContext, config: StreamConfig, name: str) -> None:
+    """Remove one part, or nothing when a write of its key did. The hub's login may purge its own buckets, which deny
+    deletes, but no stream of a swarm; there it may delete a message."""
+    stream = config.name or ""
     if config.deny_delete:
         await js.purge_stream(stream, subject=name)
-    elif sequence := (await js.get_last_msg(stream, name)).seq:
-        await js.delete_msg(stream, sequence)
+        return
+    with suppress(NotFoundError):
+        if sequence := (await js.get_last_msg(stream, name)).seq:
+            await js.delete_msg(stream, sequence)

@@ -2,7 +2,6 @@
 
 import datetime
 import random
-import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -13,6 +12,7 @@ import pytest
 from scripts.events import nats, nats_payload
 from scripts.events.config import BusConfig
 from scripts.events.request_counts import RequestCounts
+from scripts.events.subjects import subject
 from scripts.hive import nats_grant
 from scripts.hub.record_sweep import RecordSweep
 from scripts.inbox import record_sweep
@@ -61,7 +61,6 @@ def hub(signer: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     bus: Any = nats.open_bus(BusConfig(backend="nats", url=signer.url, scoped=True, credentials=login))
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setattr(record_sweep, "Sweeps", MagicMock())
-    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta(seconds=1))
     try:
         yield bus
     finally:
@@ -79,6 +78,11 @@ def _staged(bus: Any, store: Any, key: str, revision: int) -> bytes:
     return bus._loop.run(nats_payload.encode(store._create_chunk, _large(bus, key), limit, scope))
 
 
+def _poll(bus: Any, may_go_on: Callable[[], bool] = lambda: True) -> None:
+    """What a hub that has just started does in its first poll."""
+    RecordSweep(bus).poll(may_go_on)
+
+
 def _held(bus: Any, store: Any, staged: bytes) -> bool:
     try:
         bus._loop.run(nats_payload.decode(store._read_chunk, staged))
@@ -89,33 +93,31 @@ def _held(bus: Any, store: Any, staged: bytes) -> bool:
 
 @pytest.mark.feature("state-part-sweep")
 @pytest.mark.parametrize("scoped", [False, True])
-def test_the_hub_removes_the_parts_no_value_names(hub: Any, scoped: bool) -> None:
+def test_the_hub_removes_the_old_parts_no_value_names(hub: Any, scoped: bool, monkeypatch: pytest.MonkeyPatch) -> None:
     store = hub.for_swarm("crew").state("inbox") if scoped else hub.state("hub-timers")
     kept = _large(hub, "kept")
     store.create("kept", kept)
     revision = store.create("small", b"small")
     crashed = [_staged(hub, store, "small", revision), _staged(hub, store, "never", 0)]
-    time.sleep(1.5)
-    young = _staged(hub, store, "young", 0)
-    sweep: Any = RecordSweep(hub).poll
 
-    sweep(lambda: False)
+    _poll(hub)
     assert [_held(hub, store, parts) for parts in crashed] == [True, True]
-    sweep(lambda: True)
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    _poll(hub, lambda: False)
+    assert [_held(hub, store, parts) for parts in crashed] == [True, True]
+    _poll(hub)
     assert [_held(hub, store, parts) for parts in crashed] == [False, False]
-    assert _held(hub, store, young)
     assert (store.get("kept").value, store.get("small").value) == (kept, b"small")
 
 
 @pytest.mark.feature("state-part-sweep")
-def test_a_stream_that_is_still_imported_keeps_its_parts(hub: Any) -> None:
+def test_a_stream_that_is_still_imported_keeps_its_parts(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events.nats_state import ScopedStateStore
 
     store = ScopedStateStore(hub, "crew", "inbox", importing=True)
     parts = _staged(hub, store, "key", 0)
-    time.sleep(1.5)
-    sweep: Any = RecordSweep(hub).poll
-    sweep(lambda: True)
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    _poll(hub)
     assert _held(hub, store, parts)
 
 
@@ -127,7 +129,7 @@ def test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept(
 
     first, second = hub.state("hub-leases"), hub.state("hub-timers")
     parts = {store: _staged(hub, store, "never", 0) for store in (first, second)}
-    time.sleep(1.5)
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
     listed = nats_batch.subjects_under
 
     async def broken(js: Any, stream: str, wildcard: str) -> list[str]:
@@ -136,8 +138,7 @@ def test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept(
         return await listed(js, stream, wildcard)
 
     monkeypatch.setattr(nats_batch, "subjects_under", broken)
-    sweep: Any = RecordSweep(hub).poll
-    sweep(lambda: True)
+    _poll(hub)
     assert _held(hub, first, parts[first])
     assert not _held(hub, second, parts[second])
     shown = capsys.readouterr()
@@ -149,16 +150,20 @@ def test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept(
 def test_a_part_that_went_since_it_was_listed_does_not_end_the_sweep(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import nats_batch
 
-    store = hub.state("hub-timers")
-    parts = _staged(hub, store, "never", 0)
-    time.sleep(1.5)
+    store = hub.for_swarm("crew").state("inbox")
+    _staged(hub, store, "never", 0)
+    parts = f"{subject('crew', 'state', 'inbox')}._chunks.>"
+    first, last = sorted(hub._loop.run(nats_batch.subjects_under(hub._js, store._stream, parts)))
+    hub._loop.run(hub._js.delete_msg(store._stream, hub._loop.run(hub._js.get_last_msg(store._stream, first)).seq))
+    whole_group = f"{parts.removesuffix('>')}{nats_payload.scope('gone', 0)}.{'0' * 32}.0"
     listed = nats_batch.subjects_under
-    gone = f"$KV.hub-timers._chunks.{nats_payload.scope('gone', 0)}.{'0' * 32}.0"
 
-    async def with_one_gone(js: Any, stream: str, wildcard: str) -> list[str]:
-        return [gone, *await listed(js, stream, wildcard)]
+    async def as_before(js: Any, stream: str, wildcard: str) -> list[str]:
+        found = await listed(js, stream, wildcard)
+        return [whole_group, first, *found] if stream == store._stream else found
 
-    monkeypatch.setattr(nats_batch, "subjects_under", with_one_gone)
-    sweep: Any = RecordSweep(hub).poll
-    sweep(lambda: True)
-    assert not _held(hub, store, parts)
+    with monkeypatch.context() as patched:
+        patched.setattr(nats_batch, "subjects_under", as_before)
+        patched.setattr(nats_payload, "IDLE", datetime.timedelta())
+        _poll(hub)
+    assert last not in hub._loop.run(listed(hub._js, store._stream, parts))
