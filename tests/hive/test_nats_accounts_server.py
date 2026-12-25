@@ -135,7 +135,6 @@ async def _asked(cluster: Cluster, login: str, subject: str) -> dict[str, str]:
     return heard
 
 
-@pytest.mark.feature("nats-accounts-of-their-own")
 def test_a_subject_that_came_by_a_config_reload_works_only_after_a_push(three: Cluster, admin: Any) -> None:
     three.leader()
     member = auth.mint(admin, "h1", PUBLIC)["id"]
