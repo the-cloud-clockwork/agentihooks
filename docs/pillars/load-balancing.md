@@ -144,8 +144,10 @@ Every Claude execution route checks the chosen account against the effective
 model, including an explicit slot, a named account, a native login, a token
 fallback and the bare fallback. An exhausted Fable week, an unknown reading or
 a reading older than fifteen minutes starts the configured swarm Claude model
-instead. The launch prints one reason line with the reset time. Other models
-do not read or probe Fable.
+instead. The launch prints one reason line with the reset time, and a swarm
+agent's record holds the swap. Other models do not read or probe Fable. A swarm
+expert is the exception: it runs on Fable or its start is refused by name, see
+[Expert lineage](../reference/expert-lineage.md).
 
 A rejected Fable probe retains both its general week and its Fable week.
 `balance --fable` shows the exhausted model window and reset. The master login

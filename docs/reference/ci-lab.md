@@ -2746,7 +2746,12 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    `Gate — Required`, the check `main` requires from the App the lab posts with. The flag is read
    from that head, so one push to `dev` turns the gate on or off for the next promotion. A head by
    another author, from another branch, or with a commit on top of the graded tree keeps
-   `lab-shadow/required`, and a `lab-check` repository dispatch naming the gate is refused. A
+   `lab-shadow/required`, and a `lab-check` repository dispatch naming the gate is refused. Only the
+   groups in the base's `lab.authoritative` decide that gate (`scripts.ci_lab.release_gate`): the
+   promotion builds units for no other group, and GitHub's own run, which the promotion waits for
+   too, grades the rest. It keeps `lab-shadow/required` when the list is empty, when a listed group
+   has nothing to grade, when the lab cannot run a step of one, or when the graded commit removed
+   a step of one. A
    promotion pull request builds no mutation units, since the gate run on `dev` grades mutation for
    that tree. The grade state keeps the list and the name, so a restarted scheduler names each
    check run as it did before. A refused post ends nothing: the pass records
@@ -3031,7 +3036,9 @@ A gate run and the promotion pull request into `main` leave out a step of the gr
 commit removed it (`scripts.ci_lab.removed_steps`), as GitHub does, which grades with the commit's own steps. All
 of these must hold: no step in any workflow file of the commit has the step's id or title, the step runs a Python
 script the base's tree holds, every such script is gone from the commit's tree, and no workflow file of the commit
-names one of them. The check text of the job and of `required` names each step left out. A script gone while its
+names one of them. The check text of the job and of `required` names each step left out, and on every grade the
+steps the lab leaves to GitHub's own run: those of `static_gate_exclusions.json`, those it cannot run and, on a promotion that posts
+`Gate — Required`, every step of a group that is not authoritative. A script gone while its
 step stays, even emptied, is graded and fails on the missing file. A removed step that runs no such script stays
 graded, and every other pull request or hotfix grade runs each step of its base. A gate head whose workflow files
 do not have the shape GitHub reads cannot be expanded and gets a failed check.

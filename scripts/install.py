@@ -5274,7 +5274,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         select_launch_credential,
     )
     from scripts.master_claude_login import _token_lock
-    from scripts.routing import bare, launch_preference
+    from scripts.routing import bare, launch_preference, model_route
 
     extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
@@ -5291,6 +5291,7 @@ def cmd_claude(extra_args: list[str]) -> None:
     route_lock = _token_lock(os.environ)
     automatic = not route
     route = (automatic and launch_preference.resolve("claude", os.environ)) or route
+    options: dict[str, Any] = {"claude_bin": claude_bin, "exclude": excluded}
     try:
         if route in ROUTE_LAUNCHERS:
             if route != "interactive":
@@ -5300,18 +5301,17 @@ def cmd_claude(extra_args: list[str]) -> None:
             forced(os.environ, route)
             if route
             else select_launch_credential(
-                os.environ,
-                include_fable=include_fable,
-                claude_bin=claude_bin,
-                sessions=sessions_by_account(),
-                exclude=excluded,
+                os.environ, include_fable=include_fable, sessions=sessions_by_account(), **options
             )
         )
+        decision, extra_args, told = model_route.placed(decision, extra_args, os.environ, **options)
     except RoutingError as exc:
+        automatic, exc = model_route.refusal(automatic, exc, extra_args, os.environ)
         launch_preference.remember_if(automatic, "claude", "bare", os.environ)
         if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
-            _write_route_report(report, status="bare", error=str(exc))
+            extra_args, swap = model_route.settled(extra_args, "unrouted", os.environ)
+            _write_route_report(report, status="bare", error=str(exc), **swap)
             bare.launch_claude(claude_bin, extra_args, os.environ)
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
@@ -5319,7 +5319,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         _write_route_report(report, status="failed", error=str(exc))
         raise SystemExit(3) from exc
     launch_preference.remember_if(automatic, "claude", "pool", os.environ)
-    _write_route_report(report, status="routed", account=decision.account, placement="forced" if route else "open")
+    _write_route_report(report, status="routed", **told, placement="forced" if route else "open")
     print(
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),
         flush=True,

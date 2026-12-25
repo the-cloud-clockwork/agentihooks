@@ -894,11 +894,11 @@ def launch_token(binary: str, args: list[str], environ: Mapping[str, str], repor
         RoutingError,
         forced_credential,
         launch_environment,
-        model_launch_args,
         select_master_credential,
     )
     from scripts.hive.account_slots import Unavailable, execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing.model_route import settled
 
     with _token_lock(environ):
         try:
@@ -915,13 +915,11 @@ def launch_token(binary: str, args: list[str], environ: Mapping[str, str], repor
 
         def invoke(env: dict[str, str]) -> None:
             chain.notification(target, "token", "routed")
-            _write_route_report(
-                report, status="routed", account=decision.account, placement="fallback", remote_control="off"
-            )
+            final, swap = settled(_token_args(args), decision.account, env)
+            routed = {"account": decision.account, "placement": "fallback", "remote_control": "off", **swap}
+            _write_route_report(report, status="routed", **routed)
             print(f"[agenti] account={decision.account} route=token-fallback remote-control=off", flush=True)
-            launch_override.execvpe(
-                "claude", _claude_command(binary, model_launch_args(_token_args(args), decision.account, env)), env
-            )
+            launch_override.execvpe("claude", _claude_command(binary, final), env)
 
         try:
             execute("claude", decision.account, child_env, invoke, master=True)
@@ -931,9 +929,10 @@ def launch_token(binary: str, args: list[str], environ: Mapping[str, str], repor
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import RoutingError, model_launch_args
+    from scripts.claude_quota_balancer import RoutingError
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing.model_route import settled
 
     try:
         prepared = prepare_launch(environ, Path.cwd())
@@ -943,13 +942,13 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         return launch_token(binary, args, environ, report)
     target, found = prepared
     trust_launch_folder(environ, target)
-    _write_route_report(report, status="routed", account=found, placement="forced")
+    child_env = child(environ, target, found)
+    args, swap = settled([*SETTINGS, *args], found, child_env)
+    _write_route_report(report, status="routed", account=found, placement="forced", **swap)
     print(f"[agenti] account={found} route={ROUTE}", flush=True)
     execute(
         "claude",
         found,
-        child(environ, target, found),
-        lambda env: launch_override.execvpe(
-            "claude", _claude_command(binary, model_launch_args([*SETTINGS, *args], found, env)), env
-        ),
+        child_env,
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, args), env),
     )

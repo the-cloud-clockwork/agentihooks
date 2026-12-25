@@ -1299,7 +1299,11 @@ class HerdrRuntime:
             fields.get("effort", ""),
             fields.get("placement", ""),
             validated["profile"],
-            profile_decision={"validation": validated, **brain_binding.record(fields)},
+            profile_decision={
+                "validation": validated,
+                **brain_binding.record(fields),
+                **({"model_swap": fields["model_swap"]} if fields.get("model_swap") else {}),
+            },
             launched_at=launched_at,
             launch_timings=timings,
             conversation_id=(self.conversations() or {}).get(fields.get("pane_id"), ""),

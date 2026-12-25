@@ -223,8 +223,10 @@ def _launch(
 def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_lineage.Lineage, now_ms: int) -> str:
     """Why the launch of the lineage waits for room, kept beside the lineage, or nothing when it may go on."""
     what = WHAT.format(lineage=lineage.id)
+    refused = expert_launch.waits(expert_lineage.launch_failures(store, slug).get(lineage.id, {}), now_ms)
     held: str = (
-        SEAT.seat_spawn.placed_elsewhere(runtime, LANE, {"id": lineage.id})
+        (refused and WAITS.format(lineage=lineage.id, error=refused))
+        or SEAT.seat_spawn.placed_elsewhere(runtime, LANE, {"id": lineage.id})
         or SEAT.seat_spawn.no_slot(config, runtime, what)
         or SEAT.seat_spawn.host_hold(slug, store, now_ms, what)
     )

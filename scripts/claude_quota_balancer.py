@@ -34,6 +34,7 @@ HARNESS = "claude"
 OAUTH_ENV = "CLAUDE_CODE_OAUTH_TOKEN"
 MAX_PROBE_WORKERS = 3
 CACHE_TTL_SECONDS = 60
+UNREAD = "Fable reading"
 OPEN = "OPEN"
 NOT_APPLICABLE = "n/a"
 MASTERS_ONLY = "MASTERS"
@@ -1057,11 +1058,17 @@ def _settings_model(source: str) -> str:
         return ""
 
 
+def _before_prompt(args: list[str]) -> tuple[list[str], list[str]]:
+    """The flags of a launch, and the rest from the ``--`` after which Claude Code reads only the prompt."""
+    end = args.index("--") if "--" in args else len(args)
+    return args[:end], args[end:]
+
+
 def requested_model(
     extra_args: list[str], settings_path: Path | None = None, environ: Mapping[str, str] | None = None
 ) -> str:
     selected, settings = "", ""
-    flags = iter(extra_args)
+    flags = iter(_before_prompt(extra_args)[0])
     for value in flags:
         if value == "--model":
             selected = next(flags, "")
@@ -1098,7 +1105,7 @@ def model_eligibility(
         if account_key(result.account) == account_key(account)
     ]
     if not readings:
-        return False, "Fable reading unknown; reset unknown"
+        return False, f"{UNREAD} unknown; reset unknown"
     observed, result = max(readings, key=lambda reading: reading[0])
     reset = result.fable.resets_at
     reset_text = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
@@ -1106,9 +1113,9 @@ def model_eligibility(
     if result.fable.used == 100 and (reset is None or reset > timestamp):
         return False, f"Fable week exhausted; reset {reset_text}"
     if not session_bands.fresh(observed, timestamp):
-        return False, f"Fable reading stale; reset {reset_text}"
+        return False, f"{UNREAD} stale; reset {reset_text}"
     if result.fable.used is None or left is None:
-        return False, f"Fable reading unknown; reset {reset_text}"
+        return False, f"{UNREAD} unknown; reset {reset_text}"
     reading = replace(result, provider_status="allowed") if result.fable.used == 100 else result
     capacity = account_cap(reading, timestamp, include_fable=True, environ=environ)
     if capacity is None or capacity <= 0:
@@ -1121,8 +1128,12 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     allowed, reason = model_eligibility(account, selected, environ)
     if allowed:
         return args
-    from scripts.swarm import default_models, store
+    from scripts.swarm import default_models, effort_range, expert_launch, store
 
+    if environ.get(effort_range.LANE_ENV) == expert_launch.LANE:
+        if reason.startswith(UNREAD):
+            return args
+        raise RoutingError(f"{expert_launch.NO_FABLE}: {account}: {reason}")
     slug = environ.get("AGENTIHOOKS_SWARM", "")
     try:
         config = cast(Any, store).connect(environ).config(slug) if slug else None
@@ -1132,14 +1143,15 @@ def model_launch_args(args: list[str], account: str, environ: Mapping[str, str])
     if not fallback or "fable" in fallback.lower():
         fallback = default_models.DEFAULTS[HARNESS]
     kept = list[str]()
-    flags = iter(args)
+    given, prompt = _before_prompt(args)
+    flags = iter(given)
     for flag in flags:
         if flag == "--model":
             next(flags, None)
         elif not flag.startswith("--model="):
             kept.append(flag)
     print(f"[agenti] account={account} {reason}; launching {fallback}", file=sys.stderr, flush=True)
-    return [*kept, "--model", fallback]
+    return [*kept, "--model", fallback, *prompt]
 
 
 def record_model_refusal(

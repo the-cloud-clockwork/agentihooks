@@ -1219,7 +1219,7 @@ def test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass(
     hosted = runner.HubRunner
     monkeypatch.setattr(runner, "HubRunner", lambda *args, **options: built.append(options) or hosted(*args, **options))
     assert runner.main(["run", "--once"]) == 0
-    assert built == [{"detach": False}]
+    assert [options["detach"] for options in built] == [False]
     assert handler.seen == [("e1", 1)]
     assert "reconciler: handled\n" in capsys.readouterr().out
     assert not _detached_alive()

@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -22,6 +23,7 @@ from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.free_hub import FreeHub
+from scripts.hub.loop_home import LoopHome
 from scripts.hub.registry import Reactor, Registry
 from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
@@ -40,6 +42,7 @@ BATCH = 32
 FETCH_TIMEOUT_MS = 500
 LEASE_TTL_MS = 15_000
 LEASE_RENEW_S = LEASE_TTL_MS / 1000 / 3
+LEAVE_AGAIN_MS = 600_000
 CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
@@ -82,8 +85,12 @@ class HubRunner:
         clock: lease.Clock = lease.wall_ms,
         lease_ttl_ms: int = LEASE_TTL_MS,
         detach: bool = True,
+        elsewhere: Callable[[], str] = str,
     ) -> None:
         self._bus = bus
+        self._clock, self._lease_ttl_ms, self._elsewhere = clock, lease_ttl_ms, elsewhere
+        self._taken_ms: dict[str, int] = {}
+        self._left_ms: dict[str, int] = {}
         self._reactors = list(reactors)
         apart = reactors.detached if detach else frozenset[str]()
         self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | apart]
@@ -269,6 +276,7 @@ class HubRunner:
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
                     self._holding.add(name)
+                    self._taken_ms[name] = self._clock()
                 else:
                     self._holding.discard(name)
             return held
@@ -304,10 +312,28 @@ class HubRunner:
             print(f"hub: reactor {name} lease release failed", file=sys.stderr)
             traceback.print_exc()
 
+    def _leaves(self, name: str) -> bool:
+        """Whether this round leaves the reactor to the hub where the loops belong. A lease held for one lease life is
+        given back before the round and not asked for during another, in which that hub takes it; one it did not take
+        is taken back and left again only LEAVE_AGAIN_MS later."""
+        other = self._elsewhere()
+        if not other:
+            return False
+        now, left = self._clock(), self._left_ms.get(name)
+        if left is not None and now - left < LEAVE_AGAIN_MS:
+            return now - left < self._lease_ttl_ms
+        with self._lock:
+            settled = name in self._holding and now - self._taken_ms[name] >= self._lease_ttl_ms
+        if settled:
+            self._left_ms[name] = now
+            print(f"{name}: lease left by {self._leases[name].holder} to {other}")
+            self._give_back(name)
+        return settled
+
     def _pass(self, reactor: Reactor, batch: int, timeout_ms: int) -> list[str]:
         singleton = reactor.name in self._leases
         guard = functools.partial(self._hold, reactor.name) if singleton else lambda: True
-        if not guard():
+        if (singleton and self._leaves(reactor.name)) or not guard():
             return ["standby"]
         outcomes = []
         for delivery in self._consumers[reactor.name].fetch(batch, timeout_ms):
@@ -431,6 +457,15 @@ def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
         traceback.print_exc()
 
 
+def _settle(hub: HubRunner, free: FreeHub, home: LoopHome) -> None:
+    _settle_claims(hub, free)
+    try:
+        home.settle()
+    except Exception:
+        print("hub: the loads of the machines are not compared", file=sys.stderr)
+        traceback.print_exc()
+
+
 def _interrupted(*_: object) -> NoReturn:
     sys.exit(0)
 
@@ -475,9 +510,11 @@ def main(argv: list[str]) -> int:
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
+    home = LoopHome(bus, holder, LEASE_TTL_MS)
+    reactors = registry.configured(bus, source=source)
+    hub = HubRunner(bus, reactors, holder, detach=not args.once, elsewhere=home.elsewhere)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
-    settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
+    settler = free and Interval(functools.partial(_settle, hub, free, home), every=LEASE_RENEW_S)
     for beside in filter(None, (keeper, settler, copier, counter)):
         beside.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))

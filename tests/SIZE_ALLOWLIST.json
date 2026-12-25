@@ -131,8 +131,8 @@
   "PLR0913": 8
  },
  "scripts/init_agent.py::main": {
-  "C901": 30,
-  "PLR0912": 27
+  "C901": 27,
+  "PLR0912": 24
  },
  "scripts/install.py": {
   "file-lines": 6500

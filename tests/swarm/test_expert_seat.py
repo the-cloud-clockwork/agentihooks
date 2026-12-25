@@ -232,6 +232,19 @@ def test_a_first_launch_that_fails_keeps_its_error_with_no_transfer_to_carry_it_
     assert failure(store) == {}
 
 
+@pytest.mark.feature("expert-runs-on-fable")
+def test_a_start_refused_for_fable_waits_a_quarter_hour_before_the_next_try(store: RedisStore) -> None:
+    started(store)
+    refused = "the harness route is failed: no Claude account can run Fable for this expert: one: Fable week exhausted"
+    assert go(store, failing(refused)) == [f"expert spawn failed on lineage expert-1: {refused}"]
+    runtime = FakeRuntime()
+    [held] = go(store, runtime, NOW + 14 * MINUTE)
+    assert "waits" in held and refused in held
+    assert runtime.spawned == [] and failure(store)["reason"] == refused
+    launched(store, runtime, NOW + 15 * MINUTE)
+    assert failure(store) == {}
+
+
 @pytest.mark.feature("expert-launch-failure-reason")
 @pytest.mark.parametrize("login", ["deploy:hunter2word", "deploy:hunter/2word", "deploy:hunter@2word", "deploy"])
 def test_the_kept_reason_and_the_line_of_the_pass_hold_no_secret_and_no_login_of_an_address(
