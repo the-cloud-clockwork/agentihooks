@@ -53,27 +53,11 @@ class Holding(Poster):
 def _record(run: Run, monkeypatch: pytest.MonkeyPatch) -> Sent:
     sent: Sent = []
     building: list[bool] = []
-    client = run.lab.client
-    command, pipeline, demand = client.execute_command, client.pipeline, run.engine._demand
+    demand = run.engine._demand
 
-    def note(args: tuple[Any, ...]) -> None:
+    def note(*args: Any) -> None:
         if len(args) > 1 and str(args[1]).startswith(scheduler.GRADES):
-            sent.append((str(args[0]).upper(), str(args[1]).removeprefix(scheduler.GRADES), bool(building)))
-
-    def direct(*args: Any, **options: Any) -> Any:
-        note(args)
-        return command(*args, **options)
-
-    def piped(*args: Any, **options: Any) -> Any:
-        pipe = pipeline(*args, **options)
-        queued = pipe.execute_command
-
-        def recorded(*inner: Any, **more: Any) -> Any:
-            note(inner)
-            return queued(*inner, **more)
-
-        pipe.execute_command = recorded
-        return pipe
+            sent.append((args[0], str(args[1]).removeprefix(scheduler.GRADES), bool(building)))
 
     def demanded() -> Any:
         building.append(True)
@@ -82,8 +66,7 @@ def _record(run: Run, monkeypatch: pytest.MonkeyPatch) -> Sent:
         finally:
             building.pop()
 
-    monkeypatch.setattr(client, "execute_command", direct)
-    monkeypatch.setattr(client, "pipeline", piped)
+    monkeypatch.setattr(run.lab.client.server, "on_command", note)
     monkeypatch.setattr(run.engine, "_demand", demanded)
     return sent
 

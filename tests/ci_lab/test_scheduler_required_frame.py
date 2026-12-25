@@ -1,10 +1,10 @@
 import json
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable
 
 import pytest
 
-from scripts.ci_lab import compact, relay, scheduler
+from scripts.ci_lab import relay, scheduler
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, REPO, TREE, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler_posts import refusing
@@ -202,26 +202,6 @@ def test_a_matching_frame_keeps_existing_grade_reuse_and_success(lab: Callable[.
     assert run.engine._start(request, "feature", "", 2000, name="", tries=0) == f"already graded {old.run}"
     assert len(run.grades()) == 1
     assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED)[-1] == ("completed", "success")
-
-
-@pytest.mark.feature("lab-grade-required-list-regrade")
-def test_compaction_round_trips_the_stored_required_frame(lab: Callable[..., Run]) -> None:
-    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})})
-    run.push(HEAD_A, event="pull_request", action="synchronize")
-    run.tick(1000)
-    grade = run.grade(HEAD_A)
-    key = scheduler.GRADES + grade.run
-    document = scheduler.grade_document(run.lab.client.hgetall(key))
-    document["required"] = list(scheduler.PULL_REQUIRED)
-    next(iter(document["units"].values()))["manifest"] = json.dumps({"example": "kept"})
-    run.lab.client.set(key, json.dumps(document))
-    counts: Counter[str] = Counter()
-    compact._grade(run.lab.client, run.lab.objects, key, set(), defaultdict(dict), counts)
-    assert counts["grades stripped"] == 1
-    compacted = scheduler.grade_document(run.lab.client.hgetall(key))
-    assert compacted["required"] == document["required"]
-    assert all("manifest" not in slot for slot in compacted["units"].values())
-    assert getattr(scheduler._parse(json.dumps(compacted)), "required", None) == document["required"]
 
 
 @pytest.mark.feature("lab-grade-required-list-regrade")

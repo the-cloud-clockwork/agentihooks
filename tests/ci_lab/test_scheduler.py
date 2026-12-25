@@ -31,6 +31,7 @@ from scripts.ci_lab import (
     expand_mutation,
     expand_tests,
     interaction,
+    lab_records,
     lease_api,
     manifests,
     metrics,
@@ -76,9 +77,9 @@ Post = tuple[str, str, str, str | None, Output, bool]
 
 
 def fake_redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def key(kind: str, number: int) -> str:
@@ -2642,7 +2643,6 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_policy: bool
 ) -> None:
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    import redis
 
     from scripts.events import config, factory
     from scripts.swarm import redis_grace
@@ -2651,8 +2651,8 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     calls: dict[str, Any] = {"served": 0}
     client = fake_redis()
 
-    def from_url(url: str, **options: Any) -> Any:
-        calls["redis"] = (url, options)
+    def opened(found: Mapping[str, str]) -> Any:
+        calls["store"] = found
         return client
 
     def s3(name: str, **options: Any) -> str:
@@ -2726,7 +2726,6 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         )
     )
     environ = {
-        scheduler.contract.REDIS_URL: "redis://lab",
         scheduler.contract.RUNTIME_CONFIG: str(runtime),
         scheduler.MINIO_ENDPOINT: "endpoint",
         scheduler.MINIO_ACCESS_KEY: "access",
@@ -2737,7 +2736,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         "CI_LAB_REDIS_GRACE_S": "12",
     } | APP_SETTINGS
     requested, environ = startup_environments(environ, tmp_path, monkeypatch, with_policy)
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(lab_records, "opened", opened)
     monkeypatch.setattr(boto3, "client", s3)
     provisioning = config.BusConfig(backend="nats", url="nats://lab")
     bound = config.BusConfig(backend="nats", url="nats://lab", provision=False)
@@ -2755,7 +2754,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     monkeypatch.setattr(scheduler, "serve", serve)
     monkeypatch.setattr(relay, "build", builds)
     assert scheduler.main(["--interval", "0.5", "--passes", "3"], requested) == 7
-    assert calls["redis"] == ("redis://lab", {"decode_responses": True})
+    assert calls["store"] == environ
     name, options = calls["s3"]
     signing = options.pop("config")
     assert (name, options) == (
@@ -2830,7 +2829,6 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, setting: dict[str, str], printed: str
 ) -> None:
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    import redis
 
     from scripts.events import config, factory
 
@@ -2857,7 +2855,7 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
     class Bus:
         lab_heads = Events()
 
-    def from_url(_url: str, **_options: Any) -> Any:
+    def opened(_found: Mapping[str, str]) -> Any:
         return client
 
     def s3(name: str, **_options: Any) -> str:
@@ -2894,7 +2892,6 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
         )
     )
     environ = {
-        scheduler.contract.REDIS_URL: "redis://lab",
         scheduler.contract.RUNTIME_CONFIG: str(runtime),
         scheduler.MINIO_ENDPOINT: "endpoint",
         scheduler.MINIO_ACCESS_KEY: "access",
@@ -2904,7 +2901,7 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
         **APP_SETTINGS,
     } | setting
     stdout = Stdout()
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(lab_records, "opened", opened)
     monkeypatch.setattr(boto3, "client", s3)
     monkeypatch.setattr(config.BusConfig, "from_environ", classmethod(from_environ))
     monkeypatch.setattr(factory, "open_bus", open_bus)

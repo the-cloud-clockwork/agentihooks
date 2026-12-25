@@ -3,7 +3,7 @@
 `Shadow.observe` reads a check_run.completed delivery. A github-actions check run gives the Actions verdict of the
 gate its job name maps to, and a lab-shadow/<gate> check run gives the lab verdict and the grader revision its
 summary names; the check runs of one side fold, failing when any failed. Once a gate and head hold both verdicts,
-`Shadow.record` writes the row to Redis agentihooks-ci:shadow:<gate>:<head>, once per verdict pair under
+`Shadow.record` writes the row to the lab's records agentihooks-ci:shadow:<gate>:<head>, once per verdict pair under
 lab/shadow/ and to the lab_shadow table, and counts ci_lab_verdict_mismatch_total{gate} when the row turns into
 a mismatch. python -m scripts.ci_lab shadow report --since REVISION prints heads compared and mismatches per gate.
 """
@@ -199,7 +199,7 @@ class Shadow:
         return self.record(head, gate, lab_verdict, actions_verdict, stored["grader"])
 
     def record(self, head: str, gate: str, lab_verdict: str, actions_verdict: str, grader: str) -> Row:
-        """Write one gate and head's row to Redis, the object store and lab_shadow; count a turn into a mismatch."""
+        """Write one gate and head's row to the lab's records, the object store and lab_shadow; count a turn into a mismatch."""
         row = Row(head, gate, grader, lab_verdict, actions_verdict, lab_verdict != actions_verdict)
         key = f"{PREFIX}{gate}:{head}"
         before = self.client.hget(key, "mismatch")
@@ -213,7 +213,7 @@ class Shadow:
 
 
 def rows(client: Any) -> list[Row]:
-    """Return every shadow row in Redis that holds both verdicts."""
+    """Return every shadow row in the lab's records that holds both verdicts."""
     found: list[Row] = []
     for key in client.scan_iter(match=f"{PREFIX}*"):
         stored = client.hgetall(key)
@@ -242,19 +242,17 @@ def ancestor(repo: Path, older: str, newer: str) -> bool:
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Print the shadow report: python -m scripts.ci_lab shadow report --since REVISION [--repo PATH] [--redis URL]."""
+    """Print the shadow report: python -m scripts.ci_lab shadow report --since REVISION [--repo PATH]."""
     parser = argparse.ArgumentParser(prog="python -m scripts.ci_lab shadow")
     report_parser = parser.add_subparsers(required=True).add_parser("report")
     report_parser.add_argument("--since", required=True)
     report_parser.add_argument("--repo", default=".")
-    report_parser.add_argument("--redis", default=environ.get(contract.REDIS_URL))
     arguments = parser.parse_args(argv)
-    if not arguments.redis and not contract.on_records(environ):
-        report_parser.error(f"--redis or {contract.REDIS_URL} names the lab Redis")
+    if contract.store_missing(environ):
+        return 1
     descends = functools.cache(functools.partial(ancestor, Path(arguments.repo)))
     if not descends(arguments.since, arguments.since):
         report_parser.error(f"--since {arguments.since} names no commit in {arguments.repo}")
-    named = {contract.REDIS_URL: arguments.redis} if arguments.redis else environ
-    client = lab_records.opened(named)
+    client = lab_records.opened(environ)
     sys.stdout.write(report(rows(client), client.smembers(UNMAPPED_KEY), arguments.since, descends))
     return 0

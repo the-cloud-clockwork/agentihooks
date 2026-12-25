@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-import redis
 
-from scripts.ci_lab import contract, load_measure, scheduler
+from scripts.ci_lab import lab_records, load_measure, scheduler
 from tests.ci_lab.test_scheduler import Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
@@ -15,7 +14,6 @@ lab = _lab
 
 HEADS = tuple(f"{number:x}" * 40 for number in range(1, 4))
 READS = frozenset({"SCARD", "SMEMBERS", "GET", "ZRANGE", "HMGET", "HGETALL"})
-URL = "redis://lab"
 ROOT = Path(__file__).resolve().parents[2]
 REFERENCE = ROOT / "docs" / "reference" / "ci-lab.md"
 
@@ -39,11 +37,11 @@ def _unrecorded(run: Run, head: str) -> None:
 
 
 def _opened(run: Run, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """Answer redis.Redis.from_url for the lab URL with decoded responses with the run's Redis and return the
-    environment naming that URL."""
-    opened = {(URL, True): run.lab.client}
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, decode_responses: opened[(url, decode_responses)])
-    return {contract.REDIS_URL: URL}
+    """Open the run's store for the environment returned."""
+    environ = {"AGENTIHOOKS_BUS": "nats"}
+    opened = {id(environ): run.lab.client}
+    monkeypatch.setattr(lab_records, "opened", lambda found: opened[id(found)])
+    return environ
 
 
 @pytest.mark.feature("lab-scheduler-load-measure")
@@ -84,27 +82,8 @@ def test_the_measure_sends_only_read_commands_directly_and_through_pipelines_and
     run = _live(lab)
     _unrecorded(run, HEADS[0])
     environ = _opened(run, monkeypatch)
-    client = run.lab.client
     sent: list[str] = []
-    command, pipeline = client.execute_command, client.pipeline
-
-    def direct(*args: Any, **options: Any) -> Any:
-        sent.append(str(args[0]).upper())
-        return command(*args, **options)
-
-    def piped(**options: Any) -> Any:
-        pipe = pipeline(**options)
-        stack = pipe.execute_command
-
-        def stacked(*args: Any, **kwargs: Any) -> Any:
-            sent.append(str(args[0]).upper())
-            return stack(*args, **kwargs)
-
-        pipe.execute_command = stacked
-        return pipe
-
-    monkeypatch.setattr(client, "execute_command", direct)
-    monkeypatch.setattr(client, "pipeline", piped)
+    run.lab.client.server.on_command = lambda name, *_: sent.append(name)
     assert load_measure.main(["--builds", "2"], environ) == 0
     assert {"SMEMBERS", "HMGET", "HGETALL"} <= set(sent) <= READS
     assert set(run.engine.queue.offers(0)) == {"fresh", "stale"}

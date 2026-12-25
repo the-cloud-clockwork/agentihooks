@@ -1,7 +1,7 @@
 """The CI lab relay: a green grade of a `refs/grade/<task>` head pushed with a branch reaches GitHub.
 
 `Relay.tick` reads the lab remote's head notices from its own consumer and keeps each trusted actor's pushed
-`refs/grade/*` head that names a `branch=<name>` push option outside the protected branches pending in Redis, per
+`refs/grade/*` head that names a `branch=<name>` push option outside the protected branches pending in the lab's records, per
 head and branch, until a grade of that head closes. A green grade pushes the sha, fetched from the lab remote when
 GitHub lacks it, to `origin refs/heads/<branch>` with an App token holding contents and workflows write, never forced,
 dispatches the `lab/<gate>` check run of every gate and the required check, completed, with the grade's run and
@@ -199,7 +199,7 @@ def relay(state: State, branch: str, ports: Ports, lab: str) -> list[str]:
 
 
 class Relay:
-    """The relay's pending heads in Redis, read from its notices and relayed once a grade of each closes."""
+    """The relay's pending heads in the lab's records, read from its notices and relayed once a grade of each closes."""
 
     def __init__(
         self, client: Any, notices: Notices, grades: Callable[[str], list[State]], ports: Ports, lab: str
@@ -333,7 +333,7 @@ def closed(scheduler: Scheduler, head: str) -> list[State]:
 
 
 def build(environ: Mapping[str, str], scheduler: Scheduler, consumer: Consumer) -> Relay:
-    """Return the relay over the scheduler's Redis and closed grades, pushing from the lab's git mirror stores, which
+    """Return the relay over the scheduler's records and closed grades, pushing from the lab's git mirror stores, which
     fall back to the lab remote the environment names."""
     node, stores = Path(environ[contract.GIT_MIRROR]), Path(environ[MIRROR_STORE])
     stores.mkdir(parents=True, exist_ok=True)
