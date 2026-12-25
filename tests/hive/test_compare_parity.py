@@ -354,6 +354,26 @@ def test_a_folder_without_a_remote_is_named_and_is_no_difference(
     assert "served" not in output
 
 
+@pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_listed_repository_that_is_gone_is_a_known_difference_and_not_missing(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import repositories
+
+    lost = repositories.Repository("lost", "https://github.com/owner/lost.git", "dev", gone=True)
+    monkeypatch.setattr(repositories, "listed", lambda: [lost])
+    git = tmp_path / "folders" / "lost" / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/dev\n")
+    (git / "config").write_text('[remote "origin"]\n\turl = https://github.com/owner/lost.git\n')
+    publish_host(redis, tmp_path, "root", monkeypatch, [str(git.parent), "github.com/owner/lost"], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 0
+    output = capsys.readouterr().out
+    assert "  root info no remote lost\n" in output
+    assert "repos missing" not in output
+
+
 @pytest.mark.feature("hive-compare-like-for-like")
 def test_runtime_service_names_do_not_become_shared_settings(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

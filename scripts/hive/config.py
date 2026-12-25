@@ -96,8 +96,7 @@ def snapshot(
     from scripts.hive import config_inventory, repositories
     from scripts.hive.daemon import origin
 
-    folders = [Path(repo) for repo in repos if repo.startswith("/")]
-    no_remote = sorted(folder.name for folder in folders if repositories.without_remote(folder))
+    no_remote = repositories.without_remote([Path(repo) for repo in repos if repo.startswith("/")])
     installed = _installed(state / "state.json")
     bundle = installed.get("bundle", {}).get("path")
     identity = origin(Path(bundle)) if bundle else ""
@@ -289,7 +288,7 @@ def _repositories(redis: "StoreClient", repos: list[str]) -> list[str]:
         for record in [store.config(slug)]
     }
     named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
-    named.update(repository.origin for repository in repositories.listed())
+    named.update(repository.origin for repository in repositories.listed() if not repository.gone)
     return sorted(repo for repo in set(repos) if repo in named or repo.startswith("/"))
 
 

@@ -369,7 +369,8 @@ name, the https address without a login, and the branch to clone:
 ]
 ```
 
-A new repository needs one line there and nothing else. `hive run` reads the list once at its start, on worker pods and
+A new repository needs one line there and nothing else. When a repository no longer exists on the server, `"gone": true`
+on its line keeps the hives from cloning it, and compare names its folder like one without a remote. `hive run` reads the list once at its start, on worker pods and
 on joined machines alike, so a hive takes a changed list at its next start. The workstation hive, `root`, only compares.
 
 In the background, four at a time, the hive clones each listed repository that no checkout under `HIVE_REPO_ROOT` has as
