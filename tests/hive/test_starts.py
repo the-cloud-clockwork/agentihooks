@@ -235,11 +235,14 @@ def test_a_hive_reports_when_it_last_looked_for_starts_and_nothing_while_it_neve
 ) -> None:
     from scripts.hive import registry, starts
 
-    monkeypatch.setattr(starts, "_LOOKED", [])
+    monkeypatch.setattr(starts, "_LOOKED", {})
     assert starts.reported() == {}
-    starts.looked(7)
-    assert starts.reported() == {starts.FIELD: 7}
+    starts.looked(7, None)
+    assert starts.reported() == {starts.FIELD: 7, starts.SWARMS: ["*"]}
+    starts.looked(9, frozenset({"two", "one"}))
+    assert starts.reported() == {starts.FIELD: 9, starts.SWARMS: ["one", "two"]}
     assert starts.FIELD in registry.INT_FIELDS
+    assert registry.JSON_FIELDS[starts.SWARMS] is list
 
 
 @pytest.mark.feature("hive-claims-its-placed-starts")
@@ -320,7 +323,8 @@ def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(
     monkeypatch.setattr(store, "connect", lambda: whole)
     monkeypatch.setattr(commands, "hive_id", lambda: "host")
     monkeypatch.setattr(starts, "Claimer", looking)
-    monkeypatch.setattr(starts, "looked", lambda at: steps.append(("looked", at)))
+    monkeypatch.setattr(lanes, "scope", {"the login": frozenset({"one"})}.get)
+    monkeypatch.setattr(starts, "looked", lambda at, swarms: steps.append(("looked", at, swarms)))
     monkeypatch.setattr(starts.registry, "wall_ms", lambda: 7)
     monkeypatch.setattr(starts, "scheduled_wait", wait)
     login = tmp_path / "login"
@@ -337,7 +341,7 @@ def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(
     )
     scoped.assert_called_once_with(whole, "the login")
     looking.assert_called_once_with(own, bus, "host")
-    assert steps == ["claim", ("looked", 7), (2.0, 3.0)] * 2
+    assert steps == ["claim", ("looked", 7, frozenset({"one"})), (2.0, 3.0)] * 2
     bus.close.assert_called_once_with()
 
 

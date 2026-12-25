@@ -354,6 +354,34 @@ def test_a_hive_that_does_not_look_for_starts_gets_none(setup: SimpleNamespace, 
     assert setup.launcher.start_for("task").hive == "spare"
 
 
+@pytest.mark.feature("controller-places-starts-to-claim")
+def test_a_hive_whose_login_does_not_list_the_swarm_gets_none_of_its_starts(setup: SimpleNamespace) -> None:
+    from scripts.hive import admission
+    from scripts.swarm_v2.runtime.base import Status
+
+    write_hive(setup, starts_swarms=["another"], prefer={"engineer": 0})
+    refused = setup.launcher.spawn(request_for(setup))
+    assert (refused.status, refused.detail) == (
+        Status.UNAVAILABLE,
+        "hive remote does not claim starts of swarm fixture",
+    )
+    assert setup.launcher.start_for("task") is None
+    assert admission.pending(setup.store.redis, "remote") == 0
+    write_hive(setup, id="spare", starts_swarms=["another", "fixture"], prefer={"engineer": 1})
+    setup.launcher.wait = Mock(return_value="placed")
+    assert setup.launcher.spawn(request_for(setup)) == "placed"
+    assert setup.launcher.start_for("task").hive == "spare"
+
+
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("told", [{}, {"starts_swarms": ["*"]}], ids=["older-release", "every-swarm"])
+def test_a_hive_that_names_no_limit_gets_the_starts_of_any_swarm(setup: SimpleNamespace, told: dict[str, Any]) -> None:
+    write_hive(setup, **told)
+    setup.launcher.wait = Mock(return_value="placed")
+    assert setup.launcher.spawn(request_for(setup)) == "placed"
+    assert setup.launcher.start_for("task").hive == "remote"
+
+
 @pytest.mark.feature("controller-ends-a-launch-left-half-way")
 def test_a_launch_no_placed_start_stands_for_is_ended_at_its_deadline_and_its_seat_starts_again(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch

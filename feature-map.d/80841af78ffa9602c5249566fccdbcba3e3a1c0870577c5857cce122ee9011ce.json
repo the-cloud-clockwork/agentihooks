@@ -2,11 +2,13 @@
   "id": "controller-places-starts-to-claim",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-old-launch-path-rest",
-  "behaviour": "The controller starts a master, a slave, the dispatcher, an expert and an outage restart by placing a start for the chosen hive to claim, with its prompt beside it in one transaction, and no launch order is left in the package. A hive that has not looked for starts inside the live window gets none and the placement moves on to the next hive. A start that expired, was abandoned or carries an old controller epoch frees its row and its seat, and a launch left on a seat ends once its deadline passed.",
+  "behaviour": "The controller starts a master, a slave, the dispatcher, an expert and an outage restart by placing a start for the chosen hive to claim, with its prompt beside it in one transaction, and no launch order is left in the package. A hive that has not looked for starts inside the live window gets none, and neither does one whose bus login does not list the swarm; the refusal names the swarm and the placement moves on to the next hive. A hive that names no swarms, as on an older release, is taken to claim every swarm's. A start that expired, was abandoned or carries an old controller epoch frees its row and its seat, and a launch left on a seat ends once its deadline passed.",
   "seam": "scripts.hive.launch.HiveLaunch.start, scripts.hive.launch.HiveLaunch.hive_refusal",
   "tests": [
     "tests/hive/test_controller_launch.py::test_every_lane_starts_by_a_placed_start_and_sends_no_order",
     "tests/hive/test_controller_launch.py::test_a_hive_that_does_not_look_for_starts_gets_none",
+    "tests/hive/test_controller_launch.py::test_a_hive_whose_login_does_not_list_the_swarm_gets_none_of_its_starts",
+    "tests/hive/test_controller_launch.py::test_a_hive_that_names_no_limit_gets_the_starts_of_any_swarm",
     "tests/hive/test_controller_launch.py::test_an_ended_start_frees_its_row_while_no_hive_takes_the_next",
     "tests/hive/test_controller_launch.py::test_a_launch_left_on_a_seat_is_ended_from_its_deadline_only",
     "tests/hive/test_orders.py::test_the_launch_order_path_is_gone"
