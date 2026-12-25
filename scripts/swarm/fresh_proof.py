@@ -840,6 +840,78 @@ def _doctor_dev_workflow_no_checkout() -> bool:
     return read(answers) == (["red-dev-workflow/probe.yml"], []) and read(down) == ([], ["CalledProcessError"])
 
 
+class _LabRecords:
+    """The records of the lab's bucket in a dict, counting the ones a read is sent."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
+        self.logins, self.sent, self._revision, self._held = self, 0, 0, dict[str, Any]()
+
+    def put(self, key: str, value: bytes | None) -> None:
+        from scripts.inbox.records import Record
+
+        self._revision += 1
+        self._held[key] = Record(value, self._revision)
+
+    def get(self, key: str) -> Any:
+        return self.many([key])[key]
+
+    def many(self, keys: list[str]) -> dict[str, Any]:
+        from scripts.inbox.records import Record
+
+        self.sent += len(keys)
+        return {key: self._held.get(key, Record(None, 0)) for key in keys}
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Any], bool]:
+        return self.many(keys), True
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Any]:
+        return self.since(root, 0, revision)
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Any]:
+        return self.many(
+            [key for key, one in self._held.items() if key.startswith(f"{root}.") and one.revision > after]
+        )
+
+    def now_ms(self) -> int:
+        return 1_800_000_000_000
+
+    def verify(self, step: Any, keys: list[str]) -> None:
+        self.sent += len(keys)
+
+    def commit(self, step: Any) -> None:
+        for key, write in {**step.fresh, **step.unchecked, **step.writes}.items():
+            self.put(key, write.value)
+
+
+def _lab_queue_reads_changes() -> bool:
+    """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
+    claimed one, and the whole queue is read again once the connection was lost."""
+    from scripts.ci_lab.queue import Queue
+    from scripts.ci_lab.units import Unit
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records, waiting = _LabRecords(), 450
+    records.put(GATE, ON_RECORDS.encode())
+    jobs = Queue(StoreClient(None, lambda: cast(Any, records)))
+
+    def walk() -> tuple[list[str], int]:
+        before = records.sent
+        found = [name for name, read in jobs.waiting() if read() is not None]
+        return found, records.sent - before
+
+    names = jobs.enqueue([Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)], "head", {})
+    first, _ = walk()
+    job = jobs.job(names[0])
+    claimed = job is not None and jobs.claim(job, "worker", "token", 100, 50)
+    after, changed = walk()
+    records.bus._nc.stats["reconnects"] += 1
+    again, whole = walk()
+    return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
@@ -918,6 +990,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,

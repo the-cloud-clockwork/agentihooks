@@ -8,6 +8,7 @@
     "tests/ci_lab/test_queue_reads_nats.py::test_a_hundred_asks_read_the_queue_once_and_then_only_what_changed",
     "tests/ci_lab/test_queue_reads_nats.py::test_a_hundred_asks_of_an_unchanged_queue_read_one_record_each",
     "tests/ci_lab/test_queue_reads_nats.py::test_the_kept_queue_equals_a_fresh_read_after_every_change_of_another_writer",
-    "tests/ci_lab/test_queue_reads_nats.py::test_the_whole_queue_is_read_again_after_a_restart_and_a_lost_connection"
+    "tests/ci_lab/test_queue_reads_nats.py::test_the_whole_queue_is_read_again_after_a_restart_and_a_lost_connection",
+    "tests/swarm/test_lab_queue_check.py::test_the_kept_queue_check_fails_once_an_ask_reads_everything_or_a_lost_connection_reads_little"
   ]
 }
