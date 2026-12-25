@@ -34,7 +34,6 @@ def services(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
         return ["address=set", f"lookup={state['lookup']}", "token=present"]
 
     monkeypatch.setattr(config_probes, "openbao", openbao)
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(
         master_claude_login, "stored", lambda bao, number: {"grant": state["grant"]} if number == 2 else {}
     )
@@ -146,18 +145,12 @@ def test_a_kept_program_that_cannot_be_deleted_is_a_gws_problem_and_holds_the_wa
 
 
 @pytest.mark.feature("hive-master-services-restored")
-def test_an_absent_or_disabled_login_is_reported(
-    tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_absent_login_is_reported(tmp_path: Path, services: dict[str, object]) -> None:
     environ = _trusted(tmp_path)
     services["grant"] = ""
     absent = master_services.restore(("claude-login",), environ, tmp_path)
     assert len(absent) == 1
     assert master_claude_login.CREDS in absent[0]
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: master_claude_login.OFF)
-    off = master_services.restore(("claude-login",), environ, tmp_path)
-    assert len(off) == 1
-    assert "AGENTIHOOKS_MASTER_CLAUDE_LOGIN" in off[0]
 
 
 @pytest.mark.feature("hive-master-services-restored")

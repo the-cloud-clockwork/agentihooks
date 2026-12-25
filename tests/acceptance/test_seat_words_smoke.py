@@ -353,7 +353,6 @@ HOUR_MS = 3_600_000
 HIVE = {
     "OPENBAO_URL": "https://store.invalid",
     "OPENBAO_TOKEN": "t",
-    "AGENTIHOOKS_MASTER_CLAUDE_LOGIN": "true",
     "AH_CC_TOKEN_worker": "w",
     "PATH": os.environ["PATH"],
 }

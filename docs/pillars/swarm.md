@@ -558,20 +558,18 @@ gets a quota handoff at the same level, to a free claude.ai master login when on
 has room, otherwise to the open subscription account with the most room, never
 the API.
 
-For the lead Claude master to appear in the Claude app, the operator enables
-the optional master login and signs in from their own terminal:
+For the lead Claude master to start and to appear in the Claude app, the
+operator signs in from their own terminal:
 
 ```bash
-export AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true
 agentihooks claude login --master
 ```
 
-`AGENTIHOOKS_MASTER_CLAUDE_LOGIN` defaults to off and holds for every swarm on
-the machine. When on, the front door master of each swarm uses the one private
-Claude config home, forces `claudeai` login and receives
+The login is always on for every swarm on the machine. The front door master of
+each swarm uses the one private Claude config home, forces `claudeai` login and receives
 `--remote-control "master 1 · <id>"`. Pool masters and workers do not receive this login or the
 Remote Control flags. A failed private login, conflicting declared master
-account, live login holder or missing worker quota tokens refuses this route;
+account or live login holder refuses this route;
 it does not silently replace the selected private login. See
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login)
 for isolation, ownership and recovery.
@@ -601,7 +599,7 @@ recorded launch decision:
 | Status or finding | Meaning |
 |---|---|
 | `Remote Control: on (master 1 · <id>), phone access available` | The launch requested Remote Control with this session name; verify the session in the Claude app before relying on phone access. |
-| `Remote Control: off (flag), phone access unavailable` | The master login option is off. |
+| `Remote Control: off (flag), phone access unavailable` | The master did not launch on the master login route. |
 | `Remote Control: off (fallback auth), phone access unavailable` | The master uses subscription token authentication. |
 | `Remote Control: off (gateway), phone access unavailable` | The master uses the API route. |
 | `Remote Control: off (subscription token fallback), phone access unavailable` | The front door master asked for its native login, but the login chain ended on the subscription token fallback, so it launched without Remote Control. The master card shows the same reason. |
@@ -668,8 +666,7 @@ claude auth login                         # renew the native login if it is expi
 agentihooks swarm <id> status             # master-fallback-auth/<seat> stays until the next master launch
 ```
 
-With `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true`, renew the private login with
-`agentihooks claude login --master` instead; see
+Renew the private login with `agentihooks claude login --master`; see
 [Master claude ai login](../reference/account-login.md#master-claude-ai-login).
 
 ### Master outage and promotion
@@ -848,10 +845,9 @@ agentihooks swarm <id> master up --forced
 
 `master up --forced` and the night watch front door respawn launch the front door master in the forced mode. The
 tick master launch skips the session slot wait and asks placement with the forced task. Hive master selection then
-closes no Claude account at a quota floor, and herdr spawn never refuses the master as all full. The claude ai launch
-takes the token fallback on any login refusal, so a login held or at the master floor still starts a master, shown as
-`route=token-fallback`. Under forced, the token fallback takes the probed account with the most room even when every
-account is under its floor. The claude ai login reserve itself stays.
+closes no Claude account at a quota floor, and herdr spawn never refuses the master as all full. The claude ai
+launch keeps its own floors: with every stored login held, drained or expired a forced start refuses with the reason and
+never takes a token.
 
 ### Master pool
 
@@ -883,8 +879,8 @@ skill. Only a Claude front door takes the claude ai login and Remote Control. A 
   the same id. Items from the operator bypass the pool and go to the front door. Master inbox pool below gives
   every rule.
 - **Front door.** Only `master@<id>`, or the lowest numbered live master while that seat is empty, faces the
-  operator: it receives page chat and every operator write, holds Priorities and, with
-  `AGENTIHOOKS_MASTER_CLAUDE_LOGIN` on, the claude ai login and Remote Control on a Claude front door; Codex masters take neither. A backend master's page chat write is refused
+  operator: it receives page chat and every operator write, holds Priorities and,
+  on a Claude front door, takes the claude ai login and Remote Control; Codex masters take neither. A backend master's page chat write is refused
   naming the front door, and its launch carries no login route and no Remote Control. The operator reaches a backend
   master through its herdr pane, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and

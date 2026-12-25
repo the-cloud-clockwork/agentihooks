@@ -120,6 +120,75 @@ def test_a_missing_run_ends_the_wait_with_that_reason(tick, actions):  # noqa: F
     assert tick.end() == [f"ended the wait of {ME}: checks on {RUN}, missing; GitHub has no such run"]
 
 
+TYPE_PROOF = {"status": "in_progress", "conclusion": None, "path": ".github/workflows/proofs.yml"}
+
+
+def _proof_jobs(status: str, conclusion: str | None) -> dict[str, Any]:
+    gate = {"name": "branch-type-gate", "status": status, "conclusion": conclusion}
+    return {"jobs": [{"name": "branch-own-rules", "status": "queued", "conclusion": None}, gate]}
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize(
+    ("conclusion", "outcome"),
+    [
+        ("success", "now green"),
+        ("failure", "now red; the run concluded failure; failed jobs: branch-type-gate failure"),
+        ("cancelled", "cancelled; dispatch the run again and wait on the new one"),
+    ],
+)
+def test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs(
+    tick: Any,  # noqa: F811
+    actions: dict[str, Any],
+    conclusion: str,
+    outcome: str,
+) -> None:
+    actions["run"] = TYPE_PROOF
+    actions["jobs"] = _proof_jobs("completed", conclusion)
+    hold_run(tick)
+    assert tick.end() == [f"ended the wait of {ME}: checks on {RUN}, {outcome}"]
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize(
+    ("conclusion", "outcome"),
+    [
+        ("success", "now green"),
+        ("skipped", "now red; the run concluded failure; failed jobs: branch-own-rules failure"),
+    ],
+)
+def test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate(
+    actions: dict[str, Any], conclusion: str, outcome: str
+) -> None:
+    actions["run"] = {**TYPE_PROOF, "status": "completed", "conclusion": "failure"}
+    gate = {"name": "branch-type-gate", "status": "completed", "conclusion": conclusion}
+    actions["jobs"] = {"jobs": [{"name": "branch-own-rules", "status": "completed", "conclusion": "failure"}, gate]}
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, {outcome}"
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize(
+    ("run_read", "jobs", "code"),
+    [
+        (TYPE_PROOF, _proof_jobs("in_progress", None), 0),
+        (TYPE_PROOF, _proof_jobs("completed", "skipped"), 0),
+        (TYPE_PROOF, {"jobs": []}, 0),
+        (TYPE_PROOF, _proof_jobs("completed", "success"), 1),
+        ({**TYPE_PROOF, "path": ".github/workflows/test.yml"}, _proof_jobs("completed", "success"), 0),
+    ],
+)
+def test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate(
+    tick: Any,  # noqa: F811
+    actions: dict[str, Any],
+    run_read: dict[str, Any],
+    jobs: dict[str, Any],
+    code: int,
+) -> None:
+    actions.update(run=run_read, jobs=jobs, jobs_code=code)
+    hold_run(tick)
+    assert tick.end() == []
+
+
 def test_an_unreachable_github_keeps_the_run_wait(tick, actions):  # noqa: F811
     actions["code"], actions["stderr"] = 1, b"HTTP 502: Bad Gateway"
     hold_run(tick)

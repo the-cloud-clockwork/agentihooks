@@ -11,8 +11,6 @@ Settings rules that hold across the module:
     signal or bypass mode.
   - An explicit BRAIN_ENABLED wins over brain auto detection; AGENTIHOOKS_BASE_CHANNELS has no code default.
     Channel layering, lowest first: profile env, repo settings, repo local settings, container env.
-  - With MASTER_CLAUDE_LOGIN set, the front door master of every swarm launches on the one claude ai master
-    login.
   - The broadcast per injection byte caps stay below Claude Code's 10,000 character additionalContext limit
     with envelope headroom.
   - Manifestos load in deterministic filename order.
@@ -468,8 +466,6 @@ LOG_TRANSCRIPT = _env_bool("LOG_TRANSCRIPT", "true")
 LOG_USE_COLORS = _env_bool("LOG_USE_COLORS", "true")
 
 MEMORY_AUTO_SAVE = _env_bool("MEMORY_AUTO_SAVE", "true")
-
-MASTER_CLAUDE_LOGIN = _env_bool("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "false")
 
 
 _VALID_SECRETS_MODES = frozenset({"off", "warn", "standard", "strict"})

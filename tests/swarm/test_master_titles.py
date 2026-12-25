@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scripts import init_agent, master_claude_login, terminate_agent
+from scripts import init_agent, terminate_agent
 from scripts.codex_session import supervisor
 from scripts.swarm import remote_control
 from scripts.swarm.runtime import HerdrRuntime
@@ -20,7 +20,6 @@ def hive(monkeypatch):
 
     monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
     monkeypatch.setattr(native_login, "check", lambda *_: {"loggedIn": True, "authMethod": "claude.ai"})
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
 
 
 def _spawned(tmp_path, slug, lane, seat, kind=None):

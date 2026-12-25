@@ -51,7 +51,7 @@ def notify(environ: Mapping[str, str]) -> None:
         store.connect(environ).send(
             sender,
             f"master@{swarm}",
-            f"Master login slot {number} on {host} reads expired. Check the login before relying on token fallback.",
+            f"Master login slot {number} on {host} reads expired. Sign it in again: no front door starts on it until then.",
             fyi=False,
             task=environ.get("AGENTIHOOKS_SWARM_TASK", ""),
             item_id=item,

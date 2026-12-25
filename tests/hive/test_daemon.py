@@ -303,16 +303,14 @@ def test_three_missed_beats_expire_both_keys(redis, monkeypatch):
 
 
 @pytest.mark.parametrize("account", ["login", ""])
-@pytest.mark.parametrize("enabled", [True, False])
-def test_beat_publishes_the_master_login_account(redis, monkeypatch, account, enabled):
+def test_beat_publishes_the_master_login_account(redis, monkeypatch, account):
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon.master_claude_login, "signed_in", lambda: account)
-    monkeypatch.setattr(daemon.master_claude_login, "unusable", lambda: "" if enabled else "off")
     daemon.beat(redis, "machine")
     assert registry.show(redis, "machine")["master_login"] == {"claude": account}
-    assert registry.show(redis, "machine")["master_login_enabled"] == ("yes" if enabled else "no")
+    assert registry.show(redis, "machine")["master_login_enabled"] == "yes"
 
 
 @pytest.mark.feature("master-login-owner-drops-dead-holders")
@@ -1360,7 +1358,7 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
         "interactive": {"claude": "", "codex": ""},
         "master_login": {"claude": ""},
         "master_logins": [],
-        "master_login_enabled": "no",
+        "master_login_enabled": "yes",
         "repos": [],
         "capabilities": [],
         "heartbeat_at": record["heartbeat_at"],

@@ -56,10 +56,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(login, "prepare_launch", lambda *args: (tmp_path, account))
     monkeypatch.setattr(login, "trust_launch_folder", lambda *args: None)
     monkeypatch.setattr(login, "_token_lock", lambda *args: nullcontext())
-    monkeypatch.setattr(login, "token_home", lambda *args: tmp_path)
-    monkeypatch.setattr("scripts.master_login_chain.notification", lambda *args: None)
     decision = quota.RouteDecision(quota.Credential("AH_CC_TOKEN_fixture", "fixture-value"), result, "cached")
-    monkeypatch.setattr(quota, "select_master_credential", lambda *args, **kwargs: decision)
     monkeypatch.setattr(quota, "select_launch_credential", lambda *args, **kwargs: decision)
     monkeypatch.setattr(quota, "forced", lambda *args: decision)
     monkeypatch.setattr(quota, "launch_environment", lambda *args: dict(environment))
@@ -115,7 +112,6 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
                 "interactive": interactive.launch_claude,
                 "native": native_default.launch_claude,
                 "master": login.launch_claude,
-                "token": login.launch_token,
             }[route]
             target("claude", args, environment, str(report))
         return commands[-1]
@@ -136,7 +132,6 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
         "interactive",
         "native",
         "master",
-        "token",
         "subagent",
         "agent",
     ],
@@ -172,7 +167,6 @@ def test_exhausted_model_falls_back_at_every_launch_boundary(
         "interactive",
         "native",
         "master",
-        "token",
         "subagent",
         "agent",
     ],
@@ -247,7 +241,6 @@ def test_api_model_does_not_read_subscription_fable(monkeypatch: pytest.MonkeyPa
         "interactive",
         "native",
         "master",
-        "token",
         "subagent",
         "agent",
     ],

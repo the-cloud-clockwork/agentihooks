@@ -1,4 +1,8 @@
+import json
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -85,6 +89,25 @@ def test_slot_gate_reads_the_declared_login_for_each_harness(monkeypatch: pytest
     assert reservation.slot_gate("codex", {}).accounts == frozenset()
 
 
+@pytest.mark.feature("worker-master-slot-gate")
+def test_slot_gate_asks_for_the_live_masters_of_its_environment_and_tells_whether_they_answered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    environ = {"AGENTIHOOKS_RUNTIME_BACKEND": "kubernetes"}
+    live = Mock(return_value=(MasterAccount("claude", "live"),))
+    monkeypatch.setattr(reservation.master_account, "load_live", live)
+    monkeypatch.setattr(reservation.master_account, "load_logins", lambda env: (MasterAccount("claude", "slot"),))
+    gate = reservation.slot_gate("claude", environ)
+    assert (gate.accounts, gate.answered) == (frozenset({"live"}), True)
+    live.assert_called_once_with(environ)
+    live.side_effect = OSError("live seats unavailable")
+    gate = reservation.slot_gate("claude", environ)
+    assert (gate.accounts, gate.answered) == (frozenset({"slot"}), False)
+    monkeypatch.setattr(reservation.master_account, "load_logins", Mock(side_effect=OSError("unreachable")))
+    gate = reservation.slot_gate("claude", environ)
+    assert (gate.accounts, gate.answered) == (frozenset(), False)
+
+
 @pytest.mark.parametrize(
     ("environ", "expected"),
     [
@@ -125,6 +148,151 @@ def test_launch_slot_reading_keeps_the_exact_decision_arguments(monkeypatch: pyt
         "old",
         '{"worker": 123}',
     )
+
+
+@pytest.mark.feature("launch-slots-on-records")
+@pytest.mark.parametrize(
+    ("ask", "asked"),
+    [
+        (lambda slots: slots.reserve("codex:one", "next", 4, 1000), ("reserve", "codex:one", "next", 4, 1000)),
+        (lambda slots: slots.reserve_reading("codex:one", "next", 4, 1000), ("reserve", "codex:one", "next", 4, 1000)),
+        (lambda slots: slots.acknowledge("next"), ("ack", "", "next", 0, 45000)),
+        (lambda slots: slots.acknowledge("next", "codex:one"), ("ack", "codex:one", "next", 0, 45000)),
+        (lambda slots: slots.release("next"), ("release", "", "next", 0, 0)),
+    ],
+)
+def test_each_launch_slot_call_passes_its_own_arguments_and_replaces_no_execution(
+    monkeypatch: pytest.MonkeyPatch, ask: Callable[[reservation.LaunchSlots], object], asked: tuple[object, ...]
+) -> None:
+    from scripts.hive import registry
+    from scripts.swarm.keyspace import ROOT
+
+    redis = Mock(spec=["eval"])
+    redis.eval.return_value = [1, 0]
+    monkeypatch.setattr(registry, "hives", lambda client: [])
+    assert ask(reservation.LaunchSlots(redis))
+    keys = (f"{ROOT}:launch-slots", f"{ROOT}:launch-slot:next")
+    redis.eval.assert_called_once_with(reservation._LAUNCH, 2, *keys, *asked, ROOT, "", "{}")
+
+
+@pytest.mark.feature("launch-slots-on-records")
+def test_a_launch_without_a_lifetime_is_refused_by_name() -> None:
+    with pytest.raises(ValueError) as refused:
+        reservation.LaunchSlots(Mock(spec=[])).reserve_reading("claude:one", "next", 1, 0)
+    assert str(refused.value) == "invalid launch slot cap or lifetime"
+
+
+class _Rows:
+    """The commands of a launch step on plain texts: what one glance shows, what a read finds later and each write."""
+
+    def __init__(self, now: int, glanced: dict[str, str], found: dict[str, str] | None = None) -> None:
+        self.now, self.glanced, self.found = now, glanced, glanced if found is None else found
+        self.listed = [key.rpartition(":")[2] for key in {**self.glanced, **self.found} if ":launch-slot:" in key]
+        self.written = dict[str, dict[str, str]]()
+
+    def now_ms(self) -> int:
+        return self.now
+
+    def smembers(self, _: str) -> list[str]:
+        return [*self.listed]
+
+    def glance(self, keys: list[str]) -> list[str | None]:
+        return [self.glanced.get(key) for key in keys]
+
+    def get(self, key: str) -> str | None:
+        return self.found.get(key)
+
+    def set(self, key: str, text: str, px: int) -> None:
+        self.written[key] = json.loads(text)
+
+    def sadd(self, _: str, execution: str) -> None:
+        self.listed.append(execution)
+
+    def srem(self, _: str, execution: str) -> None:
+        self.listed.remove(execution)
+
+    def delete(self, key: str) -> None:
+        self.written[key] = {}
+
+
+def _launch(previous: str = "", heartbeats: dict[str, int] | None = None) -> Any:
+    return reservation._Launch("root:slots", "root", "claude:one", "next", 9, 1000, previous, heartbeats or {})
+
+
+def _row(state: str) -> str:
+    return json.dumps({"slot": "claude:one", "state": state})
+
+
+@pytest.mark.feature("launch-slots-on-records")
+def test_a_launch_step_answers_one_like_the_script_and_writes_a_live_row_once() -> None:
+    key = "root:launch-slot:next"
+    held = _Rows(1, {key: _row("reserved")})
+    assert _launch().ack(held) == 1
+    assert held.written == {key: {"slot": "claude:one", "state": "live"}}
+    live = _Rows(1, {key: _row("live")})
+    assert _launch().ack(live) == 1
+    assert live.written == {}
+    assert _launch().release(live) == 1
+    assert live.written == {key: {"slot": "claude:one", "state": "exited"}}
+    free = _Rows(1, {})
+    assert _launch().reserve(free) == [1, 0]
+    assert free.written == {key: {"slot": "claude:one", "state": "reserved"}}
+
+
+@pytest.mark.feature("launch-slots-on-records")
+@pytest.mark.parametrize(("now", "used"), [(90_000, 2), (90_001, 2), (90_002, 0)])
+def test_a_hive_counts_from_its_first_heartbeat_until_ninety_seconds_after_it(now: int, used: int) -> None:
+    reports = {
+        "root:hive:never:sessions": json.dumps({"claude:one": 1}),
+        "root:hive:first:sessions": json.dumps({"claude:one": 2}),
+    }
+    assert _launch(heartbeats={"never": 0, "first": 1}).reserve(_Rows(now, reports)) == [1, used]
+
+
+@pytest.mark.feature("launch-slots-on-records")
+@pytest.mark.parametrize("glanced", [None, "reserved"])
+def test_a_row_that_came_alive_after_the_glance_still_counts_and_stays(glanced: str | None) -> None:
+    key = "root:launch-slot:other"
+    rows = _Rows(1, {key: _row(glanced)} if glanced else {}, {key: _row("live")})
+    assert _launch(previous="other" if glanced else "").reserve(rows) == [1, 1]
+    assert rows.listed == ["other", "next"]
+    assert key not in rows.written
+
+
+@pytest.mark.feature("launch-slots-on-records")
+def test_counts_drops_an_expired_execution_and_goes_on_to_the_next() -> None:
+    from scripts.swarm.keyspace import ROOT
+
+    redis = Mock(spec=["smembers", "get", "srem"])
+    redis.smembers.return_value = ["gone", "held"]
+    redis.get.side_effect = {f"{ROOT}:launch-slot:held": _row("live")}.get
+    assert reservation.LaunchSlots(redis).counts() == {"claude:one": 1}
+    redis.srem.assert_called_once_with(f"{ROOT}:launch-slots", "gone")
+
+
+@pytest.mark.feature("launch-slots-on-records")
+def test_a_hive_without_a_report_of_executions_does_not_stop_the_refresh_of_the_next(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import registry
+    from scripts.swarm.store import RedisStore
+
+    monkeypatch.setattr(
+        registry, "hives", lambda client: [{"id": name, "heartbeat_at": 1000} for name in ("silent", "old", "full")]
+    )
+    monkeypatch.setattr(RedisStore, "slugs", lambda self: ["sw"])
+    monkeypatch.setattr(RedisStore, "agents", lambda self, slug: [SimpleNamespace(execution_id="e1", hive="full")])
+    refreshed = list[list[str]]()
+    monkeypatch.setattr(
+        reservation.LaunchSlots, "refresh", lambda self, executions, ttl_ms: refreshed.append(executions)
+    )
+    redis = Mock(spec=["get"])
+    redis.get.side_effect = {
+        f"{registry.key('old')}:sessions": json.dumps({"claude:one": 1}),
+        f"{registry.key('full')}:sessions": json.dumps({"_executions": {"claude:one": ["e1"]}}),
+    }.get
+    reservation.LaunchSlots(redis).refresh_reported(1000)
+    assert refreshed == [[], [], ["e1"]]
 
 
 def test_primary_login_reads_the_first_entry_of_the_order_setting(monkeypatch):

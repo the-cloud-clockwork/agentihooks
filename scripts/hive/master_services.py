@@ -85,9 +85,8 @@ def _gws_problem(environ: Mapping[str, str], home: Path) -> str:
 
 
 def _login_problem(environ: Mapping[str, str], openbao: str) -> str:
-    problem = master_claude_login.unusable() or openbao
-    if problem:
-        return problem
+    if openbao:
+        return openbao
     bao = openbao_kv.from_env(environ)
     if any(master_claude_login.stored(bao, number).get("grant") for number in master_claude_login.numbers()):
         return ""

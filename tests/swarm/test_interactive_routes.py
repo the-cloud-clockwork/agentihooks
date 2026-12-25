@@ -185,14 +185,12 @@ def test_a_master_successor_leaves_the_spent_reserved_account_for_an_open_one(tm
         ("master", "", {"seat": "master@proof"}, "interactive"),
         ("master", "codex", {"seat": "master@proof"}, "subscription"),
         ("eng", "claude", {}, "subscription"),
-        ("master", "claude", {"seat": "master@proof", "route_kind": "subscription"}, "subscription"),
+        ("master", "claude", {"seat": "master@proof", "route_kind": "subscription"}, "interactive"),
+        ("master", "claude", {"seat": "master-2@proof", "route_kind": "api"}, "api"),
         ("master", "claude", {"seat": "master-2@proof", "route_kind": "interactive"}, "interactive"),
     ],
 )
-def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, monkeypatch, lane, harness, task, kind):
-    from scripts import master_claude_login
-
-    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: False)
+def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, lane, harness, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
     assert runtime._route_kind(lane, harness, task, "proof") == kind
 
@@ -206,10 +204,7 @@ def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, 
         ({"seat": "slave@proof", "route_kind": "interactive"}, "interactive"),
     ],
 )
-def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, monkeypatch, task, kind):
-    from scripts import master_claude_login
-
-    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: False)
+def test_the_slave_lane_never_takes_the_native_login_route(tmp_path, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
     assert runtime._route_kind("slave", "claude", task, "proof") == kind
 
@@ -247,7 +242,6 @@ def test_spawn_holds_the_slave_lane_to_its_own_effort_range(
 def test_a_front_door_master_successor_leaves_the_closed_reserved_login_account_for_an_open_one(
     tmp_path, monkeypatch, handoff
 ):
-    from scripts import master_claude_login
     from scripts.routing import master_account
     from scripts.swarm.capacity import Account
 
@@ -257,7 +251,6 @@ def test_a_front_door_master_successor_leaves_the_closed_reserved_login_account_
         seen.append(argv)
         return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
 
-    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: True)
     declared = {"claude": master_account.MasterAccount("claude", "main")}
     monkeypatch.setattr(master_account, "load", lambda environ: declared)
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))

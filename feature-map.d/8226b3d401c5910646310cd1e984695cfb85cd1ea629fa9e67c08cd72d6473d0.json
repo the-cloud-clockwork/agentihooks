@@ -22,7 +22,17 @@
     "tests/test_master_current_slot.py::test_no_stored_login_keeps_no_current_slot",
     "tests/test_master_current_slot.py::test_the_pod_that_holds_the_current_login_is_listed_first",
     "tests/test_master_login_records.py::test_room_reads_the_week_and_never_the_five_hour_window",
-    "tests/swarm/test_fresh_checks.py::test_the_kept_slot_check_fails_once_the_slot_moves_early_or_never_moves"
+    "tests/swarm/test_fresh_checks.py::test_the_kept_slot_check_fails_once_the_slot_moves_early_or_never_moves",
+    "tests/test_master_current_slot.py::test_the_operator_order_skips_a_name_that_is_no_account_and_is_empty_when_unset",
+    "tests/test_master_current_slot.py::test_with_no_login_here_the_active_slot_is_the_current_one",
+    "tests/test_master_current_slot.py::test_the_current_slot_is_kept_on_a_machine_without_a_home_folder",
+    "tests/test_master_current_slot.py::test_a_claim_tells_whether_another_process_holds_the_slot",
+    "tests/test_master_current_slot.py::test_a_refusal_names_every_holder_of_a_slot",
+    "tests/test_master_current_slot.py::test_a_login_only_its_stored_copy_holds_is_judged_by_its_own_week",
+    "tests/test_master_current_slot.py::test_a_failed_login_with_room_is_still_tried_after_the_reserved_primary",
+    "tests/test_master_current_slot.py::test_a_master_start_moved_off_a_spent_fable_week_says_so_in_its_route_report",
+    "tests/test_claude_ai_route.py::test_a_failed_login_with_room_is_tried_before_a_spent_one_and_warns_of_nothing",
+    "tests/test_claude_ai_route.py::test_a_start_moved_off_a_spent_fable_week_says_so_in_its_route_report"
   ],
   "semgrep_rule": "master-login-current-slot"
 }

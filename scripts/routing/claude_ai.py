@@ -129,7 +129,6 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.install import _claude_command, _write_route_report
     from scripts.routing.model_route import settled
 
-    forced = front_door_route.FORCED in args
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
     try:
         title = next((args[index + 1] for index, flag in enumerate(args[:-1]) if flag == "--name"), "")
@@ -141,9 +140,6 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
         else:
             child, found, number = prepare(environ, Path.cwd(), _number(chosen))
     except login.LoginRefused as exc:
-        if forced or (front and (str(exc) == native_login.EXPIRED or login.drained_or_held(exc))):
-            print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
-            return login.launch_token(binary, args, environ, report, forced=forced)
         raise RoutingError(str(exc)) from exc
     args, swap = settled([*login.SETTINGS, *args], found, child)
     _write_route_report(report, status="routed", account=found, placement="forced", **swap)

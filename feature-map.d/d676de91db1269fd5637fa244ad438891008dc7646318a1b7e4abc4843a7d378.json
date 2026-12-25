@@ -14,7 +14,7 @@
     "tests/hive/test_master_services.py::test_a_declared_gws_needs_the_address_and_deletes_the_shared_sign_in_without_it",
     "tests/hive/test_master_services.py::test_only_a_declared_gws_deletes_the_kept_program_that_hides_the_wrapper",
     "tests/hive/test_master_services.py::test_a_kept_program_that_cannot_be_deleted_is_a_gws_problem_and_holds_the_wait",
-    "tests/hive/test_master_services.py::test_an_absent_or_disabled_login_is_reported",
+    "tests/hive/test_master_services.py::test_an_absent_login_is_reported",
     "tests/hive/test_master_services.py::test_an_unknown_service_holds_the_wait",
     "tests/hive/test_master_services.py::test_a_hive_that_declares_nothing_drops_an_earlier_access_file",
     "tests/hive/test_master_services.py::test_the_command_reports_names_and_exits_on_the_result",

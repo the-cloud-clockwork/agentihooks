@@ -240,6 +240,10 @@ gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
 The same run also warns of each [check step the branch drops or
 silences](grader-gate-steps.md#check-steps-a-commit-drops-or-silences) without a record.
 
+Two jobs beside it name what only the full gate would refuse later: new dead code in `hooks/` and `scripts/`, and new
+findings of our own Semgrep rules. Read them in the run summary; [Type gate on a branch](../ci-timing.md#type-gate-on-a-branch)
+says what they grade. They hold nothing.
+
 While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
 the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
 
