@@ -26,7 +26,7 @@ WORK_SECONDS = {
 }
 FEW_FILES = frozenset({"select", "test-summary"})
 NOT_IN_A_GATE = frozenset({"ledger-load / compare-grade"})
-AFTER_THE_NEXT_RELEASE = frozenset({"reuse", "writer-lock / inputs"})
+PINNED_BY_THE_RELEASED_GRADER = frozenset({"reuse", "writer-lock / inputs", "gate-required"})
 
 
 def _jobs(root: Path, file: str, prefix: str = "") -> Iterator[tuple[str, dict[str, Any]]]:
@@ -41,7 +41,7 @@ def _jobs(root: Path, file: str, prefix: str = "") -> Iterator[tuple[str, dict[s
 
 def short(root: Path = ROOT) -> list[str]:
     """Name the gate jobs at the root whose limit one slow download of the commit and their work use up."""
-    exempt = FEW_FILES | NOT_IN_A_GATE | AFTER_THE_NEXT_RELEASE
+    exempt = FEW_FILES | NOT_IN_A_GATE | PINNED_BY_THE_RELEASED_GRADER
     return [
         name
         for name, job in _jobs(root, "test.yml")

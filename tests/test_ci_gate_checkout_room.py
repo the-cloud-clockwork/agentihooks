@@ -22,7 +22,7 @@ def test_every_measured_or_exempt_job_is_still_a_job_of_the_gate() -> None:
         set(gate_checkout_room.WORK_SECONDS)
         | gate_checkout_room.FEW_FILES
         | gate_checkout_room.NOT_IN_A_GATE
-        | gate_checkout_room.AFTER_THE_NEXT_RELEASE
+        | gate_checkout_room.PINNED_BY_THE_RELEASED_GRADER
     )
     assert named - jobs == set()
 
