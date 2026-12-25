@@ -1,6 +1,6 @@
 {
   "autoUpdatesChannel": "latest",
-  "autoCompactWindow": 1000000,
+  "autoCompactWindow": 933000,
   "skipDangerousModePermissionPrompt": true,
   "permissions": {
     "allow": [
@@ -18,9 +18,10 @@
     "command": "cd /app && __PYTHON__ -m hooks.statusline"
   },
   "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "933000",
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
     "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
-    "DISABLE_AUTO_COMPACT": "1",
+    "DISABLE_AUTO_COMPACT": "0",
     "ENABLE_TOOL_SEARCH": "true"
   },
   "hooks": {
