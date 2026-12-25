@@ -5,6 +5,7 @@
   "behaviour": "A repeated global install of an unchanged chain leaves the Codex and Copilot instruction files with the same bytes, with and without text a person wrote after the managed region.",
   "seam": "scripts.install.install_global through scripts.targets._common.write_persona",
   "tests": [
-    "tests/profiles/test_native_install.py::test_a_repeated_install_leaves_the_same_bytes"
+    "tests/profiles/test_native_install.py::test_a_repeated_install_leaves_the_same_bytes",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_repeated_install_adds_a_blank_line"
   ]
 }
