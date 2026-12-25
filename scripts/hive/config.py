@@ -210,7 +210,7 @@ def differences(
     hive the workstation is compared with, and stays a difference when the workstation lists it and the hive does not."""
     from scripts.hive import config_inventory
 
-    lines: list[str] = []
+    lines = []
     for section in sections:
         mine, theirs = _graded(base, section), _graded(other, section)
         if section == "settings" and workstation == "base":

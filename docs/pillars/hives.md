@@ -1095,8 +1095,9 @@ differ by design; an unknown section name is refused.
 
 Three intended differences are accepted, each by exact name, so a new name always stays a finding:
 
-- `HOST_ONLY_BY_REASON` in `scripts/hive/setup.py` lists the settings nothing on a hive reads, grouped by reason. They count
-  on neither side. A setting a hive reads never goes there: the hive gets it from its own environment instead.
+- `HOST_ONLY_BY_REASON` in `scripts/hive/setup.py` lists, grouped by reason, the settings nothing on a hive reads and
+  those that belong to the workstation alone by design, such as its local test opt in, desktop audio and mail login.
+  They count on neither side. A setting a hive needs never goes there: the hive gets it from its own environment.
 - `HIVE_ONLY_BY_REASON` in `scripts/hive/config.py` lists the settings only hives carry, grouped by reason. One is accepted
   when a hive has it and the workstation lacks it. It stays a difference when the workstation lists it and the hive
   does not, and between two hives.

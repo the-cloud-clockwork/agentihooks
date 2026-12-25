@@ -16,7 +16,7 @@ HOST_ONLY_BY_REASON = {
     "local test opt in": ("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN",),
     "local desktop audio": ("VOICE_ENABLED", "VOICE_API_KEY", "VOICE_SERVICE_URL"),
     "state admins of the workstation's hive join service": ("AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS",),
-    "notice of the workstation's own slot smoke test": ("AGENTIHOOKS_SLOT_SMOKE_NOTIFY",),
+    "only the workstation sends the slot smoke notice": ("AGENTIHOOKS_SLOT_SMOKE_NOTIFY",),
     "only the workstation sends the operator mail": ("SMTP_PASS", "SMTP_USER"),
     "the anton command of the workstation": ("AUTH_BROKER_API_KEY", "AUTH_BROKER_URL"),
     "Grafana scripts run by hand on the workstation": ("GRAFANA_API_KEY", "GRAFANA_URL"),
