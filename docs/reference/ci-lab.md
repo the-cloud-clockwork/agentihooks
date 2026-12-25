@@ -6687,8 +6687,11 @@ and rule files the workflow step runs, and `tests/ci_lab/test_plant_expected_tex
 them, so a check that rewords its message turns that test red until the plant follows.
 The test reads source only: that the text reaches the log is shown by the plant's own proof.
 
-Dispatch both plants with
-`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when
+Dispatch any plants of the catalog by name with
+`gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit> -f plants="lint.format-check lint.lint-check"`.
+Names are separated by spaces, and with no `plants` the proof grades `lint` and `gate-script`. The job `lab-plants-plan`
+checks every name against `tests/ci_lab/plants` first: an unknown one is refused by name, the run is red and no plant
+branch is pushed. The proof runs only when
 dispatched from `dev`; on any other branch it is skipped and grades nothing. Each plant runs in its own
 job, which mints an App token that writes contents and workflow files and reads checks. The base must be a dev commit whose own
 static gates pass, since its twin carries that commit's tree.

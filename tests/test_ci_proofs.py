@@ -109,9 +109,9 @@ def test_the_lab_plants_plan_checks_the_named_plants_before_any_job_holds_a_toke
     check = plan["steps"][-1]
     assert (check["id"], check["env"]) == ("plan", {"PLANTS": "${{ inputs.plants }}"})
     assert check["run"] == "python -m scripts.ci_lab.plant_names"
-    text = yaml.safe_dump(plan)
-    assert "secrets." not in text
-    assert yaml.safe_dump(workflow["jobs"]).count("inputs.plants") == text.count("inputs.plants") == 1
+    assert "secrets." not in yaml.safe_dump(plan)
+    readers = [name for name, job in workflow["jobs"].items() if "inputs.plants" in yaml.safe_dump(job)]
+    assert readers == ["lab-plants-plan"]
 
 
 @pytest.mark.feature("lab-plants-proof-job")

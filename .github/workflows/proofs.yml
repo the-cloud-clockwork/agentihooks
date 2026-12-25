@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       proof:
-        description: Focused proof to run; gate plant proofs must use the full Tests dispatch, except lab-plants, which grades the static plants on the CI lab
+        description: Focused proof to run; gate plant proofs must use the full Tests dispatch, except lab-plants, which grades the named plants on the CI lab
         type: choice
         required: true
         default: tests
@@ -15,6 +15,11 @@ on:
         default: origin/dev
       tests:
         description: Space separated test paths or node ids under tests for the tests and tests-docker proofs, or the files, directories or modules the mutation proof mutates
+        required: false
+        default: ''
+      plants:
+        description: Space separated names of the plants under tests/ci_lab/plants the lab-plants proof grades; empty grades lint and gate-script
+        type: string
         required: false
         default: ''
       browser:
@@ -81,12 +86,33 @@ jobs:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
+  lab-plants-plan:
+    if: inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check the named plants against the catalogue
+        id: plan
+        env:
+          PLANTS: ${{ inputs.plants }}
+        run: python -m scripts.ci_lab.plant_names
+
   lab-plants:
     if: inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'
+    needs: lab-plants-plan
     strategy:
       fail-fast: false
-      matrix:
-        plant: [lint, gate-script]
+      matrix: ${{ fromJSON(needs.lab-plants-plan.outputs.matrix) }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 58
     permissions:
