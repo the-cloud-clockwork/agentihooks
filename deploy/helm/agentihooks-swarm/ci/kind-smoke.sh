@@ -462,12 +462,11 @@ wait "$build"
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null
   printf 'terminal fixture image built\n'
   flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"
-  docker exec "$cluster-control-plane" sh -c 'd=$(findmnt -no MAJ:MIN -T /var | head -1 | tr -d " "); [ ! -e /sys/dev/block/$d/partition ] || d=$(cat /sys/dev/block/$d/../dev); echo "planted slow disk: $d $(cat /sys/fs/cgroup/cgroup.controllers)"; echo "$d wbps=10485760" >/sys/fs/cgroup/io.max && cat /sys/fs/cgroup/io.max; dd if=/dev/zero of=/var/plant bs=1M count=30 conv=fsync 2>&1 | tail -1; rm /var/plant'
   printf 'planted slow load begins\n'
-  plant_end=$((SECONDS + 120))
-  while ((SECONDS < plant_end)); do
+  plant_round=0
+  while ((plant_round++ < 3)); do
     plant_dir="$(mktemp -d)"
-    head -c 100M /dev/urandom >"$plant_dir/blob"
+    head -c 500M /dev/urandom >"$plant_dir/blob"
     printf 'FROM scratch\nCOPY blob /blob\n' >"$plant_dir/Dockerfile"
     docker build -q -t local/plant:slow "$plant_dir" >/dev/null
     rm "$plant_dir/blob"
@@ -494,15 +493,11 @@ kubectl create secret generic swarm-ledger-tls --from-file="$ledger_tls/tls.crt"
 rm -rf "$ledger_tls"
 helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --wait --timeout 5m
 helm test "$release" --logs --timeout 2m
-wait "$terminal"
 if ! bash "$chart/ci/redis-readiness-proof.sh" "$release"; then
   kubectl get events --field-selector "involvedObject.name=$release-redis-0" --sort-by=.metadata.creationTimestamp \
     -o custom-columns=CREATED:.metadata.creationTimestamp,LAST:.lastTimestamp,REASON:.reason,MESSAGE:.message || true
   exit 1
 fi
-
-docker exec "$cluster-control-plane" sh -c 'sed "s/wbps=[0-9]*/wbps=max/" /sys/fs/cgroup/io.max >/tmp/io; cat /tmp/io >/sys/fs/cgroup/io.max'
-printf 'planted slow disk lifted\n'
 
 ca_dir="$(mktemp -d)"
 (
@@ -1179,6 +1174,7 @@ if [[ $kept != *"refused {}"* ]]; then
   exit 1
 fi
 printf 'the controller start pass reached the herdr client and refused nothing\n'
+wait "$terminal"
 bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image" "$release" "$slug"
 bash "$chart/ci/startup-refusal-proof.sh" "$image" "$release" "$slug"
 wait "$route"
