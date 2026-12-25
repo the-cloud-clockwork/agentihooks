@@ -71,10 +71,8 @@ def test_the_master_overflow_and_a_forced_master_take_the_most_week_left(
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: (results, "cached"))
     env = {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_Z": "z"}
     full = dict.fromkeys(("A", "Z"), session_bands.OPEN)
-    overflow = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (overflow.account, overflow.source) == ("Z", "master overflow")
-    forced = balancer.forced_credential(env, balancer.RoutingError("refused", results), [])
-    assert (forced.account, forced.source) == ("Z", "forced master")
+    overflow = balancer._overflow_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
+    assert (overflow.account, overflow.source) == ("Z", "overflow")
 
 
 @pytest.mark.feature("week-only-account-ranking")

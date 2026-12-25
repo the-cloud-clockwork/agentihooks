@@ -100,6 +100,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_browser_rules_check import with_browser_guard, with_browser_rule
     from tests.test_bundle_digests import digested_home
     from tests.test_bundle_rules_guard import loaded_bundle
+    from tests.test_dev_push_at_home_check import HOME, github
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_operator_words_check import with_operator_rules
     from tests.test_pages_from_home_check import public
@@ -134,7 +135,8 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
-    monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    settings, jobs = runner_settings(), github([HOME])
+    monkeypatch.setattr(merge_queue, "rest", lambda path, run: (jobs if "/actions/" in path else settings)(path, run))
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(pages_from_home, "read", public())

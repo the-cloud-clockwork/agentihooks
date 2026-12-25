@@ -35,11 +35,10 @@ step runs `scripts.gate_protected` from the grader, and runs the head's
 [Protected gate step in lint](#protected-gate-step-in-lint) covers that step
 and which revision it grades.
 
-For a pull request, the Tests workflow runs every step on this page unless the
-CI lab verdict covers the job, and each step feeds `Gate — Required`, the
-check the dev ruleset requires. A red step blocks the pull request from the
-merge queue. The Proofs workflow's `semgrep` proof runs the same Semgrep steps
-outside that gate.
+The dispatched gate run on `dev` runs every step on this page unless the CI lab
+verdict covers the job, and each step feeds `Gate — Required`. A red step holds
+the promotion to `main`. No pull request starts the Tests workflow. The Proofs
+workflow's `semgrep` proof runs the same Semgrep steps outside that gate.
 
 ## Check steps a commit drops or silences
 

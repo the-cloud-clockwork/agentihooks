@@ -216,7 +216,8 @@ def test_a_front_door_on_an_exhausted_explicit_route_still_launches_on_the_login
         ("claude", {"route_kind": "api"}),
     ],
 )
-def test_the_login_route_covers_an_unset_harness_and_a_master_without_a_seat(tmp_path, harness, task):
+def test_the_login_route_covers_an_unset_harness_and_a_master_without_a_seat(tmp_path, monkeypatch, harness, task):
+    monkeypatch.setattr("scripts.master_claude_login.logins", lambda: {1: "main"})
     runtime = HerdrRuntime(home=tmp_path, run=lambda *a, **k: None, choose=lambda *_: ("claude", "requested"))
     assert runtime._route_kind("master", harness, task, "rig") == "interactive"
 
