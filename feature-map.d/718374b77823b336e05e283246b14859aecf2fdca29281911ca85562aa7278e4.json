@@ -20,6 +20,7 @@
     "tests/contracts/promotion/test_mutation_beside.py::test_the_operators_decision_is_recorded_as_a_demotion_of_one_control",
     "tests/swarm/test_fresh_checks.py::test_the_beside_release_check_fails_once_a_mutation_job_counts_as_red_again",
     "tests/swarm/test_promotion_watch.py::test_a_mutation_job_no_runner_took_never_counts_as_waiting",
-    "tests/swarm/test_promotion_watch.py::test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes"
+    "tests/swarm/test_promotion_watch.py::test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes",
+    "tests/swarm/test_promotion_watch.py::test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_closes_older_fixers"
   ]
 }

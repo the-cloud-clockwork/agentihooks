@@ -677,6 +677,24 @@ def test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_c
 
 
 @pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(("other", "closes"), [("success", True), ("failure", False)])
+def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_closes_older_fixers(
+    store: Any, other: str, closes: bool
+) -> None:
+    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
+    jobs = [
+        {"name": "mutation-stats (2)", "conclusion": "failure"},
+        {"name": "Gate — Required", "conclusion": "failure"},
+        {"name": "lint", "conclusion": other},
+        *PROMOTED,
+    ]
+    refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
+    assert [fields["title"] for _, fields, _ in ledger.added] == ([] if closes else ["Promotion red: lint"])
+    assert (ledger.tasks[0]["state"] == "done") is closes
+    assert bool(ledger.raised) is not closes
+
+
+@pytest.mark.feature("mutation-beside-release")
 def test_a_mutation_job_no_runner_took_never_counts_as_waiting() -> None:
     job = {"status": "queued", "created_at": "2026-12-24T10:00:00Z"}
     now = promotion_watch.iso_ms("2026-12-24T12:00:00Z")
