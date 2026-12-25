@@ -145,6 +145,9 @@ class Inbox:
         heads, self.pending = self.pending, []
         return heads
 
+    def confirm(self) -> None:
+        pass
+
 
 @dataclass
 class Poster:
