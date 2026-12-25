@@ -447,8 +447,9 @@ def _recorded(
     pod: Pod, settings: Mutation, lease: Lease, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, Path]:
     """Run a stats request. In a pod that shares records the runner first names the ones it lacks, which come from the
-    object store where another worker stored them, and the records this run makes are stored for the others; a run that
-    cannot name them, or a store that answers nothing, only leaves more to trace."""
+    object store where another worker stored them, and the records this run makes are stored for the others, also when it
+    failed or was stopped, since the runner keeps each batch it finished; a run that cannot name them, or a store that
+    answers nothing, only leaves more to trace."""
     if pod.records is None:
         return _run(pod, root, grader, venv, request)
     asked, log = _run(pod, root, grader, venv, {**request, "share": True})
@@ -456,8 +457,7 @@ def _recorded(
         return asked, log
     lacking = pod.records.fetch(lease.job, lease.token, settings.cache, asked["wanted"] if asked else ())
     result, log = _run(pod, root, grader, venv, request)
-    if result is not None:
-        pod.records.publish(lease.job, lease.token, settings.cache, lacking)
+    pod.records.publish(lease.job, lease.token, settings.cache, lacking)
     return result, log
 
 

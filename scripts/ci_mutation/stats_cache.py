@@ -8,9 +8,12 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.ci_mutation.scope import module_name, resolve_imports, selected_name, selects, test_file
+
+if TYPE_CHECKING:
+    from scripts.ci_mutation.stats_dependencies import StoredStats
 
 SCHEMA = 5
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
@@ -424,6 +427,61 @@ def result_by_path(result: dict, paths: list[str], owners: dict[str, list[str]])
     return parts
 
 
+def save_stats(
+    inputs: StatsInputs, stored: "StoredStats", paths: list[str], fresh: list[dict[str, Any]], limit: float
+) -> int:
+    """Store the record of each path until limit seconds are over and return how many paths it got to."""
+    from scripts.ci_mutation.stats_dependencies import resource_reads
+
+    started = time.monotonic()
+    functions = {function for result in fresh for function in result["tests"]}
+    sliced = fresh_by_path(paths, fresh)
+    for index, path in enumerate(paths):
+        if time.monotonic() - started > limit:
+            return index
+        result, covered = per_test_stats(path, sliced[path], len(paths), functions)
+        if result is not None:
+            dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))
+            stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
+    return len(paths)
+
+
+def collect_batches(
+    inputs: StatsInputs,
+    stored: "StoredStats",
+    missing: list[str],
+    collect: Callable[[list[str]], list[dict[str, Any]]],
+    batch: int | None,
+) -> list[dict[str, Any]]:
+    """Collect the missing files batch by batch, all in one without a batch size, and store each batch once it ended
+    green; the saves of all batches together keep to SAVE_SECONDS."""
+    from scripts.ci_mutation.stats_dependencies import cap
+
+    fresh: list[dict[str, Any]] = []
+    tracing = saving = 0.0
+    saved = 0
+    size = batch or max(len(missing), 1)
+    for start in range(0, len(missing), size):
+        paths = missing[start : start + size]
+        started = time.monotonic()
+        results = collect(paths)
+        tracing += time.monotonic() - started
+        if any(result["status"] != 0 for result in results):
+            phase("test run", time.monotonic() - tracing)
+            raise SystemExit(1)
+        started = time.monotonic()
+        if saved == start:
+            saved += save_stats(inputs, stored, paths, results, SAVE_SECONDS - saving)
+        saving += time.monotonic() - started
+        fresh += results
+    phase("test run", time.monotonic() - tracing)
+    if saved < len(missing):
+        report(f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {saved} of {len(missing)} entries")
+    cap(stored.folder)
+    phase("cache save", time.monotonic() - saving)
+    return fresh
+
+
 def collect_cached_stats(
     root: Path,
     folder: Path,
@@ -431,8 +489,9 @@ def collect_cached_stats(
     files: list[str],
     options: list[str],
     collect: Callable[[list[str]], list[dict]],
+    batch: int | None = None,
 ) -> list[dict]:
-    from scripts.ci_mutation.stats_dependencies import StoredStats, cap, resource_reads
+    from scripts.ci_mutation.stats_dependencies import StoredStats
 
     started = time.monotonic()
     tracked = subprocess.check_output(TRACKED, cwd=root, text=True).split("\0")
@@ -468,26 +527,7 @@ def collect_cached_stats(
     if stored.misses:
         report(f"Mutation stats cache: misses {encode(stored.misses)}; changed inputs {stored.changed.most_common(5)}")
     phase("cache graph", started)
-    started = time.monotonic()
-    fresh = collect(missing) if missing else []
-    phase("test run", started)
-    started = time.monotonic()
-    if any(result["status"] != 0 for result in fresh):
-        raise SystemExit(1)
-    functions = {function for result in fresh for function in result["tests"]}
-    sliced = fresh_by_path(missing, fresh)
-    for index, path in enumerate(missing):
-        if time.monotonic() - started > SAVE_SECONDS:
-            report(
-                f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {index} of {len(missing)} entries"
-            )
-            break
-        result, covered = per_test_stats(path, sliced[path], len(missing), functions)
-        if result is not None:
-            dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))
-            stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
-    cap(folder)
-    phase("cache save", started)
+    fresh = collect_batches(inputs, stored, missing, collect, batch)
     return reused + [
         {name: value for name, value in result.items() if name not in ("files", "modules")} for result in fresh
     ]

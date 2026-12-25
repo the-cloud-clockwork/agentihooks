@@ -1255,6 +1255,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-semgrep-offline": lab_semgrep_offline.kept,
     "lab-shared-stats": lab_shared_stats.taken,
+    "lab-stopped-trace-shared": lab_shared_stats.kept_when_stopped,
     "lab-silent-end-told": lab_silent_end.told,
     "lab-broken-batch-is-red": lab_broken_batch.told_apart,
     "lab-native-hang-ends": lab_native_hang.ended,

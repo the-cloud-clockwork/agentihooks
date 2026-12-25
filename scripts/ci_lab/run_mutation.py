@@ -17,9 +17,11 @@ from collections.abc import Callable, Mapping, MutableMapping, Sequence, Set
 from dataclasses import asdict, dataclass
 from functools import partial
 from gc import freeze
-from os import _exit, chdir, environ, fork, getcwd, wait, waitstatus_to_exitcode
+from os import _exit, chdir, environ, fork, getcwd, wait, waitpid, waitstatus_to_exitcode
 from pathlib import Path
+from tempfile import TemporaryFile
 from time import monotonic, process_time
+from traceback import print_exc
 from types import ModuleType, SimpleNamespace
 from typing import Any, NoReturn
 
@@ -47,6 +49,7 @@ CRASHED = 3
 NOTHING_COLLECTED = int(pytest.ExitCode.NO_TESTS_COLLECTED)
 HITS: set[str] = set()
 PACKAGE = "scripts"
+BATCH = 8
 
 
 @dataclass(frozen=True)
@@ -243,12 +246,46 @@ def collect(tree: Path, options: Sequence[str], chosen: list[str]) -> list[dict[
     return [{"status": collected_status(int(status)), "tests": tests, "durations": recorder.durations, "cpu": cpu}]
 
 
+def apart(trace: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """Return what trace answers in a forked child, so a batch meets no module an earlier batch imported; a child that
+    ends with no answer ends the runner with its exit code, as a trace in this process would."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    with TemporaryFile("w+") as answer:
+        pid = fork()
+        if not pid:
+            code = CRASHED
+            try:
+                json.dump(trace(), answer)
+                answer.flush()
+                code = 0
+            except Exception:
+                print_exc()
+            finally:
+                sys.stdout.flush()
+                sys.stderr.flush()
+                _exit(code)
+        status = waitpid(pid, 0)[1]
+        answer.seek(0)
+        text = answer.read()
+    if status or not text:
+        raise SystemExit(waitstatus_to_exitcode(status))
+    return json.loads(text)
+
+
 def stats(
     root: Path, cache: Path, file_batch: Sequence[str], options: Sequence[str], tree: Path
 ) -> list[dict[str, Any]]:
-    """Return the stats records of file_batch from the cache keyed by root's content, collecting misses in tree."""
-    collected = partial(collect, tree, options)
-    records: list[dict[str, Any]] = collect_cached_stats(root, cache, {}, list(file_batch), list(options), collected)  # pyright: ignore[reportUnknownVariableType]
+    """Return the stats records of file_batch from the cache keyed by root's content, collecting misses in tree, each
+    BATCH of them in a child of its own and stored before the next."""
+
+    def collected(chosen: list[str]) -> list[dict[str, Any]]:
+        """Trace one batch in its own child."""
+        return apart(partial(collect, tree, options, chosen))
+
+    records: list[dict[str, Any]] = collect_cached_stats(  # pyright: ignore[reportUnknownVariableType]
+        root, cache, {}, list(file_batch), list(options), collected, BATCH
+    )
     return records
 
 

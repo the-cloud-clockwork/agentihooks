@@ -7,6 +7,8 @@
   "tests": [
     "tests/ci_lab/test_shared_stats.py::test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest",
     "tests/test_ci_mutation_stats_cache.py::test_each_batch_is_stored_before_the_next_one_is_collected",
-    "tests/ci_lab/test_shared_stats.py::test_the_registered_check_fails_once_a_stopped_trace_leaves_nothing"
+    "tests/ci_lab/test_shared_stats.py::test_the_registered_check_fails_once_a_stopped_trace_leaves_nothing",
+    "tests/ci_lab/test_run_mutation.py::test_a_trace_child_that_ends_without_an_answer_ends_the_runner_with_its_code",
+    "tests/ci_lab/test_run_mutation.py::test_a_trace_child_leaves_this_process_as_it_was"
   ]
 }

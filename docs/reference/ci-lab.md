@@ -4784,7 +4784,13 @@ curl -fsS -X PUT --upload-file log.txt "$url"
 2. The worker fetches those objects into `CI_LAB_MUTATION_CACHE`, 16 at a time.
 3. The runner gets the plain request. It checks each fetched record against its tree as it checks the pod's own,
    and traces only the test files no record fits.
-4. The worker stores the records that run made and no object held.
+   It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own, and keeps the
+   records of a batch in `CI_LAB_MUTATION_CACHE` when that batch ends green, before the next one starts.
+4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
+   unit's time limit, so the next worker traces only the files that are left.
+
+A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
+25 December 2026, against 8 seconds an average test file takes to trace.
 
 The key is the one of the test file's stats unit: the sha256 over the content of the test file and all it
 reaches, the configuration, the lockfile and the options. The object's name also covers the content of
