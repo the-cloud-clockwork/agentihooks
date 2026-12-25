@@ -151,6 +151,7 @@ def test_a_refusal_without_a_session_is_still_recorded() -> None:
     assert (row["event"], row["tool"]) == ("Stop", "")
 
 
+@pytest.mark.feature("guard-refusal-record")
 def test_a_record_that_cannot_be_written_never_stops_the_refusal(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     occupied = tmp_path / "a-file"
     occupied.write_text("")
