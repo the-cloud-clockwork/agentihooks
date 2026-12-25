@@ -348,6 +348,7 @@ def test_an_uninstall_beside_an_install_loses_no_entry(
         if beside.ident is None:
             beside.start()
             beside.join(2)
+            assert beside.is_alive()
         save(state)
 
     monkeypatch.setattr(machine, "_save_state", save_after_the_install_had_its_chance)
