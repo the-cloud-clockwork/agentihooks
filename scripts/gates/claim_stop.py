@@ -1,7 +1,7 @@
 """The Stop gate for a swarm worker holding a claim: the stop passes only on a wait the tick can check or end."""
 
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from scripts.gates import lift, log
 from scripts.gates.base import Call, Decision, Who
@@ -80,7 +80,7 @@ def named_ruling(pull):
     return ""
 
 
-def parked_by(store, who, task):
+def parked_by(store: "RedisStore", who: Who, task: dict[str, Any]) -> bool:
     if not task.get("parked_on"):
         return False
     return any(a.state == "finished" for a in store.agents_named(who.swarm, [who.name]))
@@ -252,7 +252,7 @@ class Streak:
         self.store.redis.delete(self.key)
 
 
-def block_task(store, ledger, who, note):
+def block_task(store: "RedisStore", ledger: Any, who: Who, note: str) -> None:
     from scripts.swarm.cli import block_agent
     from scripts.swarm.store import AgentRecord
 
