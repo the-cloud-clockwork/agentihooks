@@ -2,9 +2,10 @@
 the installed session tools on a catalog of their own."""
 
 import json
+from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 
 DOMAIN, OWNER, OUTSIDE, STRANGER = "probe", "probe/owner", "probe/outside", "probe/stranger"
 WORD = "unnamedprobe"
@@ -30,7 +31,7 @@ def _stored(catalog: Any, store: Any, sent: str, project: str | None) -> dict[st
     index.build(grant, chunking.ChunkScope(DOMAIN, uid))
     index.validate(store, grant, DOMAIN, uid, version)
     index.activate(DOMAIN, uid, version, 0)
-    return records.citation(index.chunks(grant, DOMAIN, uid, version)[0])
+    return cast(Any, records).citation(index.chunks(grant, DOMAIN, uid, version)[0])
 
 
 def _read(tools: Any, project: str, cited: dict[str, Any]) -> list[Any]:
@@ -60,8 +61,7 @@ def owner_only() -> bool:
     from hooks.memory.api import records
     from hooks.memory.catalog import Catalog
 
-    with TemporaryDirectory() as folder:
-        catalog: Any = Catalog(Path(folder) / "catalog.sqlite3")
+    with TemporaryDirectory() as folder, closing(Catalog(Path(folder) / "catalog.sqlite3")) as catalog:
         store = archive.ObjectStore(Path(folder) / "objects")
         unnamed, outside = _stored(catalog, store, "unnamed", None), _stored(catalog, store, "outside", OUTSIDE)
         uid, missing = unnamed["session_uid"], {**unnamed, "session_uid": "missing"}
@@ -69,7 +69,6 @@ def owner_only() -> bool:
         owner, stranger = _read(tools, OWNER, unnamed), _read(tools, STRANGER, unnamed)
         hidden, unknown = _read(tools, OWNER, outside), _read(tools, OWNER, missing)
         nobody = _read(tools, STRANGER, missing)
-        catalog.close()
     return (
         owner == [(1, [uid]), [uid], uid, unnamed["event_ids"]]
         and hidden == unknown
