@@ -11,6 +11,7 @@
     "tests/swarm/test_delivery_week.py::test_zero_run_pull_requests_are_kept_and_capped_heads_make_the_week_incomplete",
     "tests/swarm/test_delivery_week.py::test_recovery_needs_a_complete_week_above_three_hundred",
     "tests/swarm/test_delivery_week.py::test_a_week_of_direct_pushes_lifts_the_feature_hold",
+    "tests/swarm/test_landings_lift_hold_check.py::test_the_registered_check_holds_and_fails_on_each_planted_fault",
     "tests/swarm/test_delivery_week.py::test_a_landing_is_one_push_with_a_new_note_and_the_last_three_weeks_are_shown",
     "tests/swarm/test_delivery_week.py::test_a_complete_report_without_landings_is_computed_again",
     "tests/swarm/test_delivery_week.py::test_an_unread_push_leaves_the_landings_unknown_and_the_week_incomplete",
