@@ -14,7 +14,7 @@ def test_readiness_certifies_the_same_grade_before_serialized_promotion():
     ready = jobs["promotion-ready"]
     promote = jobs["promote"]
     assert ready["name"] == "Promotion ready"
-    assert set(ready["needs"]) >= set(promote["needs"]) - {"promotion-ready"}
+    assert set(ready["needs"]) == set(promote["needs"]) - {"promotion-ready"}
     assert "concurrency" not in ready
     assert enabled(ready["if"], "workflow_dispatch", _graded_needs(ready))
     assert not enabled(ready["if"], "workflow_dispatch", _graded_needs(ready, analysis=""))
