@@ -2,18 +2,27 @@
   "id": "intent-check-coverage-ruling",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-intent-low-coverage-ruling",
-  "behaviour": "A coverage ruling on a task, a comment line of its master, the master's slave or the operator that starts with Covered: and gives a reason, clears a low coverage score that failed the plan: the next plan trace judges the plan again without its missing work findings and keeps who ruled, when and why beside the verdict. It holds only for the plan whose fail it was given on, every other finding still refuses done, and an engineer or ci seat, a ruling without a reason or no ruling clears nothing.",
+  "behaviour": "A coverage ruling on a task, a comment line of its master, the master's slave or the operator that starts with Covered: and gives a reason, clears a low coverage score that failed the plan and lifts the fault that the plan may weaken its phase: the next plan trace judges the plan again without those findings and keeps who ruled, when and why beside the verdict. On a plan that touches the gates themselves the weaken fault holds until the ruling names it with the word weaken. A ruling holds only for the plan whose fail it was given on, every other finding still refuses done, and an engineer or ci seat, a ruling without a reason or no ruling clears nothing.",
   "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.IntentGate.decide",
   "tests": [
     "tests/gates/test_intent_plan.py::test_a_front_door_ruling_clears_the_low_coverage_that_refused_done",
     "tests/gates/test_intent_plan.py::test_a_low_coverage_without_a_front_door_ruling_stays_refused",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_holds_only_for_the_plan_it_was_given_on",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_clears_no_other_finding",
+    "tests/gates/test_intent_plan.py::test_a_front_door_ruling_lifts_the_weaken_fault_that_refused_done",
+    "tests/gates/test_intent_plan.py::test_a_weaken_fault_without_a_front_door_ruling_stands",
+    "tests/gates/test_intent_plan.py::test_a_ruling_on_a_weaken_fault_holds_only_for_the_plan_it_was_given_on",
+    "tests/gates/test_intent_plan.py::test_a_plan_that_touches_the_gates_stays_weakened_until_the_ruling_names_it",
+    "tests/gates/test_intent_plan.py::test_a_path_beside_the_gates_is_no_gate",
+    "tests/gates/test_intent_plan.py::test_a_task_whose_territory_holds_a_gate_stays_weakened_until_the_ruling_names_it",
+    "tests/gates/test_intent_plan.py::test_a_weaken_fault_first_seen_under_a_ruling_on_a_gate_plan_is_held",
+    "tests/gates/test_intent_plan.py::test_a_weaken_fail_stored_beside_its_ruling_is_judged_again",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_is_judged_once_and_kept_when_a_scope_ruling_follows",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_taken_back_before_the_pass_clears_nothing",
     "tests/gates/test_intent_plan.py::test_a_low_coverage_stays_refused_until_the_classifier_answers_on_the_ruling",
     "tests/gates/test_intent_plan.py::test_a_coverage_ruling_clears_plan_lines_left_out_and_no_added_scope",
     "tests/swarm/test_trace_plan.py::test_a_coverage_ruling_carries_its_author_time_and_reason",
-    "tests/swarm/test_fresh_checks.py::test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much"
+    "tests/swarm/test_fresh_checks.py::test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much",
+    "tests/swarm/test_fresh_checks.py::test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much"
   ]
 }
