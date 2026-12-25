@@ -12,5 +12,5 @@ def test_the_check_fails_once_the_lease_server_keeps_room_for_only_a_few_connect
     monkeypatch: pytest.MonkeyPatch, room: int | None
 ) -> None:
     if room is not None:
-        monkeypatch.setattr(lease_api.Server, "request_queue_size", room)
+        monkeypatch.setattr(lease_api, "BACKLOG", room)
     assert fresh_proof.CHECKS[CHECK]() is (room is None)

@@ -37,6 +37,7 @@ __all__ = [
 MAX_WAIT_MS = 30_000
 STALE = 426
 MAX_BODY_BYTES = 65_536
+BACKLOG = 128
 LENGTH = "Content-Length"
 AUTHORIZATION = "Authorization"
 UPLOADS = frozenset({"report", "log"})
@@ -308,12 +309,6 @@ def _log_request(request: BaseHTTPRequestHandler, code: int | str = "-", size: i
     request.log_message('"%s" %s %s', line, str(code), str(size))
 
 
-class Server(ThreadingHTTPServer):
-    """An HTTP server whose listen backlog has room for the units of several full pods connecting at once."""
-
-    request_queue_size = 128
-
-
 def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
     """Bind JSON routes on host and port, each request's method, target, body and Authorization header answered by
     reply; the caller runs serve_forever."""
@@ -337,7 +332,9 @@ def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
         (BaseHTTPRequestHandler,),
         {"do_GET": handle, "do_POST": handle, "log_request": _log_request},
     )
-    return Server((host, port), handler)
+    server = ThreadingHTTPServer((host, port), handler)
+    server.socket.listen(BACKLOG)
+    return server
 
 
 def serve(
