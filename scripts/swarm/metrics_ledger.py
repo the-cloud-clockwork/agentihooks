@@ -31,6 +31,7 @@ SNAPSHOT_MS = 5 * 60 * 1000
 SNAPSHOTS = metrics_outbox.Table(
     "ledger_snapshots",
     (("measure", "String"), ("lane", "String"), ("state", "String"), ("item", "String"), ("value", "Float64")),
+    time_index=True,
 )
 BIRTHS = (
     "CREATE TABLE IF NOT EXISTS ledger_metric_births (slug TEXT, target TEXT, at INTEGER, PRIMARY KEY (slug, target))"
