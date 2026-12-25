@@ -1,0 +1,1 @@
+The master scale step withdraws a retire ask from the inbox of the hive that holds it and passes over one whose record is gone, so a swarm that grows again after a shrink no longer fails the step on every pass and gets its master seats back.
