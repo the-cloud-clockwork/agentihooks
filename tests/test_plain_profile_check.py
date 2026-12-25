@@ -11,6 +11,7 @@ from scripts.swarm import fresh_proof
 from tests.test_bundle_rules_guard import loaded_bundle
 
 SHARED = "## Precedence\n\nFloors hold.\n\n## Code Is the Source of Truth (HARD FLOOR)\n\nNo live patch.\n\n## Security\n\nNo secret.\n"
+MANIFESTO = "# CI Manifesto\n\n## 2. Code Only\n\nNo change outside git.\n\n## 5. Non-Negotiables\n\nNo push to main.\n"
 MOVED = "rule/worktrees"
 
 
@@ -19,7 +20,9 @@ def with_plain_profile(root: Path, start: Collection[str] | None = plain_profile
     profile = root / "profiles" / plain_profile.PROFILE
     (root / ".claude" / "rules").mkdir(parents=True, exist_ok=True)
     profile.mkdir(parents=True)
+    (root / "manifestos").mkdir(exist_ok=True)
     (root / ".claude" / "CLAUDE.md").write_text(SHARED)
+    (root / "manifestos" / "CI-MANIFESTO.md").write_text(MANIFESTO)
     for name in (*plain_profile.FLOORS, MOVED):
         if name.startswith("rule/"):
             stem = name.removeprefix("rule/")
