@@ -6,7 +6,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests.hive.test_controller_launch import begin_placed
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_master_fallback_launch import master
 
@@ -46,7 +45,7 @@ def launch_master(setup: SimpleNamespace) -> "Outcome":
     consumer = orders.Consumer(setup.store.redis, "remote", runtime)
 
     def consume(_: float) -> None:
-        assert begin_placed(consumer) == 1
+        assert consumer.poll() == 1
 
     setup.launcher.sleep = consume
     return setup.launcher.spawn(SpawnRequest(setup.config, "master", name, task))
@@ -83,12 +82,12 @@ def test_a_working_master_acknowledged_for_another_host_is_still_refused(
 ) -> None:
     from dataclasses import replace
 
-    from scripts.hive.orders import Ack, Start
+    from scripts.hive.orders import Ack, LaunchOrder
     from scripts.swarm.store import SwarmError
 
     completed = setup.launcher.complete
 
-    def elsewhere(order: Start, ack: Ack) -> "Outcome":
+    def elsewhere(order: LaunchOrder, ack: Ack) -> "Outcome":
         return completed(replace(order, hive="elsewhere"), ack)
 
     monkeypatch.setattr(setup.launcher, "complete", elsewhere)
