@@ -8,7 +8,7 @@ from hooks.context import conditions, refusal_trace
 from hooks.hook_manager import BlockAction
 from scripts.trace_cli import main as trace
 
-pytestmark = [pytest.mark.unit]
+pytestmark = [pytest.mark.unit, pytest.mark.feature("guard-refusal-record")]
 
 SID = "sess-refusal-1"
 PAYLOAD = {"session_id": SID, "hook_event_name": "PreToolUse", "tool_name": "Bash"}

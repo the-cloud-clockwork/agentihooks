@@ -557,6 +557,7 @@ class TestBlockActionIntegration:
         assert result.returncode == 2
         assert "BLOCKED" in result.stderr
 
+    @pytest.mark.feature("guard-refusal-record")
     def test_a_blocked_call_leaves_one_refusal_row_naming_its_guard(self):
         key = "AKIA" + "IOSFODNN7EXAMPLE"
         result = self._run(self._bash_payload(f"echo 'KEY={key}' > /tmp/.env"))

@@ -1,4 +1,5 @@
 import sys
+from collections.abc import Callable
 
 from hooks.context import refusal_trace
 
@@ -7,11 +8,11 @@ class BlockAction(Exception):
     pass
 
 
-def leave(code):
+def leave(code: int) -> None:
     raise SystemExit(code)
 
 
-def main(run):
+def main(run: Callable[[], None]) -> None:
     try:
         run()
     # ok: hook-refusal-leaves-unrecorded

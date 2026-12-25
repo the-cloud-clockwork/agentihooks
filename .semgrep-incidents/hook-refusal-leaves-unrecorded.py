@@ -1,15 +1,16 @@
 import sys
+from collections.abc import Callable
 
 
 class BlockAction(Exception):
     pass
 
 
-def leave(code):
+def leave(code: int) -> None:
     raise SystemExit(code)
 
 
-def main(run):
+def main(run: Callable[[], None]) -> None:
     try:
         run()
     # ruleid: hook-refusal-leaves-unrecorded

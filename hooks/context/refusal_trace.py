@@ -112,13 +112,13 @@ def counts(since: str = "") -> dict[str, dict[str, Any]]:
     return found
 
 
+def _parsed(line: str) -> Any:
+    try:
+        return json.loads(line)
+    except ValueError:
+        return None
+
+
 def _rows(path: Path) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
+    parsed = (_parsed(line) for line in path.read_text(encoding="utf-8").splitlines())
+    return [row for row in parsed if isinstance(row, dict)]
