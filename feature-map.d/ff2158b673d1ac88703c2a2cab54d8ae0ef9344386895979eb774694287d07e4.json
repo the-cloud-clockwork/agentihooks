@@ -51,6 +51,8 @@
     "tests/test_clean_install_version.py::test_init_from_a_wheel_leaves_that_wheel_on_the_path",
     "tests/lifecycle/test_reinstall.py::test_an_env_file_of_the_hive_never_brings_a_session_variable_back_into_the_init",
     "tests/lifecycle/test_reinstall.py::test_a_failed_init_is_named_in_the_log_with_its_tokens_hidden",
-    "tests/swarm_ledger/test_ledger_ca.py::test_install_keeps_the_system_roots_a_hive_holds_beside_the_certificate"
+    "tests/swarm_ledger/test_ledger_ca.py::test_install_keeps_the_system_roots_a_hive_holds_beside_the_certificate",
+    "tests/lifecycle/test_timed_init_env_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/lifecycle/test_timed_init_env_check.py::test_the_check_fails_once_the_two_variables_are_only_removed"
   ]
 }
