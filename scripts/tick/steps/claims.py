@@ -194,7 +194,7 @@ def claim_view(
         graph,
         fix,
         is_claimed,
-        lambda task: True,
+        lambda task: True,  # pyright: ignore[reportUnknownLambdaType]
     )
     return tick.Claims(view, held, sorted(rows.values(), key=dispatched or tick.claim_order.key(rows, fix, doc)))
 

@@ -67,9 +67,8 @@ def test_no_worker_lane_is_given_a_held_task_and_the_free_one_is_claimed_as_befo
 def test_the_rank_pass_counts_no_held_task_as_claimable() -> None:
     found = both()
     rows = {t["id"]: t for t in found["tasks"]}
-    checks = (lambda _: True, lambda _: True)
     graph = hierarchy.project(found)[0]
-    assert dispatcher._claimable(rows, found, graph, "", set(), checks, "sw") == {"free"}
+    assert dispatcher._claimable(rows, found, graph, "", set(), "sw") == {"free"}
 
 
 @pytest.mark.feature("swarm-slave-lane-held")

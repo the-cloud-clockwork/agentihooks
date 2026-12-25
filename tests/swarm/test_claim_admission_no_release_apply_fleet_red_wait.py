@@ -5,11 +5,12 @@ checks shared across the repository. A task none of those used to admit is admit
 import json
 import subprocess
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts.swarm import readiness
+from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick.adapters import github
 
@@ -71,7 +72,7 @@ def test_a_running_swarm_admits_a_task_no_release_apply_or_fleet_red_wait_held(s
         task("tune", kind="tune", depends_on=["fix"]),
         task("fleet", pr_url=PR_URL),
     ]
-    view = readiness.Source(store, FakeLedger(doc(rows))).snapshot(SLUG)
+    view = readiness.Source(store, cast(LedgerClient, FakeLedger(doc(rows)))).snapshot(SLUG)
 
     assert view.admits(view.rows["release"]) is True
     assert view.admits(view.rows["tune"]) is True

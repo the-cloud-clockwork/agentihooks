@@ -161,13 +161,12 @@ def test_the_rank_pass_judges_each_undeferred_task_under_the_swarm_name(monkeypa
         return task["id"] != "unready"
 
     monkeypatch.setattr(readiness, "ready", ready)
-    known = {name: {"id": name} for name in ("deferred", "kept", "unreleased", "unapplied", "unready")}
+    known = {name: {"id": name} for name in ("deferred", "kept", "unready")}
     doc, graph = {"tasks": list(known.values())}, {"node": {}}
-    checks = (lambda task: task["id"] != "unreleased", lambda task: task["id"] != "unapplied")
-    claimable = dispatcher._claimable(known, doc, graph, "fx", {"deferred"}, checks, "sw")  # pyright: ignore[reportPrivateUsage]
+    claimable = dispatcher._claimable(known, doc, graph, "fx", {"deferred"}, "sw")  # pyright: ignore[reportPrivateUsage]
     assert claimable == {"kept"}
-    assert sorted(call[0] for call in calls) == ["kept", "unapplied", "unready", "unreleased"]
-    assert [call[1:] for call in calls] == [(known, doc, graph, "fx", {"slug": "sw"})] * 4
+    assert sorted(call[0] for call in calls) == ["kept", "unready"]
+    assert [call[1:] for call in calls] == [(known, doc, graph, "fx", {"slug": "sw"})] * 2
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
