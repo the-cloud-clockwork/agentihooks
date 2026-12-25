@@ -213,7 +213,7 @@ class FencedRuntime:
         )
         top = ceiling.ceiling(hive["max_agents"], reading) if hive is not None else None
         found = admission.room(reading, running, pending, top)
-        maximum = local_slots.maximum(self.store, self.slug, running + found.room)
+        maximum = local_slots.maximum(self.store, self.slug, running + found.room, lane)
         maximum = local_slots.workstation_bound(self.store, machine, lane, maximum, running, reading)
         found = admission.capped(found, running, maximum)
         return found, held, min(maximum, running + found.room)

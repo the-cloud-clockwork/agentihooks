@@ -137,21 +137,24 @@ def loaded_hives(
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
         hive["unread"] = hive["cap"] is None and reading is None
-        seats = _rooms(reading, held, used, hive)
-        hive.update(seats)
+        hive.update(_rooms(reading, held, used, hive))
         if hive["id"] == readiness.ROOT:
             counted = reports.sessions_on(store, hive["id"], reading)
-            hive[placement.SEAT_ROOMS] = seats
+            hive[placement.SEAT_ROOMS] = _rooms(reading, held, used, {**hive, "max_agents": None})
             hive["agents"] = max(hive["agents"], counted)
             hive.update(_rooms(reading, held, max(used, counted), hive))
     return hives
 
 
 def _rooms(reading: dict[str, Any] | None, held: int, used: int, hive: dict[str, Any]) -> dict[str, Any]:
-    found = admission.capped(admission.room(reading, pending=held), used, hive["max_agents"])
+    def fit(first: bool) -> admission.Room:
+        found = admission.room(reading, pending=held, first=first)
+        return found if hive["max_agents"] is None else admission.capped(found, used, hive["max_agents"])
+
+    found = fit(False)
     rooms = {"room": found.room, "refusal": admission.refusal(found), "limit": f"{found.reason}: {found.detail}"}
     if hive["prefer"]:
-        ranked = admission.capped(admission.room(reading, pending=held, first=True), used, hive["max_agents"])
+        ranked = fit(True)
         rooms[placement.FIRST_ROOM] = ranked.room
         rooms[placement.FIRST_REFUSAL] = admission.refusal(ranked)
     return rooms
@@ -535,7 +538,7 @@ class HiveLaunch:
         hives = _by_mode(config, hives, role, now)
         if lane != placement.MASTER:
             for index, hive in enumerate(hives):
-                if hive["id"] == hive_id():
+                if hive["id"] == hive_id() and not local_slots.uncapped(hive["id"], lane):
                     bound = local_slots.maximum(self.store, self.slug, hive["max_agents"])
                     taken = local_slots.held(self.store, hive["id"], self.slug, task["id"])
                     hives[index] = _local_capped(hive, taken, bound)
@@ -917,7 +920,7 @@ class HiveLaunch:
         limit = admission.room(reading, first=selected.first).room
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
-            bound = local_slots.maximum(self.store, self.slug, running + limit)
+            bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
             bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
             taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
             if taken >= bound:

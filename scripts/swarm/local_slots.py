@@ -66,10 +66,18 @@ def occupancy(store: RedisStore, machine: str) -> tuple[int, int]:
     return running, len(held)
 
 
-def maximum(store: RedisStore, slug: str, ceiling: int) -> int:
+def uncapped(machine: str, lane: str) -> bool:
+    from scripts.swarm import readiness
+
+    return machine == readiness.ROOT and lane in (MASTER, SLAVE)
+
+
+def maximum(store: RedisStore, slug: str, ceiling: int, lane: str = "") -> int:
     from scripts.hive import registry
     from scripts.swarm.commands import hive_id
 
+    if uncapped(hive_id(), lane):
+        return ceiling
     hive = registry.show(store.redis, hive_id())
     bound = min(ceiling, store.config(slug).local_max_agents)
     cap = cast(int | None, hive["max_agents"]) if hive is not None else None
