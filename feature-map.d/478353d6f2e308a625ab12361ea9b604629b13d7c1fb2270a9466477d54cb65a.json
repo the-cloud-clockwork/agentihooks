@@ -1,0 +1,12 @@
+{
+  "id": "hung-test-stacks-in-job-log",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slow-test-worker-crash",
+  "behaviour": "A test that runs out of its time limit in a parallel worker is named in the job log with the timeout banner and the stack of its thread; a worker that dies by itself shows no timeout.",
+  "seam": "Output of a parallel pytest run that loads the leg evidence plugin as both unit commands do",
+  "tests": [
+    "tests/test_ci_touched_tests.py::test_a_hung_worker_fails_before_the_step_timeout",
+    "tests/test_ci_touched_tests.py::test_a_busy_test_past_its_limit_shows_its_own_stack",
+    "tests/test_ci_touched_tests.py::test_a_worker_that_dies_by_itself_shows_no_timeout"
+  ]
+}
