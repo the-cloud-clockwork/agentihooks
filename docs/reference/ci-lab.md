@@ -464,10 +464,10 @@ waits until 15 seconds have passed since the failed one started.
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
 its grants leave when it returns (`Queue.offer`); each load forgets the offers older than the ready window with
 `Queue.prune`, one script that reads and deletes, so an offer a worker renews meanwhile stays.
-A queue job no live grade holds counts toward the busy slots only. The load reads only the slots
+A queue job no live grade holds counts toward the busy slots only. On plain Redis the load reads only the slots
 and lease start of each pending and leased job, with `Queue.slots`: HMGET in one pipeline that
-opens no transaction, so it builds no job record however long the queue grows. On NATS records the slots of the
-pending jobs come from the queue the scheduler keeps ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
+opens no transaction, so it builds no job record however long the queue grows. On NATS records it reads
+the leased jobs the same way, and the slots of the pending jobs come from the queue the scheduler keeps in memory ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
 Until the lab records measured unit durations, every estimate is the fixed `UNIT_ESTIMATE_S`.
 
 ### Load snapshot
