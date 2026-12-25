@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import install
 from scripts.hive import daemon, repositories
+from scripts.instruction_register import operator_rules
 
 HOST = "https://example.invalid/owner/"
 
@@ -25,7 +25,7 @@ def _list(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, content: str) -> None
     bundle = tmp_path / "bundle"
     bundle.mkdir(exist_ok=True)
     (bundle / "repositories.json").write_text(content)
-    monkeypatch.setattr(install, "_get_bundle_path", lambda: bundle)
+    monkeypatch.setattr(operator_rules, "linked_bundle", lambda: bundle)
 
 
 @pytest.fixture
@@ -61,7 +61,7 @@ def test_every_listed_repository_is_cloned_at_its_branch(
         "example.invalid/owner/one",
         "example.invalid/owner/two",
     ]
-    assert not (root / ".cloning").exists()
+    assert not (root / repositories.STAGING).exists()
 
 
 @pytest.mark.feature("hive-holds-listed-repositories")
@@ -148,6 +148,16 @@ def test_a_line_that_cannot_be_used_is_said_without_its_address_and_the_rest_is_
 
 
 @pytest.mark.feature("hive-holds-listed-repositories")
+@pytest.mark.parametrize("again", [_entry("other", url=f"{HOST}one"), _entry("one", url=f"{HOST}other.git")])
+def test_a_line_that_repeats_a_name_or_an_address_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], again: dict[str, str]
+) -> None:
+    _list(tmp_path, monkeypatch, json.dumps([_entry("one"), again, _entry("two")]))
+    assert [repository.name for repository in repositories.listed()] == ["one", "two"]
+    assert "hive: line 2 of repositories.json is left out" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-holds-listed-repositories")
 @pytest.mark.parametrize("content", ["{", "{}", "null"])
 def test_an_unreadable_list_is_said_and_reads_as_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str
@@ -161,9 +171,9 @@ def test_an_unreadable_list_is_said_and_reads_as_empty(
 def test_no_bundle_and_no_list_clone_nothing(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(install, "_get_bundle_path", lambda: None)
+    monkeypatch.setattr(operator_rules, "linked_bundle", lambda: None)
     repositories.hold()
-    monkeypatch.setattr(install, "_get_bundle_path", lambda: tmp_path)
+    monkeypatch.setattr(operator_rules, "linked_bundle", lambda: tmp_path)
     repositories.hold()
     assert list(root.iterdir()) == []
     assert capsys.readouterr().err == ""

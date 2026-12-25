@@ -15,7 +15,7 @@ from typing import cast
 from scripts.hive.repo_maintenance import recover
 
 FILE = "repositories.json"
-STAGING = ".cloning"
+STAGING = ".agentihooks-cloning"
 CLONES_AT_ONCE = 4
 CLONE_TIMEOUT_SECONDS = 3600
 FIELDS = {
@@ -39,11 +39,10 @@ class Repository:
 
 
 def listed() -> list[Repository]:
-    """The usable lines of the bundle's list; no bundle or no list is an empty one, and what cannot be used is said."""
     from hooks.context.profile_chain import layer_root
-    from scripts.install import _get_bundle_path
+    from scripts.instruction_register import operator_rules
 
-    bundle = cast("Path | None", _get_bundle_path())
+    bundle = operator_rules.linked_bundle()
     path = layer_root(bundle) / FILE if bundle else None
     if path is None or not path.is_file():
         return []
@@ -56,12 +55,14 @@ def listed() -> list[Repository]:
         print(f"hive: {FILE} cannot be read (it is no list)", file=sys.stderr)
         return []
     found: list[Repository] = []
+    taken: set[str] = set()
     for number, row in enumerate(cast("list[object]", rows), 1):
         repository = _parsed(row)
-        if repository is None:
-            needs = "a name, an https url without a login and a branch"
+        if repository is None or taken & {repository.name, repository.origin}:
+            needs = "a name, an https url without a login and a branch, and no name or url of a line above"
             print(f"hive: line {number} of {FILE} is left out: it needs {needs}", file=sys.stderr)
         else:
+            taken |= {repository.name, repository.origin}
             found.append(repository)
     return found
 
@@ -77,7 +78,6 @@ def _parsed(row: object) -> Repository | None:
 
 
 def without_remote(path: Path) -> bool:
-    """Whether the folder is a main checkout whose config names no origin remote."""
     from scripts.hive.daemon import ORIGIN
 
     git = path / ".git"
@@ -88,7 +88,6 @@ def without_remote(path: Path) -> bool:
 
 
 def hold() -> None:
-    """Clone each listed repository no checkout here has as its origin, recover the others, and name each failure."""
     from scripts.hive import daemon
 
     repositories = listed()
@@ -107,7 +106,7 @@ def hold() -> None:
                 recover(held[repository.origin])
             else:
                 _clone(repository, root / repository.name, staging)
-        except (OSError, subprocess.SubprocessError) as exc:
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
             print(f"hive: repository {repository.name} is not held: {_reason(exc)}", file=sys.stderr)
 
     with ThreadPoolExecutor(CLONES_AT_ONCE) as pool:

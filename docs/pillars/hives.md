@@ -374,13 +374,13 @@ on joined machines alike, so a hive takes a changed list at its next start. The 
 
 In the background, four at a time, the hive clones each listed repository that no checkout under `HIVE_REPO_ROOT` has as
 its `origin`, into `HIVE_REPO_ROOT/<name>`. A repository already held under any folder name is recovered from a stale
-garbage collection log and never cloned over. A clone under way sits in `HIVE_REPO_ROOT/.cloning` and is not listed until
+garbage collection log and never cloned over. A clone under way sits in `HIVE_REPO_ROOT/.agentihooks-cloning` and is not listed until
 it is whole. Agents start while clones run. Without a bundle or without the file, nothing is cloned.
 
 | Line on the hive's stderr | Meaning |
 |---|---|
 | `hive: repository <name> is not held: <reason>` | The clone or the recovery failed; the others go on, and the next start of the hive tries again |
-| `hive: line <n> of repositories.json is left out: ...` | The line has no name, https address without a login, or branch |
+| `hive: line <n> of repositories.json is left out: ...` | The line has no name, https address without a login, or branch, or repeats the name or address of a line above |
 | `hive: repositories.json cannot be read (<why>)` | The file is no JSON list; nothing is cloned |
 
 ```bash
