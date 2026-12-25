@@ -101,7 +101,7 @@ def test_the_task_steps_sit_at_their_sites_in_legacy_order() -> None:
 
 
 def test_a_write_step_runs_in_the_lane_it_is_given() -> None:
-    step = tasks.WriteStep("fleet red notice", tasks.REOPENS, lambda tick, get: [], lane=engine.SLOW)
+    step = tasks.WriteStep("quota notice", tasks.REOPENS, lambda tick, get: [], lane=engine.SLOW)
     assert (step.lane, tasks.WriteStep("rank pass", tasks.REOPENS, lambda tick, get: []).lane) == (
         engine.SLOW,
         CallStep.lane,

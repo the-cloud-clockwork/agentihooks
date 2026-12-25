@@ -276,7 +276,7 @@ def test_the_urgent_hold_finding_judges_urgent_tasks_under_the_swarm_name(
     slugs: list[str] = []
     with pytest.raises(Stop):
         urgent_hold.observe(store(slugs), "sw", doc, 0)
-    assert (slugs, configs) == (["sw", "sw"], [CONFIG])
+    assert (slugs, configs) == (["sw"], [CONFIG])
     assert calls == [(work, rows, doc, hierarchy.project(doc)[0], "fx", "sw")]
 
 
