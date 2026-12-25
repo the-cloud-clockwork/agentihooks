@@ -336,20 +336,20 @@ def test_an_ephemeral_hive_quiet_past_the_window_is_not_listed_while_a_lasting_o
 
 
 @pytest.mark.parametrize("reported", [True, False])
-def test_a_row_reads_its_agent_counts_at_the_latest_heartbeat_and_a_quiet_row_counts_none(
+def test_a_row_counts_every_open_session_and_its_triggered_master_and_a_quiet_row_counts_none(
     store: "RedisStore", reported: bool
 ) -> None:
-    from scripts.hive import registry
+    from scripts.hive import headroom, registry
 
-    sessions = {
-        "claude:luna": 3,
-        "codex:sol": 5,
-        "interactive:claude:luna": 1,
-        "interactive:codex:sol": 2,
-        "_executions": {"claude:luna": ["e1"]},
-    }
+    master = store.agents("sw")[0].name
+    named = {"claude": [master, "engineer@1", ""], "codex": ["dash-critic"]}
+    figures = {"cpus": 8, "load5": 1.0, "available_mb": 9000, "total_mb": 16000, "pending": 0}
+    reading = {**figures, "agents": {"claude": 3, "codex": 1}, "sessions": named}
     if reported:
-        store.redis.set(f"{registry.key('desk')}:sessions", json.dumps(sessions))
+        store.redis.set(
+            f"{registry.key('desk')}:sessions", json.dumps({"claude:luna": 3, "interactive:claude:luna": 1})
+        )
+        store.redis.set(headroom.key("desk"), json.dumps({**reading, "measured_at": NOW_MS}))
     else:
         store.redis.delete(f"{registry.key('desk')}:sessions")
     store.redis.set(f"{registry.key('pod')}:sessions", json.dumps({"claude:luna": 3}))
@@ -357,7 +357,7 @@ def test_a_row_reads_its_agent_counts_at_the_latest_heartbeat_and_a_quiet_row_co
     desk, pod = reply["data"]
     assert (desk["agents_at"], desk["agents"], desk["slots"][0]["agents"]) == (
         NOW_MS - 1000,
-        5 if reported else 0,
+        4 if reported else 1,
         3 if reported else 0,
     )
     assert (pod["agents_at"], pod["agents"], pod["slots"][0]["agents"]) == (NOW_MS - registry.LIVE_MS - 1, 0, 0)

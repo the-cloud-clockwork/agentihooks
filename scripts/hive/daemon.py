@@ -54,6 +54,7 @@ RETRY_SECONDS = (1, 2, 4, 8, 16, 30)
 WAKE_SLACK_S = 2
 UNIT = "agentihooks-hive.service"
 MEMBERS_ENV = "HIVE_MEMBERS"
+CURRENT_LOGIN = "master_login_current"
 ORIGIN = re.compile(r'\[remote "origin"\][^\[]*?\burl\s*=\s*(\S+)')
 REMOTE = re.compile(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?/?")
 ROOT = Path(__file__).resolve().parents[2]
@@ -79,6 +80,7 @@ def beat(redis: "StoreClient", local_id: str) -> None:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
     master_claude_login.prune_all()
+    fields.update(_kept_login(redis, local_id))
     logins = _pod_logins(redis, local_id, _master_login_inventory())
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
@@ -136,41 +138,43 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     registry.finished(redis, local_id, int(time.time() * 1000))
 
 
+def _offered_logins() -> dict[int, str]:
+    if master_claude_login.unusable():
+        return {}
+    return {**master_login_recovery.logins(), **master_claude_login.logins()}
+
+
+def _kept_login(redis: "StoreClient", local_id: str) -> dict[str, Any]:
+    """The record field for the current master login slot every pod of this hive shares, only when it is new or moved, so
+    a pod with an older quota reading never writes a left slot back. The slot is mirrored for this machine's launches."""
+    record: dict[str, Any] = registry.show(redis, local_id) or {}
+    shared: dict[str, Any] = record.get(CURRENT_LOGIN, {})
+    listed = {row["account"] for row in record.get("master_logins", [])}
+    found = master_claude_login.settle(_offered_logins(), shared, listed, time.time())
+    if found:
+        master_claude_login.keep_current(found)
+    return {} if found == shared else {CURRENT_LOGIN: found}
+
+
 def _master_login_inventory() -> list[dict[str, Any]]:
     from scripts import master_logins
-    from scripts.routing import reservation
 
-    if master_claude_login.unusable():
-        return []
-    offered = {**master_login_recovery.logins(), **master_claude_login.logins()}
-    now, leaves = time.time(), reservation.master_leaves()
-    ranks = master_claude_login.preferred()
-    marker = master_claude_login.slot()
-    ordered = sorted(
-        offered,
-        key=lambda number: (
-            master_claude_login.failed(number),
-            master_logins.usage(offered[number], now)[1] >= leaves,
-            ranks.get(offered[number], len(ranks)),
-            -master_logins.left(offered[number], now),
-            number != marker,
-            number,
-        ),
-    )
+    offered, now = _offered_logins(), time.time()
     return [
         {
             "harness": "claude",
             "account": offered[number],
             "slot": number,
-            "week_left": master_logins.week_left(offered[number], now),
+            "week_left": master_logins.left(offered[number], now),
         }
-        for number in ordered
+        for number in master_claude_login.in_order(offered, now)
     ]
 
 
 def _pod_logins(redis: "StoreClient", local_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The master logins of every live pod, each row naming its pod: the best of each pod first, then the second ones, so
-    both pods write the same order. Only this pod's own rows while the switch is off."""
+    both pods write the same order, and a pod whose best is the current login before the others. Only this pod's own
+    rows while the switch is off."""
     from scripts.hive import pod_owner
 
     pod = pod_identity.name()
@@ -180,8 +184,13 @@ def _pod_logins(redis: "StoreClient", local_id: str, own: list[dict[str, Any]]) 
     rows = {pod: [{**row, pod_identity.FIELD: pod} for row in own]}
     for sibling in pod_owner.siblings(redis, local_id):
         rows[sibling] = [row for row in record.get("master_logins", []) if row.get(pod_identity.FIELD) == sibling]
-    ranked = [(place, name, row) for name, held in rows.items() for place, row in enumerate(held)]
-    return [row for _, _, row in sorted(ranked, key=lambda entry: entry[:2])]
+    current = master_claude_login.kept().get("account")
+    ranked = [
+        (place > 0 or row["account"] != current, place, name, row)
+        for name, held in rows.items()
+        for place, row in enumerate(held)
+    ]
+    return [row for *_, row in sorted(ranked, key=lambda entry: entry[:3])]
 
 
 def wanted_pods() -> dict[str, int]:

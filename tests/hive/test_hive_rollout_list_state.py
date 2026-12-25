@@ -11,7 +11,9 @@ from scripts.hive import cli, registry, rollout_halts
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
 
-HIVE_LINE = "old\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
+HIVE_LINE = (
+    "old\tstale\tui=no\tworkers=0 of unknown (auto)\tagents=0\texcluded=master\theadroom=missing\trelease=unknown\n"
+)
 
 
 @pytest.fixture

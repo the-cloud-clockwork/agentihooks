@@ -652,7 +652,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 50), (1.5, 50)])
+@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 50), (1.0, 50), (0, 50)])
 def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_worker_drain_floor(
     setup: Any, monkeypatch: pytest.MonkeyPatch, five: float, week: float
 ) -> None:
@@ -679,7 +679,7 @@ def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_wor
         (80, 2.0, "2", "2% of its week"),
         (80, 1.4, "2", "1% of its week"),
         (80, 7.0, "8", "7% of its week"),
-        (1.0, 50, "2", "1% of its five hour window"),
+        (1.0, 2.0, "2", "2% of its week"),
     ],
 )
 def test_the_front_door_master_is_refused_at_the_master_floor_with_that_reason(

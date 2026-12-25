@@ -2,6 +2,7 @@
 forty minutes of silence inside a declared named wait, never a typed prompt."""
 
 import hashlib
+from typing import Any
 
 from scripts.inbox.store import DuplicateItem, InboxStore, Item
 from scripts.swarm import idle
@@ -98,6 +99,7 @@ def nudge(inbox: InboxStore, slug: str, agent: AgentRecord, provider_error: str,
     return [f"nudged stale {agent.name} through its inbox as message {item.id}"]
 
 
-def last(redis, slug: str, name: str) -> int | None:
-    raw = redis.get(idle.key(slug, LAST, name))
-    return int(raw) if raw else None
+def last_each(redis: Any, slug: str, names: list[str]) -> dict[str, int | None]:
+    """When each of ``names`` was last nudged, None for never, read in one call."""
+    raws = redis.mget([idle.key(slug, LAST, name) for name in names]) if names else []
+    return {name: int(raw) if raw else None for name, raw in zip(names, raws, strict=True)}

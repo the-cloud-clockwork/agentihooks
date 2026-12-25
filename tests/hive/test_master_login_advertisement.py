@@ -52,11 +52,11 @@ def test_beat_advertises_every_stored_login_and_the_best_legacy_account(
 @pytest.mark.parametrize(
     ("readings", "failed", "preferred", "marker", "expected"),
     [
-        ({"login": (0, 50), "spare": (0, 5)}, set(), {}, 1, "spare"),
+        ({"login": (0, 50), "spare": (0, 5)}, set(), {}, 1, "login"),
         ({"login": (0, 50), "spare": (0, 5)}, {4}, {}, 1, "login"),
         ({"login": (0, 98), "spare": (0, 97)}, set(), {"login": 0}, 1, "spare"),
         ({"login": (0, 50), "spare": (0, 5)}, set(), {"login": 0}, 1, "login"),
-        ({"login": (99, 0), "spare": (0, 20)}, set(), {}, 1, "spare"),
+        ({"login": (99, 20), "spare": (0, 0)}, set(), {}, 1, "login"),
         ({"login": (0, 5), "spare": (0, 5)}, set(), {"other": 0}, 4, "spare"),
         ({"login": (0, 5), "spare": (0, 5)}, set(), {}, 3, "login"),
     ],

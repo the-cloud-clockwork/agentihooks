@@ -1,0 +1,19 @@
+{
+  "id": "one-agent-count-per-hive",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-agent-count-everywhere",
+  "behaviour": "A hive shows one number of agents on the home page, in the Hives table of the swarm page and as agents=N in the hive list: every open Claude and Codex session its headroom reading names, in the swarm or not, masters and slaves included, plus each triggered swarm agent that reading does not hold yet, each counted once. A finished agent counts until its session is closed. A hive with no fresh reading shows its triggered swarm agents. The field agents of the reading, which feeds the agent limit, stays as it was.",
+  "seam": "scripts.hive.reports.census behind monitor.seats, api.hives.view and the hive list, over the sessions headroom.measure names",
+  "tests": [
+    "tests/swarm_ledger/test_one_agent_count.py::test_a_finished_worker_with_an_open_session_and_a_session_outside_the_swarm_count_in_all_three_places",
+    "tests/swarm_ledger/test_one_agent_count.py::test_a_triggered_agent_counts_once_before_and_after_its_session_is_read",
+    "tests/swarm_ledger/test_one_agent_count.py::test_a_finished_worker_stops_counting_once_its_session_is_closed",
+    "tests/swarm_ledger/test_one_agent_count.py::test_a_hive_with_no_fresh_reading_shows_its_triggered_agents_in_all_three_places",
+    "tests/swarm_ledger/test_one_agent_count.py::test_the_home_total_and_its_split_count_the_sessions_outside_the_swarm",
+    "tests/swarm_ledger/test_one_agent_count.py::test_a_hive_held_in_a_long_beat_keeps_its_open_sessions_in_all_three_places",
+    "tests/hive/test_headroom.py::test_measure_names_every_open_session_and_leaves_the_count_behind_the_limit_as_it_is",
+    "tests/swarm/test_one_agent_count_check.py::test_the_registered_check_passes_on_a_hive_that_names_its_sessions",
+    "tests/swarm/test_one_agent_count_check.py::test_the_check_fails_while_no_live_hive_names_its_sessions",
+    "tests/swarm/test_one_agent_count_check.py::test_the_check_fails_once_one_place_counts_on_its_own"
+  ]
+}

@@ -80,8 +80,8 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 @pytest.fixture
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.feature_checks import chart_refuses_redis
-    from scripts.hive import hive_state, join_report, master_services, registry
+    from scripts.feature_checks import chart_refuses_redis, hive_image_claude
+    from scripts.hive import headroom, hive_state, join_report, master_services, registry
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
@@ -121,12 +121,18 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         shutil, "which", lambda name, **asked: "/usr/local/bin/gws" if name == "gws" else which(name, **asked)
     )
+    node = {"cpus": 8, "load5": 1.0, "available_mb": 9000, "total_mb": 16000, "pending": 0}
+    reading = {**node, "sessions": {"claude": [""]}, "measured_at": int(time.time() * 1000)}
+    rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
     monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
+    (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
+    for name in ("LOCK", "CLAUDE"):
+        monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",

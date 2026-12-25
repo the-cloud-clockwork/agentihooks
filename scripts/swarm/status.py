@@ -243,24 +243,31 @@ def findings(
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
-def _health_rows(store, slug, agents, quiet, at):
+def _health_rows(
+    store: Any, slug: str, agents: list[AgentRecord], quiet: dict[str, int], at: int
+) -> list[dict[str, Any]]:
     latest = activity.last_events(slug)
     failed = remote_control.failures(store, slug)
+    names = [agent.name for agent in agents]
+    waits = idle.waits(store.redis, slug, names)
+    nudges = stale_nudge.last_each(store.redis, slug, names)
+    states = store.redis.mget([store.key(slug, "pane-state", name) for name in names]) if names else []
+    panes = dict(zip(names, states, strict=True))
     rows = []
     for agent in agents:
         started = launch_check.session_started_at(agent)
         last = latest.get(agent.name)
         minutes = (at - max(last, started)) // health.MINUTE_MS if last is not None else None
-        if at - started <= STARTUP_GRACE_MS or quiet_gate.declared_wait(store.redis, slug, agent.name, at):
+        if at - started <= STARTUP_GRACE_MS or quiet_gate.declared(waits[agent.name], at):
             minutes = None
-        nudged = stale_nudge.last(store.redis, slug, agent.name)
+        nudged = nudges[agent.name]
         rows.append(
             {
                 **agent.__dict__,
                 "quiet_minutes": quiet.get(agent.name),
                 "tool_quiet_minutes": minutes,
                 "last_nudge_minutes": None if nudged is None else (at - nudged) // health.MINUTE_MS,
-                "pane_state": store.redis.get(store.key(slug, "pane-state", agent.name)),
+                "pane_state": panes[agent.name],
                 "remote_control_failure": failed.get(agent.name),
             }
         )
@@ -268,8 +275,8 @@ def _health_rows(store, slug, agents, quiet, at):
 
 
 def talk_since_outcome(store: RedisStore, slug: str, rows: list[dict[str, Any]]) -> dict[str, int]:
-    marks = progress.Progress(store.redis, slug)
-    held = {row["name"]: marks.read(row["name"]) for row in rows if row.get("lane") in WORKER_LANES}
+    names = [row["name"] for row in rows if row.get("lane") in WORKER_LANES]
+    held = progress.Progress(store.redis, slug).read_each(names)
     return {name: mark.talk if mark.outcome_at else 0 for name, mark in held.items()}
 
 
@@ -377,9 +384,13 @@ def transport(agent: AgentRecord) -> dict:
     return {"push_inbox": found.push_inbox, "native_terminal_attach": found.native_terminal_attach}
 
 
-def wait_label(store: RedisStore, slug: str, agent: AgentRecord) -> str:
-    """The agent's live declared wait as its kind and target, ``bare`` for a bare wait, or ``-`` without one."""
-    held = idle.wait(store.redis, slug, agent.name)
+def wait_labels(store: RedisStore, slug: str, agents: list[AgentRecord]) -> list[str]:
+    """Each agent's live declared wait as its kind and target, ``bare`` for a bare wait, or ``-`` without one."""
+    held = idle.waits(store.redis, slug, [agent.name for agent in agents])
+    return [_wait_label(held[agent.name]) for agent in agents]
+
+
+def _wait_label(held: dict[str, Any] | None) -> str:
     if not held:
         return "-"
     on = held.get("on")

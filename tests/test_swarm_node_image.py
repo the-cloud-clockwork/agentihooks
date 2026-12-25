@@ -13,8 +13,9 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from scripts.feature_checks import worker_tools_copy
+from scripts.feature_checks import hive_image_claude, worker_tools_copy
 from scripts.swarm import fresh_proof
+from scripts.swarm.lab_start_check import CannotTell
 from scripts.swarm_v2 import worker_image
 
 
@@ -1053,3 +1054,30 @@ def test_image_tool_commands_reject_bad_checksums_without_retry(locked, tmp_path
     sleeps.assert_not_called()
     assert not (cache / herdr["sha256"]).exists()
     assert not (tmp_path / "herdr").exists()
+
+
+@pytest.mark.feature("hive-image-claude-names-opus")
+@pytest.mark.parametrize(("binary", "known"), [(b"\0claude-opus-5-6\0", True), (b"\0claude-opus-5-5\0", False)])
+def test_the_shipped_claude_check_reads_the_model_name_in_the_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, binary: bytes, known: bool
+) -> None:
+    for name, content in (("LOCK", b"{}"), ("CLAUDE", binary)):
+        (tmp_path / name).write_bytes(content)
+        monkeypatch.setattr(hive_image_claude, name, tmp_path / name)
+    assert hive_image_claude.named() is known
+    assert fresh_proof.CHECKS["hive-image-claude-names-opus"] is hive_image_claude.named
+
+
+@pytest.mark.feature("hive-image-claude-names-opus")
+def test_a_machine_without_the_worker_image_cannot_tell_which_claude_it_ships(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(hive_image_claude, "LOCK", tmp_path / "absent")
+    with pytest.raises(CannotTell, match="does not run the worker image"):
+        hive_image_claude.named()
+
+
+@pytest.mark.feature("hive-image-claude-names-opus")
+def test_the_worker_image_proof_reads_the_model_name_in_the_built_image() -> None:
+    smoke = (Path(__file__).resolve().parents[1] / "docker/swarm-node/smoke.sh").read_text()
+    assert "from scripts.feature_checks.hive_image_claude import named; assert named()" in smoke

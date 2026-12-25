@@ -361,7 +361,8 @@ projection write. `ExecutionRegistry.set_pane` projects without the cleanup; it 
 | `false`, `0`, `no` or `off` | `ExecutionRegistry.hive`, as in [the table above](#execution-reads-through-the-records-port), whatever `hosts` holds |
 
 The joined member list comes from the hive index and member records. Inside `scope.one_pass()`, as in the
-controller's pass, they are read once per pass, so each `scope.host` call with the projection read costs one `HGET`.
+controller's pass and in one run of `agentihooks swarm <id> status`, they are read once per pass, so each `scope.host`
+call with the projection read costs one `HGET`.
 Outside a pass every call reads them again.
 
 In both cases a member that is not among the joined members answers `""`, and a hive member process recognises only

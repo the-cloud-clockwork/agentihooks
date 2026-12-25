@@ -50,10 +50,11 @@ def _room(monkeypatch, **left):
 
 
 @pytest.mark.parametrize("number", [1, 2])
-def test_two_live_front_doors_share_the_preferred_stored_login(monkeypatch, rendered, number):
+def test_two_live_front_doors_share_the_current_stored_login(monkeypatch, rendered, number):
     _stored(1, "one@example.com")
     _stored(2, "two@example.com")
-    _room(monkeypatch, oneatexample_com=50.0 if number == 1 else 40.0, twoatexample_com=50.0 if number == 2 else 40.0)
+    login.keep_current({"slot": number, "account": ["oneatexample_com", "twoatexample_com"][number - 1]})
+    _room(monkeypatch, oneatexample_com=50.0 if number == 2 else 40.0, twoatexample_com=50.0 if number == 1 else 40.0)
     first, first_account = _launch_elsewhere(monkeypatch, rendered, "master@rig-1")
     (first / "live-session").write_text("keep")
     second, second_account = login.prepare(_environ(rendered, "master@doctor-1"), rendered.parent)
@@ -65,12 +66,12 @@ def test_two_live_front_doors_share_the_preferred_stored_login(monkeypatch, rend
     assert login.holders(login.root(3 - number)) == {}
 
 
-def test_a_master_launches_on_the_stored_login_with_the_most_room(monkeypatch, rendered):
+def test_a_first_master_launches_on_the_first_stored_login_not_the_one_with_the_most_room(monkeypatch, rendered):
     for number, email in ((1, "one@example.com"), (2, "two@example.com"), (3, "three@example.com")):
         _stored(number, email)
     _room(monkeypatch, oneatexample_com=10.0, twoatexample_com=70.0, threeatexample_com=30.0)
     target, found = login.prepare(_environ(rendered, "master@rig-1"), rendered.parent)
-    assert (target, found) == (login.home(2), "twoatexample_com")
+    assert (target, found) == (login.home(1), "oneatexample_com")
 
 
 def test_releasing_one_front_door_preserves_the_other_holder(monkeypatch, rendered):
@@ -93,7 +94,7 @@ def test_free_lists_logins_no_other_live_master_holds(monkeypatch, rendered):
     assert login.free("master@doctor-1") == ["twoatexample_com"]
 
 
-def test_a_master_at_98_percent_of_its_week_moves_to_the_stored_login_with_most_room(monkeypatch, rendered):
+def test_a_master_at_98_percent_of_its_week_hands_off_and_its_successor_takes_the_next_slot(monkeypatch, rendered):
     from hooks.context import quota_policy
     from hooks.context.quota_policy import Candidate
 
@@ -117,9 +118,8 @@ def test_a_master_at_98_percent_of_its_week_moves_to_the_stored_login_with_most_
     assert decision.action == "handoff"
     assert (decision.target.account, decision.target.login) == ("threeatexample_com", True)
     assert "workeratexample_com" not in {c.account for c in decision.others}
-    monkeypatch.setattr(master_logins, "left", lambda account, now: 100.0 - max(used[account][:2]))
     target, found = login.prepare(_environ(rendered, "master@rig-2"), rendered.parent)
-    assert (target, found) == (login.home(3), "threeatexample_com")
+    assert (target, found) == (login.home(2), "twoatexample_com")
 
 
 def test_a_master_at_99_percent_of_five_hours_moves_to_the_stored_login_with_most_room(monkeypatch, rendered):

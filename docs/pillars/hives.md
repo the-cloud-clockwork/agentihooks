@@ -124,8 +124,10 @@ agentihooks hive install          # user service that runs agentihooks hive run
   still on the hive it stops with their names and leaves the hive draining; run it again to keep waiting. Every step
   skips a piece that is already gone, so a rerun finishes an interrupted remove and writes nothing after a completed
   one. `OPENBAO_URL` and `OPENBAO_TOKEN` must be set.
-- `agentihooks hive list` prints one line per hive: id, `name=<name>` when the hive carries a readable name, `live` or `stale`, ui, max agents, excluded (`none` when
-  empty) and its [headroom](#headroom) reading.
+- `agentihooks hive list` prints one line per hive: id, `name=<name>` when the hive carries a readable name, `live` or `stale`, ui, its workers against max agents, `agents=<N>`, excluded (`none` when
+  empty) and its [headroom](#headroom) reading. `agents` is the number the home page and the Hives panel show for the
+  hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
+  agent the reading does not name yet. `workers` alone counts against max agents.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
@@ -1350,6 +1352,7 @@ A reading holds:
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
+| `sessions` | The agent name of every open Claude and Codex session on the machine per harness, empty for a session that carries none. A session that handed off its work stays listed until it is closed. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
 The reading expires after 30 seconds, and a reader treats one older than that as absent. With no fresh reading the
@@ -5605,6 +5608,15 @@ with a newline, and values with a single quote or backslash, which python-dotenv
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.
 `agentihooks hive setup` never copies this file into the hive settings record.
 
+**Claude version.** The image ships the claude that `docker/swarm-node/versions.lock` pins, at `/usr/local/bin/claude`.
+It is the floor: a hive with an empty home folder starts on it. After that claude updates itself into
+`~/.local/share/claude/versions`, and `~/.local/bin` comes first on the `PATH`, so agents run the updated copy, which
+stays over image changes. The image sets `DISABLE_AUTOUPDATER=1` for its own processes. The setting does not reach an
+agent: agents run in herdr panes below the ssh server, which starts each session with a new environment, the `SetEnv`
+line of `deploy/worker/start.sh` names only `PATH`, `NPM_CONFIG_PREFIX` and `AGENTIHOOKS_HOME`, and
+`hive-container.env` does not carry it. Adding it to either would stop the updates. The fresh session check
+`hive-image-claude-names-opus` fails while the shipped claude does not hold the name `claude-opus-5-6`.
+
 **Publishing the port.** The chart names the container port `ssh` and creates no Service for it. Publish it from the
 deployment overlay, for example with a LoadBalancer on a LAN address:
 
@@ -6327,14 +6339,14 @@ in place and moves the master to another hive.
 | excluded | Comma list, editable. |
 | prefer | Comma list of `role:rank`, editable. |
 | max agents | The hive's agent ceiling, editable, marked `cap` when the operator set a cap and `auto` when it is computed from the hive's own resources; empty with an `unknown` hint when there is no cap and no fresh reading. |
-| agents | Working agents against max agents, such as `1/3`: the worker sessions the hive reported at its latest heartbeat, named by the row's `agents_at`, without its interactive master sessions; a row that is not live counts none. |
+| agents | The agents on the hive beside max agents, such as `6/20`: the number the home page and `hive list` show, every open Claude and Codex session on the machine, in a swarm or not, masters and slaves included, each from its trigger until its session is closed. It can stand above max agents, which holds workers only. A hive with no fresh headroom reading shows its triggered swarm agents. |
 | slots | One line per slot: harness, account and the sessions the hive reports on it at its latest heartbeat. |
 | master | The live master running on the hive, from any swarm, or `—`. |
 | (no header) | The move master button, which moves this ledger's master to the hive. |
 
 Placement compares its own load with max agents: the worker sessions the hive reports plus this runtime's
-launching, working or suspect non-master agents on the hive that the hive has not reported yet. The panel shows only
-what the latest heartbeat reported.
+launching, working or suspect non-master agents on the hive that the hive has not reported yet. The panel's
+number counts every agent instead and takes no part in placement.
 
 - The header count reads `<live> live · <n> hives`, or `—` when the read failed.
 - The Quota header count ends with each hive's `<name> <agents>/<max agents>`, such as
@@ -6450,7 +6462,7 @@ Every answer is `{"data": ..., "revision": "<sha256 of data>"}`. A hive carries 
 `slots`, `interactive`, `repos`, `heartbeat_at`, `version`) and three computed fields:
 
 - `live`: `true` while the heartbeat is under ninety seconds old and the last finished beat under five minutes old.
-- `agents`: the placement load described under [Panel](#panel).
+- `agents`: how many agents the hive has, described under [Panel](#panel).
 - `master`: `{"slug", "name"}` of the live master on the hive, or `null`.
 
 Each slot also gains `agents`, the sessions the hive reports for that harness and account.

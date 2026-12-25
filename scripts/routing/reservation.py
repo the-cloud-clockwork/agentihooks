@@ -38,13 +38,6 @@ def primary_reserve_pct(environ: Mapping[str, str]) -> float:
         return PRIMARY_RESERVE_DEFAULT
 
 
-def master_five_floor() -> float:
-    """The five hour percent left at which a master hands off: one hundred minus the hard five hour handoff."""
-    from hooks import config
-
-    return 100.0 - config.QUOTA_HANDOFF_5H_PCT
-
-
 def master_week_floor(environ: Mapping[str, str]) -> float:
     """The week percent left at which the primary login closes: the configured reserve, or the week complement of
     the quota hook's handoff line, whichever reserves more room."""

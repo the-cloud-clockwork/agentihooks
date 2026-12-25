@@ -159,7 +159,10 @@ class Store:
             key.split(":")[-1] for key in self.redis.keys(registry.key("*")) if self.redis.hget(key, "heartbeat_at")
         ]
         state = "working" if Store.working else "starting"
-        return [SimpleNamespace(name=f"engineer@{hive}", hive=hive, lane="eng", state=state) for hive in hives]
+        return [
+            SimpleNamespace(name=f"engineer@{hive}", hive=hive, lane="eng", harness="claude", state=state)
+            for hive in hives
+        ]
 
 
 @pytest.fixture

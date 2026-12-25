@@ -35,6 +35,10 @@ def outcome_of(command: str | None) -> str:
     return next((kind for kind, pattern in OUTCOME_COMMANDS if command and pattern.search(command)), "")
 
 
+def _mark(raw: dict[str, str]) -> Mark:
+    return Mark(int(raw.get("outcome_at") or 0), raw.get("outcome", ""), int(raw.get("talk") or 0))
+
+
 class Progress:
     """Each swarm agent's progress mark, one Redis hash per agent."""
 
@@ -49,8 +53,20 @@ class Progress:
 
     def read(self, agent: str) -> Mark:
         """The agent's last outcome and its talk count since."""
-        raw = self.redis.hgetall(self.key(agent))
-        return Mark(int(raw.get("outcome_at") or 0), raw.get("outcome", ""), int(raw.get("talk") or 0))
+        return _mark(self.redis.hgetall(self.key(agent)))
+
+    def read_each(self, agents: list[str]) -> dict[str, Mark]:
+        """``read`` of each of ``agents``, with their hosts read in one call and their marks in another."""
+        from scripts.hive import scope
+
+        if not agents:
+            return {}
+        prefixes = scope.all_readings(self.redis, self.slug, agents)
+        with self.redis.pipeline(transaction=False) as pipe:
+            for agent in agents:
+                pipe.hgetall(f"{prefixes[agent]}:{self.slug}:progress:{agent}")
+            raws: list[dict[str, str]] = pipe.execute()
+        return {agent: _mark(raw) for agent, raw in zip(agents, raws, strict=True)}
 
     def talk(self, agent: str) -> int:
         """Count one talk write and return the count since the last outcome."""

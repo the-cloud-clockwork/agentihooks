@@ -11335,7 +11335,7 @@
       "id": "hive-all-master-logins",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mql-advertise",
-      "behaviour": "Hive heartbeats advertise every stored master login with its week left and retain the best legacy login; front door masters try all advertised logins, preserving legacy routes and floor refusals.",
+      "behaviour": "Hive heartbeats advertise every stored master login with its week left, the current slot first, and retain that first one as the legacy login; front door masters try all advertised logins, preserving legacy routes and floor refusals.",
       "seam": "daemon beat registry output and front door master placement through HiveLaunch selection",
       "tests": [
         "tests/hive/test_master_login_advertisement.py::test_beat_advertises_every_stored_login_and_the_best_legacy_account",
@@ -11385,7 +11385,7 @@
       "id": "hive-front-door-master-floor",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/crew-1116073743-fix-1",
-      "behaviour": "The controller's master selection refuses a Claude login only at the master floor, its week at or under the primary login reserve or its five hour window at or under the hard five hour handoff, or for a closure the worker drain floor does not explain; a login the fleet capacity rows close at the worker drain floor alone still takes the front door master on its hive master login, a missing claude slot wait names each hosting hive master login at the master floor in whole percent, a master seat two and up is checked against its own seat, and a front door master is warned to hand off only at its master floor.",
+      "behaviour": "The controller's master selection refuses a Claude login only at the master floor, its week at or under the primary login reserve, or for a closure the worker drain floor does not explain; a login the fleet capacity rows close at the worker drain floor alone still takes the front door master on its hive master login, a missing claude slot wait names each hosting hive master login at the master floor in whole percent, a master seat two and up is checked against its own seat, and a front door master is warned to hand off only at its master floor.",
       "seam": "HiveLaunch master selection closed set over the fleet AccountRoute capacity rows",
       "rules": [
         "master-closed-at-worker-drain-floor"
@@ -13422,10 +13422,10 @@
       "id": "monitor-counts-registered-seats",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2506",
-      "behaviour": "The HOME resource monitor counts every row and the total from the registered swarm seats of every swarm whose session runs, masters included, split by each seat's recorded harness, so an operator's own Claude or Codex pane outside the registry never adds to the count.",
+      "behaviour": "The HOME resource monitor counts, in every row and in the total, each open Claude and Codex session of a hive and each triggered swarm seat of every swarm, masters included, once, split by harness. A session outside the swarm counts, by the operator's order of 24 December 2026 that a hive always shows the total of its agents.",
       "seam": "scripts.swarm_ledger.api.monitor.view",
       "tests": [
-        "tests/swarm_ledger/test_api_monitor.py::test_every_row_counts_registered_seats_masters_included_never_an_unregistered_pane",
+        "tests/swarm_ledger/test_api_monitor.py::test_every_row_counts_its_open_sessions_and_its_triggered_seats_each_once",
         "tests/swarm_ledger/test_api_monitor.py::test_a_live_hive_with_no_seat_shows_zero_never_a_missing_count",
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_on_a_hive_no_longer_live_keeps_its_registered_name_and_an_unknown_hive_is_unnamed",
         "tests/swarm_ledger/test_api_monitor.py::test_a_seat_is_placed_by_its_hive_then_its_runtime_target_then_this_hive",

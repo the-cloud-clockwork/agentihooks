@@ -71,15 +71,10 @@ def quota_ignored(harness, account):
 
 
 def _master_login_blocker(name: str) -> str:
-    from scripts import master_claude_login, master_logins
-    from scripts.routing import reservation
+    from scripts import master_claude_login
 
-    now, leaves = time.time(), reservation.master_leaves()
-    if any(
-        master_logins.usage(account, now)[1] < leaves
-        and not reservation.primary_reserved(account, master_logins.week_left(account, now), os.environ)
-        for account in master_claude_login.free(name)
-    ):
+    now = time.time()
+    if any(not master_claude_login.drained(account, now) for account in master_claude_login.free(name)):
         return ""
     return "no free stored master login slot above its drain line and outside the primary reserve"
 

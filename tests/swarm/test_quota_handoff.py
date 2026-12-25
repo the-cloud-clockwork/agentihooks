@@ -192,7 +192,7 @@ def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
         ("master", "master", 97, 50, False),
         ("master", "", 10, 93, False),
         ("master", "master", 10, 98, True),
-        ("master", "master", 99, 50, True),
+        ("master", "master", 100, 50, False),
         ("master", "master-2", 10, 93, True),
         ("eng", "", 10, 93, True),
     ],

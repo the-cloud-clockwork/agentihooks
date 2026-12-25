@@ -1,3 +1,4 @@
+import math
 import os
 import time
 from collections.abc import Callable, Iterable
@@ -29,13 +30,11 @@ class Thresholds:
 
 
 def master_thresholds(thresholds: Thresholds) -> Thresholds:
-    """The front door master's warnings, only at its master floor: one hundred minus the primary login reserve of the
-    week and one hundred minus the hard five hour handoff, as the hive master selection reads them."""
+    """The front door master's warning, only at its master floor: one hundred minus the primary login reserve of the
+    week, as the hive master selection reads it. No five hour window warns it."""
     from scripts.routing import reservation
 
-    return replace(
-        thresholds, week=100 - reservation.primary_reserve_pct(os.environ), five=100 - reservation.master_five_floor()
-    )
+    return replace(thresholds, week=100 - reservation.primary_reserve_pct(os.environ), five=math.inf)
 
 
 def windows(account: capacity.Account, thresholds: Thresholds) -> list[str]:

@@ -206,10 +206,13 @@ def last_prompts(redis: Any, slug: str, names: list[str]) -> dict[str, int | Non
     return {name: int(raw) if raw else None for name, raw in _raws(redis, slug, "prompt", names).items()}
 
 
-def waited(redis, slug, name):
-    name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "waited", name, prefix))
-    return int(raw) if raw else 0
+def waited(redis: Any, slug: str, name: str) -> int:
+    return waited_each(redis, slug, [name])[name]
+
+
+def waited_each(redis: Any, slug: str, names: list[str]) -> dict[str, int]:
+    """When the last wait of each of ``names`` ended, 0 for none, read together as ``waits`` reads waits."""
+    return {name: int(raw) if raw else 0 for name, raw in _raws(redis, slug, "waited", names).items()}
 
 
 def woke(redis, slug, name):

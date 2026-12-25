@@ -23,7 +23,9 @@ def pods(monkeypatch: pytest.MonkeyPatch) -> Pods:
 
 def reading(usec: int, agents: int, at: int = NOW, **fields: Any) -> dict[str, Any]:
     pod = {"pod_total_mb": 8_000, "pod_available_mb": 5_000, "pod_cpus": 4.0, "pod_cpu_request": 2.0}
-    return {**NODE, **pod, "pod_cpu_usec": usec, "agents": {"claude": agents, "codex": 0}, "measured_at": at, **fields}
+    named = {"claude": [f"engineer@{usec}"] * agents, "codex": []}
+    counts = {"agents": {"claude": agents, "codex": 0}, "sessions": named}
+    return {**NODE, **pod, "pod_cpu_usec": usec, **counts, "measured_at": at, **fields}
 
 
 def publish(pods: Pods, pod: str, monkeypatch: pytest.MonkeyPatch, own: dict[str, Any] | None) -> list[Any]:
@@ -68,6 +70,7 @@ def test_pod_figures_add_up_and_node_figures_count_once(pods: Pods, monkeypatch:
         "pod_cpu_request": 4.0,
         "pod_load": 2.0,
         "agents": {"claude": 3, "codex": 0},
+        "sessions": {"claude": ["engineer@1", "engineer@2", "engineer@2"], "codex": []},
         "measured_at": NOW,
     }
     assert pods.redis.pttl(headroom.key(HIVE)) <= headroom.STALE_MS
