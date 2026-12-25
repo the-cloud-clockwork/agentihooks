@@ -20,11 +20,14 @@ from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of,
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
+stores_more_than_memory_holds = pytest.mark.parametrize(
+    "url", [pytest.param(True, id=pytest.HIDDEN_PARAM)], indirect=True
+)
 
 
 @pytest.fixture
-def url(tmp_path: Path) -> Iterator[str]:
-    with running(tmp_path / "nats", on_disk=True) as found:
+def url(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
+    with running(tmp_path / "nats", on_disk=getattr(request, "param", False)) as found:
         yield found
 
 
@@ -305,6 +308,7 @@ def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
 
 
 @pytest.mark.feature("swarm-record-store")
+@stores_more_than_memory_holds
 def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
     """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
     names = [key_of("large", str(number)) for number in range(110)]
@@ -317,6 +321,7 @@ def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) 
 
 
 @pytest.mark.feature("swarm-record-store")
+@stores_more_than_memory_holds
 def test_more_records_than_the_server_lets_wait_are_read(records: Records) -> None:
     """The server closes the connection of a reader for which more than 64 MiB wait."""
     names = [key_of("many", str(number)) for number in range(75_000)]
