@@ -18,6 +18,7 @@ OUTPUT = "GITHUB_OUTPUT"
 IMAGE_TOOLS = "/usr/local/bin"
 RUFF_CACHE = "RUFF_CACHE_DIR"
 TYPE_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+SEMGREP_VERSION_CHECK = "SEMGREP_ENABLE_VERSION_CHECK"
 SKIPPED = "skipped"
 SUCCESS = "success"
 
@@ -72,13 +73,15 @@ def _sandbox(settings: Settings, trees: tuple[Path, Path, Path], folder: Path, e
     """The sandbox a step of the gate's job runs in from the head tree, its env joining the whitelist under the tree
     variables, with the grader and base trees bound read only. PATH names the venv, then the folder the worker image
     installs its own tools in, then the system folders; ruff keeps its cache in the run folder, since the leased head
-    tree refuses writes, unless the step's env names another folder; and the type gate runs one checker at a time,
-    since a worker's memory holds one beside its other units, unless the step's env names another count."""
+    tree refuses writes, unless the step's env names another folder; the type gate runs one checker at a time,
+    since a worker's memory holds one beside its other units, unless the step's env names another count; and Semgrep
+    asks for no newer version, since each request waits 96 seconds without network, unless the step's env says so."""
     head_tree, base_tree, grader_tree = trees
     whitelist = {
         "PATH": tool_path(settings.venv, {}),
         RUFF_CACHE: str(folder / "ruff"),
         TYPE_WORKERS: "1",
+        SEMGREP_VERSION_CHECK: "0",
         **settings.whitelist,
         **env,
         "CI_LAB_UNIT_SLOTS": str(settings.slots),

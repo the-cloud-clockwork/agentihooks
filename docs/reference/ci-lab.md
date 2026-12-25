@@ -5868,6 +5868,8 @@ verdict.
   it. `AGENTIHOOKS_TYPE_WORKERS` is `1`, so the type gate runs one basedpyright checker at a
   time: a worker's memory holds one beside its other units, and the lease grants a worker one
   static gate of the job `type-gate` at a time, whatever its free slots.
+  `SEMGREP_ENABLE_VERSION_CHECK` is `0`: a unit has no network, and each request Semgrep makes for
+  its newest version at the end of a scan would wait 96 seconds in retries.
   `settings.whitelist` and the step's own `env` values, with their `${{ }}` expressions read
   from `settings.context`, come after these and can replace them. Neither can replace
   `RUNNER_TEMP`, `GITHUB_WORKSPACE` or `GITHUB_STEP_SUMMARY`.
