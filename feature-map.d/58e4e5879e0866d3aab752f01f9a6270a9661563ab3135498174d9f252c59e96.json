@@ -2,7 +2,7 @@
   "id": "worker-keeps-its-seat-on-a-late-look-up",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2314",
-  "behaviour": "A failed look up of the live masters alone orders no running worker off its account. The quota check of a session keeps the last answered accounts and asks again at the next tool call. When no look up has answered for two minutes since the first failure, every declared master login holds, with the accounts of the last answer. An answered look up that names the worker's account orders it away at once, and a failure after it keeps the order. A session with no id, a state that cannot be kept and a clock set back hold every declared login at once. Launches and handoff targets never use the kept answer.",
+  "behaviour": "A failed look up of the live masters alone orders no running worker off its account. The quota check of a session keeps the last answered accounts and asks again at the next tool call. When no look up has answered for two minutes since the first failure, every declared master login holds, with the accounts of the last answer. An answered look up that names the worker's account orders it away at once, and a failure after it keeps the order. A session with no id, a state that cannot be kept and a clock set back hold every declared login at once. Launches and handoff targets never use the kept answer. The fresh session check quota-late-look-up plays that on the installed code.",
   "seam": "hooks.context.quota_policy.evaluate through _held over scripts.routing.reservation.slot_gate and hooks.state_file",
   "tests": [
     "tests/routing/test_live_master_reservation.py::test_one_failed_look_up_orders_no_worker_away",
@@ -16,6 +16,11 @@
     "tests/routing/test_live_master_reservation.py::test_a_session_whose_state_cannot_be_kept_holds_every_login",
     "tests/routing/test_live_master_reservation.py::test_a_failed_look_up_still_closes_every_login_as_a_handoff_target",
     "tests/routing/test_live_master_reservation.py::test_a_session_end_forgets_the_last_answer",
-    "tests/routing/test_live_master_reservation.py::test_a_gate_tells_an_answer_from_the_wide_hold"
+    "tests/routing/test_live_master_reservation.py::test_a_gate_tells_an_answer_from_the_wide_hold",
+    "tests/routing/test_late_look_up_check.py::test_the_registered_check_passes_on_the_installed_rule",
+    "tests/routing/test_late_look_up_check.py::test_the_check_fails_on_a_wait_that_is_missing_shorter_or_longer",
+    "tests/routing/test_late_look_up_check.py::test_the_check_fails_once_the_last_answer_is_not_kept",
+    "tests/routing/test_late_look_up_check.py::test_the_check_fails_once_the_worker_line_moves",
+    "tests/routing/test_late_look_up_check.py::test_the_check_fails_once_a_launch_with_a_failed_look_up_holds_fewer_logins"
   ]
 }
