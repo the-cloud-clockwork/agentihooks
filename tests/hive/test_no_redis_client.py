@@ -62,11 +62,13 @@ def endpoint(store: Any) -> Iterator[str]:
 
 
 @pytest.mark.parametrize("path", MODULES, ids=lambda path: str(path.relative_to(ROOT)))
+@pytest.mark.feature("hive-members-without-redis")
 def test_no_hive_or_hub_module_names_the_redis_client(path: Path) -> None:
     named = {name for name in _named(path) if any(name == one or name.startswith(f"{one}.") for one in CLIENT)}
     assert named == set()
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_a_member_is_minted_refreshed_and_revoked_on_records_alone(store: Any) -> None:
     grant = auth.mint(store, "laptop")
     assert sorted(grant) == ["id", "ledger_credential", "name"]
@@ -83,6 +85,7 @@ def test_a_member_is_minted_refreshed_and_revoked_on_records_alone(store: Any) -
         auth.revoke(store, grant["id"])
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_an_invite_writes_no_redis_address(store: Any) -> None:
     fake = Bao({LIKE: {"credential": f"AGENTIHOOKS_HIVE_URL={URL}\n{OLD}"}})
     invite.invite(store, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), invite.Request("hive-ab23", RECORD, like=LIKE))
@@ -93,10 +96,12 @@ def test_an_invite_writes_no_redis_address(store: Any) -> None:
     assert "REDIS" not in written
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_a_delivery_to_a_machine_names_no_redis() -> None:
     assert [*machine.Delivery.__dataclass_fields__] == ["url", "ledger_ca"]
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_a_host_on_an_older_release_still_finds_the_field_it_reads(store: Any, endpoint: str) -> None:
     grant = auth.mint(store, "laptop")
     body = json.dumps({"ledger_credential": grant["ledger_credential"], "member": "pod-0"}).encode()
@@ -104,6 +109,7 @@ def test_a_host_on_an_older_release_still_finds_the_field_it_reads(store: Any, e
         assert json.load(response) == {"id": grant["id"], "name": "laptop", "redis_url": ""}
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_a_refresh_saves_no_redis_address_and_drops_the_one_it_held(store: Any, endpoint: str, tmp_path: Path) -> None:
     grant = auth.mint(store, "laptop")
     environ = {
@@ -120,12 +126,14 @@ def test_a_refresh_saves_no_redis_address_and_drops_the_one_it_held(store: Any, 
     assert environ["AGENTIHOOKS_HIVE_ID"] == grant["id"] and "AGENTIHOOKS_HIVE_REDIS_URL" not in environ
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_the_hive_service_opens_the_records_anew_and_no_redis_pool(store: Any) -> None:
     beating, waiting = daemon.clients(store)
     assert beating is not waiting and store not in (beating, waiting)
     assert {type(beating).__name__, type(waiting).__name__} == {"StoreClient"}
 
 
+@pytest.mark.feature("hive-members-without-redis")
 def test_a_swarm_still_on_redis_is_refused_with_the_release_that_moves_it(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
