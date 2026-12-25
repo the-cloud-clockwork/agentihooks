@@ -27,6 +27,7 @@ from hooks.context import profile_chain
 from scripts.feature_checks import (
     bundle_digests,
     bundle_skill_words,
+    chart_refuses_redis,
     connector_by_home,
     controller_slow_start,
     direct_fix_wait,
@@ -1008,6 +1009,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
     "changed-tests-one-fetch": _changed_tests_one_fetch,
+    "chart-refuses-redis": chart_refuses_redis.refused,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-ended-rows": fresh_checks.codex_ended_rows,
     "commit-close-outcome": fresh_checks.commit_close_outcome,
