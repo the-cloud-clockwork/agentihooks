@@ -685,7 +685,7 @@ def _live(tmp_path, *args):
 STEP = "Operator feature regressions and passing fixtures"
 
 
-def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(tmp_path):
+def test_live_check_default_selects_the_latest_finished_gate_run_on_dev(tmp_path: Path) -> None:
     _gh(
         tmp_path,
         'if "/workflows/test.yml/runs?" in sys.argv[2]:\n'
