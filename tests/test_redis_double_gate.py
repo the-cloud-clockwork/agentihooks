@@ -169,3 +169,13 @@ def test_the_gate_refuses_a_list_longer_than_its_base(tree: Path, landed: bool) 
     (tree / LIST).write_text("tests/test_more.py: took its place\n")
     _commit(tree)
     assert faults(tree) == []
+
+
+@pytest.mark.feature("mutation-stats-leave-out-old-file-contents")
+def test_the_gate_fails_on_an_old_list_this_clone_does_not_hold(tree: Path) -> None:
+    held = subprocess.run(["git", "rev-parse", f"HEAD:{LIST}"], cwd=tree, check=True, capture_output=True, text=True)
+    blob = held.stdout.strip()
+    _git(tree, "update-ref", "refs/remotes/origin/dev", "HEAD")
+    (tree / ".git/objects" / blob[:2] / blob[2:]).unlink()
+    with pytest.raises(AssertionError, match="does not hold"):
+        faults(tree)

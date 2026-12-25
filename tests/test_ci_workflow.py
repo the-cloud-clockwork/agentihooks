@@ -1349,7 +1349,7 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
     assert {
         *("unit", "mutation-plan", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
-        *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
+        *("mutation-stats", "coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
     } <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
