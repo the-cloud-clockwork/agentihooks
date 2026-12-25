@@ -1,6 +1,6 @@
 rules:
   - id: hook-reader-asks-leader-for-each-key
-    languages: [python]
+    languages: [generic]
     severity: ERROR
     message: >-
       The reader a hook opens must believe the leader of the records for a while. Without believed_s every single key
@@ -11,6 +11,4 @@ rules:
       include:
         - /scripts/inbox/hook_records.py
         - '**/hook-reader-asks-leader-for-each-key*.py'
-    patterns:
-      - pattern: Answering(...)
-      - pattern-not: Answering(..., believed_s=$LIFE, ...)
+    pattern-regex: 'Answering\((?:(?!believed_s=)[\s\S])*?\)[ \t]*\n'
