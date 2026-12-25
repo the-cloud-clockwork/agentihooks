@@ -23,7 +23,7 @@ CONTENT = {
     "tasks": [{"title": f"T{number}", "phase": "p1", "lane": "eng"} for number in range(6)],
 }
 CHAT = {"op": "add", "id": "m1", "thread": "chat", "text": "Seen"}
-RENAME = {"op": "phase_update", "by": "swarm", "item": "phases/p2", "fields": {"title": "Renamed"}}
+RENAME = {"op": "phase_update", "id": "r1", "by": "swarm", "item": "phases/p2", "fields": {"title": "Renamed"}}
 NOTE = {"op": "add", "id": "n1", "thread": "notes", "text": "Noted"}
 
 

@@ -20,8 +20,7 @@ def attach(
 ) -> list[Finding]:
     """Each finding with the ledger rows behind its subject, newest last, and its agent's last outcome."""
     seats = {agent["seat"]: agent["name"] for agent in agents if agent.get("seat")}
-    rows = list(events)
-    about, by = _grouped(rows, "target"), _grouped(rows, "by")
+    about, by = _grouped(events, "target"), _grouped(events, "by")
     return [_with_rows(finding, about, by, tasks, seats.get(finding.subject, finding.subject)) for finding in found]
 
 
