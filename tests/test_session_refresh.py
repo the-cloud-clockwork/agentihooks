@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import init_agent
 import pytest
@@ -23,6 +24,8 @@ def home(tmp_path):
 
 
 LAUNCHED = {refresh.LAUNCH_ENV: "1"}
+KILL, LAUNCH = ["ah", "terminate-agent", "4242"], ["ah", "init-agent", "--name", "eng-a"]
+REHEARSAL = ["ah", "init-agent", "--dry-run", "--name", "eng-a"]
 
 
 def test_due_when_a_change_lands_after_the_process_started(home):
@@ -129,6 +132,8 @@ def _restart(monkeypatch, tmp_path, kill_rc: int, live: list[str], consumed: boo
 
     def run(argv, **kwargs):
         assert kwargs == DETACHED
+        if "--dry-run" in argv:
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
         ran.append(argv)
         if consumed:
             marker.unlink(missing_ok=True)
@@ -156,6 +161,50 @@ def test_a_refused_kill_never_launches_a_second_copy(monkeypatch, tmp_path, caps
 def test_a_surviving_process_with_the_session_id_never_gets_a_resumed_copy(monkeypatch, tmp_path):
     ran = _restart(monkeypatch, tmp_path, 0, ["sid-1"], consumed=True)
     assert ran == [["ah", "terminate-agent", "4242"]]
+
+
+def _outcomes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, codes: dict[str, int]) -> list[list[str]]:
+    record = tmp_path / "native.json"
+    record.write_text(json.dumps({"exit_status": 143}))
+    monkeypatch.setenv("AGENTIHOOKS_EXIT_RECORD", str(record))
+    monkeypatch.setattr(refresh, "live_session_ids", list)
+    ran: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
+        ran.append(argv)
+        step = "rehearsal" if "--dry-run" in argv else argv[1]
+        return subprocess.CompletedProcess(argv, codes.get(step, 0), b"", b"original required profile is missing")
+
+    monkeypatch.setattr(refresh.subprocess, "run", run)
+    refresh.restart([KILL, LAUNCH], tmp_path / "closing-1", "sid-1")
+    return ran
+
+
+@pytest.mark.feature("session-refresh-never-loses-a-session")
+def test_a_resume_that_cannot_start_leaves_the_session_running(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _outcomes(monkeypatch, tmp_path, {"rehearsal": 2}) == [REHEARSAL]
+    assert not (tmp_path / "closing-1").exists()
+    said = capsys.readouterr().err
+    assert "sid-1 cannot be resumed, restart skipped" in said and "required profile is missing" in said
+
+
+@pytest.mark.feature("session-refresh-never-loses-a-session")
+def test_a_resume_that_can_start_is_rehearsed_before_the_kill(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _outcomes(monkeypatch, tmp_path, {}) == [REHEARSAL, KILL, LAUNCH]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("session-refresh-never-loses-a-session")
+def test_a_resume_that_fails_after_the_kill_says_why(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _outcomes(monkeypatch, tmp_path, {"init-agent": 2}) == [REHEARSAL, KILL, LAUNCH]
+    said = capsys.readouterr().err
+    assert "sid-1 ended and its resume failed" in said and "required profile is missing" in said
 
 
 def test_live_session_ids_lists_every_live_agent_session(monkeypatch):

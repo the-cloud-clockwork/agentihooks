@@ -79,9 +79,8 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   [Keep going past the limit](#keep-going-past-the-limit). A handoff given meanwhile is accepted and completes itself; a second
   `quick handoff` is not needed. `--adopt` from the master's own pane takes the handoff back, and so does his
   `keep going`, until he types the handoff word (see [Keep going past the limit](#keep-going-past-the-limit)). `quick relaunch master
-  --force` and `quick stop` are refused meanwhile. The close after a quota handoff waits too, a session refresh waits
-  for a later stop, and a master past its context limit whose handoff is held keeps its tools to answer him. A master
-  that has died is never held, and engineer seats have no hold.
+  --force` and `quick stop` are refused meanwhile. The close after a quota handoff waits too, and a master past its context limit
+  whose handoff is held keeps its tools to answer him. A master that has died is never held, and engineer seats have no hold.
 - A successor takes the place of one seat, so its start checks no agent cap and asks no Redis, also where one
   answers. Only a quick swarm started inside a ledger swarm holds that swarm's caps.
 - When the start fails after the session ended, the pane shows the reason, the command that starts the seat again and
