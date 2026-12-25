@@ -1,0 +1,12 @@
+{
+  "id": "lab-grade-replaces-only-a-skipped-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-authority-by-group",
+  "behaviour": "When the release gate sums up, a green lab grade takes the place of a GitHub check only when GitHub skipped that check. A check that ran and failed, or was cancelled, stays red whatever the lab says. A red or missing lab grade still fails the gate beside a green GitHub check.",
+  "seam": "scripts.ci_lab_verdict.current and the summing job of the Tests workflow",
+  "tests": [
+    "tests/test_ci_lab_verdict_current.py::test_a_green_lab_grade_never_replaces_a_red_github_check",
+    "tests/test_ci_lab_verdict_current.py::test_a_lab_grade_still_decides_beside_a_green_github_check",
+    "tests/test_ci_lab_verdict_current.py::test_gate_required_reads_the_lab_grades_through_the_reviewed_steps"
+  ]
+}

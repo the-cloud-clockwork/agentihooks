@@ -61,7 +61,7 @@ def combined(base: dict[str, dict[str, Any]], promotion: bool = True) -> dict[st
     head["test.yml"]["jobs"] = json.loads(json.dumps(jobs).replace("needs.durations.outputs.", "needs.select.outputs."))
     steps = ci_reuse.gate_steps(queue_tier=True, promotion=promotion, docs="docs" in jobs["gate-required"]["needs"])
     head["test.yml"]["jobs"]["gate-required"]["steps"] = ci_reuse.split_required(steps) if promotion else steps
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = (
         step["run"]
         .replace('["durations", "split",', '["select", "split",')

@@ -4327,10 +4327,10 @@ publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
 `python -m scripts.ci_lab_verdict current <grader root> <repo> <head> <app>` reads those checks once
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
-graded against another base publishes `failure`. `Gate — Required` does not call it yet: a gate run
-grades the workflow with the protected grader of the last promoted revision, so the announced
-`scripts/gate_protected.py` that admits the call lands after a promotion carries its announcement,
-and the workflow steps land after a promotion carries that grader.
+graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
+the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
+`success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
+never replaces a red check.
 
 On a `pull_request` run `Gate — Required` replaces the result of each authoritative job with its
 non empty `lab_<gate>` output, then requires every gate the head requires to read `success` and

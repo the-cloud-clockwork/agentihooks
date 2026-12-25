@@ -568,7 +568,7 @@ def test_only_the_canonical_reuse_protocol_is_an_allowed_transition(weakened):
     head["jobs"]["gate-required"]["needs"].extend(["reuse", "queue-baseline"])
     head["jobs"]["gate-required"]["steps"] = ci_reuse.gate_steps()
     if weakened:
-        head["jobs"]["gate-required"]["steps"][0]["run"] += "true\n"
+        head["jobs"]["gate-required"]["steps"][-1]["run"] += "true\n"
     problems = gate_protected.grade({"test.yml": base}, {}, {"test.yml": head}, {})
     assert bool(problems) == weakened, problems
 
@@ -1112,7 +1112,7 @@ def test_the_repository_aggregator_rendered_for_the_lab_grades_green() -> None:
     workflows = ci_wiring.load(_ROOT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
-    step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     assert step["run"].count(ci_reuse.GATE_LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
     assert gate_protected.grade(workflows, config, workflows, config, actors) == []
 
@@ -1367,7 +1367,7 @@ def test_typing_admission_requires_the_exact_reviewed_aggregation(docs: bool, fo
     if form != "unchanged":
         head["jobs"]["gate-required"]["steps"] = ci_reuse.typing_required(head["jobs"]["gate-required"]["steps"])
     if form == "weakened":
-        step = head["jobs"]["gate-required"]["steps"][0]
+        step = head["jobs"]["gate-required"]["steps"][-1]
         step["run"] = step["run"].replace('"type-gate", ', "")
     problems = _grade({"test.yml": head}, base={"test.yml": base})
     assert bool(problems) == (form != "canonical"), problems
@@ -1453,7 +1453,7 @@ def test_documentation_aggregation_accepts_only_the_canonical_transition(docs):
         head["jobs"]["docs"] = {"runs-on": "ubuntu-latest"}
         head["jobs"]["gate-required"]["needs"].append("docs")
     assert _grade({"test.yml": head}, base={"test.yml": base}) == []
-    head["jobs"]["gate-required"]["steps"][0]["run"] += "\necho weakened"
+    head["jobs"]["gate-required"]["steps"][-1]["run"] += "\necho weakened"
     assert _grade({"test.yml": head}, base={"test.yml": base})
 
 
@@ -1467,7 +1467,7 @@ def test_postgres_aggregation_accepts_only_the_canonical_transition(postgres):
     head["jobs"]["docs"] = {"runs-on": "ubuntu-latest"}
     head["jobs"]["gate-required"]["needs"].append("docs")
     assert _grade({"test.yml": head}, base={"test.yml": base}) == []
-    head["jobs"]["gate-required"]["steps"][0]["run"] = head["jobs"]["gate-required"]["steps"][0]["run"].replace(
+    head["jobs"]["gate-required"]["steps"][-1]["run"] = head["jobs"]["gate-required"]["steps"][-1]["run"].replace(
         '"sonar"', '"semgrep"'
     )
     assert _grade({"test.yml": head}, base={"test.yml": base})
@@ -1492,6 +1492,7 @@ def test_the_tests_gate_may_start_requiring_the_postgres_scenario_on_pull_reques
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
+    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     gate["steps"] = ci_reuse.postgres_required(gate["steps"])
     assert '"sonar", "writer-lock"]' in gate["steps"][0]["run"]
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
@@ -1505,6 +1506,7 @@ def test_the_tests_gate_may_skip_sonar_when_selection_marks_the_pull_request_tes
 
     head = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = head["test.yml"]["jobs"]["gate-required"]
+    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     steps = gate["steps"]
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
@@ -1538,6 +1540,7 @@ def test_the_tests_gate_may_require_ledger_load_when_selection_marks_a_ledger_se
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["select"]["outputs"]["ledger"] = "${{ steps.select.outputs.ledger }}"
     gate = head["test.yml"]["jobs"]["gate-required"]
+    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     gate["steps"] = ci_reuse.ledger_required(gate["steps"])
     assert '+ (if .select.outputs.ledger == "run" then ["ledger-load"] else [] end)' in gate["steps"][0]["run"]
     if weakened:
@@ -1553,6 +1556,7 @@ def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_dr
 
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = base["test.yml"]["jobs"]["gate-required"]
+    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     steps = gate["steps"]
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
@@ -1560,7 +1564,7 @@ def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_dr
     assert ci_reuse.TEST_ONLY_SONAR[0][1] in steps[0]["run"]
     assert ci_reuse.POSTGRES_REQUIRED[1] in gate["steps"][0]["run"]
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = step["run"].replace(ci_reuse.POSTGRES_REQUIRED[1], ci_reuse.POSTGRES_REQUIRED[0])
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -1709,11 +1713,11 @@ fi
 @pytest.mark.parametrize("diagnostic", [False, True])
 def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
     base = ci_wiring.load(_ROOT)
-    legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     legacy["run"] = _without_forwarded_stats(legacy["run"])
     head = copy.deepcopy(base)
     if diagnostic:
-        step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+        step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
         step["run"] = _SELECTION_DIAGNOSTIC + step["run"]
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -1734,7 +1738,7 @@ def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
 def test_selection_diagnostic_cannot_weaken_required_success(diagnostic, before, after):
     base = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     assert before in step["run"]
     step["run"] = step["run"].replace(before, after)
     if diagnostic:
@@ -2150,7 +2154,7 @@ def test_the_promotion_gate_form_is_an_allowed_transition(weakened, promotion, w
     if lost_rerun:
         head["jobs"]["gate-required"]["steps"] = ci_reuse.lost_rerun(head["jobs"]["gate-required"]["steps"])
     if weakened:
-        head["jobs"]["gate-required"]["steps"][0]["run"] += "true\n"
+        head["jobs"]["gate-required"]["steps"][-1]["run"] += "true\n"
     problems = gate_protected.grade({"test.yml": base}, {}, {"test.yml": head}, {})
     assert bool(problems) == weakened, problems
 
@@ -2579,7 +2583,7 @@ def _with_forwarded_stats(run):
 def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
     base = ci_wiring.load(_ROOT)
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_forwarded_stats(step["run"])
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -2598,7 +2602,7 @@ def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
 def test_a_weakened_forwarded_statistics_form_is_red(before, after):
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_forwarded_stats(step["run"]).replace(before, after, 1)
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}
@@ -2617,7 +2621,7 @@ def _with_collected_stats(run: str) -> str:
 def test_the_required_gate_accepts_a_stats_skip_when_the_plan_collected() -> None:
     base = ci_wiring.load(_ROOT)
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_collected_stats(step["run"])
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -2636,7 +2640,7 @@ def test_the_required_gate_accepts_a_stats_skip_when_the_plan_collected() -> Non
 def test_a_weakened_collected_statistics_form_is_red(before: str, after: str) -> None:
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_collected_stats(step["run"]).replace(before, after, 1)
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}
@@ -2647,7 +2651,7 @@ def test_a_weakened_collected_statistics_form_is_red(before: str, after: str) ->
 def test_the_forwarded_statistics_line_without_the_selection_diagnostic_is_red(prefix):
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _FORWARDED_STATS + prefix + _without_forwarded_stats(step["run"])
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}

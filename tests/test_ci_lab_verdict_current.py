@@ -138,6 +138,40 @@ def test_the_late_read_changes_only_the_lab_grades(tmp_path: Path, monkeypatch: 
     assert summed(event, current, flags) == 1
 
 
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("ran", ["failure", "cancelled"])
+def test_a_green_lab_grade_never_replaces_a_red_github_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: str, ran: str
+) -> None:
+    event, needs, flags = gate_needs("success")
+    assert summed(event, json.dumps(needs), flags) == 0
+    needs[gate]["result"] = ran
+    current, _ = read_again(tmp_path, monkeypatch, needs, "success")
+    assert summed(event, current, flags) == 1
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+@pytest.mark.parametrize(("state", "code"), [("success", 0), ("failure", 1), ("missing", 1)])
+def test_a_lab_grade_still_decides_beside_a_green_github_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, code: int
+) -> None:
+    event, needs, flags = gate_needs("success")
+    needs["lint"]["result"] = "success"
+    current, _ = read_again(tmp_path, monkeypatch, needs, state)
+    assert summed(event, current, flags) == code
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+def test_gate_required_reads_the_lab_grades_through_the_reviewed_steps() -> None:
+    from scripts import gate_protected
+
+    steps = ci_wiring.load(ROOT)["test.yml"]["jobs"]["gate-required"]["steps"]
+    [aggregate] = getattr(gate_protected, "_without_lab_refresh")(steps)
+    assert len(steps) == 6
+    assert aggregate["name"] == "Require every gate to succeed"
+
+
 @pytest.mark.feature("lab-gate-reads-late-grades")
 def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
     _, needs, _ = gate_needs("failure")

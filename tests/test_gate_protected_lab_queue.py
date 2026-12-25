@@ -110,7 +110,7 @@ def _lab(workflows: Workflows) -> dict[str, Any]:
 
 
 def _summary(workflows: Workflows) -> dict[str, Any]:
-    return workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    return workflows["test.yml"]["jobs"]["gate-required"]["steps"][-1]
 
 
 @pytest.mark.feature("protected-grader-pins-gate-names")

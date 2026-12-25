@@ -262,7 +262,7 @@ def test_the_protected_grader_accepts_only_the_exact_tiered_aggregation_and_reus
         return gate_protected.grade(base, config, head, config, policy)
 
     assert grade() == []
-    head["test.yml"]["jobs"]["gate-required"]["steps"][0]["run"] += "exit 0\n"
+    head["test.yml"]["jobs"]["gate-required"]["steps"][-1]["run"] += "exit 0\n"
     assert any("changes its steps" in problem for problem in grade())
     head["test.yml"]["jobs"]["gate-required"]["steps"] = _gate_steps(
         docs="docs" in head["test.yml"]["jobs"]["gate-required"]["needs"],

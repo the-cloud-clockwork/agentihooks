@@ -263,7 +263,7 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     policy = json.loads((root / ".github/workflows/trusted-actors.json").read_text())
     gate = workflow["jobs"]["gate-required"]
     assert not gate_protected.MUTATION_NEEDS & set(gate["needs"])
-    steps: Any = gate_protected._mutation_read(gate["steps"])
+    steps: Any = gate_protected._mutation_read(gate_protected._without_lab_refresh(gate["steps"]))
     if "sonar-prepare" in workflow["jobs"]["gate-required"]["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None

@@ -60,7 +60,7 @@ def test_the_grader_accepts_the_repository_gate_with_the_queue_ratchet_and_refus
     base = _workflows()
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
-    [step, *rest] = gate["steps"]
+    [step, *rest] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     plain = [{**step, "run": step["run"].replace(*reversed(ci_reuse.QUEUE_RATCHET_REQUIRED))}, *rest]
     base["test.yml"]["jobs"]["gate-required"]["steps"] = plain
     gate["steps"] = plain
