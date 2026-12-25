@@ -1006,9 +1006,9 @@ def test_wrapper_is_triggered_only_by_workflow_call():
     assert set(_semgrep()[True]) == {"workflow_call"}
 
 
-def test_tests_workflow_scans_pull_requests_into_dev_and_admitted_dispatches_only():
+def test_tests_workflow_scans_admitted_dispatches_only() -> None:
     tests = _workflow("test.yml")
-    assert tests[True]["pull_request"] == {"branches": ["dev"]}
+    assert "pull_request" not in tests[True]
     job = tests["jobs"]["semgrep"]
     assert job["uses"] == "./.github/workflows/semgrep.yml"
     for clause in (

@@ -2774,9 +2774,9 @@ conditions and marker lifecycle are described in
 
 ## One push per pull request
 
-In this repository the Tests workflow sets `cancel-in-progress` for
-`pull_request` events, so every push to an open pull request cancels the Tests
-run in progress and starts another. The `one-push` gate keeps a swarm worker's
+In a repository whose checks start on a pull request, every push to an open pull
+request can cancel the checks in progress and start others. In this repository
+no pull request starts the Tests workflow. The `one-push` gate keeps a swarm worker's
 pull request to one push in the normal case: the pull request opens only after
 review closes and the reviewed work is on origin, and no push lands while its
 checks still run unless one is already red.

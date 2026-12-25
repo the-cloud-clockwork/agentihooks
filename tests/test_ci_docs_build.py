@@ -8,10 +8,9 @@ pytestmark = pytest.mark.unit
 _WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
 
 
-def test_documentation_pull_requests_build_the_pages_site_without_waiting_for_lint():
+def test_the_gate_builds_the_pages_site_without_waiting_for_lint() -> None:
     workflow = yaml.safe_load(_WORKFLOW.read_text())
     pages = yaml.safe_load((_WORKFLOW.parent / "pages.yml").read_text())
-    assert workflow[True]["pull_request"]["branches"] == ["dev"]
     build = workflow["jobs"]["docs"]
     assert "lint" not in build["needs"]
     assert "docs" in workflow["jobs"]["gate-required"]["needs"]
