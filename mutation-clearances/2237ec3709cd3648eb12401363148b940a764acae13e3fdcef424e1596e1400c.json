@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__github_states:6ed4414881f3a962fcaf67cba361d38f302f3a83d11b1ebdd85abe01f03f6ea7": {
+    "reader": "standards-reader (code-reviewer sub agent)",
+    "reason": "Independent Standards ruling on Tests 47201447332 at e804333b0: the cast runs only behind the isinstance dict guard in the same conditional expression and returns its argument unchanged, so get data reads the same object."
+  }
+}

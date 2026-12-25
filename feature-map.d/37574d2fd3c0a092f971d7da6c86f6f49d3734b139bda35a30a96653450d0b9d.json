@@ -1,0 +1,13 @@
+{
+  "id": "hive-fix-close-waits",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-pending-check-write",
+  "behaviour": "swarm done --commit on a marked fix from a hive, whose login may not write the list of pending fresh session checks, leaves the task open, unclaimed and awaiting its check as a close from the workstation does; the controller's merge pass registers the check with its own login and closes the task on its receipt. A hive login still writes no receipt and adds or removes no pending check, a store that does not answer is not taken for a wait, and a merge pass whose login may not register the check says so.",
+  "seam": "scripts.swarm_ledger.ledger_tasks.fresh_refusal over scripts.swarm.fresh_proof.require, then ready.wait_fresh and ready.merge_pass",
+  "tests": [
+    "tests/swarm/test_hive_fix_close.py::test_a_fix_closed_from_a_hive_waits_and_the_merge_pass_registers_and_closes_it",
+    "tests/swarm/test_hive_fix_close.py::test_a_hive_may_not_write_a_receipt_nor_add_or_remove_a_pending_check",
+    "tests/swarm/test_hive_fix_close.py::test_a_store_that_does_not_answer_is_no_wait_and_a_refused_merge_pass_is_told",
+    "tests/swarm/test_hive_fix_close.py::test_the_hive_close_check_fails_once_the_close_or_the_merge_pass_registers_nothing"
+  ]
+}

@@ -8,8 +8,10 @@ docs/hooks/broadcast.md#channel-subscriptions for the full layering.
 
 import json
 import re
+from typing import Any
 
 from hooks.common import log
+from hooks.mcp._tools import tool
 
 _VALID_CHANNEL_NAME = re.compile(r"^[a-zA-Z0-9._-]+$")
 
@@ -23,8 +25,8 @@ def _validate_channel(channel: str) -> str | None:
     return None
 
 
-def register(mcp):
-    @mcp.tool()
+def register(mcp: Any) -> None:
+    @tool(mcp)
     def channel_publish(channel: str, message: str, severity: str = "info", ttl_seconds: int = 3600) -> str:
         """Publish a message to a named broadcast channel.
 
@@ -60,7 +62,7 @@ def register(mcp):
             log("MCP channel_publish failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def channel_list() -> str:
         """List all channels with active (non-expired) messages.
 
@@ -92,7 +94,7 @@ def register(mcp):
             log("MCP channel_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp)
     def channel_acknowledge(message_id: str, session_id: str = "") -> str:
         """Acknowledge a broadcast message — stops it from re-injecting for this session.
 
@@ -129,7 +131,7 @@ def register(mcp):
             log("MCP channel_acknowledge failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp)
     def channel_clear(channel: str = "", message_id: str = "") -> str:
         """Clear broadcast messages.
 
@@ -156,7 +158,7 @@ def register(mcp):
             log("MCP channel_clear failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp)
     def brain_refresh() -> str:
         """Force the brain adapter to re-read its source and republish to the brain channel.
 
@@ -172,7 +174,7 @@ def register(mcp):
             log("MCP brain_refresh failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def brain_status() -> str:
         """Return current brain adapter state: source type, path, entry count, channel.
 

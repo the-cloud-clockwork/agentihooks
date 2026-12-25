@@ -167,6 +167,22 @@ def test_the_checks_tell_the_master_at_half_the_time_and_at_the_deadline_once_ea
 
 
 @pytest.mark.feature("quick-time-limits")
+def test_a_short_limit_that_ended_between_two_checks_is_told_with_its_half_time(
+    folder: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(completion, "Popen", lambda *_, **__: None)
+    environ = {"AGENTIHOOKS_HOME": str(tmp_path / "home")}
+    start = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
+    held = limits.hold(str(folder), "in the next 6 minutes", start + timedelta(minutes=6), start)
+    told: list[list[str]] = []
+    for minutes in (2, 7, 12):
+        tick.checks(environ, FakeHerdr(), (start + timedelta(minutes=minutes)).timestamp())
+        told.append([str(line["text"]) for line in room.unread(folder, MASTER)])
+    assert [len(lines) for lines in told] == [0, 1, 0]
+    assert told[1][0].startswith(f"{limits.HALF}{limits.PASSED}{held.id}: due ")
+
+
+@pytest.mark.feature("quick-time-limits")
 def test_a_successor_reads_the_open_limits_in_its_brief_and_the_command_finds_them(
     folder: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

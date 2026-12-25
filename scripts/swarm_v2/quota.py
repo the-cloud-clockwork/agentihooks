@@ -8,6 +8,7 @@ import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
+from functools import cache
 from typing import TYPE_CHECKING, Any
 
 from scripts import session_bands
@@ -148,26 +149,39 @@ def _hive_reading(account: str, harness: str, reading: Any, now_ms: int) -> Obse
     return replace(observed, provider_status=EXPIRED) if reading.get("expired") else observed
 
 
-def hive_observation(redis: "Redis", account: str, harness: str, now_ms: int) -> Observation | None:
-    """The newest valid reading a live hive published for the account, matched whatever its name separators."""
-    from scripts.hive import registry
-    from scripts.routing.slots import account_key
+HiveReadings = Callable[["Redis", int], list[dict[str, Any]]]
 
-    wanted, found = account_key(f"{harness}:{account}"), list[Observation]()
+
+def hive_readings(redis: "Redis", now_ms: int) -> list[dict[str, Any]]:
+    """The quota readings each live hive published, by harness and account."""
+    from scripts.hive import registry
+
+    found: list[dict[str, Any]] = []
     for hive in registry.hives(redis):  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         live = registry.live(hive, now_ms)  # pyright: ignore[reportUnknownArgumentType]
         raw = redis.get(f"{registry.key(hive['id'])}:quota") if live else None  # pyright: ignore[reportUnknownArgumentType]
         if not isinstance(raw, str):
             continue
         try:
-            readings: dict[str, Any] = dict(json.loads(raw))
+            found.append(dict(json.loads(raw)))
         except (ValueError, TypeError):
             continue
-        found += [
-            observed
-            for slot, reading in readings.items()
-            if account_key(slot) == wanted and (observed := _hive_reading(account, harness, reading, now_ms))
-        ]
+    return found
+
+
+def hive_observation(
+    redis: "Redis", account: str, harness: str, now_ms: int, read: HiveReadings = hive_readings
+) -> Observation | None:
+    """The newest valid reading a live hive published for the account, matched whatever its name separators."""
+    from scripts.routing.slots import account_key
+
+    wanted = account_key(f"{harness}:{account}")
+    found = [
+        observed
+        for readings in read(redis, now_ms)
+        for slot, reading in readings.items()
+        if account_key(slot) == wanted and (observed := _hive_reading(account, harness, reading, now_ms))
+    ]
     return max(found, key=lambda observed: observed.observed_ms, default=None)
 
 
@@ -180,8 +194,11 @@ class QuotaObservations:
         slug: str,
         authorize: Callable[[str], Registration],
         clock: Callable[[], int] | None = None,
+        hives: HiveReadings = hive_readings,
+        published: Callable[[str], dict[str, str]] | None = None,
     ) -> None:
         self.store, self.slug, self.authorize = store, slug, authorize
+        self._hives, self._published = hives, published or self._stored
         self.clock = clock or (lambda: lease.now_ms(store))
 
     def _grant(self, token: str) -> Registration:
@@ -191,7 +208,7 @@ class QuotaObservations:
         return grant
 
     def _transact(self, key: str, decide: Callable) -> object:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             with self.store.redis.pipeline() as pipe:
@@ -203,7 +220,7 @@ class QuotaObservations:
                         writes(pipe)
                         pipe.execute()
                     return result
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 
@@ -236,12 +253,22 @@ class QuotaObservations:
 
     def latest(self, account: str, harness: str) -> Observation | None:
         """The newer of the published fleet observation and the newest live hive reading for the account."""
-        raw = self.store.redis.hget(latest_key(harness), account)
+        raw = self._published(harness).get(account)
         published = decode(raw) if raw else None
-        hive = hive_observation(self.store.redis, account, harness, self.clock())  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        hive = hive_observation(self.store.redis, account, harness, self.clock(), self._hives)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
         if published is None or (hive is not None and hive.observed_ms > published.observed_ms):
             return hive
         return published
+
+    def _stored(self, harness: str) -> dict[str, str]:
+        return self.store.redis.hgetall(latest_key(harness))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+
+    def listing(self) -> "QuotaObservations":
+        """These observations with the published and the hive readings each read once, for a listing of accounts."""
+        hives = cache(lambda: hive_readings(self.store.redis, self.clock()))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        return QuotaObservations(
+            self.store, self.slug, self.authorize, self.clock, lambda redis, now_ms: hives(), cache(self._stored)
+        )
 
     def history(self, account: str, harness: str) -> list[Observation]:
         return [decode(raw) for raw in self.store.redis.lrange(history_key(account, harness), 0, -1)]
@@ -324,13 +351,12 @@ def fleet_observations(environ: Mapping[str, str], harness: str = "claude") -> l
     """The fleet's newest observations as router cache entries; empty when the path is off or Redis is down."""
     if environ.get(FLAG) != "1":
         return []
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import redis_client
 
     try:
         found = latest_all(redis_client(environ), harness)
-    except RedisError:
+    except StoreError:
         return []
     now = time.time()
     return [

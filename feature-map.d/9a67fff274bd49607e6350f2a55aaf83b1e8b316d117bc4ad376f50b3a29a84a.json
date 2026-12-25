@@ -1,0 +1,10 @@
+{
+  "id": "one-regression-test-per-fix",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3047",
+  "behaviour": "The package development manifesto asks one regression test and its feature map entry per fix (operator answer to E11, 14 December), and no profile text, script or hook asks a regression test, a feature map entry, a Semgrep rule and mutation for each folded seam. The gates at main are unchanged.",
+  "seam": "profiles/package/manifestos/DEVELOPMENT-MANIFESTO.md section 4.1, read by every profile that carries the manifesto",
+  "tests": [
+    "tests/profiles/test_fix_protections.py::test_a_fix_is_asked_one_regression_test_and_its_feature_map_entry"
+  ]
+}

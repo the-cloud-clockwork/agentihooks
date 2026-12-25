@@ -4,18 +4,19 @@ import contextlib
 import json
 import os
 import time
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from itertools import batched, compress
 from typing import TYPE_CHECKING, Any, cast
 
+from scripts.events.config import on_records
 from scripts.inbox.record_step import Script, step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
-from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
+from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.store_steps import retire_row
@@ -74,8 +75,15 @@ DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
 MANUAL, ASSIST, DELEGATE, FULL = AUTONOMY
-SCALING = ("auto", "manual")
-AUTO_SCALING, MANUAL_SCALING = SCALING
+SCALING = ("auto", "manual", "quota")
+AUTO_SCALING, MANUAL_SCALING, QUOTA_SCALING = SCALING
+AUTOMATIC = (AUTO_SCALING, QUOTA_SCALING)
+CAP_HOLDS = {
+    "max_eng": "caps_pinned",
+    "max_ci": "caps_pinned",
+    "max_plan": "plan_cap_held",
+    "max_review": "review_cap_held",
+}
 DEFAULT_LOAD_HIGH, DEFAULT_LOAD_LOW = 1.5, 1.0
 DEFAULT_MEMORY_PER_AGENT_MB = 700
 DEFAULT_SWAP_FULL_SHARE = 0.9
@@ -168,6 +176,8 @@ class SwarmConfig:
     max_agents: int = MAX_AGENTS
     slave_effort: str = effort_range.SLAVE[1]
     slave_harness: str = ""
+    plan_cap_held: bool = False
+    review_cap_held: bool = False
 
     def __post_init__(self) -> None:
         if self.tick_mode not in TICK_MODES:
@@ -242,6 +252,15 @@ class AgentRecord:
     transport: str = ""
     remote_control: dict = field(default_factory=dict)
     desired_route_kind: str = ""
+    member: str = ""
+
+    def row(self) -> dict[str, Any]:
+        """The record as it is stored or sent. An empty ``member`` is left out, because a reader on a release that
+        predates the field refuses a row that carries it."""
+        row = asdict(self)
+        if not self.member:
+            del row["member"]
+        return row
 
 
 class RedisStore:
@@ -387,11 +406,19 @@ class RedisStore:
             int(raw.get("max_agents") or MAX_AGENTS),
             raw.get("slave_effort") or effort_range.SLAVE[1],
             raw.get("slave_harness", ""),
+            raw.get("plan_cap_held") == "True",
+            raw.get("review_cap_held") == "True",
         )
 
     def update(self, slug: str, **changes: Any) -> SwarmConfig:
+        return self.apply(slug, changes, {})
+
+    def apply(self, slug: str, changes: dict[str, Any], defaults: dict[str, Any]) -> SwarmConfig:
+        """Write the settings ``changes``, each lane cap with its hold, and the ``defaults`` no operator set, which
+        leave a hold as it is."""
         from scripts.swarm import model_catalog
 
+        changes = {**changes, **{CAP_HOLDS[cap]: True for cap in CAP_HOLDS.keys() & changes.keys()}, **defaults}
         if changes.get("state", STATES[0]) not in STATES:
             raise SwarmError(f"state must be one of {STATES}")
         if changes.get("autonomy", DELEGATE) not in AUTONOMY:
@@ -440,7 +467,7 @@ class RedisStore:
         return int(self.redis.get(f"{self.key(slug, 'claim', task)}:generation") or 0)
 
     def release_ready(self, slug: str, task: str, agent: str, generation: int, expected_ready: str | None) -> bool:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key, ready = self.key(slug, "claim", task), self.key(slug, "ready")
         with self.redis.pipeline() as pipe:
@@ -458,12 +485,11 @@ class RedisStore:
                 pipe.hdel(ready, task)
                 pipe.execute()
                 return True
-            except WatchError:
+            except Changed:
                 return False
 
     def ensure_claim(self, slug: str, agent: AgentRecord, lease_ms: int) -> bool:
-        from redis.exceptions import WatchError
-
+        from scripts.storage.errors import Changed
         from scripts.swarm import fencing
 
         key = self.key(slug, "claim", agent.task)
@@ -482,7 +508,7 @@ class RedisStore:
                 if holder is None:
                     pipe.incr(f"{key}:generation")
                 return bool(pipe.execute()[0])
-            except WatchError:
+            except Changed:
                 return False
 
     def refresh(self, slug: str, task: str, agent: str, lease_ms: int) -> bool:
@@ -502,7 +528,7 @@ class RedisStore:
         )
 
     def _if_holder(self, key: str, agent: str, action: str, task: str) -> Any:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         with self.redis.pipeline() as pipe:
             try:
@@ -512,7 +538,7 @@ class RedisStore:
                 pipe.multi()
                 action(pipe, key)
                 return bool(pipe.execute()[0])
-            except WatchError:
+            except Changed:
                 return False
 
     def authority_held(self, slug: str, task: str) -> bool:
@@ -533,6 +559,13 @@ class RedisStore:
     def handoff_envelope(self, slug, task):
         raw = self.redis.get(self.key(slug, "handoff-envelope", task))
         return json.loads(raw) if raw else None
+
+    def handoff_envelopes(self, slug: str, tasks: list[str]) -> dict[str, dict[str, Any] | None]:
+        """The handoff envelope of each of tasks, None where it has none, all read in one request."""
+        if not tasks:
+            return {}
+        values = self.redis.mget([self.key(slug, "handoff-envelope", task) for task in tasks])
+        return {task: json.loads(raw) if raw else None for task, raw in zip(tasks, values, strict=True)}
 
     def handoff(self, slug, task):
         return self.redis.get(self.key(slug, "handoff", task)) or ""
@@ -612,13 +645,17 @@ class RedisStore:
         agent: AgentRecord,
         previous: AgentRecord | None = None,
         removed: str | None = None,
-        listed_only: bool = False,
+        latest: Callable[[], AgentRecord | None] | None = None,
     ) -> None:
+        """Writes the agent's row of the list. ``latest``, asked inside the watch, names the record to write in place of
+        ``agent``, or None to write nothing."""
+
         def write(pipe: Any) -> Any:
-            if listed_only and not pipe.hexists(self.key(slug, "agents"), agent.name):
+            shown = latest() if latest else agent
+            if shown is None:
                 return
             pipe.multi()
-            self._project_row(pipe, slug, agent, previous)
+            self._project_row(pipe, slug, shown, previous)
             if removed:
                 pipe.hdel(self.key(slug, "agents"), removed)
                 pipe.hdel(self.key(slug, "hosts"), removed)
@@ -636,23 +673,44 @@ class RedisStore:
                 return False
             raw = pipe.hget(self.key(slug, "agents"), agent.name)
             row = json.loads(raw) if raw else None
+            current = AgentRecord(**row) if row else None
             written = replace(agent, state="finished") if row and _finished_life(row, agent) else agent
+            if current:
+                written = with_launch(current, agent, written)
             pipe.multi()
-            self._project_row(pipe, slug, written, AgentRecord(**row) if row else None)
+            self._project_row(pipe, slug, written, current)
             timing.timed(pipe.execute)
             return True
 
         return self._projection(slug, write, LEGACY_PROJECTION_CONTENTION)
 
+    def rename_row(self, slug: str, agent: AgentRecord, new: str) -> None:
+        """Moves the agent's row, as the list holds it now, and its task claim to its new name; a row dropped since
+        ``agent`` was read stays dropped."""
+
+        def write(pipe: Any) -> None:
+            key = self.key(slug, "agents")
+            raw = pipe.hget(key, agent.name)
+            claimed = agent.task != MASTER and self.claimant(slug, agent.task) == agent.name
+            pipe.multi()
+            if raw:
+                pipe.hset(key, new, json.dumps({**agent.row(), **json.loads(raw), "name": new}))
+                pipe.hdel(key, agent.name)
+            if claimed:
+                pipe.set(self.key(slug, "claim", agent.task), new, keepttl=True)
+            pipe.execute()
+
+        self._projection(slug, write, PROJECTION_CONTENTION)
+
     def _projection(self, slug: str, write: Callable, contention: str) -> Any:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(PROJECTION_ATTEMPTS):
             with self.redis.pipeline() as pipe:
                 try:
                     pipe.watch(self.key(slug, "agents"))
                     return write(pipe)
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError(contention)
 
@@ -660,7 +718,7 @@ class RedisStore:
         from scripts.swarm.execution import PROJECTION_OMITTED
         from scripts.tick.steps.claims import agent_status
 
-        row = {field: value for field, value in asdict(agent).items() if field not in PROJECTION_OMITTED}
+        row = {field: value for field, value in agent.row().items() if field not in PROJECTION_OMITTED}
         pipe.hset(self.key(slug, "agents"), agent.name, json.dumps(row))
         pipe.hset(self.key(slug, "hosts"), agent.name, agent.hive)
         if agent.desired_route_kind:
@@ -683,8 +741,8 @@ class RedisStore:
     def put_agent(self, slug, agent):
         self.execution_registry.put(slug, agent)
 
-    def revive_agent(self, slug: str, agent: "AgentRecord") -> None:
-        self.execution_registry.revive(slug, agent)
+    def revive_agent(self, slug: str, agent: "AgentRecord", *, taken_back: bool = False) -> None:
+        self.execution_registry.revive(slug, agent, taken_back=taken_back)
 
     def agents(self, slug):
         return self.execution_registry.agents(slug)
@@ -702,8 +760,7 @@ class RedisStore:
         A watched transaction runs first; when other registry writes keep aborting it, a compare and delete on the
         agent's own row commits instead, so only changes to this agent's row refuse the retirement. A drop carrying a
         `before` write never takes that fallback. A refused retirement leaves the agent's executions ended."""
-        from redis.exceptions import WatchError
-
+        from scripts.storage.errors import Changed
         from scripts.swarm import fencing
 
         ended = int(time.time() * 1000) if at is None else at
@@ -729,7 +786,7 @@ class RedisStore:
                     pipe.execute()
                     self._retired(slug, name, lives[0], ended)
                     return True
-                except WatchError:
+                except Changed:
                     continue
         for _ in range(0 if before is not None else PROJECTION_ATTEMPTS):
             previous = self.redis.hget(self.key(slug, "agents"), name)
@@ -745,13 +802,12 @@ class RedisStore:
 
     def _retired(self, slug: str, name: str, executions: set[str], ended: int) -> None:
         """The retirement is committed: a transport row whose delete fails here is left to the tick's sweep."""
-        from redis.exceptions import RedisError
-
         from scripts.codex_session.binding import BindingStore
         from scripts.inbox.receipts import InboxContention
+        from scripts.storage.errors import StoreError
 
         self.names.retire(name, ended)
-        with contextlib.suppress(RedisError, InboxContention):
+        with contextlib.suppress(StoreError, InboxContention):
             BindingStore(self).forget_exited(slug, executions)
 
     def _end_named(
@@ -808,7 +864,7 @@ class RedisStore:
         return spawn_counts.read(self, slug)
 
     def refund_held_claim(self, slug: str, task: str, agent: str, generation: int) -> bool:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key, lives = self.key(slug, "claim", task), self.key(slug, "started-lives")
         pending = self.key(slug, "pending-lives")
@@ -836,7 +892,7 @@ class RedisStore:
                         pipe.hincrby(lives, task, -1)
                     pipe.execute()
                     return True
-                except WatchError:
+                except Changed:
                     continue
         return False
 
@@ -1209,19 +1265,24 @@ def redis_url(environ):
     return environ.get("AGENTIHOOKS_SWARM_REDIS_URL") or DEFAULT_URL
 
 
-def redis_client(environ=None):
+def child_environ(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
+    """environ for a child process, with the Redis this process uses named, unless its keys follow the gate to NATS."""
+    return dict(environ) if on_records(environ) else {**environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(environ)}
+
+
+def redis_client(environ: Any = None) -> Any:
     import os
 
-    import redis
-
     import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
+    from scripts.storage.errors import LoginRefused
+    from scripts.storage.redis_backend import redis
 
     environ = os.environ if environ is None else environ
     _adopt_saved_member(environ)
     url = redis_url(environ)
     try:
         return _pinged(redis, url)
-    except redis.AuthenticationError:
+    except LoginRefused:
         if url != environ.get("AGENTIHOOKS_HIVE_REDIS_URL"):
             raise
     return _hive_recovered(redis, environ, url)
@@ -1242,8 +1303,9 @@ def _adopt_saved_member(environ):
         environ.update(saved)
 
 
-def _hive_recovered(redis, environ, refused):
+def _hive_recovered(redis: Any, environ: Any, refused: str) -> Any:
     from scripts.hive import auth, cli
+    from scripts.storage.errors import LoginRefused
 
     # One refresh per host: a second would retire the password the first just saved.
     with cli.refresh_lock(environ):
@@ -1251,7 +1313,7 @@ def _hive_recovered(redis, environ, refused):
         if saved not in (None, refused):
             try:
                 client = _pinged(redis, saved)
-            except redis.AuthenticationError:
+            except LoginRefused:
                 pass
             else:
                 environ.update(cli.saved_member(environ))
@@ -1259,24 +1321,26 @@ def _hive_recovered(redis, environ, refused):
         try:
             cli.refresh_env(environ)
         except auth.HiveError as exc:
-            raise redis.AuthenticationError(
-                f"the hive Redis credential was refused and the hive refused a refresh ({exc})"
-            ) from exc
+            raise LoginRefused(f"the hive Redis credential was refused and the hive refused a refresh ({exc})") from exc
     return _pinged(redis, environ["AGENTIHOOKS_HIVE_REDIS_URL"])
 
 
 @lru_cache(maxsize=8)
 def _pooled_client(factory: Callable[..., Any], url: str, _pid: int) -> Any:
-    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10))
+    return following(factory(url, decode_responses=True, socket_connect_timeout=3, socket_timeout=10), url)
 
 
-def following(client: Any) -> Any:
-    """client, or one that follows the swarm's keys to NATS in a process that has the records switched on."""
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+def following(client: Any, url: str = DEFAULT_URL) -> Any:
+    """client, or one that follows the swarm's keys to NATS in a process that is on the records. url is the address
+    client was opened at; one that is not the default was named, as the process's own settings may not say."""
+    if not on_records(os.environ if url == DEFAULT_URL else {**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": url}):
         return client
     if hook_process.active:
         return hook_process.follow(client)
-    from scripts.inbox import record_client
+    try:
+        from scripts.inbox import record_client
+    except ImportError as error:
+        raise hook_process.lacking(error) from error
 
     return record_client.StoreClient(client, record_client.open_records)
 
@@ -1290,28 +1354,28 @@ def _pinged(redis, url):
 def shared_client() -> Any:
     """The client of a reader that goes on without the swarm's keys: the one at REDIS_URL, or the store's own, which
     follows the keys to NATS, in a process that has the records switched on. None when nothing answers."""
-    if os.environ.get("AGENTIHOOKS_SWARM_STORE") != "records":
+    if not on_records():
         from hooks._redis import get_redis
 
         return get_redis()
-    import redis
+    from scripts.storage.errors import StoreError
 
     try:
         return redis_client()
-    except redis.RedisError:
+    except StoreError:
         return None
 
 
-def connect(environ=None):
-    import redis
+def connect(environ: Any = None) -> RedisStore:
+    from scripts.storage.errors import StoreError
 
     try:
         return RedisStore(redis_client(environ))
-    except redis.RedisError as exc:
+    except StoreError as exc:
         raise Unreachable(f"Redis is unreachable ({exc}); the swarm refuses to run without it") from exc
 
 
 def store_errors() -> tuple[type[BaseException], ...]:
-    import redis
+    from scripts.storage.errors import StoreError
 
-    return (redis.RedisError,)
+    return (StoreError,)

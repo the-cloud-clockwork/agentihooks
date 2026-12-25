@@ -2,8 +2,7 @@ import json
 import time
 from typing import Any
 
-from redis import RedisError
-
+from scripts.storage.errors import StoreError
 from scripts.swarm_ledger import ports
 
 from . import resources, schemas
@@ -83,8 +82,7 @@ def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
         sessions: dict[str, Any] = (
             json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}") if hive["live"] else {}
         )
-        if hive["name"] == hive["id"]:
-            hive["name"] = (ports.hive().auth.member(store.redis, hive["id"]) or {}).get("name") or hive["id"]
+        hive["name"] = ports.hive().hive_names.called(store.redis, hive)
         hive["agents_at"] = hive["heartbeat_at"]
         hive["agents"] = beaten(sessions)
         hive["master"] = leads.get(hive["id"])
@@ -101,6 +99,12 @@ def one(store: object, hive_id: str, now_ms: int) -> dict:
     return found
 
 
+def worded(store: Any, refused: Exception) -> str:
+    """A hive refusal as the page shows it, each hive by name."""
+    named = ports.hive().hive_names
+    return named.worded(str(refused), named.by_id(store.redis))
+
+
 def _write(handler: object, services: Services, store: object, hive_id: str, payload: dict) -> None:
     principal = _principal(handler, services)
     if principal is None:
@@ -113,7 +117,7 @@ def _write(handler: object, services: Services, store: object, hive_id: str, pay
     try:
         registry.update(store.redis, hive_id, pairs(payload))
     except HiveError as exc:
-        raise APIError(400, "schema_invalid", str(exc)) from None
+        raise APIError(400, "schema_invalid", worded(store, exc)) from None
 
 
 def route(handler: object, services: Services, parts: list, read_body: BodyReader) -> dict:
@@ -123,11 +127,14 @@ def route(handler: object, services: Services, parts: list, read_body: BodyReade
         raise APIError(405, "method_not_allowed", "Use GET, or PATCH on one hive")
     try:
         store, now_ms = services.swarm.store(), int(time.time() * 1000)
-        if handler.command == "PATCH":
-            _write(handler, services, store, parts[1], read_body(handler, services))
-        data = one(store, parts[1], now_ms) if len(parts) == 2 else view(store, now_ms)
-    except (SwarmError, HiveError) as exc:
+        try:
+            if handler.command == "PATCH":
+                _write(handler, services, store, parts[1], read_body(handler, services))
+            data = one(store, parts[1], now_ms) if len(parts) == 2 else view(store, now_ms)
+        except HiveError as exc:
+            raise APIError(503, "storage_error", worded(store, exc)) from None
+    except SwarmError as exc:
         raise APIError(503, "storage_error", str(exc)) from None
-    except RedisError:
+    except StoreError:
         raise APIError(503, "storage_error", "The swarm store is unreachable") from None
     return {"data": data, "revision": resources.revision(data)}

@@ -8,11 +8,13 @@ manual one and the tick still fills its seats.
 """
 
 import json
+from typing import Any
 
 from scripts.inbox.seats import seat_address
-from scripts.inbox.store import CLOSED, InboxStore
+from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
-from scripts.swarm.store import MASTER
+from scripts.swarm.capacity import SCALED_LANES
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import master_fill, masters
 from scripts.swarm_v2.masters_channel import SWARM, MastersChannel
 
@@ -57,8 +59,8 @@ def rule(redis, slug: str) -> str:
     return redis.hget(masters.MasterSeats(redis).key(slug), RULE) or ""
 
 
-def working(agents: list) -> list:
-    return [a for a in agents if a.lane != MASTER and a.state != "finished"]
+def working(agents: list[AgentRecord]) -> list[AgentRecord]:
+    return [a for a in agents if a.lane in SCALED_LANES and a.state != "finished"]
 
 
 def wanted(rule: str, agents: list) -> int:
@@ -72,10 +74,11 @@ def stepped(step: int, agents: list) -> int:
     return 1 + len(working(agents)) // step
 
 
-def run(slug: str, config, store, runtime, doc: dict, now_ms: int) -> list[str]:
+def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int) -> list[str]:
     seats, found = masters.MasterSeats(store.redis), rule(store.redis, slug)
     if not (found or config.masters_step) or config.state in ENDED:
-        store.redis.hdel(seats.key(slug), masters.RETIRED)
+        _withdraw_asks(store, json.loads(store.redis.hget(seats.key(slug), RETIRING) or "{}"), "master scaling is off")
+        store.redis.hdel(seats.key(slug), masters.RETIRED, RETIRING)
         return master_fill.run(slug, config, store, runtime, doc, now_ms)
     agents = [a for a in store.agents(slug) if a.state != "finished"]
     want = wanted(found, agents) if found else stepped(config.masters_step, agents)
@@ -131,22 +134,24 @@ def _ask(slug, store, occupied, retiring, indexes, want, now_ms):
     return actions
 
 
-def _retire(slug, store, address, asked, now_ms):
+def _retire(slug: str, store: RedisStore, address: str, asked: list[Any] | None, now_ms: int) -> str:
     """asked is [ask time, ask item id] when the seat's master was asked to hand off, else None."""
-    inbox, lead, seat_name = InboxStore(store.redis), _address(slug, 1), address.removesuffix(f"@{slug}")
+    controller, lead, seat_name = InboxStore(store.redis), _address(slug, 1), address.removesuffix(f"@{slug}")
     ask_id = asked[1] if asked else ""
     masters.MasterSeats(store.redis).retire(slug, address, now_ms)
     text = store.handoff(slug, seat_name)
     if text:
-        inbox.send(SENDER, lead, HANDED.format(address=address, slug=slug) + text)
+        controller.send(SENDER, lead, HANDED.format(address=address, slug=slug) + text)
         store.clear_handoff(slug, seat_name)
-    for item in inbox.inbox(address):
-        if item.state in CLOSED:
-            continue
-        if item.id == ask_id:
-            inbox.withdraw(item.id, SENDER, f"master seat {address} retired")
-        else:
-            inbox.redirect(item.id, SENDER, lead, f"master seat {address} retired")
+    reason = f"master seat {address} retired"
+    for inbox in controller.worlds():
+        for item in inbox.inbox(address):
+            if item.state in CLOSED:
+                continue
+            if item.id == ask_id:
+                inbox.withdraw(item.id, SENDER, reason, expected_address=address)
+            else:
+                inbox.redirect(item.id, SENDER, lead, reason, expected_address=address)
     if not asked:
         return f"closed empty master seat {address}"
     seconds = (now_ms - asked[0]) // 1000
@@ -167,10 +172,14 @@ def _retire_early(slug, store, doc, address, asked, now_ms):
     return action
 
 
-def _withdraw_asks(store, retiring):
-    inbox = InboxStore(store.redis)
+def _withdraw_asks(store: RedisStore, retiring: dict[str, list[Any]], why: str = "the swarm grew again") -> None:
     for address, (_, ask_id) in retiring.items():
-        inbox.withdraw(ask_id, SENDER, f"the swarm grew again, so seat {address} stays", expected_address=address)
+        reason = f"{why}, so seat {address} stays"
+        for inbox in InboxStore(store.redis).worlds():
+            try:
+                inbox.withdraw(ask_id, SENDER, reason, expected_address=address)
+            except Gone:
+                continue
 
 
 def _withdraw_wanted_again(slug, store, key, retiring, want):

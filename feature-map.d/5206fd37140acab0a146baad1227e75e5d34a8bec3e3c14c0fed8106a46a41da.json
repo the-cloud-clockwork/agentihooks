@@ -1,0 +1,13 @@
+{
+  "id": "mcp-disclosure-reload",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "One watcher per serving process reloads a changed home, reports the list changes once and adds a notice to later answers; the cache of homes is bounded and drops a removed home.",
+  "seam": "scripts.mcp_serving.watch.refresh and hooks.mcp._library.Library",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_a_changed_home_is_served_anew_with_a_notice_and_reported_once",
+    "tests/test_mcp_disclosure.py::test_a_skill_file_changed_since_its_listing_is_refused_once_and_then_served_new",
+    "tests/test_mcp_disclosure.py::test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only_built",
+    "tests/test_mcp_disclosure.py::test_the_library_keeps_the_homes_last_asked_for_and_drops_a_removed_one"
+  ]
+}

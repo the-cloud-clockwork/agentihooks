@@ -1,0 +1,19 @@
+{
+  "id": "codex-planner-outbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-planner-outbox-writable",
+  "behaviour": "A Codex planner queues messages while the store is away and replays them afterwards, in order and once, while its repository and the rest of the AgentiHooks home stay read only. The outbox lives in its own folder, which the planner launch creates and grants; records an older release left in the home root are kept and replay first, once.",
+  "seam": "scripts.inbox.outbox queue and flush, scripts.swarm.runtime.codex_plan_mode and the plan lane of HerdrRuntime.spawn, and the planner-sandbox proof",
+  "tests": [
+    "tests/swarm/test_codex_planner_outbox.py::test_spawn_creates_and_grants_the_outbox_folder_and_not_the_home_root",
+    "tests/inbox/test_outbox_folder.py::test_every_outbox_file_lives_in_one_folder_of_the_home",
+    "tests/inbox/test_outbox_folder.py::test_records_of_the_old_path_replay_first_and_once",
+    "tests/inbox/test_outbox_folder.py::test_a_send_waits_behind_the_records_of_the_old_path",
+    "tests/inbox/test_outbox_folder.py::test_a_move_cut_short_before_the_old_file_went_sends_nothing_twice",
+    "tests/inbox/test_outbox_folder.py::test_nothing_replays_while_an_older_release_holds_its_lock",
+    "tests/inbox/test_outbox_folder.py::test_a_queue_another_process_removes_before_the_read_counts_as_empty",
+    "tests/inbox/test_outbox_folder.py::test_a_read_only_home_still_queues_and_replays_and_leaves_the_old_records",
+    "tests/swarm/test_fresh_checks.py::test_the_planner_outbox_check_fails_once_the_folder_is_not_granted_or_old_records_stay_behind",
+    "tests/test_ci_proofs.py::test_the_planner_sandbox_proof_runs_hosted_with_the_pinned_codex_and_refuses_a_skip"
+  ]
+}

@@ -12,9 +12,9 @@ PUBLIC = "redis://hive.example:6380/2"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -85,9 +85,9 @@ def test_a_refusal_with_another_cause_stays_a_403(port, monkeypatch):
 
 
 def test_any_redis_error_on_the_credential_lookup_is_a_refusal(admin, port, monkeypatch):
-    from redis.exceptions import RedisError
+    from redis.exceptions import InvalidResponse
 
-    monkeypatch.setattr(admin, "hget", _raises(RedisError("unknown reply from the server")))
+    monkeypatch.setattr(admin, "hget", _raises(InvalidResponse("unknown reply from the server")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (
         403,
@@ -104,10 +104,12 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.REDIS_STALLED})
 
 
-def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound(admin):
+def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound() -> None:
+    import fakeredis
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
+    admin: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
     admin.set_retry(Retry(NoBackoff(), 3))
     early = admin.connection_pool.get_connection()
     admin.connection_pool.release(early)

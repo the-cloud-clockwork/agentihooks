@@ -84,6 +84,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
     assert authority.PROFILES == {
         "read": {"contents": "read"},
         "read-actions": {"actions": "read", "contents": "read"},
+        "read-checks": {"actions": "read", "checks": "read", "contents": "read"},
         "read-pull-requests": {"actions": "read", "contents": "read", "pull-requests": "read"},
         "dispatch": {"actions": "write"},
         "write-actions": {"actions": "write", "contents": "read"},
@@ -91,6 +92,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
         "write-contents": {"contents": "write"},
         "write-issues": {"contents": "read", "issues": "write"},
         "write-packages": {"contents": "read", "packages": "write"},
+        "publish-charts": {"actions": "read", "checks": "read", "contents": "read", "packages": "write"},
     }
     maps = [json.dumps(profile, sort_keys=True) for profile in authority.PROFILES.values()]
     assert len(set(maps)) == len(maps)
@@ -196,10 +198,6 @@ def test_the_secret_catalogue_names_the_public_job_secrets_and_existing_apps() -
             "CF_ACCESS_CLIENT_ID",
             "CF_ACCESS_CLIENT_SECRET",
             "CHANGELOG_LITELLM_KEY",
-            "CI_LAB_FLAKES_ACCESS_KEY",
-            "CI_LAB_FLAKES_BUCKET",
-            "CI_LAB_FLAKES_ENDPOINT",
-            "CI_LAB_FLAKES_SECRET_KEY",
             "DOCS_SANITY_KEYWORDS",
             "SONAR_HOST_URL",
             "SONAR_READ_TOKEN",
@@ -212,6 +210,22 @@ def test_the_secret_catalogue_names_the_public_job_secrets_and_existing_apps() -
         "TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY",
         "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY",
     }
+
+
+@pytest.mark.feature("protected-execution-named-secrets")
+@pytest.mark.parametrize("setting", ["ACCESS_KEY", "BUCKET", "ENDPOINT", "SECRET_KEY"])
+def test_a_public_job_naming_a_lab_store_credential_is_refused(setting: str) -> None:
+    secret = f"CI_LAB_FLAKES_{setting}"
+    job = {
+        "runs-on": "anton-oss-light",
+        "permissions": {"contents": "read"},
+        "steps": [{"run": "make", "env": {"KEY": "${{ secrets." + secret + " }}"}}],
+    }
+    assert report.coverage_problems(report.inventory({"tests.yml": {"jobs": {"flake-budget": job}}})) == [
+        f"tests.yml/flake-budget: {secret} is outside the named secret catalogue"
+    ]
+    with pytest.raises(ValueError, match=secret):
+        authority.Authority("read", frozenset({secret}))
 
 
 @pytest.mark.feature("protected-execution-named-secrets")
@@ -480,8 +494,9 @@ def test_the_authority_report_fails_on_an_unrepresented_job_or_executor(
     (folder / "notes.txt").write_text("ignored")
     assert report.main(["--root", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        "Execution authority: 1 public jobs, 1 beyond the read profile, 1 with their own permissions, 0 profiles, "
-        "1 secret consumers, 1 named secrets, 3 problems",
+        "Execution authority: 2 public jobs, 1 beyond the read profile, 1 with their own permissions, 1 profiles, "
+        "2 secret consumers, 3 named secrets, 3 problems",
+        "read: 1 public jobs",
         "::error::deploy.yml/ship: its permissions have no protected profile",
         "::error::execute: its permissions are not a protected profile",
         "::error::execute: secret or write authority runs only behind the trusted admission guard",

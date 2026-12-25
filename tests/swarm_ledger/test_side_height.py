@@ -13,6 +13,7 @@ __all__ = ["browser", "tab"]
 
 
 @pytest.mark.parametrize("width", [1300, 390])
+@pytest.mark.browser
 def test_tab_body_ends_at_the_window_bottom_and_side_panels_do_not_scroll(tab, width):
     tab.set_viewport_size({"width": width, "height": 600})
     tab.get_by_role("tab", name="Swarm").click()

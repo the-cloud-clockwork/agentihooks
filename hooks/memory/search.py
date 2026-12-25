@@ -3,24 +3,26 @@
 import json
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Any
 
 from hooks.memory import embeddings
-from hooks.memory.api.ingest import Grant
+from hooks.memory.api.ingest import Grant, shown
 from hooks.memory.catalog import COUNT, COUNTER, Catalog, Conflict
 from hooks.memory.chunking import locator
 from hooks.memory.embeddings import Embedder, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker
 
 SCOPED = (
-    "SELECT s.record FROM search_chunk s JOIN chunk_cutover c ON c.access_domain = s.access_domain "
+    "SELECT s.record, EXISTS (SELECT 1 FROM session_event e WHERE e.access_domain = s.access_domain "
+    "AND e.session_uid = s.session_uid AND e.project_id IS NOT NULL) "
+    "FROM search_chunk s JOIN chunk_cutover c ON c.access_domain = s.access_domain "
     "AND c.session_uid = s.session_uid AND c.chunker_version = s.chunker_version "
     "JOIN session_record r ON r.access_domain = s.access_domain AND r.session_uid = s.session_uid "
     "WHERE s.access_domain = ? AND r.state = 'retained' AND NOT EXISTS (SELECT 1 FROM session_event e "
     "WHERE e.access_domain = s.access_domain AND e.session_uid = s.session_uid AND e.project_id IS NOT NULL "
-    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM session_event e "
-    "WHERE e.access_domain = s.access_domain AND e.session_uid = s.session_uid "
-    "AND e.project_id IN (SELECT value FROM json_each(?))) "
+    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) "
     "ORDER BY s.session_uid, s.source_generation, s.first_sequence, s.chunk_id"
 )
 VECTORS = (
@@ -70,19 +72,34 @@ def parse(text: str) -> tuple[list[str], list[str]]:
     return phrases, terms
 
 
-def _matched(chunk: dict, units: list[tuple[str, bool]]) -> list[str]:
+def _matched(chunk: dict[str, Any], units: list[tuple[str, bool]]) -> list[str]:
     text = chunk["preview"].lower()
     words = set(tokens(chunk["preview"]))
     return [unit for unit, phrase in units if (unit in text if phrase else unit in words)]
 
 
-def lexical(chunks: list[dict], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
+def _event(chunk: dict[str, Any]) -> tuple[str, ...]:
+    return chunk["session_uid"], chunk["source_generation"], *(item["event_id"] for item in chunk["evidence"])
+
+
+def _events(chunks: list[dict[str, Any]]) -> dict[str, tuple[str, ...]]:
+    return {chunk["chunk_id"]: _event(chunk) for chunk in chunks}
+
+
+def lexical(chunks: list[dict[str, Any]], phrases: list[str], terms: list[str]) -> list[tuple[str, float, list[str]]]:
     units = [(phrase, True) for phrase in phrases] + [(term, False) for term in terms]
-    found = [(chunk["chunk_id"], _matched(chunk, units)) for chunk in chunks]
-    found = [(chunk_id, matched) for chunk_id, matched in found if matched and set(phrases) <= set(matched)]
+    events: dict[tuple[str, ...], list[tuple[str, list[str]]]] = {}
+    for chunk in chunks:
+        events.setdefault(_event(chunk), []).append((chunk["chunk_id"], _matched(chunk, units)))
+    found: list[tuple[str, list[str]]] = []
+    for pieces in events.values():
+        held = {unit for _, matched in pieces for unit in matched}
+        if held and set(phrases) <= held:
+            best = max(pieces, key=lambda piece: len(piece[1]))[0]
+            found.append((best, [unit for unit, _ in units if unit in held]))
     frequency = {unit: sum(unit in matched for _, matched in found) for unit, _ in units}
     scored = [
-        (chunk_id, round(sum(math.log(1 + len(chunks) / frequency[unit]) for unit in matched), 6), matched)
+        (chunk_id, round(sum(math.log(1 + len(events) / frequency[unit]) for unit in matched), 6), matched)
         for chunk_id, matched in found
     ]
     return sorted(scored, key=lambda item: (-item[1], item[0]))
@@ -116,19 +133,21 @@ def _brief(chunk: dict) -> dict:
     }
 
 
-def _results(chunks: list[dict], fused: list[tuple[str, dict]], width: int) -> list[dict]:
-    sessions: dict[str, list[dict]] = {}
-    position = {}
+def _results(chunks: list[dict[str, Any]], fused: list[tuple[str, dict[str, Any]]], width: int) -> list[dict[str, Any]]:
+    sessions: dict[str, dict[tuple[str, ...], dict[str, Any]]] = {}
     for chunk in chunks:
-        ordered = sessions.setdefault(chunk["session_uid"], [])
-        position[chunk["chunk_id"]] = (ordered, len(ordered))
-        ordered.append(chunk)
-    results = []
+        events, key = sessions.setdefault(chunk["session_uid"], {}), _event(chunk)
+        if chunk.get("piece", 0) <= events.get(key, chunk).get("piece", 0):
+            events[key] = chunk
+    openings = {uid: list(events.values()) for uid, events in sessions.items()}
+    position = {key: index for events in sessions.values() for index, key in enumerate(events)}
+    by_id = {chunk["chunk_id"]: chunk for chunk in chunks}
+    results: list[dict[str, Any]] = []
     for chunk_id, explain in fused:
-        ordered, index = position[chunk_id]
+        chunk = by_id[chunk_id]
+        ordered, index = openings[chunk["session_uid"]], position[_event(chunk)]
         before, after = ordered[max(0, index - width) : index], ordered[index + 1 : index + 1 + width]
         context = {"before": [_brief(item) for item in before], "after": [_brief(item) for item in after]}
-        chunk = ordered[index]
         results.append(
             {
                 **{key: chunk[key] for key in RESULT_KEYS},
@@ -166,10 +185,10 @@ class SessionSearch:
             raise ScopeRefused(SCOPE_REFUSED)
         return sorted(query.projects or grant.projects)
 
-    def _scoped(self, domain: str, projects: list[str]) -> list[dict]:
-        allowed = json.dumps(projects)
-        rows = self.catalog.db.execute(SCOPED, (domain, allowed, allowed)).fetchall()
-        return [json.loads(row[0]) for row in rows]
+    def _scoped(self, grant: Grant, projects: list[str]) -> list[dict[str, Any]]:
+        rows: Iterable[tuple[str, bool]] = self.catalog.db.execute(SCOPED, (grant.corpus, json.dumps(projects)))
+        chunks: list[tuple[dict[str, Any], bool]] = [(json.loads(record), named) for record, named in rows]
+        return [chunk for chunk, named in chunks if shown(chunk["session_uid"], named, grant, projects)]
 
     def _query_vector(self, domain: str, text: str, embedder: Embedder | None) -> tuple[dict, list[float]]:
         generation = self.worker.active(domain)["index_generation"]
@@ -186,7 +205,9 @@ class SessionSearch:
             raise _Unavailable("provider_answer_invalid") from None
         return {"state": "used", "index_generation": generation, "model": model.model}, vector
 
-    def _vector(self, query: Query, embedder: Embedder | None, chunks: list[dict]) -> tuple[list, dict]:
+    def _vector(
+        self, query: Query, embedder: Embedder | None, chunks: list[dict[str, Any]]
+    ) -> tuple[list[tuple[str, float]], dict[str, Any]]:
         try:
             label, wanted = self._query_vector(query.access_domain, query.text, embedder)
         except _Unavailable as reason:
@@ -196,17 +217,23 @@ class SessionSearch:
         scored = [
             (row[0], round(cosine(wanted, json.loads(row[2])), 6)) for row in rows if current.get(row[0]) == row[1]
         ]
-        ranked = sorted((item for item in scored if item[1] > 0), key=lambda item: -item[1])
-        return ranked[: query.limit * CANDIDATE_FACTOR], label
+        events = _events(chunks)
+        ranked: dict[tuple[str, ...], tuple[str, float]] = {}
+        for item in sorted((item for item in scored if item[1] > 0), key=lambda item: -item[1]):
+            ranked.setdefault(events[item[0]], item)
+        return list(ranked.values())[: query.limit * CANDIDATE_FACTOR], label
 
     def search(self, grant: Grant, query: Query, embedder: Embedder | None = None) -> dict:
         allowed = self._allowed(grant, query)
         if not (1 <= query.limit <= MAX_LIMIT and 0 <= query.context <= MAX_CONTEXT):
             raise ValueError(BAD_BOUNDS)
-        chunks = self._scoped(query.access_domain, allowed)
+        chunks = self._scoped(grant, allowed)
         phrases, terms = parse(query.text)
         lexical_ranked = lexical(chunks, phrases, terms)[: query.limit * CANDIDATE_FACTOR]
         vector_ranked, label = self._vector(query, embedder, chunks)
+        events = _events(chunks)
+        matched = {events[chunk_id]: chunk_id for chunk_id, _, _ in lexical_ranked}
+        vector_ranked = [(matched.get(events[chunk_id], chunk_id), score) for chunk_id, score in vector_ranked]
         results = _results(chunks, fuse(lexical_ranked, vector_ranked)[: query.limit], query.context)
         answer = {
             "mode": "hybrid" if label["state"] == "used" else "lexical_only",

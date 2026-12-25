@@ -10,12 +10,11 @@ from pathlib import Path
 import tree_sitter_bash
 from tree_sitter import Language, Node, Parser
 
-from hooks._redis import get_redis, redis_key
+from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.hook_manager import BlockAction
 
-BYPASS_TYPE = "prod_lockdown_bypass"
 BYPASS_TTL = 300
 _SESSION_SIGNAL_TTL = 14400
 
@@ -65,21 +64,11 @@ _BLOCKED: list[tuple[re.Pattern, str, str, str]] = [
 ]
 
 
-def _bypass_key(session_id: str) -> str:
-    return redis_key(BYPASS_TYPE, session_id)
-
-
 def _flag_file(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "prod_bypass" / f"{session_id}.flag"
 
 
 def set_bypass(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_bypass_key(session_id), BYPASS_TTL, "1")
-        except Exception as e:
-            log("prod_lockdown.set_bypass redis failed", {"error": str(e)})
     try:
         f = _flag_file(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -89,12 +78,6 @@ def set_bypass(session_id: str) -> None:
 
 
 def clear_bypass(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_bypass_key(session_id))
-        except Exception:
-            pass
     try:
         _flag_file(session_id).unlink(missing_ok=True)
     except Exception:
@@ -102,13 +85,7 @@ def clear_bypass(session_id: str) -> None:
 
 
 def is_bypass_active(session_id: str) -> bool:
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(_bypass_key(session_id)))
-        except Exception:
-            pass
-    return _flag_file(session_id).exists()
+    return state_file.live(_flag_file(session_id), BYPASS_TTL)
 
 
 def contains_bypass_phrase(text: str) -> bool:
@@ -116,21 +93,11 @@ def contains_bypass_phrase(text: str) -> bool:
     return any(phrase in lower for phrase in BYPASS_PHRASES)
 
 
-def _release_key(session_id: str) -> str:
-    return redis_key("release_gate_signal", session_id)
-
-
 def _release_flag(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "prod_bypass" / f"{session_id}.release"
 
 
 def set_release_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_release_key(session_id), _SESSION_SIGNAL_TTL, "1")
-        except Exception as e:
-            log("prod_lockdown.set_release_signal redis failed", {"error": str(e)})
     try:
         f = _release_flag(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -140,20 +107,10 @@ def set_release_signal(session_id: str) -> None:
 
 
 def clear_release_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_release_key(session_id))
-        except Exception:
-            pass
     try:
         _release_flag(session_id).unlink(missing_ok=True)
     except Exception:
         pass
-
-
-def _hotfix_key(session_id: str) -> str:
-    return redis_key("hotfix_signal", session_id)
 
 
 def _hotfix_flag(session_id: str) -> Path:
@@ -161,12 +118,6 @@ def _hotfix_flag(session_id: str) -> Path:
 
 
 def set_hotfix_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_hotfix_key(session_id), _SESSION_SIGNAL_TTL, "1")
-        except Exception as e:
-            log("prod_lockdown.set_hotfix_signal redis failed", {"error": str(e)})
     try:
         f = _hotfix_flag(session_id)
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -176,12 +127,6 @@ def set_hotfix_signal(session_id: str) -> None:
 
 
 def clear_hotfix_signal(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_hotfix_key(session_id))
-        except Exception:
-            pass
     try:
         _hotfix_flag(session_id).unlink(missing_ok=True)
     except Exception:
@@ -191,13 +136,7 @@ def clear_hotfix_signal(session_id: str) -> None:
 def _has_hotfix_signal(session_id: str) -> bool:
     if not session_id:
         return False
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(_hotfix_key(session_id)))
-        except Exception:
-            pass
-    return _hotfix_flag(session_id).exists()
+    return state_file.live(_hotfix_flag(session_id), _SESSION_SIGNAL_TTL)
 
 
 def _production_operands(node: Node) -> list[str]:
@@ -250,17 +189,8 @@ def _strip_safe_content(command: str) -> str:
 
 
 def _has_release_signal(session_id: str) -> bool:
-    """Check redis/flag-file for release-gate signal set this turn by UserPromptSubmit."""
-    r = get_redis()
-    if r:
-        try:
-            return bool(r.exists(redis_key("release_gate_signal", session_id)))
-        except Exception:
-            pass
-    try:
-        return (AGENTIHOOKS_HOME / "prod_bypass" / f"{session_id}.release").exists()
-    except Exception:
-        return False
+    """Whether the release signal the operator's prompt armed for this session still lives."""
+    return state_file.live(_release_flag(session_id), _SESSION_SIGNAL_TTL)
 
 
 def _merge_view_command(line: str) -> list[str] | None:

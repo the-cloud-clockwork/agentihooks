@@ -14,9 +14,9 @@ HIVE = "hive"
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _order() -> Any:

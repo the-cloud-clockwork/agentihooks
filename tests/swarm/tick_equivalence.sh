@@ -18,6 +18,7 @@ mv base/tests/swarm/tick_scenarios-head base/tests/swarm/tick_scenarios
 if [[ "$declared" == 1 ]]; then
   mv tick-evidence/base-goldens.json "base/$golden"
 fi
+"$python_bin" "$(dirname "${BASH_SOURCE[0]}")/replay_helpers.py" head base
 mapfile -t added < <("$python_bin" -c '
 import json, sys
 base, head = (json.load(open(path)) for path in sys.argv[1:])

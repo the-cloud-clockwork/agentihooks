@@ -3,6 +3,7 @@ import ast
 import builtins
 import copy
 import re
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -365,12 +366,14 @@ def _file_errors(
     return changed, errors
 
 
-def grade(base: Path, head: Path) -> tuple[int, list[str]]:
+def grade(base: Path, head: Path, only: Collection[str] | None = None) -> tuple[int, list[str]]:
     base, head = base.resolve(), head.resolve()
     rels = [path.relative_to(head).as_posix() for path in files(head) if path.suffix == ".py"]
     index = Index(head, rels)
     changed, errors, classes = 0, [], []
     for rel in filter(_graded, rels):
+        if only is not None and rel not in only:
+            continue
         previous = base / rel
         old = previous.read_text() if previous.is_file() else None
         if old == (head / rel).read_text():

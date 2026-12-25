@@ -48,7 +48,7 @@ Starting and stopping belong to the master of the swarm and the operator.
 | Command | What it does |
 |---|---|
 | `agentihooks swarm <id> expert start <mission file> [--effort xhigh] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
-| `agentihooks swarm <id> expert status [<lineage>] [--json]` | One line per running lineage, or the one named: state, effort, the expert on its seat while it runs, mission title, who started it and who ended it. While a running lineage has no expert on its seat, the line also names its last failed launch and why it failed. With `--json` every lineage carries `launch_failure`: the time, the expert that did not start and the reason, or an empty object when its last launch did not fail or the lineage ended. |
+| `agentihooks swarm <id> expert status [<lineage>] [--json]` | One line per running lineage, or the one named: state, effort, the expert on its seat while it runs, mission title, who started it and who ended it. While a running lineage has no expert on its seat, the line also names its last failed launch and why it failed, and what its launch waits for. With `--json` every lineage carries `launch_failure`: the time, the expert that did not start and the reason, or an empty object when its last launch did not fail or the lineage ended. It also carries `launch_wait`: the time a pass last found the launch waiting and the reason, or an empty object when nothing holds it. |
 | `agentihooks swarm <id> expert mission [<lineage>]` | Prints the mission line and the saved text. An expert reads its own mission and no other. |
 | `agentihooks swarm <id> expert stop <lineage> --note "<why>"` | Ends a running lineage by order. The note is kept, and a handoff that waited on its seat is cleared. |
 | `agentihooks swarm <id> expert proof <lineage>` | Prints the mission proof a completed lineage ended on. |
@@ -58,7 +58,8 @@ Starting and stopping belong to the master of the swarm and the operator.
 An expert does the work inside its mission. The swarm command refuses it every
 worker verb (`issue`, `pr`, `done`, `block`, `park`, `ready` and the others),
 and the ledger refuses it a task add, any task change, a follow up, a task
-group and a split. It still queues and dequeues its own pull requests with
+group and a split. It lands its own worktree with `agentihooks swarm <id> land`
+from its own session, while it holds the seat of its running lineage. It still queues and dequeues its own pull requests with
 `agentihooks swarm <id> merge queue|dequeue <url>`, asks the master through the
 inbox and declares its waits with `agentihooks swarm <id> wait`.
 
@@ -124,8 +125,8 @@ running lineage and keeps its seat:
 
 | The pass finds | It does |
 |---|---|
-| A running lineage with an empty seat | Launches one expert on it. The expert's opening names its number in the lineage. |
-| A seat that holds an expert, working or not yet retired | Nothing: one seat never holds two experts. |
+| A running lineage with an empty seat | Reserves the seat and starts the launch of one expert in a process of its own, so a slow launch does not hold the pass. The next pass prints how it ended. The expert's opening names its number in the lineage. |
+| A seat that holds an expert, working or not yet retired, or one whose launch still runs | Nothing: one seat never holds two experts. |
 | An accepted handoff waiting on the seat | Launches the next expert with that handoff and the transfer it confirms. |
 | An expert whose session was lost while its lineage runs | Resumes it in its own conversation and seat, up to three times in a row, unless the handoff on its seat is one it never confirmed. Its mail stays with the seat. |
 | An empty seat whose last expert was lost | Leaves the next expert a handoff first. If the lost expert never confirmed the handoff it was given, that handoff is offered again. Otherwise the swarm writes a recovery handoff: every deliverable pending and marked unknown, the mission and the seat recap to read first. |
@@ -135,14 +136,24 @@ running lineage and keeps its seat:
 | A lineage whose part of the pass is refused by the swarm store or the inbox | Says so in one line that names the lineage and goes on with the others; a completed lineage keeps owing its closing steps until they finish. |
 
 A launch waits, and says why, while the swarm has no session slot, the host is
-full or the lineage is placed elsewhere. A launch that fails for another reason
+full, no hive has room or the lineage is placed elsewhere. The reason is kept
+beside the lineage for `expert status` until a launch succeeds or fails.
+
+While a lineage waits, the hub keeps the next free room for its expert on every
+hive that takes experts and holds ordinary agents back there: it counts both the
+slots under the hive's max agents and the room measured on the machine. The hold
+ends fifteen minutes after the first agent it held back on that hive, so a
+lineage that cannot launch never keeps a hive empty. Fifteen minutes later the
+hive may hold room again.
+
+A launch that fails for another reason
 is tried again on the next pass, and its error is kept: beside the lineage, as
 its last failed launch until a launch succeeds, and on the binding of the
 transfer when the expert followed a handoff. The kept text is one line of at
 most 300 characters with secrets redacted and the login of any address dropped
 (everything up to the last at sign of the address, so an address that holds a
-later at sign loses the text before it); the line the pass prints carries the
-same text. Nothing launches while the swarm is
+later at sign loses the text before it); the line the next pass prints carries
+the same text. Nothing launches while the swarm is
 paused, stopping, stopped or in panic. A sleeping swarm still keeps its expert
 seats: a lineage waits for no ledger work. The handoff an expert was given stays on
 the seat until that expert confirms it. When a lineage is stopped or completes,
@@ -184,7 +195,9 @@ Each part has a live check the Doctor runs on its timer:
 | `mission refused` on start | The mission breaks the template | Fix each fault the command lists and start again. |
 | `mission proof refused` on complete | Work is still open or not shown | Do the work each fault names, then submit again. |
 | An expert's turn does not end | Its lineage runs and it holds no wait | It is working as designed. Stop the lineage with `expert stop` to end it by order. |
-| `expert status` shows `no expert yet` | The swarm is paused, or the launch waits on a session slot, the host or a hive | Read the tick's line for the lineage; it names what it waits on. |
+| `expert status` shows `no expert yet` | No pass of the tick has looked at the lineage yet | Wait for the next pass; the line then names the expert, or what the launch waits for. |
+| `expert status` shows `waits: <reason>` | The swarm is paused, or the launch waits on a session slot, the host or a hive | Clear what the reason names. `expert status --json` holds the time under `launch_wait`. |
 | `expert status` shows `last launch as <name> failed: <reason>` | The last launch of the lineage failed for that reason; the swarm tries again on its next pass | Fix what the reason names when it keeps failing. `expert status --json` holds the time under `launch_failure`. |
 | `handoff refused` on start | The document given with `--handoff` breaks Handoff v2 | Fix each fault the command lists and start again. |
 | `<name> is an expert; an expert works its mission and claims no task` | An expert ran a worker verb | Do the work inside the mission, or ask the master. |
+| `<name> lands only from its own session, while it holds the seat of its running lineage` | `land` ran from another session, or the expert lost its seat or its lineage ended | Run `land` as the expert that holds the seat, in its own worktree. |

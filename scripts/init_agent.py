@@ -14,7 +14,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from scripts import agent_choice, claude_trust, gh_config, herdr_host, herdr_panes, launch_admission, operator_env
+from scripts import (
+    agent_choice,
+    claude_trust,
+    gh_config,
+    herdr_host,
+    herdr_panes,
+    launch_admission,
+    operator_env,
+    session_bands,
+)
+from scripts.claude_config import outside_login
+from scripts.hive import account_slots
 from scripts.swarm import brain_binding, effort_range
 from scripts.targets.codex_target import codex_home, restore_hook_order
 
@@ -140,6 +151,10 @@ class LaunchDeadline:
     def left(self, limit: float) -> float:
         return max(0.0, min(limit, self.ends - time.monotonic()))
 
+    def until_ms(self) -> int:
+        """The wall clock end of the deadline, for the launching session to read; it cannot share this clock."""
+        return int((time.time() + self.left(self.seconds)) * 1000)
+
     def _overrun(self) -> str:
         spent = ", ".join(f"{wait} {seconds:.0f}s" for wait, seconds in self.spent.items())
         return f"the {self.seconds:g}s launch deadline ran out in the {self.cut} wait after {spent}"
@@ -208,6 +223,7 @@ def _swarm_exports(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_BUS_BIND",
         "AGENTIHOOKS_BUS_SCOPED",
         "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_BUS_COUNTS",
         "AGENTIHOOKS_STATE_BUS_BUCKETS",
         "AGENTIHOOKS_SLOT_HIVE",
         "AGENTIHOOKS_SLOT_EXECUTION",
@@ -282,7 +298,8 @@ def _predecessor_export(environ: dict[str, str]) -> str:
 def _config_home_export(environ: dict[str, str]) -> str:
     # A herdr pane inherits the herdr server's environment, not the caller's, so trust lands where Claude reads only if pinned.
     home = environ.get("CLAUDE_CONFIG_DIR")
-    return f"export CLAUDE_CONFIG_DIR={shlex.quote(home)}\n" if home else "unset CLAUDE_CONFIG_DIR\n"
+    kept = f"export CLAUDE_CONFIG_DIR={shlex.quote(home)}\n" if home else "unset CLAUDE_CONFIG_DIR\n"
+    return f"{kept}unset CLAUDE_SECURESTORAGE_CONFIG_DIR\n"
 
 
 def _codex_otel_args(environ: dict[str, str]) -> list[str]:
@@ -584,12 +601,13 @@ def _write_launcher(
     command, before = _agent_command(spec, _route_report(launcher), name, claude_args, environ, directory, opening)
     identity = environ.get("AGENTIHOOKS_AGENT_NAME", name) if environ.get("AGENTIHOOKS_SWARM") else name
     from scripts import session_exit
+    from scripts.hive import master_services
 
     exit_record = session_exit.path_for(launcher, environ)
     viewer = ["--viewer"] if app_server else []
     exit_command = shlex.join([sys.executable, "-P", "-m", "scripts.session_exit", *viewer, str(exit_record)])
     exit_identity = shlex.join([spec.agent, identity])
-    command_text = shlex.join(command)
+    command_text = shlex.join([*master_services.holder(environ), *command])
     if environ.get("HIVE_GITHUB_AUTH_MODE"):
         command_text = f"{shlex.join([sys.executable, '-P', '-m', 'scripts.github_app_cli', 'exec'])} {command_text}"
     inputs = [*([str(prompt_file)] if prompt_file is not None else []), str(_route_report(launcher))]
@@ -612,6 +630,7 @@ def _write_launcher(
         f"cd {shlex.quote(str(directory))} || exit 1\n"
         f'echo "$$" > {shlex.quote(str(_started_marker(launcher)))}\n'
         f"{operator_env.source_line(environ)}"
+        f"{master_services.source_line(environ)}"
         f"{_access_export()}"
         f"{_predecessor_export(environ)}"
         f"{gh_config.SHELL_PIN}"
@@ -816,6 +835,8 @@ def _route_reported(environ: dict[str, str], timeout: float, route: dict) -> Non
 
 def _binding_export(environ: dict[str, str]) -> str:
     names = (
+        account_slots.UNTIL_ENV,
+        session_bands.HIVE_CEILING_ENV,
         "AGENTIHOOKS_PROFILE_REPORT",
         "AGENTIHOOKS_HOME",
         "AGENTIHOOKS_PROFILE",
@@ -1199,7 +1220,7 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     launch = LaunchDeadline(_launch_seconds(args))
-    active_env = dict(os.environ if environ is None else environ)
+    active_env = outside_login(os.environ if environ is None else environ)
     active_env.pop("AGENTIHOOKS_PROFILE_REPORT", None)
     operator_env.fill(active_env)
     try:
@@ -1237,6 +1258,7 @@ def main(
         channel = agent == "claude" and (args.inbox_channel or host == "herdr")
         channel = channel and not launch_admission.alone(active_env)
         claude_args = [*_inbox_channel_args(active_env), *claude_args] if channel else claude_args
+        active_env[account_slots.UNTIL_ENV] = str(launch.until_ms())
         launcher, prompt_file = _write_launcher(
             directory,
             name,

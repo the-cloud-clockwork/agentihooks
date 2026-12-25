@@ -16,7 +16,7 @@ from scripts.ci_lab.store import DISABLED, Store, Verdict
 from scripts.ci_lab.units import Priority
 
 if TYPE_CHECKING:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
 SLUG = "lab-ledger"
 HEAD = "a" * 40
@@ -42,14 +42,14 @@ RED = _key("mutant", "red")
 
 
 @pytest.fixture
-def client() -> fakeredis.FakeRedis:
-    import fakeredis
+def client() -> StoreDouble:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
-def store(client: fakeredis.FakeRedis, tmp_path: Path) -> Store:
+def store(client: StoreDouble, tmp_path: Path) -> Store:
     return Store(client, LocalObjects(tmp_path))
 
 
@@ -111,7 +111,7 @@ def _hits(count: int) -> list[audit.Cached]:
 
 @pytest.mark.feature("lab-reuse-audit")
 def test_a_seeded_mismatch_disables_the_kind_files_a_ci_task_with_both_runs_and_raises(
-    store: Store, client: fakeredis.FakeRedis
+    store: Store, client: StoreDouble
 ) -> None:
     cached = _cache(store, "static", LINT, True)
     _cache(store, "static", DOCS, True)
@@ -160,7 +160,7 @@ def test_a_seeded_mismatch_disables_the_kind_files_a_ci_task_with_both_runs_and_
 
 
 @pytest.mark.feature("lab-reuse-audit")
-def test_matching_verdicts_file_nothing_and_return_the_audit_run(store: Store, client: fakeredis.FakeRedis) -> None:
+def test_matching_verdicts_file_nothing_and_return_the_audit_run(store: Store, client: StoreDouble) -> None:
     _cache(store, "static", LINT, True)
     _cache(store, "test", ONE, False)
     units = [_unit("static", LINT, "grade-v1-cached"), _unit("test", ONE, "grade-v1-cached")]
@@ -209,7 +209,7 @@ def test_units_without_a_cached_or_a_regraded_verdict_are_not_compared(store: St
 
 
 @pytest.mark.feature("lab-reuse-audit")
-def test_each_differing_kind_is_disabled_and_gets_its_own_task(store: Store, client: fakeredis.FakeRedis) -> None:
+def test_each_differing_kind_is_disabled_and_gets_its_own_task(store: Store, client: StoreDouble) -> None:
     for key in (ONE, TWO, SAME):
         _cache(store, "test", key, True)
     _cache(store, "static", LINT, False)
@@ -246,7 +246,7 @@ def test_each_differing_kind_is_disabled_and_gets_its_own_task(store: Store, cli
 
 @pytest.mark.feature("lab-reuse-audit")
 def test_a_ledger_that_refuses_the_task_still_leaves_every_differing_kind_disabled(
-    store: Store, client: fakeredis.FakeRedis
+    store: Store, client: StoreDouble
 ) -> None:
     _cache(store, "static", LINT, True)
     _cache(store, "test", ONE, True)
@@ -331,7 +331,7 @@ def test_a_kind_filed_before_a_refused_kind_stays_filed_and_only_the_refused_kin
 
 @pytest.mark.feature("lab-reuse-audit")
 def test_the_sample_regrades_the_chosen_share_of_the_day_in_the_backfill_class(
-    store: Store, client: fakeredis.FakeRedis
+    store: Store, client: StoreDouble
 ) -> None:
     hits = _hits(40)
     for hit in hits:
@@ -349,7 +349,7 @@ def test_the_sample_regrades_the_chosen_share_of_the_day_in_the_backfill_class(
 
 
 @pytest.mark.feature("lab-reuse-audit")
-def test_a_sampled_mismatch_disables_the_kind_and_files_the_task(store: Store, client: fakeredis.FakeRedis) -> None:
+def test_a_sampled_mismatch_disables_the_kind_and_files_the_task(store: Store, client: StoreDouble) -> None:
     hits = _hits(10)
     for hit in hits:
         _cache(store, hit.kind, hit.key, True)

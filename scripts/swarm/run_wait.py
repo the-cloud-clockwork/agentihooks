@@ -76,6 +76,20 @@ def forget(*targets: str) -> None:
         github_reads.forget(f"repos/{repo}/actions/runs/{number}")
 
 
+def learn_suite(held: dict[str, Any]) -> None:
+    """Move a new checks wait ``held`` past its finished runs and keep the check suite id of the first one still going,
+    so the event of its completed suite ends the wait before any timed pass has read the run; a run that cannot be read
+    leaves the id to the pass."""
+    forget(*targets(held))
+    runs_resolution(held, "wait.declared")
+
+
+def _keep_suite(held: dict[str, Any], run: dict[str, Any]) -> None:
+    """Keep the check suite id of the Actions run ``run`` on the wait ``held`` when GitHub names one."""
+    if run.get("check_suite_id"):
+        held["suite"] = str(run["check_suite_id"])
+
+
 def targets(held: dict[str, Any]) -> list[str]:
     """The Actions runs the checks wait ``held`` still waits on, the one it reads first."""
     return [held["target"], *held.get("next", [])]
@@ -97,17 +111,18 @@ def _held_until() -> float:
     return until if isinstance(until, (int, float)) else 0
 
 
-def _core_reset(now: float) -> float:
+def _quota_reset(now: float, endpoint: str, deadline: Deadline) -> float:
+    resource = "graphql" if endpoint == "graphql" else "core"
     try:
-        core = stack.login_source_control().rate_limit(deadline=Deadline.after(READ_SECONDS))
+        quota = stack.login_source_control().rate_limit(deadline=deadline, resource=resource)
     except (*stack.PORT_ERRORS, TypeError):
         return now + SECONDARY_BACKOFF_S
-    return core.reset if core.remaining == 0 and core.reset > now else now + SECONDARY_BACKOFF_S
+    return quota.reset if quota.remaining == 0 and quota.reset > now else now + SECONDARY_BACKOFF_S
 
 
-def hold(endpoint: str) -> float:
+def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     now = _now()
-    until = max(_core_reset(now), _held_until())
+    until = max(_quota_reset(now, endpoint, deadline or Deadline.after(READ_SECONDS)), _held_until())
     home = _backoff_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
@@ -128,17 +143,17 @@ def _record(entry: dict[str, object]) -> None:
         pass
 
 
-def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
-    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read. The run's check suite
-    id is kept on ``held``, where the hub matches the event of its completed suite."""
+def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str = "waits.checks") -> str:
+    """What ended the wait on the Actions run ``target``, or '' while it runs or cannot be read, read as ``caller``.
+    The run's check suite id is kept on ``held``, where the hub matches the event of its completed suite."""
     repo, number = RUN_URL.findall(target)[0]
     outcome = f"checks on {target}"
     try:
-        run = _run(repo, number, "waits.checks")
+        run = _run(repo, number, caller)
     except Unreachable as error:
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
-    if held is not None and run.get("check_suite_id"):
-        held["suite"] = str(run["check_suite_id"])
+    if held is not None:
+        _keep_suite(held, run)
     if run.get("status") != "completed":
         return ""
     conclusion = run.get("conclusion")
@@ -147,15 +162,15 @@ def run_resolution(target: str, held: dict[str, Any] | None = None) -> str:
     if conclusion == "cancelled":
         return f"{outcome}, cancelled; dispatch the run again and wait on the new one"
     try:
-        return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number)}"
+        return f"{outcome}, now red; the run concluded {conclusion}{_failed_jobs(repo, number, caller)}"
     except RateLimited:
         return ""
 
 
-def runs_resolution(held: dict[str, Any]) -> str:
-    """What ended the checks wait ``held`` on one or several Actions runs, or '' while one of them still runs. The
-    outcome of a finished run is kept on ``held`` and the wait moves to its next run."""
-    while outcome := run_resolution(held["target"], held):
+def runs_resolution(held: dict[str, Any], caller: str = "waits.checks") -> str:
+    """What ended the checks wait ``held`` on one or several Actions runs, or '' while one of them still runs, read as
+    ``caller``. The outcome of a finished run is kept on ``held`` and the wait moves to its next run."""
+    while outcome := run_resolution(held["target"], held, caller):
         finished = [*held.get("finished", []), outcome]
         if not held.get("next"):
             return "; ".join(finished)
@@ -165,13 +180,13 @@ def runs_resolution(held: dict[str, Any]) -> str:
     return ""
 
 
-def _failed_jobs(repo: str, number: str) -> str:
+def _failed_jobs(repo: str, number: str, caller: str) -> str:
     try:
         endpoint = f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}"
-        listed = _api(endpoint, "waits.checks")["jobs"]
+        listed = _api(endpoint, caller)["jobs"]
         jobs = [*listed]
         while len(listed) == JOB_PAGE:
-            listed = _api(f"{endpoint}&page={len(jobs) // JOB_PAGE + 1}", "waits.checks")["jobs"]
+            listed = _api(f"{endpoint}&page={len(jobs) // JOB_PAGE + 1}", caller)["jobs"]
             jobs += listed
         failed = [
             f"{ci_jobs.caller(job['name'])} {job['conclusion']}"

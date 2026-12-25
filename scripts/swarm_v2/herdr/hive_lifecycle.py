@@ -2,15 +2,13 @@
 again, remove only the machines an explicit hive remove retired, and add a live hive's machine back from the target
 and host keys saved while herdr held it."""
 
-import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
-from scripts.hive import machine, registry
+from scripts.hive import auth, machine, names, registry
 from scripts.hive.auth import HiveError
 from scripts.swarm_v2.herdr.capabilities import STATUS_SERVER
 
@@ -19,7 +17,6 @@ if TYPE_CHECKING:
 
 UNREACHABLE_MS = 15 * 60 * 1000
 RESTORE_RETRY_MS = 5 * 60 * 1000
-MANAGED = re.compile(r"swarm-hive-[0-9]+")
 
 
 @dataclass(frozen=True)
@@ -51,7 +48,7 @@ def reason(
     run: Callable[..., subprocess.CompletedProcess[str]],
     outages: dict[str, Outage],
 ) -> str:
-    if not (registered or MANAGED.fullmatch(label)) or reachable(label, run):
+    if not (registered or names.valid(label) or names.COUNTED.fullmatch(label)) or reachable(label, run):
         outages.pop(label, None)
         return ""
     observed = outages.get(label)
@@ -98,10 +95,6 @@ def trust(known_hosts: Path, keys: tuple[str, ...]) -> None:
             trusted.writelines(f"{key}\n" for key in missing)
 
 
-def _host(target: str) -> str | None:
-    return urlsplit(target if "://" in target else f"ssh://{target}").hostname
-
-
 def waiting(entry: SavedMachine, now_ms: int) -> bool:
     return entry.failed_at is not None and now_ms - entry.failed_at < RESTORE_RETRY_MS
 
@@ -109,12 +102,28 @@ def waiting(entry: SavedMachine, now_ms: int) -> bool:
 def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, dict[str, Any]]:
     ids = {hive["id"]: hive for hive in records}
     named = {hive["name"]: hive for hive in records}
-    members = {
-        label: ids[member]
-        for label in labels - named.keys()
-        if (member := machine.named_member(redis, label)) is not None and member in ids
-    }
-    return {**named, **members}
+    found = dict(named)
+    for label in labels - named.keys():
+        member = machine.label_member(redis, label)
+        hive = ids.get(member or "") or named.get(machine.pod_hive(label) or "")
+        if hive is not None:
+            found[label] = hive
+    return found
+
+
+def retirements(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, str]:
+    """The removal reason of each label: its own, else that of the hive it is a terminal of. The member records, which
+    a joined host may not read, are read only when a pod of a removed hive is named."""
+    removed = machine.removed(redis)
+    pods = {label for label in labels - removed.keys() if machine.pod_hive(label) in removed}
+    own = machine.carried([*records, *auth.members(redis).values()]) if pods else set[str]()
+    retired = {label: removed[hive] for label in pods if (hive := machine.terminal_hive(label, own)) in removed}
+    return {**removed, **retired}
+
+
+def replaced(label: str, targets: dict[str, str]) -> bool:
+    """Whether a hive's pods have terminals of their own, so its single one stays gone."""
+    return any(machine.pod_hive(held) == label for held in targets)
 
 
 def restore(
@@ -126,12 +135,16 @@ def restore(
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,
 ) -> list[str]:
-    held = {_host(target) for target in targets.values()}
+    held = {machine.endpoint(target) for target in targets.values()}
     lines: list[str] = []
     for label in sorted((live.keys() & saved.keys()) - targets.keys() - retired.keys()):
         entry = saved[label]
-        if live[label].get("draining") == "yes" or _host(entry.target) in held or waiting(entry, now_ms):
+        endpoint = machine.endpoint(entry.target)
+        if live[label].get("draining") == "yes" or endpoint in held or waiting(entry, now_ms):
             continue
+        if replaced(label, targets):
+            continue
+        held.add(endpoint)
         add = ["herdr", "machine", "add", "--label", label, "--remote-session", machine.REMOTE_SESSION, entry.target]
         try:
             trust(known_hosts, entry.host_keys)
@@ -152,10 +165,11 @@ def reconcile(
     outages: dict[str, Outage],
     saved: dict[str, SavedMachine],
 ) -> list[str]:
-    retired = machine.removed(redis)
     listed = machine.saved_machines(run)
     targets = {label: entry["target"] for label, entry in listed.items()}
-    hives = by_label(redis, registry.hives(redis), targets.keys() | saved.keys())
+    records, labels = registry.hives(redis), targets.keys() | saved.keys()
+    retired = retirements(redis, records, labels)
+    hives = by_label(redis, records, labels)
     live = {label: hive for label, hive in hives.items() if registry.live(hive, now_ms)}
     record(saved, targets, set(hives), retired, known_hosts)
     for label in set(outages) - targets.keys():
@@ -170,7 +184,7 @@ def reconcile(
             if label in live:
                 lines.extend(machine.switch(entry, True, run, "hive live again"))
         else:
-            registered = label in hives or machine.named_member(redis, label) is not None
+            registered = label in hives or bool(machine.named_member(redis, label) or machine.pod_hive(label))
             why = reason(label, targets[label], registered, now_ms, run, outages)
             if why and label not in live:
                 lines.extend(machine.switch(entry, False, run, why))

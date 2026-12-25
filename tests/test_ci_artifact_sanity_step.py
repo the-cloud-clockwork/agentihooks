@@ -14,6 +14,8 @@ import pytest
 import yaml
 from packaging.utils import canonicalize_name
 
+from tests.swarm.hold_discovery import tracked
+
 ROOT = Path(__file__).resolve().parent.parent
 CHECKER = Path("scripts") / "swarm_ledger" / "artifact_sanity.py"
 
@@ -73,7 +75,7 @@ def _run_step(tmp_path: Path, grader_option: str | None) -> tuple[int, str]:
 
 
 def _module_file(name: str) -> Path | None:
-    base = ROOT.joinpath(*name.split("."))
+    base = tracked(ROOT.joinpath(*name.split(".")), ROOT)
     return next((path for path in (base.with_suffix(".py"), base / "__init__.py") if path.is_file()), None)
 
 

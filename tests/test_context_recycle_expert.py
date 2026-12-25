@@ -56,9 +56,9 @@ def _isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", state="running", max_eng=1, max_ci=0))
     lineage = expert_lineage.start(found, "sw", GOOD, "/missions/batch.md", "xhigh", "operator", 1_000)
     found.put_agent("sw", AgentRecord(NAME, "expert", lineage.id, seat=lineage.seat, state="working"))

@@ -433,15 +433,14 @@ def test_task_set_passes_the_operators_quote_with_the_rank(monkeypatch):
     assert sent == [("task_update", {"item": "tasks/t1", "fields": {"rank": "high"}, "quote": "his words"})]
 
 
-@pytest.mark.parametrize("action", [["group", "t1", "t2"], ["split", "t1", "t2"]])
-def test_task_group_and_split_take_no_quote(monkeypatch, action):
-    sent = []
+def test_task_split_takes_no_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(ledger, "send", lambda args, kind, **f: sent.append((kind, f)))
-    argv = ["--slug", SLUG, "--as", MASTER, "task", *action, "--quote", "his words"]
+    argv = ["--slug", SLUG, "--as", MASTER, "task", "split", "t1", "t2", "--quote", "his words"]
     with pytest.raises(SystemExit) as refused:
         ledger.cmd_task(ledger.build_parser().parse_args(argv))
     assert str(refused.value) == (
-        f"task {action[0]} takes no --quote: run task set <id> rank=<rank> --quote <his words> after it"
+        "task split takes no --quote: run task set <id> rank=<rank> --quote <his words> after it"
     )
     assert sent == []
 

@@ -1,0 +1,19 @@
+{
+  "id": "package-fastmcp-doctrine",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4b",
+  "behaviour": "The package ships a FastMCP manifesto that only the engineer role receives, the fastmcp-build skill for every role, and a doctrine sidecar whose digests and assets every disclosed role carries with no bundle linked. The sidecar adds no trigger list to a persona. A package that lost one of the assets is refused by name. The handoff, pull request, changelog and ledger templates each pass the check of the format they are for, and a session's fresh check package-fastmcp-doctrine reads the same files from the installed package with no store and no login.",
+  "seam": "profiles/package/doctrine.yaml through scripts.profiles.render.render_claude, and scripts.profiles.doctrine.main check on the rendered home",
+  "tests": [
+    "tests/profiles/test_package_fastmcp_content.py::test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check",
+    "tests/profiles/test_package_fastmcp_content.py::test_a_package_that_lost_an_asset_is_refused",
+    "tests/profiles/test_package_fastmcp_content.py::test_an_engineer_reads_a_section_by_its_citation",
+    "tests/profiles/test_package_fastmcp_content.py::test_the_skill_passes_the_skill_gate_and_every_reference_is_linked",
+    "tests/profiles/test_package_fastmcp_content.py::test_the_handoff_template_passes_the_handoff_check",
+    "tests/profiles/test_package_fastmcp_content.py::test_the_pull_request_template_asks_for_every_section_and_passes_once_filled",
+    "tests/profiles/test_package_fastmcp_content.py::test_the_changelog_template_opens_with_a_section_the_release_notes_read",
+    "tests/profiles/test_package_fastmcp_content.py::test_the_ledger_template_builds_a_ledger_whose_task_is_build_ready",
+    "tests/swarm/test_fresh_checks.py::test_the_fastmcp_content_check_fails_once_the_package_lost_a_file",
+    "tests/swarm/test_fresh_checks.py::test_the_fastmcp_content_check_reads_the_package_with_no_store_and_no_login"
+  ]
+}

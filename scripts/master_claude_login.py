@@ -15,7 +15,7 @@ from hooks import config as hooks_config
 from hooks.context import profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
-from scripts.claude_config import claude_home, claude_json
+from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding
 from scripts.routing import launch_override, master_account
 from scripts.routing.settings import SettingsStore, open_store
@@ -259,7 +259,7 @@ def build(rendered: Path, report: str | None = None) -> Path:
     return target
 
 
-def _rebuild(folder: Path, rendered: Path, linked: tuple[str, ...] = (), config: Path | None = None) -> Path:
+def _rebuild(folder: Path, rendered: Path, config: Path | None = None) -> Path:
     target, staging = folder / "claude", folder / "staging"
     kept = _private(target)
     grant = kept.read_bytes() if kept else None
@@ -269,16 +269,9 @@ def _rebuild(folder: Path, rendered: Path, linked: tuple[str, ...] = (), config:
         rendered,
         staging,
         symlinks=True,
-        ignore=lambda found, _: [CREDENTIALS, *linked] if Path(found) == rendered else [],
+        ignore=lambda found, _: [CREDENTIALS] if Path(found) == rendered else [],
     )
     staging.chmod(PRIVATE_DIR)
-    for name in linked:
-        shared = (rendered / name).resolve()
-        shared.mkdir(parents=True, exist_ok=True)
-        (staging / name).symlink_to(shared)
-        copied = target / name
-        if copied.is_dir() and not copied.is_symlink():
-            shutil.copytree(copied, shared, ignore=_links, dirs_exist_ok=True, copy_function=_copy_newer)
     if grant is not None:
         (staging / CREDENTIALS).write_bytes(grant)
         (staging / CREDENTIALS).chmod(PRIVATE_FILE)
@@ -343,16 +336,6 @@ def rerender(target: str) -> list[Path]:
     for path in refreshed:
         print(f"[OK] Refreshed the master login settings in {path.parent}")
     return refreshed
-
-
-def _copy_newer(source: str, destination: str) -> None:
-    found = Path(destination)
-    if not found.exists() or Path(source).stat().st_mtime > found.stat().st_mtime:
-        shutil.copy2(source, destination)
-
-
-def _links(folder: str, names: list[str]) -> list[str]:
-    return [name for name in names if (Path(folder) / name).is_symlink()]
 
 
 def _adopt() -> None:
@@ -654,7 +637,8 @@ def _take(
 
 
 def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozenset()) -> tuple[Path, str]:
-    rendered = claude_home(environ)
+    source = outside_login(environ)
+    rendered = claude_home(source)
     refused = refusal(rendered, cwd)
     if refused:
         raise LoginRefused(refused)
@@ -665,7 +649,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, skip: frozenset[int] = frozen
         target = home(number)
         shared = any(owner != name for owner in holders(folder)) and (target / binding.FILE).is_file()
         if not shared:
-            target = _rebuild(folder, rendered, config=claude_json(environ))
+            target = _rebuild(folder, rendered, config=claude_json(source))
         renders = folder / f".{RENDERS}.tmp"
         _write(
             renders,
@@ -764,12 +748,13 @@ def rendered_chain(home: Path, name: str | None) -> list[str]:
 
 
 def browser_home(environ: Mapping[str, str]) -> Path:
+    source = outside_login(environ)
     for number in numbers():
         with _locked(root(number)) as folder:
             if _private(home(number)) or holders(folder):
                 continue
             _claim(folder, environ["AGENTIHOOKS_AGENT_NAME"], os.getpid(), _alive, 0, True)
-            return _rebuild(folder, claude_home(environ), config=claude_json(environ))
+            return _rebuild(folder, claude_home(source), config=claude_json(source))
     raise LoginRefused(FULL.format(cap=MAX_SLOTS))
 
 
@@ -851,9 +836,9 @@ def _token_folder(environ: Mapping[str, str]) -> Path:
 
 
 def token_home(environ: Mapping[str, str]) -> Path:
-    folder = _token_folder(environ)
+    folder, source = _token_folder(environ), outside_login(environ)
     with _locked(folder):
-        target = _rebuild(folder, claude_home(environ), config=claude_json(environ))
+        target = _rebuild(folder, claude_home(source), config=claude_json(source))
         (target / CREDENTIALS).unlink(missing_ok=True)
         path = target / "settings.json"
         settings = _read(path)

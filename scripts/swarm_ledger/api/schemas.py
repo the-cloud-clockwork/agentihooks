@@ -1,8 +1,5 @@
 from typing import Any
 
-from jsonschema import Draft202012Validator
-from jsonschema.exceptions import best_match
-
 from scripts.swarm_ledger import models
 
 from .errors import APIError
@@ -49,6 +46,8 @@ from types import ModuleType
 
 
 def validate(schema: dict, body: object) -> None:
+    from jsonschema import Draft202012Validator
+
     if not Draft202012Validator(schema).is_valid(body):
         raise APIError(400, "schema_invalid", "Request does not match the resource schema")
 
@@ -107,11 +106,9 @@ FIELDS = {
     "priority_clear": "by target reason",
     "notification_clear": "target",
     "notice": "by text",
-    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job enhances repository_ids doc_items seams intended_files change repairs fresh_check",
+    "task_add": "by task title lane phase description depends_on territory overlays repositories kind contract proof workspace artifact profile plan_url plan_slice rank gain difficulty difficulty_source difficulty_confidence not_duplicate slice follow_up critical quote workstation requires_harness needs workflow case covers_job repository_ids doc_items seams intended_files change repairs fresh_check",
     "task_update": "by item fields if_state if_match if_plan_lines_missing quote",
     "task_rank": "by item rank if_owned",
-    "task_enhancement": "by item enhancement expected release",
-    "task_grade": "by item",
     "task_group": "by item members if_match transfers",
     "task_ungroup": "by item if_match",
     "task_split": "by item halves",
@@ -128,7 +125,6 @@ FIELDS = {
     "plan_add": "by plan title artifact url source",
     "slice_add": "by phase anchor",
     "phase_update": "by item fields",
-    "phase_review": "by item state note override rounds escalated",
     "phase_append": "by phases",
     "relay": "by item text quote",
     "order_set": "by item quote request filing",
@@ -163,8 +159,6 @@ TYPES = {
     "workstation": {"type": "boolean"},
     "release": {"type": "boolean"},
     "if_plan_lines_missing": {"type": "boolean"},
-    "rounds": {"type": "integer", "minimum": 0},
-    "escalated": {"type": "boolean"},
     "rev": {"type": "integer", "minimum": 0},
     "unhandled": {"type": "integer", "minimum": 0},
     "gain": {"type": "number", "minimum": 0},
@@ -193,10 +187,6 @@ KIND_TYPES = {
         "ttl_ms": {"type": "integer", "minimum": 1},
     },
     "plan_add": {"artifact": {"type": "string", "maxLength": 100000}, "source": {"type": "object"}},
-    "task_enhancement": {
-        "expected": {"enum": [None, "", "needed", "planned", "skipped"]},
-        "release": {"type": "array", "items": {"type": "object"}},
-    },
     "task_rank": {"if_owned": {"type": "boolean"}},
     "time_left": {"lab": {"type": "object"}},
 }
@@ -247,6 +237,9 @@ def operation_schema(kind: str) -> dict:
 
 
 def mismatched_field(schema: dict, operation: dict) -> str | None:
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import best_match
+
     error = best_match(Draft202012Validator(schema).iter_errors(operation))
     if error is None:
         return None

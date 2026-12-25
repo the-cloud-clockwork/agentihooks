@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from scripts.ci_lab.outcomes import LOSSES, PASSED, UNGRADED
+from scripts.ci_lab.outcomes import LOSSES, PASSED, UNBUILT, UNGRADED
 
 __all__ = ["Policy", "UnitResult", "decide", "policy", "red"]
 
@@ -34,7 +34,7 @@ DEFAULT = Policy()
 
 def decide(result: UnitResult, rules: Policy = DEFAULT) -> str:
     """Return retry while the result's kind has retries left under the rules, else final."""
-    if result.outcome == PASSED:
+    if result.outcome in (PASSED, UNBUILT):
         return "final"
     allowed = rules.lost if result.outcome in LOSSES else rules.failed
     return "retry" if result.attempts < allowed else "final"

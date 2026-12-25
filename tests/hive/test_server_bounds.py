@@ -16,9 +16,9 @@ PUBLIC = "redis://hive.example:6380/2"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from scripts.inbox.outbox import stable_id
 from scripts.inbox.store import InboxError
 from scripts.swarm import freeze, orders
 from scripts.swarm.execution import TERMINAL_STATES
@@ -58,15 +59,16 @@ def recipient(agent: AgentRecord) -> bool:
 def push(inbox: Inbox, deadline: Deadline, agents: Iterable[AgentRecord], found: list[str], at: int) -> list[str]:
     """Send every live master and every live agent holding no claimed task one information only item, the fixed
     heading over the ids ``found``, through the inbox port while ``deadline`` holds, its ref naming the push time ``at``
-    so no earlier item's seen mark closes it, an inbox refusal for one agent leaving the others their item; return one
-    action line per agent tried."""
+    so no earlier item's seen mark closes it and its id fixed by agent and push time so a repeat writes no second item,
+    an inbox refusal for one agent leaving the others their item; return one action line per agent tried."""
     text = "\n".join([HEADING, " ".join(found)])
+    ref = f"{REF}:{at}"
     lines: list[str] = []
     for agent in agents:
         if not recipient(agent):
             continue
         try:
-            inbox.send(agent.name, text, deadline=deadline, ref=f"{REF}:{at}", fyi=True)
+            inbox.send(agent.name, text, deadline=deadline, ref=ref, fyi=True, item_id=stable_id(ref, agent.name))
         except InboxError as exc:
             lines.append(f"could not push the focus ids to {agent.name}: {exc}")
             continue
@@ -78,10 +80,11 @@ def _redis(store: RedisStore) -> Any:
     return store.redis  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
 
 
-def store_settings(store: RedisStore, slug: str, changes: dict[str, Any]) -> SwarmConfig:
-    """Store the swarm settings ``changes``; when they set the focus push period to zero, move its off mark so a
-    running pass drops the push it holds, and drop the kept push with the off mark it was kept under at once."""
-    config = store.update(slug, **changes)
+def store_settings(store: RedisStore, slug: str, changes: dict[str, Any], defaults: dict[str, Any]) -> SwarmConfig:
+    """Store the swarm settings ``changes`` and the ``defaults`` no operator set; when the changes set the focus push
+    period to zero, move its off mark so a running pass drops the push it holds, and drop the kept push with the off
+    mark it was kept under at once."""
+    config = store.apply(slug, changes, defaults)
     if changes.get("focus_push_minutes") == 0:
         redis = _redis(store)
         redis.incr(store.key(slug, OFF))

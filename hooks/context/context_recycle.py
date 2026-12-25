@@ -2,20 +2,24 @@ import json
 import os
 import re
 import shlex
+import time
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from hooks.config import AGENTIHOOKS_HOME, COMPACT_LIMIT, HANDOFF_MARGIN
-from hooks.context import keep_going
+from hooks.context import keep_going, master_coding
 from hooks.context.context_usage import left_pct, used_tokens
 from scripts.codex_context import codex_context
 from scripts.handoff import check as handoff_check
+from scripts.quick import grace as quick_grace
 from scripts.quick import handoff as quick_handoff
 from scripts.quick import paths as quick_paths
+from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 from scripts.quick.member import find as find_member
+from scripts.quick.registry import PENDING
 from scripts.swarm import expert_launch, naming
 
 _INSTRUCTIONS = (
@@ -47,6 +51,10 @@ _DIRECTIVE = _HEAD + _INSTRUCTIONS
 _ORDERED = (
     "HANDOFF ORDERED — the operator typed it in this pane and the context limit is back. Take no further work and hand "
     "off now, whatever the size of this session. Write a handoff document "
+)
+_COUNTS_AGAIN = (
+    " A handoff his keep going took back counts again from now on, so your seat passes on even without a new one: "
+    "write the new one before you end this turn."
 )
 WINDOW_LEFT_PCT = 5
 _QUICK_INSTRUCTIONS = (
@@ -243,7 +251,12 @@ def _window_warning(session_id: str) -> str | None:
 
 def ordered(slug: str) -> str:
     """The directive for a handoff the operator ordered, whatever the size of the session."""
-    return _ORDERED + _INSTRUCTIONS.format(slug=slug)
+    return _ORDERED + _INSTRUCTIONS.format(slug=slug) + _COUNTS_AGAIN
+
+
+def ordered_quick(folder: Path) -> str:
+    """``ordered`` for the master of the quick swarm kept in ``folder``."""
+    return _ORDERED + _quick_text(folder, MASTER) + _COUNTS_AGAIN
 
 
 def limit_back(session_id: str) -> str:
@@ -270,9 +283,13 @@ def _quick(environ: Mapping[str, str]) -> Member | None:
 
 
 def _quick_instructions(found: Member) -> str:
-    seat = found.seat.seat
-    handoff, learned = quick_paths.handoff(found.folder, seat), quick_paths.learned(found.folder, seat)
-    return _QUICK_INSTRUCTIONS.format(handoff=handoff, learned=learned)
+    return _quick_text(found.folder, found.seat.seat)
+
+
+def _quick_text(folder: Path, seat: str) -> str:
+    return _QUICK_INSTRUCTIONS.format(
+        handoff=quick_paths.handoff(folder, seat), learned=quick_paths.learned(folder, seat)
+    )
 
 
 def unmarked_overrun(session_id: str, compact_limit: int) -> int | None:
@@ -365,9 +382,9 @@ def gate(
     overrun = _overrun(session_id, environ)
     if overrun is None:
         return _quick_gate(tool_name, tool_input, session_id, env)
-    if tool_name in _READ_TOOLS:
-        return None
     slug, used = overrun
+    if tool_name in _READ_TOOLS or _answers_him(slug, session_id, env):
+        return None
     if tool_name in _WRITE_TOOLS and _handoff_write(tool_input):
         return None
     command = str(tool_input.get("command") or "")
@@ -378,10 +395,22 @@ def gate(
     return "BLOCKED: " + told.format(used=used // 1000, limit=_gate_limit(_limit(session_id)), slug=slug)
 
 
+def _answers_him(slug: str, session_id: str, environ: Mapping[str, str]) -> bool:
+    """Whether this session is a master that handed off and stays only to answer the operator."""
+    from scripts.swarm import operator_grace
+
+    name = master_coding.bound(session_id, environ)[1]
+    return naming.lane_of(name) == MASTER and operator_grace.answering(slug, name, time.time_ns() // 1_000_000)
+
+
 def _quick_gate(tool_name: str, tool_input: dict[str, Any], session_id: str, environ: Mapping[str, str]) -> str | None:
     found = _quick(environ) if session_id else None
     used = _used(session_id) if found else None
     if found is None or used is None or used < _gate_limit() * 1000 or tool_name in _READ_TOOLS:
+        return None
+    if keep_going.held(session_id):
+        return None
+    if found.seat.state == PENDING and quick_grace.holds(found):
         return None
     if tool_name in _WRITE_TOOLS and _handoff_write(tool_input):
         return None

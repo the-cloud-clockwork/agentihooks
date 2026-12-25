@@ -5,15 +5,17 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import fresh_proof
+from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_ledger import ledger_tasks
 
+SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 PR = "https://github.com/o/r/pull/12"
 
@@ -38,9 +40,9 @@ def source(tmp_path: Path) -> Path:
 
 
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def fix(**fields: Any) -> dict[str, Any]:
@@ -54,13 +56,40 @@ def published(root: Path) -> int:
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    from hooks.context import enforcement
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from hooks.context import enforcement, profile_chain
+    from scripts.hive import hive_state, join_report, registry
+    from scripts.swarm import merge_queue, seat_words_smoke
+    from scripts.swarm import store as stores
+    from scripts.swarm.commands import hive_id
+    from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
+    from tests.swarm.test_lab_start_check import pod
+    from tests.test_bundle_digests import digested_home
+    from tests.test_google_secret_skipped_check import SKIPS, bundle
 
+    state = progress_email_bundle(tmp_path / "bundle")
+    bundle(tmp_path / "bundle", SKIPS)
+    (tmp_path / "bundle/manifestos").mkdir()
+    (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(digested_home(tmp_path / "homes", tmp_path / "bundle")))
+    swarm = starvation_store([23] * 5)
+    rounds = swarm.redis
+    played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
+    live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
+    rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
+    rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
+    registry.beat(rounds, "hive-ab23", {"heartbeat_at": int(time.time() * 1000), "version": "2.17.1582"})
+    hive_state.indexed(rounds, "hive-ab23", True)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
+    monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
-        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open."}],
+        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
     assert fresh_proof.CHECKS
     assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
@@ -132,6 +161,22 @@ def test_the_hive_start_probe_check_fails_once_a_first_reading_marks_the_lease_f
     assert check() is False
 
 
+@pytest.mark.feature("swarm-fix-hold-metric-expiry")
+@pytest.mark.parametrize("fault", ["old baseline kept", "landings not measured"])
+def test_the_hold_check_fails_once_a_changed_number_or_a_window_of_landings_is_ignored(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import delivery_week, hold_expiry
+
+    check = fresh_proof.CHECKS["hold-expiry-verdict"]
+    assert check() is True
+    if fault == "old baseline kept":
+        monkeypatch.setattr(hold_expiry, "watched", lambda redis, spec: hold_expiry.state(redis, spec.name))
+    else:
+        monkeypatch.setattr(delivery_week, "red_per_landing", lambda *args: None)
+    assert check() is False
+
+
 @pytest.mark.feature("branch-lanes-checkout-imports")
 def test_the_branch_lanes_check_fails_once_a_module_the_grader_imports_leaves_the_checkout(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -164,37 +209,19 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     assert fresh_proof._fast_to_dev(tmp_path) is False
 
 
-@pytest.mark.feature("quota-recheck-decision-inputs-only")
-@pytest.mark.parametrize("broken", ["rounding", "retry", "state", "jitter", "new week", "reservation"])
-def test_quota_fresh_check_rejects_broken_precision_or_protected_authority(
-    monkeypatch: pytest.MonkeyPatch, broken: str
-) -> None:
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.tick import quota_path
 
     check = fresh_proof.CHECKS["quota-pass-recovery"]
     assert check()
-    if broken == "rounding":
-        monkeypatch.setattr(quota_path, "snapshot_authority", lambda found: found)
-    elif broken == "retry":
-        monkeypatch.setattr(quota_path, "placement_authority", quota_path.snapshot_authority)
-    elif broken == "jitter":
-        monkeypatch.setattr(quota_path, "RESET_JITTER_S", 0)
-    elif broken == "reservation":
-        kept_change = quota_path.placement_authority
-        monkeypatch.setattr(
-            quota_path,
-            "placement_change",
-            lambda found, fresh: quota_path.differing(kept_change(found), kept_change(fresh)),
-        )
-    elif broken == "new week":
-        kept = quota_path.placement_authority
-        monkeypatch.setattr(
-            quota_path,
-            "placement_authority",
-            lambda found: {**kept(found), "reset": found["numeric"]["observations"][0]["week_resets_at"]},
-        )
-    else:
-        monkeypatch.setattr(quota_path, "placement_authority", lambda found: {})
+    once = quota_path.gather_by
+
+    def twice(*args: Any) -> dict[str, Any]:
+        once(*args)
+        return once(*args)
+
+    monkeypatch.setattr(quota_path, "gather_by", twice)
     assert not check()
 
 
@@ -242,8 +269,23 @@ def test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check() -> Non
     store = redis()
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "feature", "territory": ["scripts/tick"]}) == ""
     assert fresh_proof.require(store, "s", {"id": "t1", "change": "diagnostic"}) == ""
-    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    refusal = fresh_proof.require(store, "s", fix(fresh_check="echo ok"))
+    assert "registered fresh session check" in refusal
+    assert refusal.endswith(f"one of {', '.join(sorted(fresh_proof.CHECKS))}")
     assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("fix-class-flags-in-task-specs")
+def test_the_fresh_checks_command_prints_every_registered_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm_ledger import ledger
+
+    monkeypatch.setitem(fresh_proof.CHECKS, "a-check-added-later", lambda: True)
+    args = ledger.build_parser().parse_args(["--slug", "s", "--as", "planner", "fresh-checks"])
+    args.handler(args)
+
+    assert capsys.readouterr().out.splitlines() == sorted(fresh_proof.CHECKS)
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -255,6 +297,88 @@ def test_closing_a_fix_without_a_receipt_registers_it_pending() -> None:
     )
     entry = json.loads(store.hget(fresh_proof.PENDING, "s/t1"))
     assert entry == {"slug": "s", "task": "t1", "check": "fresh-receipt-rule", "pr_url": PR}
+
+
+def report(store: Any, hive: str, *bundles: str) -> None:
+    from scripts.hive import config, registry
+
+    registry.register(store, hive, hive, [])
+    registry.beat(store, hive, {"heartbeat_at": registry.wall_ms()})
+    store.set(f"{registry.key(hive)}:config", json.dumps({"bundle": [f"github.com/{name}" for name in bundles]}))
+    assert config.read(store, hive) is not None
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("check", ["fresh-receipt-rule", ""])
+@pytest.mark.parametrize("link", [PR, f"https://github.com/O/r/commit/{'a' * 40}"])
+def test_a_fix_in_a_repository_no_live_hive_loads_needs_no_receipt(link: str, check: str) -> None:
+    store = redis()
+    report(store, "one", "o/bundle")
+    report(store, "two")
+    assert fresh_proof.require(store, "s", fix(pr_url=link, fresh_check=check)) == ""
+    assert store.hlen(fresh_proof.PENDING) == 0
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("repo", [fresh_proof.PACKAGE, "o/bundle", "O/Bundle"])
+def test_a_fix_in_agentihooks_or_a_bundle_a_live_hive_loads_waits_on_a_service_without_a_bundle(repo: str) -> None:
+    store = redis()
+    report(store, "one")
+    report(store, "two", "o/bundle")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix(pr_url=f"https://github.com/{repo}/pull/12"))
+    assert store.hlen(fresh_proof.PENDING) == 1
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("unknown", ["no report", "no bundle section", "no live hive"])
+def test_a_fix_elsewhere_waits_while_a_live_hive_has_not_said_what_it_loads(unknown: str) -> None:
+    from scripts.hive import registry
+
+    store = redis()
+    report(store, "one", "o/bundle")
+    report(store, "two", "o/bundle")
+    key = f"{registry.key('two')}:config"
+    if unknown == "no report":
+        store.delete(key)
+    elif unknown == "no bundle section":
+        store.set(key, json.dumps({"profiles": []}))
+    else:
+        for hive in ("one", "two"):
+            registry.beat(store, hive, {"heartbeat_at": 1})
+    assert "waits for a session" in fresh_proof.require(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.parametrize("link", ["", "https://github.com/o/r", "https://example.com/o/r/pull/12"])
+def test_a_marked_fix_without_a_readable_landing_link_still_refuses(link: str) -> None:
+    store = redis()
+    report(store, "one", "o/bundle")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix(pr_url=link))
+    assert "registered fresh session check" in fresh_proof.require(store, "s", fix(pr_url=link, fresh_check=""))
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_merge_pass_closes_a_waiting_fix_that_landed_where_no_session_loads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.swarm import linked_issues, ready
+    from scripts.swarm.store import RedisStore
+
+    def settle(url: str, finished: list[str], rows: Any) -> list[str]:
+        return []
+
+    monkeypatch.setattr(linked_issues, "settle", settle)
+    store = RedisStore(redis())
+    report(store.redis, "one", "o/bundle")
+    ledger = Ledger()
+    row = {**fix(fresh_check=""), "state": "pr", "awaiting": fresh_proof.FRESH}
+    run: Any = SimpleNamespace(store=store, slug="s", ledger=ledger)
+    closed: set[str] = set()
+    ready._close_fresh(run, {"t1": row}, row, closed)
+    assert closed == {"t1"}
+    assert ledger.writes[0][1]["state"] == "done"
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -351,6 +475,25 @@ def test_a_failing_check_records_a_failed_receipt_and_stays_pending(
     assert receipt["passed"] is False
     assert store.hlen(fresh_proof.PENDING) == 1
     assert "waits for a session" in fresh_proof.require(store, "s", fix())
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_check_that_cannot_tell_says_why_in_its_receipt_and_stays_pending_until_a_session_can(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def blind() -> bool:
+        raise lab_start_check.CannotTell("no cluster login")
+
+    store, started = redis(), published(source) + 1000
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", blind)
+    fresh_proof.require(store, "s", fix())
+    [receipt] = fresh_proof.record(store, "sess", "startup", started, source)
+    assert (receipt["passed"], receipt["cannot_tell"]) == (False, "no cluster login")
+    assert "waits for a session" in fresh_proof.require(store, "s", fix())
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    [receipt] = fresh_proof.record(store, "sess", "startup", started, source)
+    assert receipt["passed"] is True and "cannot_tell" not in receipt
+    assert fresh_proof.require(store, "s", fix()) == ""
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

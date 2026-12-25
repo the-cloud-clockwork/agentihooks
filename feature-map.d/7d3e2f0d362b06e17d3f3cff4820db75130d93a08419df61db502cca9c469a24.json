@@ -1,7 +1,7 @@
 {
   "id": "quick-time-limits",
   "origin": "inventory",
-  "behaviour": "A time limit the operator types to the master of a quick swarm is caught by the same prompt hook as a ledger master's and kept in the quick folder. The quick tick's checks tell the master through the room at half the time and at the deadline, once each, with no Redis timer. Past the deadline the order limit guard, which reaches every session of any profile, refuses the master a builder until an expert was started or a message to a seat names the limit's id. A successor reads the open limits in its seat brief, and its opening prompt, which holds a handoff, never sets one. In a repository without dev a limit closes on the default branch. In a session that is no master the guard ends before it loads the limits or a store.",
+  "behaviour": "A time limit the operator types to the master of a quick swarm is caught by the same prompt hook as a ledger master's and kept in the quick folder. The quick tick's checks tell the master through the room at half the time and at the deadline, once each, or both in one message when a short limit ended between two checks, with no Redis timer. Past the deadline the order limit guard, which reaches every session of any profile, refuses the master a builder until an expert was started or a message to a seat names the limit's id. A successor reads the open limits in its seat brief, and its opening prompt, which holds a handoff, never sets one. In a repository without dev a limit closes on the default branch. In a session that is no master the guard ends before it loads the limits or a store.",
   "seam": "hooks.context.master_checkpoints.limits, scripts.swarm.limits, scripts.quick.tick.checks, profiles/package/roles/_guards/order_limit.py, scripts.seat_brief",
   "tests": [
     "tests/quick/test_quick_limits.py::test_a_limit_typed_to_a_quick_master_is_kept_in_the_quick_folder_and_told",
@@ -10,6 +10,7 @@
     "tests/quick/test_quick_limits.py::test_a_session_of_any_profile_carries_the_guard",
     "tests/quick/test_quick_limits.py::test_the_guard_ends_before_it_loads_the_limits_in_a_session_that_is_no_master",
     "tests/quick/test_quick_limits.py::test_the_checks_tell_the_master_at_half_the_time_and_at_the_deadline_once_each",
+    "tests/quick/test_quick_limits.py::test_a_short_limit_that_ended_between_two_checks_is_told_with_its_half_time",
     "tests/quick/test_quick_limits.py::test_a_successor_reads_the_open_limits_in_its_brief_and_the_command_finds_them",
     "tests/quick/test_quick_limits.py::test_a_limit_closes_on_the_default_branch_of_a_repository_without_dev"
   ]

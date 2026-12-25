@@ -16,6 +16,19 @@ def test_an_interval_runs_its_callback_until_cancelled(monkeypatch):
     assert interval.check() is None
 
 
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+def test_an_interval_asked_to_run_at_once_waits_only_after_its_first_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.scheduler import process_interval
+
+    callback = Mock()
+    interval = process_interval.Interval(callback, every=15, at_once=True)
+    wait = Mock(side_effect=[False, False, True])
+    monkeypatch.setattr(interval._stop, "wait", wait)
+    interval._run()
+    assert wait.call_args_list == [call(0.0), call(15), call(15)]
+    assert callback.call_args_list == [call(), call()]
+
+
 def test_an_interval_starts_and_joins_its_owned_worker(monkeypatch):
     from scripts.scheduler import process_interval
 
@@ -30,6 +43,17 @@ def test_an_interval_starts_and_joins_its_owned_worker(monkeypatch):
     assert interval.close() is None
     assert interval._stop.is_set()
     worker.join.assert_called_once_with(timeout=15)
+
+
+def test_signal_stop_sets_the_event_without_joining_or_raising():
+    from scripts.scheduler import process_interval
+
+    interval = process_interval.Interval(Mock(), every=15)
+    interval._worker = Mock()
+    interval._worker.is_alive.return_value = True
+    assert interval.signal_stop() is None
+    assert interval._stop.is_set()
+    interval._worker.join.assert_not_called()
 
 
 def test_callback_errors_reach_the_health_check_and_close(monkeypatch):

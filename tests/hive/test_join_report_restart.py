@@ -18,11 +18,10 @@ RESTARTED = {"exit_reason": "agent ended with its member's restart", "status": "
 
 @pytest.fixture
 def store() -> "RedisStore":
-    from fakeredis import FakeRedis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("swarm", "repo", 8, 0))
     return store
 
@@ -58,10 +57,10 @@ def _reported(store: "RedisStore", agent: "AgentRecord", recorded: dict[str, str
     store.redis.hset(join_report.key("worker"), agent.execution_id, json.dumps(report))
 
 
-def _after(store: "RedisStore") -> dict[str, dict[str, Any]]:
+def _after(store: "RedisStore", *agents: "AgentRecord") -> dict[str, dict[str, Any]]:
     from scripts.hive import join_report
 
-    return {report["agent"]: report for report in join_report.listing(store.redis, "worker")}
+    return {agent.name: join_report.read(store.redis, agent) for agent in agents}
 
 
 @pytest.mark.feature("hive-join-heartbeat-ends-restarted-member-reports")
@@ -79,7 +78,7 @@ def test_a_restarted_member_ends_the_reports_its_agents_wrote_before_the_restart
     _reported(store, unrecorded, {})
     join_report.start(store.redis, "swarm", current, "session current", passing(), {}, 1000)
     join_report.heartbeat(store.redis, "worker", 1001)
-    after = _after(store)
+    after = _after(store, before, other, unrecorded, current)
     assert {key: after[before.name].get(key) for key in ("ended_at", *RESTARTED)} == {"ended_at": 1001, **RESTARTED}
     for agent in (other, unrecorded, current):
         assert after[agent.name]["status"] == "running"
@@ -101,7 +100,7 @@ def test_a_report_is_kept_while_either_epoch_is_unknown_or_they_match(
     agent = _running(store, "eng-1")
     _reported(store, agent, {"member": "pod-a", "epoch": recorded})
     join_report.heartbeat(store.redis, "worker", 181000)
-    report = _after(store)[agent.name]
+    report = join_report.read(store.redis, agent)
     assert (report["status"], report["heartbeat_at"]) == ("running", 181000)
     assert "ended_at" not in report
 
@@ -186,7 +185,7 @@ def test_a_replacement_member_ends_reports_of_the_departed_pod_after_its_live_wi
 
     join_report.heartbeat(store.redis, "worker", at)
 
-    after = _after(store)
+    after = _after(store, departed, other, current, unknown)
     assert {key: after[departed.name].get(key) for key in ("ended_at", *RESTARTED)} == {"ended_at": at, **RESTARTED}
     assert after[departed.name]["heartbeat_at"] == 1000
     for agent in (other, current, unknown):

@@ -32,10 +32,10 @@ def configured(value: int) -> SwarmConfig:
 
 @pytest.mark.feature("swarm-focus-id-push")
 def test_the_focus_push_minutes_default_to_sixty_and_load_for_swarms_stored_before_the_setting() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     assert SwarmConfig(SLUG, "/repo", 0, 0).focus_push_minutes == 60
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     store.redis.hdel(store.key(SLUG, "config"), "focus_push_minutes")
     assert store.config(SLUG).focus_push_minutes == 60
@@ -159,9 +159,9 @@ def test_a_push_is_due_once_the_push_is_on_and_a_whole_period_passed_since_the_k
 def test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_headed_ids_named_by_its_push_time() -> (
     None
 ):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     port = StoreInbox(inbox, "tick@sw")
     agents = [
         AgentRecord("engineer@ended", "eng", "", state="ended"),
@@ -181,7 +181,9 @@ def test_push_gives_each_live_unclaimed_agent_one_information_only_item_of_the_h
 def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -> None:
     sent: list[str] = []
 
-    def send(address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False) -> object:
+    def send(
+        address: str, body: str, *, deadline: Deadline, ref: str = "", fyi: bool = False, item_id: str = ""
+    ) -> object:
         if address == "engineer@one":
             raise InboxError("refused")
         sent.append(address)
@@ -194,12 +196,24 @@ def test_push_reports_a_refused_agent_and_still_sends_to_the_agents_after_it() -
 
 
 @pytest.mark.feature("swarm-focus-id-push")
+def test_a_repeat_of_one_push_writes_no_second_item_and_a_later_push_writes_its_own() -> None:
+    from tests.store_double import StoreDouble
+
+    inbox = InboxStore(StoreDouble())
+    agents = [AgentRecord("engineer@one", "eng", ""), AgentRecord("engineer@two", "eng", "")]
+    for at in (5, 5, 6):
+        push(StoreInbox(inbox, "tick@sw"), Deadline.after(5), agents, ["t1"], at)
+    for agent in agents:
+        assert sorted(item.ref for item in inbox.inbox(agent.name)) == ["focus-push:5", "focus-push:6"]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
 def test_push_heads_the_ids_once_in_order_for_each_master_and_unclaimed_agent_and_skips_claimed_and_ended_ones() -> (
     None
 ):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     agents = [
         AgentRecord("master@sw", "master", "master"),
         AgentRecord("master@two", "master", ""),

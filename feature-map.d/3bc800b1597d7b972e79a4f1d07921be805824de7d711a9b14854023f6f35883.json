@@ -1,0 +1,19 @@
+{
+  "id": "session-injection-measure",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "The context hooks deliver to a session is measured from its transcript: deliveries, characters and exact repeats per hook event since the start or last compaction, never a banner quoted in a prompt, tool result or answer, together with the instruction files the harness loaded after the start; more repeats than allowed exit 1.",
+  "seam": "context delivery to measured size: the InstructionsLoaded hook, the transcript and agentihooks profile injections",
+  "tests": [
+    "tests/profiles/test_injections.py::test_quoted_banners_are_not_counted",
+    "tests/profiles/test_injections.py::test_deliveries_and_exact_repeats_are_counted_by_event",
+    "tests/profiles/test_injections.py::test_a_text_told_again_after_a_compaction_is_no_repeat",
+    "tests/profiles/test_injections.py::test_the_command_fails_only_over_the_allowed_repeats",
+    "tests/profiles/test_injections.py::test_the_command_adds_the_instruction_files_of_the_session",
+    "tests/profiles/test_injections.py::test_a_missing_transcript_is_an_error",
+    "tests/context/test_instructions_loaded.py::test_loads_are_counted_by_reason_with_their_characters",
+    "tests/context/test_instructions_loaded.py::test_the_start_load_is_left_to_the_static_measure",
+    "tests/context/test_instructions_loaded.py::test_a_file_that_cannot_be_read_is_counted_without_characters",
+    "tests/context/test_instructions_loaded.py::test_the_base_settings_wire_every_reason_but_the_start"
+  ]
+}

@@ -41,12 +41,6 @@ class Swarm(ports.Swarm):
         return effort_range
 
     @property
-    def claim_hold(self):
-        from scripts.swarm import claim_hold
-
-        return claim_hold
-
-    @property
     def focus_check(self) -> ModuleType:
         from scripts.swarm.health import focus_check
 

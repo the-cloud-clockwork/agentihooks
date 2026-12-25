@@ -85,12 +85,14 @@ def settle(tab):
     tab.wait_for_timeout(50)
 
 
+@pytest.mark.browser
 def test_every_comment_section_shows_one_control_and_the_outline_one(tab):
     for section in SECTIONS:
         assert len(comments(tab, section)["labels"]) == 1, section
     assert len(outline(tab)["labels"]) == 1
 
 
+@pytest.mark.browser
 def test_notes_show_replies_under_the_note_and_remember_the_comments_toggle(tab):
     note = tab.locator("#item-notes-n1")
     note.locator("details[data-key] > summary").click()
@@ -112,6 +114,7 @@ def test_notes_show_replies_under_the_note_and_remember_the_comments_toggle(tab)
     assert comments(tab, "sec-notes") == {"labels": ["Hide all comments"], "open": [True, True]}
 
 
+@pytest.mark.browser
 def test_newly_added_note_immediately_has_a_comments_dropdown(tab):
     errors = []
     tab.on("pageerror", lambda error: errors.append(str(error)))
@@ -129,6 +132,7 @@ def test_newly_added_note_immediately_has_a_comments_dropdown(tab):
     assert errors == []
 
 
+@pytest.mark.browser
 def test_every_comments_dropdown_starts_collapsed_on_a_fresh_load_and_after_a_reload(tab):
     for section in (*SECTIONS, "sec-notes"):
         assert not any(comments(tab, section)["open"]), section
@@ -138,6 +142,7 @@ def test_every_comments_dropdown_starts_collapsed_on_a_fresh_load_and_after_a_re
         assert not any(comments(tab, section)["open"]), section
 
 
+@pytest.mark.browser
 def test_comments_stored_by_the_old_open_by_default_rule_start_collapsed(browser):
     context = browser.new_context()
     context.add_init_script(
@@ -171,6 +176,7 @@ def test_comments_stored_by_the_old_open_by_default_rule_start_collapsed(browser
         context.close()
 
 
+@pytest.mark.browser
 def test_comment_control_label_flips_with_state_and_survives_a_reload(tab):
     assert comments(tab, "sec-phases") == {"labels": ["Show all comments"], "open": [False, False, False]}
     assert comments(tab, "sec-followups") == {"labels": ["Show all comments"], "open": [False]}
@@ -188,6 +194,7 @@ def test_comment_control_label_flips_with_state_and_survives_a_reload(tab):
 
 
 @pytest.mark.parametrize("tab", [0, 250], indirect=True)
+@pytest.mark.browser
 def test_one_dropdown_by_hand_is_remembered_and_flips_the_control_only_when_all_agree(tab):
     summaries = "#sec-phases details[data-key] > summary"
     tab.locator(summaries).nth(0).evaluate("(el) => el.click()")
@@ -205,6 +212,7 @@ def test_one_dropdown_by_hand_is_remembered_and_flips_the_control_only_when_all_
     assert comments(tab, "sec-phases")["labels"] == ["Hide all comments"]
 
 
+@pytest.mark.browser
 def test_outline_control_label_flips_with_state_and_survives_a_reload(tab):
     first = outline(tab)
     assert first["labels"] == ["Collapse all"]
@@ -224,6 +232,7 @@ def test_outline_control_label_flips_with_state_and_survives_a_reload(tab):
     assert outline(tab) == first
 
 
+@pytest.mark.browser
 def test_page_renders_both_controls_when_storage_is_unavailable(browser):
     context = browser.new_context()
     html = shell_html()

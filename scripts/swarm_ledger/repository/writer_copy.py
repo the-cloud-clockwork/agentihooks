@@ -1,7 +1,8 @@
-from typing import cast
+from sqlite3 import Connection
+from typing import Any, cast
 
 from . import refresh, tracked
-from .entry import thawed
+from .entry import Entry, thawed
 from .events import read_events
 from .fragments import Fragment, document, replaced
 
@@ -15,14 +16,17 @@ def written(state: dict, previous: Fragment | None) -> tuple[Fragment, dict]:
     return fragment, writer
 
 
-def refreshed(connection, slug: str, cached, paths: set) -> tuple[dict | None, dict | None]:
-    state = refresh.refreshed(connection, slug, cached.state, paths)
+def refreshed(
+    connection: Connection, slug: str, cached: Entry, paths: set[str]
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    ahead = refresh.read_ahead(connection, slug, paths)
+    state = refresh.refreshed(connection, slug, cached.state, paths, ahead)
     writer, cached.writer = cached.writer, None
     if state is None or writer is None:
         return state, None
-    writer = refresh.refreshed(connection, slug, writer, paths)
+    writer = refresh.refreshed(connection, slug, writer, paths, ahead)
     if writer is not None and "events" in writer["_meta"]:
-        writer["_meta"]["events"] = read_events(connection, slug)
+        writer["_meta"]["events"] = read_events(connection, slug, writer["_meta"]["events"])
     return state, writer
 
 

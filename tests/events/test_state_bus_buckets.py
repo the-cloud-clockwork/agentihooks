@@ -92,11 +92,10 @@ def test_the_unscoped_root_bus_is_opened_once_per_config(buses: list) -> None:
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_for_store_keeps_an_unlisted_bucket_on_the_redis_store(buses: list) -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     kept = state.for_store(store, "metrics-interval", SCOPED_BOUND)
 
     assert isinstance(kept, RedisStateStore)
@@ -106,28 +105,28 @@ def test_for_store_keeps_an_unlisted_bucket_on_the_redis_store(buses: list) -> N
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_an_empty_list_keeps_every_error_tuple_unchanged() -> None:
-    import redis.exceptions as redis_errors
+    from scripts.storage import errors
 
     for environ in ({}, {state.BUS_BUCKETS_ENV: ""}, {state.BUS_BUCKETS_ENV: " , "}):
-        assert state.unavailable(environ) == (redis_errors.RedisError, OSError, StateConflict)
-        assert state.unanswered(environ) == (redis_errors.ConnectionError, redis_errors.TimeoutError, OSError)
+        assert state.unavailable(environ) == (errors.StoreError, OSError, StateConflict)
+        assert state.unanswered(environ) == (errors.StoreGone, errors.StoreSilent, OSError)
         assert state.refused(environ) == (
-            redis_errors.AuthenticationError,
-            redis_errors.AuthenticationWrongNumberOfArgsError,
-            redis_errors.NoPermissionError,
+            errors.LoginRefused,
+            errors.LoginMalformed,
+            errors.NotPermitted,
         )
     assert state.unavailable({state.BACKEND_ENV: "bus"}) == (nats_errors.Error, OSError, RuntimeError, StateConflict)
 
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_a_non_empty_list_widens_the_error_tuples_to_both_backends() -> None:
-    import redis.exceptions as redis_errors
+    from scripts.storage import errors
 
     environ = {state.BUS_BUCKETS_ENV: "routing"}
 
-    assert {redis_errors.RedisError, nats_errors.Error, RuntimeError} <= set(state.unavailable(environ))
-    assert {redis_errors.TimeoutError, nats_errors.TimeoutError} <= set(state.unanswered(environ))
-    assert {redis_errors.NoPermissionError, StateRefused} <= set(state.refused(environ))
+    assert {errors.StoreError, nats_errors.Error, RuntimeError} <= set(state.unavailable(environ))
+    assert {errors.StoreSilent, nats_errors.TimeoutError} <= set(state.unanswered(environ))
+    assert {errors.NotPermitted, StateRefused} <= set(state.refused(environ))
     assert StateRefused not in state.unavailable(environ)
     assert not issubclass(StateRefused, state.unavailable(environ))
 

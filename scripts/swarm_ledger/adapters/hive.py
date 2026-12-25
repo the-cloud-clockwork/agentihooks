@@ -1,4 +1,9 @@
-class Hive:
+from typing import Any
+
+from scripts.swarm_ledger import ports
+
+
+class Hive(ports.Hive):
     @property
     def auth(self):
         from scripts.hive import auth
@@ -28,6 +33,12 @@ class Hive:
         from scripts.hive import herdr_stats
 
         return herdr_stats
+
+    @property
+    def hive_names(self) -> Any:
+        from scripts.hive import hive_names
+
+        return hive_names
 
     @property
     def headroom(self):

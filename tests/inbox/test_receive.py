@@ -8,9 +8,9 @@ from scripts.inbox.store import InboxStore
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def test_existing_mail_returns_without_claiming_it(store):
@@ -42,7 +42,7 @@ def test_late_seat_mail_wakes_the_waiting_master(store, monkeypatch):
         store.send("sender", "another", "ignore me")
         item = store.send("sender", "master@sw", "please read this")
         assert waiting.result(timeout=2) == [item]
-    assert subscription.connection is None
+    assert not subscription.subscribed
 
 
 def test_timeout_returns_no_mail_and_closes_subscription(store, monkeypatch):
@@ -61,7 +61,7 @@ def test_timeout_returns_no_mail_and_closes_subscription(store, monkeypatch):
     monkeypatch.setattr(subscription, "get_message", get_message)
     assert receive.receive(store, "master", 1) == []
     assert blocked == [0.5]
-    assert subscription.connection is None
+    assert not subscription.subscribed
 
 
 def test_mail_arriving_during_subscribe_is_not_missed(store, monkeypatch):
@@ -145,7 +145,7 @@ def test_a_wait_whose_subscription_was_cut_subscribes_again_and_reads_the_mailbo
     clock, opened = broken(cut)
     assert receive(store, "master", 60) == items and len(items) == 1
     assert clock.slept == [1.0]
-    assert [subscription.connection for subscription in opened] == [None, None]
+    assert [subscription.subscribed for subscription in opened] == [False, False]
 
 
 @pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError"])
@@ -174,7 +174,7 @@ def test_a_refused_channel_reaches_the_caller_at_once(store, broken):
     clock, opened = broken(refused)
     with pytest.raises(NoPermissionError):
         receive(store, "master", 60)
-    assert clock.slept == [] and [subscription.connection for subscription in opened] == [None]
+    assert clock.slept == [] and [subscription.subscribed for subscription in opened] == [False]
 
 
 @pytest.mark.parametrize("remaining", [0, -1])

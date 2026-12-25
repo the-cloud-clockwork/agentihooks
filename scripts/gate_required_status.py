@@ -5,6 +5,7 @@ import json
 import subprocess
 import time
 import urllib.parse
+from pathlib import Path
 from typing import Any
 
 from scripts import ci_jobs, ci_wiring
@@ -12,8 +13,9 @@ from scripts import ci_jobs, ci_wiring
 AGGREGATOR = ci_wiring.GATE
 PROTECTED = "Gate — Protected"
 ACTIONS_APP = 15368
+NOT_NEEDED = {"status": "completed", "conclusion": "success"}
 DESCRIPTIONS = {
-    "success": "The protected gate logic and the Tests aggregator passed this head.",
+    "success": "The protected gate logic and every Tests run this head needs passed.",
     "failure": "The protected gate logic or the Tests aggregator refused this head; see the run.",
     "pending": "Waiting for the Tests aggregator to grade this head.",
 }
@@ -36,11 +38,12 @@ def latest(repository: str, head: str, name: str, suite: int | None = None) -> d
 def aggregator_run(repository: str, head: str) -> dict[str, Any] | None:
     """Return the aggregator check run of the newest pull request Tests run on ``head``, or None before it exists.
 
-    An aggregator behind the protected executor has no check run of its own name, so that run's jobs answer for it."""
+    An aggregator behind the protected executor has no check run of its own name, so that run's jobs answer for it.
+    Without a run the answer is ``NOT_NEEDED`` when the checked out branch starts no Tests run on pull requests."""
     query = urllib.parse.urlencode({"head_sha": head, "event": "pull_request", "per_page": 1})
     runs = _api(f"repos/{repository}/actions/workflows/test.yml/runs?{query}")["workflow_runs"]
     if not runs:
-        return None
+        return None if ci_wiring.pull_requests_start_tests(Path.cwd()) else NOT_NEEDED
     named = latest(repository, head, AGGREGATOR, runs[0]["check_suite_id"])
     return named or ci_jobs.protected_job(_api, repository, runs[0], AGGREGATOR)
 

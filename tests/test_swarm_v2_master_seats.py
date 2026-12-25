@@ -31,9 +31,9 @@ OTHER = AgentRecord("sw-master-2", MASTER, MASTER, pane_id="pm2", seat=SECOND)
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))
     masters.MasterSeats(store.redis).set_count(SLUG, 2)
     return store, InboxStore(store.redis)
@@ -476,6 +476,40 @@ def test_package_cases_match_their_committed_evidence(case):
     assert committed == {"case": f"T-SV2-MST-01-{case.upper()}", "independent_runs": 2, "observed": first}, json.dumps(
         first, indent=2, sort_keys=True
     )
+
+
+@pytest.mark.feature("claim-account-reads-batched")
+def test_the_live_master_seats_are_read_in_as_many_requests_whatever_their_number(
+    swarm: tuple[RedisStore, InboxStore],
+) -> None:
+    store, _ = swarm
+    names = [f"sw-master-{number}" for number in range(1, 7)]
+    agents = [
+        AgentRecord(name, MASTER, MASTER, seat=seat) for name, seat in zip(names, masters.seats(SLUG, 6), strict=True)
+    ]
+
+    def held(count: int) -> tuple[dict[str, str], int]:
+        masters.MasterSeats(store.redis).set_count(SLUG, count)
+        seated(store, *agents[:count])
+        before = store.redis.server.requests
+        return masters.held(store.redis, SLUG, agents[:count]), store.redis.server.requests - before
+
+    two, few = held(2)
+    six, many = held(6)
+    assert list(two.values()) == names[:2] and list(six.values()) == names
+    assert 0 < few == many <= 4
+
+
+@pytest.mark.feature("claim-account-reads-batched")
+def test_a_master_that_left_or_was_asked_to_retire_holds_no_seat(swarm: tuple[RedisStore, InboxStore]) -> None:
+    store, _ = swarm
+    masters.MasterSeats(store.redis).set_count(SLUG, 3)
+    third = AgentRecord("sw-master-3", MASTER, MASTER, pane_id="pm3", seat=masters.seats(SLUG, 3)[2])
+    seated(store, FIRST, OTHER, third)
+    assert list(masters.held(store.redis, SLUG, [FIRST, OTHER, third]).values()) == [FIRST.name, OTHER.name, third.name]
+    store.seats.record_exit(FIRST.name, FIRST.seat, "handed off")
+    store.redis.hset(store.key(SLUG, "master-retire-requests"), OTHER.name, json.dumps({"reason": "quota"}))
+    assert masters.held(store.redis, SLUG, [FIRST, OTHER, third]) == {third.seat: third.name}
 
 
 def test_the_manifest_names_the_hash_of_every_case_input():

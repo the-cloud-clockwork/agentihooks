@@ -97,9 +97,9 @@ def test_an_unreadable_shared_secret_line_is_flushed(monkeypatch):
 
 
 def _quota():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     return store, quota.QuotaObservations(store, SLUG, lambda token: None, clock=lambda: NOW_MS)
 
 

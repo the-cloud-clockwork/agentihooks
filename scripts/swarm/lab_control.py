@@ -1,8 +1,10 @@
 """The swarm's orders to its CI lab's control routes: hotfix priority for heads, a pause of pull request grading but
-the excepted heads, and resume, each sent with the bearer token this host holds in CI_LAB_CONTROL_TOKEN."""
+the excepted heads, and resume, and its read of the lab's flake rows, each sent with the bearer token this host holds
+in CI_LAB_CONTROL_TOKEN."""
 
 import json
 from collections.abc import Iterable, Mapping
+from http.client import HTTPException
 from typing import Any, NamedTuple, TypeGuard
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
@@ -12,6 +14,7 @@ from scripts.ci_lab.contract import CONTROL_PORT, CONTROL_TOKEN
 
 TOKEN = CONTROL_TOKEN
 TIMEOUT_S = 3
+FLAKES_TIMEOUT_S = 60
 HOTFIX = "hotfix"
 PULL_REQUEST = "pull_request"
 UNAUTHORIZED = 401
@@ -51,18 +54,18 @@ def _is_map(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
 
-def post(target: Lab, path: str, body: Mapping[str, object]) -> dict[str, Any]:
+def post(target: Lab, path: str, body: Mapping[str, object], timeout_s: float = TIMEOUT_S) -> dict[str, Any]:
     """POST ``body`` to the control route ``path`` and return the lab's JSON reply; refuse a lab that cannot be
     reached, refuses the token or answers anything but a JSON map."""
     headers = {AUTHORIZATION: f"Bearer {target.token}", **JSON_BODY}
     request = Request(f"{target.url.rstrip('/')}{path}", json.dumps(body).encode(), headers)
     try:
-        with urlopen(request, timeout=TIMEOUT_S) as reply:
+        with urlopen(request, timeout=timeout_s) as reply:
             raw = reply.read()
     except HTTPError as error:
         answered = "refused the control token" if error.code == UNAUTHORIZED else f"answered {error.code} on {path}"
         raise LabError(f"the lab at {target.url} {answered}") from error
-    except OSError as error:
+    except (OSError, HTTPException) as error:
         raise LabError(f"the lab at {target.url} is unreachable: {error}") from error
     refused = LabError(f"the lab at {target.url} answered {path} with no JSON map")
     try:
@@ -87,6 +90,12 @@ def pause(target: Lab, excepted: Iterable[str]) -> dict[str, Any]:
 def resume(target: Lab) -> dict[str, Any]:
     """Lift every pause in the lab."""
     return post(target, "/resume", {})
+
+
+def flakes(url: str, environ: Mapping[str, str]) -> list[dict[str, str]]:
+    """Return the test, unit key and write time of every flake the lab at ``url`` stored in the last week, none for a
+    swarm without a lab url."""
+    return post(lab(url, environ), "/flakes", {}, FLAKES_TIMEOUT_S)["flakes"] if url else []
 
 
 def acknowledge(url: str, head: str, environ: Mapping[str, str]) -> dict[str, Any]:

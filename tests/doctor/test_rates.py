@@ -1,3 +1,5 @@
+import pytest
+
 from scripts.doctor import rates
 from scripts.doctor.rates import Pull, Records, Window
 
@@ -5,6 +7,7 @@ MIN = 60_000
 ENG, MASTER = "sw-eng-1", "sw-master-1"
 WIN = Window(100 * MIN, 200 * MIN)
 URL = "https://github.com/o/r/pull/{}"
+COMMIT = f"https://github.com/o/r/commit/{'a' * 40}"
 
 
 def ev(at, kind, target="", by=ENG):
@@ -141,6 +144,21 @@ def test_master_reconciled_merged_code_and_ci_tasks_count():
     records = outcome_records()
     events = [e for e in records.events if e["target"] in ("tasks/code", "tasks/ci")]
     assert rates.ceremony(recs(events=events, tasks=records.tasks, pulls=records.pulls), WIN)["outcomes"] == 2
+
+
+@pytest.mark.feature("commit-close-counts-as-outcome")
+def test_a_code_or_ci_task_closed_from_its_landed_commit_counts() -> None:
+    tasks = {
+        "evidence": {"kind": "code", "pr_url": "", "proof": {"evidence": COMMIT}},
+        "beside text": {"kind": "ci", "proof": {"evidence": f"{COMMIT} makes the probe answer"}},
+        "marked fix": {"kind": "code", "pr_url": COMMIT},
+        "open pull": {"kind": "code", "pr_url": URL.format(1), "proof": {"evidence": COMMIT}},
+        "neither": {"kind": "code", "pr_url": "", "proof": {"evidence": "the probe answers"}},
+        "split": {"kind": "code", "split": ["one", "two"], "proof": {"evidence": COMMIT}},
+    }
+    events = [ev(130, "task done", f"tasks/{tid}") for tid in tasks]
+    pulls = {URL.format(1): merged(1, 125, state="OPEN")}
+    assert rates.ceremony(recs(events=events, tasks=tasks, pulls=pulls), WIN)["outcomes"] == 4
 
 
 def test_valid_noncode_proofs_and_existing_verified_fix_count_without_new_code():

@@ -230,6 +230,8 @@ def address_text(_: argparse.Namespace, environ: Mapping[str, str]) -> str:
 
 
 def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
+    from scripts.gates.first_read import save_brief
+
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ
     try:
@@ -238,8 +240,12 @@ def main(argv: list[str], environ: Mapping[str, str] | None = None) -> int:
         unavailable = argv == ["brief"] and isinstance(exc, (Unreachable, *store_errors()))
         if unavailable:
             print(UNREACHABLE, flush=True)
-            print(offline_words(environ), end="", flush=True)
+            words = offline_words(environ)
+            print(words, end="", flush=True)
+            save_brief(f"{UNREACHABLE}\n{words}", environ)
         print(f"seat brief: {exc}", file=sys.stderr)
         return 0 if unavailable else 1
     print(output)
+    if argv == ["brief"]:
+        save_brief(f"{output}\n", environ)
     return 0

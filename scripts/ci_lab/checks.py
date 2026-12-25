@@ -13,11 +13,12 @@ token of the lab App the lab verdict trusts and runs `main` on it, which posts t
 dispatch and rerun of one head and name keeps one check run.
 """
 
+import hashlib
 import json
 import os
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from itertools import accumulate
@@ -41,6 +42,7 @@ __all__ = [
     "DISPATCH_BUDGET",
     "DISPATCH_TEXT",
     "EVENT",
+    "GATE_REQUIRED",
     "PERMISSIONS",
     "SHADOW",
     "STATUSES",
@@ -51,9 +53,11 @@ __all__ = [
     "Dispatches",
     "MoveRefused",
     "Output",
+    "PostInvalid",
     "PostRefused",
     "Token",
     "Transition",
+    "UnitReport",
     "dispatched",
     "external",
     "main",
@@ -65,6 +69,7 @@ __all__ = [
 API = "https://api.github.com"
 AUTHORITATIVE = CHECK_PREFIX
 SHADOW = f"{CHECK_PREFIX}-shadow"
+GATE_REQUIRED = "Gate — Required"
 PERMISSIONS = {"checks": "write"}
 EVENT = "lab-check"
 DISPATCHED = 0
@@ -81,9 +86,12 @@ TEXT_LIMIT = 65535
 DISPATCH_TEXT = TEXT_LIMIT // 2
 LOG_TAIL = 4096
 LOGS_LIMIT = TEXT_LIMIT // 2
+SUMMARY_CUT = " (cut at GitHub's limit)"
 TIMEOUT = 30
 ACCEPTED = (200, 201)
 LIMITED_STATUSES = (403, 429)
+INVALID = 422
+REASON_LIMIT = 1000
 HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
 
 Key = tuple[str, str, str]
@@ -91,6 +99,15 @@ Key = tuple[str, str, str]
 
 class PostRefused(RuntimeError):
     """GitHub refused a check run request with no rate limit wait left to retry it."""
+
+
+class PostInvalid(PostRefused):
+    """GitHub answered a check run request as invalid, which is final for that request; `repeated` is true when the
+    poster refused the same request again without sending it."""
+
+    def __init__(self, reason: str, repeated: bool = False) -> None:
+        super().__init__(reason)
+        self.repeated = repeated
 
 
 class MoveRefused(ValueError):
@@ -106,9 +123,18 @@ class Token(Protocol):
 
 
 @dataclass(frozen=True)
+class UnitReport:
+    """The units of a completed check: their counts, a line per failed or lost one and the page holding every line."""
+
+    counts: str
+    lines: tuple[str, ...]
+    page: str
+
+
+@dataclass(frozen=True)
 class Output:
-    """What a check run shows: title, summary, the grade's units, run id, grader revision, details link and the log
-    of each failed unit whose tail it shows."""
+    """What a check run shows: title, summary, the grade's units, run id, grader revision, details link, the log
+    of each failed unit whose tail it shows and, once completed, the report of its units."""
 
     title: str
     summary: str
@@ -117,6 +143,7 @@ class Output:
     grader: str
     details: str
     logs: tuple[tuple[Unit, str], ...] = ()
+    report: UnitReport | None = None
 
 
 @dataclass(frozen=True)
@@ -144,11 +171,12 @@ class Bearer:
 
 @dataclass(frozen=True)
 class Budget:
-    """The text a check run output may take: all of it, the share the failed units' log tails may take, and how a part
-    of it is measured."""
+    """The text a check run output may take: all of it, the share the failed units' log tails may take, the summary
+    beside it, and how a part of either is measured."""
 
     text: int
     logs: int
+    summary: int
     size: Callable[[str], int]
 
 
@@ -157,8 +185,8 @@ def _encoded(text: str) -> int:
     return len(json.dumps(text)) - 2
 
 
-CHECK_RUN_BUDGET = Budget(TEXT_LIMIT, LOGS_LIMIT, len)
-DISPATCH_BUDGET = Budget(DISPATCH_TEXT, DISPATCH_TEXT // 2, _encoded)
+CHECK_RUN_BUDGET = Budget(TEXT_LIMIT, LOGS_LIMIT, TEXT_LIMIT, len)
+DISPATCH_BUDGET = Budget(DISPATCH_TEXT, DISPATCH_TEXT // 2, DISPATCH_TEXT // 2, _encoded)
 
 
 def token(repo: str, environ: Mapping[str, str]) -> Token:
@@ -177,14 +205,15 @@ def external(head: str) -> str:
 
 
 def name(gate: str, shadow: bool) -> str:
-    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade."""
-    return f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
+    """Return the check run name of a gate: lab/<gate>, or lab-shadow/<gate> for a shadow grade. The required gate of
+    main keeps its own name either way."""
+    return gate if gate == GATE_REQUIRED else f"{SHADOW if shadow else AUTHORITATIVE}/{gate}"
 
 
 def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
     """Return the check run output: the run id, grader revision and details link, the log tail of each failed unit
-    within the budget's log share and every unit key that fits beside them in its text, each part measured as the
-    budget measures it; GitHub's check run limit in characters by default."""
+    within the budget's log share and every unit key that fits beside them in its text, and a summary cut to the
+    budget's, each part measured as the budget measures it; GitHub's check run limit in characters by default."""
     logs = _logs(output, budget)
     text, listed = _listing(output, budget.text - budget.size(logs), budget.size)
     facts = [
@@ -193,7 +222,22 @@ def render(output: Output, budget: Budget = CHECK_RUN_BUDGET) -> dict[str, str]:
         f"Details: {output.details}",
         f"Unit keys: {listed} of {len(output.units)} listed",
     ]
-    return {"title": output.title, "summary": "\n".join([output.summary, "", *facts]), "text": logs + text}
+    tail = "\n".join(["", "", *facts])
+    room = budget.summary - budget.size(tail)
+    if output.report is None:
+        summary = _fitting(list(output.summary), room, SUMMARY_CUT, budget.size)[0]
+    else:
+        summary = _reported(output.summary, output.report, room, budget.size)
+    return {"title": output.title, "summary": summary + tail, "text": logs + text}
+
+
+def _reported(summary: str, report: UnitReport, room: int, size: Callable[[str], int]) -> str:
+    """Return the summary, the unit counts and the unit lines within the room: the summary is cut first, and past the
+    room the lines that fit end with a link to the page holding every one."""
+    counts = f"\n\n{report.counts}\n"
+    note = f"All {len(report.lines)} failed and lost units: {report.page}\n" if report.lines else ""
+    head = _fitting(list(summary), room - size(counts) - size(note), SUMMARY_CUT, size)[0] + counts
+    return head + _fitting(list(report.lines), room - size(head), note, size)[0]
 
 
 def _logs(output: Output, budget: Budget) -> str:
@@ -249,11 +293,42 @@ def _wait(response: requests.Response, slept: float, now: float) -> float | None
 
 
 def _json(response: requests.Response, method: str, path: str) -> dict[str, Any]:
-    """Return the JSON of an accepted answer, or raise PostRefused naming the request and its status."""
+    """Return the JSON of an accepted answer, or raise the refusal naming the request and its status."""
     if response.status_code not in ACCEPTED:
-        raise PostRefused(f"{method} {path} answered {response.status_code}")
+        raise _refusal(response, f"{method} {path}")
     data: dict[str, Any] = response.json()
     return data
+
+
+def _refusal(response: requests.Response, request: str) -> PostRefused:
+    """Return the refusal of a request naming its status, one GitHub answered as invalid with the answer's reason."""
+    said = f"{request} answered {response.status_code}"
+    if response.status_code != INVALID:
+        return PostRefused(said)
+    reason = " ".join(response.text.split())[:REASON_LIMIT]
+    return PostInvalid(f"{said}: {reason}" if reason else said)
+
+
+class Refusals:
+    """The last request GitHub answered as invalid for each check run, by its digest, with the reason."""
+
+    def __init__(self) -> None:
+        self.last: dict[Key, tuple[str, str]] = {}
+
+    def once[T](self, key: Key, request: Sequence[Any], send: Callable[[], T]) -> T:
+        """Send a check run's request unless it is the last one GitHub answered as invalid for that check run, which
+        raises PostInvalid again as repeated."""
+        digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
+        refused, reason = self.last.get(key, ("", ""))
+        if digest == refused:
+            raise PostInvalid(reason, repeated=True)
+        try:
+            answer = send()
+        except PostInvalid as error:
+            self.last[key] = (digest, str(error))
+            raise
+        self.last.pop(key, None)
+        return answer
 
 
 def _retried(
@@ -312,6 +387,7 @@ class Checks:
         self.clock = clock
         self.registry = registry
         self.runs: dict[Key, tuple[int, str]] = {}
+        self.refusals = Refusals()
 
     def status(self, key: Key) -> str | None:
         """Return the last status posted for a check run, or None before its first post."""
@@ -340,10 +416,10 @@ class Checks:
             body["conclusion"] = conclusion
         known = self.runs.get(key)
         if known is None:
-            data = self._send("POST", "check-runs", {"name": key[1], "head_sha": head, **body})
+            request = ("POST", "check-runs", {"name": key[1], "head_sha": head, **body})
         else:
-            data = self._send("PATCH", f"check-runs/{known[0]}", body)
-        run = int(data["id"])
+            request = ("PATCH", f"check-runs/{known[0]}", body)
+        run = int(self.refusals.once(key, request, partial(self._send, *request))["id"])
         self.runs[key] = (run, status)
         return run
 
@@ -404,6 +480,7 @@ class Dispatches:
         self.clock = clock
         self.registry = registry
         self.runs: dict[Key, str] = {}
+        self.refusals = Refusals()
 
     def status(self, key: Key) -> str | None:
         """Return the last status dispatched for a check run, or None before its first dispatch."""
@@ -429,11 +506,15 @@ class Dispatches:
         if conclusion is not None:
             payload["conclusion"] = conclusion
         body = {"event_type": EVENT, "client_payload": payload}
-        response = _retried(partial(self._request, body), self.sleep, self.clock)
-        if response.status_code != NO_CONTENT:
-            raise PostRefused(f"POST dispatches answered {response.status_code}")
+        self.refusals.once(key, (body,), partial(self._dispatch, body))
         self.runs[key] = status
         return DISPATCHED
+
+    def _dispatch(self, body: Mapping[str, Any]) -> None:
+        """Send one repository dispatch, waiting out rate limits; raise the refusal of any answer but 204."""
+        response = _retried(partial(self._request, body), self.sleep, self.clock)
+        if response.status_code != NO_CONTENT:
+            raise _refusal(response, "POST dispatches")
 
     def _request(self, body: Mapping[str, Any]) -> requests.Response:
         """Send one repository dispatch request with a fresh token, setting the registry's GitHub calls left from its

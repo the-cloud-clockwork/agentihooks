@@ -1,9 +1,9 @@
-"""Dev promotion watch: the newest finished push run of Tests on dev files one urgent ci task per failed job and
+"""Dev promotion watch: the newest finished gate run, Tests dispatched on dev, files one urgent ci task per failed job and
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded closes those
 tasks and the alert. A run whose only failure is the Sonar job finding dev already moved
-past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev push run that no
+past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev gate run that no
 runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
@@ -38,6 +38,7 @@ JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
 CALLED_JQ = "{referenced_workflows} | @json"
 ANNOTATIONS_JQ = ".[] | {annotation_level, message} | @json"
 FAILED = ("failure", "timed_out")
+CLEAN = ("success", "skipped", "neutral")
 SUPERSEDED_STEP = "Check dev still points at this commit"
 SUPERSEDED = "Dev advanced before Sonar analysis; this unscanned revision cannot be promoted."
 STEP_EXIT = "Process completed with exit code 1."
@@ -83,21 +84,26 @@ NOT_DUPLICATE = (
 )
 HASH = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,}\b")
 NUMBER = re.compile(r"\d+(?:[.:]\d+)*[A-Za-z]*")
+FAILED_TEST = re.compile(
+    r"^(?:\S+Z )?(?:\[gw\d+\] )?(?:\[ *\d+%\] )?(?:FAILED|ERROR) (tests/.+?)(?: - |(?:\s*$))", re.MULTILINE
+)
 MASTER_ITEM = (
-    "Dev push run {run_id} of Tests failed on new causes, so the swarm filed {tasks} in the {lane} lane and raised a "
+    "Dev gate run {run_id} of Tests failed on new causes, so the swarm filed {tasks} in the {lane} lane and raised a "
     "promotion alert: {url}"
 )
 CLOSABLE = ("open", "blocked")
 WORKING = ("claimed", "pr")
-CLEARED = "A later dev push run of Tests passed, so the swarm closed this promotion task."
-REPLACED = "Dev push run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
+CLEARED = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
+REPLACED = "Dev gate run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
 PROMOTE_JOB = "promote"
-HELD = "dev push run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
-NEWER_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=20"
+HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
+NEWER_RUNS = (
+    f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
+)
 NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
 CONTAINS = ("ahead", "identical")
-REPAIRED = "dev push run {run_id} failed only on checks a newer dev push run already passed"
-UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=push&per_page=100"
+REPAIRED = "dev gate run {run_id} failed only on checks a newer dev gate run already passed"
+UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
 UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
@@ -105,6 +111,8 @@ WAITING = ("queued", "pending")
 UNTAKEN_MS = 3_600_000
 UNTAKEN_CHECK_MS = 600_000
 UNTAKEN_IDS = "untaken_job_ids"
+UNREAD_PASSES = 3
+UNREAD = f"its log could not be read in {UNREAD_PASSES} passes"
 
 
 def key(slug: str, part: str) -> str:
@@ -193,8 +201,11 @@ def starves(failed: tuple[str, str], shards_lost: bool) -> bool:
     return shards_lost and job in SHARD_CONSUMERS and any(sign in failed[1] for sign in MISSING_SHARD_SIGNS)
 
 
-def outages(causes: list[tuple[str, str]], named: dict[str, dict]) -> list[tuple[str, str]]:
-    gone = [(job, why) for job, why in causes if runner_lost(named[job], why)]
+def outages(
+    causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: dict[str, set[str] | None]
+) -> list[tuple[str, str]]:
+    """Fold the jobs that lost their runner into one outage; a job whose log names a failed test is never one."""
+    gone = [(job, why) for job, why in causes if not read.get(job) and runner_lost(named[job], why)]
     if not gone:
         return causes
     shards_lost = any(job.split(" (")[0] == SHARD_JOB for job, _ in gone)
@@ -224,22 +235,52 @@ def failing_tests(repo: str, job: dict, run: Callable) -> set[str]:
         check=True,
         timeout=60,
     ).stdout
-    return set(re.findall(r"\b(?:FAILED|ERROR) (tests/.+?)(?: - |(?:\s*$))", log, re.MULTILINE))
+    return set(FAILED_TEST.findall(log))
+
+
+def read_tests(
+    redis: Redis, slug: str, run_id: int, failed: list[dict[str, Any]], repo: str, run: Callable[..., Any]
+) -> dict[str, set[str] | None]:
+    """Return the failing tests each job's log names, None for a log no pass of UNREAD_PASSES could read.
+
+    A log unreadable in fewer passes raises its read error, after the other logs were read so that all count this pass.
+    A read that timed out raises at once, so one pass waits for few of them.
+    """
+    counts, pending = key(slug, "unread-logs"), None
+    tests: dict[str, set[str] | None] = {}
+    for job in failed:
+        field = f"{run_id}:{job.get('id')}"
+        tests[job["name"]] = None
+        if int(redis.hget(counts, field) or 0) >= UNREAD_PASSES:
+            continue
+        try:
+            tests[job["name"]] = failing_tests(repo, job, run)
+        except dev_red.READ_ERRORS as exc:
+            if redis.hincrby(counts, field, 1) >= UNREAD_PASSES:
+                continue
+            if isinstance(exc, subprocess.TimeoutExpired):
+                raise
+            pending = exc
+    if pending:
+        raise pending
+    return tests
 
 
 def test_causes(
-    causes: list[tuple[str, str]], named: dict[str, dict], repo: str, run: Callable
+    causes: list[tuple[str, str]], named: dict[str, dict], read: dict[str, set[str] | None]
 ) -> list[tuple[str, str]]:
     groups: dict[str, list[str]] = {}
     remaining = []
     for job, why in causes:
-        tests = failing_tests(repo, named[job], run) if job in named else set()
+        tests = read.get(job, set())
+        if tests is None:
+            why = f"{why}; {UNREAD}"
         if not tests or any(
             s["name"] != listed_step(named[job], TEST_STEP) and s.get("conclusion") in FAILED
             for s in named[job].get("steps") or []
         ):
             remaining.append((job, why))
-        for test in sorted(tests):
+        for test in sorted(tests or ()):
             groups.setdefault(test, []).append(job)
     jobs = [job for jobs in groups.values() for job in jobs]
     consequences = [(job, why) for job, why in remaining if coverage_consequence(job, why, jobs)]
@@ -279,6 +320,9 @@ def normal(job: str, why: str) -> str:
 
 def failed_jobs(found: list[dict]) -> list[str]:
     failed = sorted({j["name"] for j in found if j["conclusion"] in FAILED})
+    if dev_red.only_beside(failed):
+        return []
+    failed = [name for name in failed if not dev_red.beside(name)]
     return [name for name in failed if name != GATE] or failed
 
 
@@ -302,7 +346,7 @@ def _live_alerts(doc: dict) -> list[dict]:
 
 def _alerted(doc: dict, run_id: int) -> bool:
     return bool(_live_alerts(doc)) or any(
-        a.get("source") == SOURCE and f"push run {run_id} " in a["text"] for a in doc.get("alerts", [])
+        a.get("source") == SOURCE and f"gate run {run_id} " in a["text"] for a in doc.get("alerts", [])
     )
 
 
@@ -340,9 +384,9 @@ def _red(
             continue
         detail = why.removeprefix(job).removeprefix(": ").removesuffix(".")
         description = (
-            f"The dev push run {run_id} of Tests failed in the job {job} at commit {sha}: {url}. "
+            f"The dev gate run {run_id} of Tests failed in the job {job} at commit {sha}: {url}. "
             + (f"Its cause: {detail}. " if detail else "")
-            + "Fix it on dev; the swarm closes this task when a later dev push run passes."
+            + "Fix it on dev; the swarm closes this task when a later dev gate run passes."
         )
         lane = lane or _lane(store, slug)
         fields = {"task": task_id, "title": title(job), "lane": lane, "kind": "ci", "rank": "urgent"}
@@ -358,22 +402,22 @@ def _red(
     return actions
 
 
-def _alert(slug, ledger, doc, last, named):
+def _alert(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any], named: list[str]) -> list[str]:
     run_id = last["id"]
     for alert in _live_alerts(doc):
         ledger.close_alert(slug, alert["id"], REPLACED.format(run_id=run_id))
-    head = f"Dev promotion is red: push run {run_id} at commit {last['head_sha']} failed"
+    head = f"Dev promotion is red: gate run {run_id} at commit {last['head_sha']} failed"
     tail = f". {last['html_url']}"
     where = f" in {', '.join(named)}" if named else ""
     ledger.raise_alert(slug, SOURCE, head + where[: ledger_alerts.MAX_OUTCOME - len(head) - len(tail)] + tail)
-    return [f"raised the promotion alert for dev push run {run_id}"]
+    return [f"raised the promotion alert for dev gate run {run_id}"]
 
 
-def _tell_master(slug, store, last, new, lane):
+def _tell_master(slug: str, store: RedisStore, last: dict[str, Any], new: list[str], lane: str) -> list[str]:
     mail = Mail(InboxStore(store.redis), store, slug)
     text = MASTER_ITEM.format(run_id=last["id"], tasks=", ".join(new), lane=lane, url=last["html_url"])
     if mail.send(f"promotion-{last['id']}", mail.master, text, ref=new[0]):
-        return [f"told the master about the new promotion causes of dev push run {last['id']}"]
+        return [f"told the master about the new promotion causes of dev gate run {last['id']}"]
     return []
 
 
@@ -382,16 +426,17 @@ def _lane(store, slug: str) -> str:
     return "eng" if seats == 0 else "ci"
 
 
-def _green(slug, ledger, doc, last):
-    run_id, actions = last["id"], []
+def _green(slug: str, ledger: LedgerClient, doc: dict[str, Any], last: dict[str, Any]) -> list[str]:
+    run_id = last["id"]
+    actions: list[str] = []
     for task in [t for t in _promotion_tasks(doc) if t.get("state") in CLOSABLE]:
         live = ledger.update_task(slug, task["id"], dict(done_gate.DONE), by=SENDER, if_state=CLOSABLE)
         if live.get("state") == "done":
             ledger.comment(slug, task["id"], CLEARED, by=SENDER)
-            actions.append(f"closed {task['id']}, dev push run {run_id} passed")
+            actions.append(f"closed {task['id']}, dev gate run {run_id} passed")
     for alert in _live_alerts(doc):
-        ledger.close_alert(slug, alert["id"], f"Dev push run {run_id} of Tests passed.")
-        actions.append(f"cleared the promotion alert, dev push run {run_id} passed")
+        ledger.close_alert(slug, alert["id"], f"Dev gate run {run_id} of Tests passed.")
+        actions.append(f"cleared the promotion alert, dev gate run {run_id} passed")
     return actions
 
 
@@ -431,22 +476,24 @@ def _refresh(
             return []
         found = jobs(repo, last["id"], run)
         failed = failed_jobs(found)
+        red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
         stale = bool(failed) and all(superseded(repo, j, run) for j in found if j["name"] in failed)
         named = {j["name"]: j for j in found}
         red = bool(failed) and not stale and last["conclusion"] == "failure"
         held = repaired(repo, last, failed, run) if red else set()
         failed = [job for job in failed if job not in held]
-        causes = [] if stale else outages([(job, cause(repo, named[job], run)) for job in failed], named)
-        causes = test_causes(causes, named, repo, run)
+        causes = [] if stale else [(job, cause(repo, named[job], run)) for job in failed]
+        read = read_tests(redis, slug, last["id"], [named[job] for job, _ in causes], repo, run)
+        causes = test_causes(outages(causes, named, read), named, read)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
-        print(f"promotion watch skipped, reading dev push runs failed: {error}", file=sys.stderr)
+        print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
         return []
     if stale:
-        actions = [f"dev push run {last['id']} was superseded before Sonar analysis"]
+        actions = [f"dev gate run {last['id']} was superseded before Sonar analysis"]
     elif held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
-    elif last["conclusion"] == "failure":
+    elif last["conclusion"] == "failure" and not dev_red.only_beside(red_names):
         actions = _red(slug, store, ledger, doc, last, causes, config.repo)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
@@ -454,11 +501,16 @@ def _refresh(
         actions = _recover(slug, redis, ledger, doc, last, config.repo)
         actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
     redis.set(key(slug, "seen"), last["id"])
+    redis.delete(key(slug, "unread-logs"))
     return actions
 
 
 def _job_wait_ms(job: dict[str, Any], now_ms: int) -> int:
-    if job.get("runner_name") or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled"):
+    if (
+        dev_red.beside(job["name"])
+        or job.get("runner_name")
+        or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled")
+    ):
         return 0
     ended = iso_ms(job["completed_at"]) if job.get("completed_at") else now_ms
     waited = ended - iso_ms(job["created_at"])

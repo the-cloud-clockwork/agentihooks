@@ -1,0 +1,18 @@
+{
+  "id": "monitor-answers-stored-reading",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3055",
+  "behaviour": "The HOME resource monitor route answers at once from the last reading the ledger server took of the swarm store, with the reading's age beside it, while one background read at a time takes the next. A slow or failed read keeps the stored rows, and only a server with no reading yet waits, for a bounded moment. HOME shows the age and dims an old reading, and the request metrics name the route with its slowest answer.",
+  "seam": "scripts.swarm_ledger.api.monitor.route and Readings, the monitor module of HOME, and scripts.swarm_ledger.request_metrics.report",
+  "tests": [
+    "tests/swarm_ledger/test_api_monitor.py::test_a_slow_host_read_answers_with_the_stored_rows_and_their_age",
+    "tests/swarm_ledger/test_api_monitor.py::test_a_reading_is_taken_again_only_once_it_is_old_and_its_age_counts_from_its_start",
+    "tests/swarm_ledger/test_api_monitor.py::test_a_failed_read_keeps_the_stored_rows_and_is_logged",
+    "tests/swarm_ledger/test_api_monitor.py::test_a_slow_first_read_answers_503_within_its_bound",
+    "tests/swarm_ledger/test_api_monitor.py::test_a_read_that_dies_ends_its_attempt_so_the_next_request_reads_again",
+    "tests/swarm_ledger/test_api_monitor.py::test_each_failed_first_read_answers_its_own_waiters_with_its_reason",
+    "tests/swarm_ledger/test_home_master_quota.py::test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading",
+    "tests/swarm_ledger/test_request_metrics.py::test_the_summary_names_each_routes_slowest_answer_slowest_first",
+    "tests/swarm/test_fresh_checks.py::test_the_monitor_check_fails_once_the_route_waits_for_the_read_or_drops_the_age"
+  ]
+}

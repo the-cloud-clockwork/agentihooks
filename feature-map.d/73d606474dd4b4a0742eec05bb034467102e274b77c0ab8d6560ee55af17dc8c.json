@@ -1,0 +1,12 @@
+{
+  "id": "every-proof-choice-runs-a-job",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-mutation-job",
+  "behaviour": "Every proof the Proofs workflow lists has a job that runs when it is chosen. The mutation proof mutates the paths named in the tests input, or the lines changed against the base when it is empty, treats the input as data and keeps its survivor report on every outcome. Names on several lines are refused before any mutation.",
+  "seam": "the Proofs workflow jobs and the carried job proofs/mutation",
+  "tests": [
+    "tests/test_ci_proofs.py::test_every_listed_proof_choice_has_a_job",
+    "tests/test_ci_proofs.py::test_the_mutation_proof_mutates_the_named_paths_and_keeps_its_report",
+    "tests/test_ci_proofs.py::test_the_mutation_proof_refuses_names_on_several_lines"
+  ]
+}

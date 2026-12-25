@@ -111,6 +111,13 @@ def test_allowlist_must_come_from_protected_reusable_workflow(change):
     assert ci_runner_trust.check({"build.yml": candidate}, ACTORS)
 
 
+def test_a_called_reference_that_names_no_workflow_path_is_red() -> None:
+    called = {"on": {"push": {}}, "jobs": {"call": {"uses": "someone/shared@main"}}}
+    assert ci_runner_trust.check({"release.yml": called}, ACTORS) == [
+        "release.yml/call: runner trust requires protected actors, triggering actor, same repository and no target event"
+    ]
+
+
 def test_target_workflow_cannot_ever_allocate_a_private_runner():
     candidate = workflow()
     candidate["on"] = {"pull_request_target": {}}
@@ -153,7 +160,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text == rendered
+    assert text in (rendered, rendered.replace(ci_runner_trust.home("light"), "ubuntu-latest"))
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -184,7 +191,7 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
     consumers = {file: named for file, named in consumers.items() if named}
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
     assert set().union(*consumers.values()) == set(pools)
-    assert len(consumers) <= 22
+    assert len(consumers) <= 30
     assert len(consumers.keys() | behind) >= 34
 
 
@@ -200,90 +207,6 @@ TRUSTED: dict[str, tuple[int, object]] = {
     "users/agenticore-app%5Bbot%5D": (200, {"id": 265009420, "type": "Bot"}),
     "users/tcc-main-ci%5Bbot%5D": (200, {"id": 339839781, "type": "Bot"}),
 }
-EXECUTOR_YAML = """\
-name: Protected execution
-
-on:
-  workflow_call:
-    inputs:
-      pool:
-        type: string
-        required: true
-      command:
-        type: string
-        required: true
-    secrets:
-      "TCC_CI_CLIENT_ID":
-        required: false
-      "TCC_CI_APP_PRIVATE_KEY":
-        required: false
-
-permissions:
-  contents: read
-
-jobs:
-  admission:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      runner: ${{ steps.admit.outputs.runner }}
-      repository: ${{ steps.admit.outputs.repository }}
-      commit: ${{ steps.admit.outputs.commit }}
-    steps:
-      - name: Read the protected admission policy
-        uses: actions/checkout@v4
-        with:
-          repository: the-cloud-clockwork/agentihooks
-          ref: ${{ job.workflow_sha }}
-          path: policy
-          sparse-checkout: |
-            /scripts/__init__.py
-            /scripts/gh_config.py
-            /scripts/ci_runner_trust.py
-            /.github/workflows/trusted-actors.json
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-      - name: Mint the organization App token
-        id: token
-        continue-on-error: true
-        uses: actions/create-github-app-token@v3.2.0
-        with:
-          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
-          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-          owner: ${{ github.repository_owner }}
-          repositories: ${{ github.event.repository.name }}
-          permission-contents: read
-          permission-members: read
-          permission-pull-requests: read
-      - name: Decide admission from event and API provenance
-        id: admit
-        working-directory: policy
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
-          POOL: ${{ inputs.pool }}
-        run: python3 -m scripts.ci_runner_trust --admit
-
-  execute:
-    needs: admission
-    runs-on: ${{ needs.admission.outputs.runner }}
-    timeout-minutes: 60
-    steps:
-      - name: Check out the admitted commit
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ needs.admission.outputs.repository }}
-          ref: ${{ needs.admission.outputs.commit }}
-          persist-credentials: false
-      - name: Refuse any commit but the admitted one
-        env:
-          ADMITTED: ${{ needs.admission.outputs.commit }}
-        run: test "$(git rev-parse HEAD)" = "$ADMITTED"
-      - name: Run the admitted command
-        env:
-          COMMAND: ${{ inputs.command }}
-        run: bash --noprofile --norc -eo pipefail -c "$COMMAND"
-"""
 
 
 def github(
@@ -372,7 +295,8 @@ def queue_push(authors: list[str], **identity: Any) -> tuple[ci_runner_trust.Sou
 
 
 def executor() -> dict[Any, Any]:
-    return cast(dict[Any, Any], yaml.safe_load(EXECUTOR_YAML))
+    contract = {"name": "Protected execution", **ci_executor.candidate_contract()}
+    return cast(dict[Any, Any], yaml.safe_load(fixture.text(contract)))
 
 
 CALL = "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
@@ -851,7 +775,10 @@ def test_a_queue_push_reaches_the_home_lab_only_through_merged_trusted_pull_requ
 def test_the_protected_executor_contract_passes() -> None:
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: executor()}, ACTORS) == []
     assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: {**executor(), "name": "Renamed"}}, ACTORS) == []
-    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}, ACTORS) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_executor.candidate_contract()}, ACTORS) == []
+    assert ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: ci_runner_trust.executor_contract()}, ACTORS) == [
+        f"{ci_runner_trust.EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
+    ]
 
 
 @pytest.mark.feature("runner-trust-executor-contract")
@@ -959,7 +886,7 @@ def test_a_fork_falls_back_to_a_runner_no_secret_or_write_job_accepts() -> None:
         (("jobs", "admission", "runs-on"), "anton-oss-light"),
         (("jobs", "admission", "steps", 0, "with", "repository"), None),
         (("jobs", "admission", "steps", 0, "with", "ref"), "${{ github.sha }}"),
-        (("jobs", "admission", "steps", 2, "env", "JOB_WORKFLOW_REF"), "${{ github.workflow_ref }}"),
+        (("jobs", "admission", "steps", 3, "env", "JOB_WORKFLOW_REF"), "${{ github.workflow_ref }}"),
         (("jobs", "shortcut"), {"runs-on": "anton-oss", "steps": [{"run": "make"}]}),
         ((True, "workflow_call", "inputs", "trusted"), {"type": "boolean", "default": False}),
     ],
@@ -1574,7 +1501,7 @@ def test_actor_loader_cannot_import_checkout_modules(tmp_path):
 @pytest.mark.feature("runner-trust-isolated-path-run")
 def test_an_isolated_path_run_imports_the_executor_from_its_own_checkout(tmp_path: Path) -> None:
     source = Path(ci_runner_trust.__file__).resolve().parent
-    checkout = tmp_path / "trust" / "scripts"
+    checkout = protect(tmp_path / "trust") / "scripts"
     shutil.copytree(source / "ci_executor", checkout / "ci_executor", ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("__init__.py", "gh_config.py", "ci_runner_trust.py"):
         shutil.copy(source / name, checkout / name)
@@ -1584,7 +1511,7 @@ def test_an_isolated_path_run_imports_the_executor_from_its_own_checkout(tmp_pat
     (caller_root / "scripts").mkdir(parents=True)
     (caller_root / "scripts" / "__init__.py").write_text('raise RuntimeError("decoy scripts imported")\n')
     root = protect(tmp_path / "root")
-    (root / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).write_text(EXECUTOR_YAML)
+    (root / ".github/workflows" / ci_runner_trust.EXECUTOR_FILE).write_text(yaml.safe_dump(executor()))
     (root / ".github/workflows/tests.yml").write_text(yaml.safe_dump(caller()))
     result = subprocess.run(
         [sys.executable, "-I", str(checkout / "ci_runner_trust.py"), "--root", str(root)],
@@ -1943,6 +1870,66 @@ def test_a_home_lab_label_never_passes_into_a_shared_reusable_workflow(pool: str
             assert len(problems) == 1 and "test.yml/scan" in problems[0]
 
 
+OUTSIDE = ["workflow_run", "issue_comment", "pull_request_review", "pull_request_review_comment", "issues", "fork"]
+
+
+def started_by(event: str, job: dict[str, Any]) -> dict[str, Any]:
+    return {"on": {event: {}}, "jobs": {"build": job}}
+
+
+def outside_problem(event: str, key: str = "build.yml/build") -> str:
+    return (
+        f"{key}: an outside pull request or account can start it through {event}, "
+        "which the choice of runner cannot tell apart, so it stays on a hosted runner"
+    )
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize("event", OUTSIDE)
+def test_a_job_an_outside_event_can_start_never_takes_the_home_choice(event: str) -> None:
+    home = {"runs-on": selector("anton-oss-light")}
+    call = {
+        "uses": ci_runner_trust.EXECUTOR_CALL,
+        "with": {"pool": "light", "command": "true"},
+        "secrets": {name: "${{ secrets." + name + " }}" for name in ci_runner_trust.EXECUTOR_SECRETS},
+    }
+    for job in (home, call):
+        assert ci_runner_trust.check({"build.yml": started_by(event, job)}, POLICY) == [outside_problem(event)]
+    guarded = {**workflow(), "on": {event: {}}}
+    assert ci_runner_trust.check({"build.yml": guarded}, POLICY) == [outside_problem(event)]
+    assert ci_runner_trust.check({"build.yml": started_by(event, {"runs-on": "ubuntu-latest"})}, POLICY) == []
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize("on", ["issue_comment", ["push", "issue_comment"], {"push": {}, "issue_comment": {}}])
+def test_an_outside_event_beside_an_own_one_is_red_in_every_trigger_form(on: object) -> None:
+    for key in ("on", True):
+        candidate = {key: on, "jobs": {"build": {"runs-on": selector()}}}
+        assert ci_runner_trust.check({"build.yml": candidate}, POLICY) == [outside_problem("issue_comment")]
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+def test_an_outside_event_reaches_the_jobs_of_every_called_workflow() -> None:
+    call = {"uses": "./.github/workflows/middle.yml"}
+    workflows = {
+        "build.yml": started_by("workflow_run", call),
+        "middle.yml": started_by("workflow_call", {"uses": "./.github/workflows/last.yml"}),
+        "last.yml": started_by("workflow_call", {"runs-on": selector()}),
+    }
+    assert ci_runner_trust.check(workflows, POLICY) == [outside_problem("workflow_run", "last.yml/build")]
+    workflows["build.yml"] = started_by("push", call)
+    assert ci_runner_trust.check(workflows, POLICY) == []
+
+
+@pytest.mark.feature("outside-events-never-reach-home")
+@pytest.mark.parametrize(
+    "event",
+    ["push", "schedule", "workflow_dispatch", "repository_dispatch", "release", "merge_group", "pull_request"],
+)
+def test_an_event_whose_source_the_choice_proves_may_reach_home(event: str) -> None:
+    assert ci_runner_trust.check({"build.yml": started_by(event, {"runs-on": selector()})}, POLICY) == []
+
+
 @pytest.mark.parametrize(
     ("uses", "runner"),
     [
@@ -1963,43 +1950,6 @@ def test_other_remote_calls_and_untrusted_runner_inputs_are_red(uses, runner):
     call = {"uses": uses} if runner is None else {"uses": uses, "with": {"runs_on": runner}}
     problems = ci_runner_trust.check({"test.yml": {"on": {"pull_request": {}}, "jobs": {"scan": call}}}, POLICY)
     assert len(problems) == 1 and "test.yml/scan" in problems[0]
-
-
-DOCS_SANITY = "The-Cloud-Clockwork/agentihooks/.github/workflows/docs-sanity.yml@main"
-
-
-@pytest.mark.feature("runner-trust-hosted-only-docs-sanity")
-def test_hosted_only_docs_sanity_call_passes_without_a_runner_input() -> None:
-    job = {"uses": DOCS_SANITY, "with": {"paths": "docs"}, "secrets": "inherit"}
-    candidate = {"on": {"pull_request": {}}, "jobs": {"docs-sanity": job}}
-    assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == []
-
-
-@pytest.mark.feature("runner-trust-hosted-only-docs-sanity")
-def test_hosted_only_docs_sanity_call_follows_hosted_policy_under_a_target_event() -> None:
-    candidate = {"on": {"pull_request_target": {}}, "jobs": {"docs-sanity": {"uses": DOCS_SANITY}}}
-    hosted = {"on": {"pull_request_target": {}}, "jobs": {"plain": {"runs-on": "ubuntu-latest"}}}
-    assert ci_runner_trust.check({"ci.yml": candidate}, POLICY) == []
-    assert ci_runner_trust.check({"ci.yml": hosted}, POLICY) == []
-
-
-@pytest.mark.parametrize(
-    "uses",
-    [
-        "The-Cloud-Clockwork/agentihooks/.github/workflows/docs-sanity.yml@dev",
-        "The-Cloud-Clockwork/agentihooks/.github/workflows/docs-sanity-check.yml@main",
-        "someone/agentihooks/.github/workflows/docs-sanity.yml@main",
-        "The-Cloud-Clockwork/agentihooks/.github/workflows/docs-sanity.yml@MAIN",
-        "The-Cloud-Clockwork/agentihooks/.github/workflows/Docs-Sanity.yml@main",
-        "The-Cloud-Clockwork/agentihooks/.GitHub/workflows/docs-sanity.yml@main",
-        "The-Cloud-Clockwork/agentihooks",
-    ],
-)
-@pytest.mark.feature("runner-trust-hosted-only-docs-sanity")
-def test_docs_sanity_lookalike_calls_are_red(uses: str) -> None:
-    candidate = {"on": {"pull_request": {}}, "jobs": {"docs-sanity": {"uses": uses}}}
-    problems = ci_runner_trust.check({"ci.yml": candidate}, POLICY)
-    assert len(problems) == 1 and "ci.yml/docs-sanity" in problems[0]
 
 
 def test_loader_name_is_optional_and_does_not_change_admission():

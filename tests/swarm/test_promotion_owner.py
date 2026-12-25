@@ -70,9 +70,9 @@ class SchemaLedger(LedgerClient):
 
 @pytest.fixture
 def linked():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for slug in (WATCHED, DOCTOR):
         store.create(SwarmConfig(slug, "/repo", 1, 1))
     store.set_peer(WATCHED, DOCTOR)
@@ -405,7 +405,7 @@ def test_intake_leaves_patched_subprocess_and_lua_scripts_untouched(linked, monk
 
     monkeypatch.setattr(subprocess, "run", refused)
     monkeypatch.setattr(store.redis, "lock", refused)
-    monkeypatch.setattr(store.redis, "evalsha", refused)
+    monkeypatch.setattr(store.redis, "register_script", refused)
     observe(store, ledger, DOCTOR)
     observe(store, ledger, WATCHED)
     assert [(slug, task["id"]) for slug, doc in ledger.docs.items() for task in doc["tasks"]] == [

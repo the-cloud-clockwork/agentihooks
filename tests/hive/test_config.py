@@ -11,9 +11,9 @@ SENTINEL = "never-published-value"
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
@@ -207,7 +207,7 @@ def test_publish_writes_the_snapshot_once_until_it_expires(
 def live(redis, hive_id, snapshot):
     from scripts.hive import registry
 
-    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.update(redis, hive_id, [f"made-as={hive_id}"])
     registry.beat(redis, hive_id, {"heartbeat_at": registry_now()})
     if snapshot is not None:
         redis.set(f"{registry.key(hive_id)}:config", json.dumps(snapshot))
@@ -239,7 +239,7 @@ def test_compare_lists_the_base_and_each_live_hive_with_its_differences(redis, m
     live(redis, "pod", full(accounts=["a"], skills=["s"]))
     live(redis, "twin", full(accounts=["a", "b"], skills=["s"]))
     live(redis, "silent", None)
-    registry.update(redis, "gone", ["name=gone"])
+    registry.update(redis, "gone", ["made-as=gone"])
     redis.set(f"{registry.key('gone')}:config", json.dumps(full()))
     assert cli.main(["compare", "--base", "root"]) == 1
     out = capsys.readouterr().out.splitlines()

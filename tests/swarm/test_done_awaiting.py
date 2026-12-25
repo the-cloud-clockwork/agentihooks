@@ -34,11 +34,11 @@ def test_swarm_done_on_a_group_lead_clears_awaiting_on_its_members(
     env: tuple, seat: Callable[..., AgentRecord], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    started(env, seat)
     ledger.rows["t1"]["group_members"] = ["t3"]
     member = {"lane": "eng", "title": "member", "description": "spec", "claimed_by": "", "merged_into": "t1"}
     ledger.rows["t3"] = {"id": "t3", "state": "pr", "awaiting": "verify", **member}
-    run("sw", "create", "--repo", "/repo")
-    started(env, seat)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     ledger.rows["t1"]["pr_url"] = "https://github.com/o/r/pull/9"
     assert run("sw", "done", "--finding", "one pull request") == 0

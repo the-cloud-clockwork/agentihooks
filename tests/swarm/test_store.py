@@ -11,9 +11,9 @@ from tests.helpers import store_seed
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def config(**kw):
@@ -903,4 +903,4 @@ def test_scaling_update_explains_the_allowed_modes(store):
     store.create(config())
     with pytest.raises(SwarmError) as caught:
         store.update("smoke", scaling="sometimes")
-    assert str(caught.value) == "scaling must be one of auto, manual"
+    assert str(caught.value) == "scaling must be one of auto, manual, quota"

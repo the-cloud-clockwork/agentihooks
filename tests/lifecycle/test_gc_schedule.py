@@ -16,12 +16,11 @@ REMOVED_UNITS = "[OK] Removed the systemd agentihooks-gc.timer"
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import maintenance, timer
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    live = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(timer, "_scheduler", lambda: live)
     monkeypatch.setattr(maintenance, "load_roots", lambda: [])
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
@@ -75,10 +74,9 @@ def test_install_schedules_one_hourly_cron_connected_to_the_gc_slot(scheduler):
     assert not (timer.unit_dir() / "agentihooks-gc.service").exists()
 
 
-def test_install_starts_the_runner_on_the_default_redis_url(scheduler, monkeypatch):
+def test_install_names_no_redis_to_the_runner_when_none_is_set(scheduler, monkeypatch):
     from hooks.lifecycle import timer
     from scripts.scheduler import service
-    from scripts.swarm.store import DEFAULT_URL
 
     for name in ("REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL"):
         monkeypatch.delenv(name, raising=False)
@@ -86,7 +84,7 @@ def test_install_starts_the_runner_on_the_default_redis_url(scheduler, monkeypat
     monkeypatch.setenv("AGENTIHOOKS_PROOF", "kept")
     timer.install_timer("/venv/bin/python", "/opt/agentihooks")
     started_with = service.ensure_running.call_args.args[0]
-    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == DEFAULT_URL
+    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == ""
     assert started_with["AGENTIHOOKS_PROOF"] == "kept"
 
 
@@ -131,11 +129,10 @@ def test_remove_timer_reports_the_units_and_the_cron_together(scheduler, systemc
 
 
 def test_the_scheduler_uses_the_swarm_redis_client(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import timer
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: client)
     assert timer._scheduler().state.redis is client
 
@@ -192,11 +189,10 @@ def test_unreachable_redis_reports_and_starts_no_runner(monkeypatch, systemctl):
 
 
 def test_the_gc_slot_starts_one_detached_sweep_per_delivery(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import timer
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     started = Mock()
     monkeypatch.setattr(timer.subprocess, "Popen", started)
     monkeypatch.setattr(timer.shutil, "which", lambda name: None)
@@ -228,15 +224,14 @@ def test_the_gc_slot_starts_one_detached_sweep_per_delivery(monkeypatch):
 
 
 def test_the_sweep_is_time_limited_and_idle_where_the_tools_exist(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import timer
+    from tests.store_double import StoreDouble
 
     started = Mock()
     monkeypatch.setattr(timer.subprocess, "Popen", started)
     monkeypatch.setattr(timer.shutil, "which", {"timeout": "/usr/bin/timeout", "ionice": "/usr/bin/ionice"}.get)
     payload = {"python": "/venv/bin/python", "root": "/opt/agentihooks", "home": "/srv/ah"}
-    timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(fakeredis.FakeRedis(), "scheduler"))
+    timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(StoreDouble(), "scheduler"))
     assert started.call_args.args[0] == [
         "timeout",
         "3600",
@@ -255,17 +250,15 @@ def test_the_sweep_is_time_limited_and_idle_where_the_tools_exist(monkeypatch):
 
 
 def test_a_sweep_that_cannot_start_never_crashes_the_runner(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import timer
+    from tests.store_double import StoreDouble
 
     logged = Mock()
     monkeypatch.setattr("hooks.common.log", logged)
     monkeypatch.setattr(timer.subprocess, "Popen", Mock(side_effect=FileNotFoundError("nice")))
     payload = {"python": "/gone/python", "root": "/opt/agentihooks", "home": "/srv/ah"}
     assert (
-        timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(fakeredis.FakeRedis(), "scheduler"))
-        is None
+        timer.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(StoreDouble(), "scheduler")) is None
     )
     logged.assert_called_once_with("lifecycle sweep failed to start", {"error": "nice"})
 

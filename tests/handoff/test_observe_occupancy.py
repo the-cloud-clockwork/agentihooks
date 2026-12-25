@@ -13,9 +13,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", 1, 0))
     return result
 
@@ -89,14 +89,8 @@ def test_observe_preserves_a_live_binding_after_the_occupant_changes(store: Redi
 
 
 def observe_commands(store: RedisStore, live: set[str]) -> tuple[list[tuple[Any, ...]], list[list[tuple[Any, ...]]]]:
-    direct: list[tuple[Any, ...]] = []
     batches: list[list[tuple[Any, ...]]] = []
-    original_command = store.redis.execute_command
     original_pipeline = store.redis.pipeline
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        direct.append(args)
-        return original_command(*args, **kwargs)
 
     def pipeline(*args: Any, **kwargs: Any) -> Any:
         pipe = original_pipeline(*args, **kwargs)
@@ -109,11 +103,11 @@ def observe_commands(store: RedisStore, live: set[str]) -> tuple[list[tuple[Any,
         pipe.execute = execute
         return pipe
 
-    with (
-        patch.object(store.redis, "execute_command", side_effect=command),
-        patch.object(store.redis, "pipeline", side_effect=pipeline),
-    ):
+    direct: list[tuple[Any, ...]] = []
+    store.redis.server.on_alone = lambda *command: direct.append(command)
+    with patch.object(store.redis, "pipeline", side_effect=pipeline):
         transfers.observe(store, "sw", live)
+    store.redis.server.on_alone = None
     return direct, batches
 
 

@@ -44,9 +44,9 @@ class QuotaRuntime:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def swarm(store: RedisStore, lanes: dict[str, dict[str, str]], max_eng: int = 4) -> SwarmConfig:

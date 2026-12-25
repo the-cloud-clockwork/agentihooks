@@ -1,7 +1,8 @@
 import json
+import random
 import shlex
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import batched
 from typing import Any
 from uuid import uuid4
@@ -11,6 +12,8 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 
 LAUNCH_FAILED = "Launch failed"
 PAGE = 100
+TRIES = 5
+LONGEST_PAUSE_S = 0.05
 
 
 def now_ms() -> int:
@@ -166,24 +169,35 @@ def get(store, slug: str, transfer: str) -> dict:
     return json.loads(raw)
 
 
-def _change(store, slug, transfer, change, seat=""):
-    from redis.exceptions import WatchError
+def _change(
+    store: RedisStore, slug: str, transfer: str, change: Callable[[dict[str, Any]], None], seat: str = ""
+) -> dict[str, Any]:
+    """Writes the changed row, trying again on the row read fresh when any transfer of the swarm was written between.
+    A row whose successor changed between two tries is another writer's and is refused at once."""
+    from scripts.storage.errors import Changed
 
-    key = store.key(slug, "transfers")
-    with store.redis.pipeline() as pipe:
-        try:
-            pipe.watch(key)
-            if seat:
-                pipe.watch(store.seats.key(seat))
-            row = get(store, slug, transfer)
-            held = row["seat"]
-            change(row)
-            pipe.multi()
-            _write(pipe, store, slug, row, held)
-            pipe.execute()
-            return row
-        except WatchError as exc:
-            raise SwarmError("The transfer changed; retry the command") from exc
+    redis: Any = store.redis
+    key, successor = store.key(slug, "transfers"), None
+    for attempt in range(TRIES):
+        if attempt:
+            time.sleep(random.uniform(0, LONGEST_PAUSE_S))
+        with redis.pipeline() as pipe:
+            try:
+                pipe.watch(key)
+                if seat:
+                    pipe.watch(store.seats.key(seat))
+                row = get(store, slug, transfer)
+                if attempt and row["successor"] != successor:
+                    break
+                held, successor = row["seat"], row["successor"]
+                change(row)
+                pipe.multi()
+                _write(pipe, store, slug, row, held)
+                pipe.execute()
+                return row
+            except Changed:
+                continue
+    raise SwarmError("The transfer changed; retry the command")
 
 
 def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> dict[str, Any] | None:
@@ -201,8 +215,8 @@ def attach(store: RedisStore, slug: str, agent: AgentRecord, seat: str = "") -> 
     return _change(store, slug, found["id"], change)
 
 
-def fresh(store, slug: str, transfer: str, at: int) -> dict:
-    def change(row):
+def fresh(store: RedisStore, slug: str, transfer: str, at: int) -> dict[str, Any]:
+    def change(row: dict[str, Any]) -> None:
         row.update(successor="", decision={"choice": "fresh", "at": at})
         row["binding"] = {"state": "pending"}
 

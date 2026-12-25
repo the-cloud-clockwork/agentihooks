@@ -1,0 +1,14 @@
+{
+  "id": "lab-lint-memory-reserve",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lint-memory-reserve",
+  "behaviour": "A lab worker runs several lint units side by side, each charged its measured memory with a margin, while the type check keeps its charge, and it offers only the free slots its memory can fill.",
+  "seam": "scripts.ci_lab.requirements.memory_for",
+  "tests": [
+    "tests/ci_lab/test_lint_memory.py::test_a_four_gib_worker_runs_lint_units_side_by_side",
+    "tests/ci_lab/test_lint_memory.py::test_a_heavy_static_unit_keeps_its_charge_and_leaves_no_room_for_lint",
+    "tests/ci_lab/test_lint_memory.py::test_a_job_stored_with_no_charge_reads_the_charge_of_its_job",
+    "tests/ci_lab/test_lint_memory.py::test_a_running_lint_unit_leaves_the_worker_the_rest_of_its_memory",
+    "tests/ci_lab/test_lint_memory.py::test_a_worker_offers_the_free_slots_its_memory_can_fill"
+  ]
+}

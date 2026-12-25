@@ -43,12 +43,10 @@ SCENARIOS = (
     "interval",
     "interval-slow",
     "hive-roll",
-    "thin-accepted",
 )
 PASSES = {"hive-roll": (2, 60_000), "second-pass": (2, 1000), "interval": (2, 60_000), "interval-slow": (3, 60_000)}
 CADENCES = {"interval-slow": "3"}
 LEDGER_WRITES = ("update_task", "notify", "mark_swarm", "rank_task", "comment", "join", "notice")
-CLIENT_CALLS = {"thin-accepted": ("_call",)}
 RUNTIME_WRITES = ("spawn", "retire", "reap_name", "nudge", "name_pane", "close_space", "close_pane")
 
 
@@ -143,11 +141,6 @@ def prepare_hive_roll(store: RedisStore, ledger: FakeLedger) -> None:
     store.redis.set(reports.key("rolled-hive"), json.dumps({"names": [], "started_at": BASE_MS - 1}))
 
 
-def accepted(slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
-    """Answer an operation batch with an empty state and apply none of it, as a client whose ledger accepts it."""
-    return {}
-
-
 def prepare(scenario: str, store: RedisStore, ledger: FakeLedger, runtime: FakeRuntime) -> None:
     if scenario in {"paused", "stopping", "stopped", "drained"}:
         store.update("sw", state=scenario)
@@ -157,8 +150,6 @@ def prepare(scenario: str, store: RedisStore, ledger: FakeLedger, runtime: FakeR
         runtime.fail = True
     if scenario == "full-capacity":
         runtime.full = True
-    if scenario == "thin-accepted":
-        ledger._call = accepted
     if scenario == "orphan":
         ledger.rows["t1"].update(state="claimed", claimed_by="engineer@a1b2c3-0099")
     if scenario == "dependency":
@@ -183,11 +174,10 @@ def github_reply(repo: str, args: list[str]) -> dict[str, Any]:
 
 
 def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
-    import fakeredis
-
     from scripts.inbox import store as inbox_store
     from scripts.swarm import commands, incidents, panic, reboot, timing
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(merge_stall, "request", github_reply)
     monkeypatch.setattr(inbox_store, "now_ms", lambda: BASE_MS)
@@ -197,7 +187,7 @@ def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path:
     monkeypatch.setattr(reboot, "boot_id", lambda: "00000000-0000-0000-0000-000000000001")
     pass_identities = count(1)
     monkeypatch.setattr(panic, "uuid", SimpleNamespace(uuid4=lambda: uuid.UUID(int=next(pass_identities))))
-    identities = count(1)
+    identities = count(2)
     monkeypatch.setattr(uuid, "uuid4", lambda: uuid.UUID(int=next(identities)))
     for module in ("execution", "health.verdicts", "launch_evidence", "promotion_owner", "incidents"):
         monkeypatch.setattr(importlib.import_module(f"scripts.swarm.{module}"), "uuid4", uuid.uuid4)
@@ -217,14 +207,17 @@ def replay(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path:
     appended = Mock()
     monkeypatch.setattr(timing, "append_record", appended)
     monkeypatch.setattr(
-        timing, "append_step", lambda store, slug, record: appended(store, slug, "tick:steps", record), raising=False
+        timing,
+        "append_step",
+        lambda store, slug, record, nested=(): [appended(store, slug, "tick:steps", row) for row in (*nested, record)],
+        raising=False,
     )
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "ci"}])
     runtime, messenger = FakeRuntime(), FakeHerdr({})
     prepare(scenario, store, ledger, runtime)
-    ledger_calls = spy(ledger, LEDGER_WRITES + CLIENT_CALLS.get(scenario, ()), monkeypatch)
+    ledger_calls = spy(ledger, LEDGER_WRITES, monkeypatch)
     runtime_calls = spy(runtime, RUNTIME_WRITES, monkeypatch)
     actions = []
     passes, gap_ms = PASSES.get(scenario, (1, 1000))

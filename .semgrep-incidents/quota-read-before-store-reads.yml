@@ -1,0 +1,50 @@
+rules:
+  - id: quota-read-before-store-reads
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A quota capacity read runs before its runtime got its store reads. The runtime then counts no recent spawn, no
+      quota pace and no reserved seat, with no error, so another lane takes the seat held for a waiting urgent task, as
+      the live tick did until 24 December 2026. Call capacity.feed_spent with the same runtime first, in the same
+      block, or capacity.prepare, which calls it.
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - quota-read-before-store-reads.py
+    patterns:
+      - pattern-either:
+          - pattern: $R.quota_capacity(...)
+          - pattern: $R.quota_snapshot(...)
+          - patterns:
+              - pattern: $READER(...)
+              - pattern-either:
+                  - pattern-inside: |
+                      $READER = getattr($R, "quota_capacity", ...)
+                      ...
+                  - pattern-inside: |
+                      $READER = $R.quota_capacity
+                      ...
+                  - pattern-inside: |
+                      if $READER := getattr($R, "quota_capacity", ...):
+                          ...
+      - pattern-not-inside: |
+          def quota_capacity(self, ...):
+              ...
+      - pattern-not-inside: |
+          feed_spent($R, ...)
+          ...
+      - pattern-not-inside: |
+          $MODULE.feed_spent($R, ...)
+          ...
+      - pattern-not-inside: |
+          $FOUND = <... prepare($SLUG, $CONFIG, $STORE, $LEDGER, $R, ...) ...>
+          ...
+      - pattern-not-inside: |
+          $FOUND = <... $MODULE.prepare($SLUG, $CONFIG, $STORE, $LEDGER, $R, ...) ...>
+          ...
+      - pattern-not-inside: |
+          with $STEP:
+              $FOUND = $MODULE.prepare($SLUG, $CONFIG, $STORE, $LEDGER, $R, ...)
+              ...
+          ...

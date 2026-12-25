@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, NotRequired, TypedDict, cast
 
 from scripts import dep_manifest, locked_tests
-from scripts.ci_mutation.scope import select_tests
+from scripts.ci_mutation.scope import held_tests, select_tests
 from scripts.ci_test_plan import find_record
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, assign_work, source_sizes
 
@@ -30,7 +30,9 @@ MARKDOWN_GLOB = re.compile(r"glob\(\s*['\"][^'\"]*\*\.md['\"]")
 # Changing any of these changes how every test runs, so only the full suite grades them.
 HARNESS = frozenset(
     {
+        ".github/test-constraints.txt",
         ".github/test-excludes.txt",
+        ".github/test-requirements.lock",
         "tests/__init__.py",
         "tests/shards.py",
         "scripts/shard_sizing.py",
@@ -41,11 +43,25 @@ HARNESS = frozenset(
         "tests/node_capture.cjs",
     }
 )
+SHORT_TESTS = (
+    f"{TESTS}/test_ci_select.py",
+    f"{TESTS}/test_flake_ledger.py",
+    f"{TESTS}/test_hook_manager.py",
+    f"{TESTS}/test_installer_isolation.py",
+    f"{TESTS}/test_pass_record.py",
+    f"{TESTS}/test_shards.py",
+    f"{TESTS}/test_swarm_v2_isolation.py",
+)
+WHOLE_NOTICE = (
+    "::notice title=Whole suite left to the gate::This change reaches every test. This run takes the tests its files "
+    "name and a small fixed set; the gate runs the rest."
+)
 CONFTEST = "conftest.py"
 PYPROJECT = "pyproject.toml"
 # Only the full suite ran these checks, so a new or edited test module could pass its own tier and fail the queue.
 SUITE_SPEED = "tests/test_suite_speed.py"
-FAKEREDIS = "fakeredis"
+REDIS_DOUBLE_GATE = "tests/test_redis_double_gate.py"
+STORE_DOUBLES = ("fakeredis", "store_double")
 # The manifest names its locked tests through a constant, so neither file name selects its agreement check.
 LOCKED_CHECK = f"{TESTS}/test_locked_tests.py"
 # Only the queue ran these whole tree checks, so a pull request adding, removing or moving a file passed its own tier.
@@ -70,6 +86,11 @@ def changed_files(root: Path, base: str, head: str) -> list[str]:
 
 def is_test(path: str) -> bool:
     return path.startswith(f"{TESTS}/") and Path(path).name.startswith("test_") and path.endswith(".py")
+
+
+def _names_a_double(path: Path) -> bool:
+    text = path.read_text()
+    return any(double in text for double in STORE_DOUBLES)
 
 
 def nested_conftest(path: str) -> bool:
@@ -107,7 +128,7 @@ def pyproject_reaches_tests(root: Path, base: str, head: str) -> bool:
     return harness_tables(root, fork) != harness_tables(root, head)
 
 
-def needs_full_suite(changed: list[str], pyproject: bool) -> bool:
+def needs_full_suite(changed: list[str], pyproject: bool = False) -> bool:
     return any(
         path in HARNESS
         or (path == PYPROJECT and pyproject)
@@ -160,6 +181,7 @@ def scoped_record(manifest: dict[str, Any], changed: list[tuple[str, str | None,
 def recorded_tests(manifest: dict[str, Any], changed: list[str]) -> set[str]:
     """Test files whose recorded run executed a changed unit or read a changed file that not every test reads, among
     its recorded files and the files it opened outside its record."""
+    changed = [path for path in changed if not needs_full_suite([path])]
     names: list[str] = manifest["units"]
     records: dict[str, Record] = manifest["tests"]
     units = {index for index, unit in enumerate(names) if unit.partition("::")[0] in changed}
@@ -182,14 +204,15 @@ def selected_tests(
         tests.update(TREE_CHECKS)
     tests.update(conftest_tests(root, changed))
     needles: set[str] = set()
-    for path in changed:
-        needles.add(path)
-        if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
-            needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
-        if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
-            tests.update(select_tests(root, Path(path)))
-        else:
-            needles.add(Path(path).name)
+    with held_tests(root):
+        for path in changed:
+            needles.add(path)
+            if path.startswith("tests/registry/FROZEN_CANDIDATES/"):
+                needles.update({"FROZEN_GATES.json", "gate_protected.FROZEN"})
+            if Path(path).suffix == ".js" or Path(path).suffix == ".py" and Path(path).parts[0] in (*SOURCES, TESTS):
+                tests.update(select_tests(root, Path(path)))
+            else:
+                needles.add(Path(path).name)
     if any(
         path.startswith(".github/workflows/")
         or path in {".github/runner-classes.json", "scripts/ci_runner_classes.py", "scripts/ci_runner_trust.py"}
@@ -210,12 +233,8 @@ def selected_tests(
     tests = {path for path in tests if SAFE.fullmatch(path) and (root / path).is_file()}
     if tests and (root / TICK_CATALOGUE).is_file() and any(path.startswith(TICK_STEPS) for path in changed):
         tests.add(TICK_CATALOGUE)
-    if (
-        tests
-        and (root / SUITE_SPEED).is_file()
-        and (any(is_test(path) for path in changed) or any(FAKEREDIS in (root / path).read_text() for path in tests))
-    ):
-        tests.add(SUITE_SPEED)
+    if tests and (any(is_test(path) for path in changed) or any(_names_a_double(root / path) for path in tests)):
+        tests |= {path for path in (SUITE_SPEED, REDIS_DOUBLE_GATE) if (root / path).is_file()}
     return tests
 
 
@@ -321,6 +340,16 @@ def decide(
     return SELECTED, legs_for(root, tests, durations, limit)
 
 
+def short_tests(
+    root: Path, changed: list[str], tree_reshaped: bool, manifest: dict[str, Any] | None, whole: bool
+) -> set[str]:
+    """The tests a short run takes: those the change selects, with the fixed set when it reaches every test or none."""
+    tests = selected_tests(root, changed, tree_reshaped, manifest)
+    if whole or not tests and not all(is_doc(path) for path in changed):
+        tests.update(path for path in SHORT_TESTS if (root / path).is_file())
+    return tests
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
@@ -330,6 +359,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--durations", type=Path, nargs="*")
     parser.add_argument("--repository", default=os.environ.get("CI_SELECT_REPOSITORY"))
+    parser.add_argument("--short", action="store_true")
     args = parser.parse_args(argv)
     scope, legs = FULL, []
     if args.event == PULL_REQUEST:
@@ -339,7 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         changed = changed_files(args.root, args.base, args.head)
         pyproject = PYPROJECT in changed and pyproject_reaches_tests(args.root, args.base, args.head)
         manifest = None
-        if args.repository and not needs_full_suite(changed, pyproject) and not all(is_doc(path) for path in changed):
+        whole = needs_full_suite(changed, pyproject)
+        if args.repository and (args.short or not whole) and not all(is_doc(path) for path in changed):
             if found := find_record(args.repository, datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")):
                 run, manifest = found
                 merge_base = (
@@ -347,9 +378,14 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 manifest = scoped_record(manifest, dep_manifest.changes(args.root, merge_base, args.head))
                 print(f"Recorded coverage from dev run {run['id']} adds runtime dependent tests.")
-        scope, legs = decide(
-            args.root, changed, durations, args.legs, reshaped(args.root, args.base, args.head), manifest, pyproject
-        )
+        tree_reshaped = reshaped(args.root, args.base, args.head)
+        if args.short:
+            if whole:
+                print(WHOLE_NOTICE)
+            tests = short_tests(args.root, changed, tree_reshaped, manifest, whole)
+            scope, legs = (SELECTED, legs_for(args.root, tests, durations, args.legs)) if tests else (NONE, [])
+        else:
+            scope, legs = decide(args.root, changed, durations, args.legs, tree_reshaped, manifest, pyproject)
     outputs = {"scope": scope, "legs": json.dumps(list(range(1, len(legs) + 1))), "count": str(len(legs))}
     outputs.update({f"files_{index}": " ".join(leg) for index, leg in enumerate(legs, 1)})
     for key, value in outputs.items():

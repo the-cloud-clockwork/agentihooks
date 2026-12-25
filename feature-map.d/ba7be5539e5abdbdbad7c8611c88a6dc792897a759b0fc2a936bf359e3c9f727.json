@@ -1,0 +1,12 @@
+{
+  "id": "lab-check-summary-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-run-patch-422",
+  "behaviour": "A lab check run summary names at most 50 of the unit keys that ended without a verdict or without their stored dependency manifest, then how many more there are, so the summary stays under GitHub's 65535 characters whatever the grade's size. GitHub accepts the completed update of a grade that lost thousands of units and the grade closes, instead of answering 422 and the scheduler trying the same update every minute. The poster also cuts any summary over its budget with a note and keeps the grade's facts after it, so no caller can send an oversized one.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick with the real scripts.ci_lab.checks.Checks poster over a scripted GitHub that refuses an oversized output, scripts.ci_lab.checks.render and scripts.ci_lab.outcomes.key_list",
+  "tests": [
+    "tests/ci_lab/test_summary_limit.py::test_github_accepts_the_completed_check_runs_of_a_grade_with_a_thousand_units_and_no_verdict",
+    "tests/ci_lab/test_summary_limit.py::test_a_check_summary_names_unit_keys_up_to_its_cap_and_counts_the_rest",
+    "tests/ci_lab/test_summary_limit.py::test_a_rendered_summary_over_its_budget_is_cut_with_a_note_and_keeps_the_grade_s_facts"
+  ]
+}

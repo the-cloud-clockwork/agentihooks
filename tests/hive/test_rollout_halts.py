@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import rollout_halt
 from scripts.hive import registry, rollout_halts
 from scripts.hive.rollout import CHECKING_MARK, micro_time
 from scripts.swarm.store import RedisStore
@@ -34,9 +35,9 @@ def _kubectl(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int = 0) 
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_an_unset_env_reads_no_lease_and_calls_no_live_command(
@@ -59,6 +60,79 @@ def test_a_held_expired_lease_whose_hive_serves_the_swarm_is_halted(
     assert calls == [
         ["kubectl", "get", "lease", "agentihooks-hive-rollout", "-n", "default", "-o", "json", "--request-timeout=10s"]
     ]
+
+
+@pytest.mark.feature("hive-rollout-halt-by-name")
+def test_a_lease_held_by_a_hive_shown_under_a_code_is_found_by_what_it_was_made_under(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    registry.update(
+        store.redis, "06db8fa06259f56a", ["name=hive-jr63", "made-as=swarm-hive-003", f"master-swarms={SLUG}"]
+    )
+    registry.update(
+        store.redis, "0e6c139894bc3d24", ["name=hive-kt42", "made-as=swarm-hive-005", f"master-swarms={OTHER_SLUG}"]
+    )
+    _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == [
+        {"namespace": "default", "name": "agentihooks-hive-rollout", "holder": "hives/swarm-hive-003"}
+    ]
+    assert rollout_halts.halted(store, OTHER_SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
+@pytest.mark.feature("hive-rollout-halt-by-name")
+def test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore
+) -> None:
+    registry.update(store.redis, "06db8fa06259f56a", ["made-as=hives", f"master-swarms={SLUG}"])
+    _kubectl(monkeypatch, _lease_json("hives/swarm-hive-003", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
+@pytest.mark.feature("hive-rollout-halt-by-name")
+@pytest.mark.parametrize(("name", "listed"), [("fleet-blue", True), ("fleet", True), ("fleetblue", False)])
+def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
+    monkeypatch: pytest.MonkeyPatch, store: RedisStore, name: str, listed: bool
+) -> None:
+    registry.update(store.redis, "06db8fa06259f56a", [f"made-as={name}", f"master-swarms={SLUG}"])
+    _kubectl(monkeypatch, _lease_json("hives/fleet", renewed=0.0))
+    monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
+
+    assert bool(rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE})) is listed
+
+
+@pytest.mark.feature("hive-rollout-halt-by-name")
+@pytest.mark.parametrize(
+    "fault", ["", "by namespace", "exact name only", "bare prefix", "first hive only", "never", "always"]
+)
+def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hive(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    def matches(hive: dict[str, Any]) -> bool:
+        made = str(hive["made_as"])
+        return {
+            "by namespace": made == "hives",
+            "exact name only": made == "fleet",
+            "bare prefix": made.startswith("fleet"),
+            "first hive only": made == "fleet" or made.startswith("fleet-"),
+            "never": False,
+            "always": True,
+        }[fault]
+
+    def wrong(store: Any, slug: str, environ: Any) -> list[dict[str, str]]:
+        held = [hive for hive in registry.hives(None) if matches(hive)]
+        judged = held[:1] if fault == "first hive only" else held
+        return rollout_halt.TOLD if any(slug in hive["master_swarms"] for hive in judged) else []
+
+    if fault:
+        monkeypatch.setattr(rollout_halts, "halted", wrong)
+    assert rollout_halt.listed() is not bool(fault)
+    assert fresh_proof.CHECKS["rollout-halt-by-release"] is rollout_halt.listed
 
 
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
@@ -160,8 +234,8 @@ def test_a_full_scan_skips_every_malformed_or_mismatched_pair_without_stopping_t
     responses = {
         "unreadable": ("", 1),
         "free": (_lease_json("", renewed=0.0), 0),
-        "other": (_lease_json("swarm-hive-009/x", renewed=0.0), 0),
-        "sub/good-name": (_lease_json("goodhive/sub/replica", renewed=0.0), 0),
+        "other": (_lease_json("other-ns/swarm-hive-009", renewed=0.0), 0),
+        "sub/good-name": (_lease_json("good-ns/goodhive", renewed=0.0), 0),
     }
     calls: list[list[str]] = []
 
@@ -174,7 +248,7 @@ def test_a_full_scan_skips_every_malformed_or_mismatched_pair_without_stopping_t
     monkeypatch.setattr(rollout_halts.time, "time", lambda: 10_000.0)
     environ = {rollout_halts.ENV: "x/,ns/unreadable,ns/free,other-ns/other,good-ns/sub/good-name"}
     found = rollout_halts.halted(store, SLUG, environ)
-    assert found == [{"namespace": "good-ns", "name": "sub/good-name", "holder": "goodhive/sub/replica"}]
+    assert found == [{"namespace": "good-ns", "name": "sub/good-name", "holder": "good-ns/goodhive"}]
 
 
 def _state_json(holder: str, renewed: float, annotations: dict[str, str] | None = None) -> str:

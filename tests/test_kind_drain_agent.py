@@ -44,9 +44,9 @@ def _drain_agent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
 
 
 def _seated(tmp_path: Path) -> tuple[RedisStore, AgentRecord]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, str(tmp_path), 0, 0, state="stopped"))
     name = store.next_name(SLUG, "eng", 1)
     seated = AgentRecord(name, "eng", TASK, seat=f"eng-1@{SLUG}", hive=HIVE, state="working", started_at=1)

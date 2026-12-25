@@ -13,9 +13,9 @@ AGENT = "engineer@a1b2c3-0001"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def _objects(slug: str) -> dict[str, bytes]:

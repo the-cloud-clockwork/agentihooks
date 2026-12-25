@@ -18,9 +18,9 @@ WORKING_BEAT = {"state": idle.WORKING, "at": BASE}
 
 @pytest.fixture
 def inbox():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def agent(started_at=BASE):

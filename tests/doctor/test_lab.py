@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from scripts.ci_lab import checks, delivery, shadow
+from scripts.ci_lab import checks, delivery, shadow, shadow_report
 from scripts.doctor import cli as doctor
 from scripts.doctor import detect, lab
 from scripts.swarm import cli as swarm_cli
@@ -24,7 +25,6 @@ REPOSITORY = "owner/repo"
 APP = "agentihooks-lab"
 HEAD = "a" * 40
 OTHER = "b" * 40
-ROOT = Path(__file__).resolve().parents[2]
 LIMITS = lab.Limits(20, 0.6)
 
 
@@ -196,31 +196,134 @@ def test_mismatches_count_a_listed_gate_over_the_newest_heads_reading_each_head_
     assert lab.mismatches(fetch, REPOSITORY, (), sources, 2) == {}
 
 
+def blob(text: str | None, cut: bool = False) -> dict[str, Any]:
+    return {"text": text, "isTruncated": cut}
+
+
+def base_tree(*listed: str, excluded: dict[str, Any] | None = None) -> dict[str, Any]:
+    mutation = {"run_on": "every_push", "mutants_per_changed_line": "all", "arid": []}
+    lab_block = {"authoritative": list(listed), "mutation": mutation, "check_prefix": "lab"}
+    jobs = {"lint": {"steps": [{"id": "ruff", "run": "ruff check ."}]}, "docs": {"steps": []}}
+    return {
+        "workflows": {
+            "entries": [
+                {"name": "test.yml", "object": blob(json.dumps({"jobs": jobs}))},
+                {"name": "nested", "object": {}},
+            ]
+        },
+        "delivery": blob(json.dumps({"lab": lab_block})),
+        "exclusions": blob(json.dumps(excluded)) if excluded else None,
+    }
+
+
+def github(monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any] | Exception | None) -> list[list[str]]:
+    asked: list[list[str]] = []
+
+    def gh_api(args: list[str], *, timeout: float, text: bool) -> SimpleNamespace:
+        asked.append(args)
+        assert (timeout, text) == (shadow_report.TIMEOUT_S, True)
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(stdout=json.dumps({"data": {"repository": answer}}))
+
+    monkeypatch.setattr(shadow_report, "gh_api", gh_api)
+    return asked
+
+
+def hosted(tmp_path: Path, origin: str = f"github.com/{REPOSITORY}") -> SimpleNamespace:
+    config = SimpleNamespace(repo=str(tmp_path / "no-checkout"), repo_origin=origin)
+    return SimpleNamespace(config=lambda slug: config if slug == SLUG else None)
+
+
+def refused(path: str) -> dict[str, Any]:
+    raise AssertionError(path)
+
+
 @pytest.mark.feature("doctor-lab-health")
-def test_the_gate_reader_asks_github_only_for_authoritative_gates(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = SimpleNamespace(repo=str(ROOT), repo_origin=f"github.com/{REPOSITORY}")
-    store = SimpleNamespace(config=lambda slug: config if slug == SLUG else None)
-
-    def refused(path: str) -> dict[str, Any]:
-        raise AssertionError(path)
-
+def test_the_gate_reader_asks_github_only_for_authoritative_gates(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = hosted(tmp_path)
     named = {"AGENTIHOOKS_LAB_APP": APP}
-    monkeypatch.setattr(delivery, "authoritative", lambda root: ())
+    github(monkeypatch, base_tree())
     assert lab.read_gates(store, SLUG, {}, refused) == []
-    seen: list[Path] = []
-    monkeypatch.setattr(delivery, "authoritative", lambda root: seen.append(root) or ("lint",))
+    github(monkeypatch, base_tree("lint", excluded={"lint/ruff": {"reason": "kept on Actions"}}))
+    assert lab.read_gates(store, SLUG, {}, refused) == []
+    github(monkeypatch, base_tree("lint"))
     with pytest.raises(ValueError, match="^AGENTIHOOKS_LAB_APP names no lab App, so authoritative gate mismatches"):
         lab.read_gates(store, SLUG, {}, refused)
-    monkeypatch.setattr(shadow, "static_jobs", lambda root: seen.append(root) or frozenset({"lint"}))
     found = answers("lint")
     [mismatch] = lab.read_gates(store, SLUG, named, lambda path: found[path])
     assert mismatch == lab.gate_findings({"lint": 1}, 10)[0]
-    assert seen == [ROOT, ROOT, ROOT]
     monkeypatch.setattr(lab, "HEADS", 1)
     asked: list[str] = []
     [windowed] = lab.read_gates(store, SLUG, named, lambda path: asked.append(path) or found[path])
     assert windowed == lab.gate_findings({"lint": 1}, 1)[0]
     assert asked == list(found)[:2]
+
+
+@pytest.mark.feature("doctor-lab-health")
+def test_the_gates_are_read_at_dev_in_one_github_call_with_no_checkout(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    asked = github(monkeypatch, base_tree("lint"))
+    found = answers("lint")
+    [mismatch] = lab.read_gates(hosted(tmp_path), SLUG, {"AGENTIHOOKS_LAB_APP": APP}, found.__getitem__)
+    assert mismatch.id == "lab-gate-mismatch/lint"
+    [call] = asked
+    assert call[0] == "graphql"
+    assert call[1::2] == ["-f"] * 6
+    fields = dict(field.split("=", 1) for field in call[2::2])
+    assert fields.pop("query").startswith("query(")
+    assert fields == {
+        "owner": "owner",
+        "name": "repo",
+        "workflows": "dev:.github/workflows",
+        "delivery": "dev:delivery.yaml",
+        "exclusions": "dev:tests/ci_lab/static_gate_exclusions.json",
+    }
+    assert not (tmp_path / "no-checkout").exists()
+
+
+@pytest.mark.feature("doctor-lab-health")
+def test_an_unreadable_repository_is_a_finding_and_not_an_exception(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    tree = base_tree("lint")
+    [workflow, nested] = tree["workflows"]["entries"]
+    cut = {"entries": [{**workflow, "object": blob("jobs: {}", cut=True)}, nested]}
+    failures: list[tuple[dict[str, Any] | Exception | None, str]] = [
+        (subprocess.CalledProcessError(1, ["gh"], stderr="gh: Could not resolve to a Repository\n"), "gh: Could not"),
+        (subprocess.TimeoutExpired(["gh", "a long query"], 30), "GitHub did not answer in 30 seconds"),
+        (FileNotFoundError("no gh"), "no gh"),
+        ({**tree, "delivery": None}, "dev holds no delivery.yaml"),
+        ({**tree, "workflows": None}, "dev holds no .github/workflows/test.yml"),
+        ({**tree, "workflows": {"entries": [nested]}}, "dev holds no .github/workflows/test.yml"),
+        (None, "GitHub returned no repository"),
+        ({**tree, "delivery": blob(None)}, "GitHub returned delivery.yaml incomplete"),
+        ({**tree, "workflows": cut}, "GitHub returned .github/workflows/test.yml incomplete"),
+    ]
+    for answer, reason in failures:
+        github(monkeypatch, answer)
+        [found] = lab.read_gates(hosted(tmp_path), SLUG, {}, refused)
+        assert found.id == "lab-gates-unreadable/sw"
+        assert found.summary.startswith(f"the lab gates of {REPOSITORY} cannot be read: {reason}")
+        assert found.evidence[0] == f"repository {REPOSITORY} at dev"
+        assert "\n" not in found.summary
+    asked = github(monkeypatch, tree)
+    [unnamed] = lab.read_gates(hosted(tmp_path, origin=""), SLUG, {}, refused)
+    assert unnamed.id == "lab-gates-unreadable/sw"
+    assert unnamed.summary.endswith("cannot be read: the swarm names no GitHub repository")
+    assert asked == []
+
+
+@pytest.mark.feature("doctor-lab-health")
+def test_a_delivery_file_that_breaks_its_schema_still_fails_the_detector(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    github(monkeypatch, base_tree("nothing"))
+    with pytest.raises(delivery.DeliveryError, match="unknown gates: nothing"):
+        lab.read_gates(hosted(tmp_path), SLUG, {}, refused)
 
 
 GATES = ("lint", "type-gate", "test-count")
@@ -280,9 +383,9 @@ def test_a_listed_gate_is_compared_under_the_name_the_lab_posts() -> None:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 @pytest.mark.feature("doctor-lab-health")

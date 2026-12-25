@@ -33,14 +33,15 @@ class SeenMarks:
 
     def mark(self, name: str, ref: str) -> bool:
         """True when this call is the first to show the write to name; False while a delivery owner holds name."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         names = NameRegistry(self.redis)
         for _ in range(MOVE_ATTEMPTS):
             with self.redis.pipeline() as pipe:
                 try:
                     before = names.revisions(("alias", name))
-                    pipe.watch(*names.watched("alias", name))
+                    if watched := names.watched("alias", name):
+                        pipe.watch(*watched)
                     resolved = NameRegistry(pipe).resolve(name)
                     pipe.watch(owner_key(resolved))
                     added = 0
@@ -54,7 +55,7 @@ class SeenMarks:
                             self.redis.srem(self.key(resolved), ref)
                         continue
                     return added == 1
-                except WatchError:
+                except Changed:
                     continue
         raise InboxError(f"the delivery owner of {name} changed meanwhile; run it again")
 
@@ -101,10 +102,14 @@ def claim(store: InboxStore, me: str, limit: int = CLAIM_BATCH, skip: dict[str, 
     Close ledger writes already shown; an item whose seen check fails returns to pending and joins skip for one
     redelivery window plus one wake window, so the wake ladder can escalate it between retries. A Redis or store
     error ends the batch: the items already checked are returned for showing and the item in flight goes back to
-    pending, or stays delivered until the next redelivery when Redis refuses that too.
+    pending, or stays delivered until the next redelivery when Redis refuses that too. A master that another one
+    replaced claims nothing.
     """
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
+    from scripts.swarm import seat_fence
 
+    if seat_fence.refusal(store.redis, me):
+        return []
     skip = {} if skip is None else skip
     now, window = now_ms(), redelivery_ms()
     store.redeliver(now, window)
@@ -116,7 +121,7 @@ def claim(store: InboxStore, me: str, limit: int = CLAIM_BATCH, skip: dict[str, 
     flight: list[Item] = []
     try:
         _check_batch(store, me, waiting, skip, shown, flight)
-    except (RedisError, InboxError):
+    except (StoreError, InboxError):
         _release(store, me, flight)
     return shown
 
@@ -130,7 +135,7 @@ def _wake_window_ms() -> int:
 def _check_batch(
     store: InboxStore, me: str, waiting: list[Item], skip: dict[str, int], shown: list[Item], flight: list[Item]
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     marks = SeenMarks(store.redis)
     for item in filter(None, (store.deliver(item.id, me) for item in waiting)):
@@ -141,7 +146,7 @@ def _check_batch(
             store.requeue(item.id, me, UNSETTLED)
             flight.clear()
             continue
-        except RedisError:
+        except StoreError:
             raise
         except Exception:
             store.requeue(item.id, me, UNCHECKED)
@@ -161,10 +166,10 @@ def leave_out(skip: dict[str, int], item_id: str) -> None:
 
 
 def _release(store: InboxStore, me: str, items: list[Item]) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     for item in items:
-        with contextlib.suppress(RedisError, InboxError):
+        with contextlib.suppress(StoreError, InboxError):
             store.requeue(item.id, me, CLAIM_FAILED)
 
 

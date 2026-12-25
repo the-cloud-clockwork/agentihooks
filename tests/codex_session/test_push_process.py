@@ -4,9 +4,21 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from tests.inbox.records_process import child_environ, served
+
+
+@pytest.fixture
+def records(tmp_path: Path) -> Iterator[tuple[Any, str]]:
+    with served(tmp_path) as found:
+        yield found
 
 
 def serve_thread(ws, messages, thread_id):
@@ -32,9 +44,9 @@ def serve_thread(ws, messages, thread_id):
         ws.send(json.dumps({"id": message["id"], "result": result}))
 
 
-def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(tmp_path, monkeypatch):
-    import fakeredis
-    import redis
+def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, records: tuple[Any, str]
+) -> None:
     from websockets.sync.server import unix_serve
 
     from scripts.codex_session import serve, supervisor
@@ -43,11 +55,7 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(tmp
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
     slug, execution, recipient, thread_id = "pump-proof", "execution-1", "engineer@proof", "thread-bound"
-    tcp = fakeredis.TcpFakeServer(("127.0.0.1", 0))
-    tcp_thread = threading.Thread(target=tcp.serve_forever, daemon=True)
-    tcp_thread.start()
-    url = f"redis://127.0.0.1:{tcp.server_address[1]}/0"
-    client = redis.Redis.from_url(url, decode_responses=True)
+    client, url = records
     swarm = RedisStore(client)
     swarm.create(SwarmConfig(slug, "agentihooks", 1, 0))
     agent = AgentRecord(recipient, "eng", "task", seat=f"eng-1@{slug}", execution_id=execution, generation=1)
@@ -62,9 +70,8 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(tmp
     popen = subprocess.Popen
     child_env = dict(os.environ)
     child_env.update(
-        AGENTIHOOKS_SWARM_REDIS_URL=url,
+        child_environ(tmp_path / "home", url),
         AGENTIHOOKS_DEPLOYMENT="local",
-        AGENTIHOOKS_HOME=str(tmp_path / "home"),
         PYTHONPATH=str(Path(__file__).resolve().parents[2]),
     )
     spec = SimpleNamespace(slug=slug, cwd=str(tmp_path), environ=child_env)
@@ -129,7 +136,3 @@ def test_served_execution_runs_a_pump_that_resumes_and_delivers_then_retires(tmp
     finally:
         for process in pumps:
             supervisor.stop(process)
-        client.close()
-        tcp.shutdown()
-        tcp.server_close()
-        tcp_thread.join(timeout=5)

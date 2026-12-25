@@ -6,6 +6,8 @@ from .rows import changes, encode
 
 LAST = "SELECT MAX(position) FROM events WHERE slug=?"
 READ = "SELECT value FROM events WHERE slug=? ORDER BY position"
+READ_SINCE = "SELECT value FROM events WHERE slug=? AND revision>? ORDER BY position"
+COUNT = "SELECT COUNT(*) FROM events WHERE slug=?"
 APPEND = "INSERT INTO events VALUES (?, ?, ?, ?, ?)"
 TRIM = (
     "DELETE FROM events WHERE slug=? AND position NOT IN "
@@ -13,7 +15,20 @@ TRIM = (
 )
 
 
-def read_events(connection: sqlite3.Connection, slug: str) -> list[dict[str, object]]:
+def read_events(
+    connection: sqlite3.Connection, slug: str, held: list[dict[str, object]] | None = None
+) -> list[dict[str, object]]:
+    """The stored event log; given the log an earlier generation held, only the events after its newest revision are
+    read and the rest are its own, since a write only appends events and drops the oldest."""
+    newest = held[-1].get("rev") if held else None
+    if held and isinstance(newest, int):
+        added: list[dict[str, object]] = [
+            json.loads(value) for (value,) in connection.execute(READ_SINCE, (slug, newest))
+        ]
+        (stored,) = connection.execute(COUNT, (slug,)).fetchone()
+        dropped = len(held) + len(added) - stored
+        if 0 <= dropped <= len(held):
+            return [*held[dropped:], *added]
     return [json.loads(value) for (value,) in connection.execute(READ, (slug,))]
 
 

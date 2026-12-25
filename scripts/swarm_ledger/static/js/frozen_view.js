@@ -1,6 +1,6 @@
 import { SLUG } from "./config.js";
 import { $, h, store, stored } from "./dom.js";
-import { byId, snowflake, snowflakeState } from "./freezes.js";
+import { byId, held, snowflake } from "./freezes.js";
 
 const STORAGE_KEY = `plan-ledger:${SLUG}:hide-frozen`;
 const MARKED = ["plans", "phases", "slices", "tasks", "followups"];
@@ -30,10 +30,10 @@ export function prepareFrozenView(d) {
   }
   for (const list of MARKED) for (const item of d[list]) {
     const key = `${list}/${item.id}`;
-    if (!item.deleted && !snowflakeState(d, key) && (!STRUCTURE.includes(list) || !parents.has(key))) visible.add(key);
+    if (!item.deleted && !held(d, key) && (!STRUCTURE.includes(list) || !parents.has(key))) visible.add(key);
   }
   for (const key of [...visible]) for (const parent of ancestors(d, key)) {
-    if (!snowflakeState(d, parent)) visible.add(parent);
+    if (!held(d, parent)) visible.add(parent);
   }
   markFrozenToggle();
 }

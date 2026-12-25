@@ -206,11 +206,13 @@ def narrow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sanity, "assets", lambda pages=None: {**served, "css/ledger.css": styles})
 
 
+@pytest.mark.browser
 def test_real_artifacts_render_wide_and_readable_in_the_viewer(browser, fixture_files):
     report = sanity.run(browser, fixture_files)
     assert report == {path.name: [] for path in fixture_files}
 
 
+@pytest.mark.browser
 def test_an_artifact_named_inside_another_name_opens_its_own_viewer(browser, tmp_path):
     files = [tmp_path / "notes.md", tmp_path / "old-notes.md"]
     files[0].write_text("# Notes\n")
@@ -218,6 +220,7 @@ def test_an_artifact_named_inside_another_name_opens_its_own_viewer(browser, tmp
     assert sanity.run(browser, files) == {"notes.md": [], "old-notes.md": []}
 
 
+@pytest.mark.browser
 def test_the_old_narrow_column_fails_width_and_compacts_the_delivery_table(browser, fixture_files, narrow):
     report = sanity.run(browser, fixture_files)
     for name in (AUDIT.name, DELIVERY.name):
@@ -412,7 +415,7 @@ def test_feed_answers_the_meta_section_without_list_marks_or_phase_status_parts(
         "_meta": {"rev": 1},
         "title": "Sanity",
         "notes": [{"id": "n1"}],
-        "marks": {"frozen": []},
+        "marks": {"held": []},
         "phase_status": {"p1": "open"},
     }
     url = "http://x/api/v1/ledgers/artifact-sanity/sections/meta"

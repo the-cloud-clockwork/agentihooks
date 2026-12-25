@@ -13,6 +13,7 @@ from typing import Any, TypeVar, cast
 from scripts.events import state
 from scripts.events.bus import StateConflict
 from scripts.events.redis_state import RedisStateStore
+from scripts.inbox.record_step import apart
 from scripts.tick.adapters.records_redis import LAYOUT, META, RedisRecords, fence_key
 from scripts.tick.ports.records import (
     BLIND,
@@ -488,21 +489,6 @@ def change_with_archive(store: Any, slug: str, doc: dict[str, Any], change: Call
     return result
 
 
-def migrate_archive(store: Any, slug: str, *, writers_upgraded: bool = False) -> None:
-    """Enable external history only after every live writer has the dual reader."""
-    from scripts.swarm.store import SwarmError
-
-    if not writers_upgraded:
-        raise SwarmError("upgrade every live fencing writer before migrating the archive")
-
-    def migrate(doc: dict[str, Any]) -> None:
-        hydrate_archive(store, doc)
-        doc.setdefault("archive_ref", "")
-        _externalize_archive(store, slug, doc)
-
-    write(store, slug, migrate)
-
-
 def read(store: Any, slug: str) -> dict[str, Any]:
     doc = _decode(_entry(_states(store), store, slug).value)
     if MOVED in doc:
@@ -602,6 +588,7 @@ def count(store: Any, slug: str, part: str) -> int:
     return int(store.redis.get(store.key(slug, part)) or 0) if entry is None else int(entry.value)
 
 
+@apart()
 def bump(store: Any, slug: str, part: str) -> None:
     """Counts a refused write outside the document, so a refusal leaves every fenced row untouched."""
     from scripts.swarm.store import SwarmError
@@ -768,6 +755,21 @@ class WholeDocumentRecords:
 def records(store: Any, slug: str) -> Records:
     """The swarm's fenced records: per record Redis keys once migrated, else the whole document behind the same port."""
     return _migrated(store, slug) or WholeDocumentRecords(store)
+
+
+def listed_row(store: Any, slug: str, name: str, execution_id: str) -> tuple[bool, Any]:
+    """Whether the agent list holds the name, and the execution's row, None once it is archived: one request for a swarm
+    on per record keys."""
+    port = RedisRecords(store.redis)
+    with store.redis.pipeline(transaction=False) as pipe:
+        pipe.hexists(store.key(slug, "agents"), name)
+        pipe.hget(port.key(slug, META), LAYOUT)
+        pipe.hget(port.key(slug, "executions"), execution_id)
+        listed, layout, raw = pipe.execute()
+    if state.backend() == "redis" and layout is not None and json.loads(layout)["v"] == RECORDS:
+        return bool(listed), json.loads(raw)["v"] if raw is not None else None
+    found = WholeDocumentRecords(store).record(slug, "executions", execution_id)
+    return bool(listed), found.value if found is not None else None
 
 
 def _index_archive(port: RedisRecords, slug: str) -> set[str]:

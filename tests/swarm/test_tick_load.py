@@ -3,7 +3,9 @@
 import importlib
 import inspect
 import json
+import os
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter
@@ -130,10 +132,9 @@ def populate(store: RedisStore) -> tuple[FakeLedger, FakeRuntime]:
 
 def load(monkeypatch: pytest.MonkeyPatch, slowdown_s: float = 0.0) -> dict[str, Any]:
     """Run one fenced tick pass under the virtual clock and return its tick report."""
-    import fakeredis
-
     from scripts.swarm import commands, delivery, incidents, reboot
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     clock = VirtualClock()
     virtual = VirtualTime(clock)
@@ -147,7 +148,7 @@ def load(monkeypatch: pytest.MonkeyPatch, slowdown_s: float = 0.0) -> dict[str, 
     monkeypatch.setattr(timing, "time", virtual)
     monkeypatch.setattr(tick_module, "time", virtual)
     monkeypatch.setattr(cli, "now_ms", lambda: BASE_MS + int(clock.now() * 1000))
-    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client = StoreDouble()
     store = RedisStore(SlowClient(client, clock))
     store.create(SwarmConfig("sw", "/repo", max_eng=AGENTS["eng"], max_ci=AGENTS["ci"]))
     ledger, runtime = populate(store)
@@ -177,26 +178,32 @@ def budget() -> float:
     return float(json.loads(BUDGET.read_text())["pass_budget_s"])
 
 
-def base_budget() -> float:
-    """The pass budget on the integration branch, the initial budget before it holds one."""
-    relative = BUDGET.relative_to(ROOT).as_posix()
+def base_revision() -> str:
+    """The integration branch when it resolves, else the base commit a CI lab lease names, else dev after a fetch."""
     resolved = subprocess.run(["git", "rev-parse", "--verify", "origin/dev"], cwd=ROOT, capture_output=True, text=True)
-    if resolved.returncode != 0:
-        fetched = subprocess.run(
-            ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"],
-            cwd=ROOT,
-            capture_output=True,
-            text=True,
-        )
-        assert fetched.returncode == 0, f"origin/dev does not resolve and fetching dev failed: {fetched.stderr}"
+    if resolved.returncode == 0:
+        return "origin/dev"
+    if leased := os.environ.get("CI_LAB_BASE"):
+        return leased
+    fetched = subprocess.run(
+        ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert fetched.returncode == 0, f"origin/dev does not resolve and fetching dev failed: {fetched.stderr}"
+    return "origin/dev"
+
+
+def base_budget() -> float:
+    """The pass budget the base revision holds, the initial budget before it holds one."""
+    base, relative = base_revision(), BUDGET.relative_to(ROOT).as_posix()
     listed = subprocess.run(
-        ["git", "ls-tree", "--name-only", "origin/dev", relative], cwd=ROOT, capture_output=True, text=True, check=True
+        ["git", "ls-tree", "--name-only", base, relative], cwd=ROOT, capture_output=True, text=True, check=True
     )
     if not listed.stdout.strip():
         return INITIAL_BUDGET_S
-    shown = subprocess.run(
-        ["git", "show", f"origin/dev:{relative}"], cwd=ROOT, capture_output=True, text=True, check=True
-    )
+    shown = subprocess.run(["git", "show", f"{base}:{relative}"], cwd=ROOT, capture_output=True, text=True, check=True)
     return float(json.loads(shown.stdout)["pass_budget_s"])
 
 
@@ -245,12 +252,37 @@ def test_the_base_budget_fetches_dev_when_origin_dev_is_missing(monkeypatch: pyt
         code, out, err = answers[args[1]]
         return subprocess.CompletedProcess(args, code, out, err)
 
+    monkeypatch.delenv("CI_LAB_BASE", raising=False)
     monkeypatch.setattr(subprocess, "run", run)
     assert base_budget() == 123.5
     assert ["git", "fetch", "--no-tags", "--depth=1", "origin", "+refs/heads/dev:refs/remotes/origin/dev"] in calls
     answers["fetch"] = (128, "", "fatal: unable to access origin")
     with pytest.raises(AssertionError, match="fetching dev failed: fatal: unable to access origin"):
         base_budget()
+
+
+@pytest.mark.feature("swarm-tick-pass-budget")
+def test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def git(*args: str) -> str:
+        command = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args]
+        return subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True).stdout.strip()
+
+    held = tmp_path / BUDGET.name
+    git("init", "-q")
+    for seconds in (123.5, 124.0):
+        held.write_text(json.dumps({"pass_budget_s": seconds}))
+        git("add", held.name)
+        git("commit", "-q", "-m", f"budget {seconds}")
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "BUDGET", held)
+    monkeypatch.setenv("CI_LAB_BASE", git("rev-parse", "HEAD~1"))
+    assert base_budget() == 123.5
+    with pytest.raises(AssertionError, match="pass budget 124.0s rises above 123.5s"):
+        check_budget(budget(), base_budget())
+    git("update-ref", "refs/remotes/origin/dev", "HEAD")
+    assert base_budget() == 124.0
 
 
 @pytest.mark.feature("swarm-tick-pass-budget")

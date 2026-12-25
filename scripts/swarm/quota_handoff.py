@@ -1,7 +1,9 @@
 import os
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
+from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, quota_notice
 from scripts.swarm.store import MASTER, RedisStore
@@ -51,6 +53,17 @@ def windows(account: capacity.Account, thresholds: Thresholds) -> list[str]:
     ]
 
 
+def observed(account: capacity.Account) -> list[str]:
+    """The windows ``account`` actually reports, whether or not any of them is currently crossed."""
+    if account.kind == "api" or account.state == "UNKNOWN":
+        return []
+    return [
+        window
+        for window, left in (("week", account.week_left), ("five hour", account.five_left))
+        if (account.harness != "codex" or window == "week") and left is not None
+    ]
+
+
 def trigger(account: capacity.Account, thresholds: Thresholds) -> str:
     return next(iter(windows(account, thresholds)), "")
 
@@ -68,6 +81,21 @@ def _window_text(account: capacity.Account, window: str) -> str:
     return f"has used {100 - left:g}% of its {window} window, {left:g}% left; {when}"
 
 
+def levels(account: capacity.Account, thresholds: Thresholds, crossed: list[str]) -> dict[str, tuple[float, float]]:
+    """Per crossed window the percent used and the level behind the warning; a reserved account crosses at the worker
+    line of its week."""
+    from scripts.routing import reservation
+
+    found = dict[str, tuple[float, float]]()
+    for window, name, left, level in (
+        ("week", "seven_day", account.week_left, thresholds.week),
+        ("five hour", "five_hour", account.five_left, thresholds.five),
+    ):
+        if window in crossed and left is not None:
+            found[name] = (100 - left, level if 100 - left >= level else 100 - reservation.WORKER_WEEK_LEFT)
+    return found
+
+
 def directive(slug: str, account: capacity.Account, crossed: list[str]) -> str:
     return (
         f"{quota_notice.WARNING_OPENING} {account.harness} account {account.name} "
@@ -79,32 +107,72 @@ def directive(slug: str, account: capacity.Account, crossed: list[str]) -> str:
     )
 
 
-def warn(slug: str, store: RedisStore, environ: dict) -> list[str]:
+def unsettled(slug: str, store: RedisStore, accounts: Iterable[capacity.Account], now_ms: int) -> set[str]:
+    """The harnesses whose look up of the live masters fails for under two minutes since its last answer, so an account
+    it holds is no reason yet to warn a worker."""
+    from hooks.context.quota_policy import SILENT_S
+
+    key = store.key(slug, "quota-silence")
+    failing = {account.harness for account in accounts if account.unanswered}
+    since = quota_notice.marks(store, key, sorted(capacity.LABELS))
+    for harness in since.keys() - failing:
+        store.redis.hdel(key, harness)
+    for harness in failing - since.keys():
+        store.redis.hset(key, harness, str(now_ms))
+    return {harness for harness in failing if 0 <= now_ms - int(since.get(harness, now_ms)) < SILENT_S * 1000}
+
+
+def warn(slug: str, store: RedisStore, environ: dict, now_ms: int | None = None) -> list[str]:
     thresholds = Thresholds.from_env(environ)
     accounts = {
         (row["harness"], row["name"]): capacity.Account(**row) for row in capacity.read(store, slug).get("accounts", [])
     }
+    unsure = unsettled(slug, store, accounts.values(), int(time.time() * 1000) if now_ms is None else now_ms)
     key, actions = store.key(slug, "quota-warnings"), []
-    lives, periods = store.key(slug, "quota-warning-lives"), store.key(slug, "quota-warning-periods")
-    for agent in store.agents(slug):
+    lives_key, periods_key = store.key(slug, "quota-warning-lives"), store.key(slug, "quota-warning-periods")
+    agents, inbox = store.agents(slug), InboxStore(store.redis)
+    lives = quota_notice.marks(store, lives_key, [agent.name for agent in agents])
+    fields = [f"{agent.name}:{window}" for agent in agents for window in ("week", "five hour")]
+    periods = quota_notice.marks(store, periods_key, fields)
+    for agent in agents:
         account = accounts.get((agent.harness, agent.account))
         if agent.state == "finished" or account is None:
             continue
         account = replace(account, reserved="") if agent.lane == MASTER else account
         front = agent.lane == MASTER and front_door.holds(slug, agent.seat)
         life, due = str(agent.started_at), []
-        for window in windows(account, master_thresholds(thresholds) if front else thresholds):
+        limits = master_thresholds(thresholds) if front else thresholds
+        crossed_now = windows(account, limits)
+        waiting = account.unanswered and account.harness in unsure
+        sure = windows(replace(account, reserved=""), limits) if waiting else crossed_now
+        known_windows = observed(account)
+        for window in sure:
             field, period = f"{agent.name}:{window}", f"{life}:{_reset(account, window)}"
-            if store.redis.hget(periods, field) != period:
+            if periods.get(field) != period:
                 due.append((window, field, period))
+        for window in known_windows:
+            if window in crossed_now:
+                continue
+            field = f"{agent.name}:{window}"
+            if field in periods:
+                store.redis.hdel(periods_key, field)
+        if (
+            not crossed_now
+            and known_windows
+            and lives.get(agent.name) == life
+            and quota_notice.withdraw(inbox, agent.name, (quota_notice.WARNING_OPENING,))
+        ):
+            store.redis.hdel(lives_key, agent.name)
+            store.redis.hdel(key, agent.name)
         if not due:
             continue
         crossed = [window for window, _, _ in due]
-        item = InboxStore(store.redis).send("swarm", agent.name, directive(slug, account, crossed))
-        if store.redis.hget(lives, agent.name) != life:
+        text, about = directive(slug, account, crossed), levels(account, limits, crossed)
+        item = inbox.send("swarm", agent.name, text, ref=quota_refresh.order_ref(about))
+        if lives.get(agent.name) != life:
             store.redis.hset(key, agent.name, item.id)
-        store.redis.hset(lives, agent.name, life)
-        store.redis.hset(periods, mapping={field: period for _, field, period in due})
+        store.redis.hset(lives_key, agent.name, life)
+        store.redis.hset(periods_key, mapping={field: period for _, field, period in due})
         actions.append(f"early quota handoff warning sent to {agent.name}")
     return actions
 

@@ -11,11 +11,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def scheduler():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
 
 def test_child_can_acquire_supervisor_ownership_before_spawn_returns(monkeypatch, tmp_path):

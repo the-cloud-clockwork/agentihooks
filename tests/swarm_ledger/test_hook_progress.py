@@ -10,11 +10,10 @@ SLUG, ME = "hookprogress-2026-01-01", "engineer@abcdef-0001"
 
 @pytest.fixture
 def hook(tmp_path, monkeypatch):
-    import fakeredis
-
     from scripts.swarm_ledger import ledger_hook
+    from tests.store_double import StoreDouble
 
-    marks = progress.Progress(fakeredis.FakeRedis(decode_responses=True), SLUG)
+    marks = progress.Progress(StoreDouble(), SLUG)
     state = {"_meta": {"members": {ME: {"role": "member", "handled_rev": 0}}, "events": []}, "tasks": []}
     session = ledger_hook.new_session(SLUG, ME, "member")
     monkeypatch.setattr(ledger_hook, "SESSIONS", tmp_path)

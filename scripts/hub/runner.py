@@ -10,29 +10,30 @@ import traceback
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
-from time import sleep
+from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
-from scripts.ci_lab import verdict_bus
+from scripts.ci_lab import lab_records, verdict_bus
 from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import auth, buckets
-from scripts.hub import exits, lease, registry, slots
+from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.registry import Reactor, Registry
 from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness, redis_grace, store
 from scripts.swarm_ledger import ledger_link, storage
-from scripts.swarm_ledger.repository import postgres
+from scripts.swarm_ledger.repository import host_entries, postgres
 
 if TYPE_CHECKING:
     from redis import Redis
 
 VERSIONS = "hub-versions"
 IDLE_S = 5.0
+QUIET_S = 2.0
 BATCH = 32
 FETCH_TIMEOUT_MS = 500
 LEASE_TTL_MS = 15_000
@@ -41,6 +42,8 @@ CREDENTIAL_ENV = "AGENTIHOOKS_CONTROLLER_CREDENTIAL"
 SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
+WAITING_S = 40.0
+SAVED_CHANGES = 200
 DETACHED_THREAD = "hub-detached"
 
 
@@ -83,7 +86,7 @@ class HubRunner:
         self._main = [reactor for reactor in self._reactors if reactor.name not in reactors.own_loop | apart]
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
-        self._detacher: threading.Thread | None = None
+        self._loops: dict[str, threading.Thread] = {}
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
@@ -96,6 +99,7 @@ class HubRunner:
             for r in self._reactors
             if r.singleton
         }
+        self._turns = {name: threading.Lock() for name in self._leases}
         self._holding: set[str] = set()
         self._lock = threading.Lock()
         self.stopped = threading.Event()
@@ -119,36 +123,44 @@ class HubRunner:
         return {**passes, **served}
 
     def _start_detached(self, batch: int, timeout_ms: int) -> None:
-        if not self._detached or self._detacher is not None:
-            return
-        self._detacher = threading.Thread(
-            target=self._serve_detached, args=(batch, timeout_ms), name=DETACHED_THREAD, daemon=True
-        )
-        self._detacher.start()
+        for reactor in self._detached:
+            if reactor.name in self._loops:
+                continue
+            loop = threading.Thread(
+                target=self._serve_detached, args=(reactor, batch, timeout_ms), name=DETACHED_THREAD, daemon=True
+            )
+            loop.start()
+            self._loops[reactor.name] = loop
 
-    def _serve_detached(self, batch: int, timeout_ms: int) -> None:
-        """Serve the detached reactors round after round until the hub stops, keeping their outcomes for the next pass.
+    def _serve_detached(self, reactor: Reactor, batch: int, timeout_ms: int) -> None:
+        """Serve one detached reactor round after round until the hub stops, keeping its outcomes for the next pass.
 
-        A pass never joins this loop, so a slow poll here cannot hold the main lane; it rests like the own loop. The
-        ledger client refuses a credential with SystemExit, which would end this thread without a line and keep the
-        reactors after the refused one from their turn; no signal handler raises it here, because those run in the main
-        thread.
+        A pass never joins this loop, so neither a pass nor another reactor's work holds back its lease. The ledger
+        client refuses a credential with SystemExit, which would end this thread, so anything raised is a failed round;
+        no signal handler raises here, because those run in the main thread. A round that handled nothing rests as long
+        as it took and at least QUIET_S, so the loops together do not flood the bus. The loop gives its lease back when
+        it ends, which for a reactor still at work can be after the hub stopped.
         """
-        while True:
-            passes: dict[str, list[str]] = {}
-            for reactor in self._detached:
+        name = reactor.name
+        try:
+            while True:
+                began = monotonic()
                 try:
-                    passes |= self._round([reactor], batch, timeout_ms)
-                except SystemExit:
-                    print(f"hub: reactor {reactor.name} was refused", file=sys.stderr)
+                    passes = self._round([reactor], batch, timeout_ms)
+                except BaseException:
+                    print(f"hub: reactor {name} failed outside its handler", file=sys.stderr)
                     traceback.print_exc()
-                    passes[reactor.name] = ["failed"]
-            with self._served_lock:
-                for name, outcomes in passes.items():
-                    if name not in self._detached_served or outcomes != ["standby"]:
+                    passes = {name: ["failed"]}
+                outcomes = passes[name]
+                with self._served_lock:
+                    if outcomes and (name not in self._detached_served or outcomes != ["standby"]):
                         self._detached_served.setdefault(name, []).extend(outcomes)
-            if _rested(self.stopped, passes):
-                return
+                if _rested(self.stopped, passes, 0.0 if outcomes else max(QUIET_S, monotonic() - began)):
+                    return
+        finally:
+            if not self.stopped.is_set():
+                print(f"hub: the loop of reactor {name} ended", file=sys.stderr)
+            self._give_back(name)
 
     def _drain(self) -> dict[str, list[str]]:
         with self._served_lock:
@@ -181,16 +193,31 @@ class HubRunner:
         return passes
 
     def renew(self) -> None:
+        """Renew the held leases, passing over one a loop is acquiring: that acquire renews it, and a wait for a
+        stalled one would let the other leases expire. One given back since the names were read stays free."""
         with self._lock:
             held = sorted(self._holding)
         for name in held:
-            self._hold(name)
+            if self._turns[name].acquire(blocking=False):
+                try:
+                    if name in self._holding:
+                        self._acquire(name)
+                finally:
+                    self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
+        with self._turns[name]:
+            return self._acquire(name)
+
+    def _acquire(self, name: str) -> bool:
+        """Acquire the lease whose turn the caller holds; the shared lock covers only the record of it, so a stalled
+        bus call holds back no other lease."""
+        if self.stopped.is_set():
+            return False
+        held = self._leases[name].acquire()
         with self._lock:
             if self.stopped.is_set():
                 return False
-            held = self._leases[name].acquire()
             if held != (name in self._holding):
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
@@ -200,22 +227,30 @@ class HubRunner:
             return held
 
     def stop(self) -> None:
-        """Stop the hub and release its singleton leases, keeping those of a detached loop still running after a
-        bounded join so its lease expires on its own instead of letting another replica run beside it."""
+        """Stop the hub and release its singleton leases. Each detached loop gives its own back as it ends; one still
+        running after a bounded join keeps its lease, which expires on its own instead of letting another replica run
+        beside it."""
         with self._lock:
             self.stopped.set()
             self._holding.clear()
-        lingering: set[str] = set()
-        if self._detacher is not None:
-            self._detacher.join(IDLE_S)
-            if self._detacher.is_alive():
-                lingering = {reactor.name for reactor in self._detached}
-        for name, held in [(name, held) for name, held in self._leases.items() if name not in lingering]:
-            try:
-                held.release()
-            except Exception:
-                print(f"hub: reactor {name} lease release failed", file=sys.stderr)
-                traceback.print_exc()
+        deadline = monotonic() + IDLE_S
+        for loop in self._loops.values():
+            loop.join(max(0.0, deadline - monotonic()))
+        for name in self._leases:
+            if name not in self._loops:
+                self._give_back(name)
+
+    def _give_back(self, name: str) -> None:
+        if name not in self._leases:
+            return
+        try:
+            with self._turns[name]:
+                with self._lock:
+                    self._holding.discard(name)
+                self._leases[name].release()
+        except Exception:
+            print(f"hub: reactor {name} lease release failed", file=sys.stderr)
+            traceback.print_exc()
 
     def _pass(self, reactor: Reactor, batch: int, timeout_ms: int) -> list[str]:
         singleton = reactor.name in self._leases
@@ -266,8 +301,8 @@ def _resting(passes: dict[str, list[str]]) -> bool:
     )
 
 
-def _rested(ended: threading.Event, passes: dict[str, list[str]]) -> bool:
-    return ended.wait(IDLE_S * _resting(passes))
+def _rested(ended: threading.Event, passes: dict[str, list[str]], quiet: float = 0.0) -> bool:
+    return ended.wait(IDLE_S if _resting(passes) else quiet)
 
 
 def _idle(outage: redis_grace.Outage) -> None:
@@ -364,25 +399,33 @@ def main(argv: list[str]) -> int:
     buckets.provision(bus)
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
-    copier = None
+    admission.seats = functools.partial(bus.state, "account-slots")
+    copier = counter = None
     if source is not None:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
+        counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
     slots.serve(bus, admitter=admission)
     exits.serve(bus)
+    master_grants.serve(bus)
     if serving:
         Path(serving).touch()
     verdict_bus.provision(bus)
+    if config.backend == "nats":
+        lab_records.provision(bus, config.replicas)
     hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     if keeper is not None:
         keeper.start()
     if copier is not None:
         copier.start()
+    if counter is not None:
+        counter.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
-        return {"run": _run}[args.action](hub, args.once)
+        with host_entries.saved_every(SAVED_CHANGES):
+            return {"run": _run}[args.action](hub, args.once)
     finally:
         hub.stop()
         if keeper is not None:
@@ -390,6 +433,6 @@ def main(argv: list[str]) -> int:
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
-        if copier is not None:
+        for reader in filter(None, (copier, counter)):
             with suppress(RuntimeError):
-                copier.close()
+                reader.close()

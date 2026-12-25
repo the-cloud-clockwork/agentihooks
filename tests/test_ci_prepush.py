@@ -1,3 +1,4 @@
+import json
 import re
 import subprocess
 import sys
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_changelog_fragments, ci_prepush
+from scripts.ci_prepush import gate_lint
 from scripts.swarm import merge_queue, publish_queue
 from scripts.swarm.store import SwarmError
 
@@ -584,9 +586,14 @@ def test_passed_is_false_outside_a_repository(tmp_path):
 @pytest.mark.parametrize(
     ("argv", "base", "options"),
     [
-        ([], "origin/dev", {"branch": "", "required": False}),
-        (["--base", "base"], "base", {"branch": "", "required": False}),
-        (["--branch", "eng/one", "--require-fragment"], "origin/dev", {"branch": "eng/one", "required": True}),
+        ([], "origin/dev", {"branch": "", "required": False, "landing": False}),
+        (["--base", "base"], "base", {"branch": "", "required": False, "landing": False}),
+        (["--landing"], "origin/dev", {"branch": "", "required": False, "landing": True}),
+        (
+            ["--branch", "eng/one", "--require-fragment"],
+            "origin/dev",
+            {"branch": "eng/one", "required": True, "landing": False},
+        ),
     ],
 )
 def test_main_runs_in_the_repository_top_level(
@@ -1073,6 +1080,8 @@ def test_the_reference_shows_every_stage_in_plan_order(
     monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "false")
     _commit(repo, {"scripts/no_comments.py": "", "scripts/type_gate.py": ""}, "graders")
     _fragments(repo)
+    _commit(repo, dict.fromkeys(ci_prepush.GATE_GRADERS, "G = 1\n"), "gate graders")
+    _release(repo, _git(repo, "rev-parse", "HEAD"))
     page = (Path(__file__).resolve().parents[1] / "docs" / "reference" / "prepush-gate.md").read_text()
     sample = page.split("```text\n", 1)[1].split("```", 1)[0]
     shown = [
@@ -1229,3 +1238,380 @@ def test_snapshot_stops_when_its_files_cannot_be_written(repo: Path, tmp_path: P
         ci_prepush._snapshot(repo, "base", tmp_path / "snapshot")
 
     assert "checkout-index" in raised.value.cmd
+
+
+HINTLESS = "def load(path):\n    return path\n"
+SWALLOWS = "try:\n    K = 1\nexcept Exception:\n    K = 2\n"
+EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
+
+
+def _release(repo: Path, revision: str) -> None:
+    message = f"Promote green dev to main\n\nGraded dev revision: {revision}"
+    main = _git(repo, "commit-tree", _git(repo, "rev-parse", "HEAD^{tree}"), "-m", message)
+    _git(repo, "update-ref", "refs/remotes/origin/main", main)
+
+
+@pytest.fixture
+def released(repo: Path) -> Path:
+    _commit(repo, {**dict.fromkeys(ci_prepush.GATE_GRADERS, "G = 1\n"), EXCEPTIONS: "{}\n"}, "graders")
+    _release(repo, _git(repo, "rev-parse", "HEAD"))
+    _git(repo, "branch", "-f", "base")
+    return repo
+
+
+def _gate_lint(repo: Path, grade: Path) -> int:
+    command = dict(ci_prepush.plan(repo, "base", grade))["gate lint"]
+    assert command[:3] == [sys.executable, "-m", "scripts.ci_prepush.gate_lint"]
+    return gate_lint.main(command[3:])
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_file_that_breaks_a_design_rule_since_the_release_is_refused(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"scripts/alpha.py": HINTLESS}, "hintless")
+
+    assert _gate_lint(released, tmp_path / "grade") == 1
+
+    assert capsys.readouterr().out == (
+        "design rules: 1 errors in 1 pushed files\n"
+        "::error::untyped: scripts/alpha.py::load lacks type hints on path, return\n"
+        "swallowed exceptions: 0 errors in 1 pushed files\n"
+        "line limits: 0 errors in 1 pushed files\n"
+    )
+
+
+@pytest.mark.feature("prepush-released-feature-map")
+@pytest.mark.parametrize(
+    ("pushed", "refusal"),
+    [
+        (LOGIN_MAP.replace("Login works.", "Login works well."), ""),
+        (
+            LOGIN_MAP.replace("Login works.", "Login w\\u006frks."),
+            "ValueError: feature map serialization churn in unchanged entries: ['login']\n",
+        ),
+        (
+            LOGIN_MAP.replace('"id": "login"', '"id": "signin"'),
+            "ValueError: removed feature needs a retired record: ['login']\n",
+        ),
+    ],
+    ids=["edited", "rewritten", "removed"],
+)
+def test_a_pushed_feature_map_is_compared_with_the_released_one(
+    mapped: Path, tmp_path: Path, pushed: str, refusal: str
+) -> None:
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.json": pushed}, "map")
+
+    step = dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))["released feature map"]
+    result = subprocess.run(step, cwd=mapped, capture_output=True, text=True, check=False)
+
+    assert result.returncode == bool(refusal), result.stderr
+    assert result.stderr.endswith(refusal)
+
+
+@pytest.mark.feature("prepush-released-feature-map")
+def test_the_released_map_is_read_only_for_a_push_that_touches_the_map_of_a_clone_that_names_a_release(
+    mapped: Path, tmp_path: Path
+) -> None:
+    _commit(mapped, {"feature-map.json": LOGIN_MAP.replace("works", "holds")}, "no release named")
+    assert "released feature map" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "unnamed"))
+
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _git(mapped, "branch", "-f", "base")
+    _commit(mapped, {"scripts/beta.py": "B = 2\n"}, "no map")
+    assert "released feature map" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "untouched"))
+
+    _commit(mapped, {"feature-map.d/new.json": "{}\n"}, "fragment")
+    assert "released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "fragment"))
+
+
+@pytest.mark.feature("prepush-released-feature-map")
+@pytest.mark.parametrize(("status", "planned"), [("watching", True), ("kept", True), ("retired", False)])
+def test_the_released_map_step_is_left_out_once_its_hold_is_retired(
+    mapped: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, planned: bool
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis, name = StoreDouble(), "_released_map_step"
+    metric = hold_expiry.HOLDS[name].metric
+    redis.set(f"{hold_expiry.KEY}:{name}", f'{{"metric": "{metric}", "status": "{status}"}}')
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.d/new.json": "{}\n"}, "fragment")
+
+    assert ("released feature map" in dict(ci_prepush.plan(mapped, "base", tmp_path / "grade"))) is planned
+
+
+def _with_entry(origin: str) -> str:
+    entry = {
+        "id": "signup",
+        "origin": origin,
+        "ordered_at": "2026-12-24",
+        "ledger_item": "ledger:rig/tasks/t1",
+        "behaviour": "Signup works.",
+        "seam": "signup",
+        "tests": ["tests/test_signup.py::test_signup"],
+    }
+    return json.dumps({"features": [*json.loads(LOGIN_MAP)["features"], entry]})
+
+
+SIGNUP = {"tests/test_signup.py": QUOTED.replace("login", "signup")}
+
+
+def _changed_entries(root: Path, grade: Path) -> subprocess.CompletedProcess[str]:
+    step = dict(ci_prepush.plan(root, "base", grade)).get("changed feature entries")
+    assert step is not None, "the push check plans no step over the changed feature entries"
+    return subprocess.run(step, cwd=root, capture_output=True, text=True, check=False)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+@pytest.mark.parametrize("clone", ["no release", "release", "retired hold"])
+def test_a_pushed_operator_entry_without_the_operators_words_is_refused(
+    mapped: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, clone: str
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis, name = StoreDouble(), "_released_map_step"
+    status = "retired" if clone == "retired hold" else "watching"
+    record = {"metric": hold_expiry.HOLDS[name].metric, "status": status}
+    redis.set(f"{hold_expiry.KEY}:{name}", json.dumps(record))
+    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
+    if clone != "no release":
+        _release(mapped, _git(mapped, "rev-parse", "HEAD"))
+    _commit(mapped, {"feature-map.json": _with_entry("operator"), **SIGNUP}, "entry")
+
+    planned = dict(ci_prepush.plan(mapped, "base", tmp_path / "plan"))
+    result = _changed_entries(mapped, tmp_path / "grade")
+
+    assert ("released feature map" in planned) is (clone == "release")
+    assert result.returncode == 1
+    assert result.stderr.endswith("ValueError: signup: requires operator_words\n")
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_entries_step_runs_only_for_a_push_that_touches_the_map(mapped: Path, tmp_path: Path) -> None:
+    _commit(mapped, {"scripts/beta.py": "B = 2\n"}, "no map")
+    assert "changed feature entries" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "untouched"))
+
+    _commit(mapped, {"feature-map.json": _with_entry("regression"), **SIGNUP}, "entry")
+    result = _changed_entries(mapped, tmp_path / "touched")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == "Changed feature entries: 1 entries pass the entry checks\n"
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_a_push_does_not_answer_for_an_entry_dev_repaired_after_the_branch_left_it(
+    mapped: Path, tmp_path: Path
+) -> None:
+    broken = json.loads(LOGIN_MAP)
+    broken["features"][0]["origin"] = "operator"
+    _commit(mapped, {"feature-map.json": json.dumps(broken)}, "broken on dev")
+    _git(mapped, "checkout", "-q", "-B", "base")
+    _commit(mapped, {"feature-map.json": LOGIN_MAP}, "repaired on dev")
+    _git(mapped, "checkout", "-q", "-B", "work", "HEAD~1")
+    signup = json.loads(_with_entry("regression"))["features"][1]
+    _commit(mapped, {"feature-map.json": json.dumps({"features": [*broken["features"], signup]}), **SIGNUP}, "entry")
+
+    result = _changed_entries(mapped, tmp_path / "grade")
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_file_that_swallows_an_exception_is_refused(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"hooks/guard.py": SWALLOWS}, "swallow")
+
+    assert _gate_lint(released, tmp_path / "grade") == 1
+
+    out = capsys.readouterr().out
+    assert "design rules: 0 errors in 1 pushed files\nswallowed exceptions: 2 errors in 1 pushed files\n" in out
+    assert "::error::hooks/guard.py has 1 BLE001 hits; the base allowlist allows 0\n" in out
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_swarm_command_file_at_its_line_limit_is_refused(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    limit = gate_lint.LINE_LIMITS["scripts/swarm/cli.py"]
+    _commit(released, {"scripts/swarm/cli.py": "K = 1\n" * (limit - 1)}, "one line below the limit")
+    assert _gate_lint(released, tmp_path / "below") == 0
+    assert "line limits: 0 errors in 1 pushed files\n" in capsys.readouterr().out
+
+    _commit(released, {"scripts/swarm/cli.py": "K = 1\n" * limit}, "at the limit")
+    assert _gate_lint(released, tmp_path / "at") == 1
+    assert (
+        "line limits: 1 errors in 1 pushed files\n"
+        f"::error::scripts/swarm/cli.py has {limit} lines and must stay below {limit}; "
+        "move the addition into the module it calls\n"
+    ) in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_errors_in_files_the_push_leaves_alone_do_not_hold_it(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"scripts/beta.py": HINTLESS, "hooks/other.py": SWALLOWS}, "someone else on dev")
+    _git(released, "branch", "-f", "base")
+    _commit(released, {"scripts/alpha.py": "A = 2\n"}, "mine")
+
+    assert _gate_lint(released, tmp_path / "grade") == 0
+
+    assert capsys.readouterr().out == (
+        "design rules: 0 errors in 1 pushed files\nswallowed exceptions: 0 errors in 1 pushed files\n"
+        "line limits: 0 errors in 1 pushed files\n"
+    )
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_check_that_cannot_run_says_so_and_lets_the_push_through(
+    released: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"scripts/alpha.py": "def broken(:\n"}, "broken")
+    monkeypatch.setattr(gate_lint, "version", {"ruff": "0.0.1"}.__getitem__)
+
+    assert _gate_lint(released, tmp_path / "grade") == 0
+
+    out = capsys.readouterr().out
+    assert "design rules could not run, so only the gate holds them: invalid syntax" in out
+    assert (
+        f"swallowed exceptions could not run, so only the gate holds them: it needs ruff {gate_lint.RUFF_VERSION}, "
+        "found 0.0.1\n" in out
+    )
+
+
+@pytest.mark.feature("prepush-gate-lint")
+@pytest.mark.parametrize("side", ["release", "push"])
+def test_a_missing_exception_allowlist_lets_the_push_through(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], side: str
+) -> None:
+    _git(released, "rm", "-q", EXCEPTIONS)
+    _git(released, "commit", "-q", "-m", "no allowlist")
+    if side == "release":
+        _release(released, _git(released, "rev-parse", "HEAD"))
+    _commit(released, {"scripts/alpha.py": "A = 2\n", **({EXCEPTIONS: "{}\n"} if side == "release" else {})}, "change")
+
+    assert _gate_lint(released, tmp_path / "grade") == 0
+
+    assert (
+        "swallowed exceptions could not run, so only the gate holds them: the release or the push has no "
+        f"{EXCEPTIONS}\n" in capsys.readouterr().out
+    )
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_the_gate_lint_is_left_out_with_a_notice_without_a_readable_release(
+    released: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"scripts/alpha.py": HINTLESS}, "hintless")
+    notice = "ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.\n"
+
+    _release(released, "0" * 40)
+    assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "unknown"))
+    assert capfd.readouterr() == (notice, "")
+
+    _git(released, "update-ref", "-d", "refs/remotes/origin/main")
+    assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "absent"))
+    assert capfd.readouterr() == (notice, "")
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_release_named_in_the_first_line_of_mains_message_is_read(released: Path) -> None:
+    head = _git(released, "rev-parse", "HEAD")
+    main = _git(released, "commit-tree", "HEAD^{tree}", "-m", f"Graded dev revision: {head}")
+    _git(released, "update-ref", "refs/remotes/origin/main", main)
+
+    assert ci_prepush._release(released) == head
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_pushed_file_is_compared_with_its_text_in_the_release(released: Path, tmp_path: Path) -> None:
+    _commit(released, {"scripts/beta.py": HINTLESS}, "hintless before the release")
+    _release(released, _git(released, "rev-parse", "HEAD"))
+    _git(released, "branch", "-f", "base")
+    _git(released, "mv", "scripts/alpha.py", "scripts/moved.py")
+    _commit(released, {"scripts/beta.py": f"{HINTLESS}\n\nB = 2\n"}, "beside the old function")
+    grade = tmp_path / "grade"
+
+    command = dict(ci_prepush.plan(released, "base", grade))["gate lint"]
+
+    assert command[3:] == [
+        "--base",
+        str(grade / "release"),
+        "--head",
+        str(released),
+        "scripts/alpha.py",
+        "scripts/beta.py",
+        "scripts/moved.py",
+    ]
+    assert gate_lint.main(command[3:]) == 0
+
+
+@pytest.mark.feature("prepush-gate-lint")
+@pytest.mark.parametrize("missing", ["--base", "--head"])
+def test_the_gate_lint_needs_both_trees(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    given = {"--base": str(tmp_path), "--head": str(released)}
+    given.pop(missing)
+
+    with pytest.raises(SystemExit) as exited:
+        gate_lint.main([*next(iter(given.items())), "scripts/alpha.py"])
+
+    assert exited.value.code == 2
+    assert f"the following arguments are required: {missing}\n" in capsys.readouterr().err
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_the_gate_lint_is_left_out_silently_for_a_push_without_python_or_a_repository_without_its_graders(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(released, {"README.md": "x\n"}, "docs")
+    assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "docs"))
+
+    _git(released, "rm", "-q", "scripts/design_rules.py")
+    _git(released, "commit", "-q", "-m", "no grader")
+    assert "gate lint" not in dict(ci_prepush.plan(released, "base", tmp_path / "graders"))
+    assert "gate lint" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_run_on_the_default_base_fetches_dev_and_the_newest_release(
+    released: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    origin = tmp_path / "origin.git"
+    _git(released, "clone", "-q", "--bare", str(released), str(origin))
+    _git(released, "remote", "add", "origin", str(origin))
+    main = _git(released, "rev-parse", "origin/main")
+    _git(released, "push", "-q", "origin", f"{main}:refs/heads/main")
+    _git(released, "update-ref", "-d", "refs/remotes/origin/main")
+    _commit(released, {"scripts/alpha.py": "A = 2\n"}, "change")
+
+    assert ci_prepush.run(released, ci_prepush.BASE, _Runner()) == 0
+
+    assert _git(released, "rev-parse", "origin/main") == main
+    assert "ci_prepush: gate lint\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-gate-lint")
+def test_a_run_against_an_origin_without_main_fetches_dev_alone(
+    released: Path, tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    origin = tmp_path / "origin.git"
+    _git(released, "update-ref", "-d", "refs/remotes/origin/main")
+    _git(released, "clone", "-q", "--bare", str(released), str(origin))
+    _git(released, "remote", "add", "origin", str(origin))
+    dev = _git(released, "rev-parse", "dev")
+    _commit(released, {"scripts/alpha.py": "A = 2\n"}, "change")
+
+    assert ci_prepush.run(released, ci_prepush.BASE, _Runner()) == 0
+
+    assert _git(released, "rev-parse", "origin/dev") == dev
+    out, err = capfd.readouterr()
+    assert "ci_prepush: gate lint skipped; origin/main names no released" in out
+    assert err == ""

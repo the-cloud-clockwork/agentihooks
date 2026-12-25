@@ -49,7 +49,6 @@ WRITE_VERBS = (
     "retext",
     "edit",
     "delete",
-    "fold",
     "time-left",
     "claim",
     "plan-backfill",

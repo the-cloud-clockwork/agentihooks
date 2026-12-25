@@ -84,10 +84,33 @@ def test_autoscaled_bounds_the_total_by_the_swarm_max_agents() -> None:
 
 
 @pytest.mark.feature("swarm-max-agents")
-def test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset() -> None:
-    import fakeredis
+@pytest.mark.parametrize(
+    ("seats", "host_room", "target"),
+    [(100, None, 102), (100, 3, 5), (4, 10, 6), (0, 10, 2)],
+    ids=["past fifty", "host room bounds", "quota bounds", "no free seat"],
+)
+def test_a_swarm_cap_of_zero_leaves_quota_and_host_room_to_bound_the_ceilings(
+    seats: int, host_room: int | None, target: int
+) -> None:
+    capped, uncapped = (
+        calculate(
+            {"eng": 2},
+            {"claude": seats},
+            host_room,
+            Demand({"eng": 100, "ci": 100}, {}, (), max_agents),
+            now_ms=0,
+        )
+        for max_agents in (10_000, 0)
+    )
+    assert uncapped == capped
+    assert uncapped["reason"].split("; ")[2].removesuffix(".").endswith(f" of {target}")
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+
+@pytest.mark.feature("swarm-max-agents")
+def test_the_swarm_config_stores_max_agents_and_reads_fifty_when_unset() -> None:
+    from tests.store_double import StoreDouble
+
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     assert store.config("sw").max_agents == 50
     assert store.update("sw", max_agents=12).max_agents == 12

@@ -1,0 +1,13 @@
+{
+  "id": "panic-cancel-counts-finished-run",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2438",
+  "behaviour": "A run GitHub refuses to cancel because it is already completed counts as cancelled in a panic cancel: panic on and the tick's sweep go on through the remaining runs and repositories and report that run as already finished, and any other refused cancel still fails.",
+  "seam": "scripts.swarm.panic.cancel_runs, read by the swarm panic on command and by the panic sweep scripts.swarm.panic.tick_pass starts",
+  "tests": [
+    "tests/swarm/test_panic.py::test_cancel_runs_goes_on_past_a_run_that_already_finished",
+    "tests/swarm/test_panic.py::test_cancel_runs_raises_any_other_refused_cancel",
+    "tests/swarm/test_panic.py::test_panic_on_with_a_second_fix_reports_a_run_the_first_one_cancelled",
+    "tests/swarm/test_panic.py::test_the_panic_sweep_reports_an_already_finished_run"
+  ]
+}

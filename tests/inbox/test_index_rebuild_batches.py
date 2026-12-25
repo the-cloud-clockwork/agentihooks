@@ -10,15 +10,17 @@ STATES = ("pending", "delivered", "done", "read")
 
 
 def seeded(count: int) -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = InboxStore(StoreDouble())
     with store.redis.pipeline() as pipe:
         for index in range(count):
             item_id = f"message-{index:05}"
             item = Item(item_id, "alice", ADDRESS, item_id, STATES[index % 4], index, index, sequence=index)
             pipe.hset(store.key("item", item_id), mapping=_fields(item))
             pipe.zadd(store.key("address", ADDRESS), {item_id: index})
+            if index % ROW_BATCH == ROW_BATCH - 1:
+                pipe.execute()
         pipe.execute()
     return store
 

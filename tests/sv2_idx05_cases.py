@@ -5,14 +5,19 @@ import sys
 import tempfile
 import traceback
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
+import pytest
+
 from hooks.mcp import sessions as mcp_sessions
-from hooks.memory import archive
+from hooks.memory import archive, revocation
 from hooks.memory.api import records
 from hooks.memory.api import search as search_api
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant
-from tests.sv2_idx04_cases import Corpus
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest, stored_identity
+from hooks.memory.catalog import Catalog, SessionSource
+from tests.sv2_idx02_cases import Session
+from tests.sv2_idx04_cases import BATCH_SPAN, Corpus, session_inputs
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-tools.json"
 EVIDENCE_CLASS = (
@@ -21,6 +26,8 @@ EVIDENCE_CLASS = (
     "server; no model, HTTP server, MCP transport or Pod runs"
 )
 MAX_PAGES = 10
+PROBE = "unnamed_probe"
+MISSING = {"session_uid": "s", "source_generation": "g", "first_sequence": 1, "last_sequence": 1, "event_ids": ["e"]}
 HIDDEN = ("database is locked", "busy_timeout", "tools-lock.jsonl", "personal-corpus")
 
 
@@ -71,6 +78,43 @@ class Bank:
 
 def listed(bank, answer):
     return [bank.short(item["session_uid"]) for item in answer["sessions"]]
+
+
+def unnamed(bank: Bank, named: str = "") -> dict[str, Any]:
+    """Add an indexed session of the fixture project whose events name no project, or also `named`; cite its call."""
+    item = {**bank.inputs["sessions"][1], "session_uid": "swarm-fixture:claude:worker-d:tools-unnamed"}
+    owner = item["project"]
+    fields = {**session_inputs(bank.inputs, item), "owner": owner}
+    session = Session({**fields, "grant": {**fields["grant"], "projects": [named or owner, owner]}}, bank.corpus.root)
+    session.batches = BATCH_SPAN * len(bank.inputs["sessions"])
+    call = {"kind": "tool_call", "tool_name": "Bash", "tool_input": {"command": PROBE}, "tool_use_id": "toolu_unnamed"}
+    turns = [[call], [{"kind": "user_text", "text": PROBE}]] if named else [[call]]
+    assert session.append(turns)["state"] == "committed"
+    session.build()
+    session.validate()
+    session.activate("current", 0)
+    return records.citation(session.chunks("current")[0])
+
+
+def reads(bank: Bank, cited: dict[str, Any], granted: Grant | None = None) -> dict[str, dict[str, Any]]:
+    asked = {
+        "session_list": body(bank.inputs),
+        "session_search": body(bank.inputs, query=PROBE),
+        "session_get": body(bank.inputs, session_uid=cited["session_uid"]),
+        "session_records": body(bank.inputs, citation=cited),
+    }
+    answers = {name: bank.ask(name, request, granted=granted) for name, request in asked.items()}
+    return {name: {**answer, "operation_id": name} for name, answer in answers.items()}
+
+
+def finds(answers: dict[str, dict[str, Any]], cited: dict[str, Any]) -> bool:
+    uid = cited["session_uid"]
+    return (
+        uid in [item["session_uid"] for item in answers["session_list"]["sessions"]]
+        and [item["session_uid"] for item in answers["session_search"]["results"]] == [uid]
+        and answers["session_get"]["session"]["project_ids"] == []
+        and [item["event_id"] for item in answers["session_records"]["records"]] == cited["event_ids"]
+    )
 
 
 def walk(bank, request, now=None):
@@ -140,7 +184,7 @@ def positive(inputs, root):
     expanded = bank.ask("session_records", body(inputs, citation=cited, after=1))
     got = bank.ask("session_get", body(inputs, session_uid=cited["session_uid"]))
     resume_keys = sorted(key for item in searched["results"] for key in item if "resume" in key)
-    assert pages == [["lock", "kernel"], ["readme"]] and bank.short(top["session_uid"]) == "lock"
+    assert pages == [["kernel", "lock"], ["readme"]] and bank.short(top["session_uid"]) == "lock"
     assert (
         expanded["complete"]
         and [item["event_id"] for item in expanded["records"] if item["cited"]] == cited["event_ids"]
@@ -255,7 +299,7 @@ class Recorder:
     def __init__(self):
         self.names = []
 
-    def tool(self, name=None):
+    def tool(self, name=None, **_options: object):
         def register(function):
             self.names.append(name or function.__name__)
             return function
@@ -403,3 +447,145 @@ def run_case(case):
             reproduce = {"fixture": f"tests/fixtures/swarm_v2/{FIXTURE.name}", "case": case, "line": failed.lineno}
             return {**record, "state": "failed", "reproduce": {**reproduce, "assertion": failed.line}}
     return {**record, "state": "passed", "observed": observed}
+
+
+class Shelf:
+    """The stored packs and lessons of one access domain, each text kept once as a pack and once as a lesson."""
+
+    def __init__(self, catalog: Catalog, domain: str) -> None:
+        self.catalog, self.domain, self.propagator = catalog, domain, revocation.Propagator(catalog)
+
+    def name(self, owner: str, project: str) -> None:
+        """Let an event of the owner's session name the project."""
+        event = {"sequence": 1, "byte_start": 0, "byte_end": 1, "project_id": project, "record": {"kind": "meta"}}
+        scope = {"schema_version": SCHEMA_VERSION, "access_domain": self.domain, "owner_project": owner}
+        batch = {"batch_id": f"{owner}-{project}", "session_uid": "s", "source_generation": project, "events": [event]}
+        answer = ingest(self.catalog, Grant("w", self.domain, frozenset({owner, project})), {**scope, **batch})
+        assert answer["state"] == "committed", answer
+
+    def session(self, owner: str, *projects: str) -> str:
+        uid = stored_identity(owner, "s")
+        self.catalog.register(SessionSource(self.domain, uid, "g", "claude", uid, "retain-until-deleted"))
+        for project in projects:
+            self.name(owner, project)
+        return uid
+
+    def put(self, name: str, text: str, *sessions: str) -> None:
+        self.propagator.put_pack(self.domain, name, {"text": text}, list(sessions))
+        self.propagator.put_lesson(self.domain, name, text, list(sessions))
+
+    def read(self, name: str, *projects: str, **owners: list[str]) -> list[str | None]:
+        """What a reader of the projects gets for the pack and the lesson; a refusal stands as its words."""
+        grant = Grant("r", self.domain, frozenset(projects))
+        answers: list[str | None] = []
+        for reader in (self.propagator.pack, self.propagator.lesson):
+            try:
+                answers.append(reader(grant, self.domain, name, **owners)["text"])
+            except revocation.Withheld as error:
+                answers.append(str(error))
+        return answers
+
+    def revoke(self, uid: str) -> list[list[str]]:
+        self.catalog.set_state(self.domain, uid, "deleted", 1, 10.0)
+        notices = self.propagator.catch_up(self.domain, 11.0)
+        return [notice["references"] for notice in notices if notice["consumer"] != "search"]
+
+
+REFUSED = [revocation.WITHHELD] * 2
+KEYED_BY_NAME = (
+    """CREATE TABLE context_pack (
+        access_domain TEXT NOT NULL, pack_id TEXT NOT NULL, body TEXT NOT NULL, sessions TEXT NOT NULL,
+        owners TEXT NOT NULL, PRIMARY KEY (access_domain, pack_id))""",
+    """CREATE TABLE derived_lesson (
+        access_domain TEXT NOT NULL, lesson_id TEXT NOT NULL, text TEXT, support TEXT NOT NULL, state TEXT NOT NULL,
+        owners TEXT NOT NULL, PRIMARY KEY (access_domain, lesson_id))""",
+)
+
+
+def names_apart(catalog: Catalog) -> None:
+    shelf = Shelf(catalog, "names")
+    first, second = shelf.session("a"), shelf.session("b")
+    shelf.put("same", "of a", first)
+    shelf.put("same", "of b", second)
+    assert shelf.read("same", "a") == ["of a"] * 2
+    assert shelf.read("same", "b") == ["of b"] * 2
+    assert shelf.read("same", "c") == shelf.read("missing", "c") == REFUSED
+    shelf.put("same", "of a again", first)
+    assert shelf.read("same", "a") == ["of a again"] * 2 and shelf.read("same", "b") == ["of b"] * 2
+    for reader in (shelf.propagator.pack, shelf.propagator.lesson):
+        with pytest.raises(revocation.Ambiguous) as raised:
+            reader(Grant("r", "names", frozenset({"a", "b"})), "names", "same")
+        assert str(raised.value) == f"{revocation.AMBIGUOUS}: [['a'], ['b']]"
+    assert shelf.read("same", "a", "b", owners=["b"]) == ["of b"] * 2
+    assert shelf.read("same", "a", owners=["b"]) == shelf.read("same", "a", "b", owners=["a", "b"]) == REFUSED
+
+
+def projects_asked(catalog: Catalog) -> None:
+    shelf = Shelf(catalog, "projects")
+    mixed, plain = shelf.session("a", "b"), shelf.session("c")
+    shelf.put("mixed", "of a and b", mixed)
+    shelf.put("both", "of all", mixed, plain)
+    assert shelf.read("mixed", "a") == shelf.read("missing", "a") == REFUSED
+    assert shelf.read("mixed", "a", "b") == ["of a and b"] * 2
+    assert shelf.read("both", "a", "c") == REFUSED and shelf.read("both", "a", "b", "c") == ["of all"] * 2
+    shelf.put("later", "of c", plain)
+    assert shelf.read("later", "c") == ["of c"] * 2
+    shelf.name("c", "d")
+    assert shelf.read("later", "c") == REFUSED and shelf.read("later", "c", "d") == ["of c"] * 2
+    shelf.revoke(mixed)
+    assert shelf.read("both", "a", "c", "d") == REFUSED
+    assert shelf.read("both", "a", "b", "c", "d") == [revocation.WITHHELD, "of all"]
+
+
+def revocation_reaches(catalog: Catalog) -> None:
+    shelf = Shelf(catalog, "revoked")
+    first, second = shelf.session("a"), shelf.session("b")
+    shelf.put("same", "of a", first)
+    shelf.put("same", "of b", second)
+    shelf.put("same", "of both", first, second)
+    assert shelf.propagator.exposures("revoked", first) == {"context_pack": 2, "derived_lesson": 2}
+    assert shelf.revoke(first) == [["same"], ["same"]]
+    assert shelf.propagator.exposures("revoked", first) == {}
+    assert shelf.propagator.exposures("revoked", second) == {"context_pack": 1, "derived_lesson": 2}
+    assert shelf.read("same", "a") == [revocation.WITHHELD, None] and shelf.read("same", "b") == ["of b"] * 2
+    assert shelf.read("same", "a", "b", owners=["a", "b"]) == [revocation.WITHHELD, "of both"]
+
+
+def stored_before(catalog: Catalog) -> None:
+    shelf = Shelf(catalog, "before")
+    mixed, plain = shelf.session("a", "b"), shelf.session("c")
+    for table in ("context_pack", "derived_lesson"):
+        catalog.db.execute(f"DROP TABLE {table}")
+    for statement in KEYED_BY_NAME:
+        catalog.db.execute(statement)
+    pack = "INSERT INTO context_pack VALUES ('before', ?, ?, ?, ?)"
+    lesson = "INSERT INTO derived_lesson VALUES ('before', ?, ?, ?, ?, ?)"
+    for name, uid, owner in (("mixed", mixed, "a"), ("plain", plain, "c")):
+        catalog.db.execute(pack, (name, json.dumps({"text": name}), json.dumps([uid]), json.dumps([owner])))
+        catalog.db.execute(lesson, (name, name, json.dumps([uid]), "inferred", json.dumps([owner])))
+    owners = json.dumps(["a", "c"])
+    catalog.db.execute(lesson, ("narrowed", "of both", json.dumps([plain]), "revalidated", owners))
+    catalog.db.execute(lesson, ("redacted", None, "[]", "redacted", owners))
+    for _ in range(2):
+        shelf = Shelf(catalog, "before")
+        assert shelf.read("plain", "c") == ["plain"] * 2
+        assert shelf.read("mixed", "a") == REFUSED and shelf.read("mixed", "a", "b") == ["mixed"] * 2
+        for name in ("narrowed", "redacted"):
+            assert shelf.read(name, "a", "b", "c") == REFUSED
+    shelf.put("plain", "of a and b", mixed)
+    assert shelf.read("plain", "c") == ["plain"] * 2 and shelf.read("plain", "a", "b") == ["of a and b"] * 2
+
+
+PACK_CASES = {case.__name__: case for case in (names_apart, projects_asked, revocation_reaches, stored_before)}
+
+
+def outcomes(catalog: Catalog) -> dict[str, str]:
+    """How each case ends on this catalog, so that one that fails hides no other."""
+    ended = {}
+    for name, case in PACK_CASES.items():
+        try:
+            case(catalog)
+            ended[name] = "holds"
+        except Exception as error:
+            ended[name] = f"{type(error).__name__}: {error}"
+    return ended

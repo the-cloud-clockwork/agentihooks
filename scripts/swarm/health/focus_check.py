@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from typing import IO, Any
 
 from scripts.swarm import claim_hold, freeze
-from scripts.swarm.store import SwarmError
+from scripts.swarm.store import SLAVE, SwarmError
 from scripts.swarm_ledger.repository import hierarchy
 
 CLAIMABLE = "claimable"
 OUT_OF_SCOPE = "it is out of scope"
 NO_TARGET = "no such target"
 DONE = "it is already done"
+HELD = "it is held for the slave seat"
 STATES = {"pr": "in a pull request"}
 BUSY = frozenset({"claimed", "pr"})
 MINUTE_MS = 60_000
@@ -57,11 +58,13 @@ def verdict(task: dict[str, Any], seen: View) -> str:
         return f"it is claimed by {task.get('claimed_by') or 'an agent'}"
     if state != "open":
         return f"it is {STATES.get(state, state)}"
+    if task.get("lane") == SLAVE:
+        return HELD
     return claim_hold.hold(task, seen.rows, seen.doc, seen.graph, seen.fix, seen.slug) or CLAIMABLE  # pyright: ignore[reportUnknownMemberType]
 
 
 def known(name: str, seen: View) -> bool:
-    """Whether a target names a plan node, a lane or kind selector, a list of task ids, or a freeze or focus record."""
+    """Whether a target names a plan node, a lane or kind selector, a list of task ids, or a focus record."""
     selector, _, value = name.partition(":")
     records: list[dict[str, Any]] = seen.doc.get("freezes") or []
     return (
@@ -72,7 +75,7 @@ def known(name: str, seen: View) -> bool:
 
 
 def under(name: str, seen: View) -> list[dict[str, Any]]:
-    """Every task a freeze or focus on the target covers, or every task ``ids:<id>,<id>`` names that exists."""
+    """Every task a focus on the target covers, or every task ``ids:<id>,<id>`` names that exists."""
     selector, _, value = name.partition(":")
     if selector == IDS:
         return [seen.rows[task_id] for task_id in value.split(",") if task_id in seen.rows]

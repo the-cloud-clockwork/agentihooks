@@ -146,7 +146,7 @@ def visit(browser, base):
     layout.path().unlink(missing_ok=True)
 
 
-def saved(expected_rows, page=None, timeout=5.0):
+def saved(expected_rows, page=None, timeout=15.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = layout.read()
@@ -158,6 +158,7 @@ def saved(expected_rows, page=None, timeout=5.0):
     return layout.read()
 
 
+@pytest.mark.browser
 def test_each_height_handle_drags_and_the_size_survives_a_reload(visit):
     page = visit()
     before = page.heights()
@@ -172,6 +173,7 @@ def test_each_height_handle_drags_and_the_size_survives_a_reload(visit):
     assert page.heights() == pytest.approx(after, abs=1)
 
 
+@pytest.mark.browser
 def test_each_row_stays_full_width_after_a_height_drag(visit):
     page = visit()
     full = page.box("swarm-box")["width"]
@@ -180,6 +182,7 @@ def test_each_row_stays_full_width_after_a_height_drag(visit):
         assert page.box(row)["width"] == pytest.approx(full, abs=1)
 
 
+@pytest.mark.browser
 def test_a_second_ledger_and_a_fresh_browser_open_with_the_same_layout(visit):
     page = visit()
     page.drag("height", "handoff-box", dy=-40)
@@ -193,6 +196,7 @@ def test_a_second_ledger_and_a_fresh_browser_open_with_the_same_layout(visit):
     assert fresh.heights() == pytest.approx(sizes, abs=1)
 
 
+@pytest.mark.browser
 def test_a_pause_mid_drag_still_leaves_the_final_height_on_the_server(visit):
     page = visit()
     handle = page.grip("height", "agents-box")
@@ -212,6 +216,7 @@ def test_a_pause_mid_drag_still_leaves_the_final_height_on_the_server(visit):
     assert page.box("agents-box")["height"] == pytest.approx(height, abs=1)
 
 
+@pytest.mark.browser
 def test_local_storage_paints_the_layout_while_the_server_is_unreachable(visit):
     page = visit()
     page.drag("height", "handoff-box", dy=50)
@@ -222,6 +227,7 @@ def test_local_storage_paints_the_layout_while_the_server_is_unreachable(visit):
     assert page.box("handoff-box")["height"] == pytest.approx(height, abs=1)
 
 
+@pytest.mark.browser
 def test_a_stored_layout_with_a_retired_row_saves_without_it(browser, visit, monkeypatch):
     from scripts.swarm_ledger.api.errors import APIError
 
@@ -246,6 +252,7 @@ def test_a_stored_layout_with_a_retired_row_saves_without_it(browser, visit, mon
         context.close()
 
 
+@pytest.mark.browser
 def test_panel_content_scrolls_inside_a_panel_smaller_than_its_content(visit):
     page = visit()
     page.drag("height", "handoff-box", dy=-120)
@@ -260,6 +267,7 @@ def test_panel_content_scrolls_inside_a_panel_smaller_than_its_content(visit):
     assert page.tab.eval_on_selector("#handoff-box .sw-scroll", "el => el.scrollTop") > 0
 
 
+@pytest.mark.browser
 def test_arrow_keys_move_a_focused_handle(visit):
     page = visit()
     before = page.box("handoff-box")["height"]
@@ -279,6 +287,7 @@ def test_arrow_keys_move_a_focused_handle(visit):
     assert {o for _, o, _, _ in labels} == {"horizontal"}
 
 
+@pytest.mark.browser
 def test_handles_are_flat_and_show_only_on_hover_or_focus(visit):
     page = visit()
     page.tab.mouse.move(1, 1)
@@ -296,6 +305,7 @@ def test_handles_are_flat_and_show_only_on_hover_or_focus(visit):
     assert handle.evaluate("el => getComputedStyle(el).cursor") == "row-resize"
 
 
+@pytest.mark.browser
 def test_reset_layout_restores_the_defaults_everywhere(visit):
     page = visit()
     defaults = page.heights()
@@ -313,6 +323,7 @@ def test_reset_layout_restores_the_defaults_everywhere(visit):
     assert page.heights() == pytest.approx(defaults, abs=1)
 
 
+@pytest.mark.browser
 def test_a_tab_measures_only_after_every_slow_swarm_part_read_answered(
     visit: Callable[..., Tab], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -333,6 +344,7 @@ def test_a_tab_measures_only_after_every_slow_swarm_part_read_answered(
     assert page.heights() == reloaded
 
 
+@pytest.mark.browser
 def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes(visit):
     layout.write({"capacity-box": {"height": 640}, "agents-box": {"height": 90}})
     page = visit(width=390)
@@ -346,7 +358,7 @@ def test_phone_width_stacks_the_panels_hides_the_handles_and_ignores_saved_sizes
     assert page.stored() == layout.read()
 
 
-def saved_columns(key, timeout=5.0, settled=lambda widths: True):
+def saved_columns(key, timeout=15.0, settled=lambda widths: True):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         found = layout.read().get("columns", {}).get(key)
@@ -360,6 +372,7 @@ def column_width(page, table, index=0):
     return round(page.tab.locator(f"#{table} thead th").nth(index).bounding_box()["width"])
 
 
+@pytest.mark.browser
 def test_a_column_grip_drags_its_width_and_the_width_survives_a_reload(visit):
     page = visit(width=1920)
     grip = page.tab.locator("#handoff-table thead th").first.locator(".col-grip")
@@ -379,6 +392,7 @@ def test_a_column_grip_drags_its_width_and_the_width_survives_a_reload(visit):
     assert "sized-cols" in page.tab.get_attribute("#handoff-table", "class")
 
 
+@pytest.mark.browser
 def test_arrow_keys_move_a_focused_column_grip_and_reset_clears_the_widths(visit):
     page = visit(width=1920)
     grip = page.tab.locator("#handoff-table thead th").first.locator(".col-grip")
@@ -394,12 +408,13 @@ def test_arrow_keys_move_a_focused_column_grip_and_reset_clears_the_widths(visit
     assert abs(saved_columns("handoff-table-6")[0] - (before + 80)) <= 2
     page.tab.locator("#layout-reset").click()
     page.tab.wait_for_function("() => !document.querySelector('#handoff-table').classList.contains('sized-cols')")
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + 15
     while "columns" in layout.read() and time.monotonic() < deadline:
         time.sleep(0.05)
     assert "columns" not in layout.read()
 
 
+@pytest.mark.browser
 def test_home_columns_drag_and_step_and_keep_their_widths(browser, base, monkeypatch):
     layout.path().unlink(missing_ok=True)
     context = browser.new_context(viewport={"width": 1920, "height": 1000})

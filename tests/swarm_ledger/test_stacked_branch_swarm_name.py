@@ -284,7 +284,6 @@ def test_the_urgent_hold_finding_judges_urgent_tasks_under_the_swarm_name(
     work["rank"] = "urgent"
     monkeypatch.setattr(urgent_hold, "read", lambda redis_store, slug: {})
     monkeypatch.setattr(release_wait, "checker", lambda config: lambda task: True)
-    monkeypatch.setattr(claim_hold, "lab_reason", lambda redis_store, slug, fix: lambda task: "")
     monkeypatch.setattr(claim_hold, "urgent", urgent)
     slugs: list[str] = []
     with pytest.raises(Stop):

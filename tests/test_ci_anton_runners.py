@@ -24,14 +24,30 @@ TRUSTED = (
 
 LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch", "anton-oss-queue"
 QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
+DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
 def pool(label):
-    route = label if label == QUEUED else f"'{label}'"
+    route = label if label in (QUEUED, DOCKER_ROUTED) else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
 MOVED = {
+    ("ci-templates.yml", "actionlint"): LIGHT,
+    ("dev-push.yml", "gate"): LIGHT,
+    ("dev-push.yml", "short-set"): LIGHT,
+    ("dev-short.yml", "base"): LIGHT,
+    ("executor-recipes-proof.yml", "admission"): LIGHT,
+    ("executor-recipes-proof.yml", "comparison"): LIGHT,
+    ("executor-recipes-proof.yml", "composites"): LIGHT,
+    ("executor-recipes-proof.yml", "toolchain"): STANDARD,
+    ("github-access-audit.yml", "read-back"): LIGHT,
+    ("lost-runner.yml", "watch"): LIGHT,
+    ("promote.yml", "promote"): LIGHT,
+    ("protected-execution-proof.yml", "verify"): LIGHT,
+    ("swarm-dev-images.yml", "batch"): LIGHT,
+    ("test.yml", "promotion-ready"): LIGHT,
+    ("proofs.yml", "lab-plants"): LIGHT,
     ("proofs.yml", "queue-evidence"): LIGHT,
     ("proofs.yml", "queue-evidence-verify"): LIGHT,
     ("changelog.yml", "changelog"): LIGHT,
@@ -39,6 +55,7 @@ MOVED = {
     ("chaos.yml", "restore"): STANDARD,
     ("ci-lab-image.yml", "image"): STANDARD,
     ("ci-lab-image.yml", "refresh"): LIGHT,
+    ("proofs.yml", "mutation"): BATCH,
     ("proofs.yml", "mutation-stats"): BATCH,
     ("test.yml", "docs"): QUEUED,
     ("access-audit.yml", "audit"): LIGHT,
@@ -49,10 +66,11 @@ MOVED = {
     ("codex-cache.yml", "seed"): STANDARD,
     ("coverage-stability.yml", "compare"): BATCH,
     ("equivalence.yml", "ledger-equivalence"): STANDARD,
-    ("tick-equivalence.yml", "tick-equivalence"): STANDARD,
+    ("tick-equivalence.yml", "tick-equivalence"): BATCH,
     ("helm-kind.yml", "kind"): QUEUED,
     ("hierarchy-cpu.yml", "grade"): LIGHT,
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
+    ("hierarchy-cpu.yml", "input-key"): LIGHT,
     ("hierarchy-cpu.yml", "load"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
     ("ledger-load.yml", "compare"): QUEUED,
@@ -63,19 +81,29 @@ MOVED = {
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
     ("proofs.yml", "tests-docker"): STANDARD,
-    ("proofs.yml", "tests-leg"): STANDARD,
+    ("proofs.yml", "tests-leg"): BATCH,
     ("proofs.yml", "tests-plan"): LIGHT,
     ("proofs.yml", "branch-type-gate"): STANDARD,
     ("semgrep.yml", "charts"): LIGHT,
     ("semgrep.yml", "feature-tests"): LIGHT,
     ("semgrep.yml", "gates"): QUEUED,
     ("semgrep.yml", "scan"): QUEUED,
-    ("docs-sanity.yml", "scan"): LIGHT,
+    ("dev-short.yml", "docs"): STANDARD,
+    ("dev-push.yml", "hive-worker-contracts"): LIGHT,
+    ("dev-push.yml", "hive-worker-image"): STANDARD,
+    ("dev-short.yml", "lint"): LIGHT,
+    ("dev-short.yml", "select"): STANDARD,
+    ("dev-push.yml", "swarm-image"): STANDARD,
+    ("dev-short.yml", "tests"): STANDARD,
+    ("dev-short.yml", "tick-pattern-tree"): LIGHT,
+    ("dev-short.yml", "type-gate-tree"): STANDARD,
+    ("dev-push.yml", "worker-image"): STANDARD,
     ("startup-stages.yml", "measure"): STANDARD,
     ("swarm-image.yml", "publish"): STANDARD,
     ("swarm-image.yml", "release"): LIGHT,
     ("swarm-node-base.yml", "copy"): STANDARD,
     ("swarm-node-image.yml", "image"): STANDARD,
+    ("swarm-node-image.yml", "release"): LIGHT,
     ("swarm-node-image.yml", "hive"): STANDARD,
     ("swarm-node-smoke.yml", "worker-health"): QUEUED,
     ("swarm-node-smoke.yml", "worker-image"): QUEUED,
@@ -103,7 +131,7 @@ MOVED = {
     ("test.yml", "mutation-probe"): BATCH,
     ("test.yml", "mutation-replan"): LIGHT,
     ("test.yml", "mutation-shard"): BATCH,
-    ("test.yml", "mutation-stats"): BATCH,
+    ("test.yml", "mutation-stats"): DOCKER_ROUTED,
     ("test.yml", "mutation-stats-seed"): LIGHT,
     ("test.yml", "queue-fail-fast"): LIGHT,
     ("test.yml", "refresh-durations"): QUEUED,
@@ -154,26 +182,13 @@ OIDC = {("pages.yml", "deploy"), ("publish-pypi.yml", "publish")}
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
 
-# Runner trust never admits a pull_request_target run to a private runner.
-TARGET = {("gate-protected.yml", "grade")}
+TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
 
-# The runner class table holds the release path and the access read back on hosted runners.
 CLASSED = {
-    ("executor-recipes-proof.yml", "admission"),
-    ("executor-recipes-proof.yml", "toolchain"),
-    ("executor-recipes-proof.yml", "comparison"),
-    ("executor-recipes-proof.yml", "composites"),
-    ("ci-templates.yml", "actionlint"),
     ("pages.yml", "build"),
-    ("promote.yml", "promote"),
-    ("test.yml", "promotion-ready"),
     ("publish-pypi.yml", "verify"),
-    ("release.yml", "release"),
-    ("github-access-audit.yml", "read-back"),
-    ("queue-retry.yml", "retry"),
-    ("gate-required.yml", "report"),
-    ("lost-runner.yml", "watch"),
     ("writer-lock.yml", "lab-sandbox"),
+    ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
     ("protected-execution-fixture.yml", "admission"),
     ("protected-execution-fixture.yml", "execute"),
@@ -188,7 +203,6 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
     *(("protected-execution-fixture.yml", "execute_" + carrier) for carrier in CARRIERS),
-    ("protected-execution-proof.yml", "verify"),
     (EXECUTOR_FILE, "admission"),
 }
 
@@ -249,12 +263,15 @@ class Context:
         return Context(value) if isinstance(value, dict) else value
 
 
-def resolve(runs_on, **github):
+def resolve(runs_on, needs=None, **github):
     body = re.fullmatch(r"\$\{\{(.*)\}\}", runs_on, re.S)
     if body is None:
         return runs_on
     expression = body.group(1).replace("&&", " and ").replace("||", " or ")
     expression = re.sub(r"!(?!=)", " not ", expression)
+    expression = re.sub(
+        r"needs\.([\w-]+)\.outputs\.([\w-]+)", lambda m: repr((needs or {}).get(f"{m[1]}.{m[2]}", "")), expression
+    )
     names = {
         "github": Context(github),
         "fromJSON": json.loads,
@@ -358,6 +375,23 @@ def test_untrusted_and_fork_runs_fall_back_to_hosted_runners():
     assert leaked == []
 
 
+@pytest.mark.feature("own-jobs-run-at-home")
+def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
+    reasons = json.loads((WORKFLOWS.parent / "hosted-reasons.json").read_text())
+    named = {f"{name}/{job}" for (name, job), spec in runner_jobs().items() if spec["runs-on"] == "ubuntu-latest"}
+    assert named == set(reasons) == {f"{name}/{job}" for name, job in HOSTED}
+    assert list(reasons) == sorted(reasons)
+
+
+@pytest.mark.feature("own-jobs-run-at-home")
+@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "swarm-dev-images.yml"])
+def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
+    pushed = event("push", ref="refs/heads/dev")
+    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}
+    assert jobs
+    assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == dict.fromkeys(jobs, LIGHT)
+
+
 def test_every_hosted_job_stays_on_a_hosted_runner():
     jobs = runner_jobs()
     for name, job in OIDC:
@@ -389,7 +423,7 @@ def test_only_the_hosted_explain_job_carries_the_changelog_model_key() -> None:
 def test_the_proofs_tests_job_runs_on_the_light_pool_only_for_trusted_actors() -> None:
     jobs = [workflows()["proofs.yml"]["jobs"][job] for job in ("tests-plan", "tests-leg", "tests")]
     assert {job["uses"] for job in jobs} == {EXECUTOR_CALL}
-    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, STANDARD, LIGHT]
+    assert [CLASS_POOLS[job["with"]["pool"]] for job in jobs] == [LIGHT, BATCH, LIGHT]
 
 
 @pytest.mark.feature("proofs-tests-docker-job-keeps-the-docker-pool")

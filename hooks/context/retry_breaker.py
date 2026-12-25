@@ -5,10 +5,7 @@ instructions telling Claude to launch error-researcher agents for web
 search before retrying. A hard block (BlockAction) activates at
 RETRY_BREAKER_HARD_MAX.
 
-State tracked per session via Redis and in a file, which alone holds it on a host with no Redis.
-
-Redis keys:
-    agenticore:retry_breaker:{session_id} — Hash of op_key → JSON state
+State is kept per session in a file, one entry per operation.
 
 Public API:
     on_post_tool_result(payload)   — called from on_post_tool_use
@@ -16,12 +13,10 @@ Public API:
     clear_session_state(session_id) — called from on_session_end
 """
 
-import json
 import re
-from typing import Any
+from typing import Any, cast
 
 from hooks import state_file
-from hooks._redis import get_redis, redis_key
 from hooks.common import log
 
 KEPT = "retry_breaker"
@@ -124,10 +119,6 @@ def _compute_error_key(error_text: str) -> str:
     return normalized[:80]
 
 
-def _redis_hash_key(session_id: str) -> str:
-    return redis_key("retry_breaker", session_id)
-
-
 def _default_state() -> dict:
     return {"count": 0, "last_error_key": "", "last_error_text": "", "last_input": ""}
 
@@ -135,30 +126,11 @@ def _default_state() -> dict:
 def _get_state(session_id: str, op_key: str) -> dict[str, Any]:
     from hooks.config import RETRY_BREAKER_TTL
 
-    r = get_redis()
-    if r is not None:
-        try:
-            raw = r.hget(_redis_hash_key(session_id), op_key)
-            if raw:
-                return json.loads(raw)
-        except Exception as e:
-            log("retry_breaker: Redis read error", {"error": str(e)})
-
     return state_file.read(KEPT, session_id, RETRY_BREAKER_TTL).get(op_key) or _default_state()
 
 
 def _set_state(session_id: str, op_key: str, state: dict[str, Any]) -> None:
-    """Store breaker state in Redis and always in the file, so a Redis drop mid-session keeps it consistent."""
     from hooks.config import RETRY_BREAKER_TTL
-
-    r = get_redis()
-    if r is not None:
-        try:
-            hk = _redis_hash_key(session_id)
-            r.hset(hk, op_key, json.dumps(state, separators=(",", ":")))
-            r.expire(hk, RETRY_BREAKER_TTL)
-        except Exception as e:
-            log("retry_breaker: Redis write error", {"error": str(e)})
 
     state_file.update(KEPT, session_id, RETRY_BREAKER_TTL, lambda kept: kept.update({op_key: state}))
 
@@ -166,17 +138,44 @@ def _set_state(session_id: str, op_key: str, state: dict[str, Any]) -> None:
 def _reset_state(session_id: str, op_key: str) -> None:
     from hooks.config import RETRY_BREAKER_TTL
 
-    r = get_redis()
-    if r is not None:
-        try:
-            r.hdel(_redis_hash_key(session_id), op_key)
-        except Exception:
-            pass
-
     def forget(kept: dict[str, Any]) -> None:
         kept.pop(op_key, None)
 
     state_file.update(KEPT, session_id, RETRY_BREAKER_TTL, forget)
+
+
+def _extract_input_summary(tool_input: Any) -> str:
+    """The first known argument of a call, else its first field, cut short."""
+    if isinstance(tool_input, dict):
+        fields = cast("dict[str, Any]", tool_input)
+        for key in ("command", "jql", "query", "pattern", "sql", "issue_key"):
+            if key in fields:
+                return str(fields[key])[:150]
+        for key, value in fields.items():
+            return f"{key}={str(value)[:120]}"
+    return str(tool_input)[:150] if tool_input else ""
+
+
+def _explicit_error(tool_result: Any) -> str | None:
+    """The failure text of a result whose error flag, exit code or Copilot result type says it failed, else None.
+
+    Words in the output are never read as a failure: successful output and file text often contain error. A Copilot
+    call that a hook denied or the user rejected never ran, so it is not a failure."""
+    if not isinstance(tool_result, dict):
+        return None
+    result = cast("dict[str, Any]", tool_result)
+    if result.get("is_error"):
+        content = result.get("content", result.get("error", ""))
+        if isinstance(content, list):
+            blocks = cast("list[Any]", content)
+            texts = [str(block["text"]) for block in blocks if isinstance(block, dict) and block.get("text")]
+            content = " ".join(texts) if texts else str(blocks)
+        return str(content)[:200]
+    if result.get("exitCode", result.get("exit_code", 0)):
+        return str(result.get("stderr") or result.get("stdout", ""))[:200]
+    if result.get("resultType") == "failure":
+        return str(result.get("textResultForLlm", ""))[:200]
+    return None
 
 
 def _inject_breaker_message(tool_name: str, tool_input: dict, error_text: str, count: int) -> None:
@@ -185,7 +184,6 @@ def _inject_breaker_message(tool_name: str, tool_input: dict, error_text: str, c
 
     from hooks.common import inject_banner
     from hooks.config import RETRY_BREAKER_HARD_MAX
-    from hooks.tool_memory import _extract_input_summary
 
     input_summary = _extract_input_summary(tool_input)
     remaining = RETRY_BREAKER_HARD_MAX - count
@@ -233,18 +231,15 @@ Retry-breaker is not a suggestion. It is operator policy."""
     )
 
 
-def _failure_text(payload: dict, tool_result) -> str | None:
+def _failure_text(payload: dict[str, Any], tool_result: Any) -> str | None:
     """The failure text when the call failed by its error field or exit status, else None."""
-    from hooks.tool_memory import _is_error
-
     if payload.get("error"):
         return str(payload["error"])
     if isinstance(tool_result, str) and payload.get("tool_name") == "Bash":
         header = tool_result.partition("\nOutput:")[0] if "\nOutput:" in tool_result else tool_result.partition("\n")[0]
         match = _SHELL_EXIT_RE.search(header)
         return tool_result if match and int(match.group(1)) != 0 else None
-    detected, error_text = _is_error(tool_result, strict=True)
-    return error_text if detected else None
+    return _explicit_error(tool_result)
 
 
 def on_post_tool_result(payload: dict[str, Any]) -> None:
@@ -335,11 +330,4 @@ def check_hard_block(payload: dict) -> None:
 
 def clear_session_state(session_id: str) -> None:
     """Delete all breaker state for a session. Called from on_session_end."""
-    r = get_redis()
-    if r is not None:
-        try:
-            r.delete(_redis_hash_key(session_id))
-        except Exception as e:
-            log("retry_breaker: Redis delete error", {"error": str(e)})
-
     state_file.drop(KEPT, session_id)

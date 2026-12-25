@@ -1,0 +1,10 @@
+{
+  "id": "guard-refusals-name-promotion",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refusals-name-promotion",
+  "behaviour": "The local tag refusal and the version field refusal say that in agentihooks CI tags and versions the release when it promotes dev to main, and name no release workflow to run.",
+  "seam": "hooks.context.branch_guard.check_branch_guard and hooks.context.version_guard.check_version_guard",
+  "tests": [
+    "tests/context/test_refusals_name_promotion.py::test_refusal_names_the_promotion"
+  ]
+}

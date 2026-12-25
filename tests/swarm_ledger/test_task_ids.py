@@ -47,6 +47,7 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_every_task_card_leads_its_title_with_its_id_as_a_link_to_itself(tab):
     tab.locator("#tasks-box > summary").click()
     tab.locator("#item-tasks-rb3c").wait_for()
@@ -60,6 +61,7 @@ def test_every_task_card_leads_its_title_with_its_id_as_a_link_to_itself(tab):
         assert task["title"] in title.text_content()
 
 
+@pytest.mark.browser
 def test_the_id_label_is_bare_flat_red_text_in_the_priorities_red(tab):
     tab.locator("#tasks-box > summary").click()
     tab.locator("#item-tasks-rb3c").wait_for()
@@ -81,6 +83,7 @@ def test_the_id_label_is_bare_flat_red_text_in_the_priorities_red(tab):
     assert "color: var(--destructive)" in css_rule(".prio-link")
 
 
+@pytest.mark.browser
 def test_a_focused_id_label_keeps_a_visible_focus_ring(tab):
     tab.locator("#priorities .prio-link").click()
     tab.evaluate(
@@ -99,6 +102,7 @@ def test_a_focused_id_label_keeps_a_visible_focus_ring(tab):
     assert label.evaluate("el => getComputedStyle(el).outlineStyle") != "none"
 
 
+@pytest.mark.browser
 def test_a_focused_id_label_keeps_its_focus_ring_through_later_renders(tab):
     tab.locator("#tasks-box > summary").click()
     label = tab.locator("#item-tasks-rb3c .task-id")
@@ -118,6 +122,7 @@ def test_a_focused_id_label_keeps_its_focus_ring_through_later_renders(tab):
     assert label.evaluate("el => getComputedStyle(el).outlineStyle") != "none"
 
 
+@pytest.mark.browser
 def test_an_id_label_focused_while_a_render_runs_keeps_its_focus_ring(tab):
     tab.locator("#tasks-box > summary").click()
     label = tab.locator("#item-tasks-rb3c .task-id")
@@ -139,6 +144,7 @@ def test_an_id_label_focused_while_a_render_runs_keeps_its_focus_ring(tab):
     assert label.evaluate("el => getComputedStyle(el).outlineStyle") != "none"
 
 
+@pytest.mark.browser
 def test_a_priorities_link_opens_the_folded_tasks_and_scrolls_to_the_card(tab):
     assert not tab.locator("#item-tasks-rb3c").is_visible()
     tab.locator("#priorities .prio-link").click()
@@ -150,6 +156,7 @@ def test_a_priorities_link_opens_the_folded_tasks_and_scrolls_to_the_card(tab):
     )
 
 
+@pytest.mark.browser
 def test_a_task_id_in_chat_links_to_its_card(tab):
     tab.locator("#chat-fab").click()
     links = tab.locator("#chat-log a.task-id")
@@ -167,6 +174,7 @@ def test_a_task_id_in_chat_links_to_its_card(tab):
     )
 
 
+@pytest.mark.browser
 def test_the_outline_lists_each_task_by_id_and_title(tab):
     links = tab.locator("#ol-sec-tasks .ol-items a")
     assert links.evaluate_all("els => els.map(a => [a.textContent, a.dataset.target])") == [

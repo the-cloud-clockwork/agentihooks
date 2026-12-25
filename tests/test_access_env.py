@@ -219,6 +219,7 @@ def test_the_launcher_reads_the_access_token_at_start_and_holds_no_value(tmp_pat
     assert "held-one" not in text and "held-two" not in text
 
 
+@pytest.mark.feature("bashrc-loader-interactive-only")
 def test_the_shell_block_loads_the_access_token_after_the_accounts(tmp_path, monkeypatch):
     state = tmp_path / ".agentihooks"
     state.mkdir()
@@ -229,6 +230,7 @@ def test_the_shell_block_loads_the_access_token_after_the_accounts(tmp_path, mon
     install._update_bashrc_block()
 
     loader = (
-        'command -v agentihooks >/dev/null && eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"\n'
+        "if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then "
+        'eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi\n'
     )
     assert bashrc.read_text().count(loader) == 1

@@ -214,10 +214,11 @@ def test_fleet_slots_need_redis():
 
 
 def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
-    import fakeredis
     from redis.exceptions import ConnectionError as RedisConnectionError
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
     with (
         patch("hooks._redis.get_redis", return_value=redis),
         patch.object(redis, "scan_iter", side_effect=RedisConnectionError("down")),
@@ -226,12 +227,11 @@ def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
 
 
 def test_fleet_slots_are_read_from_the_account_store():
-    import fakeredis
-
     from scripts.swarm.keyspace import ROOT
     from scripts.swarm_v2.accounts import RESERVED, Slot, encode
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     slot = Slot("alpha", "fleet/eng-1@fleet", "exe-1", 1, RESERVED, 10**15)
     redis.hset(f"{ROOT}:accounts:alpha", slot.holder, encode(slot))
 
@@ -428,12 +428,11 @@ def test_an_execution_key_names_the_execution_of_its_endpoint():
 def _held_store(monkeypatch, *rows):
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.codex_session.binding import BindingStore, TransportRecord
     from scripts.swarm.store import PREFIX, RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
     redis.sadd(f"{PREFIX}:index", "sw")
     bindings = BindingStore(RedisStore(redis))
@@ -562,23 +561,22 @@ def test_reserved_executions_count_only_unstarted_records_on_this_host_with_a_li
 
 @pytest.mark.feature("host-room-counts-reserved-executions")
 def test_reserved_executions_count_none_while_the_store_is_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.codex_session import binding
+    from scripts.storage.errors import StoreError
 
     def down() -> list[str]:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(binding, "transport_records", down)
     assert acc.reserved_executions() == 0
 
 
 def test_a_redis_failure_holds_what_the_store_last_held(monkeypatch):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     class Broken:
         def smembers(self, key):
-            raise RedisError("down")
+            raise StoreError("down")
 
     monkeypatch.setattr(acc, "_LAST_HELD", set())
     monkeypatch.setattr("hooks._redis.get_redis", lambda: Broken())

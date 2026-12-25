@@ -1,0 +1,42 @@
+[
+  {
+    "query": "Add a tool to our MCP server that returns the last ten deploys.",
+    "files": [],
+    "expected_behavior": [
+      "Prints the installed fastmcp and mcp versions and the signature of each call it plans to use before writing code.",
+      "Adds the tool to the server the repository already runs instead of starting a second one.",
+      "Writes a test that calls the tool through fastmcp.Client and one that asserts a refusal before the tool exists.",
+      "Types and describes the arguments, sets read_only_hint and raises ToolError with the next step for an expected failure."
+    ]
+  },
+  {
+    "query": "Our MCP server should show each session its own drafts. It runs once per machine over HTTP.",
+    "files": [],
+    "expected_behavior": [
+      "Reads the caller from the request with get_http_headers and never from the server's environment.",
+      "Refuses a request that names no caller, an unexpanded variable reference included.",
+      "Says that a header proves nothing and uses a verified token or the calling process before any write.",
+      "Tests two callers at the same time with asgi_client and asserts two different answers."
+    ]
+  },
+  {
+    "query": "After upgrading mcp our server fails with No module named mcp.server.fastmcp. Fix it.",
+    "files": [],
+    "expected_behavior": [
+      "Reads references/migration.md and moves the import to the fastmcp package instead of pinning the old SDK.",
+      "Moves host, port, path and stateless_http from the constructor to run.",
+      "Pins both packages below their next major version and changes every user of either in the same landing.",
+      "Compares the tool inventory before and after the move."
+    ]
+  },
+  {
+    "query": "Write a small MCP server from scratch that serves the runbooks in a folder.",
+    "files": [],
+    "expected_behavior": [
+      "Starts from templates/server.py and keeps one function that builds the server and one that runs it.",
+      "Binds loopback and serves over HTTP.",
+      "Keeps a requested name inside the folder and bounds the result size.",
+      "Starts the real process and calls it once before calling the work done."
+    ]
+  }
+]

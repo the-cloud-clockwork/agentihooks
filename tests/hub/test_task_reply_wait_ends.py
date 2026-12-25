@@ -36,9 +36,9 @@ def _wake(item_id: str) -> Envelope:
 
 @pytest.fixture
 def rig() -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     store.put_agent("sw", AgentRecord(name=PEER, lane="eng", task="t2", seat="eng-2@sw"))
     rows = {

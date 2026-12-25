@@ -8,7 +8,8 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("store_type", [RedisStateStore, AtomicStateStore])
 def test_a_guarded_transaction_aborts_when_the_bucket_changes(store_type: type[RedisStateStore]) -> None:
     import fakeredis
-    from redis.exceptions import WatchError
+
+    from scripts.storage.errors import Changed
 
     client = fakeredis.FakeRedis(decode_responses=True)
     states = store_type(client, "probe", prefix="fixture")
@@ -20,7 +21,7 @@ def test_a_guarded_transaction_aborts_when_the_bucket_changes(store_type: type[R
         states.update("doc", b"2", entry.revision)
         pipe.multi()
         pipe.set("probe", "1")
-        with pytest.raises(WatchError):
+        with pytest.raises(Changed):
             pipe.execute()
     assert client.get("probe") is None
 

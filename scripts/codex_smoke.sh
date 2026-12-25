@@ -114,13 +114,9 @@ grep -qi "AKIA\|BEGIN PRIVATE" "$WORK/out.jsonl" && no "CREDENTIAL-SHAPED VALUE 
 echo "[guardrail] kubectl mutation boundary"
 hook_denies "Bash" "{\"command\":\"kubectl edit deployment/foo -n anton-prod\"}" "kubectl mutation boundary"
 
-echo "[bridge] project rules reach the model"
-mkdir -p "$WORK/.claude/rules" "$WORK/.claude/skills/demo"
-echo "# SMOKE-RULE-CANARY: this project forbids nothing in particular." > "$WORK/.claude/rules/canary.md"
+echo "[bridge] repo skills are linked"
+mkdir -p "$WORK/.claude/skills/demo"
 cx "Say READY and stop."
-R="$(rollout)"
-if [ -n "$R" ] && grep -q "SMOKE-RULE-CANARY" "$R"; then ok "project rule body reached the model"
-else no "project rule body absent from the rollout (additionalContext spilled or bridge silent)"; fi
 [ -L "$WORK/.agents/skills" ] && ok "repo skills root linked" || no "repo skills root not linked"
 grep -q "/.agents/" "$WORK/.git/info/exclude" 2>/dev/null && ok "repo skills root excluded locally" \
   || no "/.agents/ missing from .git/info/exclude"

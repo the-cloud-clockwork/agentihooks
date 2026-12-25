@@ -8,13 +8,16 @@ nav_order: 44
 
 `python -m scripts.ci_prepush` runs the cheap CI gates on the committed `HEAD`
 before a push, in this order: `ruff check`, `ruff format --check`, the size
-and complexity grader, the Python comment gate and the changelog fragment
-check. The strict type gate and the touched tests run only with
+and complexity grader, the Python comment gate, the changelog fragment
+check, the gate lint stage, for a push that adds a Python file the
+[untested modules stage](#untested-modules-stage) and, for a push that adds or removes a
+coordination module, the [module groups page stage](#module-groups-page-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
-commit with `--branch` set to the branch it pushes and `--require-fragment`,
+commit with `--branch` set to the branch it pushes and, until `dev` holds the
+branch's own fragment, `--require-fragment`,
 and pushes only when it passes. The size stage
-grades the branch against the allowlist
+grades the files the branch changes against the allowlist
 and grader at the merge base of the branch and its base, so a unit the branch
 never touched does not fail the push after `dev` shrinks or removes that
 unit's allowlist entry.
@@ -34,13 +37,18 @@ ci_prepush: ruff check took 0.17s
 ci_prepush: ruff format
 ci_prepush: ruff format took 0.13s
 ci_prepush: size limits
-412 units over a limit, 412 on the base allowlist, 0 errors
-ci_prepush: size limits took 6.94s
+0 units over a limit, 70 on the base allowlist, 0 errors
+ci_prepush: size limits took 0.85s
 ci_prepush: Python comments
 ci_prepush: Python comments took 1.71s
 ci_prepush: changelog fragments
 Changelog fragments: 1 added, 0 problems
 ci_prepush: changelog fragments took 0.58s
+ci_prepush: gate lint
+design rules: 0 errors in 6 pushed files
+swallowed exceptions: 0 errors in 6 pushed files
+line limits: 0 errors in 6 pushed files
+ci_prepush: gate lint took 0.72s
 ci_prepush: the gate took 17.05s
 ci_prepush: every cheap gate passed on 1a2b3c4d5e6f; push it.
 ```
@@ -57,8 +65,9 @@ ci_prepush: size limits failed; fix them, commit and run again before pushing.
 
 | Flag | Default | Effect |
 |---|---|---|
-| `--base REF` | `origin/dev` | The branch the push targets. With the default the gate first runs `git fetch --no-tags origin dev`; any other ref is used as it stands locally. |
+| `--base REF` | `origin/dev` | The branch the push targets. With the default the gate first runs `git fetch --no-tags origin dev main`, or `dev` alone where the origin holds no `main`; any other ref is used as it stands locally. |
 | `--branch NAME` | the tracked remote branch, else the checked out branch | The branch the push writes, which the changelog fragment stage names the fragment after. |
+| `--landing` | off | The caller has just fetched and rebased, as `agentihooks swarm <id> land` does: skip the fetch and grade only what can have changed since the last green head. See [Landing check](#landing-check). |
 | `--require-fragment` | off | The changelog fragment stage also refuses a branch that adds no `changelog.d/<branch>.md`, as the pull request run does. Without the option it does so once a pull request is open from the branch. |
 
 Every environment variable whose name contains `REDIS`, and
@@ -76,9 +85,26 @@ gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the
 allowed CPUs minus the one minute load and capped at four, raised to at least
 two and never above the CPUs the process may use, its allowed CPUs bounded by
 the cgroup CPU quota. A loaded host checks two runs at once instead of one after
-another; a process allowed one CPU keeps one. Each checker holds about 1.1 GB at
+another; a process allowed one CPU keeps one. Each checker holds about 1.4 GB at
 its peak. A caller that exports `AGENTIHOOKS_TYPE_WORKERS` keeps its own count,
 for example `1` on a host short of memory.
+
+## Landing check
+
+A pass also writes the graded commit and its merge base to `ci_prepush.graded` beside the stamp. With `--landing` the
+gate reads that record and lists the files that differ between the recorded head and `HEAD`, and between the recorded
+merge base and the new one. Then:
+
+- the size stage grades the files the branch changes, as in a full check;
+- the Python comment stage is left out when the branch changes none of those files, none of them is gone and the branch
+  leaves `tests/COMMENT_FREE_PATHS.json` alone, since every other file then equals its copy at the merge base;
+- every other stage runs as in a full check.
+
+The comment stage also runs when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
+`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists.
+
+On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
+rebase, a 13 second check and a 3 second push, while `dev` took a push every 50 seconds at the median.
 
 ## Push spacing
 
@@ -114,8 +140,8 @@ files, reading only them and the map: a `@pytest.mark.feature` id that is not a
 quoted, nonempty string, a marker on a class, a marked test no feature entry
 lists, an entry test gone from its file (renamed or deleted files included) or
 carrying another marker, and a mapped test that is skipped, xfailed or returns
-early. The validator's checks on the entries themselves (provenance, rules,
-live checks, retired records) stay with CI. A pass prints
+early. The checks on the entries themselves belong to the
+[changed feature entries stage](#changed-feature-entries-stage). A pass prints
 `Feature markers: <n> tests in <m> test files match the feature map`. With no
 changed test file the stage is left out of the plan, so it costs nothing.
 
@@ -135,6 +161,103 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Changed feature entries stage
+
+When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `changed feature entries` stage. It gives
+each entry the push adds or changes since its merge base the entry checks of the full validator: its fields, the
+operator's words and date, its rules, its live check and its marked tests. Besides the two maps and the rule files it
+reads only the test files those entries name, and it runs whether or not the clone names a release:
+
+```bash
+python -m scripts.feature_map --root <repo root> --changed <folder with the map of the merge base>
+```
+
+This refusal is no hold. It does not retire by itself, and it stays when the hold of the released feature map stage is
+retired. A `Dev push` run checks the entries in the same way, so a broken entry that lands turns that run red.
+
+These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
+rule no entry owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
+not change, an incident rule file that cannot be read while no changed entry lists `rules`, an unchanged entry whose rule or
+live check the push removes, and, where no release is known, what the comparison below refuses.
+
+| Refusal | Action |
+|---|---|
+| `<feature>: requires <field>` | Add the field. An entry of origin `operator` needs `operator_words`, `ordered_at`, `ledger_item`, `semgrep_rule` and `live_check`. |
+| `<feature>: missing rule <rule>` | Name a rule that exists under `.semgrep/features`, or for `rules` also under `.semgrep-incidents`. |
+| `<feature>: missing live check [...]` | Name a command whose target exists in the repository. |
+| `<feature>: missing behaviour test <test>` | List a test that exists in a test file. |
+
+## Released feature map stage
+
+When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `released feature map` stage. It compares
+the map with the one of the last release, by the two rules lint of the full gate has: an entry whose data did not change
+keeps its released bytes, and an entry leaves only with a retired record. It reads the two maps and no test file. A
+clone that names no release runs no such stage.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way. That number is a weak sign here: a fault this comparison finds turns
+lint of the full gate red, not a `Dev push` run.
+
+| Refusal | Action |
+|---|---|
+| `feature map serialization churn in unchanged entries: [...]` | Give the named entries back their bytes of `origin/main`; a script that rewrites the whole map changes how characters such as a dash are written. |
+| `removed feature needs a retired record: [...]` | Add a record under `retired`, or bring the entry back. |
+| `retired record removed: [...]` | Bring the record back. |
+
+## Deleted skills stage
+
+When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate runs a `deleted skills`
+check after its stages. It reads the profiles of the linked bundle, shared bundle and user bundle and every linked
+profile, and warns of each one that still lists a deleted skill under `disclosure.skills` while no package, bundle or
+profile folder in its chain ships it:
+
+```text
+::warning::/home/me/bundle/profiles/master/profile.yml still lists the skill fold-tasks, which this push deletes; nearest: handoff; take it out of that profile
+deleted skills: 1 linked profiles still list one of fold-tasks
+```
+
+It never refuses the push, also when the check itself fails. `agentihooks swarm <id> publish` and `land` show the
+warnings of a green check too. Take the name out of each profile it lists; a live launch leaves the skill out until then,
+see [Missing skills](progressive-disclosure.md#missing-skills). The check reads the linked checkouts as they stand on
+this host, so it says nothing where nothing is linked, as in CI. A skill only a plugin ships does not count.
+
+## Type proof notice
+
+No type check runs on this machine unless [local tests are on](local-test-guard.md), so a push that changes a Python
+file is graded by the type proof of its branch in GitHub:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
+```
+
+While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
+the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
+
+```text
+::warning::no type proof of tree 1a2b3c4d5e6f; run it and land on green: gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
+```
+
+| First word | Meaning |
+|---|---|
+| `no` | None of these runs is a type proof of this tree. The first push of a branch always reads this, since the proof runs on the pushed branch. |
+| `red` | The newest finished proof of this tree failed; the line links it. |
+| `unfinished` | A proof of this tree still runs and no green one has finished; the line links it. |
+| `earlier` | The branch has a green proof of another tree, as after a rebase on a `dev` that moved; the line links it. |
+
+It is no hold: it never refuses the push. It says nothing when GitHub does not answer, when the answer is not there two
+seconds after the last stage, or when the origin is not on GitHub.
+
+Each warned head adds one row to the gate log of the swarm on the machine the check ran on,
+`~/.agentihooks/swarm/<id>/gates/log.jsonl`:
+
+```bash
+grep '"gate": "type-proof"' ~/.agentihooks/swarm/<id>/gates/log.jsonl | grep -c '"tool": "landing"'
+```
+
+`tool` is `landing` for `agentihooks swarm <id> land` and `push` for any other push. `reason` holds the first word, the
+head, the tree, the branch and the link. A landing that starts again because `dev` moved adds a row for each head it
+checked, so count the heads that are on `dev`, and compare those with the heads of the red `Dev push` runs.
+
 ## How the size stage picks its base
 
 The gate computes `git merge-base <base> HEAD` and copies two files from that
@@ -143,26 +266,35 @@ commit into a temporary grading directory:
 - `tests/SIZE_ALLOWLIST.json`, the units allowed over a limit and their caps
 - `scripts/size_limits.py`, the grader itself
 
-It then runs that grader over the branch's whole tracked tree:
+It then runs that grader over the files whose grade the branch can change:
 
 ```bash
-python -I <grade>/scripts/size_limits.py --base <grade> --head <repo root>
+python -I <grade>/scripts/size_limits.py --base <grade> --head <repo root> --files <files>
 ```
 
-The grader measures every unit over a limit in the branch tree and compares
+Those are the files that differ between the merge base and `HEAD`, deleted ones
+and the old names of renamed ones included, and the file of every
+`tests/SIZE_ALLOWLIST.json` entry the branch adds, edits or drops. A merge base
+grader without the `--files` option grades the whole tracked tree.
+
+The grader measures every unit over a limit in those files and compares
 each with the merge base allowlist:
 
 - A unit over a limit with no merge base entry fails:
   `<unit> breaks <rule> at <value>; it is not on the base allowlist`.
 - A unit above its merge base cap fails:
   `<unit> grew on <rule> from <cap> to <value>`.
-- The branch's own `tests/SIZE_ALLOWLIST.json` must equal the measurement,
-  otherwise it fails with
+- The entries of the branch's own `tests/SIZE_ALLOWLIST.json` for those files must
+  equal the measurement, otherwise it fails with
   `tests/SIZE_ALLOWLIST.json differs from the head's measurement; run python -m scripts.size_limits --write`.
 
 A unit the branch did not change measures the same as at the merge base, where
-the allowlist recorded it, so it passes. Only units the branch changed can
-fail. Because the grader also comes from the merge base, a branch cannot
+the allowlist recorded it, so it is not read. Reading it was the cost: on a hive
+on 24 December, at a load of 14 to 16, the whole tree took 6.1 and 8.1 seconds, of
+which parsing 1291 of 5891 Python files was 19 to 20 CPU seconds, and the files of a
+push that changes six took 0.8 and 1.0 seconds. A tree whose allowlist already disagrees with
+a file nobody touches passes here; the full run on `dev`, which promotion to
+`main` needs, grades the whole tree and refuses it. Because the grader also comes from the merge base, a branch cannot
 loosen the limits it is graded by.
 
 ### Example
@@ -228,8 +360,9 @@ prints
 `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>`.
 
 The branch is the one `--branch` names; `agentihooks swarm <id> publish`
-passes the branch it pushes, with `--require-fragment`, when the worktree's
-gate declares the options, and runs the gate of a branch cut before them
+passes the branch it pushes when the worktree's gate declares the options,
+with `--require-fragment` until `origin/dev` holds the fragment named after
+that branch, so a second publish needs no second fragment, and runs the gate of a branch cut before them
 without either. Without the option, as in a run by hand or from
 the stop hook, it is the remote branch the checked out branch tracks, which
 `agentihooks swarm <id> prepare` sets for a successor whose worktree branch
@@ -252,6 +385,79 @@ where the branch was cut before `changelog.d` existed; and on a detached
 `HEAD` with
 `ci_prepush: changelog fragments skipped; HEAD is on no branch to name the fragment from.`
 
+## Gate lint stage
+
+The gate to `main` holds the design rules and the swallowed exceptions of
+everything since the last release, and the short run of a push to `dev` runs
+neither. This stage runs the same two graders, `scripts/design_rules.py` and
+`scripts/swallowed_exceptions.py`, with the same allowlist, before the push:
+
+```bash
+python -m scripts.ci_prepush.gate_lint --base <grade>/release --head <repo root> <pushed files>
+```
+
+It compares with the `Graded dev revision` named in the commit message of
+`origin/main`, which the gate fetches together with `dev`, and grades only files
+the push changes; errors in other files, and a call contract a pushed class shares
+only with a class the push leaves alone, stay with the gate.
+It also refuses a push that changes `scripts/swarm/cli.py` and leaves it at its line limit or more, with
+`<file> has <count> lines and must stay below <limit>; move the addition into the module it calls`.
+The limit is held in `LINE_LIMITS` of `scripts/ci_prepush/gate_lint.py`, where
+`test_parser_is_separate_and_cli_has_size_headroom` reads it too.
+A check that cannot run prints
+`<check> could not run, so only the gate holds them: <reason>` and lets the push
+through. The stage is left out silently for a push without Python files and in a
+repository without these graders, and with
+`ci_prepush: gate lint skipped; origin/main names no released dev revision this clone holds.`
+where no release can be read, as in the lint job of a dev push.
+
+## Untested modules stage
+
+The mutation plan of the gate to `main` refuses a changed file that holds a function when no test module matches or
+imports it. This stage asks the same function, `untested` in `scripts/ci_mutation/scope.py`, about the Python files the
+branch adds, so a new module without a test is refused before the push:
+
+```bash
+python -m scripts.ci_prepush.untested --base origin/dev <added Python files>
+```
+
+```text
+untested modules: 1 errors in 1 added files
+::error::scripts/lost.py: not mutated, no matching or importing test modules; add a test module named after it or importing it
+```
+
+It compares names and imports and runs no test. A file without functions, a changed or renamed old module and a file
+outside `hooks/`, `scripts/` and the CI helpers are not refused. The stage is left out of a push that adds no Python file.
+
+The stage is a hold with a number: the red `Dev push` runs per landing on `dev` must fall. Only landings whose run was
+not cancelled count, and a window with none of them is a missing measurement. A run can be red for any cause, not only an
+untested module, so the number is a weak sign. The tick judges the hold 48 hours after it first saw it, against the 48
+hours before, and leaves the stage out from then on when the number did not move or was not measured. A hold given
+another number starts its 48 hours again. `python -m scripts.swarm.hold_expiry show` prints its record. Where no Redis
+answers, the stage runs.
+
+## Module groups page stage
+
+[Coordination module groups](module-groups.md) lists every Python module of nine folders under `scripts`, and its test
+turns the dev round red when a module is missing from it. For a push that adds, removes or moves a module of those
+folders this stage reads the page with the same functions the test calls, those of `scripts/module_groups.py`:
+
+```bash
+python -m scripts.module_groups --base origin/dev
+```
+
+```text
+module groups page: 1 new faults
+::error::scripts/hub/fresh.py stands in no group; correct docs/reference/module-groups.md
+```
+
+It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
+does not refuse yours. The stage is left out of every other push and of a repository without the page or
+without `scripts/module_groups.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
 ## Troubleshooting
 
 | Symptom | Cause | Action |
@@ -263,7 +469,7 @@ where the branch was cut before `changelog.d` existed; and on a detached
 | The pre push gate passes but the pull request's size step fails | The merged tree with current `dev` grows a unit or changes the measurement. | Merge `dev` into the branch, fix the named unit or rewrite the allowlist, and push. |
 | `::error::changelog.d/<name>.md: a pull request from the branch <branch> adds its fragment as changelog.d/<branch>.md` | The branch adds its fragment under another name, or carries a fragment another branch added. | Rename the fragment to the path the message names, or merge `dev` when the other fragment already merged there. |
 | `::error::changelog.d/<name>.md: its first line is no section heading, ...` | The fragment opens without a level three heading. | Open it with `### Added`, `### Changed`, `### Deprecated`, `### Removed`, `### Fixed` or `### Security`. |
-| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it, or a pull request is open from the branch, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
+| `::error::changelog.d/<branch>.md: a pull request from the branch <branch> adds no fragment at this path` | The gate ran with `--require-fragment`, as `publish` runs it until `dev` holds the branch's fragment, or a pull request is open from the branch, and the branch adds no fragment of its own. | Add `changelog.d/<branch>.md` opening with a section heading, commit and publish again. |
 | `ci_prepush: changelog fragments graded as before a pull request; GitHub did not answer: <reason>` | The open pull request read failed or timed out, so the stage did not require the branch's own fragment. | Check `gh auth status` and the network; the pull request run still requires the fragment. |
 | `ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.` | Tracked files are modified but not committed. | Commit them, then run the gate. |
 | `ci_prepush: missing gate tool ruff; interpreter: <path>` | The interpreter running the gate has no ruff. | Install the project dependencies into that interpreter. |

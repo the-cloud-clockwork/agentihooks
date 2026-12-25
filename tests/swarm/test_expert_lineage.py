@@ -151,10 +151,10 @@ def test_a_stop_without_a_note_is_refused_and_leaves_the_lineage_running(store: 
 
 
 def test_a_lineage_that_ends_while_a_stop_is_written_is_not_ended_twice(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    store, rival = (RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True)) for _ in range(2))
+    server = StoreServer()
+    store, rival = (RedisStore(StoreDouble(server)) for _ in range(2))
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     started(store)
     real = expert_lineage.replace
@@ -232,3 +232,46 @@ def test_a_launch_that_succeeds_drops_the_failure_kept_before_it(store: RedisSto
     assert expert_lineage.launch_failures(store, "sw") == {
         second.id: {"at": 6, "agent": SECOND_EXPERT, "reason": "no pane"}
     }
+
+
+@pytest.mark.feature("hub-admission-expert-room-reserve")
+def test_the_room_hold_of_a_lineage_ends_after_its_limit_on_each_hive_and_starts_fresh_for_its_next_expert(
+    store: RedisStore,
+) -> None:
+    started(store)
+    limit = expert_lineage.HOLD_MS
+
+    def held(hive: str, now: int) -> bool:
+        return expert_lineage.room_held(store, "sw", "expert-1", hive, now)
+
+    assert held("hive-a", 1_000)
+    assert held("hive-a", 1_000 + limit - 1)
+    assert not held("hive-a", 1_000 + limit)
+    assert held("hive-b", 1_000 + limit)
+    [first] = [key for key in store.redis.keys("*expert-room-holds*") if key.endswith("hive-a")]
+    assert limit < store.redis.pttl(first) <= limit + expert_lineage.OPEN_MS
+    store.redis.delete(first)
+    assert held("hive-a", 1_000 + limit + expert_lineage.OPEN_MS)
+    expert_lineage.launched(store, "sw", "expert-1")
+    assert held("hive-a", 1_000 + 3 * limit)
+
+
+@pytest.mark.feature("expert-launch-wait-reason")
+def test_the_reason_a_launch_waits_is_kept_for_a_running_lineage_until_a_launch_fails_or_succeeds(
+    store: RedisStore,
+) -> None:
+    started(store)
+    second = started(store, at=2)
+    assert expert_lineage.launch_waits(store, "sw") == {}
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no room", 5)
+    expert_lineage.launch_waited(store, "sw", "expert-1", "no slot", 6)
+    expert_lineage.launch_waited(store, "sw", second.id, "no room", 7)
+    waits = {"expert-1": {"at": 6, "reason": "no slot"}, second.id: {"at": 7, "reason": "no room"}}
+    assert expert_lineage.launch_waits(store, "sw") == waits
+    expert_lineage.launch_recovered(store, "sw", "expert-1")
+    assert expert_lineage.launch_waits(store, "sw") == {second.id: waits[second.id]}
+    expert_lineage.launch_failed(store, "sw", second.id, EXPERT, "herdr down", 8)
+    assert expert_lineage.launch_waits(store, "sw") == {}
+    expert_lineage.launch_waited(store, "sw", second.id, "no room", 9)
+    expert_lineage.stop(store, "sw", second.id, MASTER, "superseded", 10)
+    assert expert_lineage.launch_waits(store, "sw") == {}

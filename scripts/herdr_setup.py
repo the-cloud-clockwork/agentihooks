@@ -1,10 +1,12 @@
 import argparse
+import json
 import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import tomlkit
 from tomlkit import TOMLDocument
@@ -31,8 +33,6 @@ def choice(environ: dict[str, str] | None = None) -> bool | None:
     if environ is None:
         herdr = _install_module()._load_state().get("herdr")
     else:
-        import json
-
         home = Path(environ.get("AGENTIHOOKS_HOME", str(Path.home() / ".agentihooks")))
         try:
             herdr = json.loads((home / "state.json").read_text()).get("herdr")
@@ -104,7 +104,7 @@ def config_path() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "herdr" / "config.toml"
 
 
-def _table(doc: TOMLDocument, name: str) -> Table:
+def _table(doc: TOMLDocument | Table, name: str) -> Table:
     table = doc.get(name)
     if table is None:
         table = doc[name] = tomlkit.table()
@@ -155,17 +155,22 @@ def _resume(doc: TOMLDocument, changed: list[str]) -> None:
         changed.append("resume_agents_on_restore restored to the herdr default")
 
 
+def _merge(table: TOMLDocument | Table, wanted: dict[str, Any], prefix: str, changed: list[str]) -> None:
+    for key, value in wanted.items():
+        if isinstance(value, dict):
+            nested: dict[str, Any] = value
+            _merge(_table(table, key), nested, f"{prefix}{key}.", changed)
+        elif key not in table or table[key] != value:
+            table[key] = value
+            changed.append(f"{prefix}{key} = {json.dumps(value)}")
+
+
 def apply_config(path: Path) -> list[str]:
     from scripts.herdr_policy import load
 
     doc = tomlkit.parse(path.read_bytes().decode()) if path.exists() else tomlkit.document()
     changed: list[str] = []
-    for section, values in load()["config"].items():
-        table = _table(doc, section)
-        for key, value in values.items():
-            if key not in table or table[key] != value:
-                table[key] = value
-                changed.append(f"{section}.{key} = {str(value).lower()}")
+    _merge(doc, load()["config"], "", changed)
     _resume(doc, changed)
     if changed:
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -5,11 +5,13 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import yaml
 
 from tests.carried_jobs import carried, composite, context
+from tests.contracts.test_lab_check_installs import LOCAL, missing_installs
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +31,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     inputs = workflow[True]["workflow_dispatch"]["inputs"]
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
-    assert set(inputs["proof"]["options"]) - {"mutation", "type-gate"} == set(workflow["jobs"]) - {
+    assert set(inputs["proof"]["options"]) - {"type-gate"} == set(workflow["jobs"]) - {
         "branch-type-gate",
         "tests-plan",
         "tests-leg",
@@ -41,12 +43,145 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     assert "gate plant proofs must use the full Tests dispatch" in inputs["proof"]["description"]
     assert all(job.get("name", key) != "Gate — Required" for key, job in workflow["jobs"].items())
     required = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
-    assert {"pull_request", "push", "merge_group", "workflow_dispatch"} <= set(required[True])
+    assert set(required[True]) == {"pull_request", "merge_group", "workflow_dispatch"}
     from scripts import ci_gate_queue
 
     required = ci_gate_queue.normalize({"test.yml": required})["test.yml"]
     assert required["jobs"]["gate-required"]["name"] == "Gate — Required"
     assert "proof" not in required[True]["workflow_dispatch"]["inputs"]
+
+
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+def test_every_listed_proof_choice_has_a_job() -> None:
+    workflow = _workflow()
+    conditions = [job["if"] for job in workflow["jobs"].values()]
+    options = workflow[True]["workflow_dispatch"]["inputs"]["proof"]["options"]
+    assert [option for option in options if not any(f"inputs.proof == '{option}'" in held for held in conditions)] == []
+
+
+@pytest.mark.feature("codex-planner-outbox")
+def test_the_planner_sandbox_proof_runs_hosted_with_the_pinned_codex_and_refuses_a_skip() -> None:
+    job = _workflow()["jobs"]["planner-sandbox"]
+    assert (job["if"], job["runs-on"]) == ("inputs.proof == 'planner-sandbox'", "ubuntu-latest")
+    install, proof = (step["run"] for step in job["steps"][-2:])
+    assert 'load_lock(Path("docker/swarm-node/versions.lock"), "amd64")' in install
+    assert 'for name in ("codex", "bwrap")' in install
+    assert "tests/swarm/test_codex_planner_sandbox.py" in proof
+    assert "if grep -q SKIPPED" in proof
+
+
+def _lab_plants() -> dict[str, Any]:
+    job: dict[str, Any] = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["lab-plants"]
+    return job
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_grades_each_static_plant_in_its_own_leg() -> None:
+    job = _lab_plants()
+    assert job["if"] == "inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'"
+    assert job["strategy"] == {"fail-fast": False, "matrix": {"plant": ["lint", "gate-script"]}}
+    grade = job["steps"][-1]
+    assert grade["env"] == {
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "PLANT": "${{ matrix.plant }}",
+        "LAB_BASE": "${{ inputs.base }}",
+        "LAB_REPOSITORY": "${{ github.server_url }}/${{ github.repository }}",
+    }
+    command = 'python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY"'
+    assert grade["run"].splitlines()[-1] == f"{command} --timeout 1500"
+    assert job["timeout-minutes"] * 60 > 2 * 1500
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_writes_only_through_its_minted_token_and_holds_no_notice_secret() -> None:
+    job = _lab_plants()
+    assert job["permissions"] == {"contents": "read"}
+    checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
+    mint = next(step for step in job["steps"] if step.get("id") == "app-token")
+    assert mint["with"] == {
+        "client-id": "${{ secrets.TCC_CI_CLIENT_ID }}",
+        "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
+        "owner": "${{ github.repository_owner }}",
+        "repositories": "${{ github.event.repository.name }}",
+        "permission-contents": "write",
+        "permission-workflows": "write",
+        "permission-checks": "read",
+    }
+    text = yaml.safe_dump(job)
+    assert text.count("secrets.") == 2
+    assert "NOTICE" not in text
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_lab_plants_proof_installs_every_distribution_the_grade_command_imports(tmp_path: Path) -> None:
+    alone = tmp_path / "proofs.yml"
+    job = _lab_plants()
+    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": job}}))
+    assert missing_installs(alone, _ROOT, LOCAL) == {}
+    job["steps"] = [step for step in job["steps"] if "pip install" not in step.get("run", "")]
+    alone.write_text(yaml.safe_dump({"jobs": {"lab-plants": job}}))
+    assert set(missing_installs(alone, _ROOT, LOCAL)) == {"jsonschema", "orjson", "yaml"}
+
+
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+@pytest.mark.parametrize(
+    ("paths", "arguments"),
+    [
+        ("hooks.config scripts/ci_mutation", "--base dev --budget 1080 --paths hooks.config scripts/ci_mutation"),
+        ("", "--base dev --budget 1080"),
+        ("$(touch planted) *", "--base dev --budget 1080 --paths $(touch planted) *"),
+    ],
+)
+def test_the_mutation_proof_mutates_the_named_paths_and_keeps_its_report(
+    tmp_path: Path, paths: str, arguments: str
+) -> None:
+    job = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["mutation"]
+    assert job["if"] == "inputs.proof == 'mutation'"
+    for name, value in (("base", "base"), ("paths", "tests"), ("browser", "browser")):
+        assert f'"{name}": ${{{{ toJSON(inputs.{value}) }}}}' in job["with"]["command"]
+    steps = composite(job)["runs"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Mutate the named paths or the changed lines")
+    assert run["env"] == {
+        "MUTATION_BASE": "${{ fromJSON(inputs.context).base }}",
+        "MUTATION_PATHS": "${{ fromJSON(inputs.context).paths }}",
+    }
+    (tmp_path / "python").write_text('#!/usr/bin/env bash\necho "$*"\n')
+    (tmp_path / "python").chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", run["run"]],
+        cwd=tmp_path,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "MUTATION_BASE": "dev", "MUTATION_PATHS": paths},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == f"-m scripts.ci_mutation {arguments}"
+    assert not (tmp_path / "planted").exists()
+    upload = steps[-1]
+    assert upload["if"] == "always()"
+    assert upload["with"]["name"] == "mutation-survivors"
+    assert ".mutation-gate/report.json" in upload["with"]["path"].splitlines()
+    assert upload["with"]["include-hidden-files"] is True
+    assert upload["with"]["if-no-files-found"] == "error"
+
+
+@pytest.mark.feature("every-proof-choice-runs-a-job")
+@pytest.mark.parametrize("paths", ["hooks.config\nhooks.secrets", "\nhooks.config"])
+def test_the_mutation_proof_refuses_names_on_several_lines(tmp_path: Path, paths: str) -> None:
+    job = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]["mutation"]
+    steps = composite(job)["runs"]["steps"]
+    run = next(step for step in steps if step.get("name") == "Mutate the named paths or the changed lines")
+    (tmp_path / "python").write_text("#!/usr/bin/env bash\necho mutated\n")
+    (tmp_path / "python").chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", run["run"]],
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}", "MUTATION_BASE": "dev", "MUTATION_PATHS": paths},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert result.stdout == "::error::Give every name to mutate on one line.\n"
 
 
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
@@ -178,6 +313,7 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "TEST_PATHS": selected,
             "FULL_HISTORY": "false",
+            "GITHUB_SHA": "a" * 40,
             "HISTORY_READS": step["env"]["HISTORY_READS"],
         },
         cwd=tmp_path,
@@ -186,7 +322,8 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"Checkout history: shallow={shallow}, full_history=false" in result.stdout
-    fetch = "fetch --no-tags --unshallow origin +refs/heads/*:refs/remotes/origin/*"
+    branches = "+refs/heads/dev:refs/remotes/origin/dev +refs/heads/main:refs/remotes/origin/main"
+    fetch = f"fetch --no-tags --unshallow --filter=blob:none origin {'a' * 40} {branches}"
     assert (fetch in calls.read_text().splitlines()) is fetched
     assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
@@ -502,7 +639,6 @@ def test_selected_paths_accept_a_test_node_of_an_existing_file(tmp_path):
 def test_proofs_reuse_selected_mutation_and_smoke_execution():
     workflow = _workflow()
     jobs = workflow["jobs"]
-    assert "mutation" not in jobs
     for proof, reusable in (
         ("semgrep", "semgrep"),
         ("worker-image", "swarm-node-smoke"),
@@ -548,7 +684,7 @@ def test_focused_proofs_upload_every_nested_report() -> None:
     assert steps.index(upload) == steps.index(run) + 1
     assert run["env"]["PROOF_REPORT_DIR"] == "${{ runner.temp }}/proof-reports"
     assert upload["if"] == "always()"
-    assert upload["uses"] == "actions/upload-artifact@v4"
+    assert upload["uses"] == "./.github/actions/retry-upload"
     assert upload["with"]["name"].endswith(f" || '{REPORT_ARTIFACT}' }}}}")
     assert upload["with"]["path"] == run["env"]["PROOF_REPORT_DIR"]
 
@@ -598,7 +734,11 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
         '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}'
         in (leg["with"]["command"])
     )
-    uploads = {step["name"]: step["with"]["name"] for step in leg["steps"] if "upload-artifact" in step.get("uses", "")}
+    uploads = {
+        step["name"]: step["with"]["name"]
+        for step in leg["steps"]
+        if step.get("uses", "").startswith(("./.github/actions/retry-upload", "actions/upload-artifact"))
+    }
     held = "fromJSON(inputs.context).leg"
     assert uploads == {
         "Retain nested proof reports": (
@@ -732,3 +872,17 @@ def test_the_before_leg_selects_merge_base_setup_files_that_differ(tmp_path: Pat
     assert result.returncode == 0, result.stdout + result.stderr
     assert [(workspace / path).read_text() for path in _STATS_SETUP] == ["before"] * len(_STATS_SETUP)
     assert (tmp_path / "github.env").read_text() == f"MUTATION_STATS_SETUP_REF={base}\n"
+
+
+@pytest.mark.feature("mutation-stats-proof-current-tests")
+def test_the_statistics_proof_lists_the_tests_that_reach_its_source_now(tmp_path: Path) -> None:
+    from tests.mutation_stats_probe import SOURCE, current_selection
+
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_other.py").write_text("import json\n")
+    first = tests / "test_first.py"
+    first.write_text("from scripts import ci_gate_queue\n")
+    assert current_selection(tmp_path) == {SOURCE: ["tests/test_first.py"]}
+    first.rename(tests / "test_renamed.py")
+    assert current_selection(tmp_path) == {SOURCE: ["tests/test_renamed.py"]}

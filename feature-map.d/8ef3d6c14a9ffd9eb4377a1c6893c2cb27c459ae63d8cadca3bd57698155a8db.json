@@ -1,0 +1,21 @@
+{
+  "id": "finished-seat-session-ended-before-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-revive-foreign-lease",
+  "behaviour": "A master or slave that handed off leaves a finished record. Starting the front door, reviving a master seat and filling a numbered master or slave seat first end the session of the finished record in that seat, then launch; while that session still runs, on another hive until its answer to the order, the start waits. A session with a live record, a master the operator talks to and a seat another agent holds are left alone. The reap step judges finished masters and slaves before its slow reads, each once a pass.",
+  "seam": "scripts.swarm_v2.finished_seats.end, scripts.tick.steps.masters._launch_master, scripts.tick.steps.masters.respawn_seat, scripts.swarm_v2.master_fill.run, scripts.swarm_v2.slave_seats.run, scripts.tick.steps.agents._reap",
+  "tests": [
+    "tests/swarm/test_finished_seats.py::test_a_forced_start_ends_the_finished_master_and_launches_the_next",
+    "tests/swarm/test_finished_seats.py::test_a_revive_of_the_front_door_ends_the_finished_master_and_launches_the_next",
+    "tests/swarm/test_finished_seats.py::test_a_start_never_ends_a_master_with_a_live_record",
+    "tests/swarm/test_finished_seats.py::test_a_start_never_ends_a_finished_master_the_operator_talks_to",
+    "tests/swarm/test_finished_seats.py::test_a_session_on_another_hive_holds_the_start_until_that_hive_ended_it",
+    "tests/swarm/test_finished_seats.py::test_a_retire_that_ends_nothing_holds_the_start",
+    "tests/swarm/test_finished_seats.py::test_a_revive_of_a_numbered_seat_ends_its_finished_master_only",
+    "tests/swarm/test_finished_seats.py::test_a_finished_master_beside_the_one_that_took_its_seat_is_left_to_the_reap",
+    "tests/swarm/test_finished_seats.py::test_a_slave_seat_is_filled_once_its_finished_slave_was_ended",
+    "tests/swarm/test_finished_seats.py::test_a_reap_whose_reads_use_up_its_time_still_ends_finished_masters_and_slaves",
+    "tests/swarm/test_finished_seats.py::test_a_reap_judges_a_finished_master_it_cannot_end_once",
+    "tests/swarm/test_master_fill.py::test_a_seat_is_free_only_once_its_master_finished_and_left"
+  ]
+}

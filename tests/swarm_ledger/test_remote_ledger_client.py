@@ -35,9 +35,9 @@ REMOTE = {
 
 @pytest.fixture
 def hive():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     redis.set(f"{auth.PREFIX}:ledger:{auth._digest(CREDENTIAL)}", "member-1")
     redis.hset(f"{auth.PREFIX}:member:member-1", "ledger", auth._digest(CREDENTIAL))
     auth.hive_state.amend(auth._store(redis), "holder.member-1", lambda _: auth._digest(CREDENTIAL))

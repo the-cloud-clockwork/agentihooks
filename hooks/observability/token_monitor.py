@@ -1,7 +1,6 @@
 """Token usage monitor — StatusLine metrics and threshold warnings.
 
-Tracks context window fill percentage per session using Redis (with graceful
-fallback when Redis is unavailable).  Designed to be called from the
+Tracks context window fill percentage per session in files. Designed to be called from the
 StatusLine hook handler in hook_manager.py.
 
 Usage::
@@ -20,9 +19,10 @@ from pathlib import Path
 from typing import Any, Optional, Tuple
 
 from hooks import state_file
-from hooks._redis import get_redis, redis_key
 from hooks.common import log
 
+KEPT = "tokens"
+WARNED = "token_warn"
 FILL = "agentihooks.tokens.fill_pct"
 BURN = "agentihooks.tokens.burn_rate"
 
@@ -46,42 +46,36 @@ def get_context_fill_pct(payload: dict) -> Optional[float]:
 
 
 def persist_token_metrics(session_id: str, metrics: dict[str, Any]) -> None:
-    """Store token metrics in Redis hash with TTL, or in a file on a host with no Redis.
-
-    Key: agenticore:tokens:{session_id}
-    Fields: used, remaining, fill_pct, burn_rate, last_updated
-    """
+    """Keep used, remaining, fill_pct, burn_rate and last_updated for the session's next hook process."""
     from hooks.config import TOKEN_REDIS_TTL
 
     if not session_id:
         return
     fields = {k: str(v) for k, v in metrics.items()}
-    r = get_redis()
-    if r is None:
-        state_file.update("tokens", session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(fields))
-        return
-    try:
-        key = redis_key("tokens", session_id)
-        r.hset(key, mapping=fields)
-        r.expire(key, TOKEN_REDIS_TTL)
-    except Exception as e:
-        log("token_monitor: failed to persist metrics", {"error": str(e)})
+    state_file.update(KEPT, session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(fields))
+
+
+def kept_metrics(session_id: str) -> dict[str, Any]:
+    """The metrics the session's last status line kept, each as text."""
+    from hooks.config import TOKEN_REDIS_TTL
+
+    return state_file.read(KEPT, session_id, TOKEN_REDIS_TTL)
+
+
+def warned_level(session_id: str) -> str | None:
+    """The threshold level already announced in the session."""
+    from hooks.config import TOKEN_REDIS_TTL
+
+    return state_file.read(WARNED, session_id, TOKEN_REDIS_TTL).get("level")
 
 
 def _get_previous_used(session_id: str) -> Optional[float]:
     """Retrieve the previously stored 'used' value."""
-    from hooks.config import TOKEN_REDIS_TTL
-
     if not session_id:
         return None
-    r = get_redis()
     try:
-        if r is None:
-            val = state_file.read("tokens", session_id, TOKEN_REDIS_TTL).get("used")
-        else:
-            val = r.hget(redis_key("tokens", session_id), "used")
-        return float(val) if val is not None else None
-    except Exception:
+        return float(kept_metrics(session_id)["used"])
+    except (KeyError, ValueError):
         return None
 
 
@@ -89,9 +83,9 @@ def should_warn_context(fill_pct: float, session_id: str) -> Tuple[bool, str]:
     """Edge-trigger warning: returns (True, level) only on first threshold crossing.
 
     Levels: "warning" (≥ TOKEN_WARN_PCT) or "critical" (≥ TOKEN_CRITICAL_PCT).
-    Redis, or a file on a host without it, keeps the level already announced this session.
+    A file keeps the level already announced this session.
     """
-    from hooks.config import TOKEN_CRITICAL_PCT, TOKEN_WARN_PCT
+    from hooks.config import TOKEN_CRITICAL_PCT, TOKEN_REDIS_TTL, TOKEN_WARN_PCT
 
     if fill_pct >= TOKEN_CRITICAL_PCT:
         level = "critical"
@@ -100,32 +94,13 @@ def should_warn_context(fill_pct: float, session_id: str) -> Tuple[bool, str]:
     else:
         return False, ""
 
-    from hooks.config import TOKEN_REDIS_TTL
-
     if not session_id:
         return True, level
 
-    r = get_redis()
-    try:
-        warn_key = redis_key("token_warn", session_id) if r is not None else ""
-        if r is None:
-            stored = state_file.read("token_warn", session_id, TOKEN_REDIS_TTL).get("level")
-        else:
-            stored = r.hget(warn_key, "level")
-        if stored == level:
-            # Already warned at this level
-            return False, ""
-        # Only escalate (warning → critical), never de-escalate
-        if stored == "critical" and level == "warning":
-            return False, ""
-        if r is None:
-            state_file.update("token_warn", session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(level=level))
-        else:
-            r.hset(warn_key, "level", level)
-            r.expire(warn_key, TOKEN_REDIS_TTL)
-        return True, level
-    except Exception:
-        return True, level
+    if warned_level(session_id) in (level, "critical"):
+        return False, ""
+    state_file.update(WARNED, session_id, TOKEN_REDIS_TTL, lambda kept: kept.update(level=level))
+    return True, level
 
 
 def update_context_metrics(payload: dict[str, Any]) -> str:

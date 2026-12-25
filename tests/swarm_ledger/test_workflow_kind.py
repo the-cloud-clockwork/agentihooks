@@ -208,10 +208,10 @@ def test_the_workspace_files_are_workflow_json_and_verdict_json():
 
 
 def test_done_names_the_proof_each_kind_lacks():
-    assert swarm_cli._unproven("troubleshoot", ["root_cause", "fix or filed"]) == (
+    assert swarm_cli.done_gate.unproven("troubleshoot", ["root_cause", "fix or filed"]) == (
         "a troubleshoot task is done only with its proof: give --root-cause, --fix or --filed"
     )
-    assert swarm_cli._unproven("workflow", ["verdict"]) == (
+    assert swarm_cli.done_gate.unproven("workflow", ["verdict"]) == (
         "a workflow task is done only when workflow.json in its workspace says passed "
         "and the judge verdict record verdict.json says pass"
     )

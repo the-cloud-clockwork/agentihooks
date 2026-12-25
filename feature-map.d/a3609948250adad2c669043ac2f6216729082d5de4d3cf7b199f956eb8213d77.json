@@ -1,0 +1,12 @@
+{
+  "id": "claim-account-reads-batched",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The account check of a hub admission reads the live master seats in as many store requests whatever their number, and the session counts and quota of every hive in one. A master that left its seat, finished, was retired or was asked to retire holds none, and nothing is kept from one check to the next.",
+  "seam": "scripts.swarm_v2.masters.held and scripts.routing.aggregate.read",
+  "tests": [
+    "tests/test_swarm_v2_master_seats.py::test_the_live_master_seats_are_read_in_as_many_requests_whatever_their_number",
+    "tests/test_swarm_v2_master_seats.py::test_a_master_that_left_or_was_asked_to_retire_holds_no_seat",
+    "tests/routing/test_aggregate.py::test_the_sessions_and_quota_of_every_hive_are_read_in_one_request"
+  ]
+}

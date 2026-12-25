@@ -18,9 +18,9 @@ TOLD = 'agentihooks swarm rig wait <minutes> --reason "<what you wait on>"'
 
 @pytest.fixture
 def redis(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(redis=fake))
     return fake
 
@@ -293,6 +293,7 @@ CHECK_LOOPS = [
     ("Bash", "while :; do gh api repos/o/r/commits/abc/check-runs; sleep 30; done"),
     ("Bash", "while true; do\n  gh pr checks 15184\n  sleep 30\ndone"),
     ("Monitor", "bash -lc 'while true; do gh pr view 1 --json statusCheckRollup; sleep 60; done'"),
+    ("Monitor", "until gh pr view --json=statusCheckRollup | grep -q SUCCESS; do sleep 45; done"),
     ("Monitor", "until [ \"$(gh run list -L 1 --json status --jq '.[0].status')\" = completed ]; do sleep 30; done"),
     ("Bash", "while true; do agentihooks swarm rig merge state https://github.com/o/r/pull/1; sleep 60; done"),
 ]
@@ -307,7 +308,12 @@ def test_a_worker_cannot_loop_over_check_status(
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on") as blocked:
         nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
-    assert "agentihooks swarm rig wait --on checks <pr url>" in str(blocked.value)
+    assert str(blocked.value) == (
+        "A loop over GitHub check status polls what the swarm already waits on. "
+        "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
+        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+    )
 
 
 @pytest.mark.feature("swarm-worker-check-polling-refused")
@@ -334,6 +340,10 @@ def test_the_master_and_sessions_outside_the_swarm_can_loop_over_check_status(
         "gh run view 1 --json status,conclusion,jobs",
         "gh pr checks 15184 | while read name state rest; do echo $name; done",
         "while true; do gh run view 1 --log-failed; sleep 60; done",
+        "while true; do gh run view --log-failed 1; sleep 60; done",
+        "while true; do gh run view 1 --log=true; sleep 60; done",
+        "while true; do gh pr view 1 --json state; sleep 60; done",
+        "while true; do gh api repos/o/r/pulls/1; sleep 60; done",
         "while pgrep -f build; do sleep 30; done",
         "while true; do agentihooks swarm rig merge queue https://github.com/o/r/pull/1; sleep 60; done",
         'git commit -m "until the run\'s done"',
@@ -410,6 +420,15 @@ def test_a_monitor_cannot_start_a_full_run_view(worker):
 WAITED = "https://github.com/o/r/actions/runs/123"
 
 
+LOG_LOOKUPS = [
+    "gh run view 123 --json jobs --jq '.jobs[]|select(.conclusion==\"failure\")|.databaseId'",
+    "gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[]|[.id,.name]|@tsv'",
+    "gh run view 123 --json status; gh run view 123 --log-failed",
+    "gh run view 123 --json status; gh run view 123 --log=true",
+    "gh run view 123 --json status; gh api repos/o/r/actions/jobs/9/logs | tail -5",
+]
+
+
 @pytest.fixture
 def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     """The worker holding a checks wait on run 123 with run 456 next, and a gate log of its own."""
@@ -427,6 +446,12 @@ def run_waiter(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
         ("cd ~/x && gh -R o/r run view 456 --json status | jq .", "456"),
         ("gh api repos/o/r/actions/runs/123 --jq .status", "123"),
         ("gh api repos/o/r/actions/runs/123/jobs?per_page=100", "123"),
+        ("for r in 789 123; do gh run view $r -R o/r --json status & done; wait", "123"),
+        ("for run in 789 456\ndo gh api repos/o/r/actions/runs/${run}/jobs; done", "456"),
+        ("gh api repos/o/logs/actions/runs/123 --jq .status", "123"),
+        ("gh api repos/o/r/actions/runs/123 --jq '.jobs_url, .id'", "123"),
+        ("gh run view 123 --json databaseId,jobs --jq '.databaseId,(.jobs[]|.name)'", "123"),
+        ("for r in o/r; do for run in 123 789; do gh run view $run -R $r --json status; done; done", "123"),
     ],
 )
 def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
@@ -446,6 +471,13 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
 
 
 @pytest.mark.feature("waited-run-read-logged")
+def test_the_row_of_an_agent_without_a_task_names_no_task(run_waiter: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_TASK")
+    nudge.check_github_watch(_bash("gh run view 123 --json status"))
+    assert [row["task"] for row in log.recent("rig")] == [""]
+
+
+@pytest.mark.feature("waited-run-read-logged")
 @pytest.mark.parametrize(
     "command",
     [
@@ -456,6 +488,12 @@ def test_a_status_read_of_a_run_the_agent_waits_on_is_logged_and_allowed(
         "gh api repos/o/r/actions/runs/1234",
         "echo gh run view 123",
         "ls 123",
+        "for r in 123 456; do gh run view $r --log-failed; done",
+        "for r in 123 456; do echo $r; done; gh run view 789 --json status",
+        "for r in 12; do gh run view $r3 --json status; done",
+        "echo r in 123; gh run view $r --json status",
+        "for 'r(' in 123; do gh run view 789 --json status; done",
+        *LOG_LOOKUPS,
     ],
 )
 def test_a_read_of_anything_else_is_not_logged(run_waiter: Any, command: str) -> None:
@@ -475,13 +513,84 @@ def test_a_status_read_without_a_run_wait_is_not_logged(
 
 
 @pytest.mark.feature("waited-run-read-logged")
-def test_a_wait_that_cannot_be_read_never_stops_the_status_read(
+def test_a_status_read_while_the_wait_cannot_be_read_leaves_a_fail_open_row_per_run_and_is_allowed(
     run_waiter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def broken(slug: str, name: str) -> dict[str, Any] | None:
         raise ConnectionError("redis down")
 
     monkeypatch.setattr(nudge, "declared_wait", broken)
+    _pre(capsys, _bash("for r in 123 789; do gh run view $r --json status; done"))
+    assert [(row["gate"], row["kind"], row["agent"], row["reason"]) for row in log.recent("rig")] == [
+        (
+            "waited-run-read",
+            "fail-open",
+            NAME,
+            f"read the status of run {number} while its own declared wait could not be read: redis down",
+        )
+        for number in ("123", "789")
+    ]
+
+
+@pytest.mark.feature("waited-run-read-logged")
+def test_a_gate_log_that_cannot_be_written_never_stops_the_status_read(
+    run_waiter: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(log, "append", full)
     nudge.check_github_watch(_bash("gh run view 123 --json status"))
-    assert "waited run read not logged: redis down" in capsys.readouterr().err
-    assert log.recent("rig") == []
+    assert "waited run read not logged: disk full" in capsys.readouterr().err
+
+
+@pytest.mark.feature("waited-run-read-told")
+@pytest.mark.parametrize(
+    ("command", "runs"),
+    [
+        ("gh run view 123 --json status,conclusion", "run 123"),
+        ("sleep 100; gh run view 123 --json databaseId,status", "run 123"),
+        ("for r in 456 789 123; do gh run view $r --json status; done", "run 123, 456"),
+    ],
+)
+def test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itself(
+    run_waiter: Any, capsys: pytest.CaptureFixture[str], command: str, runs: str
+) -> None:
+    told = _pre(capsys, _bash(command))
+    assert f"Your open checks wait already covers {runs}." in told
+    assert "end the turn" in told
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_codex_command_that_reads_a_covered_run_is_told(run_waiter: Any) -> None:
+    told = nudge.nudge({"tool_name": "Bash", "tool_input": {"cmd": "gh run view 123 --json status"}})
+    assert told == (
+        "=== SWARM WAIT ===\nYour open checks wait already covers run 123. It ends by itself when the run finishes or "
+        "turns red, and your inbox then names the result and the failed jobs, so read no status of it meanwhile: do "
+        "other work of your task or end the turn."
+    )
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_tool_that_runs_no_shell_command_is_not_told(run_waiter: Any) -> None:
+    assert nudge.nudge({"tool_name": "Write", "tool_input": {"command": "gh run view 123 --json status"}}) == ""
+
+
+@pytest.mark.feature("waited-run-read-told")
+@pytest.mark.parametrize(
+    "command", ["gh run view 789 --json status", "gh run view 123 --log-failed", "ls", *LOG_LOOKUPS]
+)
+def test_a_read_the_wait_does_not_answer_is_not_told(run_waiter: Any, command: str) -> None:
+    assert nudge.nudge(_bash(command)) == ""
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_status_read_without_a_run_wait_is_not_told(worker: Any) -> None:
+    assert nudge.nudge(_bash("gh run view 123 --json status")) == ""
+    _declare(worker)
+    assert nudge.nudge(_bash("gh run view 123 --json status")) == ""
+
+
+@pytest.mark.feature("waited-run-read-told")
+def test_a_command_that_cannot_be_split_is_not_told(run_waiter: Any) -> None:
+    assert nudge.nudge(_bash("gh run view 123 --json 'status")) == ""

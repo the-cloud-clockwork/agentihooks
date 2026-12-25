@@ -23,10 +23,10 @@ def catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def swarm(lanes: dict, low: str = "high", high: str = "xhigh") -> store.RedisStore:
-    """A fakeredis swarm whose lanes carry the given settings inside the given effort range."""
-    import fakeredis
+    """A swarm whose lanes carry the given settings inside the given effort range."""
+    from tests.store_double import StoreDouble
 
-    saved = store.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = store.RedisStore(StoreDouble())
     saved.create(store.SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, lanes=lanes, effort_min=low, effort_max=high))
     return saved
 

@@ -1,5 +1,7 @@
 import json
 import runpy
+import time
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -15,9 +17,9 @@ SID = "master-session"
 
 @pytest.fixture(autouse=True)
 def scheduler_storage(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
 
@@ -266,7 +268,6 @@ def test_every_typed_prompt_reaches_the_window(monkeypatch):
         "_operator_mode",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=True))
@@ -356,14 +357,368 @@ def test_the_shell_guard_blocks_a_master_ruleset_call(master, monkeypatch):
         hook_manager._check_shell_guards({"tool_name": "Bash", "tool_input": {"command": "gh ruleset list"}})
 
 
+PROTECTION_MUTATIONS = [
+    "createRepositoryRuleset",
+    "updateRepositoryRuleset",
+    "deleteRepositoryRuleset",
+    "createBranchProtectionRule",
+    "updateBranchProtectionRule",
+    "deleteBranchProtectionRule",
+    "deleteRepository",
+]
+PROTECTION_CHANGE = (
+    'mutation {\n  updateRepositoryRuleset(input: {repositoryRulesetId: "RRS_1"}) { clientMutationId }\n}'
+)
+PROTECTION_READ = (
+    '{ repository(owner: "o", name: "r") { rulesets(first: 9) { nodes { id } }'
+    " branchProtectionRules(first: 9) { nodes { id } } } }"
+)
+
+
+@pytest.fixture
+def judged(master: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """The PreToolUse shell guard on one command a master runs in a folder that holds its query files."""
+    for name in (
+        "local_test_guard.check_local_tests",
+        "swarm_wait_nudge.check_github_watch",
+        "branch_guard.check_branch_guard",
+        "branch_guard.check_commit_on_main",
+    ):
+        monkeypatch.setattr(f"hooks.context.{name}", Mock())
+    monkeypatch.setenv("QUERIES", str(master))
+    (master / "sub").mkdir()
+    for name in ("change.graphql", "a b.graphql", "sub/sub.graphql"):
+        (master / name).write_text(PROTECTION_CHANGE)
+    (master / "change.json").write_text(json.dumps({"query": PROTECTION_CHANGE}))
+    (master / "read.graphql").write_text(PROTECTION_READ)
+
+    def judge(command: str) -> None:
+        hook_manager._check_shell_guards(
+            {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(master), "session_id": SID}
+        )
+
+    return judge
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize("mutation", PROTECTION_MUTATIONS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ clientMutationId }} }}'",
+        "gh api -X POST /graphql --raw-field query='mutation($i: ID!) {{\n{0}(input: {{id: $i}}) {{ id }} }}' -f i=1",
+        "Q='mutation {{ {0}(input: {{}}) {{ id }} }}'; gh api graphql -f query=\"$Q\"",
+        "bash -c 'gh api graphql -f query=\"mutation {{ {0}(input: {{}}) {{ id }} }}\"'",
+        pytest.param(
+            "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ id }} }}' -f note='" + "x" * 5000 + "'",
+            id="beside-a-word-too-long-for-a-file-name",
+        ),
+        "gh api graphql -f query='mutation {{ {0}(input: {{}}) {{ id }} }}' # it's unbalanced",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_sent_inline(
+    judged: Callable[[str], None], command: str, mutation: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command.format(mutation))
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh api graphql -F query=@change.graphql",
+        "gh api graphql --field=query=@change.graphql",
+        "gh api graphql -F query=@'a b.graphql'",
+        "gh api graphql --input change.json",
+        "gh api graphql --input=change.json",
+        'gh api graphql -f query="$(cat change.graphql)"',
+        'gh api graphql -f query="$(<change.graphql)"',
+        "cd sub && gh api graphql -F query=@sub.graphql",
+        'cd sub && gh api graphql -f query="$(cat sub.graphql)"',
+        "F=change.graphql; gh api graphql -F query=@$F",
+        "gh api graphql -F query=@$QUERIES/change.graphql",
+        "gh pr list # it's open\ngh api graphql -F query=@change.graphql",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_sent_from_a_query_file(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat change.json | gh api graphql --input -",
+        "gh api graphql --input - < change.json",
+        "gh api graphql --input - <change.json",
+        "cat change.graphql | gh api graphql -F query=@-",
+        "cat ch*.graphql | gh api graphql -F query=@-",
+        "cat change.graphql | xargs -0 -I{} gh api graphql -f query={}",
+        'echo \'{"query": "mutation { deleteRepositoryRuleset(input: {}) { id } }"}\' | gh api graphql --input -',
+        'gh api graphql --input - <<\'EOF\'\n{"query": "mutation {\\ndeleteBranchProtectionRule(input: {}) { id } }"}\nEOF',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_sent_through_a_pipe(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"gh api graphql -f query='{PROTECTION_READ}'",
+        "gh api graphql -F query=@read.graphql",
+        "cat read.graphql | gh api graphql -F query=@-",
+        "gh api graphql -F query=@missing.graphql",
+        "gh api graphql -f query='mutation { enqueuePullRequest(input: {}) { clientMutationId } }'",
+        "gh issue create --title x --body 'gh api graphql still sends updateRepositoryRuleset'",
+        "gh search code updateRepositoryRuleset api graphql",
+        "gh api repos/o/graphql-tools/issues -f body='updateRepositoryRuleset'",
+        "cat change.graphql",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_protection_reads_and_mentions(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+def test_the_protection_mutation_refusal_binds_the_master_alone(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
+    judged("gh api graphql -F query=@change.graphql")
+
+
+BACKSLASH = "\\"
+ESCAPED_CHANGE = r'{"query": "mutation { update\u0052epositoryRuleset(input: {}) { clientMutationId } }"}'
+CHANGE_AFTER_A_RETURN = json.dumps({"query": "mutation {\r# x\rupdateRepositoryRuleset(input: {}) { id }\r}"})
+MENTION = 'mutation { addComment(input: {subjectId: "I_1", body: "never send updateRepositoryRuleset"}) { clientMutationId } }'
+MENTION_BY_VARIABLE = "mutation($b: String!) { addComment(input: {body: $b}) { clientMutationId } }"
+MENTION_BODY = json.dumps({"query": MENTION_BY_VARIABLE, "variables": {"b": "never send updateRepositoryRuleset"}})
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl https://api.github.com/graphql -d '{ESCAPED_CHANGE}'",
+        f"Q='{ESCAPED_CHANGE}'; curl https://api.github.com/graphql -d \"$Q\"",
+        f"echo '{ESCAPED_CHANGE}' | gh api graphql --input -",
+        f"gh api graphql --input - <<'EOF'\n{ESCAPED_CHANGE}\nEOF",
+        "gh api graphql --input escaped.json",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_escapes(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "escaped.json").write_text(ESCAPED_CHANGE)
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("master-graphql-protection-refused")
+def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(judged: Callable[[str], None]) -> None:
+    started = time.perf_counter()
+    judged(f"gh api graphql -f query='{BACKSLASH * 20_000}'")
+    assert time.perf_counter() - started < 1
+    with pytest.raises(hook_manager.BlockAction):
+        judged(f"gh api graphql -f query='x {BACKSLASH * 4}nupdate{BACKSLASH * 4}u0052epositoryRuleset'")
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl https://api.github.com/graphql -d \'{"query": "mutation { \\u00zz }"}\'',
+        'gh api graphql --input - <<\'EOF\'\n{"query": "{ viewer { login } }"\nEOF',
+        "gh api graphql -f query='mutation { a(b: \"updateRepositoryRuleset) { id } }'",
+        "gh api graphql -f query='mutation { a(b: \"x\") { id } updateRepositoryRuleset(input: {}) { id } }'",
+        "gh api graphql -f query='mutation { # \"\n updateRepositoryRuleset(input: {}) { id } # \"\n }'",
+        'gh api graphql -f query=\'mutation { a(b: """"x""") { id } updateRepositoryRuleset(input: {}) { id } }\'',
+        f"curl https://api.github.com/graphql -d '{CHANGE_AFTER_A_RETURN}'",
+        f"gh api graphql --input - <<'EOF'\n{CHANGE_AFTER_A_RETURN}\nEOF",
+        "gh api graphql -f b=updateRepositoryRuleset -f query='mutation { updateRepositoryRuleset(input: {}) { id } }'",
+        f"gh api graphql -f query='{MENTION}' && gh api graphql -F query=@change.graphql",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_query_that_does_not_decode_or_hides_a_change_beside_text(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-graphql-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"gh api graphql -f query='{MENTION}'",
+        "gh api graphql -f query='{ viewer { login } } # not updateRepositoryRuleset'",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' -f b='never send updateRepositoryRuleset'",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' --raw-field=b=updateRepositoryRuleset",
+        f"gh api graphql -f query='{MENTION_BY_VARIABLE}' -F b=@change.graphql",
+        "gh api graphql -F query=@mention.graphql",
+        f"echo '{MENTION_BODY}' | gh api graphql --input -",
+        f"gh api graphql --input - <<'EOF'\n{MENTION_BODY}\nEOF",
+        f"curl https://api.github.com/graphql -d '{MENTION_BODY}'",
+        "gh api graphql -f query='{ viewer { login } }' --jq '{\"id\": .data.viewer.login}'",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_comment_that_only_mentions_a_protection_mutation(
+    judged: Callable[[str], None], master: Path, command: str
+) -> None:
+    (master / "mention.graphql").write_text(MENTION)
+    judged(command)
+
+
+GITHUB = "https://api.github.com"
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize("mutation", PROTECTION_MUTATIONS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl {1}/graphql -d \'{{"query": "mutation {{ {0}(input: {{}}) {{ clientMutationId }} }}"}}\'',
+        'U={1}/graphql; Q=\'mutation {{ {0}(input: {{}}) {{ id }} }}\'; curl "$U" --json "$Q"',
+        "curl {1}/graphql -d 'mutation {{ {0}(input: {{}}) {{ id }} }}' # it's unbalanced",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_sent_with_curl(
+    judged: Callable[[str], None], command: str, mutation: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command.format(mutation, GITHUB))
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl {GITHUB}/graphql -d @change.json",
+        f"curl {GITHUB}/graphql --data-binary=@change.json",
+        f'curl {GITHUB}/graphql -d "$(cat change.json)"',
+        f"cd sub && curl {GITHUB}/graphql -d @../change.json",
+        f"cat change.json | curl -X POST {GITHUB}/graphql -d @-",
+        f"cat change.json | xargs -0 -I{{}} curl {GITHUB}/graphql -d {{}}",
+        f"curl {GITHUB}/graphql -d @- < change.json",
+        f'K=Ruleset; curl {GITHUB}/graphql -d "mutation {{ updateRepository$K(input: {{}}) {{ id }} }}"',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_protection_mutation_curl_reads_from_a_file_or_a_pipe(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl -X PUT {GITHUB}/repos/o/r/rulesets/7 -d @body.json",
+        f"curl {GITHUB}/repos/o/r/rulesets -d @body.json",
+        f"curl -sXDELETE {GITHUB}/repos/o/r/rulesets/7",
+        f"curl --request=PATCH --url {GITHUB}/orgs/o/rulesets/7",
+        f"curl --url={GITHUB}/repos/o/r/branches/dev/protection -T body.json",
+        f"curl -X DELETE '{GITHUB}/repos/o/r/branches/feat/x/protection/enforce_admins'",
+        f"curl --json @body.json {GITHUB}/repos/o/r/branches/dev/protection/restrictions/users",
+        f"API={GITHUB}/repos/o/r; curl -X PUT $API/rulesets/7",
+        'curl -X "$METHOD" "$UNKNOWN_API/repos/o/r/rulesets/$ID"',
+        f"bash -c 'curl -X DELETE {GITHUB}/repos/o/r/rulesets/7'",
+        "curl -X DELETE API.GitHub.com/repos/o/r/rulesets/7",
+    ],
+)
+def test_the_shell_guard_blocks_a_master_ruleset_or_branch_protection_request_sent_with_curl(
+    judged: Callable[[str], None], command: str
+) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh repo delete o/r --yes",
+        "gh api -X DELETE repos/o/r",
+        "gh api --method=delete /repos/{owner}/{repo}",
+        f"gh api {GITHUB}/repositories/12 -XDELETE",
+        f"curl -X DELETE {GITHUB}/repos/o/r",
+        f"curl --request DELETE '{GITHUB}/repos/o/r/?x=1'",
+        f'curl -sSfX DELETE -H "Authorization: Bearer $T" {GITHUB}/repositories/12',
+        f'R=o/r; curl -X DELETE "{GITHUB}/repos/$R"',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_deleting_a_repository(judged: Callable[[str], None], command: str) -> None:
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"curl {GITHUB}/repos/o/r/rulesets/7",
+        f"curl -s -HX-GitHub-Api-Version:2022-11-28 {GITHUB}/repos/o/r/branches/dev/protection",
+        f"curl -X GET {GITHUB}/repos/o/r/rulesets/7 -d per_page=9",
+        f"curl -G {GITHUB}/repos/o/r/rulesets/7 -d per_page=9",
+        f"curl -I {GITHUB}/repos/o/r",
+        f"curl {GITHUB}/graphql -d '{PROTECTION_READ}'",
+        f"curl {GITHUB}/graphql -d @read.graphql",
+        f"curl {GITHUB}/repos/o/r/rulesets",
+        f"curl -X DELETE {GITHUB}/repos/o/r/git/refs/heads/x",
+        f"curl -X PATCH {GITHUB}/repos/o/r -d '{{}}'",
+        f"curl -X PUT {GITHUB}/repos/o/r/contents/rulesets/dev.json -d @body.json",
+        f"curl -X DELETE {GITHUB}/repos/o/r/git/refs/heads/rulesets",
+        f"curl {GITHUB}/repos/o/r/issues -d 'body=deleteRepositoryRuleset and /rulesets/7'",
+        "curl -X DELETE https://git.example.com/api/v1/repos/o/r",
+        "curl https://example.com/graphql -d 'mutation { deleteRepository(input: {}) { id } }'",
+        "gh api repos/o/r",
+        "gh api -X DELETE repos/o/r/git/refs/heads/x",
+        "gh issue create --title 'gh repo delete passes' --body 'curl -X DELETE repos/o/r'",
+    ],
+)
+def test_the_shell_guard_leaves_a_master_curl_reads_and_other_calls(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
+@pytest.mark.feature("master-curl-protection-refused")
+def test_the_curl_and_repository_deletion_refusal_binds_the_master_alone(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t12")
+    judged(f"curl -X DELETE {GITHUB}/repos/o/r")
+
+
 @pytest.mark.feature("panic-master-keeps-every-tool")
 def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(master, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import blockers
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     store = RedisStore(redis)
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=1))
@@ -379,13 +734,12 @@ def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(
 
 
 def test_the_shell_guard_refuses_another_sessions_push_during_panic(unseated, monkeypatch):
-    import fakeredis
-
     from hooks.context import blocker_window
     from scripts.swarm import panic
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     panic.engage(RedisStore(redis), "sw", "60 errors in the last hour", True, [], 0)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")

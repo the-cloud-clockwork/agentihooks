@@ -20,12 +20,11 @@ START = 1_800_000_000_000
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("HOME", str(tmp_path))
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 

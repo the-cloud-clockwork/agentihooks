@@ -1,5 +1,7 @@
 import zipfile
 
+import pytest
+
 from tests.test_clean_install_version import REPO, _tagged_wheel
 
 
@@ -11,6 +13,7 @@ def _packaged_dot_claude_files():
     }
 
 
+@pytest.mark.network
 def test_built_wheel_ships_every_packaged_dot_claude_file(tmp_path):
     expected = _packaged_dot_claude_files()
     with zipfile.ZipFile(_tagged_wheel(tmp_path)) as wheel:

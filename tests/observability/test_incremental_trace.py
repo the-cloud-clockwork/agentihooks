@@ -668,6 +668,8 @@ def test_atomic_progress_uses_same_filesystem_and_syncs(export, monkeypatch):
     monkeypatch.setattr(tempfile, "NamedTemporaryFile", temporary)
     monkeypatch.setattr(agent_trace.os, "fsync", fsync)
     agent_trace._save_progress("session", {"text": "ñ"})
+    assert not synced
+    agent_trace._sync_progress("session")
     assert created == [{"mode": "w", "dir": cursor.parent, "delete": False}]
     assert len(synced) == 2
     assert cursor.read_text() == '{"text": "ñ"}'

@@ -1,0 +1,11 @@
+{
+  "id": "quota-step-failure-keeps-the-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "A quota step that ran out of time, got no reply from the CPU worker in time or whose swarm settings or panic state changed names itself in the pass actions and in the log, and the dispatcher seat and settle steps after it run on the last stored quota decision.",
+  "seam": "steps.place._quota_notice",
+  "tests": [
+    "tests/tick/steps/test_quota_notice.py::test_a_quota_step_out_of_time_or_overtaken_leaves_the_pass_on_the_stored_decision",
+    "tests/tick/steps/test_quota_notice.py::test_any_other_quota_step_error_still_ends_on_the_pass"
+  ]
+}

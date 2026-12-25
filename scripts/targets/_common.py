@@ -565,7 +565,7 @@ def write_persona(dst: Path, managed_text: str, managed_header: str, managed_foo
         existing = dst.read_text()
         if managed_header in existing:
             if managed_footer in existing:
-                operator_tail = existing.split(managed_footer, 1)[1]
+                operator_tail = existing.split(managed_footer, 1)[1].removeprefix("\n")
             else:
                 backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
                 shutil.copy2(dst, backup)

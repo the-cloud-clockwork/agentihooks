@@ -37,6 +37,7 @@ JOB_PAGE = 100
 SERVER_ERROR = re.compile(r"HTTP 5\d\d")
 SERVER_ATTEMPTS = 3
 SERVER_BACKOFF = 5
+RECORD_S = 150
 
 
 class UnusableRecord(ValueError):
@@ -46,7 +47,8 @@ class UnusableRecord(ValueError):
 def _api(endpoint: str, timeout: int = 60) -> bytes:
     for attempt in range(SERVER_ATTEMPTS):
         try:
-            return cast(bytes, gh_api([endpoint], timeout=timeout).stdout)
+            limit = RECORD_S if endpoint.endswith("/zip") else timeout
+            return cast(bytes, gh_api([endpoint], timeout=limit).stdout)
         except subprocess.CalledProcessError as error:
             stderr = error.stderr.decode()
             print(stderr, file=sys.stderr)
@@ -113,7 +115,7 @@ def _manifest(data: bytes) -> dict[str, Any]:
 
 def _recorded(run: dict[str, Any], repository: str) -> bool:
     return (
-        run["event"] == "push"
+        run["event"] in ("push", "workflow_dispatch")
         and run["head_branch"] == "dev"
         and run["status"] == "completed"
         and run["path"] == ".github/workflows/test.yml"
@@ -129,6 +131,20 @@ def _artifacts(endpoint: str) -> tuple[list[dict[str, Any]], int]:
         if len(listed) < ARTIFACT_PAGE:
             return found, page
     return found, ARTIFACT_PAGES
+
+
+def _record(actions: str, artifact: int) -> bytes:
+    """A record's archive, from the folder ``DEP_RECORDS`` names when an earlier job left it there, else downloaded
+    and left in that folder."""
+    folder = os.environ.get("DEP_RECORDS")
+    held = Path(folder) / f"{artifact}.zip" if folder else None
+    if held is not None and held.is_file():
+        return held.read_bytes()
+    data = _api(f"{actions}/artifacts/{artifact}/zip")
+    if held is not None:
+        held.parent.mkdir(parents=True, exist_ok=True)
+        held.write_bytes(data)
+    return data
 
 
 def _usable(
@@ -147,7 +163,7 @@ def _usable(
             tally["unavailable"] += 1
             continue
         jobs = pool.submit(read_jobs, f"{actions}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", JOB_PAGE)
-        download = pool.submit(_api, f"{actions}/artifacts/{kept[0]['id']}/zip")
+        download = pool.submit(_record, actions, kept[0]["id"])
         tally["requests"] += 2
         passed = {job["name"] for job in jobs.result() if job["conclusion"] == "success"}
         if not (UNIT_JOBS <= passed or COPY_JOB in passed):
@@ -180,10 +196,7 @@ def find_record(repository: str, before: str) -> tuple[dict[str, Any], dict[str,
             if tally["requests"] + PAGE_REQUESTS > REQUESTS:
                 break
             listed = json.loads(
-                _api(
-                    f"{actions}/workflows/test.yml/runs?branch=dev&event=push&status=completed"
-                    f"&per_page={CANDIDATES}&page={page}"
-                )
+                _api(f"{actions}/workflows/test.yml/runs?branch=dev&status=completed&per_page={CANDIDATES}&page={page}")
             )["workflow_runs"]
             tally["requests"] += 1
             runs = [

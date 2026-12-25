@@ -31,6 +31,7 @@ from scripts.instruction_register import cli as instructions
 from scripts.instruction_register.fakes import MemorySource
 from scripts.instruction_register.model import Instruction
 from scripts.instruction_register.redis_store import RedisVectorStore
+from scripts.storage.errors import StoreGone
 from scripts.swarm_v2.api import health
 from scripts.swarm_v2.standby import Standby
 from tests.codex_fakes import BAO_URL
@@ -207,7 +208,7 @@ def test_readiness_fails_once_nats_is_gone(swarm: StoreClient, asked: list[str])
 
     assert readiness.available(swarm)
     records = Mock()
-    records.get.side_effect = Unreachable("nats is unreachable")
+    records.get.side_effect = StoreGone("nats is unreachable")
     swarm.store.records = records
     assert not readiness.available(swarm)
     assert asked == []
@@ -399,6 +400,29 @@ def test_an_item_is_sent_and_a_real_hook_delivers_it(swarm: StoreClient, asked: 
     assert "carry on without Redis" in hooked(tmp_path, json.dumps(call), **worker)
 
 
+def relayed(home: Path, swarm: StoreClient) -> list[tuple[str, str]]:
+    """What the relay script of a stopping session sent. One that gave up on a slow NATS is run again."""
+    call = {"hook_event_name": "Stop", "session_id": "s1", "last_assistant_message": "finished"}
+    relaying = {"AGENTICORE_CORRELATION_ID": "c1", "AGENTICORE_EVENT_STREAM": "1", "REDIS_KEY_PREFIX": "proof"}
+    for _ in range(5):
+        run(home, "hooks/observability/event_relay.py", given=json.dumps(call), **relaying)
+        sent = [(row["event_type"], row["content"]) for _, row in swarm.xrange("proof:events:c1")]
+        gave_up = [*(home / ".agentihooks" / "swarm").glob("nats-*")]
+        if not gave_up:
+            return sent
+        swarm.delete("proof:events:c1")
+        for mark in gave_up:
+            mark.unlink()
+    return []
+
+
+@pytest.mark.feature("swarm-without-redis")
+def test_the_event_relay_script_sends_its_events_to_nats(swarm: StoreClient, asked: list[str], tmp_path: Path) -> None:
+    assert relayed(tmp_path, swarm) == [("assistant_text", "finished"), ("done", "")]
+    assert 0 < swarm.ttl("proof:events:c1") <= 3600
+    assert asked == []
+
+
 @pytest.mark.feature("swarm-without-redis")
 def test_the_instructions_command_reads_the_register_in_nats(swarm: Any, asked: list[str]) -> None:
     RedisVectorStore(swarm).put("rules", Instruction("old", "old rule"), (1.0, 0.0))
@@ -423,7 +447,8 @@ def test_the_ways_into_the_store_take_no_url(
     assert scope.member({**member, "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == "m1"
     assert scope.member({**member, "AGENTIHOOKS_HIVE_ID": "", "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == ""
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
-    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == ""
+    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == "m1"
+    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": "redis"}) == ""
     assert config.REDIS_URL_ENV not in config.required_names()
     started = Mock()
     monkeypatch.setattr(scheduler_service.subprocess, "Popen", started)
@@ -444,7 +469,7 @@ def test_the_live_check_reads_the_keys_with_no_redis(
     assert swarm_without_redis.main() == 0
     assert "still needs one" in capsys.readouterr().out
     monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
-    with pytest.raises(Unreachable):
+    with pytest.raises(StoreGone):
         swarm_without_redis.main()
     assert asked == []
 

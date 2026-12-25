@@ -35,7 +35,7 @@ class TestClaude:
 
     def test_own_legacy_entry_is_replaced_and_toggles_carried(self, monkeypatch):
         self._seed(OURS)
-        monkeypatch.setattr(install, "_build_mcp_config", lambda cats: {"mcpServers": {MCP_SERVER_NAME: OURS}})
+        monkeypatch.setattr(install, "_build_mcp_config", lambda: {"mcpServers": {MCP_SERVER_NAME: OURS}})
         install._install_user_mcp("p")
         data = json.loads(install._CLAUDE_JSON.read_text())
         assert "hooks-utils" not in data["mcpServers"]
@@ -73,7 +73,7 @@ class TestCodex:
         adapter.register_hooks_utils("default")
         table = adapter._load_toml(home / "config.toml")["mcp_servers"]
         assert "hooks-utils" not in table
-        assert list(table[MCP_SERVER_NAME]["args"]) == ["-m", "hooks.mcp"]
+        assert table[MCP_SERVER_NAME]["url"] == "http://localhost:8642/mcp"
         assert "keep" in table
 
 

@@ -15,9 +15,9 @@ NOW = FIXTURE["now_ms"]
 
 
 def new_store(slug):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, ".", 0, 0, state="running"))
     return store
 

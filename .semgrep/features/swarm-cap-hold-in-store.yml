@@ -1,0 +1,23 @@
+rules:
+  - id: feature-swarm-cap-hold-in-store
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The swarm store records the hold of a lane cap in the same write as the cap, so every client that sets a cap
+      holds it. Pass the cap alone, and as a default to RedisStore.apply when no operator set it. Only the swarm config that
+      create_config builds states a hold itself.
+    patterns:
+      - pattern-either:
+          - pattern: $CALL(..., caps_pinned=$VALUE, ...)
+          - pattern: $CALL(..., plan_cap_held=$VALUE, ...)
+          - pattern: $CALL(..., review_cap_held=$VALUE, ...)
+          - pattern-regex: '"(caps_pinned|plan_cap_held|review_cap_held)":'
+      - pattern-not-inside: |
+          def create_config(...):
+              ...
+    paths:
+      include:
+        - /scripts/
+        - '*.test.py'
+      exclude:
+        - /scripts/swarm/store.py

@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:87c942eb818793bf64e11def65bb7b97cfc965c0139a203d1fa0dbf0df7b065b": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: Immediately before this missing comprehension, terminal exhausts zip(urls, entries, strict=True) over the same stable lists. A mismatch already raises before the mutation is reached; otherwise equal-length lists make strict=False produce the same pairs and missing set. Current StateStore implementations also preserve input cardinality and order."
+  }
+}

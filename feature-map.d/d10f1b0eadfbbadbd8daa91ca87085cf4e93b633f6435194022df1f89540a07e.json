@@ -1,0 +1,15 @@
+{
+  "id": "hub-admission-releases-on-error",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-admit-release-on-seed-error",
+  "behaviour": "When any step of a hub admission after the ledger mark raises, from the pending life through the continuation, the seeds, the stack base and the transfer to the preempt note, the admission releases the claim, ends the execution, forgets the kept admission and returns the ledger row to open before the error reaches the hive, so no starting agent stays without a harness, profile, account or launch check and the next ask is admitted. A launch check that cannot be written stores no claim and no execution, since the three are one write. A release the ledger cannot take keeps the admission, so the hive's reopen frees the task.",
+  "seam": "Admission.admit when a step after the claim raises",
+  "tests": [
+    "tests/hub/test_admission_release.py::test_a_step_that_raises_after_the_claim_releases_it_and_the_next_ask_is_admitted",
+    "tests/hub/test_admission_release.py::test_a_release_the_ledger_cannot_take_keeps_the_admission_so_the_hives_reopen_frees_the_task",
+    "tests/hub/test_admission_release.py::test_a_launch_check_that_cannot_be_written_stores_no_claim_and_no_execution"
+  ],
+  "rules": [
+    "admission-step-skips-release"
+  ]
+}

@@ -86,9 +86,9 @@ def seat_master(
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for slug, scratch in ((SCRATCH, True), (LIVE, False), ("proof-abc123-eng-2", False), ("scratch-swarm", True)):
         store.create(
             SwarmConfig(slug, str(tmp_path), max_eng=0, max_ci=0, max_plan=0, scaling=MANUAL_SCALING, scratch=scratch)

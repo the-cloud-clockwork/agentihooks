@@ -357,15 +357,14 @@ def test_call_the_recycle_gate_denies_after_recording_it_is_ended(tmp_path, monk
 
 
 def test_turn_end_drops_calls_a_denied_call_left_open(tmp_path, monkeypatch):
-    import fakeredis
-
     from hooks.context import swarm_heartbeat
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path)
     environ = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": "master@sw-1"}
     activity.record("Bash", {}, environ, None, 1, call_id="toolu_denied")
     activity.record("Bash", {}, environ, None, 2, call_id="toolu_other")
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     swarm_heartbeat.beat("working", environ, redis, 3)
     assert activity.open_calls("sw", "master@sw-1") == ["toolu_denied", "toolu_other"]
     swarm_heartbeat.beat("idle", environ, redis, 4)

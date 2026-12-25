@@ -1,6 +1,6 @@
 """Version Guard — blocks AI from modifying version fields in project files.
 
-Version bumping should be handled by CI/CD workflows (release.yml),
+Versions are set by CI when it promotes a release,
 not by the AI editing pyproject.toml, package.json, Cargo.toml, etc.
 
 Raises BlockAction when Edit or Write targets a project manifest file
@@ -256,6 +256,6 @@ def _refuse(filename: str) -> None:
     hint = _TAG_SWITCH_HINT if filename == "pyproject.toml" else ""
     raise BlockAction(
         f"BLOCKED: Version field modification in {filename} is not allowed. "
-        "Version bumping is handled by the release workflow (gh workflow run release.yml -f bump=patch|minor|major). "
+        "In agentihooks, CI tags and versions the release when it promotes dev to main. "
         f"Do not edit version fields manually.{hint}"
     )

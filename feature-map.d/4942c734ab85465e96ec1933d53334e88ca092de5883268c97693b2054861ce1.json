@@ -2,8 +2,8 @@
   "id": "seat-brief",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-read-brief",
-  "behaviour": "agentihooks seat brief prints the caller's seat culture, handoff, latest recap, canon and newest own learned notes, in that order, culture, handoff, recap and canon whole and only the newest own notes within a byte budget, with an omitted count naming the notes read command, under plain labels, from the swarm Redis seat store for a swarm seat or from the quick seat files for a quick seat, with corrected swarm learned notes withheld as in priming and the quick recap derived from the handoff; a standalone session gets one no seat line and exit 0, a swarm seat whose live handoff was cleared reads the handoff its transfer kept; a missing quick seat file reads as none; a file read failure or a failed store read in seat notes exits 1, while seat brief reports a store outage and exits 0. The swarm priming lines, the quick openings and the seat notes reminder name the command. A seated opening or resumed continuation carries no handoff, culture, recap or learned body, only the runtime envelope, open orders, one brief instruction and the exact normalized confirmation of a transfer that carries a handoff; a seatless task keeps that transfer as history but gets no confirmation, because the confirm command needs the seat's swarm.",
-  "seam": "scripts.seat_brief.main, scripts.swarm.prompt.priming_lines and seated builders, scripts.handoff.transfers.priming, scripts.swarm.resume._attempt, scripts.swarm.priming_trace.rows, scripts.quick.seeds.opening and hooks.context.seat_notes.reminder",
+  "behaviour": "agentihooks seat brief prints the caller's seat culture, handoff, latest recap, canon and newest own learned notes, in that order, culture, handoff, recap and canon whole and only the newest own notes within a byte budget, with an omitted count naming the notes read command, under plain labels, from the swarm Redis seat store for a swarm seat or from the quick seat files for a quick seat, with corrected swarm learned notes withheld as in priming and the quick recap derived from the handoff; a standalone session gets one no seat line and exit 0, a swarm seat whose live handoff was cleared reads the handoff its transfer kept; a missing quick seat file reads as none; a file read failure or a failed store read in seat notes exits 1, while seat brief reports a store outage and exits 0. The swarm priming lines and the quick openings name the command. A seated opening or resumed continuation carries no handoff, culture, recap or learned body, only the runtime envelope, open orders, one brief instruction and the exact normalized confirmation of a transfer that carries a handoff; a seatless task keeps that transfer as history but gets no confirmation, because the confirm command needs the seat's swarm.",
+  "seam": "scripts.seat_brief.main, scripts.swarm.prompt.priming_lines and seated builders, scripts.handoff.transfers.priming, scripts.swarm.resume._attempt, scripts.swarm.priming_trace.rows and scripts.quick.seeds.opening",
   "tests": [
     "tests/swarm/test_compact_priming.py::test_every_seated_builder_defers_continuity_to_one_brief",
     "tests/swarm/test_compact_priming.py::test_growing_continuity_does_not_grow_any_opening",
@@ -42,7 +42,6 @@
     "tests/seat_brief/test_seat_brief.py::test_every_quick_opening_names_the_seat_brief_command",
     "tests/seat_brief/test_learned_scope_reader.py::test_a_seat_reads_its_own_notes_and_the_canon_and_insight_of_other_seats",
     "tests/quick/test_seat_paths.py::test_a_quick_seat_keeps_its_handoff_and_learned_notes_in_its_seat_folder",
-    "tests/quick/test_seat_paths.py::test_creating_a_quick_folder_leaves_every_seat_file_a_reader_opens",
-    "tests/test_seat_notes.py::test_the_line_names_the_seat_brief_command"
+    "tests/quick/test_seat_paths.py::test_creating_a_quick_folder_leaves_every_seat_file_a_reader_opens"
   ]
 }

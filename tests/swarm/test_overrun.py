@@ -43,9 +43,9 @@ class Ledger:
 
 class Swarm:
     def __init__(self, task=None, live=True, retires=True, agent=None):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "/repo", 1, 1))
         self.ledger = Ledger(task or {})
         self.retired, self.retires = [], retires

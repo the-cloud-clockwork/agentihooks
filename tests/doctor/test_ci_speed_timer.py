@@ -20,9 +20,9 @@ QUEUED = 'ci-queue-age-unconfirmed/["anton-oss", "self-hosted"]'
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(DOCTOR, "/repo", 1, 0, state="drained", template="doctor"))
     store.set_peer(DOCTOR, WATCHED)
     monkeypatch.setattr(cli.detect, "readers", lambda *args, **kwargs: {})

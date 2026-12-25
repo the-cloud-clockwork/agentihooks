@@ -58,7 +58,6 @@ def test_a_reap_pass_times_each_live_agent_inside_the_reap_step(
     inside = [row for row in inside if row["started"] + row["wall_s"] <= reap["started"] + reap["wall_s"]]
     pass_wide = [timing.named(tick_module._live_names), timing.named(legacy_agents)]
     per_agent = [
-        timing.named(tick_module._acknowledging),
         timing.named(tick_module._remote_gone_reason),
         timing.named(tick_module._restore_owner),
         timing.named(tick_module._observe),
@@ -67,7 +66,10 @@ def test_a_reap_pass_times_each_live_agent_inside_the_reap_step(
     agent = seated.name
     named = {row["step"] for row in inside if row["step"] in pass_wide + per_agent and row.get("agent") == agent}
     assert sorted(named) == sorted(per_agent)
-    assert [sorted(row) for row in inside if row["step"] in pass_wide] == [sorted(reap)] * 2
+    if_it_asked_the_store = {"store_calls", "store_s"}
+    assert [row.keys() - if_it_asked_the_store for row in inside if row["step"] in pass_wide] == [
+        reap.keys() - if_it_asked_the_store
+    ] * 2
     assert "agent" not in reap
 
 
@@ -141,10 +143,8 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from scripts.gates import log as gate_log
-    from scripts.hive import scope
     from scripts.swarm import automated_gc, ledger_probe, outage, resume
     from scripts.swarm import idle as idle_state
-    from scripts.swarm.naming import NameRegistry
 
     ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
     seated = seat_launched(store, ledger, "sw", "t1", hive_id(), Launched(1_000, runtime))
@@ -167,8 +167,6 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
         timing.named(outage.open_records),
         timing.named(idle_state.heartbeat),
         timing.named(idle_state.wait),
-        timing.named(NameRegistry.resolve),
-        timing.named(scope.readings),
         timing.named(tick_module._operator_at_pane),
         timing.named(ledger_probe.holding),
         timing.named(automated_gc.owned),
@@ -177,3 +175,17 @@ def test_an_idle_watch_times_each_read_inside_the_watch_step(
         timing.named(resume.recovery_holds),
     ]
     assert [part for part in parts if part not in inside] == []
+
+
+def test_a_reap_pass_times_the_batched_agent_reads_that_resolve_names_and_prefixes(
+    store: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import agent_reads
+
+    ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
+    seat_launched(store, ledger, "sw", "t1", hive_id(), Launched(1_000, runtime))
+    tick("sw", store, ledger, runtime, now_ms=1_000)
+    capsys.readouterr()
+    with timing.tick("sw"):
+        tick("sw", store, ledger, runtime, now_ms=2_000)
+    assert timing.named(agent_reads.load) in {row["step"] for row in finished(capsys)}

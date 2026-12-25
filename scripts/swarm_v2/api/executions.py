@@ -7,8 +7,8 @@ from uuid import uuid4
 
 from redis import Redis
 from redis.client import Pipeline
-from redis.exceptions import RedisError, WatchError
 
+from scripts.storage.errors import Changed, StoreError
 from scripts.swarm import held_key, lease
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2 import contracts
@@ -73,7 +73,7 @@ class ExecutionsAPI:
                 return 200, self.credential(renewal[1], token)
         except GrantRefused as error:
             return STATUS[error.error_class], error.detail()
-        except RedisError:
+        except StoreError:
             return 503, GrantRefused("dependency_unavailable", "the execution store is unavailable").detail()
         return 404, GrantRefused("invalid_request", "no such execution endpoint").detail()
 
@@ -134,7 +134,7 @@ class ExecutionsAPI:
         try:
             yield
         finally:
-            with suppress(RedisError):
+            with suppress(StoreError):
                 held_key.drop(self.store.redis, key, holder)
 
     def _bind(self, registration: Registration, authority: dict) -> None:
@@ -179,7 +179,7 @@ class ExecutionsAPI:
                     pipe.hset(key, claim.execution_id, json.dumps(accepted))
                     pipe.execute()
                     return ack
-                except WatchError:
+                except Changed:
                     continue
         raise GrantRefused("dependency_unavailable", "heartbeats kept changing; the heartbeat was not recorded")
 

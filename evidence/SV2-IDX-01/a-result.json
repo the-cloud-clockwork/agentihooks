@@ -62,7 +62,7 @@
     "preview": {
       "complete": false,
       "omitted_chars": 27619,
-      "session_uid": "swarm-fixture:claude:worker-a:session-long"
+      "session_uid": "agentihooks:swarm-fixture:claude:worker-a:session-long"
     },
     "text_chars": 31608,
     "worker_folder_deleted": true

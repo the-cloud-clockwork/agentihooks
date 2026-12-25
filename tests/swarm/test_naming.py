@@ -17,9 +17,9 @@ HERDR_NAME = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -405,10 +405,10 @@ def test_names_with_an_empty_list_reads_no_records(store, redis, monkeypatch):
 
 
 def test_resolve_many_keeps_every_name_when_redis_fails(redis, monkeypatch, caplog):
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     def down(keys):
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(redis, "mget", down)
     assert naming.NameRegistry(redis).resolve_many(["a", "b"]) == {"a": "a", "b": "b"}

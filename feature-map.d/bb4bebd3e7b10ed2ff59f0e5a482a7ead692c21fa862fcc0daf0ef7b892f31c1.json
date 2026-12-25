@@ -1,0 +1,16 @@
+{
+  "id": "mutation-stats-round-fits-its-budget",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-baseline",
+  "behaviour": "A mutation statistics shard collects the selected test ids on all its workers, reports that time as its own phase, and stops saving its statistics cache at a fixed limit, so a round whose tests all passed is not ended by the time budget. Every worker count gives the same ids in the same order, and a stopped save still returns every collected result. A part collects ids only for the test files heavy enough to split, keeps the others whole, and weighs a test without a recorded time at the recorded mean. Its mutated copy holds one mutant for each function, so the processes that load it fit in the runner's memory; the mutation shards keep every mutant.",
+  "seam": "collect_test_ids, split_entries, estimated_seconds and load_or_collect_stats and selected_mutants in scripts/ci_mutation/selection.py, and SAVE_SECONDS in collect_cached_stats of scripts/ci_mutation/stats_cache.py",
+  "tests": [
+    "tests/test_ci_mutation_stats_round.py::test_several_workers_collect_the_ids_one_worker_collects",
+    "tests/test_ci_mutation_stats_round.py::test_a_cache_save_past_its_limit_keeps_every_collected_result",
+    "tests/test_ci_mutation_stats_round.py::test_a_part_collects_the_ids_of_heavy_files_only_and_still_divides_every_test",
+    "tests/test_ci_mutation_stats_round.py::test_a_test_without_a_recorded_time_weighs_the_recorded_mean",
+    "tests/test_ci_mutation_stats_round.py::test_the_ids_of_a_heavy_file_without_a_recorded_time_spread_over_the_parts",
+    "tests/test_ci_mutation_stats_round.py::test_the_statistics_copy_holds_one_mutant_for_each_function_a_shard_mutates",
+    "tests/test_ci_mutation_stats_round.py::test_a_function_changed_away_from_its_first_mutant_still_records_its_tests"
+  ]
+}

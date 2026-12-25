@@ -176,9 +176,9 @@ def test_api_disabled_liveness_command_stays_live_while_redis_refuses_inside_the
 def test_api_disabled_liveness_command_fails_on_a_lapsed_lease_once_redis_answers(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 2, 0))
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
     monkeypatch.setattr("scripts.swarm.controller.connect", lambda: store)

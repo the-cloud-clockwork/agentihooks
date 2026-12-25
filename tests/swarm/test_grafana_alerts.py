@@ -257,6 +257,6 @@ def test_a_failed_read_changes_nothing(redis, monkeypatch):
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()

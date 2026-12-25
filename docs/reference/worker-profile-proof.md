@@ -133,8 +133,7 @@ positive, repeated positive, rejection, recovery, rollback and noexec cases.
 The script archives committed `HEAD`, so uncommitted fixture edits do not enter
 the proof.
 
-The workflow sets `WORKER_SCANNER_CACHE` for scanner reuse and may pass
-`WORKER_LAYERS` for image layer reuse. `WORKER_KEEP_IMAGE` retains a tagged image
+The workflow sets `WORKER_SCANNER_CACHE` for scanner reuse. `WORKER_KEEP_IMAGE` retains a tagged image
 for a later proof step. None of these controls changes registry polling, child
 detection or the exit budget. No account credential is needed for the offline
 Codex replay.

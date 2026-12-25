@@ -1,0 +1,11 @@
+{
+  "id": "measured-dev-run-may-have-copied-its-units",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-push-reuse-one-job",
+  "behaviour": "A dev run from before the gate that copied its queue run's units in one job still counts as a measured run for the duration lookups and the test plan, and only when that copy passed.",
+  "seam": "The dev run lookups of the select and coverage ratchet jobs and scripts.ci_test_plan.find_record",
+  "tests": [
+    "tests/test_ci_baseline_lookup.py::test_lookup_accepts_a_dev_push_run_that_copied_its_queue_units_in_one_job",
+    "tests/test_ci_test_plan.py::test_a_dev_run_that_copied_its_queue_units_in_one_job_is_a_record_only_when_the_copy_passed"
+  ]
+}

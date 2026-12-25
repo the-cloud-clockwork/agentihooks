@@ -1,0 +1,10 @@
+{
+  "id": "state-store-starts-tls-at-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-latency",
+  "behaviour": "A process that opens the swarm's state store over TLS starts the handshake at once and does not wait for the server's greeting, so a ledger command resolves its agent name without that wait. A server that greets first makes the handshake fail at once; the process then connects the usual way, and the next ones on the host do so directly for ten minutes.",
+  "seam": "scripts.events.state._root over scripts.events.tls_first.opened, shared with scripts.inbox.hook_records._connected",
+  "tests": [
+    "tests/inbox/test_hook_connections_nats.py::test_the_state_store_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first"
+  ]
+}

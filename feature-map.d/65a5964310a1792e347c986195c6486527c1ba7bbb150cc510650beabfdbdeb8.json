@@ -1,0 +1,14 @@
+{
+  "id": "hive-setup-home-settings",
+  "origin": "inventory",
+  "behaviour": "Hive setup also publishes a fixed list of agent settings a hive reads from the env file of the home folder, with the value of that file and not of the running agent. A name the file lacks is reported by name and stops nothing else, and no value is printed.",
+  "seam": "The hive settings record in OpenBao and the report of hive setup",
+  "tests": [
+    "tests/hive/test_setup.py::test_setup_publishes_the_fixed_names_from_the_home_file_and_never_shows_a_value",
+    "tests/hive/test_setup.py::test_a_name_the_home_file_lacks_is_named_and_the_others_are_still_published",
+    "tests/hive/test_setup.py::test_a_local_address_in_the_home_file_is_left_out_with_its_reason",
+    "tests/hive/test_setup.py::test_the_home_file_wins_over_the_process_for_a_name_the_agentihooks_folder_also_lists",
+    "tests/hive/test_setup.py::test_a_home_value_that_refers_to_another_name_is_left_out_and_never_filled_from_the_process",
+    "tests/hive/test_setup.py::test_the_home_names_are_the_fixed_list_and_none_belongs_to_the_workstation_alone"
+  ]
+}

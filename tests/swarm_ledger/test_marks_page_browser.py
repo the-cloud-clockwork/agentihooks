@@ -21,8 +21,9 @@ __all__ = ["browser"]
 
 
 @pytest.mark.feature("ledger-page-row-marks")
-@pytest.mark.parametrize(("field", "before", "after"), [("enhances", "t00001", "t00002"), ("rank", "normal", "urgent")])
-def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
+@pytest.mark.parametrize(("field", "before", "after"), [("rank", "normal", "urgent")])
+@pytest.mark.browser
+def test_row_marks_survive_real_open_paging_and_a_focus_refresh(
     browser: Any, field: str, before: str, after: str
 ) -> None:
     state = ledger_state(
@@ -34,7 +35,7 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
                     "title": f"Task {n}",
                     "state": "open",
                     "lane": "eng",
-                    "marks": {"frozen": n % 2 == 0, "held": n % 2 == 1},
+                    "marks": {"held": n % 2 == 1},
                 }
                 for n in range(40)
             ],
@@ -43,9 +44,6 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
     )
     changed = state["tasks"][21]
     changed[field] = before
-    if field == "enhances":
-        changed["lane"] = "plan"
-    state["tasks"][2]["marks"] = {"frozen": False, "held": False}
     reads = []
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
 
@@ -90,14 +88,14 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
     tab.goto(PAGE_URL)
     loaded(tab)
     tab.click("#tasks-box > summary")
-    expect(tab.locator("#item-tasks-t00000")).to_have_class(re.compile(r"\bfrozen\b"))
+    expect(tab.locator("#item-tasks-t00000")).not_to_have_class(re.compile(r"\bheld\b"))
     expect(tab.locator("#item-tasks-t00001")).to_have_class(re.compile(r"\bheld\b"))
     tab.locator('button[data-open="tasks"]').click()
-    expect(tab.locator("#item-tasks-t00020")).to_have_class(re.compile(r"\bfrozen\b"))
+    expect(tab.locator("#item-tasks-t00020")).not_to_have_class(re.compile(r"\bheld\b"))
     expect(tab.locator("#item-tasks-t00021")).to_have_class(re.compile(r"\bheld\b"))
     for value, is_held in ((after, False), (before, True)):
         changed[field] = value
-        changed["marks"] = {"frozen": False, "held": is_held}
+        changed["marks"] = {"held": is_held}
         raw = {key: value for key, value in changed.items() if key != "marks"}
         deliver({"tasks": {"u": [raw]}}, {"tasks": {"u": [changed["id"]], "gone": []}})
         row = tab.locator("#item-tasks-t00021")
@@ -106,9 +104,9 @@ def test_row_marks_survive_real_open_paging_and_a_freeze_refresh(
         else:
             expect(row).not_to_have_class(re.compile(r"\bheld\b"))
     for row in state["tasks"]:
-        row["marks"] = {"frozen": False, "held": False}
+        row["marks"] = {"held": False}
     deliver({"freezes": {"v": []}}, {})
-    expect(tab.locator("#item-tasks-t00020")).not_to_have_class(re.compile(r"\bfrozen\b"))
+    expect(tab.locator("#item-tasks-t00001")).not_to_have_class(re.compile(r"\bheld\b"))
     expect(tab.locator("#item-tasks-t00021")).not_to_have_class(re.compile(r"\bheld\b"))
     assert reads == []
     context.close()

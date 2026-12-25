@@ -1,0 +1,11 @@
+{
+  "id": "lab-unit-path-holds-image-tools",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
+  "behaviour": "A CI lab test unit and a CI lab mutation unit find the tools the worker image installs in /usr/local/bin, nats-server among them, after the unit's venv and before the system folders, on a tool path one function names, and a mutation unit receives no other new variable.",
+  "seam": "scripts.ci_lab.run_tests._environment and scripts.ci_lab.executors._run",
+  "tests": [
+    "tests/ci_lab/test_stale_selection.py::test_a_unit_finds_the_tools_the_worker_image_installs",
+    "tests/ci_lab/test_executors.py::test_a_mutation_unit_receives_the_tool_path_of_a_test_unit_and_no_other_new_variable"
+  ]
+}

@@ -1,0 +1,47 @@
+rules:
+  - id: feature-quota-refreshed-notice
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, no agent works by an old quota warning: the prompt step tells a quota refresh before the
+      quota numbers and directives, the tool call hooks tell it to the main conversation, and the status line hands
+      over the model time, so a repaint never makes an old reading new.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def _prompt_steps(...):
+                ...
+          - pattern-not: |
+              def _prompt_steps(...):
+                ...
+                run("quota_refresh", _inject_quota_refresh, ...)
+                ...
+                run("quota_policy", ...)
+                ...
+      - patterns:
+          - pattern: |
+              def _inject_after_tool(...):
+                ...
+          - pattern-not: |
+              def _inject_after_tool(...):
+                ...
+                _inject_quota_refresh($SESSION, $AGENT)
+                ...
+      - patterns:
+          - pattern: |
+              def _session_blocks(...):
+                ...
+          - pattern-not: |
+              def _session_blocks(...):
+                ...
+                return [..., *_quota_refresh_blocks($SESSION, $AGENT), ...]
+      - patterns:
+          - pattern: record_rate_limits($SESSION, $LIMITS, ...)
+          - pattern-not: record_rate_limits(..., api_ms=$MS, ...)
+          - pattern-inside: |
+              def main(...):
+                ...
+    paths:
+      include:
+        - /hooks
+        - '*.test.py'

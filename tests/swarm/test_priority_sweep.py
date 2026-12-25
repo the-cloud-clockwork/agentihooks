@@ -15,7 +15,7 @@ ASK = "Pick the port for the demo server."
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "LEDGER_DIR", tmp_path)
     monkeypatch.setenv("LEDGER_DIR", str(tmp_path))
@@ -29,7 +29,7 @@ def env(monkeypatch, tmp_path):
     assert new_ledger.create(SLUG, content)
     ledger = FileLedger()
     ledger.add_task(SLUG, {"task": "t1", "title": "Ship the demo", "lane": "eng"}, "init-swarm")
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True)), ledger
+    return RedisStore(StoreDouble()), ledger
 
 
 class Judge:
@@ -320,9 +320,7 @@ def test_a_master_relay_with_a_verified_operator_quote_clears_a_merge_approval(
         ("tasks/t1", {"state": "blocked"}, False),
         ("followups/f1", {"needs_operator": True}, True),
         ("followups/f1", {}, False),
-        ("phases/p1", {"review": {"escalated": True}}, True),
-        ("phases/p1", {"review": {"escalated": False}}, False),
-        ("phases/p1", {"review": None}, False),
+        ("phases/p1", {"review": {"escalated": True}}, False),
         ("phases/p1", {}, False),
     ],
 )
@@ -526,9 +524,9 @@ def write(rev, target, text=None, kind="comment added", by="operator", at=10, wi
 
 
 def dict_pass(rows, events=(), judge=None, github=no_github, **lists):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.set(store.key("d", priority_sweep.CURSOR), 0)
     doc = {"phases": [], "questions": [], "followups": [], "tasks": [], **lists}
     doc["_meta"] = {"rev": 99, "events": list(events)}
@@ -672,10 +670,10 @@ class TimedLedger(ledger_client.LedgerClient):
 @pytest.mark.wall_clock
 @pytest.mark.feature("priorities-sweep-budget")
 def test_a_thousand_stale_priorities_clear_inside_the_step_floor() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     count = 1000
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.set(store.key("d", priority_sweep.CURSOR), 0)
     tasks = [{"id": f"t{n}", "state": "done"} for n in range(count)]
     doc = {"tasks": tasks, "priorities": [row(f"tasks/t{n}") for n in range(count)], "_meta": {"rev": 1, "events": []}}

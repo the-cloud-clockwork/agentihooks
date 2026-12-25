@@ -241,11 +241,10 @@ def test_a_failed_swarm_tick_still_raises():
 
 
 def test_release_all_releases_each_held_tick_lock_once():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     held = lease.acquire(store, "sw", "host")
     token = controller.take_tick_lock(store, "sw", held, 600_000)
     tick_stop.hold(token, lambda: controller.release_tick_lock(store, "sw", token))

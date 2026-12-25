@@ -30,9 +30,9 @@ STARTED = "status=started\nroute_status=routed\npane_id=w2:p9\naccount=a1\n"
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "agentihooks", 1, 0))
     return found
 

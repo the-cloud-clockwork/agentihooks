@@ -1,0 +1,16 @@
+{
+  "id": "lab-runs-browser-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-browser-units",
+  "behaviour": "The CI lab runs the browser tests: the worker hands the browser path of its image to every unit, mutation units included, and the test units and the merge group choice hold the tests that carry the browser marker. In a lab unit a marked test that finds no Chromium fails instead of skipping, except under a mutant, where a failure would count as a kill. A test that skips for a missing Chromium, or holds a browser fixture, without its own mark fails everywhere.",
+  "seam": "scripts.ci_lab.executors.settings, scripts.ci_lab.expand_tests.units and unlisted_units, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and tests.browser_marker in a child pytest run",
+  "tests": [
+    "tests/ci_lab/test_executors.py::test_the_browser_path_of_the_image_reaches_every_unit",
+    "tests/ci_lab/test_expand_tests.py::test_a_module_of_browser_tests_alone_makes_a_unit_listed_or_not",
+    "tests/ci_lab/test_scheduler.py::test_a_merge_group_chooses_browser_tests_and_never_counts_docker_tests_as_uncached",
+    "tests/test_browser_marker.py::test_a_chromium_test_without_its_own_browser_mark_fails",
+    "tests/test_browser_marker.py::test_a_marked_chromium_test_and_a_plain_test_keep_their_outcome",
+    "tests/test_browser_marker.py::test_a_marked_test_without_chromium_fails_in_a_lab_unit",
+    "tests/test_browser_marker.py::test_a_missing_chromium_never_counts_as_a_kill"
+  ]
+}

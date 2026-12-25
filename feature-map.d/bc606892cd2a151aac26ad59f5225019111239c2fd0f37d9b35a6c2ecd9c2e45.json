@@ -1,0 +1,10 @@
+{
+  "id": "broadcast-registration-leaves-other-processes-alone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2366",
+  "behaviour": "Registering a session in the broadcast session registry supersedes only live sessions of the same process: a live session of another process stays alive.",
+  "seam": "hooks.context.broadcast register_session against the sessions file, read back through _load_sessions",
+  "tests": [
+    "tests/context/test_broadcast.py::TestSessionRegistry::test_register_does_not_touch_other_pids"
+  ]
+}

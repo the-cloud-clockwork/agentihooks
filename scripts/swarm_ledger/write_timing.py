@@ -40,7 +40,7 @@ def agent_comment(slug: str, name: str, task: str) -> list[str]:
     return [
         sys.executable,
         "-m",
-        "scripts.install",
+        "scripts.entry",
         "api",
         "--slug",
         slug,

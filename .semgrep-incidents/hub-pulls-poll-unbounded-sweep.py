@@ -32,3 +32,38 @@ class Sliced(Poller):
             except KeyError:
                 continue
             self.observe(seen)
+
+
+class CheckedAfterFetch(Poller):
+    def poll(self) -> None:
+        now = self._clock()
+        # ruleid: hub-pulls-poll-unbounded-sweep
+        for url in self._open():
+            try:
+                seen = self._fetch(url)
+            except KeyError:
+                continue
+            self.observe(seen)
+            if self._clock() >= now + SLICE_MS:
+                self._pause(url)
+                return
+
+
+class GuardedAndSliced(Poller):
+    def poll(self) -> None:
+        now = self._clock()
+        # ok: hub-pulls-poll-unbounded-sweep
+        for url in self._open():
+            if not self._guard():
+                return
+            if self._clock() >= now + SLICE_MS:
+                self._pause(url)
+                return
+            self._publish(url)
+            try:
+                seen = self._fetch(url)
+            except KeyError as exc:
+                if self._limited(exc):
+                    break
+                continue
+            self.observe(seen)

@@ -19,9 +19,9 @@ FRONT_DOOR = "master@sw"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return found
 

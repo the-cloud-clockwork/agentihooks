@@ -46,7 +46,7 @@ def test_child_processes_render_both_targets_with_the_requested_interpreter(tmp_
     assert record["reused"] is False and record["accounts"] == {"claude": "AH_CC_TOKEN_POOL_A"}
     assert all(sys.executable in command for command in commands)
     assert settings["env"]["BRAIN_URL"] == "https://brain.swarm.svc"
-    assert config["mcp_servers"]["agentihooks"]["command"] == sys.executable
+    assert config["mcp_servers"]["agentihooks"]["url"] == "http://localhost:8642/mcp"
     assert sorted(config["mcp_servers"]) == ["agentihooks", "fixture-codex-mcp"]
     assert (volume / "attempt-1" / "run" / "render-claude.log").is_file()
 

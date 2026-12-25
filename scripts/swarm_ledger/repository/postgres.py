@@ -545,11 +545,11 @@ class PostgresLedgerRepository(SQLiteLedgerRepository):
 
     def _keep(self, connection: Any, slug: str, entry: Entry, whole: bool) -> None:
         if self.copies is not None:
-            connection.on_commit(partial(self.copies.keep, slug, entry, whole))
+            connection.on_commit(partial(self.copies.run, self.copies.keep, slug, entry, whole))
 
     def _drop(self, connection: Any, slug: str) -> None:
         if self.copies is not None:
-            connection.on_commit(partial(self.copies.drop, slug))
+            connection.on_commit(partial(self.copies.purge, slug))
 
     def _key(self, slug):
         return self.address, slug

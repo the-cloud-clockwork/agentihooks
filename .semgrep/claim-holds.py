@@ -2,11 +2,11 @@ from scripts.swarm import claim_hold, freeze, phase_state
 from scripts.swarm_ledger import task_dependencies
 
 
-def ready(task, rows, doc, graph, fix):
+def ready(task, rows, doc, graph, fix, phase):
     return (
         task.get("state") == "open"
         # ruleid: claim-filter-bypasses-claim-hold
-        and phase_state.admits(task, doc)
+        and phase_state.lifecycle(phase, doc) == "building"
         # ruleid: claim-filter-bypasses-claim-hold
         and not freeze.held(task, doc, graph, fix)
         # ruleid: claim-filter-bypasses-claim-hold

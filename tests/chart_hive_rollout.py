@@ -213,6 +213,23 @@ def test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused() -> 
         raise AssertionError("a malformed appVersion must not fall back to the floating worker tag")
 
 
+def test_a_dev_hive_chart_runs_its_own_image_over_the_release_tag_and_a_release_chart_refuses_it() -> None:
+    digest = "dev@sha256:" + "a" * 64
+    image = f"ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:{digest}"
+    settings = ("workers.image.tag=release", f"workers.devImage={digest}")
+    objects = render(*settings)
+    worker = next(item for item in objects if item["kind"] == "Deployment")
+    assert worker["spec"]["template"]["spec"]["containers"][0]["image"] == image
+    assert hook_images(objects) == {image}
+    assert release_stamps(objects) == [None]
+    try:
+        render_released("2.17.467", *settings)
+    except subprocess.CalledProcessError as error:
+        assert "workers.devImage belongs to a dev hive chart" in error.stderr
+    else:
+        raise AssertionError("a release chart must not run a dev hive image")
+
+
 def release_stamps(objects: list[dict]) -> list[str | None]:
     """Name the release stamp on every worker hive pod template."""
     return [
@@ -503,6 +520,143 @@ def test_every_hive_job_lands_on_its_hive_worker_node() -> None:
         assert node_placement(job) == {"nodeSelector": None, "affinity": None, "tolerations": None}
 
 
+NODE = ("workers.node=node-one", "hiveStorage.default.homes=/homes", "hiveStorage.default.tmp=/tmps")
+WINDOW = ("workers.rollout.syncWindow.schedule=0 */3 * * *", "workers.rollout.syncWindow.duration=2h")
+
+
+def refused(reason: str, *settings: str) -> None:
+    try:
+        render(*settings)
+    except subprocess.CalledProcessError as error:
+        assert reason in error.stderr, error.stderr
+    else:
+        raise AssertionError(f"{settings} must not render")
+
+
+def one(objects: list[dict], kind: str, name: str = "-worker-hive") -> dict:
+    [found] = [item for item in objects if item["kind"] == kind and item["metadata"]["name"].endswith(name)]
+    return found
+
+
+def commands(objects: list[dict]) -> dict[str, list[str]]:
+    return {
+        action: one(objects, "Job", f"-{action}")["spec"]["template"]["spec"]["containers"][0]["command"]
+        for action in ("acquire", "release", "abandon")
+    }
+
+
+def test_a_hive_that_names_one_member_renders_todays_deployment_and_hooks() -> None:
+    objects = render(*NODE, *WINDOW)
+    assert render(*NODE, *WINDOW, "workers.members=1") == objects
+    assert [item["kind"] for item in objects if item["metadata"]["name"].endswith("-worker-hive")] == ["Deployment"]
+    worker = one(objects, "Deployment")["spec"]["template"]["spec"]["containers"][0]
+    assert "HIVE_MEMBERS" not in [item["name"] for item in worker["env"]]
+    assert all("subPathExpr" not in mount for mount in worker["volumeMounts"])
+    hooks = commands(objects)
+    assert "--lease-seconds" not in hooks["acquire"]
+    assert hooks["acquire"][hooks["acquire"].index("--rollout-seconds") + 1] == "2220"
+    assert {
+        item["spec"]["activeDeadlineSeconds"]
+        for item in objects
+        if item["kind"] == "Job" and "-rollout-" in item["metadata"]["name"]
+    } == {5500}
+
+
+def test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods() -> None:
+    objects = render(*NODE, *WINDOW, "workers.members=2")
+    hooks = commands(objects)
+    lease = int(hooks["acquire"][hooks["acquire"].index("--lease-seconds") + 1])
+    grace = one(objects, "StatefulSet")["spec"]["template"]["spec"]["terminationGracePeriodSeconds"]
+    assert lease == 5400 > 2 * (grace + 600) + 120
+    wait = lease + ROLLOUT.ACQUIRE_SECONDS - ROLLOUT.LEASE_SECONDS
+    for action in hooks:
+        assert one(objects, "Job", f"-{action}")["spec"]["activeDeadlineSeconds"] == 7300 > wait == 7200
+        workers = hooks[action][hooks[action].index("--deployment") + 1]
+        assert workers == "statefulsets/proof-agentihooks-swarm-worker-hive"
+    assert "--lease-seconds" not in hooks["release"] + hooks["abandon"]
+    assert hooks["acquire"][hooks["acquire"].index("--rollout-seconds") + 1] == "4440"
+    refused(
+        "duration 1h43m is shorter than the 4440 second rollout",
+        *NODE,
+        WINDOW[0],
+        "workers.rollout.syncWindow.duration=1h43m",
+        "workers.members=2",
+    )
+    refused(
+        "a rollout of 2 pods takes up to 5410 seconds, longer than its 5400 second lease",
+        *NODE,
+        "workers.members=2",
+        "workers.rollout.startProbeSeconds=605",
+    )
+
+
+def test_the_rollout_hooks_may_read_only_the_workers_the_release_renders() -> None:
+    def rules(*settings: str) -> list[tuple[str, list[str] | None, list[str]]]:
+        role = next(
+            item
+            for item in render(*NODE, *settings)
+            if item["kind"] == "Role" and any("events" in rule["resources"] for rule in item["rules"])
+        )
+        return [(rule["resources"][0], rule.get("resourceNames"), rule["verbs"]) for rule in role["rules"]]
+
+    name = ["proof-agentihooks-swarm-worker-hive"]
+    deployment = [("deployments", name, ["get", "update"]), ("replicasets", None, ["get", "list", "update"])]
+    members = [("statefulsets", name, ["get"])]
+    rest = [("pods", None, ["get", "list"]), ("events", None, ["create"])]
+    assert rules() == deployment + rest
+    assert rules("workers.members=2") == members + rest
+    assert (
+        rules("workers.members=2", "workers.firstMember=1", "workers.keepDeployment=true")
+        == deployment + members + rest
+    )
+
+
+def test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves() -> None:
+    before = render(*NODE)
+    beside = render(*NODE, "workers.members=2", "workers.firstMember=1", "workers.keepDeployment=true")
+    assert one(beside, "Deployment") == one(before, "Deployment")
+    alone = render(*NODE, "workers.members=2", "workers.firstMember=1")
+    both = render(*NODE, "workers.members=2")
+    assert not [item for item in alone + both if item["kind"] == "Deployment"]
+    spec = {name: one(objects, "StatefulSet")["spec"] for name, objects in (("beside", beside), ("alone", alone))}
+    assert spec["beside"] == spec["alone"]
+    assert (spec["alone"]["replicas"], spec["alone"]["ordinals"]) == (1, {"start": 1})
+    after = one(both, "StatefulSet")["spec"]
+    assert (after["replicas"], after["ordinals"]) == (2, {"start": 0})
+    assert after["template"] == spec["alone"]["template"]
+    assert commands(beside)["release"][commands(beside)["release"].index("--deployment") + 1] == (
+        "proof-agentihooks-swarm-worker-hive,statefulsets/proof-agentihooks-swarm-worker-hive"
+    )
+    refused("workers.keepDeployment needs workers.firstMember 1", "workers.members=2", "workers.keepDeployment=true")
+    refused("workers.firstMember must be 0 or 1", "workers.members=2", "workers.firstMember=2")
+    for members in ("0", "3"):
+        refused("workers.members must be 1 or 2", f"workers.members={members}")
+
+
+def test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders() -> None:
+    entry = (
+        "workers.hives[0].name=second",
+        "workers.hives[0].credentialSecret.name=second",
+        "workers.hives[0].credentialSecret.key=credential",
+    )
+    moving = ("workers.members=2", "workers.firstMember=1", "workers.keepDeployment=true")
+    for settings, kinds in (
+        (("workers.hives[0].members=2",), ["Deployment", "StatefulSet"]),
+        ((*moving, "workers.hives[0].members=1"), ["Deployment", "StatefulSet", "Deployment"]),
+        ((*moving, "workers.hives[0].keepDeployment=false"), ["Deployment", "StatefulSet", "StatefulSet"]),
+    ):
+        objects = render(*NODE, *entry, *settings)
+        workers = [
+            (item["kind"], item["metadata"]["name"])
+            for item in objects
+            if item["kind"] in ("Deployment", "StatefulSet") and "-worker-hive" in item["metadata"]["name"]
+        ]
+        assert sorted(kind for kind, _ in workers) == sorted(kinds)
+        named = {name if kind == "Deployment" else f"statefulsets/{name}" for kind, name in workers}
+        for command in commands(objects).values():
+            assert set(command[command.index("--deployment") + 1].split(",")) == named
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -514,6 +668,7 @@ if __name__ == "__main__":
     test_a_release_tag_worker_is_not_rolled_by_a_release_image_digest()
     test_a_released_chart_runs_its_hooks_on_the_hive_worker_of_its_own_version()
     test_a_chart_whose_app_version_is_neither_a_release_nor_dev_is_refused()
+    test_a_dev_hive_chart_runs_its_own_image_over_the_release_tag_and_a_release_chart_refuses_it()
     test_each_released_chart_restamps_a_leased_release_tag_hive_with_its_own_version()
     test_the_acquire_hook_names_its_release_and_pod_so_it_can_keep_a_current_worker()
     test_worker_sandbox_profiles_preserve_shared_security()
@@ -524,4 +679,9 @@ if __name__ == "__main__":
     test_a_closed_window_fails_the_acquire_job_on_its_first_pod_and_other_failures_still_retry()
     test_every_hive_hook_job_replaces_its_last_run_by_name()
     test_every_hive_job_lands_on_its_hive_worker_node()
+    test_a_hive_that_names_one_member_renders_todays_deployment_and_hooks()
+    test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods()
+    test_the_rollout_hooks_may_read_only_the_workers_the_release_renders()
+    test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
+    test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")

@@ -146,8 +146,8 @@ def page_view(state, fix_phase, watched):
     return {**state, **rows, "marks": marks, "phase_status": status, "_meta": {**meta, "limits": PAGE_LIMITS}}
 
 
-def doctor_holds(slug):
-    from redis import RedisError
+def doctor_holds(slug: str) -> tuple[Any, bool]:
+    from scripts.storage.errors import StoreError
 
     SwarmError = ports.swarm().store.SwarmError
     try:
@@ -155,9 +155,9 @@ def doctor_holds(slug):
         fix = ports.swarm().freeze.fix_phase(store.config(slug))
         peer = fix and store.peer(slug)
         records = repository.current(peer).state.get("freezes") or [] if peer and repository.exists(peer) else []
-    except (SwarmError, RedisError, ValueError, OSError):
+    except (SwarmError, StoreError, ValueError, OSError):
         return NO_DOCTOR
-    return fix, any(r.get("verb") == "focus" for r in records)
+    return fix, any(r.get("verb") == "focus" and ports.swarm().freeze.ordered(r) for r in records)
 
 
 def ledger_view(state, slug=None):
@@ -349,7 +349,6 @@ STREAM_PARTS = (
     "tasks",
     "agents",
     "quota",
-    "quota_capacity",
     "doctor",
     "findings",
     "handoffs",
@@ -635,7 +634,7 @@ class Handshake(Exception):
 class ThreadingHTTPServer(http.server.ThreadingHTTPServer):
     daemon_threads = socketserver.ThreadingMixIn.daemon_threads
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         self.active = 0
         self.idle = threading.Condition()
         super().__init__(*args, **kwargs)
@@ -1017,15 +1016,14 @@ def reloading(environ=os.environ) -> bool:
 
 
 def scheduled_wait(interval: float, timeout: float | None = None) -> None:
-    from redis.exceptions import NoPermissionError
-
     from scripts.scheduler.process_timer import wait
+    from scripts.storage.errors import NotPermitted
 
     if not SCHEDULER_UNAVAILABLE.is_set():
         try:
             wait(interval, timeout=timeout)
             return
-        except (OSError, NoPermissionError) as exc:
+        except (OSError, NotPermitted) as exc:
             SCHEDULER_UNAVAILABLE.set()
             sys.stderr.write(f"scheduler wait unavailable, sleeping instead: {exc}\n")
     time.sleep(interval)

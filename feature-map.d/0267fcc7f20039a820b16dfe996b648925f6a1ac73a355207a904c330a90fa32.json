@@ -1,0 +1,10 @@
+{
+  "id": "lab-heavy-unit-room-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-type-check-room",
+  "behaviour": "The fresh session check lab-heavy-unit-room queues a type check ahead of a lint unit for two lab workers that each run one small unit. It passes when the first worker takes nothing, the second takes the lint unit and the first takes the type check once its memory is free, and fails when no worker keeps room or when every worker does.",
+  "seam": "scripts.swarm.lab_room_check.room_kept, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_room_check.py::test_the_check_fails_once_no_worker_keeps_room_or_every_worker_does"
+  ]
+}

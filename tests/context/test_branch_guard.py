@@ -266,13 +266,6 @@ class TestProtectedPrBase:
 
     _SID = "test-protected-pr"
 
-    @pytest.fixture(autouse=True)
-    def _no_redis(self):
-        from unittest.mock import patch
-
-        with patch("hooks.context.branch_guard.get_redis", return_value=None):
-            yield
-
     def _check(self, command: str):
         from hooks.context.branch_guard import check_branch_guard
 
@@ -304,10 +297,7 @@ class TestPrSignalResetsCounter:
 
         from hooks.context import branch_guard
 
-        with (
-            patch("hooks.context.branch_guard.get_redis", return_value=None),
-            patch("hooks.context.branch_guard.AGENTIHOOKS_HOME", tmp_path),
-        ):
+        with patch("hooks.context.branch_guard.AGENTIHOOKS_HOME", tmp_path):
             sid = "test-pr-reset"
             # Exhaust the counter the same way real PR creations do
             for _ in range(3):
@@ -316,6 +306,7 @@ class TestPrSignalResetsCounter:
             # Operator re-signal must reset it
             branch_guard.set_pr_signal(sid)
             assert branch_guard._get_pr_counter(sid) == 0
+            assert branch_guard._has_pr_signal(sid)
 
 
 class TestResolveCwd:

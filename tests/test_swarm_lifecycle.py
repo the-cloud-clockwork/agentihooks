@@ -26,9 +26,9 @@ STALE = "the page is stale: this agent was replaced, finished or moved task; wai
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     return store
 
@@ -308,8 +308,8 @@ def test_the_runner_force_stops_a_local_agent_after_a_dry_run(store, ran):
     ask(store, agent, "force_stop")
     command_runner.consume(store, SLUG)
     assert ran == [
-        ["terminate-agent", agent.name, "--type", "any", "--dry-run"],
-        ["terminate-agent", agent.name, "--type", "any"],
+        ["terminate-agent", agent.name, "--type", "any", "--now", "--dry-run"],
+        ["terminate-agent", agent.name, "--type", "any", "--now"],
     ]
     assert lifecycle.operations(store, SLUG)[0]["state"] == "applied"
 

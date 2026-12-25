@@ -1,0 +1,11 @@
+{
+  "id": "gate-mutation-splits-on-measured-durations",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The mutation plan, its statistics parts and its shards restore dev's measured test durations on the gate run of dev as on a pull request, so the parts are balanced on current timings instead of the committed ones and no part outruns its budget through a stale split.",
+  "seam": "The duration restore steps of the mutation jobs in the Tests workflow",
+  "tests": [
+    "tests/test_ci_bot_updates.py::test_mutation_jobs_adopt_dev_durations_before_the_sandbox_copies_the_record",
+    "tests/test_ci_bot_updates.py::test_every_mutation_stats_part_restores_the_dev_durations_the_plan_matched"
+  ]
+}

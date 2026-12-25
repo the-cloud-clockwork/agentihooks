@@ -20,11 +20,10 @@ UNCLAIMED = "every open task under it is claimable and no agent claimed one"
 
 @pytest.fixture
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return found
 
@@ -58,11 +57,12 @@ def test_an_order_with_open_tasks_and_nothing_in_flight_past_thirty_minutes_is_a
         task("t1"),
         task("t2", depends_on=["t9"]),
         task("t3", depends_on=["t9"]),
-        task("t4"),
+        task("t4", depends_on=["t8"]),
         task("t5", state="done"),
+        task("t8", phase="p2"),
         task("t9", phase="p2"),
     ]
-    ledger = ledger_doc(tasks, record("tasks/t4"), p1=ORDER)
+    ledger = ledger_doc(tasks, p1=ORDER)
     assert watched(store, ledger, 30) == []
     [found] = watched(store, ledger, 31)
     assert (found.kind, found.subject, found.measure, found.threshold) == (
@@ -74,7 +74,7 @@ def test_an_order_with_open_tasks_and_nothing_in_flight_past_thirty_minutes_is_a
     assert found.summary == (
         "operator order phases/p1 Build: 4 unfinished, 1 claimable, none claimed or in a pull request for 31 minutes"
     )
-    assert found.evidence == ("it waits on task t9", "the freeze on task t4 holds it")
+    assert found.evidence == ("it waits on task t8", "it waits on task t9")
     assert found.evidence_identity == (START,)
 
 

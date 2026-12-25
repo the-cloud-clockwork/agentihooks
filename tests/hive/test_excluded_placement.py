@@ -10,9 +10,9 @@ from tests.hive.test_placement import NOW, REPO, hive
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def headless(hive_id="anton", **fields):
@@ -68,7 +68,7 @@ def test_prefer_cannot_name_an_excluded_role(redis):
 
 def test_a_hive_stored_with_roles_moves_to_the_new_rule_on_its_next_set(redis: Any) -> None:
     redis.hset(registry.key("root"), mapping={"ui": "yes", "roles": '["master", "eng"]', "max_agents": "16"})
-    record = registry.update(redis, "root", ["name=Root"])
+    record = registry.update(redis, "root", ["name=hive-jr63"])
     assert (record["max_agents"], record["excluded"]) == (None, [])
     stored = hive_state.read(hive_state.records(redis, "root"), "root")
     assert "roles" not in stored and "max_agents" not in stored
@@ -103,11 +103,11 @@ def test_hive_list_shows_max_agents_and_excluded(
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli, "now_ms", lambda: 0)
     registry.update(redis, "anton", ["ui=no"])
-    registry.update(redis, "root", ["ui=yes"])
+    registry.update(redis, "root", ["name=hive-jr63", "ui=yes"])
     assert cli.main(["list"]) == 0
     assert capsys.readouterr().out == (
         "anton\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
-        "root\tname=swarm-master\tstale\tui=yes\tworkers=0 of unknown (auto)\texcluded=none\theadroom=missing\trelease=unknown\n"
+        "root\tname=hive-jr63\tstale\tui=yes\tworkers=0 of unknown (auto)\texcluded=none\theadroom=missing\trelease=unknown\n"
     )
 
 
@@ -116,12 +116,12 @@ def test_hive_list_shows_a_readable_name_beside_its_id(
 ) -> None:
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli, "now_ms", lambda: 0)
-    registry.update(redis, "ff0f11b025271d0c", ["ui=no", "name=anton-2"])
-    registry.update(redis, "root", ["ui=yes"])
+    registry.update(redis, "ff0f11b025271d0c", ["ui=no", "name=hive-kt42"])
+    registry.update(redis, "root", ["name=hive-jr63", "ui=yes"])
     assert cli.main(["list"]) == 0
     assert capsys.readouterr().out == (
-        "ff0f11b025271d0c\tname=anton-2\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
-        "root\tname=swarm-master\tstale\tui=yes\tworkers=0 of unknown (auto)\texcluded=none\theadroom=missing\trelease=unknown\n"
+        "ff0f11b025271d0c\tname=hive-kt42\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
+        "root\tname=hive-jr63\tstale\tui=yes\tworkers=0 of unknown (auto)\texcluded=none\theadroom=missing\trelease=unknown\n"
     )
 
 
@@ -148,7 +148,7 @@ def test_a_master_lands_on_a_headed_hive_beside_a_headless_one():
 def test_a_ui_role_waits_instead_of_a_headless_hive_when_no_headed_hive_is_live():
     hives = [headless(heartbeat_at=NOW)]
     assert placement.choose("qa", "claude", "acct", "subscription", REPO, hives, NOW) == placement.Wait(
-        "no live swarm-master takes qa"
+        "no live UI hive takes qa"
     )
 
 
@@ -171,7 +171,7 @@ def test_a_hive_never_takes_an_agent_past_max_agents():
     [
         ("eng", "frontend", ["frontend"], "no live hive takes frontend"),
         ("eng", "engineer", ["eng"], "no live hive takes eng"),
-        ("eng", "frontend", [], "no live swarm-master takes frontend"),
+        ("eng", "frontend", [], "no live UI hive takes frontend"),
         ("ci", "cicd", ["master"], "remote"),
         ("eng", "planner", ["plan"], "no live hive takes plan"),
         ("eng", "planner", ["eng"], "no live hive takes plan"),

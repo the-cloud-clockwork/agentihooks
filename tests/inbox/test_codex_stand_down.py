@@ -21,11 +21,11 @@ SERVER_PID = 4_190_001
 
 class Rig:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble, StoreServer
 
-        server = fakeredis.FakeServer()
-        self.inbox = InboxStore(fakeredis.FakeRedis(server=server, decode_responses=True))
-        self.swarm = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+        server = StoreServer()
+        self.inbox = InboxStore(StoreDouble(server))
+        self.swarm = RedisStore(StoreDouble(server))
         self.swarm.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
         self.bindings = BindingStore(self.swarm)
         self.clock = Clock()

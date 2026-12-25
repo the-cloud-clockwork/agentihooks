@@ -93,14 +93,14 @@ def _records(store: RedisStore, live: Sequence[Session]) -> list[tuple[str, Agen
 
 
 def _lane_cap(store: RedisStore, scope: Scope, config: SwarmConfig) -> int:
-    from scripts.swarm import capacity
+    from scripts.swarm import capacity, plan_cap_floor
 
     stored = int(getattr(config, f"max_{scope.lane}"))
-    if getattr(config, "scaling", "manual") != "auto":
+    if getattr(config, "scaling", "manual") not in swarm_store.AUTOMATIC:
         return stored
     configured = capacity.read(store, scope.slug).get("configured", {})
-    effective = int(configured.get(scope.lane, stored))
-    return min(stored, effective) if getattr(config, "caps_pinned", False) else effective
+    effective = {scope.lane: int(configured.get(scope.lane, stored))}
+    return plan_cap_floor.held(config, effective, effective)[scope.lane]
 
 
 def _lane_limits(store: RedisStore, scope: Scope, records: list[tuple[str, AgentRecord]]) -> list[Limit]:
@@ -139,9 +139,9 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
     redis: Any = getattr(store, "redis")
     hive = registry.show(redis, scope.machine)
     now = lease.now_ms(store)
-    previous = cast(dict[str, Any] | None, getattr(headroom, "read")(redis, scope.machine, now))
-    measured = headroom.measure(0, now, previous=previous)
-    top = ceiling.ceiling(hive["max_agents"], measured) if hive else None
+    measured = headroom.measure(now, previous=headroom.earlier(redis, scope.machine, now))
+    whole = measured and headroom.shared(redis, scope.machine, measured, now)
+    top = ceiling.ceiling(hive["max_agents"], whole) if hive else None
     found = admission.room(measured, running, max(0, held - running), top)
     if found.room + credit < 1:
         raise RuntimeError(f"hive room cap: {found.reason}: {found.detail}")

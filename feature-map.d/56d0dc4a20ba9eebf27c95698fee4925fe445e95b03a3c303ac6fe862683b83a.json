@@ -1,0 +1,11 @@
+{
+  "id": "master-scale-withdraws-asks-of-every-inbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-scale-gone-message",
+  "behaviour": "When the swarm grows again after master seats were asked to retire, the master scale step withdraws each ask from the inbox that holds it, the controller's or that of the hive running the seat's master, and passes over an ask whose record is gone, so the retire state clears, the master count rises and the empty seats are filled in the same pass.",
+  "seam": "scripts.swarm_v2.master_scale.run",
+  "tests": [
+    "tests/test_swarm_v2_master_scale.py::test_a_regrowth_withdraws_an_ask_held_in_the_hive_inbox_of_the_seat_master",
+    "tests/test_swarm_v2_master_scale.py::test_a_regrowth_passes_over_an_ask_whose_record_is_gone_and_still_raises_the_count"
+  ]
+}

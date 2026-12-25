@@ -15,9 +15,9 @@ def clock(monkeypatch):
 
 @pytest.fixture
 def redis(clock):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def test_concurrent_reservations_at_cap_one_have_one_winner(redis):

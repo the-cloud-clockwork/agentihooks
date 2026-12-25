@@ -2,6 +2,12 @@ import os
 from collections.abc import Mapping
 from pathlib import Path
 
+SELECTORS = ("CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")
+ROUTE_FOLDER = "claude-ai"
+MASTER_FOLDER = "master-login"
+TOKEN_FOLDER = "master-token"
+NATIVE_FOLDER = "native-default-"
+
 
 def claude_home(environ: Mapping[str, str] | None = None) -> Path:
     env = os.environ if environ is None else environ
@@ -20,3 +26,23 @@ def claude_json(environ: Mapping[str, str] | None = None) -> Path:
         return claude_home(env) / ".claude.json"
     home = env.get("HOME") if environ is not None else None
     return Path(env.get("CLAUDE_CODE_HOME_DIR") or home or Path.home()).expanduser() / ".claude.json"
+
+
+def _login_folder(value: str) -> bool:
+    from hooks import config
+
+    path, home = Path(value).expanduser().absolute(), Path(config.AGENTIHOOKS_HOME).absolute()
+    for found, base in ((path, home), (path.resolve(), home.resolve())):
+        if not found.is_relative_to(base):
+            continue
+        parts = found.relative_to(base).parts
+        if parts[:2] == ("profiles", ".homes"):
+            return "".join(parts[2:3]).startswith(NATIVE_FOLDER)
+        return bool(parts) and (parts[0] == ROUTE_FOLDER or parts[0].startswith((MASTER_FOLDER, TOKEN_FOLDER)))
+    return False
+
+
+def outside_login(environ: Mapping[str, str]) -> dict[str, str]:
+    """``environ`` without a config folder that belongs to a stored login: such a folder carries a login, never the
+    instructions of the next session."""
+    return {key: value for key, value in environ.items() if key not in SELECTORS or not _login_folder(value)}

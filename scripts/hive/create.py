@@ -13,7 +13,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from scripts import openbao_kv
-from scripts.hive import auth, create_github, create_render, invite, machine, member_swarms, nats_grant, registry, setup
+from scripts.hive import (
+    auth,
+    create_github,
+    create_render,
+    invite,
+    machine,
+    member_swarms,
+    names,
+    nats_grant,
+    registry,
+    setup,
+)
 from scripts.hive.bundle_origin import SETTINGS_PATH
 
 if TYPE_CHECKING:
@@ -29,8 +40,6 @@ SIGNER_NAMESPACE = "agentihooks-swarm"
 SIGNER_SYNC = "agentihooks-swarm-nats-signer"
 POLL_S = 15
 COMMAND_TIMEOUT_S = 60
-NAME_LIMIT = 1000
-NAME_SHAPE = re.compile(r"[a-z0-9]([-a-z0-9]*[a-z0-9])?")
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 RESERVED = f"{auth.PREFIX}:create:name"
 RESERVE_S = 3600
@@ -180,7 +189,7 @@ def _reserve(tools: Tools, name: str, token: str) -> bool:
 
 def _release(tools: Tools, state: Mapping[str, Any] | None = None) -> None:
     """Delete this run's name reservation, leaving one another run holds."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     held: Mapping[str, Any] = tools.state if state is None else state
     if not held.get("reservation"):
@@ -194,16 +203,15 @@ def _release(tools: Tools, state: Mapping[str, Any] | None = None) -> None:
                 pipe.multi()
                 pipe.delete(key)
                 pipe.execute()
-        except WatchError:
+        except Changed:
             pass
 
 
 def _named(tools: Tools, options: Options, token: str) -> str:
-    if options.name is not None and not NAME_SHAPE.fullmatch(options.name):
-        raise auth.HiveError(
-            f"hive create refuses the name {options.name!r}: a hive name is lowercase letters, digits and dashes"
-        )
-    held = machine.held_names(tools.redis, tools.run) | set(tools.redis.hvals(machine.MACHINES))
+    given = options.name
+    if given is not None:
+        names.check(given)
+    held = machine.held_names(tools.redis, tools.run)
     template = create_github.read(tools.run, options.repo, create_render.TEMPLATE_PATH, options.base)
     present = create_github.tree(tools.run, options.repo, options.base)
     opened = create_github.open_heads(tools.run, options.repo)
@@ -218,17 +226,17 @@ def _named(tools: Tools, options: Options, token: str) -> str:
     def taken(name: str) -> bool:
         return not holders(name) and (options.dry_run or _reserve(tools, name, token))
 
-    given = options.name
-    candidates = [given] if given else map(machine.hive_name, range(1, NAME_LIMIT))
-    name = next((name for name in candidates if taken(name)), None)
-    if name is not None:
-        return name
     if given is None:
-        raise auth.HiveError(f"hive create found no unused hive name below {machine.hive_name(NAME_LIMIT)}")
+        tried = set(held)
+        while not taken(name := names.fresh(tried)):
+            tried.add(name)
+        return name
+    if taken(given):
+        return given
     found = holders(given) or ["another hive create run"]
     raise auth.HiveError(
         f"hive create refuses {given}: it is already held by {' and '.join(found)}; "
-        "pass --name with an unused hive name, or leave it out to take the next one"
+        "pass --name with an unused hive name, or leave it out to get a random one"
     )
 
 
@@ -462,7 +470,7 @@ def _registered(tools: Tools, options: Options) -> str:
     if options.dry_run:
         return f"would record {name} with {listed} in the hive registry"
     member = _member(tools)[invite.HIVE_ID]
-    registry.register(tools.redis, member, name, repos)
+    registry.register(tools.redis, member, names.check(name), repos)
     return f"recorded hive {member} as {name} with {listed} in the hive registry"
 
 

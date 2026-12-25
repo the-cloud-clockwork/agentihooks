@@ -1,15 +1,17 @@
 """Each hive's measured headroom, published every heartbeat for the workstation tick to admit launches by; numbers
-older than two heartbeats count as missing telemetry."""
+older than two heartbeats count as missing telemetry. A pod worker hive adds its own CPU request from the chart's
+downward API env, so admission can floor the node CPU line at what that reservation still holds."""
 
 import json
 import math
 import os
 import shutil
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
-from scripts.hive import registry
+from scripts.hive import parts, pod_identity, registry
 from scripts.swarm import host_budget
 
 if TYPE_CHECKING:
@@ -23,20 +25,21 @@ MISSING = "headroom=missing"
 CGROUP = Path("/sys/fs/cgroup")
 MIB = 1024 * 1024
 WINDOWS = Path("/mnt/c")
+CPU_REQUEST_ENV = "HIVE_CPU_REQUEST_MILLICPU"
+POD_FIGURES = ("pod_total_mb", "pod_available_mb", "pod_cpus", "pod_load", "pod_cpu_request")
 
 
 def key(hive: str) -> str:
     return f"{registry.key(hive)}:headroom"
 
 
-def measure(
-    pending: int, now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | None = None
-) -> dict[str, Any] | None:
+def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | None = None) -> dict[str, Any] | None:
+    """What the machine has free now; pending stays 0 because the hive list of an older install stops without it."""
     try:
         load1, load5 = (float(load) for load in (proc / "loadavg").read_text().split()[:2])
         available_mb, swap_used_mb, swap_total_mb = host_budget._memory_mb(proc)
         total_mb = _total_mb(proc)
-        pod = _pod(CGROUP, now_ms, previous)
+        pod = {**_pod(CGROUP, now_ms, previous), **_reservation()}
         disk_free_gb = _free_gb(Path(os.environ.get("WORKTREE_ROOT") or Path.home() / "dev" / "worktrees"))
         disk_floor_gb = int(os.environ.get("WT_MIN_FREE_GB") or "50")
     except (OSError, ValueError, IndexError, KeyError, StopIteration):
@@ -56,8 +59,8 @@ def measure(
         **pod,
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
-        "pending": pending,
         "agents": {harness: len(pids) for harness, pids in account_sessions.local_processes().items()},
+        "pending": 0,
         "measured_at": now_ms,
     }
 
@@ -107,6 +110,16 @@ def _free_gb(root: Path) -> int:
     return min(shutil.disk_usage(target).free for target in (root, WINDOWS) if target.is_dir()) // 2**30
 
 
+def _reservation() -> dict[str, float]:
+    """This pod's own CPU request in CPUs, from CPU_REQUEST_ENV; empty when unset, not a number or not positive, so
+    a bare host and an older chart's pod publish none."""
+    try:
+        millicpu = float(os.environ[CPU_REQUEST_ENV])
+    except (KeyError, ValueError):
+        return {}
+    return {"pod_cpu_request": millicpu / 1000} if millicpu > 0 else {}
+
+
 def _pod(cgroup: Path, now_ms: int, previous: dict | None) -> dict:
     pod = {}
     memory = _limit(cgroup / "memory.max")
@@ -142,11 +155,58 @@ def _limit(path: Path) -> list[str] | None:
 
 
 def publish(redis: "Redis", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
-    from scripts.hive.orders import Orders
-
-    measured = measure(redis.xlen(Orders(redis).stream(hive)), now_ms, proc, read(redis, hive, now_ms))
+    measured = measure(now_ms, proc, earlier(redis, hive, now_ms))
     if measured is not None:
-        redis.set(key(hive), json.dumps(measured), px=STALE_MS)
+        redis.set(key(hive), json.dumps(shared(redis, hive, measured, now_ms, keep=True)), px=STALE_MS)
+
+
+def shared(redis: "Redis", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
+    """This pod's reading with those of the hive's other live pods added; with ``keep`` it becomes this pod's part."""
+
+    def join(found: Mapping[str, parts.Part | None]) -> parts.Part:
+        return joined([part for part in found.values() if part and _fresh(part, now_ms)] or [measured])
+
+    if keep:
+        return parts.joined(redis, hive, key(hive), measured, join)
+    pod = _pod_name(redis, hive)
+    return join({pod: measured, **parts.others(redis, hive, key(hive))}) if pod else measured
+
+
+def joined(readings: list[parts.Part]) -> parts.Part:
+    """One hive's reading from those of its pods on one node: the figures of the node are taken from one pod, the one
+    with the longest CPU record, and those of the pods add up. A pod figure one of them has not read is left out."""
+    node = max(readings, key=lambda part: ("used_cpus5" in part, part["measured_at"]))
+    whole = {field: figure for field, figure in node.items() if field not in (*POD_FIGURES, "pod_cpu_usec")}
+    for field in POD_FIGURES:
+        if all(field in part for part in readings):
+            whole[field] = sum(part[field] for part in readings)
+    agents: list[dict[str, int]] = [part.get("agents", {}) for part in readings]
+    harnesses = sorted({harness for counts in agents for harness in counts})
+    whole["agents"] = {harness: sum(counts.get(harness, 0) for counts in agents) for harness in harnesses}
+    whole["measured_at"] = max(part["measured_at"] for part in readings)
+    return whole
+
+
+def _fresh(measured: parts.Part, now_ms: int) -> bool:
+    return now_ms - measured["measured_at"] <= STALE_MS
+
+
+def earlier(redis: "Redis", hive: str, now_ms: int) -> dict[str, Any] | None:
+    """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time, and the
+    hive's for a process that is none of its pods."""
+    pod = _pod_name(redis, hive)
+    return of_pod(redis, hive, pod, now_ms) if pod else read(redis, hive, now_ms)
+
+
+def _pod_name(redis: "Redis", hive: str) -> str:
+    """This process's pod while the hive lists it; empty for the controller and while the switch is off."""
+    pod = pod_identity.name()
+    return pod if pod and pod in (registry.show(redis, hive) or {}).get("members", {}) else ""
+
+
+def of_pod(redis: "Redis", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
+    measured = parts.read(redis, key(hive), pod)
+    return measured if measured and _fresh(measured, now_ms) else None
 
 
 def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
@@ -154,7 +214,7 @@ def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
     if raw is None:
         return None
     measured = json.loads(raw)
-    return measured if now_ms - measured["measured_at"] <= STALE_MS else None
+    return measured if _fresh(measured, now_ms) else None
 
 
 def summary(measured: dict | None) -> str:
@@ -164,7 +224,4 @@ def summary(measured: dict | None) -> str:
     if "pod_available_mb" in measured and "pod_total_mb" in measured:
         available = min(available, measured["pod_available_mb"])
         pod = f"\tpod-limit-mb={measured['pod_total_mb']}"
-    return (
-        f"cpus={measured['cpus']}\tload5={measured['load5']:.2f}\t"
-        f"available-mb={available}{pod}\tpending={measured['pending']}"
-    )
+    return f"cpus={measured['cpus']}\tload5={measured['load5']:.2f}\tavailable-mb={available}{pod}"

@@ -123,7 +123,8 @@ refresh starts is the work duration plus this sleep. A failed script prints
 | `/cache/git/agentihooks.git/fetched-at` | Epoch seconds of the last successful fetch |
 | `/cache/git/.warm.lock` | Exclusive lock held during a refresh pass |
 | `/cache/uv` | uv cache; the script sets `UV_CACHE_DIR` to this directory |
-| `/cache/uv/warmed-lock` | Blob ID of the dev requirements lock whose uv installation last succeeded |
+| `/cache/uv/warmed-lock` | Blob IDs of dev's requirements lock, excludes file and constraints file, in that order and separated by spaces, then the version of the uv that installed them, for the last uv installation that succeeded; `none` stands for an absent excludes or constraints file |
+| `/cache/uv/heads/<digest>` | The uv cache of one refused head's lock, with its own `warmed-lock`; see [Loads for refused heads](#loads-for-refused-heads) |
 | `/tmp/warm-uv` | Disposable venv and requirements used for warming; removed after a successful install |
 
 Each pass first takes a nonblocking exclusive `flock` on `git/.warm.lock`. When another
@@ -146,24 +147,57 @@ heads; `--prune` removes stale destination refs. After a successful fetch the sc
 fetch exits the script before uv warming and leaves the last successful stamp unchanged.
 The timestamp measures git freshness, independently of whether uv warming succeeds.
 
-The script reads the blob ID of `.github/test-requirements.lock` from `refs/heads/dev`.
-When the lock exists and differs from `uv/warmed-lock`, it extracts the lock into a
-temporary requirements file, creates a venv with `uv venv`, and runs `uv pip install`
-against it. If dev also contains `.github/test-excludes.txt`, it passes that extracted file
-with `--excludes`. Only a successful install removes the scratch venv and writes the lock
-blob ID to `warmed-lock`.
+The script reads the blob IDs of `.github/test-requirements.lock`, `.github/test-excludes.txt`
+and `.github/test-constraints.txt` from `refs/heads/dev`; together with `uv --version` they are the warm key. The warmer runs the
+uv of the image's `/opt/agentihooks-venv`, the one a worker reads the cache with: another uv version may keep its
+cache in other folders, and a worker then finds no package in it.
+When the lock exists and the key differs from `uv/warmed-lock`, it extracts the lock and dev's
+`pyproject.toml`, creates a venv with `uv venv`, and runs `uv pip install` of the project's `dev`
+and `all` extras constrained by the lock, the install a
+[head venv build](ci-lab.md#head-venv-builds) repeats offline. If dev also contains `.github/test-excludes.txt`, it passes that extracted file
+with `--excludes`. Only a successful install removes the scratch venv and writes the
+key to `warmed-lock`.
 
 | Condition | Result |
 |---|---|
 | Dev has no requirements lock | `uv cache skipped: dev has no .github/test-requirements.lock`; the pass succeeds after fetching git |
-| Lock blob matches `warmed-lock` | `uv cache current for lock <blob>`; no venv or install |
-| Lock blob changed and install succeeds | `uv cache warmed for lock <blob>`; subsequent passes skip the install |
+| Key matches `warmed-lock` | `uv cache current for lock <blob>`; no venv or install |
+| Any of the three files changed and install succeeds | `uv cache warmed for lock <blob>`; subsequent passes skip the install |
 | Venv creation or dependency installation fails | No new `warmed-lock`; the loop retries on the next pass while retaining the successful git fetch stamp |
 
-The lock blob is the only warm marker key. An excludes-only change or a worker image
-change with an unchanged lock does not trigger another install. The worker image must
+A change of the lock, the excludes file or the constraints file on dev triggers another
+install. The install itself reads the lock and the excludes; the constraints reach it through
+the lock. A worker image with another uv version triggers one, any other image change does not. The worker image must
 provide git, flock, uv and a Python version compatible with the dev lock; the script sets no
 Python version option and does not validate every cached artifact on a marker hit.
+
+## Loads for refused heads
+
+After each refresh the warm loop runs `python -m scripts.ci_lab.head_cache /cache/uv`, which loads the packages of
+heads the lab [refused](ci-lab.md#a-head-whose-packages-the-cache-lacks) because this cache lacks them. It needs
+`CI_LAB_SCHEDULER_URL` and `CI_LAB_NODE_NAME`, and does nothing until `warmed-lock` exists.
+
+| Call to the scheduler port | Meaning |
+|---|---|
+| `GET /loads?node=<node>` | `wanted`: each load this node has not answered, with its lock, excludes and dependency lists. `keep`: the digest of every lock whose folder stays |
+| `POST /loads` with `node`, `load`, `digest` and `loaded` | This node loaded it (`true`) or could not (`false`); `404` when no such load is open |
+
+Each load fills `/cache/uv/heads/<digest>`, where the digest is the sha256 of the lock followed by the excludes, the
+key of the [head's venv](ci-lab.md#head-venv-builds). The folder starts as hard links to dev's cache, so it takes only
+the space of what the head adds, and ends with a `warmed-lock` of its own. Dev's files, its `warmed-lock` and the
+readiness probe do not change. A folder no load keeps is removed on the next pass.
+
+The cache is shared by every worker of the node, so a load takes nothing from a branch but text:
+
+- Only heads of the repository are asked for, never a fork's; the scheduler decides that.
+- The lock may hold only `name==version` lines with a marker, the excludes only names, and a dependency may name no URL
+  or path. Any other line fails the load before uv starts.
+- uv runs with `--no-config`, `--no-sources` and `--only-binary :all:` on a `pyproject.toml` written from the dependency
+  lists alone, so no table, index or build hook of the branch is read and nothing is built.
+
+A load that fails prints `load <head>-<try> failed: <reason>` and leaves no folder. One that ends prints
+`load <head>-<try> done: uv/heads/<digest>`. A package that has no wheel for the worker's Python cannot be loaded, so
+the head stays refused until dev carries it.
 
 ## Verify every node
 
@@ -179,8 +213,9 @@ kubectl -n ci-lab get pods -l app.kubernetes.io/component=node-cache -o wide
 ```
 
 `DESIRED` must match the eligible CI node count. `CURRENT`, `READY`, `UP-TO-DATE` and
-`AVAILABLE` must reach that count for a completed rollout. There is no readiness probe for
-cache contents: a running, Ready pod can repeatedly fail to fetch or install dependencies.
+`AVAILABLE` must reach that count for a completed rollout. The readiness probe compares
+`uv/warmed-lock` with dev's three files in the mirror, so a pod is Ready once dev's packages are warm; it
+says nothing of a later failed fetch or of the loads of refused heads.
 
 Select a cache pod on each eligible node and run these read only checks, replacing the
 example pod name with that pod's name:
@@ -193,21 +228,23 @@ kubectl -n ci-lab exec "$cache_pod" -c warm -- sh -ec '
   test -f /cache/git/agentihooks.git/HEAD
   git -C /cache/git/agentihooks.git rev-parse --is-bare-repository
   cat /cache/git/agentihooks.git/fetched-at
-  git -C /cache/git/agentihooks.git rev-parse refs/heads/dev:.github/test-requirements.lock
+  for path in test-requirements.lock test-excludes.txt test-constraints.txt; do
+    git -C /cache/git/agentihooks.git rev-parse --verify --quiet "refs/heads/dev:.github/$path" || echo none
+  done
   cat /cache/uv/warmed-lock
 '
 ```
 
-Expect `true`, a recent epoch fetch stamp and two equal lock blob IDs. A missing
-`warmed-lock` fails the command; a different ID means the current dev lock has not finished
-warming. If dev intentionally has no lockfile, verify the explicit skip log instead.
+Expect `true`, a recent epoch fetch stamp, three lines and then one line with the same three
+values and the uv version. A missing `warmed-lock` fails the command; a different value means the current dev files
+have not finished warming. If dev intentionally has no lockfile, verify the explicit skip log instead.
 Keep the node counts and per-node checks as delivery evidence. These checks establish
 cache preparation, not a worker cache hit or a scheduler metric sample.
 
 The platform's `tests/unit/ci_lab/test_node_cache.py` checks the rendered hostPath,
 placement, security, resources, worker image init and interval override. Its fake git and
 uv cases cover one-time mirror initialization, both refspecs, fetch stamp preservation
-on failure, once-per-lock warming, optional excludes and missing locks. Run these through
+on failure, warming once per change of the three files, optional excludes and missing locks. Run these through
 the deployment repository's CI; a green fake-tool run does not establish live cache warmth.
 
 ## Troubleshooting
@@ -218,7 +255,9 @@ the deployment repository's CI; a green fake-tool run does not establish live ca
 | Pending or init failing | Read pod events, node taints, requests and limits, worker image pull status and hostPath permissions; `prepare` needs its restricted root/CHOWN operation to succeed |
 | `node cache refresh failed` and old or absent fetch stamp | Read the preceding git error; check repository access, DNS, egress and mirror ownership. Repair deployment configuration through its pull request process |
 | `mirror fetched` but no current `warmed-lock` | Read the uv error. For example, Python 3.12 cannot install a lock dependency requiring Python 3.13. Fix the worker image or dev lock through its owning repository and deploy it |
-| Pod is Ready while warming keeps failing | Ready tracks the container, not cache success. Compare the fetch stamp and warmed lock with the checks above |
-| Warmer reports current after an excludes-only change | It keys on the lock blob only; an unchanged requirements lock skips installation |
+| Pod is not Ready | Its `warmed-lock` is not dev's current key. Read the warm container's log for the uv error |
+| `the loads of refused heads were not read` | The scheduler port gave no answer. Check the scheduler pod and that its network policy admits the node cache pods to port 8800; heads stay refused meanwhile |
+| `load <head>-<try> failed` | Read the reason after it: a lock line that is no pinned package, a package with no wheel, or a network error, which the second try may pass |
+| Warmer reports current after an excludes-only change | Compare the second value of `warmed-lock` with dev's excludes blob in the node mirror; an old fetch stamp means the change has not reached the mirror |
 | Errors after changing the UID or cache path | Existing nested files keep their old ownership, and another host path starts another cache; plan the deployment change accordingly |
 | Worker still misses git or no mirror age sample appears | This DaemonSet neither mounts worker volumes nor exports the scheduler series. Check the worker's read only mounts and git hit counter in [Worker Deployment](ci-lab.md#worker-deployment); the scheduler sets the mirror age series only from a whole number `fetched-at` stamp under its own `CI_LAB_GIT_MIRROR`, and a worker sets the node series only with `CI_LAB_NODE_NAME` and the same kind of stamp under its mounted mirror |

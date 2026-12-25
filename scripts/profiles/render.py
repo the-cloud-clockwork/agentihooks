@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 from hooks.context import profile_chain, quarantine
 from scripts.claude_config import claude_home, claude_json
+from scripts.instruction_register import operator_rules
 from scripts.profiles import (
     binding,
     browser,
@@ -31,6 +33,7 @@ from scripts.profiles import (
     manifestos,
     plugins,
     shipped,
+    skill_folders,
     sources,
 )
 from scripts.swarm import brain_binding
@@ -224,6 +227,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "enabled_plugins": _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {}),
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
+        **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
     }
 
 
@@ -329,7 +333,7 @@ def channels(name: str) -> str:
 def _mcp_servers(target: str, bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
     _i = cast("ModuleType", _install_module())
     documentation = profile_chain.role(dirs) == "documentation"
-    servers = {} if documentation else dict(_i._build_mcp_config("all")["mcpServers"])
+    servers = {} if documentation else dict(_i._build_mcp_config(target)["mcpServers"])
     roots = [root for _, root in dirs] if documentation else _roots(bundle, dirs)
     for root in roots:
         path = _i._native_layer_path(root, target, _i._NATIVE_MCP_NAME) or _i._native_layer_path(
@@ -388,6 +392,12 @@ def _relink(dst: Path, items: dict[str, Path]) -> None:
         (dst / name).symlink_to(src)
 
 
+def _front_folders(dst: Path, front: dict[str, Path]) -> None:
+    dst.mkdir(exist_ok=True)
+    for name, source in front.items():
+        skill_folders.copy(source, dst / name)
+
+
 def _deferred_folders(dst: Path, deferred: dict[str, Path]) -> None:
     """A folder per deferred skill that links every entry of its doctrine copy but SKILL.md: a path through the
     home's skills folder still resolves, and the harness, which lists a skill by its SKILL.md, lists nothing."""
@@ -427,6 +437,67 @@ def _disclosure_skills(bundle: Path | None, dirs: list[tuple[str, Path]], stamp:
     return {**{name: path for name, path in below.items() if name in front}, **_skills(bundle, dirs), **above}
 
 
+def _absent(
+    name: str, bundle: Path | None, dirs: list[tuple[str, Path]], stamp: dict[str, Any], strict: bool
+) -> dict[str, str]:
+    """The front door skills nobody ships: a strict render refuses them, a live one warns and goes on without them."""
+    if doctrine.KEY not in stamp:
+        return {}
+    missing = doctrine.absent(stamp[doctrine.KEY], _disclosure_skills(bundle, dirs, stamp))
+    if strict:
+        doctrine.refuse(missing)
+    for skill, near in missing.items():
+        _warn(f"profile {name}: {doctrine.unknown_skill(skill, near)}; the home goes without it")
+    return missing
+
+
+def _plan(
+    disclosure: doctrine.Disclosure,
+    bundle: Path | None,
+    dirs: list[tuple[str, Path]],
+    skills: dict[str, Path],
+    home: Path,
+) -> doctrine.Plan:
+    user, shared = _user(), _shared()
+    layers = doctrine.Layers(
+        {"bundle": bundle, "shared bundle": shared, "user bundle": user},
+        dirs,
+        {
+            name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
+            for name, path in _features("rules", _is_doc, bundle, dirs).items()
+        },
+        manifestos.paths(bundle, dirs, user, shared),
+        skills,
+        list(_features("commands", _is_doc, bundle, dirs).values()),
+        [cast("ModuleType", _install_module()).PACKAGE_FEATURES_DIR, *_roots(bundle, dirs)],
+    )
+    return doctrine.plan(disclosure, layers, home)
+
+
+def native_plan(dirs: list[tuple[str, Path]], home: Path) -> doctrine.Plan | None:
+    """What a chain compiles to for a harness's own home, None when it declares no disclosure. A front door skill
+    nobody ships is warned of and left out, as in a live render."""
+    disclosure = doctrine.declared(dirs)
+    if disclosure is None:
+        return None
+    bundle = _bundle()
+    chain = [name for name, _ in dirs]
+    enabled = _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {})
+    current = {doctrine.KEY: list(disclosure.skills), "enabled_plugins": enabled}
+    missing = _absent(",".join(chain), bundle, dirs, current, strict=False)
+    front = tuple(skill for skill in disclosure.skills if skill not in missing)
+    compiled = _plan(replace(disclosure, skills=front), bundle, dirs, _disclosure_skills(bundle, dirs, current), home)
+    lapsed = operator_rules.lapsed(bundle)
+    return replace(compiled, docs=[replace(doc, text=lapsed.drop(doc.text)) for doc in compiled.docs])
+
+
+def native_persona(compiled: doctrine.Plan, dirs: list[tuple[str, Path]], markers: tuple[str, str]) -> str:
+    """The start persona of a compiled chain for a harness's own home, between that harness's markers."""
+    bundle = _bundle()
+    text = build_persona(dirs, [name for name, _ in dirs], bundle, compiled, markers)
+    return operator_rules.lapsed(bundle).drop(quarantine.passages(text))
+
+
 def _persona(
     root: Path,
     target: str,
@@ -441,25 +512,19 @@ def _persona(
     sources.write(sources.path(root.name, target, root.parent), sources.rows(bundle, dirs, items, user, shared))
     later = {"shared bundle": shared, "user bundle": user}
     rules: list[tuple[str, str, str]] | doctrine.Plan
+    lapsed = operator_rules.lapsed(bundle)
     disclosure = doctrine.declared(dirs)
     if disclosure is None:
         rules = [("rule", n, quarantine.annotate(p.read_text(), sources.source(p))) for n, p in items.items()]
     else:
-        layers = doctrine.Layers(
-            {"bundle": bundle, **later},
-            dirs,
-            {
-                name: (path, quarantine.annotate(path.read_bytes().decode(), sources.source(path)))
-                for name, path in items.items()
-            },
-            manifestos.paths(bundle, dirs, user, shared),
-            skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs)),
-            list(_features("commands", _is_doc, bundle, dirs).values()),
-        )
-        rules = doctrine.plan(disclosure, layers, preview_home or root / target)
+        if skills is not None:
+            disclosure = replace(disclosure, skills=tuple(skill for skill in disclosure.skills if skill in skills))
+        found = skills if skills is not None else _disclosure_skills(bundle, dirs, _stamp(bundle, dirs))
+        rules = _plan(disclosure, bundle, dirs, found, preview_home or root / target)
         if preview_home is None:
-            doctrine.write(root / target, rules)
-    text = quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later))
+            live = [replace(doc, text=lapsed.drop(doc.text)) for doc in rules.docs]
+            doctrine.write(root / target, replace(rules, docs=live))
+    text = lapsed.drop(quarantine.passages(build_persona(dirs, chain, bundle, rules, (HEADER, FOOTER), later)))
     ending = f"\n\n{FOOTER}\n"
     text = binding.persona(text.removesuffix(ending)) + ending
     if len(text) > CEILING:
@@ -534,17 +599,8 @@ def _drop_login_links(key: str) -> None:
 def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
     if doctrine.KEY not in stamp:
         return stamp
-    root = out / doctrine.DIR
-    digest = hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        if path.is_symlink():
-            value = f"link:{path.readlink()}"
-        elif path.is_file():
-            value = f"{path.stat().st_mode & 0o111}:{_file_digest(path)}"
-        else:
-            continue
-        digest.update(f"{path.relative_to(root)}\0{value}\0".encode())
-    return {**stamp, "doctrine_digest": digest.hexdigest()}
+    front = {name: skill_folders.digest(out / "skills" / name) for name in stamp[doctrine.KEY]}
+    return {**stamp, "doctrine_digest": skill_folders.digest(out / doctrine.DIR), "skill_digests": front}
 
 
 def _target_doctrine_fresh(out: Path, stamp: dict[str, Any]) -> bool:
@@ -582,13 +638,16 @@ def _claude_fresh(root: Path, stamp: dict[str, Any], required: set[str], master:
     )
 
 
-def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) -> Path | None:
+def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
+    """Render the Claude home. A strict render refuses a front door skill nobody ships; a live launch passes
+    ``strict=False`` and gets a home without it."""
     _refuse_live_render_from_another_checkout(name)
     _i = cast("ModuleType", _install_module())
     _i._load_claude_runtime_env()
     bundle, dirs = _bundle(), _chain(name, overlays)
     key = home_key(name, overlays)
     current = _stamp(bundle, dirs)
+    missing = _absent(name, bundle, dirs, current, strict)
     declared = _mcp_servers("claude", bundle, dirs)
     connectors.require_environment(declared)
     required = {server for server, spec in declared.items() if spec.get("enabled_tools") is not None}
@@ -614,13 +673,11 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     _i.save_json(out / PLUGINS, current["enabled_plugins"])
     skills = _disclosure_skills(bundle, dirs, current) if doctrine.KEY in current else None
     for subdir, keep in FEATURES:
-        if subdir == "skills" and skills is not None:
-            items = {name: path for name, path in skills.items() if name in current[doctrine.KEY]}
-        else:
-            items = _features(subdir, keep, bundle, dirs)
-        _relink(out / subdir, items)
+        if subdir != "skills" or skills is None:
+            _relink(out / subdir, _features(subdir, keep, bundle, dirs))
     if skills is not None:
         front = current[doctrine.KEY]
+        _front_folders(out / "skills", {name: path for name, path in skills.items() if name in front})
         _deferred_folders(out / "skills", {name: path for name, path in skills.items() if name not in front})
     _atomic_write(out / "CLAUDE.md", _persona(root, "claude", bundle, dirs, skills))
     _claude_json(out, servers)
@@ -634,7 +691,7 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = ()) 
     if all(mounts[server]["mounted"] for server in required):
         _i.save_json(out / STAMP, _home_stamp(out, current))
     bound = current[doctrine.KEY] if doctrine.KEY in current else _skills(bundle, dirs)
-    binding.write(out, name, "claude", tuple(bound))
+    binding.write(out, name, "claude", tuple(skill for skill in bound if skill not in missing), missing)
     homes.promote(rendered_root(), key, root)
     if not master:
         _drop_login_links(key)
@@ -747,13 +804,18 @@ def _target_skills(
 
 
 def render_codex(
-    name: str, force: bool = False, overlays: Sequence[str] = (), isolate: bool = False, push: bool = False
+    name: str,
+    force: bool = False,
+    overlays: Sequence[str] = (),
+    isolate: bool = False,
+    push: bool = False,
+    strict: bool = True,
 ) -> Path | None:
     import tomlkit
 
     _i = cast("ModuleType", _install_module())
     # render_claude binds the recorded bundle copy inside the home; resolve the chain only after it.
-    claude_fresh = render_claude(name, force=force, overlays=overlays) is None
+    claude_fresh = render_claude(name, force=force, overlays=overlays, strict=strict) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
     master = any(n.removeprefix("package:") == "master" for n, _ in dirs)
     operator = operator_codex_home()
@@ -786,7 +848,7 @@ def render_codex(
     ):
         return None
     if out.exists():
-        root = cast(Path, render_claude(name, force=True, overlays=overlays)).parent
+        root = cast(Path, render_claude(name, force=True, overlays=overlays, strict=strict)).parent
         out = root / "codex"
         bundle, dirs = _bundle(), _chain(name, overlays)
         below, above = _codex_skills(bundle, dirs, stamp)
@@ -818,18 +880,20 @@ def render_codex(
         doc["skills"] = {"config": [{"path": str(p / "SKILL.md"), "enabled": False} for p in hidden_skills]}
     _atomic_write(out / "config.toml", tomlkit.dumps(doc))
     _i.save_json(out / STAMP, current)
-    bound = stamp[doctrine.KEY] if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
-    binding.write(out, name, "codex", tuple(bound))
+    rendered = _read_json(claude / binding.FILE) or {}
+    front = rendered.get("skills", stamp.get(doctrine.KEY, ()))
+    bound = front if doctrine.KEY in stamp else {**below, **_skills(bundle, dirs), **above}
+    binding.write(out, name, "codex", tuple(bound), rendered.get("missing_skills"))
     legacy = operator / f"{name}.config.toml"
     if _codex_stamp(legacy):
         legacy.unlink()
     return out
 
 
-def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ()) -> Path | None:
+def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
     from scripts.targets.copilot_target import CopilotAdapter, copilot_home
 
-    claude_fresh = render_claude(name, force=force, overlays=overlays) is None
+    claude_fresh = render_claude(name, force=force, overlays=overlays, strict=strict) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
     current = _stamp(bundle, dirs)
     below = _codex_skills(bundle, dirs, current)[0] if doctrine.KEY in current else {}
@@ -851,7 +915,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = ())
     ):
         return None
     if out.exists():
-        root = cast(Path, render_claude(name, force=True, overlays=overlays)).parent
+        root = cast(Path, render_claude(name, force=True, overlays=overlays, strict=strict)).parent
         out = root / "copilot"
         bundle, dirs = _bundle(), _chain(name, overlays)
         config = {
@@ -920,7 +984,7 @@ def render(
     renderers = {"claude": render_claude, "codex": render_codex, "copilot": render_copilot}
     if target not in renderers:
         raise ValueError(f"{target} per-run profiles are not supported")
-    options = {"isolate": isolate, "push": push} if target == "codex" else {}
+    options = {"strict": False, **({"isolate": isolate, "push": push} if target == "codex" else {})}
     if bundle_revision:
         root_revision, shared_revision, user_revision = bundle_copy.split_revision(bundle_revision)
         shared, shared_revision = _shared_pin(_shared(), shared_revision, root_revision)
@@ -1041,9 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
     render_cmd.add_argument(
         "--shared-bundle", type=Path, help="Shared bundle for --out (default: the linked shared bundle)"
     )
-    from scripts.profiles import measure
+    from scripts.profiles import certify, injections, measure
 
     measure.add_arguments(commands.add_parser("measure", help="Print a profile's first turn input tokens"))
+    told = commands.add_parser("injections", help="Measure what hooks added to a session, from its transcript")
+    injections.add_arguments(told)
+    told.set_defaults(run=injections.main)
+    floors = commands.add_parser("certify", help="Prove a rendered home holds every floor and serves its doctrine")
+    certify.add_arguments(floors)
+    floors.set_defaults(run=certify.main)
     validate = commands.add_parser("validate", help="Validate the mounted profile through its live harness")
     validate.add_argument("--canary", required=True)
     show = commands.add_parser("binding", help="Print a profile home's binding record, never an environment value")

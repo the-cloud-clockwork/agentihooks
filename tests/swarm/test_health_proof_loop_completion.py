@@ -20,9 +20,9 @@ def loops(tasks, count=4, reviews=None):
 
 @pytest.fixture
 def board():
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    return VerdictStore(FakeRedis(decode_responses=True), "findings")
+    return VerdictStore(StoreDouble(), "findings")
 
 
 @pytest.mark.parametrize("count", [4, 7])

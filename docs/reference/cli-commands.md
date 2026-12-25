@@ -48,10 +48,8 @@ agentihooks init [--bundle <path>] [--profile <name>]
 9. Installs the `agentihooks` CLI globally via `uv tool install --editable .[nats]`
 10. Writes managed bashrc block (`agentienv` function + `agenti` alias)
 
-Step 8 has one extra behaviour when `MCP_TRANSPORT` names a network transport:
-it renders the systemd unit and **starts the agentihooks daemon**, restarting it
-unconditionally. Reverting to `stdio` stops the daemon and removes the unit, so a
-downgrade cannot leave a process serving a port nothing points at. See
+Step 8 also renders the systemd unit and **starts the agentihooks daemon**,
+restarting it unconditionally. See
 [`agentihooks mcp`](#agentihooks-mcp) and
 [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
@@ -299,6 +297,7 @@ agentihooks enforcement set "run tests before committing" 5
 agentihooks enforcement set --local "read the operator directory" 10
 agentihooks enforcement set "cluster writes go through GitOps" 1 --matcher bash.kubectl
 agentihooks enforcement set --type rule --path rules/deploy.md
+agentihooks enforcement set --type section --section CI-MANIFESTO#2.1
 agentihooks enforcement set "release freeze" --ttl 2d
 agentihooks enforcement list [--local | --local-only]
 agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
@@ -316,6 +315,10 @@ During injection, project-local entries are added to bundle, profile, and runtim
 complete current UTF-8 file on every injection. Relative CLI paths resolve from
 the current directory. The MCP `enforcement_set` surface accepts the same `type`
 and `path` fields but requires an absolute path.
+
+`--type section --section <id>` names a [doctrine](progressive-disclosure.md) section. It is told as the section's digest
+and the command that reads it whole, both taken from the session's own home at delivery. A section the home does not
+hold, or one without a digest, is refused; a home that loses it later says `SECTION UNAVAILABLE`.
 
 ---
 
@@ -361,10 +364,34 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 ```bash
 agentihooks doctrine index [--home <home>]
 agentihooks doctrine read <id> [--home <home>]
-agentihooks profile measure --static <name>
+agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
+agentihooks doctrine check [--home <home>]
+agentihooks profile measure --static <name> [--agent claude|codex|copilot]
+agentihooks profile injections <transcript>... [--max-repeated <n>]
+agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
 ```
 
-`measure --static` reports the rendered Claude start load in bytes and lines without starting a harness.
+`lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
+size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
+not change the exit code.
+
+`measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
+
+`injections` measures what hooks added to a Claude Code session: per hook event the deliveries, their characters and how
+many repeated a text the session already had since its start or last compaction. It counts only the transcript rows that
+hold a hook's own output, so a banner quoted in a prompt or a tool result is not counted. It adds the instruction files
+the session loaded after its start. `--max-repeated` exits 1 when a session repeats more deliveries than that.
+
+`certify` renders the profile into a scratch folder, or takes the rendered home in `--home`, and exits 1 on any fault:
+
+| Check | Holds when |
+|---|---|
+| Protected floors | The home's own PreToolUse command refuses one planted call each: push, force push, commit, reset and deletion of `main`, a merge into it, a local tag, a secret in a file or by redirect, a credential file and a cluster mutation |
+| Harmless call | The same command lets `git status` through |
+| Doctrine left out | The persona holds no on demand document whole |
+| Doctrine served | A server started for the check returns such a document whole over MCP |
+
+A harness that is not installed on the machine fails its floors, because its home then runs no hook.
 
 ---
 
@@ -450,7 +477,7 @@ the linked bundle, or the folder `--bundle` names, takes the rules the register
 recorded from swarm culture or seat canon, and prints JSON: `swarm`, `checked`,
 `present` (the ids the culture or a live canon note on any master seat still holds) and
 `missing` (each other rule's `id`, `kind` and `words`). A missing rule is added
-back by the master with `culture add` or a canon note. With no linked bundle or
+back by the master with `culture add` or a canon note. A rule past its end is not checked. With no linked bundle or
 no register the command fails and names what is missing.
 
 ---
@@ -527,7 +554,7 @@ agentihooks init-agent --handoff --dir "$PWD" --name repo-handoff --prompt-file 
 | `--start-timeout` | Seconds to wait for the terminal to start (default 30) |
 | `--route-timeout` | Seconds to wait for the new session's route report (default 150) |
 | `--canary-timeout` | Seconds to wait for the new session to run its profile canary (default the rest of the launch deadline); see [Canary deadline](profile-launch-home.md#canary-deadline) |
-| `--launch-until` | Epoch milliseconds by which the launch must return; bounds the launch deadline. A hive passes its launch order's expiry less an acknowledgement margin |
+| `--launch-until` | Epoch milliseconds by which the launch must return; bounds the launch deadline. A hive passes its start's expiry less an acknowledgement margin |
 | `--defer-canary` | With `--profile`: return once the launcher starts, printing `route_status=pending`, `profile_validation=pending` and `profile_report=<path>`; a detached child finishes the route and canary waits and writes any failure into that report. The swarm tick passes it for Claude masters; see [Deferred master canary](profile-launch-home.md#deferred-master-canary) |
 | `--handoff` | Quota handoff: any account but this one, no bare-Claude fallback, marks this session handed off once the new one is routed; exit 3 on failure |
 | `--profile <name>` | Render this role profile once, record its home in the launch report and mount that home in the launched session; see [Profile launch home](profile-launch-home.md) |
@@ -761,6 +788,7 @@ PID, or stand down one managed Codex conversation without ending its process.
 agentihooks terminate-agent --list --type any        # TYPE NAME SESSION_ID PID PGID STATUS CWD
 agentihooks terminate-agent eng@abc-0042 --dry-run   # resolve and validate, send nothing
 agentihooks terminate-agent eng@abc-0042             # SIGTERM the process group, SIGKILL if it survives
+agentihooks terminate-agent master@abc-0007 --now    # also while the operator talks to this master
 agentihooks terminate-agent ci@abc-0815 --stand-down --dry-run
 agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 ```
@@ -775,6 +803,7 @@ agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 | `--swarm <slug>` | Swarm whose Codex records the stand-down reads; without it, the swarm the agent name belongs to |
 | `--term-timeout` | Seconds to wait after SIGTERM, and again after SIGKILL (default 3) |
 | `--keep-pane` | Leave the agent's herdr pane open after it exits |
+| `--now` | End a master the operator typed to inside the last 300 seconds, or whose answer to him still runs. Without it the command refuses, prints that the master stays in its seat and exits 2, with `--dry-run` too. The ledger page's Terminate passes it |
 | `--json` | Print the resolution report as one JSON object |
 
 ### Which processes the list shows
@@ -915,10 +944,23 @@ reopens its conversation in the same pane.
 
 - A pane started through the agentihooks router (`agentihooks claude`,
   `agentihooks codex`, `init-agent`) tells herdr at SessionStart to resume through
-  the router: `agentihooks claude --agentihooks-fallback-bare --resume <id>` or
-  `agentihooks codex resume <id>`, keeping the pane's `CLAUDE_CONFIG_DIR` or
-  `CODEX_HOME`. The router picks an account with quota left; when none can be
-  picked, Claude starts bare, as herdr's own resume would.
+  the router: `agentihooks claude --route <account> --resume <id>` or
+  `agentihooks codex --route <account> resume <id>`, keeping the pane's
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The pane comes back on its own account
+  and profile; when that account is no longer configured, the router says so in
+  the pane and starts nothing. A session the router sent to the API or to an
+  interactive login names no account:
+  `agentihooks claude --agentihooks-fallback-bare --resume <id>`.
+- herdr takes the command once it has detected the agent, about a second after
+  the start, and answers `resume_not_accepted` before that. The report is offered
+  again every half second, at most 20 times.
+- herdr takes a resume command from 0.9.2 on; the pinned release is 0.9.5. An
+  older client answers `unknown option: --`, and an older server still running
+  under a new client answers ok and keeps nothing. In both cases a pane outside a
+  swarm reports its session id instead, and herdr types its own
+  `claude --resume <id>` or `codex resume <id>` into the restored shell: the
+  conversation comes back on the default login. `agentihooks init` never restarts
+  a running herdr server; `herdr status server` shows the version it runs.
 - A pane whose launcher exported `AGENTIHOOKS_RESUME_LAUNCHER` (for example
   `smith claude ultra`, which sets up the gateway in the shell) reports that
   launcher with the resume arguments: `smith claude ultra --resume <id>` or
@@ -932,7 +974,8 @@ reopens its conversation in the same pane.
   as a shell and never resumes it on the default login. The swarm's reboot
   recovery then reopens the agent once, on an account with quota left, in that
   same pane when herdr shows it waiting at a bare shell with the agent's
-  conversation, else in a new pane.
+  conversation, else in a new pane. A herdr before 0.9.2 keeps no placeholder;
+  that is logged and no session id is reported in its place.
 
 `AGENTIHOOKS_HERDR_RESUME=off` turns herdr's agent resume off entirely: configure
 then writes `[session] resume_agents_on_restore = false`, and no pane reports a
@@ -977,7 +1020,7 @@ agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this 
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
 agentihooks quick tick --checks           # the masters' time limits and due task completion rounds, as cron runs it every five minutes
 agentihooks quick review [--folder <quick folder>]   # one task completion round now; posts what is not finished to the master
-agentihooks quick stop                    # remove the room and the registry; seat folders stay
+agentihooks quick stop [--now]            # remove the room, each seat's place in it and the registry; seat folders stay; refused while the operator talks to the master, unless --now
 ```
 
 Authentication applies to native engineers; the calling session remains master
@@ -1095,8 +1138,8 @@ archive in 8 hours`) and none near it orders work. Past the deadline the
 master's guard refuses a builder until an expert was started. The swarm comes from the
 session, or from `--slug`. The master of a quick swarm has the same command: its limits
 stay in the quick folder, the quick tick tells it at half the time and at the deadline,
-and `--slug` takes that folder. In a repository without `dev` its limits close on the
-default branch.
+in one message when a short limit ended between two checks, and `--slug`
+takes that folder. In a repository without `dev` its limits close on the default branch.
 
 ```bash
 agentihooks seat limits
@@ -1120,6 +1163,30 @@ agentihooks command and its own interpreter with no path setup.
 ```bash
 agentihooks progress-data rig-grade-swarm
 ```
+
+## `agentihooks progress-email`
+
+The settings, last send time and send lock of the operator's progress email are one
+record per repository in the swarm store, alike on every computer. The progress email
+skill and the late email alarm read and write it through this command's record.
+
+```bash
+agentihooks progress-email read agentihooks
+agentihooks progress-email due agentihooks
+```
+
+| Action | What it does |
+|---|---|
+| `read` | Prints the settings and the send history as JSON, without the recipient's address unless `--address` is given |
+| `due` | Prints `yes` when the next email is due, else `no` |
+| `lock` | Takes the send lock and prints `locked`. It exits 1 with `refused` while the email is not due or another send of the last 15 minutes holds the lock |
+| `renew` | Holds the caller's own lock another 15 minutes, right before the send. It exits 1 with `refused` once another caller took the lock over; then nothing may be sent |
+| `unlock` | Ends the caller's own send lock |
+| `settings` | Merges the settings given as JSON on standard input |
+| `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+
+A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
+brings its values into the record at its first command, while there is no record.
 
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
@@ -1180,6 +1247,7 @@ A path is actionable only when it is **unused** and **removing it loses nothing*
 - Removals are journaled in `~/.agentihooks/gc-journal.json`; the next sweep finishes any removal a crash interrupted.
 - Herdr panes: `init-agent` (every swarm, resume and proof launch) and `run-in-terminal` with a command record each pane they open in `~/.agentihooks/herdr/panes/` (pane id, terminal id, tab, workspace, owner swarm and session, launch time, route status). `gc` lists, and `gc --enforce` and every `swarm tick` close, a recorded pane whose agent is gone: it sits at a bare shell (the agent or command exited, or the launch failed), its swarm agent was retired, or its swarm stopped or was removed. Never inside `AGENTIHOOKS_HERDR_GC_GRACE_MINUTES` (default 5) of launch, while its input line holds text, or while its screen changed or its agent was prompted inside `AGENTIHOOKS_INBOX_QUIET_S`; a pane whose terminal id changed, or a swarm store that cannot be read, keeps the pane. A pane agentihooks never recorded, such as a plain `run-in-terminal` shell, is never touched. A tab or workspace the sweep empties is closed. Each close prints with its reason, `herdr: closed pane …` in the tick journal (`TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-1h" --until now`). The tick judges only panes a swarm opened; `gc` judges every recorded pane. Decision order, idle clock and log lines: [Idle swarm pane sweep](../pillars/swarm.md#idle-swarm-pane-sweep).
 - Codex execution homes (`$XDG_RUNTIME_DIR/cx` and `~/.agentihooks/cx`): a home no live process owns, by working folder, argument, open file or an answering server socket, and unchanged for ten minutes is listed under `codex_homes` in the JSON report and removed by `--enforce` on first sight, after its rollouts are appended to the canonical Codex home. Removals are logged to `~/.agentihooks/gc-codex-homes.jsonl`. See [Reclaim orphan execution homes](codex-managed-terminal.md#reclaim-orphan-execution-homes).
+- Claude ai login folders (`~/.agentihooks/claude-ai/<name>/`): the folder of an ended session, and a `copy-<time>` set aside beside a live one, is listed under `login_folders` in the JSON report once no live process runs on it or names it and nothing in it changed for ten minutes. `--enforce` removes it on first sight, after its conversations are in the main Claude folder; the newer file wins, and a folder whose conversation is longer than the newer one there is kept and reported as an error. Removals are logged to `~/.agentihooks/gc-login-folders.jsonl`.
 - Launch run folder (`$XDG_RUNTIME_DIR/agentihooks-claude-terminal`): launch scripts, route reports, prompts, start markers and profile reports older than a day are removed, and closing markers whose launcher has exited.
 
 Triggers: an `agentihooks-gc` cron on the agentihooks scheduler (`0 * * * *`) starts `gc --enforce` at the top of every hour; install and upgrade remove the older `agentihooks-gc.timer` systemd unit. Every PreToolUse call that names a path inside a managed worktree or scratch task dir records the session as a lease holder; while gc is removing that path the call is blocked with a retry message. When free space (the smaller of `$HOME` and, on WSL, `/mnt/c`) drops below `AGENTIHOOKS_DISK_WARN_GB`, tool calls get a warning (at most every 10 min) and a sweep starts at once. SessionStart and SessionEnd start a sweep at most every `AGENTIHOOKS_GC_INTERVAL_MIN`, as a detached hook task.
@@ -1508,17 +1576,24 @@ agentihooks mcp status                    # daemon: configured vs. actually runn
 agentihooks mcp start
 agentihooks mcp restart
 agentihooks mcp stop
+agentihooks mcp probe                     # load the running daemon and read its memory
 ```
 
 ### The daemon subcommands
 
-These do nothing under stdio, which is the default — Claude Code spawns
-agentihooks per session and there is no daemon. They exist for the network
-transports; see [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
+They drive the one server every session of this machine connects to; see
+[MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
 `agentihooks init` starts the daemon itself, so `start` is only needed after a
 reboot on a machine with no systemd user session, where the fallback backend has
 no supervisor behind it.
+
+### `probe`
+
+`probe` sends 1,000 `tools/list` requests to the running daemon over 10 connections, then 1,000 over 30, and prints per
+level the failed requests, the median and slowest answer and the resident memory. It exits 1 when a request went
+unanswered, when the server holds more than 256 MB, or when its memory cannot be read, as on a machine without `/proc`.
+A fresh server held 108 MB after both levels on 25 December 2026.
 
 ### `status` and its exit codes
 
@@ -1963,3 +2038,7 @@ tick reopens the matching blocked task after the prerequisite merges. An open,
 closed unmerged or unreadable prerequisite leaves it blocked. A subsequent
 checked wait invalidates the earlier continuation offer; unrelated block notes
 do not consume it.
+
+To block behind another task, name it in the note by its task id or its full
+title. It must be a dependency of the blocked task that is not done. The tick
+reopens the task in the pass after every dependency the note names is done.

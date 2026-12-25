@@ -93,7 +93,7 @@ def _settle(inbox: InboxStore, ledger: Any, slug: str, task: dict[str, Any], at_
     if record.get("acked_at"):
         return ""
     try:
-        item = inbox.get(record["item"])
+        item = inbox.receiving(record["item"])
     except InboxError:
         if at_ms - _ms(record["sent_at"]) >= CLOSED_LIFE_S * 1000:
             record["sent_at"] = utc(at_ms)

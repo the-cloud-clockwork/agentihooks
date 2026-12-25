@@ -41,9 +41,8 @@ class NoteSource:
         )
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
-        from redis.exceptions import WatchError
-
         from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
+        from scripts.swarm.store_faults import Changed
 
         number = int(instruction.ref)
         if not 0 < number < self.number:
@@ -77,7 +76,7 @@ class NoteSource:
                     pipe.lset(key, number - 1, json.dumps({**note, "retired": retired}))
                     pipe.execute()
                     return True
-                except WatchError:
+                except Changed:
                     continue
         raise SeatError(f"seat {self.address} kept changing; supersession could not be written")
 
@@ -96,9 +95,8 @@ class CultureSource:
         return culture_entries(self.culture.get(self.slug))
 
     def remove(self, namespace: str, instruction: Instruction) -> bool:
-        from redis.exceptions import WatchError
-
         from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
+        from scripts.swarm.store_faults import Changed
 
         key = self.culture.key(self.slug)
         for _ in range(LEARNED_WRITE_ATTEMPTS):
@@ -122,6 +120,6 @@ class CultureSource:
                     pipe.set(key, kept)
                     pipe.execute()
                     return True
-                except WatchError:
+                except Changed:
                     continue
         raise SeatError(f"swarm {self.slug} culture kept changing; supersession could not be written")

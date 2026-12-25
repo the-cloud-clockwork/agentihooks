@@ -57,6 +57,7 @@ def _tick(calls: list[tuple[Any, ...]]) -> SimpleNamespace:
         PLACING=nullcontext(),
         panic=SimpleNamespace(state=lambda store, slug: None),
         skip_refused=skip_refused,
+        skip_dropped=skip_refused,
         _master_down="master down",
         _night_watch="night watch",
         _master=_master,
@@ -106,7 +107,7 @@ def test_the_steps_sit_at_their_sites_in_todays_order() -> None:
         ("master down", ("master down", "sw", "CONFIG", "store", "ledger", "runtime", 7)),
         ("master scale", (master_scale.run, "sw", "CONFIG", "store", "runtime", "doc", 7)),
         ("seat alarm", (master_seat_alarm.run, "sw", "store", "ledger", "runtime", "doc")),
-        ("dispatch seat", (dispatch_seat.run, "sw", "CONFIG", "store", "runtime", "doc", 7, False)),
+        ("dispatch seat", (dispatch_seat.run, "sw", "CONFIG", "store", "runtime", "doc", 7, None)),
         ("night watch", ("night watch", "sw", "store", "ledger", "runtime", "doc", 7, False)),
     ],
 )

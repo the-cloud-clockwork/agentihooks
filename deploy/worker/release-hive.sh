@@ -29,7 +29,7 @@ if ! published "$image:$ref"; then
     --build-arg AGENTIHOOKS_VERSION="$version" \
     --tag "$image:$ref" .
   docker run --rm --tmpfs /home/worker:uid=10001,gid=10001 --entrypoint bash "$image:$ref" \
-    -c 'agentihooks init --profile engineer && grep -qx "<!-- profile: engineer -->" "$HOME/.claude/CLAUDE.md"'
+    -c 'agentihooks init --profile engineer && grep -qx "<!-- profile: engineer -->" "$HOME/.claude/CLAUDE.md" && cd /opt/venv/lib/python3.12/site-packages && ls -d agentihooks-*.dist-info >&2 && test "$(echo agentihooks-*.dist-info)" = "agentihooks-'"$version"'.dist-info"'
   docker push "$image:$ref"
 fi
 if [[ "$release" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then

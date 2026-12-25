@@ -1,9 +1,18 @@
 import json
+import multiprocessing
+import os
+import signal
+import stat
+from pathlib import Path
 
 import pytest
+from opentelemetry.sdk.trace import ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExportResult
 
 from hooks.observability import agent_trace, otel, transcript
+from tests.swarm.memory_fixture import tmp_path
+
+__all__ = ["tmp_path"]
 
 CAP = 24_000
 
@@ -13,7 +22,7 @@ class Receiver:
         self.observations = {}
         self.calls = 0
 
-    def export(self, spans):
+    def export(self, spans) -> SpanExportResult:
         self.calls += 1
         self.observations.update({span.context.span_id: span for span in spans})
         return SpanExportResult.SUCCESS
@@ -174,6 +183,11 @@ def quiet(monkeypatch):
     monkeypatch.setattr("hooks.context.context_usage.session_cost", lambda session: None)
 
 
+@pytest.mark.feature("trace-paging-off-the-runner-disk")
+def test_the_paging_tests_sync_their_progress_without_the_runner_disk(tmp_path: Path) -> None:
+    assert tmp_path.stat().st_dev == Path("/dev/shm").stat().st_dev
+
+
 def test_one_long_streamed_generation_keeps_paging_bounded(tmp_path, monkeypatch, quiet):
     monkeypatch.setattr("hooks.config.LANGFUSE_FIELD_MAX_CHARS", 500)
     records = _claude(1, 80)
@@ -191,7 +205,10 @@ def test_one_long_streamed_generation_keeps_paging_bounded(tmp_path, monkeypatch
     assert paged.observations[generation_id].start_time == reference.observations[generation_id].start_time
 
 
-def test_repeated_streamed_generations_page_without_lost_or_doubled_observations(tmp_path, monkeypatch, quiet):
+@pytest.mark.feature("trace-paging-off-the-runner-disk")
+def test_repeated_streamed_generations_page_without_lost_or_doubled_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: None
+) -> None:
     monkeypatch.setattr("hooks.config.LANGFUSE_FIELD_MAX_CHARS", 500)
     records = _claude(40, 3)
     for record in records:
@@ -205,6 +222,130 @@ def test_repeated_streamed_generations_page_without_lost_or_doubled_observations
     assert state["source"]["accepted_bytes"] == path.stat().st_size
     assert max(sizes) < 4 * CAP
     assert len(state["records"]) < len(records) / 4
+
+
+class Refusing(Receiver):
+    def export(self, spans: list[ReadableSpan]) -> SpanExportResult:
+        self.calls += 1
+        return SpanExportResult.FAILURE
+
+
+class Raising(Receiver):
+    def export(self, spans: list[ReadableSpan]) -> SpanExportResult:
+        self.calls += 1
+        raise TimeoutError("lost acknowledgement")
+
+
+class KilledOnSecondBatch(Receiver):
+    def __init__(self, sent: Path) -> None:
+        super().__init__()
+        self.sent = sent
+
+    def export(self, spans: list[ReadableSpan]) -> SpanExportResult:
+        if self.calls:
+            os.kill(os.getpid(), signal.SIGKILL)
+        with self.sent.open("a") as handle:
+            handle.writelines(f"{span.context.span_id}\n" for span in spans if span.context)
+        return super().export(spans)
+
+
+def _whole_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, receiver: Receiver, name: str) -> Path:
+    monkeypatch.setattr(agent_trace, "CURSOR_DIR", tmp_path / name)
+    monkeypatch.setattr(otel, "langfuse_exporter", lambda: receiver)
+    path = tmp_path / "transcript.jsonl"
+    path.write_text("".join(_line(record) for record in _claude(6, 3)))
+    return path
+
+
+def _log_syncs(monkeypatch: pytest.MonkeyPatch, log: Path) -> None:
+    sync = os.fsync
+    log.touch()
+
+    def logged(descriptor: int) -> None:
+        with log.open("a") as handle:
+            handle.write("folder\n" if stat.S_ISDIR(os.fstat(descriptor).st_mode) else "file\n")
+        sync(descriptor)
+
+    monkeypatch.setattr(agent_trace.os, "fsync", logged)
+
+
+@pytest.mark.feature("trace-export-one-sync-per-page")
+@pytest.mark.parametrize(
+    ("receiver", "batch_chars", "many"),
+    [(Receiver, 2_000_000, False), (Receiver, 20_000, True), (Refusing, 2_000_000, False), (Raising, 2_000_000, False)],
+    ids=["one-batch", "many-batches", "refused", "raised"],
+)
+def test_a_page_syncs_its_progress_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    quiet: None,
+    receiver: type[Receiver],
+    batch_chars: int,
+    many: bool,
+) -> None:
+    exporter, log = receiver(), tmp_path / "syncs.txt"
+    path = _whole_session(tmp_path, monkeypatch, exporter, "cursor")
+    monkeypatch.setattr(agent_trace, "BATCH_CHARS", batch_chars)
+    _log_syncs(monkeypatch, log)
+    agent_trace.export_session("session", str(path), agent_trace.Identity("session"))
+    assert exporter.calls > 1 if many else exporter.calls == 1
+    assert log.read_text().split() == ["file", "folder"]
+    state = agent_trace._cursor("session")
+    accepted = path.stat().st_size if receiver is Receiver else 0
+    assert state["source"]["accepted_bytes"] == accepted
+    assert bool(state["pending"]) is (receiver is not Receiver)
+
+
+@pytest.mark.feature("trace-export-one-sync-per-page")
+def test_an_export_killed_in_the_middle_goes_on_without_a_lost_or_doubled_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: None
+) -> None:
+    reference, resumed = Receiver(), Receiver()
+    log, sent = tmp_path / "syncs.txt", tmp_path / "sent.txt"
+    monkeypatch.setattr(agent_trace, "BATCH_CHARS", 20_000)
+    identity = agent_trace.Identity("session")
+    path = _whole_session(tmp_path, monkeypatch, reference, "reference")
+    agent_trace.export_session("session", str(path), identity)
+
+    path = _whole_session(tmp_path, monkeypatch, KilledOnSecondBatch(sent), "cut")
+    _log_syncs(monkeypatch, log)
+    child = multiprocessing.get_context("fork").Process(
+        target=agent_trace.export_session, args=("session", str(path), identity)
+    )
+    child.start()
+    child.join(30)
+    assert child.exitcode == -signal.SIGKILL
+    assert log.read_text() == ""
+    assert agent_trace._cursor("session")["pending"]
+
+    monkeypatch.setattr(otel, "langfuse_exporter", lambda: resumed)
+    agent_trace.export_session("session", str(path), identity)
+    before = {int(line) for line in sent.read_text().split()}
+    assert before and before.isdisjoint(resumed.observations)
+    assert before | set(resumed.observations) == set(reference.observations)
+    expected = _observed(reference)
+    assert _observed(resumed) == {span_id: expected[span_id] for span_id in resumed.observations}
+    state = agent_trace._cursor("session")
+    assert not state["pending"] and state["source"]["accepted_bytes"] == path.stat().st_size
+    assert len(state["accepted"]) + state["paged"]["spans"] == len(reference.observations)
+    assert log.read_text().split() == ["file", "folder"]
+
+
+@pytest.mark.feature("trace-export-one-sync-per-page")
+@pytest.mark.parametrize("left", [b"", b"\0" * 64, b'{"version": 2, "records": {"p0'], ids=["empty", "zeros", "cut"])
+def test_a_progress_file_lost_to_a_power_cut_is_rebuilt_from_the_transcript(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, quiet: None, left: bytes
+) -> None:
+    exporter = Receiver()
+    path = _whole_session(tmp_path, monkeypatch, exporter, "cursor")
+    agent_trace.export_session("session", str(path), agent_trace.Identity("session"))
+    before, calls = _observed(exporter), exporter.calls
+    agent_trace._cursor_path("session").write_bytes(left)
+    agent_trace.export_session("session", str(path), agent_trace.Identity("session"))
+    assert exporter.calls > calls
+    assert _observed(exporter) == before
+    state = agent_trace._cursor("session")
+    assert not state["pending"] and state["source"]["accepted_bytes"] == path.stat().st_size
 
 
 def test_repeated_metadata_records_resume_paging_past_the_paged_records(tmp_path, monkeypatch, quiet):

@@ -100,7 +100,7 @@ def test_cache_miss_fails_the_cli_with_recovery_guidance(measured, capsys):
     assert not (root / "report/report.txt").exists()
 
 
-def test_queue_grading_consumes_the_restored_exact_base():
+def test_queue_grading_consumes_the_restored_exact_base() -> None:
     from pathlib import Path
 
     import yaml
@@ -115,7 +115,7 @@ def test_queue_grading_consumes_the_restored_exact_base():
     assert base["env"]["QUEUE_BASE"] == "${{ github.event.merge_group.base_sha }}"
     assert "git merge-base" not in base["run"]
     restore = steps["Restore the exact coverage baseline"]
-    assert restore["if"] == "github.event_name != 'workflow_dispatch' && needs.select.outputs.source == ''"
+    assert restore["if"] == "github.event_name != 'workflow_dispatch'"
     download = steps["Download the queue base coverage baseline"]
     assert download["if"] == "github.event_name == 'workflow_dispatch'"
     assert download["with"]["name"] == "queue-coverage-baseline"

@@ -1,9 +1,7 @@
 name: Publish to PyPI
 
-# Dispatched by hand from main in the release dance, or by release.yml when
-# publish_pypi is on. Do NOT add `push: tags: ["v*"]` back — the release
-# workflow pushes the tag AND can dispatch this workflow. Both triggers fire
-# in parallel and race to upload the same artifact; one loses with PyPI 400 'File already exists'.
+# Dispatched by hand from main in the release dance. Do NOT add `push: tags: ["v*"]` back:
+# promotion pushes a tag for every release, and only the operator's word publishes one to PyPI.
 on:
   workflow_dispatch:
     inputs:

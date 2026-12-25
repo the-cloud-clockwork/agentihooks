@@ -1075,6 +1075,19 @@ def test_record_drift_treats_a_test_requirements_lock_change_as_global(
     assert plan.record_drift(tmp_path, manifest) is None
 
 
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_record_drift_treats_a_test_excludes_or_constraints_change_as_global(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    manifest = _recorded_project(tmp_path, monkeypatch)
+    assert plan.record_drift(tmp_path, manifest) is not None
+    (tmp_path / path).parent.mkdir()
+    (tmp_path / path).write_text("new\n")
+    _commit(tmp_path, "install input")
+    assert plan.record_drift(tmp_path, manifest) is None
+
+
 def test_a_changed_tests_data_file_adds_only_the_tests_that_read_it(tmp_path, monkeypatch):
     manifest = _recorded_project(tmp_path, monkeypatch)
     manifest["tests"]["tests/test_core.py::test_other"]["files"] = ["tests/data/rules.json"]

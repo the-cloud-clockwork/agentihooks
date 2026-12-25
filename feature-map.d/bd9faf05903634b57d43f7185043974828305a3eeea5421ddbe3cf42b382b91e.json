@@ -1,0 +1,10 @@
+{
+  "id": "swarm-notes-one-round-trip",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "Priming a claimed task reads the learned notes of every seat of the swarm in one round trip, whatever the number of seats, and keeps the seat order and note numbers.",
+  "seam": "scripts.inbox.seats.SeatMemory.scoped",
+  "tests": [
+    "tests/inbox/test_seat_memory.py::test_the_notes_of_every_seat_are_read_in_one_round_trip"
+  ]
+}

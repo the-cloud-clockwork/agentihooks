@@ -1,5 +1,6 @@
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -18,9 +19,9 @@ PERSONAL = "github.com/owner/personal"
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +80,7 @@ def publish_host(
         target = home / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content)
-    registry.update(redis, hive_id, [f"name={hive_id}"])
+    registry.update(redis, hive_id, [f"made-as={hive_id}"])
     registry.beat(redis, hive_id, {"heartbeat_at": int(time.time() * 1000)})
     with monkeypatch.context() as patch:
         patch.setattr(
@@ -364,6 +365,162 @@ def test_host_only_names_are_not_settings_gaps(
     assert "/fixture/path" not in json.dumps(base)
 
 
+UNREAD_ON_A_HIVE = """
+AGENTICORE_HOOKS_S3 AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS AGENTIHOOKS_SLOT_SMOKE_NOTIFY AGENT_API_ENDPOINT AGENT_API_KEY
+AGENT_KEYS ANTON_USER AUTH_BROKER_API_KEY AUTH_BROKER_URL AUTONOMY_BLOCK_MAX AUTONOMY_ENFORCER_ENABLED AUTONOMY_LOOKBACK
+BEDROCK_RETRIES DATABASE_URL EMBEDDING_HOST EMBED_MODEL_ID FILE_READ_CACHE_BACKEND GITHUB_INSTALLATION_ID
+GITHUB_SECRET_ID GIT_USER_EMAIL GIT_USER_NAME GRAFANA_API_KEY GRAFANA_URL LOG_QUERY LOG_RAG MCP_AGENTIBRIDGE_API_KEY
+MEDIAGEN_API_KEY MEDIAGEN_URL MEMORY_MIRROR_ENABLED MEMORY_MIRROR_REMOTE MEMORY_MIRROR_ROLE POSTGRES_HOST POSTGRES_NAME
+POSTGRES_PASSWORD POSTGRES_PORT POSTGRES_USERNAME RERANK_MODEL_ID REST_KEYS SEARCH_RERANK_TOP_N SEARCH_TOP_K SMTP_PASS
+SMTP_USER STORAGE_SYNC STORAGE_URL VECTOR_BUCKET_NAME VECTOR_INDEX_NAME
+""".split()
+READ_ON_A_HIVE = """
+AGENTICORE_AGENT ANTHROPIC_DEFAULT_HAIKU_MODEL ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL
+CLAUDE_CODE_ENABLE_TELEMETRY MCP_KEY_PUBLISHER OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE OTEL_LANGFUSE_ENABLED
+OTEL_LANGFUSE_ENDPOINT OTEL_LOGS_EXPORTER OTEL_LOG_TOOL_DETAILS OTEL_METRICS_EXPORTER OTEL_RESOURCE_ATTRIBUTES
+""".split()
+CARRIED_BY_HIVES = """
+AGENTIHOOKS_AICODE_TOKEN_REFRESH AGENTIHOOKS_CI_LAB_NOTICE_ACTOR AGENTIHOOKS_CI_LAB_NOTICE_SECRET
+AGENTIHOOKS_CI_LAB_NOTICE_URL AGENTIHOOKS_CLASSIFIER_LITELLM_KEY AGENTIHOOKS_HIVE_SESSION_CEILING
+AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL
+AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL AGENTIHOOKS_INSTRUCTION_REGISTER_KEY
+AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL AGENTIHOOKS_INSTRUCTION_REGISTER_URL AGENTIHOOKS_MCP_BEARER_ENV
+AGENTIHOOKS_MCP_URLS AGENTIHOOKS_METRICS_READ_PASSWORD AGENTIHOOKS_METRICS_READ_USER AGENTIHOOKS_PROFILE BRAIN_URL
+CI_LAB_CONTROL_TOKEN GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID GITHUB_APP_PRIVATE_KEY HIVE_BUNDLE_REF HIVE_BUNDLE_URL
+HIVE_GITHUB_AUTH_MODE HIVE_LINKED_PROFILES KB_ROUTER_TOKEN MCP_PROTOCOL_NEGOTIATION SWARM_ACCESS_CLIENT_ID
+SWARM_ACCESS_CLIENT_SECRET SWARM_URL
+""".split()
+
+
+def dotenv(names: Sequence[str]) -> dict[str, str]:
+    return {".env": "".join(f"{name}=fixture\n" for name in names)}
+
+
+def amend(redis: Any, hive_id: str, section: str, names: list[str]) -> None:
+    found = config.read(redis, hive_id)
+    assert found is not None
+    redis.set(f"{registry.key(hive_id)}:config", json.dumps(found | {section: names}))
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_names_no_hive_reads_are_accepted_even_from_an_older_report(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], dotenv(UNREAD_ON_A_HIVE))
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["settings"] == []
+    amend(redis, "root", "settings", sorted(UNREAD_ON_A_HIVE))
+    assert compare(redis, monkeypatch) == 0
+    assert "member\tequal\t" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+@pytest.mark.parametrize("taken", READ_ON_A_HIVE)
+def test_a_name_a_hive_reads_taken_away_turns_compare_red(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], taken: str
+) -> None:
+    left = [name for name in READ_ON_A_HIVE if name != taken]
+    publish_host(redis, tmp_path, "root", monkeypatch, [], dotenv([*UNREAD_ON_A_HIVE, *READ_ON_A_HIVE]))
+    publish_host(redis, tmp_path, "member", monkeypatch, [], dotenv([*CARRIED_BY_HIVES, *left]))
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert [line for line in output.splitlines() if line.startswith("  settings ")] == [f"  settings missing {taken}"]
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_a_name_close_to_a_table_name_stays_a_finding(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [], dotenv(["POSTGRES_HOST", "POSTGRES_HOST_NEW"]))
+    publish_host(redis, tmp_path, "member", monkeypatch, [], dotenv(["HIVE_BUNDLE_URL", "HIVE_BUNDLE_URL_NEW"]))
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert [line for line in output.splitlines() if line.startswith("  settings ")] == [
+        "  settings missing POSTGRES_HOST_NEW",
+        "  settings extra HIVE_BUNDLE_URL_NEW",
+    ]
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+@pytest.mark.parametrize("section", ["skills", "rules", "profiles", "mcp", "deps"])
+def test_a_missing_part_of_the_install_still_turns_compare_red(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], section: str
+) -> None:
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], dotenv(UNREAD_ON_A_HIVE))
+    publish_host(redis, tmp_path, "member", monkeypatch, [], dotenv(CARRIED_BY_HIVES))
+    assert compare(redis, monkeypatch) == 0
+    capsys.readouterr()
+    amend(redis, "root", section, [*base[section], "needed-part"])
+    assert compare(redis, monkeypatch) == 1
+    assert f"  {section} missing needed-part\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+@pytest.mark.parametrize(("login", "code"), [("login=per master", 0), ("login=signed out", 1), ("login=other", 1)])
+def test_only_the_sign_in_per_master_counts_as_signed_in(
+    redis: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    login: str,
+    code: int,
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    amend(redis, "root", "gws", ["installed=yes", "login=ok"])
+    amend(redis, "member", "gws", ["installed=yes", login])
+    assert compare(redis, monkeypatch) == code
+    assert (f"  gws extra {login}\n" in capsys.readouterr().out) is bool(code)
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+@pytest.mark.parametrize("base", ["root", "member"])
+def test_names_only_hives_carry_are_accepted_whichever_side_is_the_base(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], dotenv(CARRIED_BY_HIVES))
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    assert cli.main(["compare", "--base", base]) == 0
+    assert "\tequal\t" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+@pytest.mark.parametrize("base", ["root", "member"])
+def test_a_hive_lacking_a_hive_name_the_workstation_lists_is_red(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], base: str
+) -> None:
+    publish_host(redis, tmp_path, "root", monkeypatch, [], dotenv(["SWARM_URL"]))
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    assert cli.main(["compare", "--base", base]) == 1
+    side = "missing" if base == "root" else "extra"
+    assert f"  settings {side} SWARM_URL\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_a_hive_name_one_of_two_hives_lacks_is_red_between_them(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    publish_host(redis, tmp_path, "first", monkeypatch, [], dotenv(["SWARM_URL"]))
+    publish_host(redis, tmp_path, "second", monkeypatch, [], {})
+    monkeypatch.setattr(cli, "redis_client", lambda: redis)
+    assert cli.main(["compare", "--base", "first"]) == 1
+    assert "  settings missing SWARM_URL\n" in capsys.readouterr().out
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_each_table_holds_exact_names_with_a_reason_and_none_a_hive_must_get() -> None:
+    from scripts.hive import setup
+
+    assert set(UNREAD_ON_A_HIVE) <= set(setup.HOST_ONLY)
+    assert set(config.HIVE_ONLY) == set(CARRIED_BY_HIVES)
+    assert not set(setup.HOST_ONLY) & set(config.HIVE_ONLY)
+    assert not set(READ_ON_A_HIVE) & (set(setup.HOST_ONLY) | set(config.HIVE_ONLY))
+    for name, reason in {**setup.HOST_ONLY, **config.HIVE_ONLY}.items():
+        assert name.replace("_", "").isalnum() and reason.strip()
+
+
 @pytest.mark.feature("hive-compare-real-gaps")
 def test_a_name_at_its_shipped_default_is_not_a_gap_and_a_changed_one_is(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -421,6 +578,18 @@ def test_a_member_counts_base_settings_its_environment_delivers(
     assert "  settings missing EMPTY_KEY\n" in output
     assert "DELIVERED_KEY" not in output
     assert "fixture-delivered" not in json.dumps(member) + output
+
+
+@pytest.mark.feature("hive-compare-host-tables")
+def test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_still_counts(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lines = "BARE_KEY=\nexport QUOTED_KEY=''\nUNCLOSED_KEY='fixture\nREFERRED_KEY=${ELSEWHERE_KEY}\n"
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": lines}, {"BARE_KEY": "process-value"})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["settings"] == ["REFERRED_KEY", "UNCLOSED_KEY"]
+    assert compare(redis, monkeypatch) == 1
+    assert "  settings missing REFERRED_KEY\n" in capsys.readouterr().out
 
 
 @pytest.mark.feature("hive-compare-delivered-settings")

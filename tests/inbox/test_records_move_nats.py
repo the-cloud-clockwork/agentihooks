@@ -187,19 +187,18 @@ def test_a_key_that_ends_while_the_gate_is_held_does_not_stop_the_move(
 def test_a_gate_a_killed_move_left_held_is_opened_by_its_owners_name(
     redis: Any, records: Any, after_copy: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from scripts.inbox import records_move
     from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS
+    from scripts.storage.errors import StoreGone
 
     redis.set(f"{ROOT}:text", "kept")
     turn: Callable[..., None] = records_move._turn
 
     def cut_off(*_: Any) -> None:
-        raise RedisConnectionError("nats is unreachable")
+        raise StoreGone("nats is unreachable")
 
     after_copy(lambda: monkeypatch.setattr(records_move, "_turn", cut_off), 2)
-    with pytest.raises(RedisConnectionError):
+    with pytest.raises(StoreGone):
         records_move.move(redis, records, ON_RECORDS, settle_s=0)
     monkeypatch.setattr(records_move, "_turn", turn)
     side, source, owner = records.get(GATE).value.decode().split()

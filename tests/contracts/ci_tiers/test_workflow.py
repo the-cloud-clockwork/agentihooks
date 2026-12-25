@@ -46,26 +46,10 @@ PULL_REQUEST = (
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
 SELECTED = PULL_REQUEST - {"split", "unit", "shard-check"} | {"unit-selected"}
-PROMOTION = (
-    PULL_REQUEST
-    - {
-        "mutation-plan",
-        "mutation-stats",
-        "mutation-refine",
-        "mutation-probe",
-        "mutation-replan",
-        "mutation-shard",
-        "mutation",
-        "lint",
-        "lint-actions",
-        "semgrep",
-        "test-count",
-        "collect",
-        "lab-verdict",
-        "sonar-prepare",
-        "lab-authority",
-    }
-) | {
+PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
+    "admission",
+    "type-gate",
+    "install-smoke",
     "queue-fail-fast",
     "reuse",
     "coverage-ratchet",
@@ -76,7 +60,6 @@ PROMOTION = (
     "promotion-ready",
     "refresh-durations",
     "mutation-stats-seed",
-    "count-record",
     "flake-budget",
     "swarm-image",
     "worker-image",
@@ -181,21 +164,16 @@ def jobs_for(
 
 def _planned_jobs(event: str) -> set[str]:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    additions = {"pull_request": {"type-gate"}, "push": {"feature-suite"}}
+    additions = {"pull_request": {"type-gate"}, "workflow_dispatch": {"feature-suite"}}
     return additions.get(event, set()) & jobs.keys()
 
 
 @pytest.mark.parametrize(
-    "event,expected", [("merge_group", QUEUE), ("pull_request", PULL_REQUEST), ("push", PROMOTION)]
+    "event,expected", [("merge_group", QUEUE), ("pull_request", PULL_REQUEST), ("workflow_dispatch", PROMOTION)]
 )
 def test_each_event_runs_only_its_tier_jobs(event: str, expected: set[str]) -> None:
     expected = expected | _planned_jobs(event)
-    if event == "push" and (ROOT / ".github/workflows/count-record.yml").exists():
-        expected = expected - {"count-record"}
-    if event == "push":
-        assert jobs_for(event) in (expected, expected | {"install-smoke"})
-    else:
-        assert jobs_for(event) == expected
+    assert jobs_for(event) == expected
 
 
 def test_a_plan_that_collected_the_stats_skips_the_stats_and_refine_jobs() -> None:
@@ -203,22 +181,22 @@ def test_a_plan_that_collected_the_stats_skips_the_stats_and_refine_jobs() -> No
     assert jobs_for("pull_request", collected="true") == expected
 
 
-@pytest.mark.parametrize("event", ["pull_request", "merge_group", "push"])
+@pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
 def test_planned_jobs_keep_their_event_tiers(event: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     baseline = jobs_for(event)
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     jobs = workflow["jobs"]
     jobs["type-gate"] = {"if": "github.event_name == 'pull_request'", "runs-on": "ubuntu-latest"}
     jobs["gate-required"]["needs"].append("type-gate")
-    jobs["feature-suite"] = {"if": "github.event_name == 'push'", "runs-on": "ubuntu-latest"}
+    jobs["feature-suite"] = {"if": "github.event_name == 'workflow_dispatch'", "runs-on": "ubuntu-latest"}
     for job_id in ("promotion-ready", "promote"):
         jobs[job_id]["needs"].append("feature-suite")
     path = tmp_path / ".github/workflows/test.yml"
     path.parent.mkdir(parents=True)
     path.write_text(yaml.safe_dump(workflow))
     monkeypatch.setitem(globals(), "ROOT", tmp_path)
-    additions = {"pull_request": {"type-gate"}, "merge_group": set(), "push": {"feature-suite"}}
-    assert jobs_for(event) == baseline | additions[event]
+    additions = {"pull_request": {"type-gate"}, "merge_group": set(), "workflow_dispatch": {"feature-suite"}}
+    assert jobs_for(event) == (baseline - {"type-gate"}) | additions[event]
 
 
 def test_planned_jobs_are_wired_to_their_required_consumers() -> None:
@@ -258,17 +236,16 @@ def test_an_authoritative_gate_skips_on_pull_requests_and_merge_groups(gate: str
     assert gate in jobs_for("pull_request", scope=scope, authoritative=json.dumps({gate: False}))
     ratchet = {"coverage-ratchet"} if gate == "unit" else set()
     assert jobs_for("merge_group", authoritative=held) == jobs_for("merge_group") - {gate} - ratchet
-    assert jobs_for("push", authoritative=held) == jobs_for("push")
+    assert gate not in jobs_for("workflow_dispatch", authoritative=held)
 
 
-def test_every_lab_gate_needs_the_lab_verdict_and_reads_its_authority() -> None:
+def test_every_lab_gate_needs_the_quick_authority_job_and_reads_its_authority() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert "lab-verdict" in jobs["gate-required"]["needs"]
     for gate in LAB_GATES:
-        authority = "lab-authority" if gate in {"unit", "unit-selected"} else "lab-verdict"
-        assert authority in jobs[gate]["needs"]
+        assert "lab-authority" in jobs[gate]["needs"]
         assert jobs[gate]["if"].endswith(
-            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
+            f" && fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true }}}}"
         )
 
 
@@ -332,7 +309,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
         for summary in (False, True)
         for rerun in (list, ci_reuse.lost_rerun)
         for finish in (list, ci_reuse.pipefail_summary)
-        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict)
+        for lab in (list, ci_reuse.lab_verdict, ci_reuse.queue_lab_verdict, ci_reuse.gate_lab_verdict)
     ]
 
 
@@ -359,7 +336,7 @@ def test_the_shard_time_budget_grades_pull_requests_and_reports_on_promotion():
     job = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["shard-check"]
     budget = next(step for step in job["steps"] if "tests.shard_budget" in step.get("run", ""))
     flag = budget["env"]["REPORT"]
-    assert _resolve({"group": flag}, event_name="push")["group"] == "--report"
+    assert _resolve({"group": flag}, event_name="workflow_dispatch", ref="refs/heads/dev")["group"] == "--report"
     assert _resolve({"group": flag}, event_name="pull_request")["group"] == ""
     assert re.fullmatch(
         r"python3? -m tests\.shard_budget \$REPORT (shard-durations/\*|shard-reports/durations-\*)/durations\.json",
@@ -370,19 +347,17 @@ def test_the_shard_time_budget_grades_pull_requests_and_reports_on_promotion():
 def _concurrency(event, run_id, number=None):
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     return _resolve(
-        workflow["concurrency"], event_name=event, run_id=run_id, event={"pull_request": {"number": number}}
+        workflow["concurrency"],
+        event_name=event,
+        ref="refs/heads/dev",
+        run_id=run_id,
+        event={"pull_request": {"number": number}},
     )
 
 
-def test_dev_pushes_share_three_promotion_lanes_without_cancelling_a_running_run():
-    expected = {"queue": "single", "cancel-in-progress": False}
-    groups = {run_id: _concurrency("push", run_id) for run_id in (1000, 1061, 1004, 1009)}
-    assert groups == {
-        1000: dict(expected, group="promotion-dev-a"),
-        1061: dict(expected, group="promotion-dev-a"),
-        1004: dict(expected, group="promotion-dev-b"),
-        1009: dict(expected, group="promotion-dev-c"),
-    }
+def test_gate_runs_share_one_group_without_cancelling_the_running_one() -> None:
+    expected = {"group": "promotion-dev", "queue": "single", "cancel-in-progress": False}
+    assert all(_concurrency("workflow_dispatch", run_id) == expected for run_id in (1000, 1061, 1004, 1009))
 
 
 @pytest.mark.parametrize("event,number", [("merge_group", None), ("pull_request", 7)])

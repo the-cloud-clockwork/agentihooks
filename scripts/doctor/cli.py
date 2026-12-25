@@ -216,7 +216,7 @@ def cmd_start(store: RedisStore, args: Namespace) -> None:
         )
         engine_migration.start_on_events(store, doctor, slug)
     if caps:
-        store.update(doctor, **caps, caps_pinned=True)
+        store.update(doctor, **caps)
     _pair(store, slug, doctor)
     loop.reset(store, doctor)
     if ledger.binned(doctor) or ledger.closed(doctor):

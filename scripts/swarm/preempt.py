@@ -1,18 +1,20 @@
 """Operator priority preemption asks a holder to push and hand off when urgent or focused work remains claimable
 one tick after its lane fills. Deferred follow ups precede planned work; nondeferred urgent holders are protected.
 Eligible unfocused holders are preferred. Urgent waiting work falls back to focused nonurgent holders.
+A holder with pushed work is spared for a bounded time, except from a waiting task marked critical, the outage mark.
 Nothing is frozen; the freed seat is held for the waiting task: its lane is reserved
 until the task is claimed or the ask's ten minute window expires, so the autoscaler and the plan floor read the
 reservation back and give that seat to no other lane."""
 
 import json
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
 from scripts.inbox import store as inbox_store
-from scripts.swarm import dispatcher, freeze, hash_pages
+from scripts.swarm import dispatcher, freeze, hash_pages, plan_cap_floor
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger import ledger_rank
 from scripts.swarm_ledger.repository import hierarchy
@@ -27,6 +29,8 @@ LANE = "preempt-lane"
 RECENT = "preempt-recent-victim"
 ANSWER_MS = 10 * 60_000
 VICTIM_MS = 30 * 60_000
+PUSHED_MINUTES = "AGENTIHOOKS_PREEMPT_PUSHED_MINUTES"
+DEFAULT_PUSHED_MINUTES = 45
 URGENT = "urgent"
 YIELDED = 0.5
 TEXT = (
@@ -45,13 +49,19 @@ def _anywhere(lane: str, task: dict[str, Any], holder: AgentRecord) -> bool:
     return True
 
 
+def _unpushed(task: dict[str, Any], holder: AgentRecord) -> int | None:
+    return None
+
+
 @dataclass(frozen=True)
 class Placement:
     """probe(lane, task) says why placement refuses the task now, empty when it would place; eligible(lane, task,
-    holder) says whether the holder's hive could place the task once the holder leaves."""
+    holder) says whether the holder's hive could place the task once the holder leaves; pushed(task, holder) says when
+    the first commit the holder pushed for its own task was written, None when it pushed none."""
 
     probe: Callable[[str, dict[str, Any]], str] = _places
     eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
+    pushed: Callable[[dict[str, Any], AgentRecord], int | None] = _unpushed
 
 
 @dataclass(frozen=True)
@@ -134,7 +144,7 @@ def _decision(decision: Decision) -> str:
 def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats) -> list[str]:
     from scripts.swarm import capacity
 
-    caps = capacity.caps(capacity.read(store, slug), config)
+    caps = capacity.caps(capacity.read(store, slug), config, plan_cap_floor.open_plans(doc["tasks"]))
     dispatched, agents, full = yielding(store, slug, doc, dispatcher.claim_key(config, doc)), store.agents(slug), {}
     claims = None
     occupancy = []
@@ -209,7 +219,7 @@ def step(
                 doc,
                 graph,
                 back,
-                partial(placement.eligible, lane, task),
+                partial(_askable, placement, lane, task, rows, now_ms),
                 task.get("rank") == URGENT,
             )
             if victim is not None and not placement.probe(lane, task):
@@ -242,13 +252,13 @@ def _pending(redis: Any, key: str, now_ms: int) -> bool:
 
 def reserved_lanes(store: RedisStore, slug: str, now_ms: int) -> frozenset[str]:
     """Each lane holding a seat for a waiting urgent or focused task until it is claimed or its episode expires."""
-    redis = store.redis
-    waiting = redis.smembers(store.key(slug, WAITING))
+    waiting = list(store.redis.smembers(store.key(slug, WAITING)))
+    if not waiting:
+        return frozenset()
+    found = store.redis.mget([store.key(slug, field, task_id) for field in (EPISODE, LANE) for task_id in waiting])
+    asked, lanes = found[: len(waiting)], found[len(waiting) :]
     return frozenset(
-        lane
-        for task_id in waiting
-        if _pending(redis, store.key(slug, EPISODE, task_id), now_ms)
-        and (lane := redis.get(store.key(slug, LANE, task_id)))
+        lane for at, lane in zip(asked, lanes, strict=True) if lane and at is not None and now_ms - int(at) < ANSWER_MS
     )
 
 
@@ -273,24 +283,41 @@ def _recent_victim(slug: str, store: RedisStore, task: str, now_ms: int) -> bool
     return at is not None and now_ms - int(at) < VICTIM_MS
 
 
+def _askable(
+    placement: Placement, lane: str, waiting: dict[str, Any], rows: dict[str, Any], now_ms: int, holder: AgentRecord
+) -> bool:
+    if not placement.eligible(lane, waiting, holder):
+        return False
+    raw = os.environ.get(PUSHED_MINUTES)
+    limit = (int(raw) if raw and raw.isdecimal() else DEFAULT_PUSHED_MINUTES) * 60_000
+    if not limit or waiting.get("critical"):
+        return True
+    pushed_at = placement.pushed(rows[holder.task], holder)
+    return pushed_at is None or now_ms - pushed_at >= limit
+
+
 def _victim(
     holders: list[AgentRecord],
     rows: dict[str, Any],
     doc: dict[str, Any],
     graph: dict[str, Any],
     back: set[str],
-    fits: Callable[[AgentRecord], bool],
+    askable: Callable[[AgentRecord], bool],
     urgent: bool,
 ) -> AgentRecord | None:
     candidates = [
-        a
-        for a in holders
-        if rows.get(a.task, {}).get("id") and (a.task in back or rows[a.task].get("rank") != URGENT) and fits(a)
+        a for a in holders if rows.get(a.task, {}).get("id") and (a.task in back or rows[a.task].get("rank") != URGENT)
     ]
     lower = [a for a in candidates if not preferred(rows[a.task], doc, graph, back)]
-    if not lower and urgent:
-        lower = candidates
-    return max(lower, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), default=None)
+
+    def lowest(pool: list[AgentRecord]) -> AgentRecord | None:
+        ranked = sorted(
+            pool, key=lambda a: (a.task in back, ledger_rank.order(rows[a.task]), a.started_at), reverse=True
+        )
+        return next((a for a in ranked if askable(a)), None)
+
+    victim = lowest(lower)
+    return lowest(candidates) if victim is None and urgent else victim
 
 
 def _ask(

@@ -9,7 +9,19 @@ from typing import TYPE_CHECKING, Any
 
 from scripts import agent_choice
 from scripts.handoff import transfers
-from scripts.swarm import deliberate_exit, expert_launch, fencing, idle, outage, profile_choice, prompt, spawn_counts
+from scripts.swarm import (
+    agent_reads,
+    deliberate_exit,
+    expert_launch,
+    fencing,
+    idle,
+    operator_grace,
+    outage,
+    profile_choice,
+    prompt,
+    spawn_counts,
+)
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -163,7 +175,7 @@ def _attempt(
     store: RedisStore, slug: str, agent: AgentRecord, worktree: str, context: "RestoreContext", transfer: dict
 ) -> "Outcome":
     if peer := waiting_peer(store, slug, agent):
-        store.put_agent(slug, replace(agent, state="finished"))
+        operator_grace.end(store, slug, agent)
         reason = f"seat {agent.seat} already waits on {peer}"
         return Outcome(
             agent.name, agent.lane, agent.task, REFUSED, reason, agent.conversation_id, context.at, transfer["id"]
@@ -191,7 +203,7 @@ def _attempt(
                 effort=placed.effort or agent.effort,
                 model_source=placed.model_source,
                 model_confidence=placed.model_confidence,
-                launched_at=placed.launched_at or context.at,
+                launched_at=relaunched_at(agent, placed.launched_at or context.at),
                 idle_ticks=0,
                 state="working",
             )
@@ -214,7 +226,7 @@ def _attempt(
     )
 
 
-def decide(store, slug: str, name: str, choice: str, runtime, now_ms: int, ledger) -> Outcome:
+def decide(store: Any, slug: str, name: str, choice: str, runtime: Any, now_ms: int, ledger: Any) -> Outcome:
     agent = next((a for a in store.agents(slug) if a.name == name), None)
     if agent is None or agent.state != AWAITING:
         raise SwarmError("This agent is not awaiting a restore decision")
@@ -225,7 +237,7 @@ def decide(store, slug: str, name: str, choice: str, runtime, now_ms: int, ledge
     previous = next(r for r in store.restored(slug) if r["name"] == name)
     if choice == "fresh":
         transfers.fresh(store, slug, previous["transfer"], now_ms)
-        store.put_agent(slug, replace(agent, state="finished"))
+        operator_grace.end(store, slug, agent)
         if agent.lane != MASTER:
             ledger.update_task(slug, agent.task, {"state": "open", "claimed_by": ""})
         outcome = Outcome(
@@ -297,8 +309,8 @@ Read the task folder {folder} (steering.md, progress.md, proof.md) and the ledge
 """
 
 
-def _recovery_record(store, slug, agent):
-    raw = store.redis.hget(store.key(slug, RECOVERY), agent.name)
+def _recovery_record(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:
+    raw = agent_reads.hget(store.redis, store.key(slug, RECOVERY), agent.name)
     return json.loads(raw) if raw else {}
 
 
@@ -504,7 +516,7 @@ def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any,
                     replace(
                         agent,
                         pane_id=placed.pane_id,
-                        launched_at=placed.launched_at or context.at,
+                        launched_at=relaunched_at(agent, placed.launched_at or context.at),
                         idle_ticks=0,
                         account=placed.account or agent.account,
                         model=placed.model or agent.model,
@@ -544,7 +556,7 @@ def _restart_from_handoff(store: Any, slug: str, agent: Any, task: Any, context:
         replace(
             placed_record(agent, placed),
             conversation_id=placed.conversation_id,
-            launched_at=placed.launched_at or context.at,
+            launched_at=relaunched_at(agent, placed.launched_at or context.at),
             idle_ticks=0,
         ),
         context.runtime,

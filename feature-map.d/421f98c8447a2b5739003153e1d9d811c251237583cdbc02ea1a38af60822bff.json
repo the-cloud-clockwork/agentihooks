@@ -1,0 +1,11 @@
+{
+  "id": "tick-store-timeout-keeps-seats",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "A store call that times out in the operator command queue or in the cleanup of idle automated agents skips only that step, so the same tick pass still places seats.",
+  "seam": "the command runner step in scripts.tick.steps.host and the automated cleanup step in scripts.tick.steps.observe, run by the tick engine",
+  "tests": [
+    "tests/tick/test_host.py::test_a_store_timeout_in_the_command_runner_shuts_no_later_step",
+    "tests/tick/test_observe.py::test_a_store_timeout_in_the_automated_cleanup_shuts_no_later_step"
+  ]
+}

@@ -9,7 +9,7 @@ from tests.swarm.test_cli import env, run  # noqa: F401
 
 @pytest.mark.parametrize("placed", ["current", ""])
 def test_wait_accepts_a_live_agent_through_the_current_member_redis(env, monkeypatch, tmp_path, placed):  # noqa: F811
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     store, _, _ = env
     run("sw", "create", "--repo", "/repo")
@@ -25,7 +25,7 @@ def test_wait_accepts_a_live_agent_through_the_current_member_redis(env, monkeyp
         "AGENTIHOOKS_HIVE_REDIS_URL": auth._with_user("rediss://old.example:6379/0", "hive-left", "p"),
     }.items():
         monkeypatch.setenv(name, value)
-    left_redis = fakeredis.FakeRedis(decode_responses=True)
+    left_redis = StoreDouble()
     monkeypatch.setattr(store_module, "_pinged", lambda redis, url: store.redis if url == current_url else left_redis)
     monkeypatch.setattr(cli, "connect", store_module.connect)
     monkeypatch.setattr(cli, "now_ms", lambda: 1_000)

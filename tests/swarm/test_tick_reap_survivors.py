@@ -13,9 +13,9 @@ from scripts.tick.steps import agents as agent_steps
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     return result
 
@@ -129,7 +129,6 @@ class _LiveRuntime:
 
 
 def _local_judging(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tick_module, "_acknowledging", lambda slug, store, agent: False)
     monkeypatch.setattr(tick_module, "_remote_gone_reason", lambda slug, store, runtime, agent, now_ms: None)
     monkeypatch.setattr(tick_module.reports, "host", lambda agent: "")
     monkeypatch.setattr(tick_module, "_elsewhere", lambda agent: False)
@@ -201,7 +200,6 @@ def test_reap_agent_retires_a_live_agent_whose_task_ended_after_its_owner_was_re
 
 
 def test_reap_agent_forwards_every_argument_to_watch_remote(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tick_module, "_acknowledging", lambda slug, store, agent: False)
     monkeypatch.setattr(tick_module, "_remote_gone_reason", lambda slug, store, runtime, agent, now_ms: None)
     seen: list[tuple[object, ...]] = []
 

@@ -6,9 +6,12 @@ from urllib.request import urlopen
 
 from scripts.swarm import metrics_outbox
 
-__all__ = ["KEY", "TABLE", "TIMEOUT_S", "capture", "read", "rows", "status"]
+__all__ = ["BEHIND", "CLASS", "FRESH_MS", "KEY", "TABLE", "TIMEOUT_S", "behind", "capture", "read", "rows", "status"]
 
 KEY = "lab-capacity"
+CLASS = "pull_request"
+FRESH_MS = 600_000
+BEHIND = "the lab is {minutes} minutes behind on pull request grading"
 TIMEOUT_S = 3
 PATH = dict.fromkeys(("plan", "phase", "slice", "task"), "")
 NO_WAIT = -1.0
@@ -60,6 +63,15 @@ def status(store: Any, slug: str) -> dict[str, Any] | None:
     """The lab block of swarm ``slug``: the last capacity read and the last error, or None before any read."""
     raw = store.redis.get(store.key(slug, KEY))
     return json.loads(raw) if raw else None
+
+
+def behind(reading: dict[str, Any] | None, now_ms: int) -> int:
+    """Whole minutes a lab reading taken within the fresh window predicts pull request grading waits; zero for an
+    older, failed or missing reading and for one that predicts none."""
+    if not reading or now_ms - reading.get("at", 0) > FRESH_MS:
+        return 0
+    wait_s = reading["capacity"]["classes"].get(CLASS, {}).get("predicted_wait_s")
+    return 0 if wait_s is None else max(int(wait_s) // 60, 0)
 
 
 def capture(store: Any, slug: str, url: str, now_ms: int) -> list[dict[str, Any]]:

@@ -12,12 +12,12 @@ Every Python module of `scripts/swarm`, `scripts/swarm_v2`, `scripts/swarm_ledge
 group carries one mark. A failing group is deleted, not repaired. Hooks and
 conditions are not part of this page.
 
-Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 groups.
+Read on 23 December 2026 at commit `761024fb4`. With the failing groups deleted that day it holds 866 modules, 165300 lines and 68 groups. The thin task check left on 24 December, and the slice check, its classifier screen and the plan review the same day: the operator cut the planning they served.
 
 | Mark | Meaning | Groups | Modules |
 |---|---|---|---|
-| works | Live evidence dated 16 to 23 December 2026 | 40 | 674 |
-| fails | A failure that stops the feature, or proof that nothing calls it | 6 | 16 |
+| works | Live evidence dated 16 to 23 December 2026 | 39 | 676 |
+| fails | A failure that stops the feature, or proof that nothing calls it | 0 | 0 |
 | unknown | Neither: something calls it or a person may run it, but no live use was seen | 29 | 190 |
 
 ## How to read the marks
@@ -38,7 +38,7 @@ Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 gr
   13:33 UTC. Its run counts cover the last 100 passes. The logs of the
   cluster pods were not readable from where this page was written, so pod counts
   and stream counts come from Prometheus.
-- Module and line counts are of the commit above. The member lists are kept
+- Module and line counts are of the commit above, less what was deleted. The member lists are kept
   current by a test.
 
 ## Adding or removing a module
@@ -47,17 +47,32 @@ Read on 23 December 2026 at commit `761024fb4`: 880 modules, 168494 lines, 75 gr
 two, when a listed module is gone, when a member line cannot be read, and when the
 failing list differs from the marks. Add the module's name to its group under [Members](#members). A module
 that serves a new feature gets a new group there, with a row in the table.
+The check before a push names such a module first, in its
+[module groups page stage](prepush-gate.md#module-groups-page-stage).
+
+The same test fails when a group marked fails names no operator order that keeps it,
+when a deleted group names no commit or one of its modules is back, and when an
+unknown group has no line under
+[What would prove an unknown group](#what-would-prove-an-unknown-group).
 
 ## Failing groups
 
-For the deletion task, by name:
+None. The groups that failed are under [Deleted groups](#deleted-groups).
 
-- Pod command endpoint
-- Unused worker storage and outcome code
-- Unused session import and case results
-- Unused inbox and archive moves
-- Unused measuring code
-- Unused event states
+## Deleted groups
+
+Nothing called these modules. Each group left with its tests, records and pages.
+Three modules that first stood here as unused measuring code stay, each in the group it serves: `github_sampler`,
+`quota_pace` and `corpus`. Their rows say why.
+
+| Group | Modules | Commit |
+|---|---|---|
+| Unused event states | `scripts/events/states.py` | [`db50b551c`](https://github.com/the-cloud-clockwork/agentihooks/commit/db50b551c3b3277600505bb51b8cb634b517fcef) |
+| Unused measuring code | `scripts/tick/cpu_measure.py` | [`aa23eeaec`](https://github.com/the-cloud-clockwork/agentihooks/commit/aa23eeaec66b8a183c09497a96c68590529a93f1) |
+| Unused inbox and archive moves | `scripts/inbox/migration.py`, `scripts/swarm/archive_migration.py` | [`1d575abd4`](https://github.com/the-cloud-clockwork/agentihooks/commit/1d575abd4a8a4361a07a761ebd60d7383e593461) |
+| Pod command endpoint | `scripts/swarm_v2/kubernetes/commands.py`, `scripts/swarm_v2/worker/control.py` | [`79847c3df`](https://github.com/the-cloud-clockwork/agentihooks/commit/79847c3df41f4abfc60ff7a2bb5efcfd0e839125) |
+| Unused worker storage and outcome code | `scripts/swarm_v2/cache.py`, `scripts/swarm_v2/garbage_collection.py`, `scripts/swarm_v2/outcomes.py`, `scripts/swarm_v2/worker_storage.py`, `scripts/swarm_v2/worker/supervisor.py` | [`10821080c`](https://github.com/the-cloud-clockwork/agentihooks/commit/10821080c3208a4965cf30c6b5759e4f1e0d4b0b) |
+| Unused session import and case results | `scripts/swarm_v2/case_results.py`, `scripts/swarm_v2/import_sessions.py` | [`ba589badd`](https://github.com/the-cloud-clockwork/agentihooks/commit/ba589badd0086709d3f10d7002eba2bd9a62a035) |
 
 ## Groups
 
@@ -66,30 +81,29 @@ For the deletion task, by name:
 | Tick engine | Runs the registered steps of one swarm pass, each with its budget and ports | 48 | 9243 | `scripts/swarm/cli.py`, `scripts/tick/steps/tasks.py`, `scripts/tick/steps/masters.py` and 119 more | Tick report of 23 December 13:33 UTC: 100 recorded passes, last tick 86 runs | works |
 | Tick timer and stale tick watcher | Fires the tick from the scheduler on a single machine and alerts when it goes stale | 5 | 1249 | `scripts/swarm/cli.py`, `scripts/doctor/tick_delivery.py`, `scripts/tick/engine.py` and 5 more | None seen: the controller runs the tick, and the scheduler list of 23 December holds no tick cron | unknown |
 | Swarm controller service | The process that leads the swarms, runs their passes and serves the control API | 31 | 6137 | `scripts/swarm/cli.py`, `scripts/swarm/lifecycle.py`, `scripts/swarm_ledger/adapters/swarm.py` and 99 more | Prometheus, 7 days: 223 controller pods over 74 revisions; `FencedRuntime.runtime_spawn` in the tick report | works |
-| Swarm state store and fencing | Holds swarm config, claims and agent rows, and fences every write with the lease | 12 | 3115 | `hooks/context/claim_watch.py`, `scripts/swarm/naming.py`, `scripts/swarm/restore_parts.py` and 440 more | Tick report: `RedisStore.put_agent` 659 runs, `RedisStore.agents` 86 | works |
-| Swarm command line and setup | The `agentihooks swarm` command, agent names, status, templates and first setup | 18 | 5780 | `scripts/swarm_ledger/adapters/swarm.py`, `scripts/swarm_v2/slave_seats.py`, `profiles/package/classifiers/phase-slice.corpus.yaml` and 117 more | `swarm rig-grade-swarm status` and `swarm list` answered on 23 December; `NameRegistry.resolve` 9086 runs | works |
+| Swarm state store and fencing | Holds swarm config, claims and agent rows, and fences every write with the lease | 13 | 3123 | `hooks/context/claim_watch.py`, `scripts/swarm/naming.py`, `scripts/swarm/restore_parts.py` and 440 more | Tick report: `RedisStore.put_agent` 659 runs, `RedisStore.agents` 86 | works |
+| Swarm command line and setup | The `agentihooks swarm` command, agent names, status, templates and first setup | 18 | 5780 | `scripts/swarm_ledger/adapters/swarm.py`, `scripts/swarm_v2/slave_seats.py`, and 117 more | `swarm rig-grade-swarm status` and `swarm list` answered on 23 December; `NameRegistry.resolve` 9086 runs | works |
 | Snapshot, restore and reboot recovery | Saves a swarm to documents and puts it back after a loss or reboot | 5 | 1043 | `scripts/swarm/cli.py`, `scripts/swarm/refresh_job.py`, `hooks/context/master_checkpoints.py` and 15 more | `snapshot_job.start` 85 runs and `reboot.boot_pass` 85, but no written snapshot or restore was seen | unknown |
 | Agent launch and runtime | Picks profile, model and effort, opens the agent session and checks that it joined | 44 | 8079 | `scripts/swarm/cli.py`, `scripts/hive/orders.py`, `scripts/swarm/status.py` and 116 more | `swarm launches`, 23 December: ten lane agents with an acknowledged start | works |
 | Agent retirement and resume | Ends finished, dead or silent agents, frees their tasks and resumes held sessions | 20 | 3348 | `scripts/swarm/tick.py`, `scripts/swarm/cli.py`, `scripts/swarm/status.py` and 57 more | Tick report: `agents._reap` 84 runs, `_retire_ended` 3, `_stop_ended` 18. Seen failure: `_reap` hit `nats: timeout` 11 times on 23 December | works |
 | Brain binding and task context | Gives each launch its brain binding and shows the context pack a task got | 4 | 511 | `hooks/config.py`, `hooks/context/brain_routes.py`, `hooks/context/brain_writer_hook.py` and 10 more | The binding file was placed on a hive on 23 December 11:20 UTC; `knowledge warm` 73 runs | works |
-| Task claims and readiness | Ranks open tasks, decides which one a lane may claim and settles finished ones | 22 | 3771 | `scripts/swarm/tick.py`, `scripts/swarm/admission_view.py`, `scripts/swarm/cli.py` and 39 more | Status of 23 December: 9 claimed and 7866 done tasks; `tasks.rank_writes` 84 runs | works |
+| Task claims and readiness | Ranks open tasks, decides which one a lane may claim and settles finished ones | 23 | 3846 | `scripts/swarm/tick.py`, `scripts/swarm/admission_view.py`, `scripts/swarm/cli.py` and 39 more | Status of 23 December: 9 claimed and 7866 done tasks; `tasks.rank_writes` 84 runs | works |
 | Checked waits | Ends an agent's declared wait on checks, a reply or a task | 4 | 742 | `scripts/swarm/cli.py`, `hooks/context/swarm_heartbeat.py`, `scripts/gates/claim_stop.py` and 12 more | The swarm ended two check waits of this page's author by itself on 23 December, one green and one red | works |
 | Dispatcher | Orders the claim queue, groups small tasks and wakes the dispatcher seat | 3 | 1038 | `scripts/swarm/cli.py`, `scripts/swarm/bottleneck_remedy.py`, `scripts/no_ledger_write_doctrine.py` and 10 more | `dispatcher.group` ran 83 times and `dispatch_seat.run` 65, but no order or group it wrote was seen. Seen failure: the rank worker missed its deadline twice on 22 December | unknown |
-| Freeze, focus and operator priority | Holds or favours tasks by freeze, focus and operator order | 10 | 1285 | `scripts/swarm/dispatcher.py`, `scripts/tick/steps/__init__.py`, `scripts/swarm/capacity.py` and 32 more | Ledger rows: a focus set on two tasks on 23 December 13:00 UTC, both claimed by engineers about an hour later | works |
+| Focus and operator priority | Holds or favours tasks by focus and operator order | 10 | 1285 | `scripts/swarm/dispatcher.py`, `scripts/tick/steps/__init__.py`, `scripts/swarm/capacity.py` and 32 more | Ledger rows: a focus set on two tasks on 23 December 13:00 UTC, both claimed by engineers about an hour later | works |
 | Operator limits, grace and mail | Reads the operator's typed limits, keeps a pane he talks to and carries his writes to agents | 6 | 941 | `scripts/swarm/health/night_watch.py`, `scripts/swarm_v2/slave_seats.py`, `hooks/context/master_checkpoints.py` and 20 more | The pane check ran 512 times and `instruction expiry` 20, but no limit, grace or mail was seen | unknown |
-| Phases, planning and plan trace | Derives phase state, queues planners and traces a task's plan before the first edit | 9 | 1310 | `scripts/swarm/cli.py`, `hooks/classifier/code_rules.py`, `scripts/swarm/enhance_review.py` and 9 more | `swarm trace-plan` answered pass for this page's task on 23 December; `phase_planning.planning_pass` 84 runs | works |
-| Thin task check and enhancement | Finds tasks whose text is too thin and queues a planner to complete them | 4 | 845 | `scripts/swarm/claim_hold.py`, `scripts/swarm/cli.py`, `scripts/swarm/cli_parser.py` and 4 more | Ledger row: the planning task it queued for the thin deletion task of this page is done on 23 December | works |
-| Publishing and landing of agent work | Commits, checks and pushes an agent's work and hands a reviewed pull request to the tick | 14 | 3485 | `scripts/swarm/cli.py`, `scripts/swarm/ledger_events.py`, `scripts/gates/intent.py` and 48 more | `swarm publish` committed, checked and pushed this page on 23 December 14:00 UTC, and it landed on dev | works |
+| Phases, planning and plan trace | Derives phase state, adds a release phase's release task and traces a task's plan before the first edit | 6 | 840 | `scripts/swarm/cli.py`, `hooks/classifier/code_rules.py`, `scripts/swarm/cli_parser.py` and 8 more | `swarm trace-plan` answered pass for this page's task on 23 December; `phase_planning.planning_pass` 84 runs | works |
+| Publishing and landing of agent work | Commits, checks and pushes an agent's work and hands a reviewed pull request to the tick | 16 | 3762 | `scripts/swarm/cli.py`, `scripts/swarm/ledger_events.py`, `scripts/gates/intent.py` and 48 more | `swarm publish` committed, checked and pushed this page on 23 December 14:00 UTC, and it landed on dev. `github_sampler` is a command a person runs, given in `docs/pillars/swarm.md` | works |
 | Merge queue upkeep | Queues, orders and removes pull requests in a GitHub merge queue | 8 | 1617 | `scripts/swarm/cli.py`, `scripts/swarm/ready.py`, `scripts/ci_requeue.py` and 17 more | None in 7 days: the newest merge group run is of 14 December, since work now lands on dev directly | unknown |
 | Dev and promotion watch | Watches dev runs, holds tasks on a red dev and files a task per failed job | 6 | 1146 | `scripts/tick/steps/tasks.py`, `.github/workflows/writer-lock.yml`, `scripts/swarm/tick.py` and 13 more | Ledger rows: 866 tasks filed from failed promotion jobs, the newest from a run of 23 December | works |
 | Weekly delivery report | Computes the week's delivery numbers from GitHub | 2 | 367 | `scripts/swarm/change_class.py`, `scripts/swarm/fresh_proof.py`, `scripts/swarm/hold_expiry.py` and 2 more | The `delivery week` step ran 16 times, but no written report was seen | unknown |
 | Swarm chat and ledger events to the inbox | Turns ledger writes and chat into inbox items for the agents they concern | 7 | 1891 | `scripts/swarm/cli.py`, `scripts/swarm/grouping.py`, `scripts/swarm_ledger/adapters/swarm.py` and 50 more | The `ledger event pass` ran 68 times and the page relay 85, but no item it made was seen | unknown |
 | Master seat, launch and fallback | Keeps one live master: launch, wake, stall, move and take over | 26 | 5041 | `scripts/swarm/cli.py`, `scripts/swarm/tick.py`, `scripts/swarm/status.py` and 44 more | `swarm launches`, 23 December: a master seat live since 12:18 UTC; `tick_master.run` 83 runs | works |
-| Extra master seats and slave seats | Scales master seats two and up and keeps a slave seat beside each master | 7 | 1884 | `scripts/tick/steps/masters.py`, `scripts/swarm/cli.py`, `scripts/inbox/store.py` and 33 more | `hive list`, 23 December: a slave seat joined complete; `slave_seats.run` 83 runs, `master_scale.run` 83 | works |
+| Extra master seats and slave seats | Scales master seats two and up and keeps a slave seat beside each master | 8 | 1912 | `scripts/tick/steps/masters.py`, `scripts/swarm/cli.py`, `scripts/inbox/store.py` and 33 more | `hive list`, 23 December: a slave seat joined complete; `slave_seats.run` 83 runs, `master_scale.run` 83 | works |
 | Night watch and panic mode | Guards the front door, the spawn path and the error rate | 8 | 1918 | `scripts/swarm/cli.py`, `scripts/swarm/health/spawn_stall.py`, `hooks/context/blocker_window.py` and 30 more | `swarm panic status`, 23 December: off, 2 errors in the last hour of 60 allowed; `masters._night_watch` 67 runs | works |
-| Swarm health findings | Finds stalls, starved steps, quiet hives and unclaimed focus work | 28 | 3302 | `scripts/swarm/status.py`, `scripts/swarm/cli.py`, `scripts/swarm/health/panic_call.py` and 65 more | `swarm blockers` lists its finding of 23 December 01:22 UTC: no agent has launched for ten minutes | works |
+| Swarm health findings | Finds stalls, starved steps, quiet hives and unclaimed focus work | 29 | 3388 | `scripts/swarm/status.py`, `scripts/swarm/cli.py`, `scripts/swarm/health/panic_call.py` and 65 more | `swarm blockers` lists its finding of 23 December 01:22 UTC: no agent has launched for ten minutes. Only its tests use `corpus`, `tests/swarm/test_health_corpus.py` and `tests/swarm/test_status_talk_wiring.py`: it replays recorded histories through the findings | works |
 | Stage timing and bottleneck remedies | Times every task stage and runs a remedy for a standing bottleneck | 8 | 1741 | `scripts/swarm/cli.py`, `scripts/swarm/metrics.py`, `scripts/swarm/status.py` and 38 more | The `bottleneck remedy` step ran 83 times and `time left` 67, but no remedy or changed estimate was seen | unknown |
-| Quota readings, capacity and autoscale | Reads each account's quota, sets seat caps and warns agents to hand off | 18 | 4160 | `scripts/swarm/cli.py`, `scripts/swarm/runtime.py`, `scripts/swarm_v2/deployed.py` and 64 more | `agentihooks balance` read live accounts on 23 December; `quota_notice.refresh` 84 runs. Seen failures of that call: 23 revision conflicts, 3 expired | works |
+| Quota readings, capacity and autoscale | Reads each account's quota, sets seat caps and warns agents to hand off | 19 | 4224 | `scripts/swarm/cli.py`, `scripts/swarm/runtime.py`, `scripts/swarm_v2/deployed.py` and 64 more | `agentihooks balance` read live accounts on 23 December; `quota_notice.refresh` 84 runs. Seen failures of that call: 23 revision conflicts, 3 expired. Autoscale calls `quota_pace` under `scaling=quota`, by the operator order of 6 December that the swarm paces its scaling in quota mode | works |
 | Swarm metrics and traces | Samples the swarm each pass and ships rows to the metrics store | 11 | 2144 | `hooks/classifier/evaluation.py`, `scripts/ci_budget/defects.py`, `scripts/swarm/dispatcher.py` and 24 more | Tick report: `metrics.record_pass` 15 runs, `metrics_outbox.sink_request` 998 | works |
 | CI lab capacity and control | Reads the CI lab's capacity, sends it priority orders and watches node autoscaling | 3 | 300 | `scripts/doctor/lab.py`, `scripts/swarm/claim_hold.py`, `scripts/swarm/panic.py` and 6 more | The `lab capacity` and `autoscaler alert` steps ran 70 times each, but no reading or order was seen | unknown |
 | Expert lineages | Runs one saved mission across a line of expert sessions | 6 | 934 | `scripts/feature_checks/expert_seats.py`, `scripts/gates/expert_stop.py`, `scripts/handoff/contracts.py` and 19 more | `swarm expert status`, 23 December: no running expert lineage; the step runs with nothing to do | unknown |
@@ -103,12 +117,12 @@ For the deletion task, by name:
 | Agent inbox | Durable messages between sessions, seats and the operator | 21 | 6179 | `scripts/swarm/cli.py`, `hooks/context/inbox_delivery.py`, `profiles/package/classifiers/trace-plan.corpus.yaml` and 137 more | Tick report: `exits.sweep` 87 runs, `wake.maintenance` 67, `InboxStore.send` 24. Prometheus, 7 days: 10637 deliveries to `hub-inbox-wake` | works |
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
 | Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/inbox/records_move.py`, `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
-| Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 28 | 4602 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
+| Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 29 | 4658 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
 | Hub service | Runs the reactors, their leases, timers and the reconciler | 10 | 1440 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
 | Hub pull request events and waits | Takes GitHub webhooks and ends waits on checks and merges | 4 | 814 | `scripts/hub/registry.py`, `scripts/ci_lab/culprit.py`, `scripts/cli_delegates.py` and 2 more | Prometheus, 7 days: `hub-pulls` 5633 deliveries, `hub-wait-ends-checks` 14, 93 webhook pods | works |
-| Hive service and headroom | The process on each hive: heartbeat, headroom, reports and settings | 26 | 3842 | `scripts/hive/cli.py`, `scripts/hive/launch.py`, `scripts/hive/remove.py` and 80 more | `hive list`, 23 December: every live hive with a heartbeat under 16 seconds old; `hive.scope.readings` 9087 runs | works |
-| Hive launches and execution events | Places a launch on a hive, starts it there and reports or stops it | 14 | 4268 | `scripts/hub/admission.py`, `scripts/swarm/controller.py`, `scripts/hive/daemon.py` and 56 more | `swarm launches`, 23 December: eight lane agents started on two hives; three `execution-stop` consumers with 241 deliveries in 7 days | works |
+| Hive service and headroom | The process on each hive: heartbeat, headroom, reports and settings | 27 | 3873 | `scripts/hive/cli.py`, `scripts/hive/launch.py`, `scripts/hive/remove.py` and 80 more | `hive list`, 23 December: every live hive with a heartbeat under 16 seconds old; `hive.scope.readings` 9087 runs | works |
+| Hive launches and execution events | Places a launch on a hive, starts it there and reports or stops it | 16 | 4394 | `scripts/hub/admission.py`, `scripts/swarm/controller.py`, `scripts/hive/daemon.py` and 56 more | `swarm launches`, 23 December: eight lane agents started on two hives; three `execution-stop` consumers with 241 deliveries in 7 days | works |
 | Hive join checks | Checks that a session on a hive has its home, brain and tools | 4 | 619 | `hooks/context/hive_join.py`, `scripts/hive/cli.py`, `scripts/hive/daemon.py` and 11 more | `hive list`, 23 December: twelve agents joined complete with no miss | works |
 | Hive command line and credentials | Lists hives, mints members and signs their NATS and Redis logins | 18 | 4417 | `scripts/hive/create.py`, `scripts/hive/member_swarms.py`, `scripts/hive/remove.py` and 45 more | `hive list` answered on 23 December; 6634 writes to the hive credentials bucket in 7 days | works |
 | Hive create and remove | Brings up a new Kubernetes hive or takes one away | 4 | 1346 | `scripts/hive/cli.py`, `scripts/hive/invite.py` | None seen: no create or remove was observed | unknown |
@@ -118,11 +132,11 @@ For the deletion task, by name:
 | Ledger server and API | Serves the ledger page and takes every ledger write over HTTP | 57 | 8872 | `profiles/package/classifiers/intent-check.corpus.yaml`, `scripts/swarm_ledger/ledger_core.py`, `scripts/tick/adapters/database_ledger.py` and 81 more | Ledger API calls of this page's author answered on 23 December; 143 API pods in 7 days | works |
 | Ledger storage | Stores ledger rows, files and history in the shared database | 26 | 4470 | `scripts/swarm_ledger/api/routes.py`, `scripts/swarm_ledger/api/client.py`, `scripts/swarm_ledger/hierarchy_backfill.py` and 70 more | Status of 23 December counted 2300 open and 7866 done tasks from it | works |
 | Ledger export and import | Moves a ledger between stores and imports old ledger files | 3 | 349 | `hooks/context/plan_read_guard.py`, `scripts/swarm_ledger/__init__.py`, `scripts/swarm_ledger/api/routes.py` and 4 more | None seen: it runs on an export or import command | unknown |
-| Ledger page and watch events | Pushes changed ledger resources to open pages and watching agents | 7 | 835 | `.github/jobs/proofs/operations-cpu/action.yml`, `profiles/package/classifiers/phase-slice.corpus.yaml`, `scripts/swarm_ledger/api/routes.py` and 5 more | None seen: no open page or watch was observed | unknown |
+| Ledger page and watch events | Pushes changed ledger resources to open pages and watching agents | 7 | 835 | `.github/jobs/proofs/operations-cpu/action.yml`, `scripts/swarm_ledger/api/routes.py` and 5 more | None seen: no open page or watch was observed | unknown |
 | Ledger clients and watchdog | Reads and writes the ledger for the swarm, times it and restarts a stale server | 10 | 1748 | `scripts/swarm/cli.py`, `scripts/tick/steps/host.py`, `scripts/swarm/controller.py` and 117 more | Tick report: `ledger_client.pass_state` 490 runs, `ledger_probe.observe` 85 | works |
 | Ledger crew commands | Joining, comments, chat, alerts, answers and artifacts on a ledger | 17 | 4364 | `scripts/swarm_ledger/ledger_core.py`, `scripts/swarm_ledger/api_service.py`, `scripts/swarm_ledger/ledger_server.py` and 52 more | `agentihooks api join` answered member on 23 December; `LedgerClient.comment` 20 runs | works |
-| Ledger creation, life and closing | Creates, archives, bins and closes a ledger | 9 | 762 | `scripts/swarm_ledger/ledger_server.py`, `profiles/package/classifiers/phase-slice.corpus.yaml`, `scripts/doctor/cli.py` and 20 more | None seen: no create or close was observed | unknown |
-| Ledger tasks, phases and plans | The ledger's rules for tasks, phases, plans, freezes, groups and proofs | 27 | 5884 | `scripts/swarm_ledger/ledger.py`, `scripts/swarm/cli.py`, `scripts/plans/ingest.py` and 78 more | This page's task and phase were read and claimed through it on 23 December | works |
+| Ledger creation, life and closing | Creates, archives, bins and closes a ledger | 9 | 762 | `scripts/swarm_ledger/ledger_server.py`, `scripts/doctor/cli.py` and 20 more | None seen: no create or close was observed | unknown |
+| Ledger tasks, phases and plans | The ledger's rules for tasks, phases, plans, focus, groups and proofs | 26 | 5548 | `scripts/swarm_ledger/ledger.py`, `scripts/swarm/cli.py`, `scripts/plans/ingest.py` and 78 more | This page's task and phase were read and claimed through it on 23 December | works |
 | Ledger backfills | Fills plan and hierarchy fields on ledgers written before them | 2 | 255 | `scripts/swarm_ledger/ledger.py` | None seen: a ledger command starts them | unknown |
 | Workers in Kubernetes pods | Launches, watches and replaces one worker pod per task | 37 | 6234 | `scripts/swarm_v2/deployed.py`, `deploy/helm/agentihooks-swarm/ci/kind-smoke.sh`, `deploy/helm/agentihooks-swarm/ci/startup-refusal-proof.sh` and 42 more | None in 7 days: Prometheus holds no pod in a worker namespace, while the lane agents ran on hives | unknown |
 | Worker image checks | Installs the pinned tools into the worker image and attests it | 5 | 681 | `deploy/worker/base-current.sh`, `docker/swarm-node/qualify.sh`, `.github/jobs/swarm-node-image/image/action.yml` and 11 more | The Swarm worker image workflow passed 62 times from 16 to 23 December. Seen failures: 2 runs, the newest on 23 December 05:58 UTC | works |
@@ -131,13 +145,43 @@ For the deletion task, by name:
 | Fleet broadcasts to workers | Carries fleet broadcasts to workers by launch grant | 2 | 492 | `hooks/hook_manager.py`, `scripts/swarm_v2/api/broadcasts.py`, `scripts/swarm_v2/artifacts/remote.py` and 5 more | None in 7 days: only a pod worker holds the grant, and none ran | unknown |
 | Worker sizing and startup measures | Measures worker resources and startup time in CI jobs | 5 | 1385 | `.github/jobs/startup-stages/measure/action.yml`, `.github/jobs/worker-resources/measure/action.yml`, `.github/workflows/startup-stages.yml` | The worker resources and startup stages workflows both passed their measure job on 22 December 02:25 UTC | works |
 | Swarm v2 commands run by hand | Validators, baselines, retention and catalog commands a docs page tells a person to run | 11 | 2048 | `pyproject.toml` | None seen: no code calls them, and a run by hand leaves no trace that was read | unknown |
-| Pod command endpoint | Sends commands to a worker pod over an authenticated endpoint | 2 | 507 | none | Nothing calls it: only its own tests import `kubernetes/commands`, and it alone starts `worker/control` | fails |
-| Unused worker storage and outcome code | A package cache, storage proof, drain supervisor, outcome records and garbage collection for pod workers | 5 | 1057 | none | Nothing calls it: only its own tests and finished evidence generators import it. The worker image readme says `swarm_v2/cache` reads the shipped cache policy, but nothing in the image imports it | fails |
 | Backup and restore drill | Builds a coordinated backup set of the swarm's durable state | 2 | 663 | `.github/workflows/chaos.yml`, `tests/chaos/restore.py` | The Chaos workflow's restore job captured, wiped and restored a stream with it and passed on 22 December 00:47 UTC. The backup jobs of the live cluster are separate code | works |
-| Unused session import and case results | Backfills old sessions and writes acceptance case results | 2 | 123 | none | Nothing calls it: only its own tests and finished evidence generators under `evidence/` import it, and no workflow runs those | fails |
-| Unused inbox and archive moves | Two finished one time moves | 2 | 203 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
-| Unused measuring code | A quota pace, a GitHub call sampler, a health corpus and a tick CPU measure | 4 | 477 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
-| Unused event states | A table of event states | 1 | 46 | none | Nothing calls it: no importer, no workflow, no chart and no docs command | fails |
+
+## What would prove an unknown group
+
+An unknown group stays. The proof named here turns its mark to works.
+
+| Group | Proof |
+|---|---|
+| Tick timer and stale tick watcher | On a single machine with no controller, one tick started by the scheduler, and one alert after its ticks stop |
+| Snapshot, restore and reboot recovery | One written snapshot, and one swarm put back from it |
+| Dispatcher | One order or task group in the ledger that names the dispatcher as its writer |
+| Operator limits, grace and mail | One limit or grace set by the operator that the next pass applied, and one mail it sent |
+| Merge queue upkeep | One merge group that it queued, repaired or removed in a repository that still merges through a queue |
+| Weekly delivery report | One weekly report written by the `delivery week` step |
+| Swarm chat and ledger events to the inbox | One inbox item made from a chat line or a ledger event |
+| Stage timing and bottleneck remedies | One remedy started for a standing bottleneck, or one time left estimate that changed with new timings |
+| CI lab capacity and control | One capacity reading from the lab, and one order the lab confirmed |
+| Expert lineages | One expert lineage that hands its mission to a second session |
+| Operator doc items | One item of the operator's doc reported by `doc_report.report_pass` |
+| Troubleshooting crew | One crew started by its skill and closed with a finding |
+| Workflow tasks | One workflow task claimed, run and closed by the `workflow runner` step |
+| Redis command and key audits | One audit report of the running system. The group loses its purpose when Redis is switched off |
+| Record moves called from live code | One old record met and moved by a pass, with its new form read back |
+| Move commands run by hand | One run of each command on a copy of the live records, with equal counts before and after |
+| Master inbox pool | Two live master seats, and one item dealt to each |
+| Hive create and remove | One hive created with the command, joined, and removed again |
+| Masters on hives | One master started on a hive, or one drain notice that reached a master there |
+| Scheduled workflow runs on hives | One run order that a hive took and answered with a result |
+| Ledger export and import | One ledger exported and read back from the file with the same items |
+| Ledger page and watch events | One open page that shows a write made elsewhere without a reload |
+| Ledger creation, life and closing | One ledger created, closed and gone from the home list when its time ends |
+| Ledger backfills | One backfill run on a ledger that lacks the field, with the filled items counted |
+| Workers in Kubernetes pods | One task worked to its end by an agent in a worker pod |
+| Worker checkpoints and artifacts | One pod worker that stops and continues from its checkpoint |
+| Operator terminal attach | One terminal attached to a running agent on a hive |
+| Fleet broadcasts to workers | One broadcast that a pod worker claimed and showed |
+| Swarm v2 commands run by hand | One dated run of each command with its output |
 
 ## Members
 
@@ -156,7 +200,7 @@ For the deletion task, by name:
 ### Swarm controller service
 
 - `scripts/swarm`: `command_runner`, `commands`, `controller`, `controller_probes`, `holder_pod`, `lease`, `redis_grace`, `replica`
-- `scripts/swarm_v2`: `__init__`, `auth_context`, `authority`, `contracts`, `control_service`, `controller`, `deployed`, `hosted_ledger`, `keyspace`, `operator_auth`, `records`, `standby`, `telemetry`
+- `scripts/swarm_v2`: `__init__`, `auth_context`, `authority`, `contracts`, `control_service`, `controller`, `deployed`, `hosted_ledger`, `keyspace`, `operator_auth`, `records`, `standby`, `starting`, `telemetry`
 - `scripts/swarm_v2/api`: `__init__`, `artifacts`, `broadcasts`, `commands`, `executions`, `health`, `readiness`, `recovery`, `server`, `tasks`
 
 ### Swarm state store and fencing
@@ -173,13 +217,13 @@ For the deletion task, by name:
 
 ### Agent launch and runtime
 
-- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
+- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_lines`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
 - `scripts/swarm_v2`: `admission`, `hand`, `launch`
 - `scripts/swarm_v2/runtime`: `__init__`, `base`, `codex`, `commands`, `local`, `observe`, `operations`, `pod_gone`, `process`, `routed`
 
 ### Agent retirement and resume
 
-- `scripts/swarm`: `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
+- `scripts/swarm`: `agent_reads`, `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
 - `scripts/swarm_v2`: `restore_decisions`, `retention`
 - `scripts/tick/steps`: `agents`
 
@@ -190,8 +234,8 @@ For the deletion task, by name:
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `apply_wait`, `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `hive_release`, `hold_expiry`, `prerequisite_wait`, `readiness`, `release_wait`, `test_signatures`
-- `scripts/tick/steps`: `claims`, `pending_scope`, `place`, `tasks`, `territory`
+- `scripts/swarm`: `apply_wait`, `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `release_wait`, `test_signatures`
+- `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
 
@@ -201,28 +245,23 @@ For the deletion task, by name:
 
 - `scripts/swarm`: `dispatch_seat`, `dispatcher`, `stage_cover`
 
-### Freeze, focus and operator priority
+### Focus and operator priority
 
 - `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`
 - `scripts/tick/steps`: `focus_push`, `freeze_expiry`, `orders`
 
 ### Operator limits, grace and mail
 
-- `scripts/swarm`: `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`
+- `scripts/swarm`: `hand_start_smoke`, `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `progress_email`, `seat_words_smoke`, `typed_time`
 - `scripts/tick/steps`: `instruction_expiry`
 
 ### Phases, planning and plan trace
 
-- `scripts/swarm`: `phase_planning`, `phase_projection`, `phase_state`, `phases`, `plan_cap_floor`, `plan_review`, `slice_check`, `slice_screen`, `trace_plan`
-
-### Thin task check and enhancement
-
-- `scripts/swarm`: `enhance_review`, `enhance_sweep`, `thin_task`
-- `scripts/tick/steps`: `thin`
+- `scripts/swarm`: `phase_planning`, `phase_projection`, `phase_state`, `phases`, `plan_cap_floor`, `trace_plan`
 
 ### Publishing and landing of agent work
 
-- `scripts/swarm`: `automated_gc`, `git_https`, `github_reads`, `gitlab_pull`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
+- `scripts/swarm`: `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
 - `scripts/tick/steps`: `review`
 
 ### Merge queue upkeep
@@ -231,7 +270,7 @@ For the deletion task, by name:
 
 ### Dev and promotion watch
 
-- `scripts/swarm`: `ci_speed`, `dev_red`, `fleet_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
+- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `fleet_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
 
 ### Weekly delivery report
 
@@ -244,13 +283,13 @@ For the deletion task, by name:
 
 ### Master seat, launch and fallback
 
-- `scripts/swarm`: `affinity`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `take_master`, `tick_master`
+- `scripts/swarm`: `affinity`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `seat_fence`, `take_master`, `tick_master`
 - `scripts/swarm_v2`: `front_door`, `revive_requests`
 - `scripts/tick/steps`: `master_loop`, `masters`
 
 ### Extra master seats and slave seats
 
-- `scripts/swarm_v2`: `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
+- `scripts/swarm_v2`: `finished_seats`, `master_fence`, `master_fill`, `master_scale`, `master_seat_alarm`, `masters`, `masters_channel`, `slave_seats`
 
 ### Night watch and panic mode
 
@@ -261,7 +300,7 @@ For the deletion task, by name:
 ### Swarm health findings
 
 - `scripts/swarm`: `stall_watch`
-- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
+- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
 
 ### Stage timing and bottleneck remedies
 
@@ -269,7 +308,7 @@ For the deletion task, by name:
 
 ### Quota readings, capacity and autoscale
 
-- `scripts/swarm`: `autoscale`, `capacity`, `host_budget`, `local_slots`, `offer_quota`, `provider_probe`, `quota_handoff`, `quota_notice`, `quota_refresh`, `quota_samples`, `quota_view`
+- `scripts/swarm`: `autoscale`, `capacity`, `host_budget`, `local_slots`, `offer_quota`, `provider_probe`, `quota_handoff`, `quota_notice`, `quota_pace`, `quota_refresh`, `quota_samples`, `quota_view`
 - `scripts/swarm_v2`: `accounts`, `quota`, `registry`
 - `scripts/swarm_v2/reconciliation`: `__init__`, `accounts`
 - `scripts/tick`: `quota_compute`, `quota_path`
@@ -333,11 +372,11 @@ For the deletion task, by name:
 
 - `scripts/events`: `record_names`
 - `scripts/hub`: `record_sweep`
-- `scripts/inbox`: `hook_records`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`
+- `scripts/inbox`: `hook_records`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
 
 ### Events bus
 
-- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_replicas`, `nats_scope`, `nats_state`, `nkey`, `redis_state`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`
+- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_replicas`, `nats_scope`, `nats_state`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
 
 ### Hub service
 
@@ -345,7 +384,7 @@ For the deletion task, by name:
 
 ### Hub admission and lifecycle
 
-- `scripts/hub`: `admission`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `preemption`, `readiness`
+- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `preemption`, `readiness`, `release`
 
 ### Hub pull request events and waits
 
@@ -353,13 +392,14 @@ For the deletion task, by name:
 
 ### Hive service and headroom
 
-- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `headroom`, `herdr_stats`, `hive_state`, `linked_profiles`, `member_swarms`, `otel_presence`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `sweep`
+- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `sweep`
 - `scripts/swarm`: `hive_ledger`
 - `scripts/swarm_v2/herdr`: `hive_lifecycle`
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `resume_order`, `spoke`, `stop_names`
+- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hub`: `starts`
 
 ### Hive join checks
 
@@ -367,7 +407,7 @@ For the deletion task, by name:
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
 
 ### Hive create and remove
 
@@ -422,7 +462,7 @@ For the deletion task, by name:
 
 ### Ledger tasks, phases and plans
 
-- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_enhancement`, `ledger_fold`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_splits`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
+- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_splits`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
 
 ### Ledger backfills
 
@@ -463,35 +503,6 @@ For the deletion task, by name:
 - `scripts/swarm_v2/artifacts`: `benchmark`, `publication`
 - `scripts/swarm_v2/checkpoints`: `retention`
 
-### Pod command endpoint
-
-- `scripts/swarm_v2/kubernetes`: `commands`
-- `scripts/swarm_v2/worker`: `control`
-
-### Unused worker storage and outcome code
-
-- `scripts/swarm_v2`: `cache`, `garbage_collection`, `outcomes`, `worker_storage`
-- `scripts/swarm_v2/worker`: `supervisor`
-
 ### Backup and restore drill
 
 - `scripts/swarm_v2`: `backup`, `backup_jetstream`
-
-### Unused session import and case results
-
-- `scripts/swarm_v2`: `case_results`, `import_sessions`
-
-### Unused inbox and archive moves
-
-- `scripts/inbox`: `migration`
-- `scripts/swarm`: `archive_migration`
-
-### Unused measuring code
-
-- `scripts/swarm`: `github_sampler`, `quota_pace`
-- `scripts/swarm/health`: `corpus`
-- `scripts/tick`: `cpu_measure`
-
-### Unused event states
-
-- `scripts/events`: `states`

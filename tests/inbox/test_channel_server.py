@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -121,7 +122,11 @@ def _message(**fields):
     import mcp.types as types
     from mcp.shared.message import SessionMessage
 
-    return SessionMessage(types.JSONRPCMessage.model_validate({"jsonrpc": "2.0", **fields}))
+    return SessionMessage(types.jsonrpc_message_adapter.validate_python({"jsonrpc": "2.0", **fields}))
+
+
+def _dumped(sent):
+    return sent.message.model_dump(by_alias=True, exclude_none=True)
 
 
 INITIALIZE = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}
@@ -137,13 +142,10 @@ def session(store, scenario, active=None, feed=None):
 
         async def receive():
             got = await from_server.receive()
-            return got.message.root.model_dump(exclude_none=True)
+            return _dumped(got)
 
         async with anyio.create_task_group() as group:
-            options = () if active is None else (active,)
-            if feed is not None:
-                options = (True if active is None else active, feed)
-            group.start_soon(channel.run, store, "bob", server_in, server_out, *options)
+            group.start_soon(partial(channel.run, store, "bob", server_in, server_out, active is not False, feed))
             await to_server.send(_message(id=1, method="initialize", params=INITIALIZE))
             opened = await receive()
             await to_server.send(_message(method="notifications/initialized"))
@@ -167,6 +169,42 @@ def test_the_server_declares_the_channel_its_instructions_and_the_reply_tool(sto
     assert opened["result"]["serverInfo"]["name"] == "inbox"
     assert opened["result"]["instructions"] == INSTRUCTIONS
     assert listed["result"] == {"tools": [TOOL]}
+
+
+@pytest.mark.feature("inbox-channel-handshake-only")
+def test_a_client_that_probes_the_newer_protocol_first_still_gets_its_pushes(store, monkeypatch):
+    import anyio
+
+    monkeypatch.setattr(channel, "SETTLE_S", 0)
+    probe = {"_meta": {"io.modelcontextprotocol/protocolVersion": "2026-07-28"}}
+    seen: list[Any] = []
+
+    async def drive():
+        to_server, server_in = anyio.create_memory_object_stream(50)
+        server_out, from_server = anyio.create_memory_object_stream(50)
+
+        async def receive():
+            return _dumped(await from_server.receive())
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(partial(channel.run, store, "bob", server_in, server_out))
+            await to_server.send(_message(id=1, method="server/discover", params=probe))
+            seen.append(await receive())
+            await to_server.send(_message(id=2, method="initialize", params=INITIALIZE))
+            seen.append(await receive())
+            await to_server.send(_message(method="notifications/initialized"))
+            await to_server.send(_message(id=3, method="tools/list"))
+            await receive()
+            seen.append(store.send("alice", "bob", "hello"))
+            with anyio.fail_after(10):
+                seen.append(await receive())
+            group.cancel_scope.cancel()
+
+    anyio.run(drive)
+    refused, opened, item, pushed = seen
+    assert "error" in refused
+    assert opened["result"]["protocolVersion"] == INITIALIZE["protocolVersion"]
+    assert pushed == {"jsonrpc": "2.0", **channel.event(store.get(item.id))}
 
 
 def _push_notified_item(store, monkeypatch, delay=0, notify=True):

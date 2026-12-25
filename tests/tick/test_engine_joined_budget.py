@@ -44,9 +44,9 @@ class LiveBudgetStep:
 
 @pytest.mark.feature("swarm-tick-joined-budget")
 def test_the_step_finished_line_logs_the_live_budget_the_engine_joined_on() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     token = budgets.LIVE.set(MappingProxyType({"live budget": LIVE_S}))
     try:
         with timing.tick("sw", store), timing.pass_record(store, "sw"):

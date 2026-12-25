@@ -67,8 +67,5 @@ def evidence(task: dict, doc: dict) -> str:
         lines.append(_bounded(f"Dependency tasks for {title}", json.dumps(tasks, ensure_ascii=False), limit))
         comments = [comment["text"] for comment in dependency.get("comments", []) if not comment.get("deleted")][-5:]
         lines.append(_bounded(f"Last five comments for {title}", "\n".join(comments), limit))
-    review = phase.get("review") or {}
-    if review.get("state") == "sent_back":
-        lines.append(_bounded("Review note", review.get("note", ""), limit))
     lines.extend(_phase_plan(cast(dict[str, Any], phase), cast(dict[str, Any], doc), limit))
     return "\n\n".join(lines) + "\n"

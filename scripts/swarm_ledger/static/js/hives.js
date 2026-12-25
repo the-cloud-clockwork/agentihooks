@@ -2,7 +2,7 @@ import { $, h } from "./dom.js";
 import { readHives, writeHive } from "./api.js";
 import { showNote } from "./controls.js";
 import { unchanged } from "./render_cycle.js";
-import { label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
+import { UNNAMED, label, pending, renderQuota, swarm, swarmControl } from "./swarm.js";
 
 const HIVES_READ_MS = 15000;
 let hives = null, hivesFailed = false, hivesRead = null, hivesAt = -Infinity;
@@ -16,8 +16,12 @@ function loadHives() {
     .finally(() => { hivesRead = null; });
 }
 
+function called(hive) {
+  return hive.name || UNNAMED;
+}
+
 function flag(hive, field) {
-  const pick = h("select", { class: "hl-pick", "data-hive": hive.id, "data-hive-field": field, "aria-label": `${hive.id} ${field}` },
+  const pick = h("select", { class: "hl-pick", "data-hive": hive.id, "data-hive-field": field, "aria-label": `${called(hive)} ${field}` },
     ...["yes", "no"].map((value) => h("option", { value, text: value })));
   pick.value = hive[field];
   return pick;
@@ -25,7 +29,7 @@ function flag(hive, field) {
 
 function text(hive, field, value, width) {
   const input = h("input", { class: width ? "sw-num" : "hl-note", type: "text", "data-hive": hive.id, "data-hive-field": field,
-    "aria-label": `${hive.id} ${field.replace("_", " ")}`, ...(width ? { inputmode: "numeric" } : {}) });
+    "aria-label": `${called(hive)} ${field.replace("_", " ")}`, ...(width ? { inputmode: "numeric" } : {}) });
   input.value = value;
   return input;
 }
@@ -33,7 +37,7 @@ function text(hive, field, value, width) {
 function moveButton(hive) {
   const here = hive.master && swarm && hive.master.slug === swarm.config.slug;
   return h("button", { class: "sw-btn", type: "button", "data-move-master": hive.id, disabled: !swarm || !!pending || !hive.live || !!here,
-    "aria-label": `Move master to ${hive.id}`, text: "move master" });
+    "aria-label": `Move master to ${called(hive)}`, text: "move master" });
 }
 
 function ceilingCell(hive) {
@@ -48,8 +52,13 @@ function ceilingBox(hive) {
   return box;
 }
 
+function nameCell(hive) {
+  const pods = Object.keys(hive.members || {}).sort((a, b) => (a < b ? -1 : 1)), name = h("span", { class: "sw-id", title: called(hive), text: called(hive) });
+  return !(hive.members_wanted > 1) ? name : h("span", {}, name, h("span", { class: "sw-sub", title: pods.join(" · "), text: pods.join(" · ") }));
+}
+
 function hiveRow(hive) {
-  const values = [h("span", { class: "sw-id", title: hive.id, text: hive.name || hive.id }), label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled"),
+  const values = [nameCell(hive), label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled"),
     flag(hive, "ui"), flag(hive, "ephemeral"), text(hive, "excluded", (hive.excluded || []).join(",")),
     ceilingCell(hive), `${hive.agents}/${hive.unread ? "?" : hive.max_agents}`,
     hive.master ? h("span", { class: "sw-id", title: hive.master.name, text: hive.master.name }) : "—", moveButton(hive)];

@@ -35,7 +35,8 @@ def test_refused_publish_and_failed_nak_do_not_stop_other_reactors(capsys):
 
 
 def test_stop_logs_a_refused_release_and_releases_the_other_leases(capsys):
-    hosted = hub(open_bus(BusConfig()), [])
+    singletons = [registry.Reactor(name, "swarm.>", mock.Mock(), singleton=True) for name in ("failed", "healthy")]
+    hosted = hub(open_bus(BusConfig()), singletons)
     failed = mock.Mock(release=mock.Mock(side_effect=OSError("release refused")))
     healthy = mock.Mock()
     hosted._leases = {"failed": failed, "healthy": healthy}

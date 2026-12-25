@@ -1,12 +1,20 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import Mapping
 from typing import Any
 
+from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
-from mcp.types import CallToolResult, TextContent, Tool
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    TextContent,
+    Tool,
+)
+from starlette.requests import Request
 
 from hooks.serena_router.binding import (
     PRIMARY,
@@ -20,6 +28,7 @@ from hooks.serena_router.binding import (
 from hooks.serena_router.pool import BackendError, Pool
 
 ACTIVATE = "activate_project"
+SESSION_HEADER = "mcp-session-id"
 # Listed only when the endpoint's `tools` query names them.
 OPT_IN = frozenset({"read_file", "search_for_pattern"})
 
@@ -30,11 +39,11 @@ UNBOUND = (
 
 
 def _text(message: str, *, error: bool = False) -> CallToolResult:
-    return CallToolResult(content=[TextContent(type="text", text=message)], isError=error)
+    return CallToolResult(content=[TextContent(type="text", text=message)], is_error=error)
 
 
 def edit_tools(tools: list[Tool]) -> frozenset[str]:
-    return frozenset(t.name for t in tools if not (t.annotations and t.annotations.readOnlyHint))
+    return frozenset(t.name for t in tools if not (t.annotations and t.annotations.read_only_hint))
 
 
 def listed(tools: list[Tool], values: list[str]) -> list[Tool]:
@@ -95,7 +104,7 @@ async def dispatch(
     return result
 
 
-def binding_for_call(pool: Pool, binding: Binding, name: str, meta: dict) -> Binding:
+def binding_for_call(pool: Pool, binding: Binding, name: str, meta: Mapping[str, Any]) -> Binding:
     session_id, thread_id = meta.get("sessionId"), meta.get("threadId")
     if not isinstance(session_id, str) or not session_id or not isinstance(thread_id, str) or not thread_id:
         return binding
@@ -106,30 +115,23 @@ def binding_for_call(pool: Pool, binding: Binding, name: str, meta: dict) -> Bin
     return binding
 
 
-def build_server(pool: Pool, tools: list[Tool]) -> Server:
+def build_server(pool: Pool, tools: list[Tool]) -> Server[Any]:
     edits = edit_tools(tools)
     # The router answers activation and refusals itself, without structured content a declared schema would demand.
-    tools = [t.model_copy(update={"outputSchema": None}) for t in tools]
+    tools = [t.model_copy(update={"output_schema": None}) for t in tools]
 
-    @asynccontextmanager
-    async def lifespan(_server: Server) -> AsyncIterator[Binding]:
-        binding = Binding()
-        pool.bindings.add(binding)
-        yield binding
+    async def _list_tools(
+        context: ServerRequestContext[Any, Request], params: PaginatedRequestParams | None
+    ) -> ListToolsResult:
+        request = context.request
+        if request and (session := request.headers.get(SESSION_HEADER)):
+            pool.binding(session)
+        return ListToolsResult(tools=listed(tools, request.query_params.getlist("tools") if request else []))
 
-    server: Server = Server("serena", lifespan=lifespan)
+    async def _call_tool(context: ServerRequestContext[Any, Request], params: CallToolRequestParams) -> CallToolResult:
+        session = context.request.headers.get(SESSION_HEADER, "") if context.request else ""
+        meta: Mapping[str, Any] = (context.params or {}).get("_meta") or {}
+        binding = binding_for_call(pool, pool.binding(session), params.name, meta)
+        return await dispatch(pool, binding, edits, params.name, params.arguments or {})
 
-    @server.list_tools()
-    async def _list_tools() -> list[Tool]:
-        request = server.request_context.request
-        return listed(tools, request.query_params.getlist("tools") if request else [])
-
-    @server.call_tool(validate_input=False)
-    async def _call_tool(name: str, arguments: dict | None) -> CallToolResult:
-        context = server.request_context
-        binding = binding_for_call(
-            pool, context.lifespan_context, name, context.meta.model_dump() if context.meta else {}
-        )
-        return await dispatch(pool, binding, edits, name, arguments or {})
-
-    return server
+    return Server("serena", on_list_tools=_list_tools, on_call_tool=_call_tool)

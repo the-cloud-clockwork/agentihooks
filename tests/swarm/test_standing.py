@@ -18,9 +18,9 @@ HOUR_MS = 3_600_000
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def reading(value=2.5, episode="e1", detail="", threshold=1.0, unit="task hours in the window"):

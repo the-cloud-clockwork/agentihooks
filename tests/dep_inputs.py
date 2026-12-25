@@ -18,7 +18,7 @@ from types import FrameType
 import pytest
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
-SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/")
+SKIPPED = (".git/", ".venv/", ".playwright/", ".pytest_cache/", "pytest-cache-files-", "node_modules/", ".hypothesis/")
 HELPERS = (f"{os.sep}pathlib.py", f"{os.sep}tokenize.py")
 LOADERS = (
     "<frozen importlib",
@@ -109,7 +109,12 @@ class DepInputs:
         from functools import partial
 
         for name in ("stat", "lstat", "access"):
-            self.metadata_patches.setattr(os, name, partial(self.metadata, getattr(os, name)))
+            original = getattr(os, name)
+            recorded = partial(self.metadata, original)
+            self.metadata_patches.setattr(os, name, recorded)
+            if original in os.supports_follow_symlinks:
+                supported = os.supports_follow_symlinks | {recorded}
+                self.metadata_patches.setattr(os, "supports_follow_symlinks", supported)
 
     def exists(self, path: str) -> bool:
         try:

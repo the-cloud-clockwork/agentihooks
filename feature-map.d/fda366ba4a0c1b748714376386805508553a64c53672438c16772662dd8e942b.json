@@ -1,0 +1,19 @@
+{
+  "id": "hive-two-pods-remove-and-rename",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-11-remove-and-rename",
+  "behaviour": "A hive that runs as two pods has the herdr terminals NAME-0 and NAME-1. Hive remove stops the services over both routes, names one it cannot reach and still stops the other. Hive code-names renames both to the hive's code with the pod number kept, on a rerun and on a joined host too, and gives the two terminals of a hive no store knows one shared code. A hive or member that carries such a name as its own, now or before its rename, is never reached or renamed as a pod of the other hive, and a hive of one pod is removed and renamed as before. The terminal sync reads member records only when a pod of a removed hive is saved, so a host that may not read them keeps syncing.",
+  "seam": "scripts.hive.machine terminal_hive and carried, scripts.hive.remove.stop_services, scripts.hive.code_names.assign, and hive_lifecycle.retirements",
+  "tests": [
+    "tests/hive/test_remove.py::test_a_removed_hive_of_two_pods_stops_the_services_of_both",
+    "tests/hive/test_remove.py::test_a_removal_never_reaches_a_hive_that_carries_a_pod_like_name",
+    "tests/hive/test_remove.py::test_a_dry_run_names_both_terminals_and_reaches_neither",
+    "tests/hive/test_remove.py::test_a_hive_with_a_pod_like_name_is_stopped_by_that_name_after_its_records_are_gone",
+    "tests/hive/test_code_names.py::test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number",
+    "tests/hive/test_code_names.py::test_a_hive_that_carries_a_pod_like_name_gets_its_own_code",
+    "tests/hive/test_code_names.py::test_the_pod_terminals_of_a_hive_no_store_knows_share_one_code",
+    "tests/hive/test_code_names.py::test_a_joined_host_keeps_the_pod_number_and_leaves_a_hive_named_like_a_pod",
+    "tests/test_swarm_v2_herdr_hive_lifecycle.py::test_a_sync_whose_machines_all_carry_a_hive_name_reads_no_member_record",
+    "tests/swarm/test_fresh_checks.py::test_the_pod_terminal_check_fails_once_a_pod_is_missed_or_another_hive_is_reached"
+  ]
+}

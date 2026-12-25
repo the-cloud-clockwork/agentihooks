@@ -14,9 +14,9 @@ DATA = b"artifact body"
 
 class Grants:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
         self.authority = self.signer(b"k" * 32)
         record = AgentRecord(self.store.next_name(SLUG, "eng"), "eng", "t1", seat=f"eng-1@{SLUG}", started_at=123)

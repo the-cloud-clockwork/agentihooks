@@ -5,7 +5,7 @@ import pytest
 
 from scripts import herdr_host
 from scripts.events import nats, subjects
-from scripts.hive import machine
+from scripts.hive import names
 from scripts.swarm import naming, readiness
 
 ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@123456-0001", "AGENTIHOOKS_SWARM_TASK": "task.one_two"}
@@ -17,7 +17,7 @@ ENV = {"AGENTIHOOKS_AGENT_NAME": "engineer@123456-0001", "AGENTIHOOKS_SWARM_TASK
         ("stream", lambda: subjects.stream_name("rig", "QUEUE_eng")),
         ("queue", lambda: nats.queue_stream(readiness.queue_name("rig", "eng"))),
         ("consumer", lambda: subjects.consumer_name("hub.task_ready")),
-        ("hive", lambda: machine.hive_name(12)),
+        ("hive", lambda: names.fresh(())),
         ("seat", lambda: naming.seat_label("eng", 2)),
         ("swarm", lambda: naming.swarm_name_suggestions("Build.this_system")[0]),
         ("ledger", lambda: naming.plan_slug("Build.this_system.md", "2026.10_25")),
@@ -65,12 +65,6 @@ def test_seat_labels_use_the_shared_builder(lane, index, expected):
 def test_invalid_seats_are_refused(lane, index):
     with pytest.raises(naming.NamingError, match="^a seat needs a known lane and a positive integer$"):
         naming.seat_label(lane, index)
-
-
-@pytest.mark.parametrize("ordinal", [0, -1, True, "1"])
-def test_invalid_hive_ordinals_are_refused(ordinal):
-    with pytest.raises(ValueError, match="^a hive needs a positive integer$"):
-        machine.hive_name(ordinal)
 
 
 @pytest.mark.parametrize("placement", ["tab", "workspace"])

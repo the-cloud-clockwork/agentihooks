@@ -1,3 +1,5 @@
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -6,7 +8,6 @@ from scripts.doctor import detect
 from scripts.swarm import ledger_events
 from scripts.swarm.health.findings import Finding
 from tests.doctor.recorded import load
-from tests.helpers import store_seed
 
 STALE = Finding("stale claim", "watch-eng-1", "no change for 40 minutes", ("task t1",), "30 minutes", 40)
 
@@ -85,9 +86,9 @@ def test_the_spawn_reader_reads_the_watched_swarm_at_the_pass_time(monkeypatch):
     seen = []
     monkeypatch.setattr(spawn_read, "records", lambda store, slug, now_ms: seen.append((store, slug, now_ms)) or "rec")
     monkeypatch.setattr(spawns, "findings", lambda record: [STALE] if record == "rec" else [])
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     assert detect.readers(store, None, "sw", 42, environ={})["spawn"]() == [STALE]
     assert seen == [(store, "sw", 42)]
     from scripts.doctor import slot_census
@@ -104,20 +105,19 @@ def test_the_master_launch_reader_reads_the_watched_swarm(monkeypatch):
     seen = []
     monkeypatch.setattr(spawn_read, "master_records", lambda store, slug: seen.append((store, slug)) or "rec")
     monkeypatch.setattr(master_launches, "findings", lambda record: [STALE] if record == "rec" else [])
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     assert detect.readers(store, None, "sw", 42, environ={})["master launch"]() == [STALE]
     assert seen == [(store, "sw")]
 
 
 @pytest.mark.parametrize(("configured", "limit"), [(0, 600), (700, 700)])
 def test_the_context_overrun_reader_reads_the_swarm_agents_at_its_compact_limit(monkeypatch, configured, limit):
-    import fakeredis
-
     from hooks.context import context_recycle
     from scripts.doctor import context_overruns
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
     asked = []
     monkeypatch.setenv("AGENTIHOOKS_COMPACT_LIMIT", "600")
@@ -132,7 +132,7 @@ def test_the_context_overrun_reader_reads_the_swarm_agents_at_its_compact_limit(
     monkeypatch.setattr(context_overruns, "findings", found)
     agent = AgentRecord("master@323133-0175", "master", "master", conversation_id="c1")
     store = SimpleNamespace(
-        redis=fakeredis.FakeRedis(decode_responses=True),
+        redis=StoreDouble(),
         config=lambda slug: SimpleNamespace(compact_limit=configured if slug == "sw" else 1),
         agents=lambda slug: [agent] if slug == "sw" else [],
     )
@@ -141,12 +141,11 @@ def test_the_context_overrun_reader_reads_the_swarm_agents_at_its_compact_limit(
 
 
 def test_the_inbox_reader_holds_delivered_mail_to_its_receiver_and_leaves_out_outside_sessions():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     box = InboxStore(store.redis)
     store.put_agent("sw", AgentRecord(name="sw-eng-1", lane="eng", task="t1"))
     worked = box.send("sw-eng-3", "sw-eng-1", "push your branch")
@@ -160,23 +159,18 @@ def test_the_inbox_reader_holds_delivered_mail_to_its_receiver_and_leaves_out_ou
 
 
 def test_the_startup_reader_judges_hive_agents_from_their_heartbeat_after_the_acknowledgement():
-    import fakeredis
-
     from scripts.doctor import spawns
     from scripts.swarm import idle
     from scripts.swarm.store import AgentRecord, RedisStore
-    from scripts.swarm.tick import ACKNOWLEDGING
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     acked, timings = 50_000, {"returned_at": 50_000}
     hive = {"started_at": 1_000, "hive": "h1", "launch_timings": timings}
     running = AgentRecord("sw-eng-1", "eng", "t1", **hive)
     silent = AgentRecord("sw-eng-2", "eng", "t2", **hive)
-    waiting = AgentRecord("sw-eng-3", "eng", "t3", started_at=1_000, state="starting")
     local = AgentRecord("sw-eng-4", "eng", "t4", started_at=1_000)
-    store.agents = lambda slug: [running, silent, waiting, local] if slug == "sw" else []
-    store_seed.record_launch(store, "sw", waiting, ACKNOWLEDGING)
-    store_seed.record_launch(store, "sw", running, "started")
+    store.agents = lambda slug: [running, silent, local] if slug == "sw" else []
     idle.beat(store.redis, "sw", running.name, idle.WORKING, acked + 1)
     idle.beat(store.redis, "sw", local.name, idle.WORKING, 2_000)
     found = detect.readers(store, None, "sw", acked + 2 * spawns.TICK_MS, environ={})["startup"]()
@@ -186,12 +180,11 @@ def test_the_startup_reader_judges_hive_agents_from_their_heartbeat_after_the_ac
 def test_the_headroom_reader_reads_each_live_hive_at_the_pass_time():
     import json
 
-    import fakeredis
-
     from scripts.hive import headroom, registry
     from scripts.hive.auth import INDEX
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     now = 1_000_000
     for hive in ("hh4", "hh5"):
         redis.sadd(INDEX, hive)
@@ -222,9 +215,9 @@ def test_ci_reports_a_red_head_only_past_the_tick_red_window(monkeypatch):
     )
     ledger = SimpleNamespace(tasks=lambda slug: [{"state": "pr", "pr_url": "https://github.com/o/r/pull/487"}])
     window = ledger_events.RED_QUIET_MS
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     red = ledger_events.iso_ms(record["checks"][0]["completed_at"])
     early = detect.readers(store, ledger, "s", red + window - 1, environ={})["ci"]()
     late = detect.readers(store, ledger, "s", red + window, environ={})["ci"]()
@@ -233,9 +226,9 @@ def test_ci_reports_a_red_head_only_past_the_tick_red_window(monkeypatch):
 
 
 def test_ci_reads_the_open_pull_requests_of_one_pass_together(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
 
     def pull_requests(pulls, cache):
         assert cache is store.redis
@@ -248,11 +241,10 @@ def test_ci_reads_the_open_pull_requests_of_one_pass_together(monkeypatch):
 
 
 def test_one_pass_reads_the_watched_tasks_once_for_the_ci_and_trace_detectors(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store, reads = RedisStore(fakeredis.FakeRedis(decode_responses=True)), []
+    store, reads = RedisStore(StoreDouble()), []
     ledger = SimpleNamespace(tasks=lambda slug: reads.append(slug) or [])
     monkeypatch.setattr(detect.traces_read, "record", lambda slug, tasks, agents, now_ms, get: {"traces": []})
     monkeypatch.setattr(detect.traces, "findings", lambda record, limits: [])
@@ -265,11 +257,10 @@ def test_one_pass_reads_the_watched_tasks_once_for_the_ci_and_trace_detectors(mo
 def test_the_health_detector_judges_only_what_the_current_health_pass_reports(monkeypatch):
     import json
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     record = {"seen_at": 0, "verdict": None, "returned": False, "evidence": ["task t1 (pr)"], "measure": 4}
     for agent in ("s-eng-1", "s-eng-2"):
         store.redis.hset(store.key("s", "findings"), f"idle-with-claim/{agent}", json.dumps(record))
@@ -294,11 +285,10 @@ def test_the_health_detector_judges_only_what_the_current_health_pass_reports(mo
 def test_health_reuses_fresh_published_findings_without_recomputing(monkeypatch, at):
     import json
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.set(
         store.key("s", "published"), json.dumps({"status": {"last_tick": 1000, "findings": [{"id": "current"}]}})
     )
@@ -311,11 +301,10 @@ def test_health_reuses_fresh_published_findings_without_recomputing(monkeypatch,
 def test_health_recomputes_when_the_published_findings_are_stale(monkeypatch):
     import json
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.set(
         store.key("s", "published"), json.dumps({"status": {"last_tick": 1000, "findings": [{"id": "stale"}]}})
     )
@@ -330,11 +319,10 @@ def test_health_recomputes_when_the_published_findings_are_stale(monkeypatch):
 def test_health_without_a_published_tick_uses_the_epoch(monkeypatch, at, expected):
     import json
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.set(store.key("s", "published"), json.dumps({"status": {"findings": [{"id": "published"}]}}))
     monkeypatch.setattr(detect.status, "now_ms", lambda: at)
     ledger = type("Ledger", (), {"state": lambda self, slug: {}})()
@@ -360,11 +348,10 @@ def test_the_trace_detector_reads_the_swarm_tag_and_its_sessions(monkeypatch, tm
         asked.append((path, params))
         return {"data": [], "meta": {"page": 1, "totalPages": 1}}
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.agents = lambda slug: [AgentRecord("s-master-1", "master", "master", conversation_id="c1", started_at=1)]
     ledger = type("Ledger", (), {"tasks": lambda self, slug: []})()
     monkeypatch.setattr(traces_read, "client", lambda env: get)
@@ -392,11 +379,10 @@ def test_the_trace_detector_reads_the_swarm_tag_and_its_sessions(monkeypatch, tm
 
 
 def test_doctor_detectors_share_one_mail_snapshot_per_pass(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     reads = []
 
     def items(mail, slug):
@@ -415,22 +401,20 @@ def test_doctor_detectors_share_one_mail_snapshot_per_pass(monkeypatch, tmp_path
 
 
 def test_a_pass_without_telemetry_drops_only_the_trace_reader():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     every = set(detect.readers(store, None, "sw", 1_000, environ={}))
     assert "trace" in every
     assert set(detect.readers(store, None, "sw", 1_000, environ={}, telemetry=False)) == every - {"trace"}
 
 
 def test_the_dev_workflow_reader_judges_the_watched_repo_dev_pushes(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     path = ".github/workflows/hive-worker.yml"
     runs = [
@@ -443,3 +427,75 @@ def test_the_dev_workflow_reader_judges_the_watched_repo_dev_pushes(monkeypatch)
     assert [f.id for f in reader()] == ["red-dev-workflow/hive-worker.yml"]
     record["runs"].insert(0, {**runs[0], "id": 15, "conclusion": "success"})
     assert reader() == []
+
+
+GH = """
+import json, os, sys
+
+if os.environ.get("GH_REPO") != "o/r":
+    sys.exit("no repository named")
+if os.environ.get("GH_DOWN"):
+    sys.exit("HTTP 502")
+path = sys.argv[2].removeprefix("repos/{owner}/{repo}/actions/")
+if path.startswith("runs?branch=dev"):
+    for number in range(10, 15):
+        print(json.dumps({
+            "id": number, "name": "Worker hive pod", "path": ".github/workflows/hive-worker.yml",
+            "conclusion": "failure", "created_at": "t", "html_url": "u",
+        }))
+elif path.startswith("runs/14/jobs"):
+    print(json.dumps({"name": "pod", "conclusion": "failure"}))
+elif not path.startswith("workflows/hive-worker.yml/runs?"):
+    sys.exit(f"HTTP 404: {path}")
+"""
+
+
+@pytest.mark.feature("doctor-dev-workflow-no-checkout")
+@pytest.mark.parametrize("down", [False, True], ids=["github answers", "github fails"])
+def test_the_dev_workflow_reader_needs_no_checkout_folder_and_reports_a_failed_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, down: bool
+) -> None:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!{sys.executable}\n{GH}")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(gh.parent), prepend=":")
+    monkeypatch.delenv("GH_REPO", raising=False)
+    monkeypatch.setenv("GH_DOWN", "1" if down else "")
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path / "gone"), max_eng=1, max_ci=0, repo_origin="github.com/o/r"))
+    reader = detect.readers(store, None, "sw", 1, environ={})["dev workflow"]
+
+    found, failed = detect.collect({"dev workflow": reader})
+
+    assert [f.id for f in found] == ([] if down else ["red-dev-workflow/hive-worker.yml"])
+    reported = ["the dev workflow detector failed: CalledProcessError"] if down else []
+    assert [": ".join(line.split(": ")[:2]) for line in failed] == reported
+
+
+@pytest.mark.feature("doctor-dev-workflow-no-checkout")
+@pytest.mark.parametrize(
+    ("remote", "read"), [("git@github.com:o/r.git", "o/r"), ("git@gitlab.com:o/r.git", "the checkout path")]
+)
+def test_the_dev_workflow_reader_with_no_stored_origin_reads_by_the_checkout_origin_else_by_its_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remote: str, read: str
+) -> None:
+    from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config").write_text(f'[remote "origin"]\n\turl = {remote}\n')
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", str(tmp_path), max_eng=1, max_ci=0))
+    seen: list[str] = []
+
+    def dev_pushes(repo: str) -> dict[str, object]:
+        seen.append("the checkout path" if repo == str(tmp_path) else repo)
+        return {"runs": [], "green": {}, "jobs": {}}
+
+    monkeypatch.setattr(detect.ci_read, "dev_pushes", dev_pushes)
+    assert detect.readers(store, None, "sw", 1, environ={})["dev workflow"]() == []
+    assert seen == [read]

@@ -21,10 +21,10 @@ def fixture() -> dict:
 
 
 def world(server=None) -> tuple[RedisStore, dict]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     data = fixture()
-    store = RedisStore(fakeredis.FakeRedis(server=server or fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble(server))
     cv.record(store, SLUG, data["task"], data["pack"], data["evidence"])
     return store, data
 
@@ -108,15 +108,15 @@ def case_b() -> dict:
 
 
 def case_c() -> dict:
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
+    server = StoreServer()
     store, data = world(server)
     opened = outcome(store, data["task"], "session:s-41")
     reason = data["revoked"]["session:s-41"]
     cv.revoke(store, SLUG, "session:s-41", reason)
     tombstone = store.redis.hget(store.key(SLUG, cv.EVIDENCE), "session:s-41")
-    restarted = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    restarted = RedisStore(StoreDouble(server))
     cv.revoke(restarted, SLUG, "session:s-41", reason)
     replayed = cv.put_evidence(restarted, SLUG, "session:s-41", data["evidence"]["session:s-41"])
     after = outcome(restarted, data["task"], "session:s-41")

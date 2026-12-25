@@ -79,3 +79,28 @@ def test_a_test_lists_the_repository_modules_its_child_processes_import(tmp_path
         "test_sample.py::test_module_run": ["runner.py"],
         "test_sample.py::test_parent_path_import": ["pkg/dotted.py"],
     }
+
+
+@pytest.mark.feature("dep-recorder-hypothesis-cache")
+def test_the_hypothesis_cache_read_while_tests_are_collected_is_no_input_of_any_test(tmp_path: Path) -> None:
+    cache = tmp_path / ".hypothesis" / "constants"
+    cache.mkdir(parents=True)
+    (cache / "kept").write_text("x")
+    (tmp_path / "data.txt").write_text("x")
+    (tmp_path / "conftest.py").write_text(
+        "from pathlib import Path\n"
+        "def pytest_collection_modifyitems():\n"
+        "    Path('data.txt').read_text()\n"
+        "    Path('.hypothesis/constants/kept').read_text()\n"
+        "    try:\n"
+        "        Path('.hypothesis/constants/missed').read_text()\n"
+        "    except FileNotFoundError:\n"
+        "        pass\n"
+    )
+    script = "def test_first():\n    pass\ndef test_second():\n    pass\n"
+    assert recorded(tmp_path, script) == {
+        "test_sample.py::test_first": ["data.txt"],
+        "test_sample.py::test_second": ["data.txt"],
+    }
+    [report] = (tmp_path / "inputs").glob("*.jsonl")
+    assert [json.loads(line)["escapes"] for line in report.read_text().splitlines()] == [False, False]

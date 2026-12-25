@@ -1,3 +1,4 @@
+import functools
 import hashlib
 import json
 import os
@@ -6,7 +7,7 @@ import shlex
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,6 +15,7 @@ PERSONAS = {"claude": "CLAUDE.md", "codex": "AGENTS.md"}
 FILE = ".profile-binding.json"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 REPORT = "AGENTIHOOKS_PROFILE_REPORT"
+SOURCE = "source"
 CHILDREN = ".threads"
 SHOW = "agentihooks profile binding"
 PROMPT = "Validate your mounted profile using the binding canary command in its instructions before continuing. Stop if validation fails."
@@ -65,6 +67,36 @@ def refuse(report: Path, reason: str) -> None:
     requested = json.loads(report.read_text())
     if requested["state"] == "pending":
         _report(report, {**requested, "state": "failed", "reason": reason})
+
+
+def refuse_launch(environ: Mapping[str, str], reason: str) -> None:
+    """Fails the pending profile report of the launch the environment belongs to, so its launcher reads the reason now
+    instead of at its deadline."""
+    report = environ.get(REPORT)
+    if report and Path(report).is_file():
+        refuse(Path(report), reason)
+
+
+def names_refused_slot(launch: Callable[[list[str]], None]) -> Callable[[list[str]], None]:
+    """Ends a Claude launch whose account slot is refused, on any route, as a routing refusal that names its reason. It
+    never enters the router's fallback to the bare login, which would open a session no slot counts."""
+
+    @functools.wraps(launch)
+    def refusing(extra_args: list[str]) -> None:
+        from scripts import install
+        from scripts.hive.account_slots import Unavailable
+
+        try:
+            launch(extra_args)
+        except Unavailable as exc:
+            command = cast(Any, install)
+            reports, _ = command._extract_internal_values(extra_args, "--agentihooks-report")
+            command._write_route_report(reports[-1] if reports else "", status="failed", error=str(exc))
+            refuse_launch(os.environ, str(exc))
+            print(f"agentihooks: {exc}", file=sys.stderr)
+            raise SystemExit(3) from exc
+
+    return refusing
 
 
 def refused(report: Path) -> bool:
@@ -317,7 +349,13 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     return [*flags, *remaining]
 
 
-def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None = None) -> None:
+def write(
+    home: Path,
+    profile: str,
+    target: str,
+    skills: tuple[str, ...] | None = None,
+    missing: Mapping[str, str] | None = None,
+) -> None:
     manifest = home.parent / f"{target}.sources.json"
     rows = json.loads(manifest.read_text())
     revisions: dict[str, str | None] = {}
@@ -338,6 +376,8 @@ def write(home: Path, profile: str, target: str, skills: tuple[str, ...] | None 
     }
     if skills is not None:
         data["skills"] = sorted(skills)
+    if missing:
+        data["missing_skills"] = dict(missing)
     (home / FILE).write_text(json.dumps(data) + "\n")
 
 

@@ -16,12 +16,11 @@ NOW = 1000.0
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    found = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     RedisStore(found.state.redis).create(SwarmConfig("sw", "/repo", 2, 1))
     monkeypatch.setattr(commands, "connect", lambda: found)
     monkeypatch.setattr(commands.time, "time", lambda: NOW)

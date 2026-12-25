@@ -10,9 +10,9 @@ from scripts.swarm_ledger import ledger_alerts
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(cli, "registered_name", lambda: "", raising=False)
     monkeypatch.setattr(
@@ -303,6 +303,8 @@ def _seed(store: InboxStore, counts: dict[str, int]) -> list[str]:
                 pipe.hset(store.key("item", item_id), mapping=_fields(item))
                 pipe.zadd(store.key("address", address), {item_id: len(ids)})
                 ids.append(item_id)
+                if len(ids) % ROW_BATCH == 0:
+                    pipe.execute()
         pipe.execute()
     return ids
 
@@ -316,7 +318,8 @@ def _record_reads(store: InboxStore, monkeypatch: pytest.MonkeyPatch) -> list[in
         execute = pipe.execute
 
         def counted() -> list[object]:
-            reads.append(sum(1 for command, _ in pipe.command_stack if command[0].upper() == "HGETALL"))
+            rows = [command for command, _ in pipe.command_stack if command[0].upper() == "HGETALL"]
+            reads.append(sum(1 for command in rows if str(command[1]).startswith(store.key("item", ""))))
             return execute()
 
         pipe.execute = counted

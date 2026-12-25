@@ -20,9 +20,9 @@ SOURCES = Path(__file__).resolve().parents[2] / "scripts" / "hive"
 
 @pytest.fixture
 def client():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_a_bus_heartbeat_refreshes_only_a_seeded_record(bus, client):
     registry.touch(client, "ghost", 5)
     assert registry.show(client, "ghost") is None
 
-    registry.update(client, "box", ["name=box"])
+    registry.update(client, "box", ["made-as=box"])
     registry.touch(client, "box", 7)
     assert registry.show(client, "box")["heartbeat_at"] == 7
 
@@ -84,7 +84,7 @@ def test_a_bus_beat_seeds_defaults_and_keeps_operator_settings(bus, client):
 
 def test_a_concurrent_write_is_retried_so_neither_change_is_lost(bus, client, monkeypatch):
     store = bus.state(hive_state.RECORDS)
-    registry.update(client, "box", ["name=first"])
+    registry.update(client, "box", ["made-as=first"])
     real = store.update
     raced = []
 
@@ -99,11 +99,11 @@ def test_a_concurrent_write_is_retried_so_neither_change_is_lost(bus, client, mo
     registry.update(client, "box", ["max-agents=5"])
 
     record = registry.show(client, "box")
-    assert (record["name"], record["max_agents"]) == ("other", 5)
+    assert (record["made_as"], record["max_agents"]) == ("other", 5)
 
 
 def test_a_forgotten_hive_leaves_the_record_and_the_index(bus, client):
-    registry.update(client, "box", ["name=box"])
+    registry.update(client, "box", ["made-as=box"])
     registry.forget(client, "box")
 
     assert registry.show(client, "box") is None

@@ -350,7 +350,8 @@
       "Don't wrap labels in chips, badges or pills.",
       "Don't add a third surface level; reach for a hairline instead.",
       "Don't write a colour literal outside palette.css.",
-      "Don't paint a record row as a tile, card or bubble: no row background, radius, border, shadow or gap between rows. Hairlines only."
+      "Don't paint a record row as a tile, card or bubble: no row background, radius, border, shadow or gap between rows. Hairlines only.",
+      "Don't open a view with a sentence explaining how it works; labels, states and tooltips carry that, never page prose."
     ]
   }
 }

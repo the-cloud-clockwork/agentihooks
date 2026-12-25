@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.gates import intent
-from scripts.swarm import phase_state, slice_check
+from scripts.swarm import phase_state
 from scripts.swarm_ledger import ledger, ledger_tasks, plan_backfill, plan_packages, plan_ranges, plan_read
 
 OP = {"op": "task_add", "id": "a", "by": "master", "task": "f1", "title": "Follow up", "lane": "eng", "phase": "p1"}
@@ -80,17 +80,9 @@ def test_the_task_add_schema_takes_a_boolean_follow_up_mark():
 
 
 def test_a_follow_up_task_lists_under_its_phase(anchored):
-    anchored["phases"][0].update(planning="auto", review={"state": "pending"})
+    anchored["phases"][0].update(out_of_scope=True)
     assert ledger_tasks._add(anchored, {**OP, "follow_up": True}, ctx()) is True
-    anchored["tasks"].append({"id": "plan-p1", "phase": "p1", "kind": "plan", "state": "done"})
-    assert phase_state.report(anchored)[0] == ("p1", "in_review", ["f1"])
-
-
-def test_a_follow_up_task_linking_the_plan_needs_no_plan_lines():
-    follow_up = {"id": "f1", "phase": "p1", "plan_url": "https://example.com/plan", "follow_up": True}
-    unmarked = {**follow_up, "id": "t2", "follow_up": False}
-    doc = {"phases": [{"id": "p1"}], "tasks": [follow_up, unmarked]}
-    assert slice_check._unlined({"id": "p1"}, doc) == ["Task t2 links the plan but has no plan lines."]
+    assert phase_state.report(anchored)[0] == ("p1", "out_of_scope", ["f1"])
 
 
 def test_backfill_gives_a_follow_up_task_no_slice(monkeypatch, capsys):

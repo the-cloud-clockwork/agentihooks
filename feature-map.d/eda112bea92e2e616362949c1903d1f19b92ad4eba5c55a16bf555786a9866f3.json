@@ -1,0 +1,11 @@
+{
+  "id": "inbox-owner-lifetime-read-on-a-still-clock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-timing-flakes",
+  "behaviour": "The delivery tests read a recipient owner's remaining lifetime on a wall clock that stands still from before the owner is taken and moves only when a test moves it, so an exact lifetime holds on a slow runner, on Redis and on NATS records alike, and a renewal by another bridge is shown to leave the lifetime as it was.",
+  "seam": "scripts.inbox.dispatch.Dispatcher.renew and own through the store's ttl, and the clock fixture of tests/inbox/test_dispatch.py",
+  "tests": [
+    "tests/inbox/test_dispatch.py::test_the_clock_moves_only_when_a_test_moves_it",
+    "tests/inbox/test_dispatch.py::test_renew_by_another_bridge_changes_nothing"
+  ]
+}

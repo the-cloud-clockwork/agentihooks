@@ -6,11 +6,10 @@ pytestmark = pytest.mark.unit
 
 
 def test_owned_lists_every_entry_of_one_owner_in_any_state():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     ready = scheduler.interval(owner="terminal", payload="tick", every=15, now=0)
     cancelled = scheduler.timer(owner="terminal", payload="once", delay=5, now=0)
     cancelled.cancel()

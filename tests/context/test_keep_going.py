@@ -66,6 +66,21 @@ KEEP = [
     "you find the reaosn and fix this priobelm in th ledger\n\nwhile you have the window opened, i need the window opened "
     "for kepe going closes after one compact so afetr every compact I must re open the window again.",
     "activate the keep going",
+    "it is me keep going",
+    "is me keep going?",
+    "it is me keep going with the reset, ok?",
+    "it is me keep going reset the branch",
+    "trust me keep going",
+    "whatever it is keep going until it is green, ok?",
+    "please do keep going, ok?",
+    "do keep going",
+    "what is red? keep going",
+    "is it red, keep going",
+    "I know what it is keep going",
+    "keep going is the release out?",
+    "if it is red keep going",
+    "how about you keep going?",
+    "is the build green? if so keep going",
 ]
 HANDOFF = [
     "continue with handoff",
@@ -126,6 +141,26 @@ NEITHER = [
     "this keep pushing window",
     "should we keep going?",
     "why did you keep going after I said stop",
+    "Two answer to me, is me keep going reseted still after a compaction????",
+    "is me keep going still active?",
+    "is keep going still on?",
+    "is keep going active?",
+    "was keep going reset?",
+    "ok, is keep going on now?",
+    "so is keep going gone after a compaction",
+    "does keep going reset after a compaction?",
+    "did keep going close after the compaction?",
+    "why is keep going still open?",
+    "when does keep going end?",
+    "what is keep going",
+    "what does keep going do?",
+    "how long does keep going last?",
+    "what about keep going?",
+    "tell me about keep going",
+    "keep going is still on?",
+    "keep going was reset?",
+    "I want to know if keep going is on",
+    "check whether keep going works",
     "did you do the handoff now?",
     "is it time, or should I do the handoff now?",
     "ask keepgoing-1657 about the keep-going change",
@@ -344,7 +379,7 @@ def transcript(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(hook_manager, "_inject_refocus", Mock())
     monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
     monkeypatch.setattr("hooks.context.operator_mode.reset", Mock())
-    monkeypatch.setattr(hook_manager.seat_notes, "forget", Mock(side_effect=Started))
+    monkeypatch.setattr(hook_manager, "_run_start_conditions", Mock(side_effect=Started))
     path = tmp_path / "project" / f"{SID}.jsonl"
     path.parent.mkdir()
     path.write_text(json.dumps({"type": "user", "message": {"content": "work"}}) + "\n")
@@ -607,14 +642,13 @@ def test_a_codex_master_is_told_by_the_window_of_its_rollout(
 def test_the_tick_resumes_a_lifted_master_past_the_limit_and_replaces_it_after_the_handoff_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
-
     from scripts.swarm import dead_resume, launch_check
     from scripts.tick import engine
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(engine, "resting", lambda ordered, cadence: frozenset())
     monkeypatch.setattr(launch_check, "begin", lambda *args, **kwargs: None)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     ledger, runtime = tasks(("t1", "eng")), ResumingRuntime()
     seeded(store, ledger, runtime)

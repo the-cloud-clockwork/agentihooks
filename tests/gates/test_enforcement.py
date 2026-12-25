@@ -11,10 +11,10 @@ pytestmark = pytest.mark.unit
 @pytest.mark.parametrize("configured", [None, "observe", "unknown"])
 @pytest.mark.parametrize("action", ["stop", "reopen", "block"])
 def test_new_enforcement_logs_each_action_without_enforcing(configured, action, tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", 1, 1, gates={"new-rule": configured}))
     who = Who(name="worker", swarm="demo", task="task")
     monkeypatch.setenv("AGENTIHOOKS_GATE_NEW_RULE", "enforce")
@@ -34,10 +34,10 @@ def test_new_enforcement_logs_each_action_without_enforcing(configured, action, 
 
 @pytest.mark.parametrize("configured, allowed, kind", [("enforce", True, "deny"), ("off", False, None)])
 def test_swarm_config_selects_enforcement_and_skip(configured, allowed, kind, tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", 1, 1, gates={"new-rule": configured}))
     who = Who(name="worker", swarm="demo", task="task")
     monkeypatch.setenv("AGENTIHOOKS_GATE_NEW_RULE", "observe")

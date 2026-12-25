@@ -14,7 +14,7 @@ from scripts.events.bus import PayloadTooLarge, StateConflict
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.record_names import BELL
-from scripts.events.subjects import exit_report, inbox, slot_request, subject
+from scripts.events.subjects import exit_report, grant_request, inbox, slot_request, subject
 from scripts.hive import execution_stop, nats_grant
 from scripts.inbox import record_bell
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
@@ -38,6 +38,7 @@ SERVICES = (
     "swarm.rig.>",
     "slots.rig.*",
     "exits.rig.*",
+    "grants.rig.*",
     f"{BELL}*",
 )
 UNLIMITED = {**nats_grant.UNLIMITED, "imports": -1, "exports": -1, "wildcards": True, "conn": -1, "leaf": -1}
@@ -91,7 +92,7 @@ class Accounts:
         if not own_account:
             return nkey.creds(nkey.encode_jwt(self.streams, user.public, name, claims), user.seed)
         allowed = [here(one) for one in claims["pub"]["allow"] if "CREATE" not in one and not one.startswith("$JS.FC.")]
-        claims |= {"pub": {**claims["pub"], "allow": [*allowed, f"{API}.DIRECT.GET.KV_{RECORDS}"]}}
+        claims |= {"pub": {**claims["pub"], "allow": allowed}}
         claims |= {"sub": {"allow": [f"{inbox(user.public)}.>", f"{BELL}*"]}, "tags": [f"{nkey.API_TAG}{API}"]}
         return nkey.creds(nkey.encode_jwt(self.members, user.public, name, claims), user.seed)
 
@@ -228,7 +229,7 @@ class Hive:
         assert [entry and entry.value for entry in found] == [b"two", b"theirs", None]
 
     def asks_the_hub(self) -> None:
-        for wanted in (slot_request("rig", self.name), exit_report("rig", self.name)):
+        for wanted in (ask("rig", self.name) for ask in (slot_request, exit_report, grant_request)):
             assert json.loads(self.bus.request(wanted, b"{}", 5000)) == {"answered": wanted}
 
     def reports_and_stops(self) -> None:
@@ -255,6 +256,7 @@ def hive(accounts: Accounts, hub: Any, monkeypatch: pytest.MonkeyPatch) -> Itera
 
     hub.serve("slots.rig.*", "slots", answer)
     hub.serve("exits.rig.*", "exits", answer)
+    hub.serve("grants.rig.*", "grants", answer)
 
     def member(name: str, own_account: bool) -> Hive:
         login = accounts.login(name, own_account)
@@ -282,8 +284,8 @@ def test_a_hive_does_its_whole_work(hive: Callable[[str, bool], Hive], own_accou
     named = {one.split(".API.")[0] for one in member.asked if ".API." in one}
     assert named == ({"JS.swarm"} if own_account else {"$JS"})
     made = {verb for verb in member.verbs() if any(word in verb for word in MAKES)}
-    assert made == (set() if own_account else {"CONSUMER.CREATE"})
-    assert ("DIRECT.GET" in member.verbs()) is own_account
+    assert made == set()
+    assert "DIRECT.GET" in member.verbs()
     written = [one for one in member.asked if f"$KV.{RECORDS}." in one]
     assert written and all(one.startswith(f"$KV.{RECORDS}.") for one in written)
     assert member.listened and all(one.startswith(("_INBOX", BELL)) for one in member.listened)

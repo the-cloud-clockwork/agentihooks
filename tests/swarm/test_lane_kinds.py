@@ -31,7 +31,7 @@ TABLES: dict[str, Collection[str]] = {
 TASK_LANE = {*TABLES, "moving numbered seat", "capped seat"}
 PLACED = {
     "master": {"default profile", "configurable lane", "lane cap"},
-    "slave": {"default profile"},
+    "slave": {"default profile", "ledger task lane", "moving numbered seat"},
     "eng": TASK_LANE,
     "ci": TASK_LANE,
     "plan": TASK_LANE - {"stall watched lane"},
@@ -78,6 +78,9 @@ def test_a_worker_or_dispatcher_launch_range_is_the_swarm_range(lane: str) -> No
         ("ci-2@sw", True),
         ("plan-13@sw", True),
         ("dispatcher@sw", True),
+        ("slave@sw", True),
+        ("slave-2@sw", True),
+        ("slaves@sw", False),
         ("master@sw", False),
         ("master-2@sw", False),
         ("dispatch-2@sw", False),

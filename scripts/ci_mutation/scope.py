@@ -4,7 +4,7 @@ import re
 import subprocess
 import unicodedata
 from collections import Counter
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Iterable
 from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
@@ -32,7 +32,9 @@ def changed_lines(diff: str) -> set[int]:
     return lines
 
 
-def own_bases(root: Path, base: str, head: str, graded=lambda sha: False) -> list[str]:
+def own_bases(root: Path, base: str, head: str, graded: Callable[[str], bool] = lambda sha: False) -> list[str]:
+    """Return the bases whose changes the head owns; a head already on dev owns everything since the given one."""
+
     def git(*args: str) -> str:
         return subprocess.check_output(["git", *args], cwd=root).decode().strip()
 
@@ -40,7 +42,10 @@ def own_bases(root: Path, base: str, head: str, graded=lambda sha: False) -> lis
     given = git("merge-base", base, head)
     bases = {given}
     if git("for-each-ref", INTEGRATION):
-        bases.add(git("merge-base", INTEGRATION, head))
+        shared = git("merge-base", INTEGRATION, head)
+        if shared == tip:
+            return [given]
+        bases.add(shared)
     unmerged = [f"--no-merged={own}" for own in bases]
     pushed = git("for-each-ref", "--merged", head, *unmerged, "--format=%(objectname)", "refs/remotes/origin").split()
     bases.update(sha for sha in set(pushed) - {tip} if graded(sha))
@@ -134,6 +139,43 @@ def adds_only_tests(root: Path, base: str, head: str, name: str) -> bool:
 def blob(root: Path, rev: str, name: str) -> bytes | None:
     shown = subprocess.run(["git", "show", f"{rev}:{name}"], cwd=root, capture_output=True)
     return shown.stdout if shown.returncode == 0 else None
+
+
+def test_units(source: bytes | None) -> dict[str, str]:
+    """Map each collectable test function in a test module to the text of its syntax tree."""
+    found: dict[str, str] = {}
+    if source is None:
+        return found
+
+    def visit(node: ast.AST, prefix: str) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef) and child.name.startswith("Test"):
+                visit(child, f"{prefix}{child.name}::")
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef) and child.name.startswith("test"):
+                found[prefix + child.name] = ast.dump(child)
+
+    visit(ast.parse(source), "")
+    return found
+
+
+def branch_tests(root: Path, base: str, head: str) -> tuple[str, ...]:
+    """Name every test function the branch adds or changes since it left base, as pytest node ids.
+
+    A CI checkout leaves old contents on the server. The line counts make git fetch them all at once, where reading
+    each file would fetch it alone.
+    """
+    fork = subprocess.check_output(["git", "merge-base", base, head], cwd=root).decode().strip()
+    command = ["git", "diff", "--numstat", "--no-renames", "-z", fork, head, "--", "tests"]
+    found: set[str] = set()
+    for row in subprocess.check_output(command, cwd=root).decode().split("\0"):
+        name = row.rpartition("\t")[2]
+        if not is_test_file(name):
+            continue
+        before = test_units(blob(root, fork, name))
+        found.update(
+            f"{name}::{unit}" for unit, tree in test_units(blob(root, head, name)).items() if before.get(unit) != tree
+        )
+    return tuple(sorted(found))
 
 
 def is_test(node: ast.stmt) -> bool:
@@ -238,6 +280,23 @@ def changes_since(root: Path, base: str, head: str) -> dict[str, set[int]]:
     return changes
 
 
+def named_files(root: Path, names: list[str]) -> dict[str, set[int]]:
+    """Select every line of each tracked Python file a file, directory or dotted module name covers."""
+    command = ["git", "ls-files", "-z", "hooks/", "scripts/", ".github/coverage/", *ci_helpers(root)]
+    tracked = subprocess.check_output(command, cwd=root).decode().split("\0")
+    covered = [path for path in tracked if path.endswith(".py")]
+    found: dict[str, set[int]] = {}
+    for name in names:
+        dotted = name.replace(".", "/")
+        folders = tuple(f"{folder.rstrip('/')}/" for folder in (name, dotted))
+        matched = [path for path in covered if path in {name, f"{dotted}.py"} or path.startswith(folders)]
+        if not matched:
+            raise ValueError(f"{name} names no Python file the mutation gate covers")
+        for path in matched:
+            found[path] = set(range(1, len((root / path).read_text().splitlines()) + 1))
+    return found
+
+
 def bare_tree(source: bytes | None) -> str:
     tree = ast.parse(source or b"")
     for node in ast.walk(tree):
@@ -257,10 +316,11 @@ def module_name(path: Path) -> str:
     return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
 
 
-@cache
-def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
+def resolve_imports(
+    imports: Iterable[tuple[int | None, str | None, tuple[str, ...]]], package: tuple[str, ...]
+) -> frozenset[str]:
     names = set()
-    for level, module, aliases in module_facts(text)[0]:
+    for level, module, aliases in imports:
         if level is None:
             names.update(aliases)
             continue
@@ -269,6 +329,11 @@ def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
         names.add(module)
         names.update(f"{module}.{alias}" for alias in aliases)
     return frozenset(names)
+
+
+@cache
+def imported_names(text: str, package: tuple[str, ...]) -> frozenset[str]:
+    return resolve_imports(module_facts(text)[0], package)
 
 
 @cache
@@ -313,6 +378,17 @@ def select_tests(root: Path, source: Path, helpers: bool = True) -> list[str]:
     if (source, helpers) not in chosen:
         chosen[source, helpers] = reaching_tests(root, source, helpers, texts)
     return list(chosen[source, helpers])
+
+
+def untested(root: Path, path: str, chosen: list[str]) -> str:
+    """Return why the gate refuses a changed file that holds a function while no test module is chosen for it, or
+    nothing when it does not."""
+    if chosen or not any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+        for node in ast.walk(ast.parse((root / path).read_text()))
+    ):
+        return ""
+    return f"{path}: not mutated, no matching or importing test modules"
 
 
 def read_tests(root: Path) -> dict[Path, str]:

@@ -1,0 +1,244 @@
+"""The progress email's settings, last send time and send lock are one record in the swarm store, alike on every
+computer."""
+
+import io
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts import cli_delegates
+from scripts.events.redis_state import RedisStateStore
+from scripts.inbox.store import InboxStore
+from scripts.scheduler import commands
+from scripts.scheduler.core import Scheduler
+from scripts.swarm import progress_email, seat_crons, store
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+
+pytestmark = pytest.mark.unit
+
+SLUG = "sw"
+FRONT, SLAVE = "master@sw", "slave@sw"
+ADDRESS = "someone@example.com"
+EMAIL_CHECK = "13,43 * * * *"
+Command = Callable[..., tuple[int, str]]
+
+
+def stamp(hours_ago: float) -> str:
+    return (datetime.now(UTC) - timedelta(hours=hours_ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def at(clock: str) -> float:
+    return datetime.fromisoformat(f"2026-12-{clock}:00").replace(tzinfo=UTC).timestamp()
+
+
+@pytest.fixture
+def redis() -> Any:
+    from tests.store_double import StoreDouble
+
+    return StoreDouble()
+
+
+@pytest.fixture
+def move(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str], Path]:
+    """Puts the test on another computer, each with its own home."""
+
+    def to(computer: str) -> Path:
+        home = tmp_path / computer
+        home.mkdir(exist_ok=True)
+        monkeypatch.setattr(Path, "home", lambda: home)
+        monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", f"slave-on-{computer}")
+        return home
+
+    return to
+
+
+@pytest.fixture
+def email(redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> Command:
+    monkeypatch.setattr(store, "connect", lambda: RedisStore(redis))
+
+    def run(*argv: str, given: Any = None) -> tuple[int, str]:
+        command = cli_delegates.delegated_cli(["progress-email"])
+        assert command is not None
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(given)))
+        capsys.readouterr()
+        code = command([*argv, "repo"])
+        return code, capsys.readouterr().out.strip()
+
+    return run
+
+
+def folder(home: Path, sent: str, **state: Any) -> Path:
+    found = home / ".swarm-progress-notification-email" / "repo"
+    found.mkdir(parents=True, exist_ok=True)
+    kept = {"enabled": True, "cadence_hours": 4, "recipient": ADDRESS, "branch": "dev", **state}
+    (found / "state.json").write_text(json.dumps(kept))
+    (found / "history.json").write_text(json.dumps({"last_sent": sent, "reported_commits": ["a1"], "left": 7}))
+    return found
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+@pytest.mark.parametrize(("hours", "answer"), [(5, "yes"), (3, "no")])
+def test_a_second_computer_with_no_folder_gives_the_same_due_answer(
+    move: Callable[[str], Path], email: Command, hours: float, answer: str
+) -> None:
+    folder(move("workstation"), stamp(hours))
+    assert email("due") == (0, answer)
+    assert not list(move("hive").iterdir())
+    assert email("due") == (0, answer)
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_second_computer_with_no_folder_raises_the_same_alarm_once(
+    redis: Any, move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swarm = RedisStore(redis)
+    swarm.create(SwarmConfig(SLUG, "/dev/repo", 2, 1))
+    for lane, name, seat in (("master", "sw-master-1", FRONT), ("slave", "sw-slave-1", SLAVE)):
+        swarm.put_agent(SLUG, AgentRecord(name, lane, lane, pane_id="p", seat=seat, state="working"))
+        swarm.seats.occupy(seat, name, 1)
+    folder(move("workstation"), "2026-12-24T19:28:00Z")
+    email("due")
+
+    def alarms(computer: str, clock: str) -> list[str]:
+        move(computer)
+        monkeypatch.setattr(seat_crons, "EMAIL_READ", {})
+        host = Scheduler(RedisStateStore(redis, "scheduler"), machine=computer)
+        host.change(lambda kept: kept.update({seat_crons.SERVED: {SLUG: True}}))
+        seat_crons.serve(host, now=at(clock))
+        return [item.text for item in InboxStore(redis).inbox(FRONT)]
+
+    assert alarms("hive", "25T00:12") == []
+    [text] = alarms("hive", "25T00:13")
+    assert "2026-12-24 23:43 UTC" in text and "agentihooks progress-email read repo" in text
+    assert alarms("workstation", "25T00:14") == [text]
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_the_email_cron_follows_the_record_on_a_computer_with_no_folder(
+    redis: Any, move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    folder(move("workstation"), stamp(1))
+    email("due")
+    home = move("hive")
+    on = Scheduler(RedisStateStore(redis, "scheduler"), machine="hive")
+
+    def kept() -> list[str]:
+        seat_crons.ensure(on, SwarmConfig(SLUG, "/dev/repo", 2, 1), home)
+        views: list[dict[str, Any]] = commands.entries(on, "cron")
+        return [view["expression"] for view in views if view["expression"] == EMAIL_CHECK]
+
+    assert kept() == [EMAIL_CHECK]
+    email("settings", given={"enabled": False, "cadence_hours": None})
+    assert kept() == []
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_lock_taken_on_one_computer_is_refused_on_the_other(move: Callable[[str], Path], email: Command) -> None:
+    folder(move("workstation"), stamp(5))
+    assert email("lock") == (0, "locked")
+    move("hive")
+    assert email("lock") == (1, "refused")
+    email("unlock")
+    assert email("lock") == (1, "refused")
+    move("workstation")
+    email("unlock")
+    move("hive")
+    assert email("lock") == (0, "locked")
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_lock_left_for_fifteen_minutes_is_taken_over(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = at("25T08:00")
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    assert email("lock") == (0, "locked")
+    move("hive")
+    now += 15 * 60 - 1
+    assert email("lock") == (1, "refused")
+    now += 1
+    assert email("lock") == (0, "locked")
+    move("workstation")
+    assert email("renew") == (1, "refused")
+    move("hive")
+    email("sent", given={"left": 3, "commits": []})
+    move("workstation")
+    assert email("renew") == (1, "refused")
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_renewed_lock_holds_another_fifteen_minutes(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = at("25T08:00")
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    assert email("lock") == (0, "locked")
+    now += 14 * 60
+    assert email("renew") == (0, "locked")
+    move("hive")
+    now += 14 * 60
+    assert email("lock") == (1, "refused")
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[[str], Path], email: Command) -> None:
+    folder(move("workstation"), stamp(5))
+    assert email("lock") == (0, "locked")
+    assert email("sent", given={"left": 3, "commits": ["b2", "a1"]})[0] == 0
+    move("hive")
+    assert email("due") == (0, "no")
+    assert email("lock") == (1, "refused")
+    history = json.loads(email("read")[1])["history"]
+    assert history["reported_commits"] == ["a1", "b2"] and history["left"] == 3
+    assert datetime.now(UTC) - datetime.fromisoformat(history["last_sent"]) < timedelta(minutes=5)
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_the_folder_comes_over_once(move: Callable[[str], Path], email: Command) -> None:
+    home = move("workstation")
+    folder(home, stamp(1))
+    assert email("due") == (0, "no")
+    folder(home, stamp(9), cadence_hours=1)
+    assert email("due") == (0, "no")
+    assert json.loads(email("read")[1])["state"]["cadence_hours"] == 4
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_computer_that_asks_first_leaves_the_folder_to_come_over(move: Callable[[str], Path], email: Command) -> None:
+    move("hive")
+    assert email("due") == (0, "no")
+    assert email("lock") == (1, "refused")
+    assert json.loads(email("read")[1]) == {"state": {}, "history": {}}
+    folder(move("workstation"), stamp(5))
+    assert email("due") == (0, "yes")
+    move("hive")
+    assert email("due") == (0, "yes")
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_first_setup_needs_no_folder_and_its_first_email_is_due_at_once(
+    move: Callable[[str], Path], email: Command
+) -> None:
+    home = move("hive")
+    assert email("settings", given={"enabled": False, "recipient": ADDRESS})[0] == 0
+    assert email("due") == (0, "no")
+    assert email("settings", given={"enabled": True, "cadence_hours": 4})[0] == 0
+    assert email("due") == (0, "yes")
+    assert not list(home.iterdir())
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_the_address_is_shown_only_when_asked_for(move: Callable[[str], Path], email: Command) -> None:
+    folder(move("workstation"), stamp(5))
+    given = {"settings": {"branch": "dev"}, "sent": {"left": 1, "commits": []}}
+    for action in ("read", "due", "lock", "sent", "unlock", "settings"):
+        assert ADDRESS not in email(action, given=given.get(action))[1]
+    assert json.loads(email("read", "--address")[1])["state"]["recipient"] == ADDRESS

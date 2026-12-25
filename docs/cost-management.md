@@ -40,12 +40,9 @@ AgentiHooks solves all four.
 | **Bash output filtering** | Verbose docker/kubectl/git/test/build output flooding context | **5K-50K tokens per command** |
 | **File read deduplication** | Claude re-reading the same unchanged file multiple times | **2K-20K tokens per duplicate read** |
 | **MCP lazy loading** | 26 MCP tool schemas loaded upfront every turn | **~79K tokens per session** |
-| **Smart compact suggestions** | Generic "/compact" warnings that don't tell you what to drop | **Faster, more effective compaction** |
 | **Context audit tracking** | No visibility into what tools consume the most context | **Informed compaction decisions** |
-| **Thinking/effort policy** | Extended thinking burning tens of thousands of output tokens | **10K-50K tokens per over-think** |
 | **MCP surface area reporting** | Heavy MCP servers silently consuming context every turn | **10K-100K tokens per session** |
 | **CLAUDE.md linting** | Bloated CLAUDE.md paying tokens on every turn | **500-5K tokens per turn** |
-| **MCP hygiene reminders** | Unused MCP servers contributing schema tokens every turn | **10K-100K tokens per session** |
 
 {: .important }
 > A single session with all features active can save **100K-250K tokens** compared to vanilla Claude Code. Over a week of heavy use, that's the difference between hitting your quota on Wednesday vs. lasting through Friday.
@@ -114,15 +111,14 @@ Blocks Claude from re-reading files it already has in context -- the single bigg
 3. **Modified?** Read goes through, mtime is updated
 4. **Unchanged?** Read is blocked with a message: *"File already read this session and unchanged on disk"*
 
-The cache uses Redis when available (persists across hook invocations) with an in-memory fallback.
+The cache is a file, so it persists across hook invocations. A compaction clears it.
 
 **Config:**
 
 | Variable | Default | What it controls |
 |----------|---------|-----------------|
 | `FILE_READ_CACHE_ENABLED` | `true` | Master switch |
-| `FILE_READ_CACHE_BACKEND` | `redis` | `redis` or `memory` |
-| `FILE_READ_CACHE_TTL` | `21600` | Redis key TTL (6 hours) |
+| `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads are kept after the last one (6 hours) |
 
 ---
 
@@ -154,14 +150,6 @@ Set `ENABLE_TOOL_SEARCH=true` (default) and all 26 MCP tools load on demand inst
 **After:** Tools appear as "(loaded on-demand)" and only expand when Claude actually uses them.
 
 This is set in the `env` block of `settings.json` -- the installer configures it automatically.
-
----
-
-### 6. MCP hygiene reminders
-
-At session start, AgentiHooks injects a reminder prompting Claude to check `/mcp` and disable any MCP servers not needed for the current task. Each disabled server saves its schema tokens on every subsequent turn.
-
-**Config:** `MCP_HYGIENE_ENABLED=true` (default)
 
 ---
 
@@ -209,40 +197,9 @@ Context audit (fill: 82%, total tool output: 245K):
 
 ---
 
-### 10. Smart compact suggestions
-
-Replaces generic "/compact" warnings with actionable suggestions based on context audit data:
-
-```
-CONTEXT 65% -- consider /compact soon -- top consumers: Read (50K), Bash (32K), Agent (28K)
-```
-
-| Variable | Default | What it controls |
-|----------|---------|-----------------|
-| `COMPACT_SUGGEST_ENABLED` | `true` | Use smart suggestions vs generic warnings |
-
----
-
-### 11. Thinking/effort policy
-
-Injects effort guidance at session start based on profile settings. Warns when subagents are spawned with unnecessarily expensive models.
-
-```
-TOKEN EFFICIENCY: Default effort: medium. Reserve high/ultrathink for complex
-architectural decisions. Prefer Sonnet for implementation; reserve Opus for planning.
-```
-
-| Variable | Default | What it controls |
-|----------|---------|-----------------|
-| `EFFORT_POLICY_ENABLED` | `true` | Inject effort guidance at session start |
-| `DEFAULT_EFFORT` | `medium` | Default reasoning depth (low/medium/high) |
-| `THINKING_BUDGET_TOKENS` | `0` | Advisory token ceiling (0 = no limit) |
-
----
-
 ### 13. MCP surface area reporting
 
-CLI tool that analyzes MCP server configurations and reports estimated token overhead. Also warns at session start if total tools exceed a threshold.
+CLI tool that analyzes MCP server configurations and reports estimated token overhead.
 
 ```bash
 agentihooks mcp report
@@ -257,11 +214,6 @@ agentihooks                      user      32     4,800
 github                           user      40     6,000
 ...
 ```
-
-| Variable | Default | What it controls |
-|----------|---------|-----------------|
-| `MCP_TOOL_WARN_THRESHOLD` | `40` | Warn at session start if total tools exceed this |
-| `MCP_SCHEMA_AVG_TOKENS` | `150` | Estimated tokens per tool schema |
 
 ---
 
@@ -285,13 +237,10 @@ Moving workflow-specific content from CLAUDE.md (loaded every turn) to skills (l
 | **Output** | Bash output filtering | On | 5K-50K/cmd | `BASH_FILTER_ENABLED` |
 | **Input** | File read dedup | On | 2K-20K/read | `FILE_READ_CACHE_ENABLED` |
 | **Schema** | MCP lazy loading | On | ~79K/session | `ENABLE_TOOL_SEARCH` |
-| **Schema** | MCP hygiene reminder | On | 10K-100K/session | `MCP_HYGIENE_ENABLED` |
-| **Schema** | MCP surface area reporting | On | 10K-100K/session | `MCP_TOOL_WARN_THRESHOLD` |
 | **Awareness** | Statusline cost/burn | On | Prevents waste | `TOKEN_MONITOR_ENABLED` |
-| **Awareness** | Context warnings (smart) | On | Prevents resets | `COMPACT_SUGGEST_ENABLED` |
+| **Awareness** | Context warnings | On | Prevents resets | *(always on)* |
 | **Awareness** | Context audit | On | Informed compaction | `CONTEXT_AUDIT_ENABLED` |
 | **Awareness** | Native rate limit display | On | Prevents limit hits | *(native)* |
-| **Decode** | Thinking/effort policy | On | 10K-50K/over-think | `EFFORT_POLICY_ENABLED` |
 | **Startup** | CLAUDE.md linting | CLI | 500-5K/turn | `agentihooks lint-claude` |
 
 **Master switch:** Set `TOKEN_CONTROL_ENABLED=false` to disable all token control features at once. Individual features can be toggled independently.

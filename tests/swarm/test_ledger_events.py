@@ -1,7 +1,6 @@
 import dataclasses
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
 import pytest
@@ -30,9 +29,9 @@ class FakeLedger:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     s.put_agent("sw", AgentRecord("sw-master-1", MASTER, MASTER, seat=MASTER_SEAT))
     s.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", seat=ENG_SEAT))
@@ -434,7 +433,7 @@ def test_an_open_follow_up_is_raised_again_after_fifteen_minutes_then_shown_to_t
     assert "Retries need a cap" in ledger.priorities[0][1]
 
 
-@pytest.mark.feature("swarm-followup-filing-frozen")
+@pytest.mark.feature("swarm-followup-urgent-words")
 def test_a_critical_follow_up_is_raised_with_its_critical_mark(store: RedisStore) -> None:
     run(store, recorded())
     doc = open_followup(0, critical=True)
@@ -1152,13 +1151,12 @@ def test_the_view_records_whether_the_required_gate_passed_beside_a_red_job(gate
 
 @pytest.mark.feature("tick-view-pull-batch-cache-ttl")
 def test_views_batch_cache_outlives_the_default_run_ttl_on_the_given_ttl(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm import github_reads
     from scripts.tick.ports.contracts import SourceControl
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     now = [1_000.0]
     monkeypatch.setattr(ledger_events.time, "time", lambda: now[0])
     calls: list[str] = []
@@ -1325,22 +1323,3 @@ def test_a_required_workflow_that_never_started_runs_but_has_not_started():
     raw = {"state": "OPEN", "gated": True, "gate_workflows": ["tests.yml"], "mergeable": "CONFLICTING"}
     pull = ledger_events.pull_request(raw)
     assert (pull.running, pull.started, pull.mergeable) == (True, False, "CONFLICTING")
-
-
-@pytest.mark.feature("swarm-unfrozen-task-grading")
-def test_an_event_naming_a_recipient_reaches_it_instead_of_the_owner() -> None:
-    sent: list[tuple[str, str]] = []
-
-    def send(key: str, address: str, text: str, ref: str, fyi: bool) -> list[str]:
-        sent.append((key, address))
-        return [key]
-
-    mail = SimpleNamespace(slug="sw", owner=lambda target: "owner@sw", send=send)
-    withdrawn = {"kind": "enhancement withdrawn", "by": "swarm"}
-    events = [
-        {**withdrawn, "rev": 2, "target": "tasks/t1", "recipient": "planner@sw"},
-        {**withdrawn, "rev": 3, "target": "tasks/t2"},
-    ]
-    keys = ["event:2:enhancement withdrawn:tasks/t1", "event:3:enhancement withdrawn:tasks/t2"]
-    assert ledger_events._events(mail, events, {}, set()) == keys
-    assert sent == [(keys[0], "planner@sw"), (keys[1], "owner@sw")]

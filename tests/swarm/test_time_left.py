@@ -52,9 +52,9 @@ class Ledger:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     return SimpleNamespace(redis=redis, key=lambda slug, name: f"test:{slug}:{name}")
 
 

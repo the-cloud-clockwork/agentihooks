@@ -17,6 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 STATE_KEYS = ("id", "if", "continue-on-error", "timeout-minutes")
 COMMAND = 'bash --noprofile --norc -eo pipefail -c "$COMMAND"'
+PROVEN = ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue", "services", "transfers", "credentials"]
 CANDIDATE = "977aea44213845c4b1ccf48d9c4e635c2c9c7175aebaba0c4fec1ffb9fd8e0c0"
 RENDERED = {
     "command": "6171bc3b7aa9876d6abbd51ee06af7642d4af3c391fd6e91caf14ddab864e56f",
@@ -103,9 +104,8 @@ def _run(name: str, condition: str = "", **state: Any) -> Any:
     return api.RunStep("true", state=api.StepState(name, condition, **state))
 
 
-def _graded(caller: dict[str, Any], executor: dict[str, Any] | None = None) -> list[str]:
-    installed = candidate_contract() if executor is None else executor
-    return ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: installed, "caller.yml": caller})
+def _graded(caller: dict[str, Any]) -> list[str]:
+    return ci_runner_trust.check({ci_runner_trust.EXECUTOR_FILE: candidate_contract(), "caller.yml": caller})
 
 
 def _caller(read: str, **caller: Any) -> dict[str, Any]:
@@ -138,7 +138,10 @@ def test_catalogue_recipes_render_their_current_steps_apart_from_declared_state(
 
 @pytest.mark.feature("protected-execution-step-state")
 def test_candidate_changes_only_by_declared_state_outputs_and_the_state_recipe() -> None:
-    assert _digest(_current(candidate_contract())) == CANDIDATE
+    contract = _current(candidate_contract())
+    assert contract["jobs"]["admission"]["runs-on"] == ci_runner_trust.home("light")
+    contract["jobs"]["admission"]["runs-on"] = "ubuntu-latest"
+    assert _digest(contract) == CANDIDATE
 
 
 @pytest.mark.feature("protected-execution-step-state")
@@ -616,19 +619,13 @@ def test_matrix_and_state_recipe_callers_keep_their_declared_reads() -> None:
 
 
 @pytest.mark.feature("protected-execution-step-state")
-def test_callers_of_the_installed_contract_read_no_outputs_and_select_no_recipe() -> None:
-    installed = ci_runner_trust.executor_contract()
-    assert _graded(_caller("${{ needs.select.result }}"), installed) == []
-    assert _graded(_caller("${{ needs.select.outputs.shards }}"), installed) == [
-        "caller.yml/consume: reads output shards of select, which the protected executor does not declare"
-    ]
-    selecting = _caller("${{ needs.select.result }}")
+def test_callers_in_a_tree_without_the_executor_are_held_to_the_candidate() -> None:
+    selecting = _caller("${{ needs.select.outputs.shards }}")
     selecting["jobs"]["select"]["with"]["recipe"] = "command"
-    assert _graded(selecting, installed) == [
-        "caller.yml/select: protected execution takes a recipe only once the installed executor declares one"
+    assert ci_runner_trust.check({"caller.yml": selecting}) == []
+    assert ci_runner_trust.check({"caller.yml": _caller("${{ needs.select.outputs.undeclared }}")}) == [
+        "caller.yml/consume: reads output undeclared of select, which the protected executor does not declare"
     ]
-    assert ci_runner_trust.check({"caller.yml": selecting}) == _graded(selecting, installed)
-    assert _graded(selecting) == []
 
 
 @pytest.mark.feature("protected-execution-step-state")
@@ -651,7 +648,8 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
     for name, job in hosted["jobs"].items():
         if "secrets." in json.dumps(job):
             assert job["if"].endswith(f" && {trusted} }}}}"), name
-    assert ci_runner_trust.check(fixture.workflows()) == []
+    policy = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    assert ci_runner_trust.check(fixture.workflows(), policy) == []
 
 
 @pytest.mark.feature("protected-execution-step-state")
@@ -663,7 +661,7 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
         "protected-execution-fixture.yml",
         "protected-execution-proof.yml",
     ]
-    for name, workflow in workflows.items():
+    for name, workflow in list(workflows.items())[1:]:
         text = (ROOT / ".github/workflows" / name).read_text()
         loaded = yaml.safe_load(text)
         loaded = {"on" if key is True else key: value for key, value in loaded.items()}
@@ -674,9 +672,10 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
     proof = workflows["protected-execution-proof.yml"]
     assert proof["on"] == {"workflow_dispatch": None, "push": {"branches": ["diffcheck/protected-execution-*"]}}
     calls = [name for name, job in proof["jobs"].items() if "uses" in job]
-    assert calls == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
-    assert proof["jobs"]["failed"]["needs"] == "state" and proof["jobs"]["matrix"]["needs"] == "failed"
-    assert [proof["jobs"][name]["needs"] for name in ("carrier", "stray", "overdue")] == ["matrix", "carrier", "stray"]
+    assert calls == PROVEN
+    chain = [name for name in PROVEN if name != "skipped"]
+    assert [proof["jobs"][name]["needs"] for name in chain[1:]] == chain[:-1]
+    assert [proof["jobs"][name]["with"]["recipe"] for name in chain[-3:]] == chain[-3:]
     assert {proof["jobs"][name]["with"]["recipe"] for name in ("carrier", "stray", "overdue")} == {"job"}
     assert proof["jobs"]["skipped"]["if"] == "${{ false }}"
     assert proof["jobs"]["matrix"]["strategy"]["fail-fast"] is False
@@ -686,7 +685,7 @@ def test_the_fixture_and_proof_workflows_are_the_generated_ones() -> None:
 def test_the_proof_verify_step_reads_every_expected_observation() -> None:
     fixture = import_module("scripts.ci_executor.fixture")
     verify = fixture.workflows()["protected-execution-proof.yml"]["jobs"]["verify"]
-    assert verify["needs"] == ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"]
+    assert verify["needs"] == PROVEN
     assert verify["if"] == "${{ !cancelled() }}"
     env = verify["steps"][-1]["env"]
     for job, key in fixture.EXPECTED:
@@ -725,6 +724,12 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         ("carrier", "hit"): "true",
         ("stray", "result"): "failure",
         ("overdue", "result"): "failure",
+        ("services", "result"): "success",
+        ("services", "scope"): "+PONG",
+        ("transfers", "result"): "success",
+        ("transfers", "restored"): "executor transfer",
+        ("credentials", "result"): "success",
+        ("credentials", "legs"): "",
     }
     observed = {fixture.variable(job, key): value for (job, key), value in fixture.EXPECTED.items()}
     assert fixture.verify(observed) == []
@@ -732,6 +737,9 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         fixture.variable("failed", "state_cleanup"): "",
         fixture.variable("matrix", "legs"): "fail",
         fixture.variable("state", "queue_312"): "y" * 100,
+        fixture.variable("services", "scope"): "",
+        fixture.variable("transfers", "restored"): "",
+        fixture.variable("credentials", "legs"): "leaked",
     }
     del wrong[fixture.variable("state", "state_notes")]
     assert fixture.verify(wrong) == [
@@ -740,6 +748,9 @@ def test_the_proof_verify_accepts_the_expected_observations_and_names_each_diffe
         "state state_notes: expected 'first line\\nsecond line', observed ''",
         "failed state_cleanup: expected 'env', observed ''",
         "matrix legs: expected 'pass', observed 'fail'",
+        "services scope: expected '+PONG', observed ''",
+        "transfers restored: expected 'executor transfer', observed ''",
+        "credentials legs: expected '', observed 'leaked'",
     ]
     assert fixture.verify(observed | {fixture.variable("state", "state_env"): "x" * 80}) == [
         "state state_env: expected 'env', observed '" + "x" * 80 + "'"

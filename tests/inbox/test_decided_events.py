@@ -52,9 +52,9 @@ class Herdr:
 
 @pytest.fixture
 def crew():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     boss = AgentRecord("sw-master-1", "master", "master", seat="master@sw", pane_id="pm")
     store.put_agent("sw", boss)

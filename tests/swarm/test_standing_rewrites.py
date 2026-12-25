@@ -13,9 +13,9 @@ HOUR = 3_600_000
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     result.put_agent("sw", AgentRecord("master", MASTER, MASTER, seat="master@sw"))
     return result

@@ -7,19 +7,51 @@ Mirrors the channel_* tool surface but for the enforcement system:
 """
 
 import json
-import os
 from pathlib import Path
+from typing import Any
 
 from hooks.common import log
+from hooks.mcp._session import caller_folder, caller_path
+from hooks.mcp._tools import tool
 
 
 def _scope_cwd(cwd: str) -> str:
-    # The server runs in the session's project directory, so that is the default repo.
-    return cwd or os.getcwd()
+    return caller_path(cwd) if cwd else caller_folder()
 
 
-def register(mcp):
-    @mcp.tool()
+def _held_section(doc_id: str) -> str:
+    """The doctrine id when the calling session's home holds its digest; ValueError when it does not."""
+    from hooks.context.doctrine_triggers import section_message
+    from hooks.mcp import _library
+
+    home = _library.caller_root()
+    if home is None:
+        raise ValueError("a section needs a caller whose profile home keeps doctrine")
+    section_message(doc_id, home)
+    return doc_id
+
+
+def _named(kind: str, path: str, message: str) -> str | Path | None:
+    """What the enforcement points at, None for a message; ValueError when its type and arguments do not fit."""
+    from hooks.context.enforcement import resolve_rule_path
+
+    if kind == "section":
+        return _held_section(path)
+    if kind == "rule":
+        if not path:
+            raise ValueError("path is required for type=rule")
+        if not Path(path).expanduser().is_absolute():
+            raise ValueError("MCP rule path must be absolute")
+        return resolve_rule_path(path)
+    if kind != "message":
+        raise ValueError("type must be message, rule or section")
+    if not message.strip():
+        raise ValueError("message is required for type=message")
+    return None
+
+
+def register(mcp: Any) -> None:
+    @tool(mcp)
     def enforcement_set(
         message: str = "",
         cadence: int = 5,
@@ -48,29 +80,20 @@ def register(mcp):
                 bash.<cli> (e.g. bash.kubectl); join alternatives with "+".
             local: Store it in the current repository only (see above).
             cwd: Directory inside the target repository; defaults to the session's project directory.
-            type: Enforcement type: message (default) or rule.
+            type: Enforcement type: message (default), rule or section.
             path: Absolute UTF-8 rule file path required for type=rule. Its complete
-                current contents are read on every injection.
+                current contents are read on every injection. For type=section, the
+                doctrine id from doctrine_index, told as its digest and read command.
 
         Returns:
             JSON with success status and enforcement_id.
         """
         try:
-            from hooks.context.enforcement import add_enforcement, resolve_rule_path
+            from hooks.context.enforcement import add_enforcement
 
             if not isinstance(cadence, int) or cadence < 1:
                 return json.dumps({"success": False, "error": "cadence must be int >= 1"})
-            if type not in {"message", "rule"}:
-                return json.dumps({"success": False, "error": "type must be message or rule"})
-            rule_path = None
-            if type == "rule":
-                if not path:
-                    return json.dumps({"success": False, "error": "path is required for type=rule"})
-                if not Path(path).expanduser().is_absolute():
-                    return json.dumps({"success": False, "error": "MCP rule path must be absolute"})
-                rule_path = resolve_rule_path(path)
-            elif not message.strip():
-                return json.dumps({"success": False, "error": "message is required for type=message"})
+            named = _named(type, path, message)
             if matcher:
                 from hooks.context.tool_matcher import parse
 
@@ -86,7 +109,7 @@ def register(mcp):
                 local=local,
                 cwd=_scope_cwd(cwd) if local else None,
                 enforcement_type=type,
-                path=rule_path,
+                path=named,
             )
             if enforcement_id:
                 return json.dumps(
@@ -97,7 +120,7 @@ def register(mcp):
                         "tag": tag or None,
                         "matcher": matcher or None,
                         "type": type,
-                        "path": str(rule_path) if rule_path else None,
+                        "path": str(named) if named else None,
                         "scope": "local" if local else "global",
                     }
                 )
@@ -106,7 +129,7 @@ def register(mcp):
             log("MCP enforcement_set failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def enforcement_list(local: bool = False, cwd: str = "") -> str:
         """List active enforcements with their tag and their ignored compatibility cadence.
 
@@ -126,7 +149,7 @@ def register(mcp):
             log("MCP enforcement_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp)
     def enforcement_clear(enforcement_id: str = "", tag: str = "", local: bool = False, cwd: str = "") -> str:
         """Clear enforcement messages.
 

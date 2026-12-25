@@ -5,8 +5,8 @@ import pytest
 from scripts.swarm_v2.artifacts import base, publication
 from scripts.swarm_v2.artifacts.local import LocalBackend
 from scripts.swarm_v2.artifacts.publication import PAUSED, PUBLISHED, Publication
+from tests.contracts.storage_layout.tree_state import stamped
 from tests.test_swarm_v2_artifacts import bound
-from tests.test_swarm_v2_cache import stamped
 
 pytestmark = pytest.mark.unit
 

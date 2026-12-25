@@ -17,9 +17,9 @@ CLEARED = {key: value for key, value in ENV.items() if key != proof_swarm.PROOF_
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def scratch(*entries):

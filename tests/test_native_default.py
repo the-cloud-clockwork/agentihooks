@@ -561,3 +561,22 @@ def test_codex_native_default_coalesces_colliding_hook_aliases(
     }
     assert copied.startswith(prefix.encode())
     assert (source / "config.toml").read_bytes() == original.encode()
+
+
+@pytest.mark.feature("login-folder-current")
+@pytest.mark.parametrize(
+    "inside", ["claude-ai/quick_master/claude", "profiles/.homes/native-default-claude/a-1/claude"]
+)
+def test_a_native_default_start_from_inside_a_login_folder_takes_the_main_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str
+) -> None:
+    from hooks import config
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / ".agentihooks")
+    main, held = tmp_path / ".claude", tmp_path / ".agentihooks" / inside
+    for folder, text in ((main, "today"), (held, "four days old")):
+        folder.mkdir(parents=True)
+        (folder / "CLAUDE.md").write_text(text)
+    (main / ".credentials.json").write_text("local-login-fixture")
+    child = native_default.prepare("claude", {"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(held)})
+    assert (Path(child["CLAUDE_CONFIG_DIR"]) / "CLAUDE.md").read_text() == "today"

@@ -140,7 +140,7 @@
             "before": []
           },
           "explain": {
-            "fused": 0.032522,
+            "fused": 0.032787,
             "lexical": {
               "matched": [
                 "chunkindex.build"
@@ -149,7 +149,7 @@
               "score": 2.197225
             },
             "vector": {
-              "rank": 2,
+              "rank": 1,
               "score": 1.0
             }
           },
@@ -161,10 +161,10 @@
             "before": []
           },
           "explain": {
-            "fused": 0.016393,
+            "fused": 0.016129,
             "lexical": null,
             "vector": {
-              "rank": 1,
+              "rank": 2,
               "score": 1.0
             }
           },

@@ -1,5 +1,6 @@
 import io
 import time
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -390,9 +391,20 @@ def _budget(monkeypatch: pytest.MonkeyPatch, remaining: int) -> Mock:
     return read
 
 
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
+    """An executable system client, whatever the test host has installed."""
+    assert github_app_cli.CLIENT == "/usr/bin/gh"
+    path = tmp_path / "gh"
+    path.touch()
+    path.chmod(0o755)
+    monkeypatch.setattr(github_app_cli, "CLIENT", str(path))
+    return str(path)
+
+
 @pytest.mark.feature("controller-gh-token-in-process")
 def test_signed_runs_the_wrapped_client_on_the_process_token_over_the_caller_environment(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, client: str
 ) -> None:
     monkeypatch.setattr(github_app_cli, "token", Mock(return_value="fixture"))
     monkeypatch.setenv("AGENTIHOOKS_SIGNED_PROBE", "outer")
@@ -400,7 +412,7 @@ def test_signed_runs_the_wrapped_client_on_the_process_token_over_the_caller_env
     found = github_app_cli.signed(["gh", "pr", "view", "8"], {"GH_REPO": "o/r"})
     assert found is not None
     command, env = found
-    assert command == ["/usr/bin/gh", "pr", "view", "8"]
+    assert command == [client, "pr", "view", "8"]
     assert env["GH_REPO"] == "o/r"
     assert env["GH_TOKEN"] == env["GITHUB_TOKEN"] == "fixture"
     assert env["AGENTIHOOKS_GITHUB_AUTH_READY"] == "1"
@@ -409,13 +421,13 @@ def test_signed_runs_the_wrapped_client_on_the_process_token_over_the_caller_env
 
 
 @pytest.mark.feature("controller-gh-token-in-process")
-def test_signed_leaves_a_read_below_the_reserve_to_the_wrapper(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_signed_leaves_a_read_below_the_reserve_to_the_wrapper(monkeypatch: pytest.MonkeyPatch, client: str) -> None:
     monkeypatch.setattr(github_app_cli, "token", Mock(return_value="fixture"))
     _budget(monkeypatch, 10)
     assert github_app_cli.signed(["gh", "pr", "view", "8"], {}) is None
     write = github_app_cli.signed(["gh", "api", "-X", "POST", "repos/o/r/issues"], {})
     assert write is not None
-    assert write[0] == ["/usr/bin/gh", "api", "-X", "POST", "repos/o/r/issues"]
+    assert write[0] == [client, "api", "-X", "POST", "repos/o/r/issues"]
 
 
 @pytest.mark.feature("controller-gh-token-in-process")
@@ -431,7 +443,7 @@ def test_signed_leaves_a_read_below_the_reserve_to_the_wrapper(monkeypatch: pyte
     ids=["refused", "missing-setting", "os-error", "bad-key", "network"],
 )
 def test_signed_leaves_a_token_the_process_cannot_mint_to_the_wrapper(
-    monkeypatch: pytest.MonkeyPatch, failure: Exception
+    monkeypatch: pytest.MonkeyPatch, client: str, failure: Exception
 ) -> None:
     monkeypatch.setattr(github_app_cli, "token", Mock(side_effect=failure))
     read = _budget(monkeypatch, 5000)

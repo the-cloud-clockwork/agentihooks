@@ -9,7 +9,7 @@ pytestmark = pytest.mark.unit
 COMMIT = "a" * 40
 IMAGE_ID = "sha256:" + "1" * 64
 DIGEST = "sha256:" + "2" * 64
-TOOLS = {"herdr": "herdr 0.9.1", "claude": "2.1.295 (Claude Code)", "codex": "codex-cli 0.162.0"}
+TOOLS = {"herdr": "herdr 0.9.5", "claude": "2.1.295 (Claude Code)", "codex": "codex-cli 0.162.0"}
 MANIFEST = {"source_revision": COMMIT, "observed": {"tools": TOOLS}}
 RUNTIME_METHODS = [
     "agent.get",
@@ -35,7 +35,7 @@ RUNTIME_METHODS = [
 ]
 STATUS = {
     "running": True,
-    "version": "0.9.1",
+    "version": "0.9.5",
     "protocol": 22,
     "capabilities": {
         "detached_server_daemon": True,
@@ -47,7 +47,7 @@ STATUS = {
 VALID = {
     "manifest": MANIFEST,
     "observed": {
-        "herdr": {"version": "herdr 0.9.1", "status": STATUS, "schema": {"protocol": 22, "methods": RUNTIME_METHODS}},
+        "herdr": {"version": "herdr 0.9.5", "status": STATUS, "schema": {"protocol": 22, "methods": RUNTIME_METHODS}},
         "claude": {"version": "2.1.295 (Claude Code)", "hook_registrations": 1},
         "codex": {"version": "codex-cli 0.162.0", "hook_registrations": 1},
     },
@@ -128,7 +128,7 @@ def test_incompatible_herdr_server_capabilities_fail_only_the_herdr_target():
         ),
         (lambda h: h.pop("schema"), "herdr protocol is not 22"),
         (lambda h: h.pop("status"), "herdr headless server did not run"),
-        (lambda h: h.update(version="herdr 0.9.2"), "herdr version 'herdr 0.9.2' is not pinned 'herdr 0.9.1'"),
+        (lambda h: h.update(version="herdr 0.9.2"), "herdr version 'herdr 0.9.2' is not pinned 'herdr 0.9.5'"),
     ],
 )
 def test_each_herdr_incompatibility_names_its_refusal(change, refusal):
@@ -188,7 +188,7 @@ def test_a_missing_target_is_refused_and_not_counted():
 
 
 def test_a_target_without_a_pin_never_qualifies():
-    manifest = {"observed": {"tools": {"herdr": "herdr 0.9.1", "claude": "2.1.295 (Claude Code)"}}}
+    manifest = {"observed": {"tools": {"herdr": "herdr 0.9.5", "claude": "2.1.295 (Claude Code)"}}}
     observed = copy.deepcopy(VALID["observed"])
     observed["codex"]["version"] = ""
 
@@ -213,7 +213,7 @@ def test_the_release_artifact_names_digest_manifest_report_and_commit_provenance
         "manifest": MANIFEST,
         "report": attestation.qualify(MANIFEST, VALID["observed"]),
         "compatibility": {
-            "baseline": "local herdr 0.9.1 runtime path",
+            "baseline": "local herdr 0.9.5 runtime path",
             "herdr_protocol": 22,
             "herdr_server_capabilities": {
                 "endpoint_protocol_generation": 1,

@@ -48,12 +48,12 @@ def _gh(calls, budget=None, artifact="77", archive=None):
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True))
+    store = SimpleNamespace(redis=StoreDouble())
     ledger = SimpleNamespace(added=[])
     ledger.followup = lambda slug, text: ledger.added.append((slug, text))
-    return store, SimpleNamespace(repo="/repo"), ledger
+    return store, SimpleNamespace(repo="/repo", lab_url=""), ledger
 
 
 def test_the_newest_dev_budget_is_read_from_the_repository():

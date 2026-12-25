@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 import hooks._brain_http as brain_http
-from hooks.context import brain_adapter, broadcast
+from hooks.context import amygdala_hook, brain_adapter, broadcast
 from hooks.context import brain_writer_hook as writer
 from hooks.context.brain_adapter import BrainEntry
 from scripts.swarm import brain_binding
@@ -407,3 +408,114 @@ def test_the_publish_span_names_the_scoped_feed_channel(brains, monkeypatch):
     publish(brains, monkeypatch, SWARM, swarm=True)
     assert [entry for entry in seen if entry[0] == "brain.inject"] == [("brain.inject", brain_adapter.feed_channel())]
     assert brain_adapter.feed_channel() == f"brain@{brain_adapter.brain_id()}"
+
+
+ALERT: dict[str, object] = {
+    "active": True,
+    "severity": "critical",
+    "title": "Disk full",
+    "content": "vault disk full",
+}
+QUIET: dict[str, object] = {"active": False}
+Signals = dict[str, dict[str, object] | None]
+
+
+@pytest.fixture
+def signals(brains: Brains, monkeypatch: pytest.MonkeyPatch) -> Signals:
+    found: Signals = {PERSONAL: QUIET, SWARM: QUIET}
+
+    def get(path: str, **kw: object) -> dict[str, object] | None:
+        from hooks.config import BRAIN_URL
+
+        assert path == "/signal"
+        return found[BRAIN_URL]
+
+    monkeypatch.setattr(brain_http, "get", get)
+    return found
+
+
+def prompt(monkeypatch: pytest.MonkeyPatch, url: str) -> list[str]:
+    client(monkeypatch, url, swarm=url == SWARM)
+    amygdala_hook.check_amygdala(f"session-{url}")
+    return [m["message"] for m in broadcast.get_pending_broadcasts(f"session-{url}")]
+
+
+@pytest.mark.feature("brain-alert-scope")
+@pytest.mark.parametrize("subscribed", [("brain", "amygdala"), ("*",)])
+def test_an_alert_reaches_only_the_sessions_of_the_brain_that_raised_it(
+    signals: Signals, monkeypatch: pytest.MonkeyPatch, subscribed: tuple[str, ...]
+) -> None:
+    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
+    signals[PERSONAL] = ALERT
+    signals[SWARM] = None
+
+    assert prompt(monkeypatch, PERSONAL) == ["[Disk full]\n\nvault disk full"]
+    assert prompt(monkeypatch, SWARM) == []
+
+
+@pytest.mark.feature("brain-alert-scope")
+@pytest.mark.parametrize("url, subscribed", [("", ("*",)), (PERSONAL, ("brain",))])
+def test_a_session_without_a_brain_or_an_alert_subscription_sees_no_alert(
+    signals: Signals, monkeypatch: pytest.MonkeyPatch, url: str, subscribed: tuple[str, ...]
+) -> None:
+    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", "")
+    signals[PERSONAL] = ALERT
+    assert prompt(monkeypatch, PERSONAL) != []
+
+    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
+    assert prompt(monkeypatch, url) == []
+
+
+@pytest.mark.feature("brain-alert-scope")
+def test_only_the_brain_that_raised_an_alert_clears_it(signals: Signals, monkeypatch: pytest.MonkeyPatch) -> None:
+    signals[PERSONAL] = ALERT
+    raised = prompt(monkeypatch, PERSONAL)
+
+    prompt(monkeypatch, SWARM)
+    signals[PERSONAL] = None
+    assert prompt(monkeypatch, PERSONAL) == raised != []
+
+    signals[PERSONAL] = QUIET
+    assert prompt(monkeypatch, PERSONAL) == []
+
+
+@pytest.mark.feature("brain-alert-scope")
+@pytest.mark.parametrize("answer", [ALERT, QUIET])
+def test_no_brain_clears_an_alert_sent_to_the_whole_fleet(
+    signals: Signals, monkeypatch: pytest.MonkeyPatch, answer: dict[str, object]
+) -> None:
+    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
+    broadcast.create_broadcast("no master for thirty minutes", severity="critical", source="swarm")
+    signals[PERSONAL] = answer
+
+    prompt(monkeypatch, PERSONAL)
+
+    assert prompt(monkeypatch, SWARM) == ["fleet halt", "no master for thirty minutes"]
+
+
+@pytest.mark.feature("brain-alert-scope")
+def test_two_signal_files_are_two_brains(signals: Signals, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raised, quiet = tmp_path / "raised.md", tmp_path / "quiet.md"
+    raised.write_text("---\ntitle: Disk full\n---\nvault disk full")
+
+    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(raised))
+    assert prompt(monkeypatch, "") == ["[Disk full]\n\nvault disk full"]
+    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(quiet))
+    assert prompt(monkeypatch, "") == []
+
+    monkeypatch.setattr(amygdala_hook, "_SIGNAL_PATH", str(raised))
+    client(monkeypatch, "")
+    assert [m["message"] for m in broadcast.get_pending_broadcasts("reader")] == ["[Disk full]\n\nvault disk full"]
+
+
+@pytest.mark.feature("brain-alert-scope")
+def test_an_unscoped_alert_of_an_older_install_goes_once_a_brain_answers(
+    signals: Signals, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    older = {"message": "older alert", "severity": "critical", "persistent": True, "source": "amygdala-hook"}
+    broadcast.reconcile_channel_broadcasts("amygdala", [older])
+
+    signals[SWARM] = None
+    assert prompt(monkeypatch, SWARM) == ["older alert"]
+    signals[SWARM] = ALERT
+    assert prompt(monkeypatch, SWARM) == ["[Disk full]\n\nvault disk full"]

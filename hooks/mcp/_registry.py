@@ -11,6 +11,7 @@ CATEGORY_MODULES = {
     "agents": "hooks.mcp.agents",
     "plans": "hooks.mcp.plans",
     "doctrine": "hooks.mcp.doctrine",
+    "disclosure": "hooks.mcp.disclosure",
     "workflows": "hooks.mcp.workflows",
 }
 

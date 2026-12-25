@@ -36,9 +36,9 @@ def test_swarm_reindex_has_an_explicit_handler() -> None:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    client = FakeRedis(decode_responses=True)
+    client = StoreDouble()
 
     def build(client: Any, source: Source, embedder: Embedder | None = None) -> Register:
         embeddings = {entry.text: (1.0, 0.0) for entry in source.entries("")}

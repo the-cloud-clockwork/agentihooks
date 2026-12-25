@@ -1,5 +1,6 @@
 import json
 import sys
+from inspect import unwrap
 from pathlib import Path
 
 import pytest
@@ -208,9 +209,9 @@ def test_a_strip_filter_rewrites_ledger_and_inbox_text_before_it_lands(project_f
 
 @pytest.fixture
 def inbox(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(cli, "registered_name", lambda: "", raising=False)
     monkeypatch.setattr(
@@ -239,9 +240,9 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self):
+    def tool(self, **_options: object):
         def register(fn):
-            self.tools[fn.__name__] = fn
+            self.tools[fn.__name__] = unwrap(fn)
             return fn
 
         return register

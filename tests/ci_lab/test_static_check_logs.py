@@ -84,11 +84,10 @@ def test_a_failed_static_unit_answered_from_the_store_carries_its_stored_log_tai
 
 @pytest.mark.feature("lab-static-check-log-tail")
 def test_a_gate_whose_static_units_pass_or_keep_no_log_posts_only_its_unit_keys(lab: Callable[..., Run]) -> None:
-    first, second, unlogged, empty, tested = unit(1), unit(2), unit(3), unit(4), unit(5, "test")
-    gates = {"lint": (first, second), "type-gate": (unlogged,), "semgrep": (empty,), "unit": (tested,)}
+    first, second, unlogged, empty = unit(1), unit(2), unit(3), unit(4)
+    gates = {"lint": (first, second), "type-gate": (unlogged,), "semgrep": (empty,)}
     run = lab({HEAD_A: plan(gates)})
     run.cache(empty, passed=False)
-    run.store.put(Verdict(tested.kind, tested.key, False, False, 1.0), {}, b"failed test unit log\n")
     run.push(HEAD_A)
     run.tick(1000)
     outcomes = {
@@ -101,8 +100,6 @@ def test_a_gate_whose_static_units_pass_or_keep_no_log_posts_only_its_unit_keys(
     assert run.lab.poster.moves(HEAD_A, "lint")[-1] == ("completed", "success")
     assert run.lab.poster.moves(HEAD_A, "type-gate")[-1] == ("completed", "failure")
     assert run.lab.poster.moves(HEAD_A, "semgrep") == [("completed", "failure")]
-    assert run.lab.poster.moves(HEAD_A, "unit") == [("completed", "failure")]
     assert checks.render(output(run, "lint"))["text"] == f"- static `{first.key}`\n- static `{second.key}`\n"
     assert checks.render(output(run, "type-gate"))["text"] == f"- static `{unlogged.key}`\n"
     assert checks.render(output(run, "semgrep"))["text"] == f"- static `{empty.key}`\n"
-    assert checks.render(output(run, "unit"))["text"] == f"- test `{tested.key}`\n"

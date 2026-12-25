@@ -312,7 +312,7 @@ def trust_hooks(home: Path) -> int:
 
 
 _TOOL_FILTERS = ("enabled_tools", "disabled_tools")
-_WHOLE_REFERENCE = re.compile(r"\$\{(\w+)\}|\$(\w+)")
+_WHOLE_REFERENCE = re.compile(r"\$\{(\w+)(?::-)?\}|\$(\w+)")
 
 
 _NATIVE_KEYS = (
@@ -456,6 +456,7 @@ class CodexAdapter:
     """
 
     name = "codex"
+    markers: tuple[str, str] = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """
@@ -762,23 +763,29 @@ class CodexAdapter:
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
+        managed_text = build_persona(
+            profile_dirs,
+            profile_chain,
+            bundle_dir,
+            self._pending_rules,
+            self.markers,
+            {"shared bundle": shared_dir, "user bundle": user_dir},
+            native=(".codex", "AGENTS.md"),
+        )
+        self.write_instructions(managed_text, profile_chain)
+
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        return self._pending_rules
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
         Codex caps the combined instruction doc (project_doc_max_bytes, default 32 KiB). The ceiling is raised so
         the global AGENTS.md always loads whole — a silently truncated persona is the worst
         failure mode this file can have.
         """
         _i = _install_module()
-        managed_text = build_persona(
-            profile_dirs,
-            profile_chain,
-            bundle_dir,
-            self._pending_rules,
-            (_MANAGED_HEADER, _MANAGED_FOOTER),
-            {"shared bundle": shared_dir, "user bundle": user_dir},
-            native=(".codex", "AGENTS.md"),
-        )
         dst = self.home() / "AGENTS.md"
-        text = write_persona(dst, managed_text, _MANAGED_HEADER, _MANAGED_FOOTER)
+        text = write_persona(dst, text, *self.markers)
 
         size = len(text.encode())
         ceiling = max(65536, int(size * 1.25))
@@ -802,17 +809,8 @@ class CodexAdapter:
         needs https) and picks the path per transport. Re-deriving it here is how this adapter shipped a hardcoded
         http:// that the claude path had already fixed. Codex takes the url alone — it infers the type itself.
         """
-        _i = _install_module()
-        python_bin = str(_i._detect_venv() or sys.executable)
-        transport = _i._resolve_installer_mcp_transport()
-        if transport == "stdio":
-            entry: dict[str, Any] = {
-                "command": python_bin,
-                "args": ["-m", "hooks.mcp"],
-                "env_vars": ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"],
-            }
-        else:
-            entry = {"url": _i._build_mcp_config("")["mcpServers"][MCP_SERVER_NAME]["url"]}
+        built = _install_module()._build_mcp_config(self.name)["mcpServers"][MCP_SERVER_NAME]
+        entry: dict[str, Any] = {"url": built["url"], "headers": built["headers"]}
         config_path = self.home() / "config.toml"
         doc = self._load_toml(config_path)
         table = doc.get("mcp_servers")

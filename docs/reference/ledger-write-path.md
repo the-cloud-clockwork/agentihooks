@@ -57,8 +57,68 @@ answer in process.
 
 `scripts.tick.adapters.writer_client` imports neither the ledger API service, the ledger server nor
 `database_ledger` at load; `routed` imports `database_ledger` only to run a request in process. A command line write
-that the writer answers therefore loads none of them. jsonschema and jwt still load on that path, through
-`ResourceClient`'s request schemas and the ledger command's authority module.
+that the writer answers therefore loads none of them.
+
+The console script is `scripts.entry`. For `ledger` and `api` it loads the settings files through `hooks.config`, which
+the server and the store read at import, and then runs `scripts.swarm_ledger.run`; every other command goes to
+`scripts.install`. The installer, jsonschema, jwt, the inbox outbox, the workflow reader, the swarm store and the route
+code load only in the command or the request that uses them. `tests/test_entry_light_imports.py` holds the list of
+modules no ledger command may load before its first request.
+
+The writer saves this host's copy of a ledger behind its reply. `warm_writer.saving_behind` gives the store's
+`host_entries.Copies` one worker thread, which runs the saves in the order their commits queued them. A purge deletes
+the copy at once, and again behind the queued saves. The writer finishes the queued ones before it ends. Every other process saves the copy before it goes on, since a short command
+would end before a worker did.
+
+A starting writer loads before it answers. `warm_writer.load_saved` reads every stored ledger this host keeps a saved
+copy of and makes the private copy its first write takes, and only then does `warm_writer.bound` put the socket at
+`ledger-writer.sock`, in one step. Until then the writer before it goes on answering, or,
+where none runs, a client finds no socket and runs its request in process. A ledger that
+cannot be loaded is logged and loads at its first request.
+
+On a git checkout `agentihooks ledger writer serve` is a supervisor, `warm_writer.supervise`, that runs the writer as a
+child process. A host with no checkout, such as a hive image, never moves, so the command is the writer itself.
+
+| When the checkout moves | What happens |
+|---|---|
+| The next writer starts from the new code | It loads beside the running writer, which goes on answering |
+| The next writer is loaded | Its socket takes the place of the running writer's, so new requests go to it. The supervisor ends the old writer, which finishes the requests it took and leaves the new socket in place |
+| The next writer fails before it answers | The supervisor ends the running writer too and exits with the failed one's code, so the service starts the writer again |
+
+Both writers hold their ledgers in memory while the next one loads. The supervisor keeps the code and the environment
+it started with; restart the service to change either.
+
+`host_entries.write` stores a copy piece by piece: the generation line, then the compact JSON of the ledger, one stored
+part at a time, so a save never holds the text of the whole ledger. The pieces go to a staged file that replaces the
+earlier copy only once it is whole. A save cut by any error removes the staged file and keeps the earlier copy.
+
+### Where the time of a warm write goes
+
+Measured on one hive on 23 December 2026, on a 77 MB ledger and a loaded host
+([issue 16140](https://github.com/the-cloud-clockwork/agentihooks/issues/16140)):
+
+| Cost | Time | State |
+|---|---|---|
+| Client imports in each command | about 0.9 s of CPU | Since 24 December the command loads only its own code, about half the processor time ([issue 16523](https://github.com/the-cloud-clockwork/agentihooks/issues/16523)) |
+| Client name lookup: a NATS connection that waited for the server's greeting | 0.36 to 0.40 s | `scripts.events.tls_first` starts TLS at once; since 24 December the client asks the writer, 0.01 s |
+| The write itself in the writer | 0.26 to 0.54 s | Every write |
+| Refresh of the writer's copy after another process wrote | 0.30 to 0.50 s | Reads only new events and reached records. Since 25 December `refresh.read_ahead` reads those records in two queries for both copies, and one more for each container those two did not foresee, such as one that gained a key before its last, where one query per container took 32 to 55 round trips |
+| Rewrite of the host copy before the reply | 2.03 s | Runs behind the reply |
+| Wait for the ledger lock another process holds | up to 2.40 s | Some writes |
+| Talk count: 5 state store trips under the ledger lock, measured 24 December | 0.03 to 0.69 s | Runs after the commit, behind the reply |
+
+A command's name is the one question to the writer that is no ledger API request: `writer_client.resolved` sends the
+path `names` and the writer answers the name the swarm holds now, over the names store connection it keeps open. The
+client looks the name up itself inside a tick pass, when no writer listens, or when an older writer answers `404`.
+
+On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writes 0.7 s apart took a median of 0.73 s,
+11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower
+ones were the first write of a new writer, 2.6 s, which reads the host copy and makes its own copy of it, a 1.7 s wait
+for the ledger lock, and a pause of the host. Two processes that write to the same thread also slow each other: a
+revision conflict costs a retry, and the refused write used up the writer's private copy, 0.6 s to make again.
+
+`agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
+the writer answers records no substep; the probe scripts on the issue do.
 
 ### Parity with the in-process call
 
@@ -145,11 +205,16 @@ The route code writes the store the process is configured for:
 Since every writer reaches the store directly, access to the shared database is the write trust boundary. A process
 holding the database URL can write any ledger on it.
 
-A scratch `LEDGER_DIR` alone does not make a proof private, since the database URL decides the store. A swarm session,
-a master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
-`LEDGER_DIR` for the shared store, or set `AGENTIHOOKS_SWARM_DATABASE_URL=""` to keep the proof in its folder.
-Unsetting the URL is not enough: the files under `~/.agentihooks` fill an unset name again and leave an empty one
-alone. A folder under `~/scratchpad` keeps its own store by itself.
+A process that sets `LEDGER_DIR` itself to a folder other than `~/development-ledger`, with
+`AGENTIHOOKS_SWARM_DATABASE_URL` unset or empty, keeps its ledgers in that folder: the files under `~/.agentihooks` do
+not fill the URL for it. With the URL in the process environment the database decides the store, and a swarm session, a
+master included, that runs `agentihooks ledger new` or `agentihooks swarm init` with both set is refused. Unset
+`LEDGER_DIR` for the shared store, or unset the URL to keep the proof in its folder. A folder under `~/scratchpad` keeps
+its own store even with the URL set.
+
+A host that keeps its ledger folder elsewhere and shares the database names both `LEDGER_DIR` and the URL in
+`~/.agentihooks/.env`, or exports both. `AGENTIHOOKS_SCRATCH_SHARED_DATABASE=1` asks for the shared database from any
+folder.
 
 Test runs drop the URL and the addresses of the ledger servers (`LEDGER_URL`, `SWARM_URL`) before collection, and a
 test that connects to a database on another machine fails.

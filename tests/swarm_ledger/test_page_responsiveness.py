@@ -9,6 +9,7 @@ from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 browser = chromium_browser
 
 
+@pytest.mark.browser
 def test_first_snapshot_does_not_serialize_a_full_view_to_compare_it_with_null(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     page.add_init_script(
@@ -30,6 +31,7 @@ def test_first_snapshot_does_not_serialize_a_full_view_to_compare_it_with_null(b
     page.close()
 
 
+@pytest.mark.browser
 def test_outline_marking_does_not_read_geometry_after_writing_link_classes(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     show(page, shell_html(), ledger=ledger_state({"title": "Outline"}))
@@ -57,6 +59,7 @@ def test_outline_marking_does_not_read_geometry_after_writing_link_classes(brows
 
 
 @pytest.mark.parametrize(("height", "end_top"), [(400, 88), (20, -100)])
+@pytest.mark.browser
 def test_outline_updates_when_a_target_crosses_or_jumps_over_the_activation_line(browser, height, end_top):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     show(page, shell_html(), ledger=ledger_state({"title": "Outline crossing"}))
@@ -102,6 +105,7 @@ def test_outline_updates_when_a_target_crosses_or_jumps_over_the_activation_line
     page.close()
 
 
+@pytest.mark.browser
 def test_a_reconnect_naming_a_newer_revision_updates_without_serializing_the_full_view(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     page.add_init_script(
@@ -123,6 +127,7 @@ def test_a_reconnect_naming_a_newer_revision_updates_without_serializing_the_ful
     page.close()
 
 
+@pytest.mark.browser
 def test_an_identical_reconnect_snapshot_frame_is_skipped_before_decoding(browser: Any) -> None:
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     page.add_init_script(
@@ -147,6 +152,7 @@ def test_an_identical_reconnect_snapshot_frame_is_skipped_before_decoding(browse
     page.close()
 
 
+@pytest.mark.browser
 def test_stream_rendering_yields_to_input_between_sections(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     show(page, shell_html(), ledger=ledger_state({"title": "Yielding"}))
@@ -164,6 +170,7 @@ def test_stream_rendering_yields_to_input_between_sections(browser):
     page.close()
 
 
+@pytest.mark.browser
 def test_browser_cache_serializes_the_document_off_the_main_thread_and_keeps_pending_edits(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     page.add_init_script(
@@ -197,6 +204,7 @@ def test_browser_cache_serializes_the_document_off_the_main_thread_and_keeps_pen
     page.close()
 
 
+@pytest.mark.browser
 def test_stream_render_does_not_steal_focus_after_the_user_moves_to_another_control(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     show(page, shell_html(), ledger=ledger_state({"title": "Focus"}))
@@ -217,6 +225,7 @@ def test_stream_render_does_not_steal_focus_after_the_user_moves_to_another_cont
     page.close()
 
 
+@pytest.mark.browser
 def test_offscreen_phase_content_skips_layout_but_keeps_deep_navigation(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     phases = [{"id": f"p{i}", "title": f"Phase {i}", "description": "Details", "done": False} for i in range(30)]
@@ -248,6 +257,7 @@ def test_offscreen_phase_content_skips_layout_but_keeps_deep_navigation(browser)
     page.close()
 
 
+@pytest.mark.browser
 def test_full_ledger_keeps_task_pagination_and_deep_navigation(browser):
     page = browser.new_page(viewport={"width": 1920, "height": 1080})
     tasks = [{"id": f"t{i}", "title": f"Task {i}", "state": "open", "lane": "eng"} for i in range(2400)]

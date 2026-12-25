@@ -1,0 +1,27 @@
+{
+  "id": "prompt-guard-every-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
+  "behaviour": "No agent stops at a question on its screen. The prompt guard judges every session, with a swarm or without one, inside the hook process, so no condition shim is needed. It refuses an rm the harness would ask about also after a shell keyword such as do, then or else, and a forced or recursive rm of a variable or command output that only stands in a quoted string or a heredoc body. A permission request in a session that runs with permissions skipped is denied at once with the safe forms named, unless the operator typed operator on there; a session in a mode that asks keeps its prompt.",
+  "seam": "hooks.hook_manager.on_pre_tool_use and on_permission_request, scripts.gates.prompts.PromptGuard",
+  "tests": [
+    "tests/gates/test_prompts.py::test_a_session_without_a_swarm_is_judged_like_any_other",
+    "tests/gates/test_prompts.py::test_a_session_without_a_swarm_is_refused_a_variable_command_script",
+    "tests/gates/test_prompts.py::test_a_removal_after_a_shell_keyword_is_denied",
+    "tests/gates/test_prompts.py::test_removals_read_the_program_after_shell_keywords",
+    "tests/gates/test_prompts.py::test_a_forced_removal_of_a_variable_in_quoted_text_is_denied",
+    "tests/gates/test_prompts.py::test_quoted_text_without_a_forced_removal_of_a_variable_passes",
+    "tests/gates/test_prompts.py::test_text_removal_returns_the_segment_that_holds_the_removal",
+    "tests/gates/test_prompts.py::test_quoted_texts_yield_heredoc_bodies_then_quoted_strings",
+    "tests/gates/test_prompts.py::test_the_text_refusal_names_the_removal_and_the_safe_form",
+    "tests/gates/test_prompts.py::test_the_screen_refusal_judges_a_payload_in_the_hook_process_without_a_swarm",
+    "tests/gates/test_prompts.py::test_the_screen_refusal_is_silent_while_the_gate_is_off",
+    "tests/gates/test_prompts_executor.py::test_a_session_with_no_swarm_and_no_shim_is_refused_a_removal_after_do",
+    "tests/gates/test_prompts_executor.py::test_a_session_with_no_swarm_and_no_shim_is_refused_removal_text_in_a_string",
+    "tests/gates/test_prompts_executor.py::test_a_session_with_no_swarm_and_no_shim_runs_a_named_file",
+    "tests/gates/test_prompts_executor.py::test_a_permission_request_under_skipped_permissions_is_denied_by_the_hook",
+    "tests/context/test_swarm_permissions.py::test_a_request_under_skipped_permissions_outside_a_swarm_is_denied_without_a_prompt",
+    "tests/context/test_swarm_permissions.py::test_a_request_in_a_mode_that_asks_still_reaches_the_screen",
+    "tests/context/test_swarm_permissions.py::test_typed_operator_on_opens_the_prompt_under_skipped_permissions"
+  ]
+}

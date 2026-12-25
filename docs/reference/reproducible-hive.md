@@ -44,7 +44,7 @@ agentihooks hive create
 
 | Step | What it does | Skipped on a rerun when |
 |---|---|---|
-| name | `--name`, else the lowest `swarm-hive-NNN` nothing holds (see [Hive names](#hive-names)); it is the release, namespace, NFS home folder and herdr label, and is reserved for this run before any write. The LAN address is the one the `agentihooks-swarm` shared MetalLB services carry; the SSH port is the port of the existing `<name>-ssh-lan` service, else the first port from 2222 free on it | an unfinished create is saved in `hive-create.json` under the agentihooks home |
+| name | `--name`, else a random code nothing holds, such as `hive-jr63` (see [Hive names](#hive-names)); it is the release, namespace, NFS home folder and herdr label, and is reserved for this run before any write. The LAN address is the one the `agentihooks-swarm` shared MetalLB services carry; the SSH port is the port of the existing `<name>-ssh-lan` service, else the first port from 2222 free on it | an unfinished create is saved in `hive-create.json` under the agentihooks home |
 | invite | `hive invite` into `k8s/agentihooks-hive-<name>`, like `k8s/agentihooks-swarm-workstation-hive` | the record holds a credential |
 | ssh keys | a new ed25519 host key and every `~/.ssh/*.pub` as `ssh_host_key`, `ssh_host_public_key` and `ssh_authorized_keys` in the same record | the record holds a host key |
 | manifests | renders antoncore `k8s/templates/agentihooks-hive.yaml` and opens one pull request into antoncore `dev`; the rendered manifests make the hive's NFS home folder, so the NFS server never restarts | the saved create holds the pull request |
@@ -65,25 +65,57 @@ its branch and the record copied.
 
 ### Hive names
 
-A hive name comes from code, never from the clock: `swarm-hive-001`, `swarm-hive-002` and so on, below
-`swarm-hive-1000`. Without `--name`, hive create takes the lowest one that nothing holds. A name is held by:
+Every hive is named `hive-` and four random characters, such as `hive-jr63`: lower case letters and digits, at least
+one of each, and never the look alikes `0`, `o`, `1`, `l` and `i`. `scripts/hive/names.py` is the one place that makes a
+code. A hive gets it once, when it is made or first named, and keeps it for life. No two hives share one, removed hives
+included. The name says nothing about the hive: which hive is headed is its `ui` setting.
 
-- a hive member, a hive registry record or a herdr machine label;
+`hive create`, `hive add` and `hive invite` make the code themselves. `hive create --name`, a `hive invite` name,
+`hive set <id> name=` and the ledger page refuse any other name:
+
+```text
+'swarm-hive-009' is not a hive name: a hive is named hive- and four random characters, lower case letters and digits with at least one of each and never 0, o, 1, l or i, such as hive-jr63
+```
+
+A code is held by:
+
+- a hive member, a hive registry record, a herdr machine label or a hive that was removed;
 - a value of the machine map, the Redis hash `agentihooks-hive:machines` that `hive add` writes;
 - an antoncore file the hive template would write on the base branch;
 - an open antoncore pull request whose branch is that name;
 - another hive create run's reservation, the Redis key `agentihooks-hive:create:name:<name>` set for one hour.
 
-`--name` must be lowercase letters, digits and dashes, starting and ending with a letter or digit, and is refused while anything above holds it, before any write:
+`--name` is refused while anything above holds it, before any write:
 
 ```text
-hive create refused: hive create refuses swarm-hive-001: it is already held by a hive; pass --name with an unused hive name, or leave it out to take the next one
+hive create refused: hive create refuses hive-jr63: it is already held by a hive; pass --name with an unused hive name, or leave it out to get a random one
 ```
 
 A finished create's next run names a new hive; it never rewrites a live one. While an unfinished create is saved, a
 different `--name` is refused with `an unfinished hive create of <name> is saved; rerun hive create without --name to
 finish it`, and a run whose reservation another run took is refused until `hive-create.json` is removed. A failed or
 finished run releases its own reservation.
+
+#### Give a hive made before the rule its code
+
+```bash
+agentihooks hive code-names --dry-run   # every change, nothing written
+agentihooks hive code-names
+```
+
+Run it on the workstation. Each hive still named `swarm-hive-NNN` or `swarm-master` gets a code once, in its registry
+record, its member record, the machine map and its saved herdr entry, which `herdr machine rename` changes in place. The
+hive keeps its id, its login, its release, namespace, home folder and OpenBao record; those carry the old name, which
+the record keeps as `made_as`. So `hive remove`, `hive invite`, `hive revoke`, `hive end-logins` and the rollout halt
+alarm still find the hive, by its code or by its old name. A rerun finishes a run that stopped half way with the same
+codes, and prints `every hive already has its code` when nothing is left.
+
+On a joined machine that has herdr entries of its own, run the same command there after the workstation: it changes only
+that machine's herdr entries, to the codes the registry already holds.
+
+The fresh session check `hive-code-names` and `python -m scripts.hive.code_names` fail while any live hive, any row of
+the page or any saved herdr entry carries an old name, or a saved herdr entry carries a code no hive has. Such an entry
+had a counted name no record knew: `herdr machine rename <id> --label <code>` gives it the name its hive has on the page.
 
 ### One machine, one hive
 
@@ -166,7 +198,7 @@ herdr label and manifest name, the OpenBao record, the GitOps repository and its
 the OpenBao record of a hive whose GitOps values are already synced, for example to replace a revoked member:
 
 ```bash
-agentihooks hive invite <label> --like k8s/agentihooks-swarm-workstation-hive
+agentihooks hive invite <name> --like k8s/agentihooks-swarm-workstation-hive
 ```
 
 It needs `OPENBAO_URL` and `OPENBAO_TOKEN` and reaches the swarm Redis this workstation uses. It mints one member named

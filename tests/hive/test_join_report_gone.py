@@ -1,4 +1,3 @@
-import json
 from dataclasses import replace
 
 import pytest
@@ -14,11 +13,10 @@ def passing():
 
 @pytest.fixture
 def store():
-    from fakeredis import FakeRedis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for slug in ("swarm", "other"):
         store.create(SwarmConfig(slug, "repo", 8, 0))
     return store
@@ -48,9 +46,9 @@ def test_heartbeat_ends_a_failed_launch_report_whose_agent_is_gone(store, monkey
     monkeypatch.setattr(join_report, "cheap_checks", probe)
     join_report.heartbeat(store.redis, "worker", 1001)
     ended = {**started, "ended_at": 1001, **ENDED}
-    assert json.loads(store.redis.hget(join_report.key("worker"), "execution")) == ended
+    assert join_report.read(store.redis, agent) == ended
     join_report.heartbeat(store.redis, "worker", 900000)
-    assert json.loads(store.redis.hget(join_report.key("worker"), "execution")) == ended
+    assert join_report.read(store.redis, agent) == ended
 
 
 def test_heartbeat_ends_only_reports_of_executions_their_swarm_no_longer_runs(store, monkeypatch):
@@ -68,10 +66,9 @@ def test_heartbeat_ends_only_reports_of_executions_their_swarm_no_longer_runs(st
     for label, (agent, slug) in reports.items():
         join_report.start(store.redis, slug, replace(agent, name=label), "session", passing(), {}, 1000)
     monkeypatch.setattr(join_report, "cheap_checks", lambda *args: {})
-    after = {}
     for hive in ("worker", "second"):
         join_report.heartbeat(store.redis, hive, 1001)
-        after |= {report["agent"]: report for report in join_report.listing(store.redis, hive)}
+    after = {label: join_report.read(store.redis, agent) for label, (agent, _) in reports.items()}
     for label in ("kept", "other kept"):
         assert after[label]["status"] == "running"
         assert "ended_at" not in after[label]
@@ -90,5 +87,5 @@ def test_heartbeat_ends_the_report_of_an_agent_whose_life_ended(store, monkeypat
     store.put_agent("swarm", replace(agent, state=state))
     monkeypatch.setattr(join_report, "cheap_checks", lambda *args: {})
     join_report.heartbeat(store.redis, "worker", 1001)
-    report = json.loads(store.redis.hget(join_report.key("worker"), agent.execution_id))
+    report = join_report.read(store.redis, agent)
     assert {key: report[key] for key in ("ended_at", "exit_reason", "status")} == {"ended_at": 1001, **ENDED}

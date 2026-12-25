@@ -76,20 +76,18 @@ class InboxSlot:
         return {"kind": "inbox", **asdict(self)}
 
     def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        from scripts.inbox.exits import replace_cron
         from scripts.inbox.store import DuplicateItem, InboxStore
 
+        inbox, cron = _inbox(state), event.get("kind") == "cron"
+        if cron:
+            inbox = InboxStore(inbox.redis, persist=inbox.persist, world=inbox.world, scheduler_cron=True)
         try:
-            inbox = _inbox(state)
-            if event.get("kind") == "cron":
-                inbox = InboxStore(
-                    inbox.redis,
-                    persist=inbox.persist,
-                    world=inbox.world,
-                    scheduler_cron=True,
-                )
-            inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
+            sent = inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
         except DuplicateItem:
-            pass
+            return
+        if cron:
+            replace_cron(inbox, sent)
 
 
 @dataclass(frozen=True)

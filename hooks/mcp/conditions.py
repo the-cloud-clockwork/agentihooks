@@ -5,10 +5,16 @@ from pathlib import Path
 from typing import Any
 
 from hooks.common import log
+from hooks.mcp._session import caller_folder, caller_path
+from hooks.mcp._tools import tool
+
+
+def _folder(cwd: str) -> str:
+    return caller_path(cwd) if cwd else caller_folder()
 
 
 def register(mcp: Any) -> None:
-    @mcp.tool()
+    @tool(mcp)
     def condition_set(
         step: str,
         matcher: str,
@@ -65,7 +71,7 @@ def register(mcp: Any) -> None:
                     language=language,
                     scope=scope,
                     profile=profile,
-                    cwd=cwd or None,
+                    cwd=_folder(cwd) if cwd or scope == "directory" else None,
                     run_async=run_async,
                     replace=replace,
                 )
@@ -76,7 +82,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_set failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def condition_list(cwd: str = "") -> str:
         """List condition layers (bundle, profiles, runtime, directory), the active
         conditions in execution order, and files whose names do not parse.
@@ -86,11 +92,9 @@ def register(mcp: Any) -> None:
                 to the session's project directory.
         """
         try:
-            import os
-
             from hooks.context.conditions import inventory
 
-            result = inventory(cwd or os.getcwd())
+            result = inventory(_folder(cwd))
             conditions = [
                 {
                     k: e[k]
@@ -104,7 +108,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_list failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def condition_show(file: str, cwd: str = "") -> str:
         """Return the script of an active condition by file name (see condition_list).
 
@@ -113,11 +117,9 @@ def register(mcp: Any) -> None:
             cwd: as in condition_list.
         """
         try:
-            import os
-
             from hooks.context.conditions import inventory
 
-            match = next((e for e in inventory(cwd or os.getcwd())["conditions"] if e["file"] == file), None)
+            match = next((e for e in inventory(_folder(cwd))["conditions"] if e["file"] == file), None)
             if match is None:
                 return json.dumps({"success": False, "error": f"no active condition named {file!r}"})
             return json.dumps(
@@ -132,7 +134,7 @@ def register(mcp: Any) -> None:
             log("MCP condition_show failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
-    @mcp.tool()
+    @tool(mcp)
     def condition_clear(file: str, scope: str = "", cwd: str = "") -> str:
         """Delete a condition file. Only a master changes conditions (condition_set, condition_clear).
 
@@ -142,13 +144,11 @@ def register(mcp: Any) -> None:
             cwd: as in condition_list.
         """
         try:
-            import os
-
             from hooks.context.conditions import ConditionError, remove_condition, require_master
 
             try:
                 require_master()
-                result = remove_condition(file=file, scope=scope, cwd=cwd or os.getcwd())
+                result = remove_condition(file=file, scope=scope, cwd=_folder(cwd))
             except ConditionError as e:
                 return json.dumps({"success": False, "error": str(e)})
             return json.dumps({"success": True, **result})

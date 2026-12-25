@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 QUICK = "lab-authority"
 VERDICT = "lab-verdict"
 SHARDS = ("unit", "unit-selected")
+GATES = (
+    "semgrep",
+    "writer-lock",
+    "test-count",
+    "shard-check",
+    "sonar",
+    "docs",
+    "lint",
+    "type-gate",
+    "mutation",
+    *SHARDS,
+)
 EXEMPTION = f"test.yml/{QUICK}"
 DECLARATION = {"reason": "The unit shards read the lab authority without the verdict wait.", "owner": "ci-1@swarm"}
 JOB_REFUSED = (
@@ -83,11 +95,12 @@ def _head_checkout(job: dict[str, Any]) -> dict[str, Any]:
 
 
 def _unwire(workflows: dict[str, Any], config: Any) -> None:
-    """Drop the quick job and its exemption and point both shards back at the lab verdict job."""
+    """Drop the quick job and its exemption and point every gate on it back at the lab verdict job."""
     jobs = workflows["test.yml"]["jobs"]
     jobs.pop(QUICK, None)
-    for gate in SHARDS:
-        _move(jobs[gate], gate, QUICK, VERDICT)
+    for gate, job in jobs.items():
+        if QUICK in job.get("needs", []):
+            _move(job, gate, QUICK, VERDICT)
     config["not_gates"].pop(EXEMPTION, None)
 
 
@@ -179,7 +192,7 @@ OTHER_READS: dict[str, tuple[str, Callable[[str], str]]] = {
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
-@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS, ("lint",)])
+@pytest.mark.parametrize("moved", [(), ("unit",), ("unit-selected",), SHARDS, ("lint",), GATES])
 @pytest.mark.parametrize("pin", [False, True])
 def test_the_cut_job_and_its_exemption_grade_green_with_any_lab_gated_job_moved_onto_it(
     moved: tuple[str, ...], pin: bool
@@ -318,6 +331,18 @@ def test_a_wired_cut_may_gain_the_locks() -> None:
     jobs = head["test.yml"]["jobs"]
     jobs[QUICK] = _cut(_pinned(jobs[VERDICT]))
     assert gate_protected.grade(base, config, head, head_config, actors) == []
+
+
+@pytest.mark.feature("protected-grader-quick-lab-authority-job")
+@pytest.mark.parametrize("gate", GATES)
+def test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_red(gate: str) -> None:
+    workflows: dict[str, Any] = ci_wiring.load(ROOT)
+    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    head = copy.deepcopy(workflows)
+    job = head["test.yml"]["jobs"][gate]
+    job["if"] = job["if"].replace(_clause(QUICK, gate), _clause(QUICK, "select"))
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_refused(gate)]
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")

@@ -7,18 +7,19 @@ from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from mcp.types import Tool
+from mcp.types import INVALID_REQUEST, Tool
+from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS, LATEST_HANDSHAKE_VERSION
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 from starlette.types import Receive, Scope, Send
 
-from hooks.serena_router.pool import Pool
+from hooks.serena_router.pool import SESSION_IDLE_SECONDS, Pool
 from hooks.serena_router.server import build_server
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
-SESSION_IDLE_SECONDS = 4 * 3600
 EVICT_EVERY_SECONDS = 60
 
 
@@ -27,6 +28,15 @@ class _MCPEndpoint:
         self.manager = manager
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Serve the revisions that open a session: a worktree binding lives as long as its session, and later ones
+        have none, so their clients fall back to the handshake on this answer."""
+        revision = Headers(scope=scope).get("mcp-protocol-version", LATEST_HANDSHAKE_VERSION)
+        if revision not in HANDSHAKE_PROTOCOL_VERSIONS:
+            message = f"Unsupported protocol version: {revision}. Supported versions: {', '.join(HANDSHAKE_PROTOCOL_VERSIONS)}"
+            error = {"code": INVALID_REQUEST, "message": message}
+            refusal = JSONResponse({"jsonrpc": "2.0", "id": "server-error", "error": error}, status_code=400)
+            await refusal(scope, receive, send)
+            return
         await self.manager.handle_request(scope, receive, send)
 
 

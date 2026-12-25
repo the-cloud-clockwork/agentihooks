@@ -100,7 +100,7 @@ def test_tick_client_writes_and_reads_only_versioned_routes(routes):
     client = LedgerClient()
     client.say(SLUG, "From the tick")
     client.followup(SLUG, "Tick follow up")
-    client.comment_phase(SLUG, "p1", "Tick phase note", by="swarm")
+    client.comment_item(SLUG, "phases/p1", "Tick phase note")
     assert "From the tick" in [row["text"] for row in client.chat(SLUG)]
     assert client.tasks(SLUG) == []
     assert client.closed(SLUG) is False

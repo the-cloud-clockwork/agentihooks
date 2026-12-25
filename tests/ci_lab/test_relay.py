@@ -49,9 +49,9 @@ HEADERS = {
 
 def fake_redis() -> Any:
     """Return a fresh fake Redis client."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def grade(conclusion: str, outcome: str = PASSED, superseded: bool = False, run: str = "run-7") -> State:
@@ -696,6 +696,15 @@ def test_closed_grades_of_a_head_are_the_runs_its_evidence_markers_name(tmp_path
     states = {"run-1": grade("failure", run="run-1"), "run-2": grade("success", run="run-2")}
     scheduler = cast(Scheduler, Mock(objects=objects, grade=Mock(side_effect=states.get)))
     assert [state.run for state in relay.closed(scheduler, HEAD)] == ["run-1", "run-2"]
+
+
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_the_failed_grade_of_a_head_that_could_not_expand_answers_no_relay(tmp_path: Path) -> None:
+    objects = LocalObjects(tmp_path)
+    objects.write_once(f"{head_prefix(HEAD)}run-1", b"")
+    refused = replace(grade("failure", run="run-1"), error="KeyError: 'x'")
+    scheduler = cast(Scheduler, Mock(objects=objects, grade=Mock(return_value=refused)))
+    assert relay.closed(scheduler, HEAD) == []
 
 
 def mint(monkeypatch: pytest.MonkeyPatch, permissions: Mapping[str, str]) -> Mock:

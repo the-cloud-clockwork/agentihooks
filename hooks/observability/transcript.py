@@ -21,24 +21,7 @@ _SECRET_NAME_RE = re.compile(r"(?:^|[^a-z])(?:token|secret[_-]?key|api[_-]?key|p
 
 
 def get_last_position(session_id: str) -> int:
-    """Get last logged line number for session.
-
-    Tries Redis first, falls back to file-based position tracking.
-    """
-    # Try Redis first
-    try:
-        from hooks._redis import get_redis, redis_key
-
-        r = get_redis()
-        if r is not None:
-            val = r.get(redis_key("pos:transcript", session_id))
-            if val is not None:
-                return int(val)
-            return 0
-    except Exception:  # NOSONAR — hooks must never crash the parent process
-        pass  # Silent fallback
-
-    # File fallback
+    """Get last logged line number."""
     POSITION_DIR.mkdir(parents=True, exist_ok=True)
     pos_file = POSITION_DIR / f"{session_id}.pos"
     if pos_file.exists():
@@ -50,22 +33,7 @@ def get_last_position(session_id: str) -> int:
 
 
 def save_position(session_id: str, position: int) -> None:
-    """Save last logged line number.
-
-    Tries Redis first, falls back to file-based position tracking.
-    """
-    # Try Redis first
-    try:
-        from hooks._redis import POSITION_TTL, get_redis, redis_key
-
-        r = get_redis()
-        if r is not None:
-            r.setex(redis_key("pos:transcript", session_id), POSITION_TTL, str(position))
-            return
-    except Exception:  # NOSONAR — hooks must never crash the parent process
-        pass  # Silent fallback
-
-    # File fallback
+    """Save last logged line number."""
     try:
         POSITION_DIR.mkdir(parents=True, exist_ok=True)
         pos_file = POSITION_DIR / f"{session_id}.pos"

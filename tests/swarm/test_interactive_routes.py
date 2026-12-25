@@ -20,9 +20,9 @@ def native_status(monkeypatch):
 
 @pytest.mark.parametrize("kind", ["subscription", "interactive", "api"])
 def test_route_kind_persists_and_legacy_records_default_to_subscription(kind):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("agent", "master", "master", route_kind=kind)
     store.put_agent("proof", agent)
     assert store.agents("proof")[0].route_kind == kind
@@ -324,13 +324,12 @@ def test_the_declared_master_account_is_spent_at_the_handoff_warning_with_anothe
 
 
 def test_an_unreadable_master_account_keeps_the_interactive_route(tmp_path, monkeypatch):
-    from redis.exceptions import RedisError
-
     from scripts.routing import master_account
+    from scripts.storage.errors import StoreError
     from scripts.swarm.capacity import Account
 
     def load(environ):
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(master_account, "load", load)
     runtime = HerdrRuntime(home=tmp_path, run=lambda *a, **k: None, choose=lambda *_: ("claude", "requested"))

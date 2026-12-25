@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from scripts.swarm import github_reads, queue_admission
+from scripts.swarm import github_reads, queue_admission, run_wait
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import Unsupported
 from scripts.tick.ports.source_control import (
@@ -321,11 +321,11 @@ class GitHubSourceControl:
         path = f"repos/{reference.repository}/issues/{reference.number}"
         return self._api([path, "-X", "PATCH", "-f", "state=closed"], deadline)["state"]
 
-    def rate_limit(self, *, deadline: Deadline) -> RateLimit:
-        """Read the core REST quota of the login, a read GitHub does not charge."""
+    def rate_limit(self, *, deadline: Deadline, resource: str = "core") -> RateLimit:
+        """Read one quota bucket of the login, core REST by default or graphql, a read GitHub does not charge."""
         deadline.live()
-        core = self._api(["rate_limit"], deadline)["resources"]["core"]
-        return RateLimit(core["used"], core["remaining"], core["reset"])
+        quota = self._api(["rate_limit"], deadline)["resources"][resource]
+        return RateLimit(quota["used"], quota["remaining"], quota["reset"])
 
     def issues_enabled(self, *, deadline: Deadline) -> bool:
         """Read whether the repository takes issues."""
@@ -422,3 +422,13 @@ class GitHubSourceControl:
         )
         result.check_returncode()
         return json.loads(result.stdout)
+
+    def backing_off(self, *, deadline: Deadline) -> bool:
+        """Whether the shared GitHub rate limit backoff holds every swarm reader now."""
+        deadline.live()
+        return run_wait.backing_off()
+
+    def hold(self, endpoint: str, *, deadline: Deadline) -> None:
+        """Hold the GitHub backoff after endpoint answered rate limited, reading its reset within the deadline."""
+        deadline.live()
+        run_wait.hold(endpoint, deadline.child(run_wait.READ_SECONDS))

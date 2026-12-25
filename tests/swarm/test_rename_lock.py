@@ -14,9 +14,9 @@ LEDGER = SimpleNamespace(rename_agent=lambda slug, old, new: None)
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     store.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", pane_id="w1:p1"))
     return store

@@ -37,10 +37,11 @@ from scripts.doctor import (
 )
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, idle, input_wait, status, timing
+from scripts.swarm import commands, idle, input_wait, release_wait, status, timing
 from scripts.swarm.health import activity
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.runtime import SWARM_HOME
+from scripts.swarm.store import SwarmConfig
 
 HOUR_MS = 3_600_000
 PR_RE = re.compile(r"github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)")
@@ -105,16 +106,12 @@ def _master_prompts(store, slug, now_ms):
     return master_prompts.findings(masters, since, now_ms)
 
 
-def _starts(store, slug, now_ms):
-    from scripts.swarm.tick import ACKNOWLEDGING
-
+def _starts(store: Any, slug: str, now_ms: int) -> list[Finding]:
     agents = [asdict(a) for a in store.agents(slug)]
-    launches = store.redis.hgetall(store.key(slug, "launches"))
-    pending = frozenset(name for name, raw in launches.items() if json.loads(raw)["state"] == ACKNOWLEDGING)
     beats = {
         a["name"]: beat["at"] for a in agents if a["hive"] and (beat := idle.heartbeat(store.redis, slug, a["name"]))
     }
-    return spawns.silent_starts(agents, activity.first_events(slug), now_ms, beats, pending)
+    return spawns.silent_starts(agents, activity.first_events(slug), now_ms, beats)
 
 
 def _headroom(store, now_ms):
@@ -140,6 +137,10 @@ def _ci(store, tasks, now_ms):
     pulls = open_pulls(tasks)
     records = ci_read.pull_requests(pulls, cache=store.redis)
     return [f for record in records for f in ci.findings(record, now_ms)]
+
+
+def _dev_workflows(config: SwarmConfig) -> list[Finding]:
+    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.repository(config) or config.repo))
 
 
 def readers(
@@ -178,7 +179,7 @@ def readers(
         "context overrun": lambda: _overruns(store, slug),
         "master prompt": lambda: _master_prompts(store, slug, now_ms),
         "ci": lambda: _ci(store, tasks(), now_ms),
-        "dev workflow": lambda: ci.red_dev_workflows(ci_read.dev_pushes(store.config(slug).repo)),
+        "dev workflow": lambda: _dev_workflows(store.config(slug)),
         "feature": lambda: features.findings(),
         "trace": lambda: _traces(store, tasks(), slug, now_ms, env, None if telemetry is True else telemetry),
     }

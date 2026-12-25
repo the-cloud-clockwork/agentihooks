@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from functools import partial
 from typing import Any
 
-from scripts.hive import admission, placement_waits
+from scripts.hive import admission, hive_names, placement_waits
 from scripts.hive.placement import LOCAL_FULL
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
@@ -47,12 +47,11 @@ def eligible(store: RedisStore, slug: str, ledger: Any, at: int, runtime: Any, s
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     requirements = None
     if hasattr(runtime, "quota_requirements"):
-        prepared = {lane: [capacity._prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
-        requirements = runtime.quota_requirements(config, prepared)
+        requirements = runtime.quota_requirements(config, capacity.with_launches(store, slug, ready))
     if reader := getattr(runtime, "quota_capacity", None):
         runtime.quota_previous(capacity.read(store, slug))
         capacity.feed_spent(runtime, store, at)
-        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False, store=store)
+        decision = reader(config, agents, at / 1000, demand, requirements, refresh=False)
     else:
         inputs = capacity.live_inputs(slug, store, ledger, dict(os.environ), at)
         host = capacity.granted(capacity.host_room(config, inputs), inputs.previous, inputs.now_ms)
@@ -157,7 +156,7 @@ def findings(store, slug: str) -> list[Finding]:
     return [Finding("spawn stall", slug, "No agent has launched for ten minutes", evidence, "ten minutes", 1)]
 
 
-def deliver(store, slug: str, ledger, at: int) -> None:
+def deliver(store: RedisStore, slug: str, ledger: Any, at: int) -> None:
     found = findings(store, slug)
     if not found:
         return
@@ -172,7 +171,7 @@ def deliver(store, slug: str, ledger, at: int) -> None:
         save(store, slug, state)
     item = inbox.find(state["message"], REF)
     if item and item.state not in CLOSED and at - state["sent_at"] >= STALL_MS and not state.get("notified"):
-        ledger.notify(slug, text)
+        ledger.notify(slug, hive_names.worded(text, hive_names.by_id(store.redis)))
         state["notified"] = True
         save(store, slug, state)
 

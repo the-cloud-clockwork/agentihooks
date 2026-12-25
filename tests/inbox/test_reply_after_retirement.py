@@ -13,20 +13,20 @@ pytestmark = pytest.mark.unit
 
 
 if TYPE_CHECKING:
-    import fakeredis
+    from tests.store_double import StoreServer
 
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 def client(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
+    return StoreDouble(server)
 
 
 def crew(redis, harness):
@@ -58,7 +58,7 @@ ROWS = {"tA": {"claimed_by": "", "state": "done"}, "tB": {"claimed_by": "", "sta
 @pytest.mark.parametrize("harness", HARNESSES)
 @pytest.mark.parametrize("order", ["reply-before-exit", "reply-after-exit"])
 def test_a_reply_to_an_agent_that_finished_its_task_never_reaches_another_tasks_agent(
-    server: "fakeredis.FakeServer", harness: str, order: str
+    server: "StoreServer", harness: str, order: str
 ) -> None:
     store, inbox, master, a, b = crew(client(server), harness)
     ROWS["tB"]["claimed_by"] = b
@@ -115,9 +115,11 @@ def test_control_a_handoff_with_no_other_engineer_keeps_seat_continuity(server, 
 
 @pytest.mark.parametrize("harness", HARNESSES)
 def test_race_reply_against_retirement_repeated(server, harness):
+    from tests.store_double import StoreServer
+
     misrouted = []
     for round_ in range(25):
-        server = __import__("fakeredis").FakeServer()
+        server = StoreServer()
         store, inbox, master, a, b = crew(client(server), harness)
         question = inbox.send(a, master, f"round {round_}")
         go = threading.Barrier(2)

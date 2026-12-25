@@ -5,7 +5,7 @@ import pytest
 from scripts.hive import launch, placement
 from scripts.swarm.capacity import Account
 
-pytestmark = pytest.mark.fakeredis
+pytestmark = pytest.mark.unit
 
 
 def _rows():
@@ -47,12 +47,11 @@ def test_an_outright_account_beats_an_earlier_fallback_and_the_first_fallback_is
 
 
 def test_hive_sessions_count_each_remote_hive_once_and_skip_this_machine(monkeypatch):
-    import fakeredis
-
     from hooks.context.account_sessions import hive_held
     from scripts.hive import registry
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     hives = [{"id": name, "heartbeat_at": 10} for name in ("local", "remote", "second", "stale", "empty")]
     sessions = {
         "local": {"claude:room_left": 4},
@@ -80,13 +79,12 @@ def test_an_aggregated_router_counts_hive_sessions_once(monkeypatch):
 
 
 def test_hive_sessions_count_launch_reservations_no_hive_reports_yet(monkeypatch):
-    import fakeredis
-
     from hooks.context.account_sessions import hive_held
     from scripts.hive import registry
     from scripts.swarm.keyspace import ROOT
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     hives = [{"id": "local", "heartbeat_at": 10}, {"id": "remote", "heartbeat_at": 10}]
     redis.set(
         f"{registry.key('local')}:sessions",

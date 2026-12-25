@@ -4,9 +4,9 @@ from scripts.inbox.store import InboxError, InboxStore
 
 
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 @pytest.mark.parametrize("detail", ["", "  \n\t "])

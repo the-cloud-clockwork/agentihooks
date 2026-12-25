@@ -215,10 +215,10 @@ def test_the_default_render_renders_the_profile_and_returns_its_claude_home(monk
     from scripts.profiles import render
 
     rendered = []
-    monkeypatch.setattr(render, "render_claude", rendered.append)
+    monkeypatch.setattr(render, "render_claude", lambda name, strict: rendered.append((name, strict)))
     monkeypatch.setattr(render, "profile_dir", lambda name: tmp_path / name)
     assert claude_login._rendered("master") == tmp_path / "master" / "claude"
-    assert rendered == ["master"]
+    assert rendered == [("master", False)]
     assert claude_login.Deps(console=_console()).render is None
 
 

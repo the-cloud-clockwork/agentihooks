@@ -8,15 +8,19 @@ import yaml
 
 GATE = "Gate — Required"
 PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target", "merge_group")
-GATE_EVENTS = ("pull_request", "merge_group")
+GATE_EVENTS = ("merge_group",)
+TESTS = "test.yml"
+DEV_PULL_REQUEST_WORKFLOWS = ("equivalence.yml", "gate-protected.yml", TESTS)
 FILTERED_EVENTS = ("pull_request", "push")
 FILTERS = ("paths", "paths-ignore", "types")
 CONFIG = ".github/gate-wiring.json"
 FIELDS = ("reason", "owner")
 LAB_FIELDS = (*FIELDS, "replaces")
 LAB_PREFIX = "lab/"
-LAB_GATE_EVENTS = ("merge_group",)
 DELIVERY = "delivery.yaml"
+PROMOTION = "promote.yml"
+SCRIPTS = ".github/scripts"
+STATUS_POST = re.compile(r"\bcreateCommitStatus\b|\bchecks\.create\b|/statuses/")
 LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 Declarations = dict[str, dict[str, Any]]
 Wiring = TypedDict(
@@ -66,9 +70,44 @@ def load(root: Path) -> dict[str, dict[Any, Any]]:
     return {path.name: yaml.load(path.read_text(), Loader=LOADER) or {} for path in paths}
 
 
-def _gate_problems(file: str, workflow: dict[Any, Any], events: tuple[str, ...]) -> list[str]:
+def pull_requests_start_tests(root: Path) -> bool:
+    """Whether the Tests workflow of the checkout at ``root`` starts on pull requests."""
+    return "pull_request" in triggers(yaml.load((root / ".github/workflows" / TESTS).read_text(), Loader=LOADER))
+
+
+def _matches_dev(filters: str | list[str]) -> bool:
+    """Whether GitHub's branch filter matches dev, where the last pattern that matches decides."""
+    found = False
+    for pattern in [filters] if isinstance(filters, str) else filters:
+        expression = re.sub(r"\*+", ".*", pattern.removeprefix("!").replace(".", r"\."))
+        if re.fullmatch(expression, "dev"):
+            found = not pattern.startswith("!")
+    return found
+
+
+def _starts_on_dev_pull_request(event: str, config: dict[Any, Any]) -> bool:
+    if event not in ("pull_request", "pull_request_target") or (
+        event == "pull_request_target" and config.get("types") == ["dequeued"]
+    ):
+        return False
+    if "branches" in config:
+        return _matches_dev(config["branches"])
+    return not _matches_dev(config.get("branches-ignore", []))
+
+
+def _dev_pull_request_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
+    return [
+        f"{file} starts on a pull request into dev; finished work lands on dev by direct push, "
+        "so nothing may run there."
+        for file, workflow in workflows.items()
+        if file not in DEV_PULL_REQUEST_WORKFLOWS
+        and any(_starts_on_dev_pull_request(event, config) for event, config in triggers(workflow).items())
+    ]
+
+
+def _gate_problems(file: str, workflow: dict[Any, Any]) -> list[str]:
     on = triggers(workflow)
-    problems = [f"{file} holds {GATE} but does not run on {event}." for event in events if event not in on]
+    problems = [f"{file} holds {GATE} but does not run on {event}." for event in GATE_EVENTS if event not in on]
     for event in FILTERED_EVENTS:
         for key in FILTERS:
             if key in on.get(event, cast(dict[Any, Any], {})):
@@ -129,6 +168,13 @@ def _declaration_problems(declared: dict[str, dict[str, Any]], fields: tuple[str
     ]
 
 
+def _listed(lab: Lab) -> dict[str, list[str]]:
+    return {
+        "lab.authoritative": lab.get("authoritative", []),
+        "lab.queue.authoritative": lab.get("queue", {}).get("authoritative", []),
+    }
+
+
 def _lab_problems(workflows: dict[str, dict[Any, Any]], declared: dict[str, dict[str, Any]], lab: Lab) -> list[str]:
     jobs = {f"{file}/{job_id}" for file, workflow in workflows.items() for job_id in workflow.get("jobs") or ()}
     problems = _declaration_problems(declared, LAB_FIELDS)
@@ -142,13 +188,9 @@ def _lab_problems(workflows: dict[str, dict[Any, Any]], declared: dict[str, dict
         for key, entry in declared.items()
         if entry.get("replaces") and entry["replaces"] not in jobs
     ]
-    listed = {
-        "lab.authoritative": lab.get("authoritative", []),
-        "lab.queue.authoritative": lab.get("queue", {}).get("authoritative", []),
-    }
     return problems + [
         f"{key} names {gate}, but {CONFIG} declares no {LAB_PREFIX}{gate} lab gate."
-        for key, gates in listed.items()
+        for key, gates in _listed(lab).items()
         for gate in gates
         if f"{LAB_PREFIX}{gate}" not in declared
     ]
@@ -178,8 +220,7 @@ def check(workflows: dict[str, dict[Any, Any]], config: Wiring, lab: Lab | None 
         return [*problems, f"{len(gates)} jobs are named {GATE}; exactly one must be."]
     gate_file, gate_id = gates[0]
     jobs = workflows[gate_file]["jobs"]
-    events = LAB_GATE_EVENTS if lab.get("gate_required") else GATE_EVENTS
-    problems += _gate_problems(gate_file, workflows[gate_file], events)
+    problems += _gate_problems(gate_file, workflows[gate_file])
     problems += _job_problems(gate_file, gate_id, jobs, not_gates)
     if "feature-suite" in jobs:
         problems += [
@@ -191,7 +232,31 @@ def check(workflows: dict[str, dict[Any, Any]], config: Wiring, lab: Lab | None 
     return problems
 
 
+def promotion_producers(root: Path, lab: Lab | None) -> list[str]:
+    """Return what posts the required gate on the promotion pull request into main: the lab when delivery.yaml sets
+    its gate_required flag, then the promotion workflow and each .github script that names the gate and posts a
+    commit status or a check run. The protected grader posts with the Actions App, which main does not accept."""
+    files = [root / ".github/workflows" / PROMOTION, *sorted((root / SCRIPTS).glob("*"))]
+    texts = {path: path.read_text() for path in files if path.is_file()}
+    posters = [
+        path.relative_to(root).as_posix() for path, text in texts.items() if GATE in text and STATUS_POST.search(text)
+    ]
+    return [f"{DELIVERY} lab.gate_required"] * bool(lab and lab.get("gate_required")) + posters
+
+
+def _promotion_problems(root: Path, workflows: dict[str, dict[Any, Any]], lab: Lab | None) -> list[str]:
+    producers = promotion_producers(root, lab)
+    if PROMOTION not in workflows or len(producers) == 1:
+        return []
+    return [
+        f"{len(producers)} producers ({', '.join(producers) or 'none'}) post {GATE} of the promotion pull request "
+        "into main; exactly one must post it."
+    ]
+
+
 def main(argv: list[str] | None = None) -> int:
+    from scripts.ci_lab import static_gates
+
     parser = argparse.ArgumentParser(description=f"fail unless every pull request job is a need of {GATE}")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     args = parser.parse_args(argv)
@@ -199,7 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     config = json.loads((args.root / CONFIG).read_text())
     delivery = args.root / DELIVERY
     lab: Lab | None = yaml.safe_load(delivery.read_text())["lab"] if delivery.is_file() else None
-    problems = check(workflows, config, lab)
+    problems = check(workflows, config, lab) + _promotion_problems(args.root, workflows, lab)
+    problems += _dev_pull_request_problems(workflows)
+    problems += static_gates.ungradable(args.root, _listed(lab or Lab()))
     jobs = sum(len(workflow.get("jobs") or cast(dict[Any, Any], {})) for workflow in workflows.values())
     print(f"{len(workflows)} workflows, {jobs} jobs, {len(problems)} wiring problems")
     for problem in problems:

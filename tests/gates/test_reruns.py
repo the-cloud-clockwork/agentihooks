@@ -191,15 +191,14 @@ def test_a_gate_call_carries_the_tool_use_id_of_its_hook_payload() -> None:
 def test_a_rerun_panic_refuses_leaves_both_reruns_of_the_head_unspent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
-
     from hooks import hook_manager
     from hooks.context import blocker_window, conditions, context_recycle, quota_policy
     from scripts.swarm import panic
     from scripts.swarm.health import activity
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     panic.engage(RedisStore(redis), "demo", "60 errors in the last hour", True, [], 0)
     monkeypatch.delenv("AGENTIHOOKS_SWARM_TASK", raising=False)

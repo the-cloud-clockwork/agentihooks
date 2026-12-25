@@ -3,7 +3,7 @@
 import json
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Protocol
+from typing import Any, Protocol
 
 from scripts.swarm import lease
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -18,8 +18,9 @@ from scripts.swarm_v2.runtime import observe
 from scripts.swarm_v2.runtime.operations import SPAWN, Phase
 
 OOM_KILLED, EVICTED, NODE_LOST = "oom_killed", "evicted", "node_lost"
-IMAGE_PULL, APPLICATION_EXIT = "image_pull", "application_exit"
-REASONS = (OOM_KILLED, EVICTED, NODE_LOST, IMAGE_PULL, APPLICATION_EXIT)
+IMAGE_PULL, APPLICATION_EXIT, RESTORE_REFUSED = "image_pull", "application_exit", "restore_refused"
+REASONS = (OOM_KILLED, EVICTED, NODE_LOST, IMAGE_PULL, APPLICATION_EXIT, RESTORE_REFUSED)
+RESTORE_TRIES = 3
 LEGACY_SPEC = "missing_spec_digest"
 PULL_WAITING = frozenset(("ErrImagePull", "ImagePullBackOff", "InvalidImageName"))
 PULL_GRACE_MS = 120_000
@@ -44,11 +45,15 @@ NODES = "attempt-nodes"
 PULLS = "image-pull-since"
 PAUSED = "recovery-paused"
 RESTORES = "attempt-restores"
+ATTEMPTS = "attempt-restore-attempts"
+ACCEPTED, VERIFIED = "accepted", "verified"
+WORKER_REFUSED = "a replacement worker refused to restore it"
 REQUESTS = "recovery-requests"
 MATERIAL = "attempt-recovery-material"
 REFUSED_REQUESTS = "recovery-request-refusals"
 DECIDED = "attempt-decided-at"
 NO_TAIL = "the image never started, so no transcript was written"
+NO_START = "the worker refused its restore before the agent started, so no transcript was written"
 TAIL = (
     "transcript written by native session {session} after archive offset {watermark} was not archived before the "
     "{reason} failure and is not recovered; its length is unknown"
@@ -85,9 +90,19 @@ def classify(pod: dict, ready: frozenset[str] | None = None) -> str:
         return NODE_LOST
     if any(state.get("waiting", {}).get("reason") in PULL_WAITING for state in states):
         return IMAGE_PULL
+    if _restore_refused(status):
+        return RESTORE_REFUSED
     if status.get("phase") == "Failed" or any(done.get("exitCode") != 0 for done in exits):
         return APPLICATION_EXIT
     return ""
+
+
+def _restore_refused(status: dict[str, Any]) -> bool:
+    return any(
+        container.get("name") == "agent"
+        and container.get("state", {}).get("terminated", {}).get("exitCode") == restoring.REFUSED_EXIT
+        for container in status.get("containerStatuses", [])
+    )
 
 
 def _node_lost(status: dict, node: str | None, ready: frozenset[str] | None) -> bool:
@@ -116,6 +131,8 @@ def deleted_reason(pod: dict, ready: frozenset[str] | None) -> str:
 def tail(reason: str, session: str, watermark: int) -> str:
     if reason == IMAGE_PULL:
         return NO_TAIL
+    if reason == RESTORE_REFUSED:
+        return NO_START
     return TAIL.format(session=session or "unknown", watermark=watermark, reason=reason.replace("_", " "))
 
 
@@ -124,9 +141,12 @@ def _shown(entry: dict) -> dict:
     return {"checkpoint_id": entry["checkpoint_id"], "sequence": entry["sequence"], "continuation": continuation}
 
 
-def _refusal(entry: dict, compatibility: str) -> dict:
-    """Why a newer checkpoint was passed over: its own verification reason, its status, or another image."""
-    if entry.get("status") != "complete":
+def _refusal(entry: dict[str, Any], compatibility: str, tried: bool) -> dict[str, Any]:
+    """Why a newer checkpoint was passed over: a worker refused it, its own verification reason, its status, or
+    another image."""
+    if tried:
+        diagnosis = WORKER_REFUSED
+    elif entry.get("status") != "complete":
         diagnosis = entry.get("reason") or entry.get("status") or "unverified"
     else:
         diagnosis = (
@@ -213,6 +233,7 @@ class Recovery:
                 self.releases[step].release(execution_id)
                 fence["released"].append(step)
                 self._write(FENCES, execution_id, fence)
+        self._ended(execution_id, fence["reason"])
         return self._decide(agent, fence["reason"])
 
     def decide(self, execution_id: str, choice: str) -> Decision:
@@ -230,7 +251,7 @@ class Recovery:
             raise SwarmError(unavailable)
         entry = self._checkpoint(execution_id, native_only=choice == NATIVE) if choice != FRESH else {}
         native = choice == NATIVE or (
-            choice == RESUME and entry.get("continuation") != model.CONTEXT and bool(agent.conversation_id)
+            choice == RESUME and entry.get("continuation") != model.CONTEXT and bool(self._session(agent))
         )
         recovery = restoring.FRESH if choice == FRESH else restoring.NATIVE if native else restoring.RECONSTRUCTED
         successor = self._replace(agent)
@@ -244,7 +265,7 @@ class Recovery:
         """Why the authoritative checkpoints cannot give this continuation; empty when they can."""
         if choice == FRESH:
             return ""
-        if choice == NATIVE and not agent.conversation_id:
+        if choice == NATIVE and not self._session(agent):
             return NO_SESSION
         if not self._checkpoint(agent.execution_id, native_only=choice == NATIVE):
             return NO_NATIVE if choice == NATIVE else NO_CHECKPOINT
@@ -257,6 +278,7 @@ class Recovery:
             return None
         agent = self.store.execution(self.slug, execution_id)
         latest = self._checkpoint(execution_id)
+        tried = self._refused(self._source(execution_id))
         decision = self.decision(execution_id)
         return {
             "execution_id": execution_id,
@@ -269,7 +291,10 @@ class Recovery:
             "archive_watermark": fence["archive_watermark"],
             "tail": fence["tail"],
             "checkpoint": _shown(latest) if latest else None,
-            "refused": [_refusal(entry, self.compatibility) for entry in self._passed_over(execution_id, latest)],
+            "refused": [
+                _refusal(entry, self.compatibility, entry["checkpoint_id"] in tried)
+                for entry in self._passed_over(execution_id, latest)
+            ],
             "choices": {choice: self.unavailable(agent, choice) for choice in CHOICES},
             "decision": asdict(decision) if decision else None,
             "decided_at_ms": int(self.store.redis.hget(self._key(DECIDED), execution_id) or 0),
@@ -278,7 +303,7 @@ class Recovery:
         }
 
     def _passed_over(self, execution_id: str, latest: dict) -> list[dict]:
-        entries = self.checkpoints.list(execution_id)
+        entries = self.checkpoints.list(self._source(execution_id))
         newer = [entry for entry in entries if not latest or entry["sequence"] > latest["sequence"]]
         return sorted(newer, key=lambda entry: entry["sequence"], reverse=True)
 
@@ -332,13 +357,14 @@ class Recovery:
         outcome = {
             **restored,
             "command": list(command),
-            "status": "verified",
+            "status": VERIFIED,
             "archive_watermark": directive["watermark"],
         }
         known = self.outcome(replacement)
         if known is not None and known != outcome:
             raise SwarmError("restore outcome is already recorded")
         self.store.redis.hsetnx(self._key("attempt-restore-outcomes"), replacement, json.dumps(outcome))
+        self._ended(replacement, VERIFIED)
         return self.outcome(replacement)
 
     def restore_outcomes_by_type(self) -> dict[str, int]:
@@ -346,11 +372,48 @@ class Recovery:
         return {kind: kinds.count(kind) for kind in restoring.TYPES}
 
     def _direct(self, decision: Decision, recovery: str) -> None:
-        fence = self.fence(decision.execution_id)
+        source = self._source(decision.execution_id)
+        fence = self.fence(source)
         session = fence["native_session"] if recovery == restoring.NATIVE else ""
         directive = restoring.Directive(decision.checkpoint, recovery, session, fence["archive_watermark"])
+        if recovery != restoring.FRESH:
+            row = {"source": source, "checkpoint_id": decision.checkpoint, "recovery": recovery, "result": ACCEPTED}
+            stamp = {"compatibility": self.compatibility, "accepted_at_ms": lease.now_ms(self.store)}
+            self._write(ATTEMPTS, decision.replacement, {**row, **stamp})
         self.controller.require()
         self.store.redis.hset(self._key(RESTORES), decision.replacement, json.dumps(directive.record()))
+
+    def remaining(self, execution_id: str) -> list[dict[str, Any]]:
+        """The checkpoints an attempt can still recover from: its source's, less those a worker of this image refused
+        to restore."""
+        source = self._source(execution_id)
+        refused, entries = self._refused(source), self.checkpoints.list(source)
+        return [entry for entry in entries if entry["checkpoint_id"] not in refused]
+
+    def _source(self, execution_id: str) -> str:
+        """The attempt whose checkpoints recovery reads: a replacement that never confirmed its restore and captured
+        no checkpoint of its own points back to the attempt that lost its work."""
+        raw = self.store.redis.hget(self._key(ATTEMPTS), execution_id)
+        if not raw or self.outcome(execution_id) or self.checkpoints.list(execution_id):
+            return execution_id
+        return json.loads(raw)["source"]
+
+    def _session(self, agent: AgentRecord) -> str:
+        source = self._source(agent.execution_id)
+        if source == agent.execution_id:
+            return agent.conversation_id
+        return (self.fence(source) or {}).get("native_session", "")
+
+    def _refused(self, source: str) -> set[str]:
+        wanted = (source, RESTORE_REFUSED, self.compatibility)
+        rows = [json.loads(raw) for raw in self.store.redis.hvals(self._key(ATTEMPTS))]
+        return {row["checkpoint_id"] for row in rows if (row["source"], row["result"], row["compatibility"]) == wanted}
+
+    def _ended(self, execution_id: str, result: str) -> None:
+        raw = self.store.redis.hget(self._key(ATTEMPTS), execution_id)
+        row = json.loads(raw) if raw else {}
+        if row.get("result") == ACCEPTED:
+            self._write(ATTEMPTS, execution_id, {**row, "result": result})
 
     def _requested(self) -> None:
         for execution_id, choice in sorted(self.store.redis.hgetall(self._key(REQUESTS)).items()):
@@ -488,7 +551,7 @@ class Recovery:
             "reason": reason,
             "controller_epoch": self.controller.held.epoch,
             "fenced_at_ms": lease.now_ms(self.store),
-            "native_session": agent.conversation_id,
+            "native_session": self._session(agent),
             "archive_watermark": watermark,
             "tail": tail(reason, agent.conversation_id, watermark),
             "released": [],
@@ -516,8 +579,8 @@ class Recovery:
             decision = Decision(agent.execution_id, agent.generation, reason, FRESH, replacement=successor.execution_id)
             self._direct(decision, restoring.FRESH)
             return self._record(agent, decision, successor.generation)
-        entry = self._checkpoint(agent.execution_id, native_only=True)
-        if not self.automatic or self.paused() or reason == IMAGE_PULL or not entry or not agent.conversation_id:
+        entry, recovery = self._offered(agent, reason)
+        if not entry:
             occupant = self.store.execution_occupants(self.slug)[agent.seat]
             if occupant.execution_id == agent.execution_id:
                 self.controller.require()
@@ -528,13 +591,28 @@ class Recovery:
         checkpoint = entry["checkpoint_id"]
         decision = Decision(agent.execution_id, agent.generation, reason, RESUME, checkpoint, successor.execution_id)
         self._decided(agent.execution_id)
-        self._direct(decision, restoring.NATIVE)
+        self._direct(decision, recovery)
         return self._record(agent, decision, successor.generation)
+
+    def _offered(self, agent: AgentRecord, reason: str) -> tuple[dict[str, Any], str]:
+        """The checkpoint and continuity to resume without asking; no checkpoint means the seat waits for a choice.
+        A refused restore keeps the continuity it was accepted with."""
+        if not self.automatic or self.paused() or reason == IMAGE_PULL:
+            return {}, ""
+        source = self._source(agent.execution_id)
+        if reason != RESTORE_REFUSED:
+            own = bool(agent.conversation_id) and source == agent.execution_id
+            return self._checkpoint(source, native_only=True) if own else {}, restoring.NATIVE
+        refused = self.restore(agent.execution_id)
+        if refused is None or len(self._refused(source)) >= RESTORE_TRIES:
+            return {}, ""
+        recovery = refused["recovery"]
+        return self._checkpoint(agent.execution_id, native_only=recovery == restoring.NATIVE), recovery
 
     def _checkpoint(self, execution_id: str, native_only: bool = False) -> dict:
         usable = [
             entry
-            for entry in self.checkpoints.list(execution_id)
+            for entry in self.remaining(execution_id)
             if entry.get("status") == "complete" and entry.get("compatibility") == self.compatibility
         ]
         if native_only:

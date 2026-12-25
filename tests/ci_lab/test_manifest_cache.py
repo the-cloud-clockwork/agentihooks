@@ -1,0 +1,217 @@
+"""Tests for the lab scheduler's kept dependency manifests: one parse per revision, outside notes merged per call."""
+
+import copy
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.ci_lab import expand_tests, manifest_measure, manifests, scheduler
+from scripts.ci_lab.digests import Toolchain
+from scripts.ci_lab.manifests import Fetcher
+from scripts.ci_lab.objects import LocalObjects, manifest_folder
+from scripts.ci_lab.units import Priority
+from scripts.dep_manifest import _git
+from tests.ci_lab.test_manifests import COMMIT, archive, artifact, github
+from tests.ci_lab.test_scheduler import (
+    DELIVERY,
+    FIRST_TEST,
+    OTHER_TEST,
+    REPO,
+    SLUG,
+    SUITE_MANIFEST,
+    Port,
+    Suite,
+    _suite,
+    packed_file,
+    unfetched,
+)
+from tests.ci_lab.test_scheduler import staticless as _staticless
+
+staticless = _staticless
+TIERS = (Priority.QUEUE, Priority.PROMOTION)
+GONE = "tests/test_gone.py"
+
+
+@pytest.fixture
+def parses(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """Count the JSON parses and unpacks of packed manifests, leaving every other JSON document out."""
+    counts: Counter[str] = Counter()
+    loads, unpack = json.loads, scheduler.UNPACK
+
+    def loaded(*args: Any, **kwargs: Any) -> Any:
+        found = loads(*args, **kwargs)
+        counts["parsed"] += isinstance(found, dict) and "spans" in found
+        return found
+
+    def unpacked(packed: dict[str, Any]) -> dict[str, Any]:
+        counts["unpacked"] += 1
+        return unpack(packed)
+
+    monkeypatch.setattr(json, "loads", loaded)
+    monkeypatch.setattr(scheduler, "UNPACK", unpacked)
+    return counts
+
+
+def _expander(tmp_path: Path, read: scheduler.Manifests) -> scheduler.MirrorExpander:
+    node = tmp_path / "node"
+    _git(tmp_path, "init", "-q", "--bare", str(node))
+    toolchain = Toolchain("3.12", {}, "", "", "image", {})
+    return scheduler.MirrorExpander(node, tmp_path / "stores", toolchain, read, Port().verdicts)
+
+
+def _stored(tmp_path: Path, suite: Suite) -> LocalObjects:
+    objects = LocalObjects(tmp_path / "objects")
+    folder = manifest_folder(str(suite.repo).removeprefix("/"))
+    objects.write_once(f"{folder}{suite.base}.json", packed_file(SUITE_MANIFEST, suite.base))
+    return objects
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+@pytest.mark.usefixtures("staticless")
+def test_repeated_queue_and_promotion_expansions_of_one_base_build_the_units_of_a_freshly_read_manifest(
+    tmp_path: Path,
+) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    fresh = _expander(tmp_path, Port({**SUITE_MANIFEST, "commit": suite.base}).manifests)
+    expected = {tier: fresh.expand(suite.request(tier)) for tier in TIERS}
+    assert all(expected[tier].gates["unit"] for tier in TIERS)
+    expander = _expander(tmp_path, scheduler.StoredManifests(_stored(tmp_path, suite), unfetched))
+    for tier in TIERS * 2:
+        assert expander.expand(suite.request(tier)) == expected[tier]
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+@pytest.mark.usefixtures("staticless")
+def test_a_stored_revision_is_parsed_once_across_queue_and_promotion_expansions(
+    tmp_path: Path, parses: Counter[str]
+) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    expander = _expander(tmp_path, scheduler.StoredManifests(_stored(tmp_path, suite), unfetched))
+    for tier in TIERS * 2:
+        expander.expand(suite.request(tier))
+    assert parses == {"parsed": 1, "unpacked": 1}
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_a_fetched_revision_is_parsed_once_by_its_fetch_and_every_later_read(
+    tmp_path: Path, parses: Counter[str]
+) -> None:
+    packed = packed_file(SUITE_MANIFEST, COMMIT)
+    fake = github([1], {1: [artifact(2)]}, {2: archive({"packed.json": packed})})
+    objects = LocalObjects(tmp_path / "objects")
+    stored = scheduler.StoredManifests(objects, Fetcher(lambda repo: fake))
+    for _ in range(3):
+        assert stored(REPO, [COMMIT]) == {**SUITE_MANIFEST, "commit": COMMIT}
+    assert parses == {"parsed": 1, "unpacked": 1}
+    assert objects.read(f"{manifest_folder(SLUG)}{COMMIT}.json") == packed
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_a_fetched_manifest_hands_its_parse_over_once_and_is_parsed_again_for_a_second_taker(
+    parses: Counter[str],
+) -> None:
+    fake = github([1], {1: [artifact(2)]}, {2: archive({"packed.json": packed_file(SUITE_MANIFEST, COMMIT)})})
+    packed = manifests.fetch(fake, COMMIT)
+    assert packed is not None
+    first = manifests.parsed(packed)
+    assert parses["parsed"] == 1
+    kept = copy.deepcopy(first)
+    scheduler.UNPACK(first)
+    assert manifests.parsed(packed) == kept
+    assert parses["parsed"] == 2
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+@pytest.mark.usefixtures("staticless")
+def test_a_note_written_between_expansions_reaches_the_next_one_and_never_the_kept_manifest(tmp_path: Path) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    objects = _stored(tmp_path, suite)
+    stored = scheduler.StoredManifests(objects, unfetched)
+    expander = _expander(tmp_path, stored)
+    base = {**SUITE_MANIFEST, "commit": suite.base}
+    for tier in TIERS:
+        expander.expand(suite.request(tier))
+    assert stored(suite.remote, [suite.base]) == base
+    scheduler.note_outside(objects, suite.remote, suite.base, [FIRST_TEST, GONE], ["docs/p.md"])
+    first = {**SUITE_MANIFEST["tests"][FIRST_TEST], "outside": ["docs/p.md"]}
+    noted = {
+        **base,
+        "tests": {**SUITE_MANIFEST["tests"], FIRST_TEST: first},
+        expand_tests.UNLISTED: {GONE: ["docs/p.md"]},
+    }
+    for tier in TIERS:
+        expander.expand(suite.request(tier))
+        assert stored(suite.remote, [suite.base]) == noted
+    assert list(stored.bases.found.values()) == [{suite.base: base}]
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_stored_manifests_keep_the_two_last_used_revisions_of_each_repository(
+    tmp_path: Path, parses: Counter[str]
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    for commit in ("a", "b", "c"):
+        objects.write_once(f"{manifest_folder(SLUG)}{commit}.json", packed_file(SUITE_MANIFEST, commit))
+    objects.write_once(f"{manifest_folder('other/repo')}a.json", packed_file(SUITE_MANIFEST, "a"))
+    stored = scheduler.StoredManifests(objects, unfetched)
+    for repo, commit in ((REPO, "a"), ("other/repo", "a"), (REPO, "b"), (REPO, "a"), (REPO, "c"), (REPO, "a")):
+        assert stored(repo, [commit]) == {**SUITE_MANIFEST, "commit": commit}
+    assert {slug: list(kept) for slug, kept in stored.bases.found.items()} == {SLUG: ["c", "a"], "other/repo": ["a"]}
+    assert parses["parsed"] == 4
+    assert stored(REPO, ["b"]) == {**SUITE_MANIFEST, "commit": "b"}
+    assert parses["parsed"] == 5
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_a_full_repository_drops_its_oldest_revision_before_it_reads_the_next(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    for commit in ("a", "b", "c"):
+        objects.write_once(f"{manifest_folder(SLUG)}{commit}.json", packed_file(SUITE_MANIFEST, commit))
+    stored = scheduler.StoredManifests(objects, unfetched)
+    held: list[list[str]] = []
+    unpack = scheduler.UNPACK
+
+    def unpacked(packed: dict[str, Any]) -> dict[str, Any]:
+        held.append(list(stored.bases.found[SLUG]))
+        return unpack(packed)
+
+    monkeypatch.setattr(scheduler, "UNPACK", unpacked)
+    for commit in ("a", "b", "c"):
+        stored(REPO, [commit])
+    assert held == [[], ["a"], ["b"]]
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_a_kept_manifest_holds_each_repeated_number_path_and_reason_once(tmp_path: Path) -> None:
+    reasons = [["importlib", "scripts/alpha.py", False], ["open", "docs/c.md", True]]
+    record = {"units": [1000], "files": ["docs/c.md"], "escapes": True, "reasons": reasons}
+    other = {**record, "files": ["docs/c.md", "docs/p.md"], "reasons": reasons[:1]}
+    manifest = {**SUITE_MANIFEST, "tests": {FIRST_TEST: record, OTHER_TEST: other}}
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}a.json", packed_file(manifest, "a"))
+    found = scheduler.StoredManifests(objects, unfetched)(REPO, ["a"])
+    assert found is not None
+    assert found == {**manifest, "commit": "a"}
+    first, second = found["tests"][FIRST_TEST], found["tests"][OTHER_TEST]
+    assert first["units"][0] is second["units"][0]
+    assert first["files"][0] is second["files"][0]
+    assert first["reasons"][0] is second["reasons"][0]
+
+
+@pytest.mark.feature("lab-manifest-parse-once-per-revision")
+def test_the_measurement_prints_the_resident_and_traced_memory_of_its_expansions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    packed = tmp_path / "packed.json"
+    packed.write_bytes(packed_file(SUITE_MANIFEST, COMMIT))
+    assert manifest_measure.main([str(packed), "--commit", COMMIT, "--expansions", "3"]) == 0
+    found = json.loads(capsys.readouterr().out)
+    assert found["expansions"] == 3
+    assert found["max_rss"] > found["traced_peak"] >= found["traced_kept"] > 0
+    with pytest.raises(ValueError, match="^no manifest stored for other$"):
+        manifest_measure.expand(LocalObjects(tmp_path / "empty"), "other", 1)

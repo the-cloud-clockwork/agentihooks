@@ -1,0 +1,10 @@
+{
+  "id": "claim-watch-never-waits-for-ledger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-watch-test-own-clock",
+  "behaviour": "The swarm gates of a tool call answer without waiting for the ledger: the call returns while the ledger still holds its answer, however busy the machine is.",
+  "seam": "hooks.context.swarm_gates.pretool",
+  "tests": [
+    "tests/test_claim_watch.py::test_a_tool_call_returns_while_the_ledger_still_holds_its_answer"
+  ]
+}

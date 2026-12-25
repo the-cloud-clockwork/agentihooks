@@ -60,7 +60,11 @@ lock for its whole life, so a session never has two.
 - **One trace per session.** The trace id is derived from the session id, so
   every export of a session lands in the same trace. A cursor in
   `~/.agentihooks/agent_trace/<session id>.json` records what the backend
-  accepted; each export sends only new or changed observations.
+  accepted; each export sends only new or changed observations. An export
+  replaces the cursor before it sends and after each accepted batch, and syncs
+  it to disk once, at its end. A killed export goes on from the last accepted
+  batch; after a power cut the exporter reads what the cursor lost again from
+  the transcript and sends it under the same observation ids.
 - **Long sessions.** The cursor holds at most 8 MB of unsent records and
   observations. Records past that wait for the next export, so a session of
   any length keeps exporting; while a backlog waits the exporter logs

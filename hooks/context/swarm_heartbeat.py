@@ -4,60 +4,99 @@ import os
 import time
 from typing import Any
 
-from scripts.swarm import idle, session_model
+from hooks.common import log
+from hooks.context import master_coding
+from scripts.swarm import idle, session_model, typed_time
 
 NOTIFICATION = "<task-notification>"
 CHANNEL = "<channel source="
 PEER = ("Another Claude session sent a message:", "<cross-session-message ", "<agent-message ")
+QUICK = ("Quick swarm nudge:", "Quick swarm room:")
 
 
-def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
+def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None, session: str = "") -> bool:
     env = os.environ if environ is None else environ
-    slug, name = env.get("AGENTIHOOKS_SWARM", ""), env.get("AGENTIHOOKS_AGENT_NAME", "")
+    slug, name = master_coding.bound(session, env)
     if not (slug and name):
         return False
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    if state == idle.IDLE:
+        typed_time.keep_answered(slug, name, at)
     if redis is None:
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
         idle.answered(redis, slug, name, at)
         from scripts.swarm.health import activity
 
         activity.end_turn(slug, name)
+    typed_time.send(redis, slug, name)
     return True
 
 
-def is_operator_prompt(prompt, slug):
-    """False for the prompts the swarm or another session puts into a pane: marked deliveries, inbox wakes, idle nudges, task notifications, channel items, cross session messages."""
-    from scripts.inbox.wake import WAKE_TEXT
+def is_operator_prompt(prompt: str, slug: str) -> bool:
+    """False for the prompts the swarm or another session puts into a pane: marked deliveries, inbox wakes, idle nudges, task notifications, channel items, cross session messages, texts of the quick tick."""
+    from scripts.inbox.wake import NUDGE, WAKE_TEXT
     from scripts.swarm.delivery import MARK
-    from scripts.swarm.tick import NUDGE
 
     text = prompt.strip()
     return (
         bool(text)
         and text not in (WAKE_TEXT, NUDGE.format(slug=slug))
-        and not text.startswith((NOTIFICATION, CHANNEL, MARK, *PEER))
+        and not text.startswith((NOTIFICATION, CHANNEL, MARK, *PEER, *QUICK))
     )
 
 
-def heard(prompt: str, environ: Any = None, redis: Any = None, now_ms: int | None = None) -> bool:
-    """Record a prompt the operator sent, so the inbox wake pass leaves the pane alone for its quiet window."""
+def keep_typed(
+    prompt: str,
+    environ: Any = None,
+    now_ms: int | None = None,
+    session: str = "",
+    typed: bool | None = None,
+) -> bool:
+    """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other.
+    ``typed`` is what this function said of the same prompt before its session was recorded."""
+    from hooks.context.operator_words import nobodys
+
     env = os.environ if environ is None else environ
-    slug, name = env.get("AGENTIHOOKS_SWARM"), env.get("AGENTIHOOKS_AGENT_NAME")
+    slug, name = master_coding.bound(session, env)
+    if typed is None:
+        typed = bool(slug and name) and is_operator_prompt(prompt, slug) and not nobodys(prompt, name, session)
+    if not typed:
+        return False
+    try:
+        typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    except OSError as error:
+        log("typed time not kept", {"agent": name, "error": str(error)})
+    return True
+
+
+def heard(
+    prompt: str,
+    environ: Any = None,
+    redis: Any = None,
+    now_ms: int | None = None,
+    session: str = "",
+    typed: bool | None = None,
+) -> bool:
+    """Record a prompt the operator sent, so the inbox wake pass leaves the pane alone for its quiet window. ``typed``
+    is what ``keep_typed`` said of this prompt before its session was recorded."""
+    env = os.environ if environ is None else environ
+    slug, name = master_coding.bound(session, env)
     if not (slug and name):
         return False
+    at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    kept = keep_typed(prompt, env, at, session, typed)
     if redis is None:
         from scripts.swarm.hook_redis import client
 
         redis = client(env)
-    idle.begin_turn(redis, slug, name)
-    if not is_operator_prompt(prompt, slug):
+    idle.begin_turn(redis, slug, name, at)
+    if not kept:
         return False
-    idle.prompted(redis, slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+    typed_time.send(redis, slug, name, at)
     return True
 
 

@@ -17,9 +17,9 @@ WARRANT = "the operator typed: freeze everything"
 
 @pytest.fixture
 def memory() -> SeatMemory:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SeatMemory(fakeredis.FakeRedis(decode_responses=True))
+    return SeatMemory(StoreDouble())
 
 
 def _canon(memory: SeatMemory, text: str = "freeze two items", warrant: str = WARRANT) -> None:

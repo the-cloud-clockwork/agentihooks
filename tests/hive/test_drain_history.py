@@ -13,11 +13,11 @@ HIVE = "06db8fa06259f56a"
 
 @pytest.fixture
 def client(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.setattr(registry, "wall_ms", lambda: NOW)
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _live(client, hive_id=HIVE):

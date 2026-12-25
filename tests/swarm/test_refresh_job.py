@@ -28,9 +28,9 @@ class Ledger:
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 2, 1))
     monkeypatch.setattr(commands, "hive_id", lambda: "home")
     assert lease.acquire(store, "sw", "home") is not None
@@ -219,3 +219,75 @@ def test_main_prints_nothing_when_another_job_holds_the_lock(
     monkeypatch.setattr(refresh_job, "run", lambda *args: None)
     assert refresh_job.main(["sw"]) == 0
     assert capsys.readouterr().out == ""
+
+
+HUNG_JOB = """
+import re
+
+from scripts.ci_budget import defects, flakes
+from scripts.swarm import ci_speed, commands, grafana_alerts, langfuse, lease, ledger_client, queue_priority, refresh_job
+from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.store_double import StoreDouble
+
+
+class Ledger:
+    def state(self, slug):
+        return {"tasks": []}
+
+
+def never_returns(*args):
+    re.search("(a+)+$", "a" * 64 + "b")
+
+
+store = RedisStore(StoreDouble())
+store.create(SwarmConfig("sw", "/repo", 2, 1))
+commands.hive_id = lambda: "home"
+lease.acquire(store, "sw", "home")
+for module in (queue_priority, ci_speed, flakes, langfuse, grafana_alerts):
+    module.refresh = lambda *args: []
+defects.refresh = never_returns
+ledger_client.LedgerClient = Ledger
+refresh_job.connect = lambda: store
+refresh_job.LIMIT_S = 3
+refresh_job.main(["sw"])
+"""
+
+
+@pytest.mark.feature("refresh-job-ends-itself")
+def test_a_job_with_a_step_that_never_returns_ends_itself_and_logs_the_step_and_its_stack() -> None:
+    job = subprocess.run(
+        [sys.executable, "-c", HUNG_JOB],
+        cwd=Path(__file__).resolve().parents[2],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert job.returncode == 1, job.stderr
+    before, timeout, stack = job.stderr.partition("Timeout (0:00:03)!\n")
+    assert timeout, job.stderr
+    assert before.splitlines()[-1] == "sw: step defects started"
+    assert "in never_returns\n" in stack
+
+
+@pytest.mark.feature("refresh-job-ends-itself")
+def test_main_arms_its_end_inside_the_lock_time_before_it_connects_and_disarms_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import faulthandler
+
+    calls: list[tuple[str, object]] = []
+
+    def unreachable() -> None:
+        calls.append(("connect", None))
+        raise RuntimeError("the store is gone")
+
+    monkeypatch.setattr(
+        faulthandler, "dump_traceback_later", lambda *args, **kwargs: calls.append(("arm", (args, kwargs)))
+    )
+    monkeypatch.setattr(faulthandler, "cancel_dump_traceback_later", lambda: calls.append(("disarm", None)))
+    monkeypatch.setattr(refresh_job, "connect", unreachable)
+    with pytest.raises(RuntimeError, match="^the store is gone$"):
+        refresh_job.main(["sw"])
+    assert calls == [("arm", ((840,), {"exit": True, "file": 2})), ("connect", None), ("disarm", None)]
+    assert refresh_job.LIMIT_S * 1000 < refresh_job.LOCK_MS

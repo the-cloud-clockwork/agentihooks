@@ -2,9 +2,11 @@ import datetime
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
+from nats.errors import Error as NatsError
+from nats.js.api import StreamState
 from nats.js.errors import APIError, NotFoundError
 
-from . import nats_batch, nats_payload
+from . import legacy_inbox, nats_batch, nats_payload
 from .bus import StateConflict, StateEntry
 from .nats_names import existing_stream
 from .resource_names import legacy_stream_name
@@ -49,7 +51,7 @@ class ScopedStateStore:
                 legacy = await self._root._js.stream_info(f"KV_{self._bucket}")
             except NotFoundError:
                 legacy = None
-            if legacy is not None and legacy.state.messages and not importing:
+            if not importing and legacy is not None and legacy.state.messages and await self._may_own(legacy.state):
                 raise LegacyStateUnowned(
                     f"legacy state requires explicit key ownership: swarm {self._swarm!r} bucket {self._bucket!r}"
                 )
@@ -60,6 +62,17 @@ class ScopedStateStore:
                 metadata={IMPORT_PENDING: "true"} if importing else None,
                 num_replicas=self._root._config.replicas,
             )
+
+    async def _may_own(self, state: StreamState) -> bool:
+        """Whether the shared bucket may hold entries of this swarm; a read that fails counts as yes, since the hub
+        skips a refused swarm but stops for every swarm on any other error."""
+        if self._bucket != legacy_inbox.BUCKET:
+            return True
+        try:
+            owners = await legacy_inbox.owners(self._root._js, state)  # pyright: ignore[reportPrivateUsage]
+        except NatsError:
+            return True
+        return owners is None or self._swarm in owners
 
     def _subject(self, key: str) -> str:
         return subject(self._swarm, "state", self._bucket, *key.split("."))

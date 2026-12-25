@@ -2,7 +2,7 @@ import json
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -15,9 +15,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     assert isinstance(store.execution_registry, ExecutionRegistry)
     return store
@@ -164,9 +164,9 @@ def test_restart_replay_snapshot_and_rollback(store, agent, repeat):
     restarted.put_agent("fixture", third)
     assert restarted.executions("fixture", agent.seat) == [first, second, third]
     state = restarted.export("fixture")
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    restored = RedisStore(StoreDouble())
     restored.restore("fixture", state)
     assert restored.execution_occupants("fixture") == {agent.seat: third}
     assert restored.executions("fixture", agent.seat) == [first, second, third]
@@ -399,6 +399,17 @@ def test_a_revival_onto_a_finished_head_keeps_finished(store: RedisStore, agent:
     landed = store.execution("fixture", current.execution_id)
     assert landed.state == "finished"
     assert landed.pane_id == "w9:p1"
+
+
+@pytest.mark.feature("registry-update-skips-ended-execution")
+def test_only_a_handoff_that_was_taken_back_lets_a_finished_head_work_again(
+    store: RedisStore, agent: AgentRecord
+) -> None:
+    current = store.start_execution("fixture", agent)
+    store.execution_registry.update("fixture", replace(current, state="finished"))
+    store.revive_agent("fixture", replace(current, state="working"), taken_back=True)
+    assert store.execution("fixture", current.execution_id).state == "working"
+    assert [a.state for a in store.agents("fixture")] == ["working"]
 
 
 @pytest.mark.feature("registry-update-skips-ended-execution")
@@ -933,3 +944,153 @@ def test_registry_queries_use_record_port(
         assert registry.occupants("fixture") == {current.seat: current}
     else:
         assert getattr(registry, query)("fixture") == [current]
+
+
+def give_member(store: RedisStore, execution_id: str, member: str) -> None:
+    def seed(doc: dict[str, Any]) -> None:
+        doc["executions"][execution_id] = {**doc["executions"][execution_id], "member": member}
+
+    fencing.write(store, "fixture", seed)
+
+
+def stored_row(store: RedisStore, execution_id: str) -> dict[str, Any]:
+    return fencing.read_executions(store, "fixture")[execution_id]
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+def test_a_stored_member_is_kept_by_every_registry_read_and_update(store: RedisStore, agent: AgentRecord) -> None:
+    current = store.start_execution("fixture", agent)
+    give_member(store, current.execution_id, "hive-0")
+    held = replace(current, member="hive-0")
+    registry = store.execution_registry
+    assert store.agents("fixture") == [held]
+    assert registry.records("fixture") == [held]
+    assert registry.occupants("fixture") == {held.seat: held}
+    assert store.execution("fixture", held.execution_id) == held
+    store.put_agent("fixture", replace(store.agents("fixture")[0], idle_ticks=2))
+    assert store.agents("fixture") == [replace(held, idle_ticks=2)]
+    assert stored_row(store, held.execution_id)["member"] == "hive-0"
+    assert "member" not in json.loads(store.redis.hget(store.key("fixture", "agents"), held.name))
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+def test_a_stored_record_without_a_member_decodes_to_an_empty_member(store: RedisStore, agent: AgentRecord) -> None:
+    current = store.start_execution("fixture", agent)
+
+    def drop_member(doc: dict[str, Any]) -> None:
+        doc["executions"][current.execution_id].pop("member", None)
+
+    fencing.write(store, "fixture", drop_member)
+    assert store.agents("fixture")[0].member == ""
+    assert store.execution("fixture", current.execution_id).member == ""
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+def test_the_claim_authority_and_the_retired_master_row_accept_a_member(store: RedisStore, agent: AgentRecord) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.swarm import master_launch
+    from scripts.swarm_v2.authority import TaskAuthority
+
+    current = store.start_execution("fixture", agent)
+    give_member(store, current.execution_id, "hive-0")
+    held = replace(current, member="hive-0")
+    authority = TaskAuthority(store, cast(Any, SimpleNamespace(slug="fixture")), Mock())
+    assert authority._execution(fencing.read_live(store, "fixture"), current.execution_id) == held
+    ended = {**asdict(replace(held, execution_id="")), "reason": "retired", "ended_at": 5}
+    assert master_launch._ended(store, "fixture", ended).member == "hive-0"
+
+
+RECORD_WRITES = ["start", "update", "pane", "launch", "ended orphan", "restored orphan"]
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+@pytest.mark.parametrize("write", RECORD_WRITES)
+def test_an_execution_written_now_holds_no_member_key_for_an_older_strict_reader(
+    store: RedisStore, agent: AgentRecord, monkeypatch: pytest.MonkeyPatch, write: str
+) -> None:
+    from unittest.mock import Mock
+
+    current = store.start_execution("fixture", agent)
+    registry = store.execution_registry
+    assert current.member == ""
+    if write == "update":
+        store.put_agent("fixture", replace(current, idle_ticks=2))
+    elif write == "pane":
+        registry.set_pane("fixture", current.execution_id, "w1:p2")
+    elif write == "launch":
+        assert registry.set_launch("fixture", current.execution_id, {"model": "opus"})
+    elif write == "ended orphan":
+        store.redis.hdel(store.key("fixture", "agents"), current.name)
+        assert registry.end_orphan("fixture", current, 1000)
+    elif write == "restored orphan":
+        monkeypatch.setattr(store, "listed", Mock(side_effect=[set(), {current.name}]))
+        assert not registry.end_orphan("fixture", current, 1000)
+    row = stored_row(store, current.execution_id)
+    assert "member" not in row
+    assert set(asdict(current)) - set(row) == {"member"}
+    assert row["state"] == ("ended" if write == "ended orphan" else "working")
+    projected = store.redis.hget(store.key("fixture", "agents"), current.name)
+    assert "member" not in json.loads(projected or "{}")
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+def test_a_renamed_agent_row_holds_no_member_key(store: RedisStore) -> None:
+    from scripts.swarm import rename
+
+    old = AgentRecord("fixture-eng-1", "eng", "task", seat="eng-1@fixture", started_at=123)
+    store.put_agent("fixture", old)
+    new = store.next_name("fixture", "eng")
+    rename._move_agent(store, "fixture", old, new, 200)
+    assert old.member == ""
+    assert "member" not in json.loads(store.redis.hget(store.key("fixture", "agents"), new))
+    assert [found.name for found in store.agents("fixture")] == [new]
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+@pytest.mark.parametrize("parked_by", ["a member tick", "a refused stop"])
+def test_a_parked_stop_holds_no_member_key(
+    store: RedisStore, agent: AgentRecord, monkeypatch: pytest.MonkeyPatch, parked_by: str
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.hive import execution_stop
+    from scripts.hub import reconciler
+
+    current = store.start_execution("fixture", agent)
+    if parked_by == "a member tick":
+        monkeypatch.setenv(reconciler.BIND_ENV, "1")
+        config = Mock(from_environ=Mock(return_value=SimpleNamespace(backend="nats")))
+        monkeypatch.setattr(reconciler, "BusConfig", config)
+        assert reconciler.stop_admitted("fixture", current, "idle", store=store) == execution_stop.PENDING
+    else:
+        monkeypatch.setattr(reconciler, "stop_admitted", Mock(return_value=execution_stop.FAILED))
+        assert reconciler.stop_dropped(store, "fixture", current, "idle") == execution_stop.FAILED
+    held = json.loads(store.redis.hget(store.key("fixture", reconciler.PENDING_STOPS), current.execution_id))
+    assert "member" not in held["agent"]
+    assert AgentRecord(**held["agent"]) == current
+    assert current.member == ""
+
+
+@pytest.mark.feature("agent-record-member-read-only")
+def test_a_failed_launch_cleanup_holds_no_member_key(store: RedisStore, agent: AgentRecord) -> None:
+    from unittest.mock import Mock
+
+    from scripts.hive.orders import Consumer, Start
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    current = store.start_execution("fixture", agent)
+    runtime = Mock()
+    runtime.terminate.return_value = Outcome("terminate", Status.OK, "local")
+    consumer = Consumer(store.redis, "host", runtime)
+    order = Start(
+        "fixture", current.execution_id, 1, "engineer", "eng", "task", "", "claude", "subscription", "", 1, 9999, "host"
+    )
+    failed = Outcome("spawn", Status.REFUSED, "local", {"pane_id": "w1:p2"}, "exited")
+    ack = consumer._failed_spawn(order, current, failed)
+    assert ack is not None and ack.execution == {"pane_id": "w1:p2"}
+    cleanup = json.loads(store.redis.hget(consumer.orders.receipt(order), "cleanup"))
+    assert "member" not in cleanup["agent"]
+    runtime.terminate.assert_called_once_with(replace(current, pane_id="w1:p2", member=""))

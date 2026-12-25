@@ -45,8 +45,8 @@
     "expansion_matches_catalog_and_archive": true,
     "list_pages": [
       [
-        "lock",
-        "kernel"
+        "kernel",
+        "lock"
       ],
       [
         "readme"

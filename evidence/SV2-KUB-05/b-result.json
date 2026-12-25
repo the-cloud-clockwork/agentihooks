@@ -23,7 +23,8 @@
       "evicted": 0,
       "image_pull": 1,
       "node_lost": 0,
-      "oom_killed": 0
+      "oom_killed": 0,
+      "restore_refused": 0
     },
     "fresh": {
       "checkpoint": "",

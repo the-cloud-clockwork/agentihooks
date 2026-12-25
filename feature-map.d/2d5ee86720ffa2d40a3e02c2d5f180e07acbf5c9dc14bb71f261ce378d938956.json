@@ -1,0 +1,10 @@
+{
+  "id": "mcp-guarded-tool-marks",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "The tools that change conditions are marked destructive, and as requiring the user on every call only when AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION is set.",
+  "seam": "the tool listing of hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_the_guarded_tools_are_marked_destructive_and_ask_the_user_only_when_set"
+  ]
+}

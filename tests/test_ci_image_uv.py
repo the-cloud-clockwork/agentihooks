@@ -19,7 +19,7 @@ def test_self_hosted_uv_callers_use_the_shared_action() -> None:
     violations = []
     callers = 0
     for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        if path.name in {"equivalence.yml"}:
+        if path.name in {"equivalence.yml", "executor-recipes-proof.yml"}:
             continue
         workflow = carried(yaml.safe_load(path.read_text()))
         for name, job in workflow["jobs"].items():

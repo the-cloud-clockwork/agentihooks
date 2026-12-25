@@ -8,6 +8,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
 import ledger_core as core  # noqa: E402
@@ -74,6 +76,7 @@ class BinState(unittest.TestCase):
         self.assertTrue(repository.exists("young-one"))
         self.assertIn("young-one", ledger_bin.entries())
 
+    @pytest.mark.browser
     def test_home_has_a_delete_control_per_row_and_the_bin_view_a_restore_control(self):
         make_ledger("shown")
         make_ledger("binned")

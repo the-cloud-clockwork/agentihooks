@@ -1,0 +1,20 @@
+{
+  "id": "sidecar-size-guard",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "An Edit, a Write or a Serena edit that would leave a digest over 400 characters, the instructions over 2,000 or their opening paragraph over 512 in a doctrine.yaml is refused by name and size; a text at its limit passes and one already over it may shrink.",
+  "seam": "hooks.hook_manager.on_pre_tool_use and hooks.context.sidecar_size.check",
+  "tests": [
+    "tests/context/test_sidecar_size.py::test_a_write_over_a_limit_is_refused_and_one_at_it_passes",
+    "tests/context/test_sidecar_size.py::test_an_edit_is_judged_on_the_file_it_leaves",
+    "tests/context/test_sidecar_size.py::test_a_text_already_over_its_limit_may_shrink_but_not_grow",
+    "tests/context/test_sidecar_size.py::test_another_file_is_left_alone",
+    "tests/context/test_sidecar_size.py::test_a_serena_replacement_is_judged_on_the_file_it_leaves",
+    "tests/context/test_sidecar_size.py::test_a_replacement_over_many_files_finds_the_sidecars_it_can_reach",
+    "tests/context/test_sidecar_size.py::test_a_symbol_edit_is_judged_on_its_body",
+    "tests/context/test_sidecar_size.py::test_a_symbol_edit_of_the_bare_text_is_judged_by_its_name",
+    "tests/context/test_sidecar_size.py::test_the_hook_refuses_the_edit",
+    "tests/context/test_sidecar_size.py::test_the_shipped_sidecar_fits",
+    "tests/context/test_sidecar_size.py::test_the_registered_check_fails_once_the_guard_lets_a_long_digest_through"
+  ]
+}

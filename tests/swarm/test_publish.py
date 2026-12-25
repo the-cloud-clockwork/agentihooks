@@ -106,6 +106,7 @@ def publication(repository, tmp_path, monkeypatch):
         "from pathlib import Path\n"
         "assert subprocess.check_output(['git', 'show', 'HEAD:chosen.txt'], text=True) == 'after'\n"
         "assert not subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], text=True)\n"
+        "print(os.environ.get('PUBLISH_GATE_PRINTS', ''))\n"
         "sys.exit(0) if os.environ.get('PUBLISH_GATE_UNSTAMPED') else None\n"
         "subprocess.run(['git', 'commit', '--allow-empty', '-qm', 'Different head'], check=True) if os.environ.get('PUBLISH_GATE_NEW_HEAD') else None\n"
         "head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True)\n"
@@ -199,6 +200,22 @@ def test_publication_commits_explicit_files_before_grading_and_pushing(publicati
         ("swarm", "t1", {**fields, "repository_branches": {str(repository): "engineer-test"}}, agent.name)
     ]
     assert git(worktree, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/engineer-test"
+
+
+@pytest.mark.feature("prepush-deleted-skills")
+def test_a_publication_shows_the_warnings_of_its_green_check(
+    publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.swarm import publish
+
+    monkeypatch.setenv("PUBLISH_GATE_PRINTS", "ci_prepush: deleted skills\n::warning::a profile lists the skill")
+    publish.publish(
+        "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+    )
+
+    head = git(publication.root, "rev-parse", "HEAD")
+    assert git(publication.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == head
+    assert capsys.readouterr().err == "::warning::a profile lists the skill\n"
 
 
 @pytest.mark.feature("swarm-publish-prerequisite-branch")
@@ -1651,12 +1668,11 @@ def test_cli_journals_each_publication_refusal_with_task_branch_and_reason(
 
 
 def test_publication_preserves_the_enforced_build_gate(publication, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import publish, store
     from scripts.swarm.store import SwarmError
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda environ: fake)
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     publication.task["claimed_by"] = agent.name
@@ -2415,13 +2431,12 @@ def test_only_the_task_owner_can_publish(publication, fields):
 
 @pytest.mark.feature("panic-publish-holds")
 def test_publish_under_panic_refuses_an_unregistered_branch_and_pushes_nothing(publication, monkeypatch):
-    import fakeredis
-
     from hooks.context import blocker_window
     from scripts.swarm import panic, publish, store
     from scripts.swarm.store import RedisStore, SwarmError
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr(store, "redis_client", lambda environ=None: fake)
     panic.engage(RedisStore(fake), "swarm", "60 errors in the last hour", False, [], 0)
     with pytest.raises(SwarmError) as refused:
@@ -2570,12 +2585,11 @@ def test_lab_publication_records_its_head_and_wait_before_polling(
 ) -> None:
     from typing import Any
 
-    import fakeredis
-
     from hooks.context import swarm_heartbeat
     from scripts.swarm import cli, idle, pr_wait, publish, waits
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store: Any = SimpleNamespace(redis=redis, agents=lambda slug: [publication.agent])
     monkeypatch.setattr(pr_wait, "time", SimpleNamespace(time=lambda: 2.0))
     monkeypatch.setattr(cli, "_worker", lambda store, args: publication.agent)

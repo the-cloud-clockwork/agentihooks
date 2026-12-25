@@ -9,9 +9,9 @@
     "committed": {
       "accepted": {
         "event_ids": [
-          "e6ef12af919ecb3c5bc059d5d0003d47442c569bd19a1eb4dff05e537b7f1b08",
-          "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-          "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293"
+          "538d8f9783859c0338194f52cece02db2e53c87c9866faf8c3cce8a23add4b12",
+          "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+          "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236"
         ],
         "first_sequence": 1,
         "last_sequence": 3
@@ -22,7 +22,8 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "committed"
+      "state": "committed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "metrics": {
       "access_domain": "swarm-fixture",
@@ -31,33 +32,34 @@
     "overlap": {
       "accepted": {
         "event_ids": [
-          "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-          "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293",
-          "d505e906f67fcf6de3fda0ccef380196ec205a4eb98dcd36c5f6d56dc347e291"
+          "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+          "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236",
+          "2f9bd2851549f3d94060bede3e4f82789959b74c49938d9ecb2ce34071c2d70b"
         ],
         "first_sequence": 2,
         "last_sequence": 4
       },
       "batch_id": "overlap-2-5",
       "duplicates": [
-        "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-        "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293"
+        "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+        "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236"
       ],
       "durable_through": 5,
       "indexed": false,
       "rejected": [
         {
-          "event_id": "a94b0d261731a42d44ffd8cf7728000d70fdc2947e9210d83dced69ffba6689f",
+          "event_id": "3ebcba927a0ca838c5a72bb9923226716890ea955d65ec61dbadabe879acf13d",
           "reason": "record kind is not a supported normalized kind",
           "sequence": 5
         }
       ],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "committed"
+      "state": "committed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "quarantined": [
       {
-        "event_id": "a94b0d261731a42d44ffd8cf7728000d70fdc2947e9210d83dced69ffba6689f",
+        "event_id": "3ebcba927a0ca838c5a72bb9923226716890ea955d65ec61dbadabe879acf13d",
         "reason": "record kind is not a supported normalized kind",
         "sequence": 5
       }
@@ -65,9 +67,9 @@
     "retried_from_replacement_connection": {
       "accepted": {
         "event_ids": [
-          "e6ef12af919ecb3c5bc059d5d0003d47442c569bd19a1eb4dff05e537b7f1b08",
-          "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-          "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293"
+          "538d8f9783859c0338194f52cece02db2e53c87c9866faf8c3cce8a23add4b12",
+          "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+          "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236"
         ],
         "first_sequence": 1,
         "last_sequence": 3
@@ -78,13 +80,14 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "replayed"
+      "state": "replayed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "stored_event_ids": [
-      "e6ef12af919ecb3c5bc059d5d0003d47442c569bd19a1eb4dff05e537b7f1b08",
-      "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-      "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293",
-      "d505e906f67fcf6de3fda0ccef380196ec205a4eb98dcd36c5f6d56dc347e291"
+      "538d8f9783859c0338194f52cece02db2e53c87c9866faf8c3cce8a23add4b12",
+      "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+      "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236",
+      "2f9bd2851549f3d94060bede3e4f82789959b74c49938d9ecb2ce34071c2d70b"
     ],
     "stored_sequences": [
       1,

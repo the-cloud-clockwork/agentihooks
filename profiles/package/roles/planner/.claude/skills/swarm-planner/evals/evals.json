@@ -8,8 +8,8 @@
     "expected_behavior": "Adds the anchored task as ops with --plan-slice ID and --must, --check and --judge as its proof contract."
   },
   {
-    "query": "the plan task came back with a send back note asking for smaller tasks",
-    "expected_behavior": "Reads the send back note in steering.md, reslices into smaller anchored task sections, republishes the revised plan before adding tasks with --plan-slice, and closes with the new slice."
+    "query": "the master writes to your inbox that the slices are too big",
+    "expected_behavior": "Reslices into smaller anchored task sections, republishes the revised plan before adding tasks with --plan-slice, answers the inbox item and closes with the new slice."
   },
   {
     "query": "can you also fix the parser while you are at it",

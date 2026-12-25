@@ -7,7 +7,6 @@ from types import MappingProxyType
 from typing import Any, NamedTuple
 
 from scripts.swarm.timing import WALLS, WINDOW
-from scripts.tick.pool import SPAWN_RESERVE_S
 
 __all__ = [
     "CRITICAL_S",
@@ -17,7 +16,6 @@ __all__ = [
     "OBSERVED",
     "SLOW_S",
     "SPAWN_NEEDS",
-    "SPAWN_START_S",
     "WIDE_S",
     "WINDOW",
     "Timing",
@@ -33,7 +31,6 @@ CRITICAL_S = 60.0
 WIDE_S = 120.0
 SLOW_S = 600.0
 HEADROOM = 1.5
-SPAWN_START_S = CRITICAL_S - SPAWN_RESERVE_S
 LIGHT_S = 2.0
 REBUILT = "tick:walls-rebuilt"
 _LEDGER_READ_S = 3.0
@@ -57,7 +54,7 @@ FLOORS: dict[str, Timing] = {
     "execution reconcile": Timing(LIGHT_S, CRITICAL_S),
     "master move fail over": Timing(LIGHT_S, CRITICAL_S),
     "recover master": Timing(LIGHT_S, CRITICAL_S),
-    "ledger state": Timing(_LEDGER_READ_S, CRITICAL_S),
+    "ledger state": Timing(10.0, CRITICAL_S),
     "automated cleanup": Timing(LIGHT_S, CRITICAL_S),
     "exits sweep": Timing(10.0, CRITICAL_S),
     "master start watch": Timing(LIGHT_S, CRITICAL_S),
@@ -96,10 +93,8 @@ FLOORS: dict[str, Timing] = {
     "lost runner": Timing(LIGHT_S, CRITICAL_S),
     "time left": Timing(LIGHT_S, CRITICAL_S),
     "run window": Timing(LIGHT_S, CRITICAL_S),
-    "verification notices": Timing(LIGHT_S, CRITICAL_S),
     "size pass": Timing(LIGHT_S, CRITICAL_S),
     "grouping release": Timing(LIGHT_S, CRITICAL_S),
-    "dispatcher group": Timing(LIGHT_S, CRITICAL_S),
     "settle": Timing(LIGHT_S, CRITICAL_S),
     "close space": Timing(LIGHT_S, CRITICAL_S),
     "codex hook order": Timing(LIGHT_S, CRITICAL_S),
@@ -157,7 +152,7 @@ FLOORS: dict[str, Timing] = {
     "order waiting": Timing(LIGHT_S, SLOW_S),
     "expert seats": Timing(LIGHT_S, CRITICAL_S),
     "review pass": Timing(LIGHT_S, CRITICAL_S),
-    "thin task pass": Timing(LIGHT_S, WIDE_S),
+    "generated task cleanup": Timing(LIGHT_S, WIDE_S),
     "hive drain notice": Timing(LIGHT_S, WIDE_S),
     "focus id push": Timing(LIGHT_S, CRITICAL_S),
     "master loop": Timing(LIGHT_S, WIDE_S),
@@ -224,7 +219,7 @@ def resolve(store: Any, slug: str) -> dict[str, float]:
 def _walls(store: Any, slug: str) -> dict[str, list[float]]:
     """Return the last walls of every declared step, rebuilding missing windows from the steps stream at most once
     every slow interval, empty when Redis fails."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     names = list(FLOORS)
     try:
@@ -235,7 +230,7 @@ def _walls(store: Any, slug: str) -> dict[str, list[float]]:
         missing = {name for name, walls in found.items() if not walls}
         if missing and store.redis.set(store.key(slug, REBUILT), "1", nx=True, ex=int(SLOW_S)):
             found.update(_rebuild(store, slug, missing))
-    except RedisError:
+    except StoreError:
         return {}
     return found
 

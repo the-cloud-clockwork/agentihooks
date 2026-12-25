@@ -1,0 +1,19 @@
+{
+  "id": "fastmcp-text-names-exist",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4b",
+  "behaviour": "Every FastMCP and MCP SDK name, call and keyword in the FastMCP manifesto, the fastmcp-build skill and its server template exists in the installed release, every name the migration page calls gone is gone, the migration page pins what the package pins, every Python example runs and each tool in one is annotated with its arguments described, and the server template answers, refuses and cuts a long result.",
+  "seam": "the package texts against the installed fastmcp and mcp packages, and the template's build_server through fastmcp.Client",
+  "tests": [
+    "tests/profiles/test_fastmcp_text_names.py::test_every_name_in_the_prose_exists",
+    "tests/profiles/test_fastmcp_text_names.py::test_every_bare_argument_and_field_in_the_prose_exists",
+    "tests/profiles/test_fastmcp_text_names.py::test_a_planted_false_argument_is_found",
+    "tests/profiles/test_fastmcp_text_names.py::test_every_import_call_and_keyword_in_the_examples_exists",
+    "tests/profiles/test_fastmcp_text_names.py::test_every_name_the_migration_page_calls_gone_is_gone",
+    "tests/profiles/test_fastmcp_text_names.py::test_a_planted_false_name_is_found",
+    "tests/profiles/test_fastmcp_text_names.py::test_every_example_runs",
+    "tests/profiles/test_fastmcp_text_names.py::test_every_example_tool_carries_annotations_and_describes_its_arguments",
+    "tests/profiles/test_fastmcp_text_names.py::test_the_migration_page_pins_what_the_package_pins",
+    "tests/profiles/test_fastmcp_text_names.py::test_the_server_template_answers_and_refuses"
+  ]
+}

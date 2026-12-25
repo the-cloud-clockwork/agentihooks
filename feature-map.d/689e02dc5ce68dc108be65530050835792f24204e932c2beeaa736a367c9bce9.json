@@ -1,23 +1,20 @@
 {
   "id": "slave-master-authority",
   "origin": "inventory",
-  "behaviour": "Every check that admits only the master lane admits the slave lane too: the master or operator check behind verdict, panic, merge priority, execution classification and reindex, the swarm panel controls through the clearance holder, queueing without a task claim, the resume or fresh decision on a local or kubernetes seat, plan and enhancement review and task grading. A routed master or slave spawn or resume joins the ledger as orchestrator, so the slave answers questions, writes focus and freezes, adds master artifacts and records outage evidence as a real orchestrator, and the ledger names the master, not the slave, as its owner when both are orchestrators. A worker is still refused.",
-  "seam": "scripts.swarm.cli._master_or_operator, scripts.swarm.cli._hotfix_master, scripts.swarm.cli.cmd_restore_decision, scripts.swarm.clearance.holder, scripts.swarm.plan_review.refusal, scripts.swarm.enhance_review.review, scripts.swarm_v2.api.recovery.RecoveryAPI, scripts.swarm_v2.runtime.routed.RoutedRuntime, scripts.swarm_ledger.ledger_answer, scripts.swarm_ledger.ledger_authority.refusal, scripts.swarm_ledger.ledger_artifacts.refusal, scripts.swarm_ledger.ledger_agent_ops, scripts.swarm_ledger.ledger_enhancement.apply, scripts.swarm_ledger.ledger_gate.orchestrator",
+  "behaviour": "Every check that admits only the master lane admits the slave lane too: the master or operator check behind verdict, panic, merge priority, execution classification and reindex, the swarm panel controls through the clearance holder, queueing without a task claim, and the resume or fresh decision on a local or kubernetes seat. A routed master or slave spawn or resume joins the ledger as orchestrator, so the slave answers questions, writes focus and freezes, adds master artifacts and records outage evidence as a real orchestrator, and the ledger names the master, not the slave, as its owner when both are orchestrators. A worker is still refused.",
+  "seam": "scripts.swarm.cli._master_or_operator, scripts.swarm.cli._hotfix_master, scripts.swarm.cli.cmd_restore_decision, scripts.swarm.clearance.holder, scripts.swarm_v2.api.recovery.RecoveryAPI, scripts.swarm_v2.runtime.routed.RoutedRuntime, scripts.swarm_ledger.ledger_answer, scripts.swarm_ledger.ledger_authority.refusal, scripts.swarm_ledger.ledger_artifacts.refusal, scripts.swarm_ledger.ledger_agent_ops, scripts.swarm_ledger.ledger_gate.orchestrator",
   "tests": [
     "tests/swarm/test_slave_authority.py::test_the_slave_passes_every_master_or_operator_check",
     "tests/swarm/test_slave_authority.py::test_an_engineer_still_fails_the_master_or_operator_check",
     "tests/swarm/test_slave_authority.py::test_the_slave_uses_each_swarm_control",
     "tests/swarm/test_slave_authority.py::test_the_slave_queues_without_a_task_claim",
     "tests/swarm/test_slave_authority.py::test_the_slave_chooses_resume_or_fresh",
-    "tests/swarm/test_slave_authority.py::test_the_slave_reviews_a_plan_at_delegate_autonomy",
-    "tests/swarm/test_slave_authority.py::test_the_slave_reviews_a_closed_enhancement",
     "tests/swarm/test_slave_authority.py::test_the_slave_chooses_resume_or_fresh_on_a_kubernetes_seat",
     "tests/swarm/test_slave_authority.py::test_a_routed_master_or_slave_spawn_joins_the_ledger_as_orchestrator",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_slave_joins_as_orchestrator_and_answers_a_ledger_question",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_slave_may_join_as_orchestrator",
-    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_adds_a_master_artifact_and_records_outage_evidence",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_writes_a_focus",
     "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_ledger_owner_is_the_master_when_master_and_slave_are_both_orchestrators",
-    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_slave_grades_a_task"
+    "tests/swarm_ledger/test_slave_ledger_authority.py::test_the_joined_slave_adds_a_master_artifact_and_records_an_over_cap_decision"
   ]
 }

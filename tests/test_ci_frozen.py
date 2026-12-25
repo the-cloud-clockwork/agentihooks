@@ -120,6 +120,8 @@ def test_landing_refuses_invalid_stored_candidates(tmp_path: Path, fault: str) -
         ci_frozen.land(root, WORKFLOW, blob, "dev")
     if fault == "unaccepted":
         assert str(exc.value) == f"Candidate not announced for {WORKFLOW}: {blob}"
+    if fault == "corrupted":
+        assert str(exc.value) == f"Stored candidate does not match announced blob: {blob}"
     assert (root / WORKFLOW).read_bytes() == before
 
 
@@ -213,6 +215,20 @@ def test_cli_reuses_an_announcement_and_lands_from_committed_bytes(tmp_path, mon
     assert gate_protected._frozen_problems(root, f"{announcement}^", f"{announcement}^", landing)
 
 
+@pytest.mark.feature("frozen-candidate-announces-a-rollback")
+def test_announcing_an_earlier_revision_again_lists_it_last(tmp_path: Path) -> None:
+    from scripts import ci_frozen
+
+    root = frozen_repo(tmp_path)
+    earlier = tmp_path / "earlier.yml"
+    earlier.write_bytes((root / WORKFLOW).read_bytes())
+    candidate = tmp_path / "reviewed.yml"
+    candidate.write_bytes(CONTENT)
+    newer = ci_frozen.announce(root, WORKFLOW, candidate)
+    older = ci_frozen.announce(root, WORKFLOW, earlier)
+    assert json.loads((root / gate_protected.FROZEN).read_bytes())[WORKFLOW] == [older, newer, older]
+
+
 def test_yaml_candidate_lands_with_default_integration_base_from_nested_directory(tmp_path, monkeypatch):
     from scripts import ci_frozen
 
@@ -278,6 +294,9 @@ def test_cli_help_names_gate_files(capsys: pytest.CaptureFixture[str], action: s
         assert " ".join(help_text.split("\n\n")[1].split()) == (
             "Announce exact frozen gate file bytes, then land them after the announcement merges."
         )
+        listing = " ".join(help_text.split())
+        assert "announce Commit the registry and stored candidate in an announcement PR." in listing
+        assert "land Restore an accepted candidate from the integration branch." in listing
 
 
 @pytest.mark.feature("frozen-candidate-command-gate-file-names")

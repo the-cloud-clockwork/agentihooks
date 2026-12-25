@@ -9,8 +9,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import LockError, LockNotOwnedError, RedisError, WatchError
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
@@ -19,6 +17,7 @@ from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import BOOT_CLOCK, boot_s
+from scripts.storage.errors import Changed, LockFailed, LockLost, StoreError, StoreGone
 from scripts.swarm import store
 from tests.events.nats_server import running
 
@@ -29,10 +28,11 @@ OPENED_WITHOUT_NATS = """
 import sys
 sys.modules["nats"] = None
 import redis
+from scripts.storage.errors import StoreGone
 from scripts.swarm import store
 try:
     client = store._pooled_client(redis.Redis.from_url, "redis://127.0.0.1:1/0", 0)
-except ModuleNotFoundError as error:
+except StoreGone as error:
     print(type(error).__name__)
 else:
     print(type(client).__name__, "scripts.inbox.record_client" in sys.modules)
@@ -85,7 +85,7 @@ class Plain(dict[str, str]):
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize(
     ("setting", "answer"),
-    [(None, "Redis False"), ("redis", "Redis False"), ("records", "ModuleNotFoundError")],
+    [(None, "Redis False"), ("redis", "Redis False"), ("records", "StoreGone")],
 )
 def test_the_client_is_plain_redis_while_the_setting_is_off(setting: str | None, answer: str) -> None:
     environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
@@ -134,7 +134,7 @@ def test_a_watched_key_that_changed_stops_the_transaction_whatever_part_of_it_ch
             write()
             pipe.multi()
             pipe.set("done", key)
-            with pytest.raises(WatchError):
+            with pytest.raises(Changed):
                 pipe.execute()
     assert client.get("done") is None and client.hget("big", "f7") == "other"
     with client.pipeline() as pipe:
@@ -202,9 +202,10 @@ def test_the_sweep_drops_only_the_parts_no_key_uses(
     sweeper = record_sweep.Sweeper(records)
     assert sweeper.sweep() == record_sweep.Swept(800, 200, False)
     monkeypatch.setattr(record_sweep, "UNNAMED_MS", -1)
-    assert sweeper.sweep() == record_sweep.Swept(800, 600, False)
-    assert sweeper.sweep() == record_sweep.Swept(800, 0, False)
-    assert (client.hgetall("a:kept"), client.lrange("a:list", 0, -1)) == whole
+    assert sweeper.sweep() == record_sweep.Swept(600, 600, False)
+    assert sweeper.sweep() == record_sweep.Swept(0, 0, False)
+    unread = StoreClient(None, lambda: records)
+    assert (unread.hgetall("a:kept"), unread.lrange("a:list", 0, -1)) == whole
     assert len(records.notes(record_layout.PARTS)) == 600 + 2 + 400
 
 
@@ -233,13 +234,13 @@ def test_a_step_sees_its_own_changes_and_stores_nothing_when_it_raises(client: S
     def move(redis: Commands) -> int:
         redis.rpush("to", redis.lpop("from"))
         if redis.llen("to") > 1:
-            raise RedisError("refused")
+            raise StoreError("refused")
         return redis.llen("from")
 
     client.rpush("from", "a", "b")
     script = Script("unused", ("from", "to"))
     assert step(client, move, script) == 1
-    with pytest.raises(RedisError, match="refused"):
+    with pytest.raises(StoreError, match="refused"):
         step(client, move, script)
     assert client.lrange("from", 0, -1) == ["b"] and client.lrange("to", 0, -1) == ["a"]
     with client.pipeline() as pipe:
@@ -265,12 +266,12 @@ def test_a_scan_lists_live_keys_by_pattern_and_type(client: StoreClient) -> None
 @pytest.mark.feature("swarm-record-store")
 def test_a_lock_is_held_by_one_and_ends_by_itself(client: StoreClient) -> None:
     with client.lock("lock", timeout=30, blocking_timeout=1):
-        with pytest.raises(LockError), client.lock("lock", timeout=30, blocking_timeout=0.2):
+        with pytest.raises(LockFailed), client.lock("lock", timeout=30, blocking_timeout=0.2):
             pass
     ended = client.lock("lock", timeout=0.2, blocking_timeout=1)
     assert ended.acquire()
     with client.lock("lock", timeout=30, blocking_timeout=5) as after:
-        with pytest.raises(LockNotOwnedError):
+        with pytest.raises(LockLost):
             ended.release()
         assert client.get("lock") == after.token
 
@@ -301,7 +302,7 @@ def test_a_command_waits_while_the_keys_move_and_then_runs_where_they_are(
     assert redis.get("where") == "redis" and moving.get("where") == "records"
     gate(records, HELD)
     monkeypatch.setattr(record_client, "HELD_S", 0.3)
-    with pytest.raises(RedisConnectionError, match="moving"):
+    with pytest.raises(StoreGone, match="moving"):
         moving.get("where")
     gate(records, ON_REDIS)
     assert moving.get("where") == "redis"
@@ -315,9 +316,9 @@ def test_a_missing_bucket_is_refused_and_one_without_a_gate_means_redis(url: str
     bus = open_bus(BusConfig(backend="nats", url=url))
     try:
         lost = StoreClient(redis, lambda: Answering(bus, "swarm-never-made"))
-        with pytest.raises(RedisConnectionError, match="stream not found"):
+        with pytest.raises(StoreGone, match="stream not found"):
             lost.get("where")
-        with pytest.raises(RedisConnectionError, match="stream not found"):
+        with pytest.raises(StoreGone, match="stream not found"):
             lost.set("where", "written")
     finally:
         bus.close()

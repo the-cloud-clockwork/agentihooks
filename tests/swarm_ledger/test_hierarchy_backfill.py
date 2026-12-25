@@ -197,13 +197,13 @@ def test_recorded_ledger_copy_reports_the_known_conflicts_then_has_zero_drift(tm
     assert report["after"] == {
         "plans": 19,
         "phases": 76,
-        "slices": 251,
+        "slices": 250,
         "tasks": 1233,
-        "nodes": 1579,
+        "nodes": 1578,
         "dependencies": 1195,
         "phases_in_plans": 76,
         "tasks_in_phases": 1233,
-        "tasks_in_slices": 262,
+        "tasks_in_slices": 261,
     }
     assert repo.export_document(SLUG) == before
     result = hierarchy_backfill.backfill(repo, SLUG, "planner", apply=True)
@@ -477,6 +477,34 @@ def test_preview_places_every_legacy_shape_and_reports_each_conflict_in_order():
         "tasks_in_phases": 19,
         "tasks_in_slices": 12,
     }
+
+
+@pytest.mark.feature("plan-shared-slice-own-document")
+@pytest.mark.parametrize("held", [{}, {"slice": "slices/kept.s1"}])
+def test_backfill_gives_only_a_task_on_its_phase_plan_the_slice_record_of_that_plan(held: dict[str, str]) -> None:
+    own = "http://h/a/own.md"
+    links = {"none": "", "artifact": KEPT, "issue": U1, "unpublished": BAD, "own-artifact": own, "own-issue": U2}
+    row = {"title": "", "phase": "p1", "plan_slice": "s1", "plan_lines": "1-2"}
+    doc = {
+        "plans": [
+            {"id": "kept", "title": "Kept", "artifact": KEPT, "url": U1},
+            {"id": "own", "title": "Own", "artifact": own, "url": U2},
+        ],
+        "slices": [{"id": "kept.s1", "phase": "phases/p1", "anchor": "s1", "lines": "1-2"}],
+        "phases": [{"id": "p1", "title": "Build", "plan": "plans/kept", "plan_ref": {"artifact": KEPT}}],
+        "tasks": [{**row, **held, "id": name, "plan_url": link} for name, link in links.items()],
+    }
+    after, report = hierarchy_backfill.preview(doc, SLUG)
+    assert {task["id"]: task.get("slice") for task in after["tasks"]} == {
+        **dict.fromkeys(("none", "artifact", "issue", "unpublished"), "slices/kept.s1"),
+        **dict.fromkeys(("own-artifact", "own-issue")),
+    }
+    assert after["slices"] == doc["slices"]
+    assert report["refused"] == ""
+    dropped = [(row["item"], row["before"], row["after"]) for row in report["conflicts"] if row["kind"] == "task_slice"]
+    owners = ("own-artifact", "own-issue") if held else ()
+    assert dropped == [(f"tasks/{name}", "slices/kept.s1", "") for name in owners]
+    assert hierarchy_backfill.preview(after, SLUG)[0] == after
 
 
 def test_preview_fills_collections_an_old_document_never_stored():

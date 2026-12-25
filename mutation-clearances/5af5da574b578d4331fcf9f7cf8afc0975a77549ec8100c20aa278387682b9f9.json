@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__backfill:65c51257ec547216179c160d2026130a45fad7fd0b856724af08bd5a4c2528ec": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: Immediately before this missing comprehension, terminal exhausts zip(urls, entries, strict=True) over these same two stable lists. Any length mismatch therefore already raises before the mutated expression. If execution reaches this line, both lists have equal lengths, so removing strict changes neither pairings nor missing. StateStore implementations also answer one entry per key."
+  }
+}

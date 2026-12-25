@@ -3,6 +3,7 @@
 import re
 from collections.abc import Callable
 
+import pytest
 from playwright.sync_api import expect
 
 from tests.swarm_ledger.test_swarm_layout import Page, browser, open_page, status
@@ -48,12 +49,14 @@ def dismiss(page: Page, what: str) -> None:
     button.click()
 
 
+@pytest.mark.browser
 def test_a_failed_command_row_survives_a_later_accepted_command(open_page: OpenPage) -> None:
     rows = [QUOTA_FAILED, {"id": "b", "command": "swarm", "argv": ["pause"], "state": "accepted", "error": ""}]
     page = open_page(status(commands=rows), width=1920)
     assert note(page) == QUOTA_TEXT
 
 
+@pytest.mark.browser
 def test_a_failed_control_survives_another_accepted_control_and_clears_on_dismiss(open_page: OpenPage) -> None:
     page = open_page(status(), width=1920)
     fail_controls(page, "queue unavailable")
@@ -68,6 +71,7 @@ def test_a_failed_control_survives_another_accepted_control_and_clears_on_dismis
     assert not page.tab.locator("#swarm-note").is_visible()
 
 
+@pytest.mark.browser
 def test_a_failed_control_clears_when_the_same_control_succeeds(open_page: OpenPage) -> None:
     page = open_page(status(), width=1920)
     fail_controls(page, "queue unavailable")
@@ -79,6 +83,7 @@ def test_a_failed_control_clears_when_the_same_control_succeeds(open_page: OpenP
     assert page.puts == [{"action": "stop"}]
 
 
+@pytest.mark.browser
 def test_a_failed_command_row_clears_when_a_later_row_of_the_same_control_is_accepted(open_page: OpenPage) -> None:
     rows = [
         QUOTA_FAILED,
@@ -89,6 +94,7 @@ def test_a_failed_command_row_clears_when_a_later_row_of_the_same_control_is_acc
     assert note(page) == "Could not pause the swarm: lease is stale. Try again or ask the master."
 
 
+@pytest.mark.browser
 def test_two_failures_show_together_until_each_is_dismissed(open_page: OpenPage) -> None:
     rows = [
         QUOTA_FAILED,
@@ -100,6 +106,7 @@ def test_two_failures_show_together_until_each_is_dismissed(open_page: OpenPage)
     assert note(page) == QUOTA_TEXT
 
 
+@pytest.mark.browser
 def test_a_dismissed_command_row_stays_dismissed_when_the_line_redraws(open_page: OpenPage) -> None:
     page = open_page(status(commands=[QUOTA_FAILED]), width=1920)
     dismiss(page, "refresh quota")
@@ -108,6 +115,7 @@ def test_a_dismissed_command_row_stays_dismissed_when_the_line_redraws(open_page
     assert note(page) == ""
 
 
+@pytest.mark.browser
 def test_a_dismissed_command_row_stays_dismissed_after_a_reload(open_page: OpenPage) -> None:
     page = open_page(status(commands=[QUOTA_FAILED]), width=1920)
     dismiss(page, "refresh quota")
@@ -116,6 +124,7 @@ def test_a_dismissed_command_row_stays_dismissed_after_a_reload(open_page: OpenP
     assert note(page) == ""
 
 
+@pytest.mark.browser
 def test_a_failed_quota_refresh_clears_when_the_refresh_succeeds(open_page: OpenPage) -> None:
     page = open_page(status(), width=1920)
     fail_controls(page, "quota reader timed out")
@@ -126,6 +135,7 @@ def test_a_failed_quota_refresh_clears_when_the_refresh_succeeds(open_page: Open
     wait_note(page, "text === ''")
 
 
+@pytest.mark.browser
 def test_a_failed_capacity_row_is_named_apply_and_survives_an_accepted_autonomy_set(open_page: OpenPage) -> None:
     rows = [
         {"id": "a", "command": "swarm", "argv": ["set", "max-eng=4"], "state": "failed", "error": "lease is stale"},

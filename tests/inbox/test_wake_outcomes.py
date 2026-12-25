@@ -68,9 +68,9 @@ def test_a_hive_that_stopped_reporting_records_why_the_wake_failed(
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     local = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1")
     item = inbox.send(MASTER_NAME, local.name, "review my diff")
     herdr = Broken({"p1": "idle"})
@@ -84,9 +84,9 @@ def test_a_failed_pane_prompt_records_its_reason_once_and_the_wake_stays_unspent
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     codex = AgentRecord("sw-eng-2", "eng", "t2", pane_id="p2", harness="codex")
     item = inbox.send(MASTER_NAME, codex.name, "review mine")
     actions = wake.wake_now(inbox, "sw", [codex], Broken({"p2": "idle"}), item.created_at + 1, W)
@@ -99,9 +99,9 @@ def test_a_codex_pane_that_cannot_be_prompted_when_mail_lands_records_why() -> N
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_an_immediate_wake_and_a_failed_one_both_reach_the_tick_log() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     ready = AgentRecord("sw-eng-2", "eng", "t2", pane_id="p2", harness="codex")
     hung = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1", harness="codex")
     first = inbox.send(MASTER_NAME, ready.name, "review mine")
@@ -116,9 +116,9 @@ def test_an_immediate_wake_and_a_failed_one_both_reach_the_tick_log() -> None:
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_a_failed_wake_and_a_wake_in_one_pass_both_reach_the_tick_log() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     hung = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1")
     ready = AgentRecord("sw-eng-2", "eng", "t2", pane_id="p2")
     first = inbox.send(MASTER_NAME, hung.name, "review my diff")
@@ -132,14 +132,14 @@ def test_a_failed_wake_and_a_wake_in_one_pass_both_reach_the_tick_log() -> None:
 
 @pytest.mark.feature("inbox-wake-outcomes-recorded")
 def test_a_prompt_failure_with_no_message_is_named_by_its_type() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     class Silent(FakeHerdr):
         def prompt(self, agent: Any, text: str) -> None:
             raise TimeoutError
 
     local = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1")
-    why = wake._try_wake(fakeredis.FakeRedis(decode_responses=True), "sw", Silent({"p1": "idle"}), local)
+    why = wake._try_wake(StoreDouble(), "sw", Silent({"p1": "idle"}), local)
     assert why == f"herdr could not prompt {local.name}: TimeoutError"
 
 

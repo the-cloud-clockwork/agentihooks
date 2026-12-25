@@ -26,9 +26,9 @@ SLUG = "opmail-2026-01-01"
 
 @pytest.fixture
 def inbox(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    box = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr("scripts.inbox.store.connect", lambda environ=None: box)
     monkeypatch.setattr(seen, "marks_for", lambda slug, environ=None: seen.SeenMarks(box.redis))

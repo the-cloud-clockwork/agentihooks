@@ -14,8 +14,8 @@
           "lesson_id": "lesson-shared",
           "state": "revalidated",
           "support": [
-            "symbol",
-            "kernel"
+            "kernel",
+            "symbol"
           ],
           "text": "Retry a locked catalog write instead of failing the ingest."
         }
@@ -60,9 +60,9 @@
           "lesson_id": "lesson-shared",
           "state": "inferred",
           "support": [
+            "kernel",
             "lock",
-            "symbol",
-            "kernel"
+            "symbol"
           ],
           "text": "Retry a locked catalog write instead of failing the ingest."
         }

@@ -23,11 +23,13 @@ def chromium(browsers_path, monkeypatch):
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", browsers_path)
 
 
+@pytest.mark.browser
 def test_the_command_prints_the_report_and_exits_zero_when_clean(chromium, capsys):
     assert sanity.main([str(AUDIT)]) == 0
     assert json.loads(capsys.readouterr().out) == {AUDIT.name: []}
 
 
+@pytest.mark.browser
 def test_the_command_exits_one_on_any_failure(chromium, tmp_path, capsys):
     broken = tmp_path / "broken.json"
     broken.write_text("{")
@@ -35,6 +37,7 @@ def test_the_command_exits_one_on_any_failure(chromium, tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == {AUDIT.name: [], "broken.json": ["the viewer rendered nothing"]}
 
 
+@pytest.mark.browser
 def test_the_pages_option_grades_the_given_page_folder_instead_of_its_own(
     chromium: None, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

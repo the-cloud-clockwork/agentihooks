@@ -1,5 +1,5 @@
 import json
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -12,15 +12,14 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def setup(monkeypatch):
-    import fakeredis
-
-    from scripts.hive.orders import Consumer, LaunchOrder, Orders, carried
+    from scripts.hive.orders import Consumer, Orders, Start, carried
     from scripts.swarm import launch_check, lease
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.base import Outcome, Status
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     held = lease.acquire(store, "fixture", "controller")
@@ -40,7 +39,7 @@ def setup(monkeypatch):
         ),
     )
     redis.set("prompt", json.dumps(carried("fixture", {"id": "task", "description": "launch this task"}, "opening")))
-    order = LaunchOrder(
+    order = Start(
         "fixture",
         agent.execution_id,
         agent.generation,
@@ -85,9 +84,7 @@ def setup(monkeypatch):
 
 
 def test_order_ack_and_live_execution(setup):
-    item = setup.orders.send("host", setup.order)
-    assert setup.redis.xrange(setup.orders.stream("host"))[0][0] == item
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "live"
     assert ack.failure == ""
@@ -121,7 +118,6 @@ def test_order_ack_and_live_execution(setup):
         "effort": config.effort_min,
         "overlays": [],
     }
-    assert not setup.redis.xrange(setup.orders.stream("host"))
 
 
 @pytest.mark.feature("remote-control-token-fallback-reason")
@@ -131,8 +127,7 @@ def test_a_hive_ack_carries_the_remote_control_its_launch_recorded(setup):
     off = {"state": "off", "detail": "subscription token fallback"}
     placed = replace(setup.runtime.spawn.return_value.value, remote_control=off)
     setup.runtime.spawn.return_value = Outcome("spawn", Status.OK, "local", placed)
-    setup.orders.send("host", setup.order)
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(setup.order)
     assert setup.orders.ack(setup.order).execution["remote_control"] == off
 
 
@@ -141,8 +136,7 @@ def test_a_hive_ack_carries_the_remote_control_its_launch_recorded(setup):
 )
 def test_refusal_never_launches(setup, field, value, failure):
     order = replace(setup.order, **{field: value})
-    setup.orders.send("host", order)
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(order)
     ack = setup.orders.ack(order)
     assert ack.status == "failed"
     assert ack.failure == failure
@@ -151,26 +145,22 @@ def test_refusal_never_launches(setup, field, value, failure):
 
 
 def test_replay_returns_the_same_ack_without_another_launch(setup):
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     assert setup.orders.ack(setup.order) == ack
     setup.runtime.spawn.assert_called_once()
     setup.consumer.apply = Mock(side_effect=AssertionError("finished order was applied"))
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
 
 
 def test_crashed_launch_is_ambiguous_and_never_relaunched(setup):
     setup.runtime.spawn.side_effect = KeyboardInterrupt
-    setup.orders.send("host", setup.order)
     with pytest.raises(KeyboardInterrupt):
-        setup.consumer.poll()
+        setup.consumer.begin(setup.order)
     setup.runtime.spawn.side_effect = None
     setup.redis.hset(setup.orders.receipt(setup.order), "started", "1")
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.failure == "ambiguous"
@@ -189,30 +179,44 @@ def test_a_launch_order_outliving_a_day_starts_once_after_a_crash_before_its_ack
     monkeypatch.setattr(lease, "now_ms", lambda store: now[0])
     monkeypatch.setattr(lease, "require_epoch", lambda store, slug, epoch: None)
     order = replace(setup.order, expires_at=sent + 2 * RECEIPT_SECONDS * 1000)
-    setup.orders.send("host", order)
     finish = setup.consumer.orders.finish
     monkeypatch.setattr(setup.consumer.orders, "finish", Mock(side_effect=KeyboardInterrupt))
     with pytest.raises(KeyboardInterrupt):
-        setup.consumer.poll()
+        setup.consumer.begin(order)
     monkeypatch.setattr(setup.consumer.orders, "finish", finish)
     receipt = setup.orders.receipt(order)
     if 0 <= setup.redis.ttl(receipt) <= RECEIPT_SECONDS:
         setup.redis.delete(receipt)
     now[0] = sent + RECEIPT_SECONDS * 1000 + 1000
-    setup.consumer.poll()
+    setup.consumer.begin(order)
     setup.runtime.spawn.assert_called_once()
     assert setup.redis.hexists(receipt, "started")
 
 
-def test_wrong_host_cannot_admit_execution(setup, capsys):
-    from scripts.hive.orders import Consumer
+@pytest.mark.feature("controller-places-starts-to-claim")
+def test_the_launch_order_path_is_gone() -> None:
+    from scripts.hive.orders import Consumer, Orders
 
-    item = setup.orders.send("other", setup.order)
-    Consumer(setup.redis, "other", setup.runtime).poll()
-    assert capsys.readouterr().err == f"hive other dropped launch order {item}: identity\n"
-    assert not setup.redis.xrange(setup.orders.stream("other"))
-    assert setup.orders.ack(setup.order) is None
-    assert not setup.redis.xrange(setup.orders.stream("other"))
+    assert not {"send", "stream"} & set(dir(Orders))
+    assert not {"poll", "consume"} & set(dir(Consumer))
+    root = Path(__file__).parents[2]
+    old = ("Launch" + "Order", "send" + "_order", "poll" + "_orders", "controller-launch" + "-orders")
+    held = [
+        f"{path.relative_to(root)}: {name}"
+        for package in ("scripts", "hooks")
+        for path in (root / package).rglob("*.py")
+        for name in old
+        if name in path.read_text(encoding="utf-8")
+    ]
+    assert held == []
+
+
+def test_wrong_host_cannot_admit_execution(setup):
+    from scripts.hive.orders import Ack, Consumer
+
+    start = replace(setup.order, hive="other")
+    Consumer(setup.redis, "other", setup.runtime).begin(start)
+    assert setup.orders.ack(start) == Ack("failed", {}, "identity")
     setup.runtime.spawn.assert_not_called()
 
 
@@ -220,8 +224,7 @@ def test_runtime_failure_is_typed(setup):
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
     setup.runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail="no launch slot")
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.target == {}
@@ -230,8 +233,7 @@ def test_runtime_failure_is_typed(setup):
 
 def test_missing_prompt_is_refused(setup):
     setup.redis.delete("prompt")
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.target == {}
@@ -242,28 +244,10 @@ def test_missing_prompt_is_refused(setup):
 def test_host_identity_is_immutable_after_process_binding(setup):
     from scripts.swarm.store import SwarmError
 
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     live = setup.store.execution("fixture", setup.agent.execution_id)
     with pytest.raises(SwarmError, match="immutable"):
         setup.store.put_agent("fixture", replace(live, runtime_target={**live.runtime_target, "host_id": "other"}))
-
-
-def test_daemon_consumes_orders_after_its_heartbeat(setup, monkeypatch):
-    from scripts.hive import daemon
-    from scripts.hive.orders import Consumer
-
-    monkeypatch.setattr(
-        daemon, "observe", lambda **kwargs: {"slots": {}, "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
-    )
-    monkeypatch.setattr(daemon, "execution_report", lambda *args: {"names": [], "panes": {}, "executions": {}})
-    local = Mock(return_value=setup.consumer)
-    monkeypatch.setattr(Consumer, "local", local)
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: consumer.poll())
-    setup.orders.send("host", setup.order)
-    daemon.beat(setup.redis, "host")
-    local.assert_called_once_with(setup.redis, "host")
-    assert setup.orders.ack(setup.order).status == "live"
 
 
 @pytest.mark.parametrize(
@@ -280,8 +264,7 @@ def test_daemon_consumes_orders_after_its_heartbeat(setup, monkeypatch):
 )
 def test_changed_order_identity_is_refused(setup, field, value):
     order = replace(setup.order, **{field: value})
-    setup.orders.send("host", order)
-    setup.consumer.poll()
+    setup.consumer.begin(order)
     assert setup.orders.ack(order).failure == "identity"
     setup.runtime.spawn.assert_not_called()
 
@@ -289,8 +272,7 @@ def test_changed_order_identity_is_refused(setup, field, value):
 @pytest.mark.parametrize("raw", ["not json", "[]", "{}", '{"id":"other"}'])
 def test_unusable_prompt_is_refused(setup, raw):
     setup.redis.set("prompt", raw)
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.target == {}
@@ -304,13 +286,12 @@ def test_inflight_replay_never_publishes_a_failure_over_a_live_launch(setup):
     original = setup.runtime.spawn.return_value
 
     def overlap(request):
-        assert Consumer(setup.redis, "host", setup.runtime).poll() == 1
+        Consumer(setup.redis, "host", setup.runtime).begin(setup.order)
         assert setup.orders.ack(setup.order) is None
         return original
 
     setup.runtime.spawn.side_effect = overlap
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     assert setup.orders.ack(setup.order).status == "live"
     setup.runtime.spawn.assert_called_once()
 
@@ -318,10 +299,9 @@ def test_inflight_replay_never_publishes_a_failure_over_a_live_launch(setup):
 def test_started_order_expires_at_its_deadline_without_relaunch(setup, monkeypatch):
     from scripts.swarm import lease
 
-    setup.orders.send("host", setup.order)
     setup.redis.hset(setup.orders.receipt(setup.order), "started", str(setup.order.expires_at - 60000))
     monkeypatch.setattr(lease, "now_ms", lambda store: setup.order.expires_at)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.failure == "expired"
@@ -333,64 +313,11 @@ def test_started_order_expires_at_its_deadline_without_relaunch(setup, monkeypat
 def test_finish_keeps_the_first_ack_on_the_receipt_and_no_list_of_acks(setup):
     from scripts.hive.orders import Ack
 
-    first = setup.orders.send("host", setup.order)
     live = Ack("live", {"host_id": "host"})
-    setup.orders.finish("host", first, setup.order, live)
-    second = setup.orders.send("host", setup.order)
-    setup.orders.finish("host", second, setup.order, Ack("failed", {}, "expired"))
+    setup.orders.finish(setup.order, live)
+    setup.orders.finish(setup.order, Ack("failed", {}, "expired"))
     assert setup.orders.ack(setup.order) == live
-    assert not setup.redis.xrange(setup.orders.stream("host"))
-    assert not setup.redis.exists(f"{setup.orders.stream('host')}:acks")
-
-
-@pytest.mark.feature("unread-redis-keys")
-@pytest.mark.parametrize("raw", ["not json", "{}", "[]"])
-def test_malformed_delivery_is_dropped_and_does_not_block_the_stream(setup, raw, capsys):
-    item = setup.redis.xadd(setup.orders.stream("host"), {"order": raw})
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
-    assert f"hive host dropped launch order {item}: invalid_order\n" in capsys.readouterr().err
-    assert not setup.redis.exists(f"{setup.orders.stream('host')}:acks")
-    assert not setup.redis.xrange(setup.orders.stream("host"))
-    assert setup.orders.ack(setup.order).status == "live"
-
-
-def test_missing_delivery_payload_is_dropped(setup, capsys):
-    item = setup.redis.xadd(setup.orders.stream("host"), {"bad": "payload"})
-    setup.consumer.poll()
-    assert capsys.readouterr().err == f"hive host dropped launch order {item}: invalid_order\n"
-    assert not setup.redis.xrange(setup.orders.stream("host"))
-
-
-def test_a_delivery_redis_refuses_is_dropped_as_refused_and_leaves_the_stream(setup, monkeypatch, capsys):
-    from redis.exceptions import NoPermissionError
-
-    item = setup.orders.send("host", setup.order)
-
-    def refuse(order):
-        raise NoPermissionError("No permissions to access a key")
-
-    monkeypatch.setattr(setup.consumer, "apply", refuse)
-    assert setup.consumer.poll() == 1
-    assert capsys.readouterr().err == f"hive host dropped launch order {item}: refused\n"
-    assert not setup.redis.xrange(setup.orders.stream("host"))
-
-
-def test_a_refused_receipt_write_for_an_acknowledged_order_still_leaves_the_stream(setup, monkeypatch, capsys):
-    from redis.exceptions import NoPermissionError
-
-    from scripts.hive.orders import Ack
-
-    item = setup.orders.send("host", setup.order)
-    setup.redis.hset(setup.orders.receipt(setup.order), "ack", json.dumps(asdict(Ack("live", {"host_id": "host"}))))
-
-    def refuse(hive, entry, order, ack):
-        raise NoPermissionError("No permissions to access a key")
-
-    monkeypatch.setattr(setup.consumer.orders, "finish", refuse)
-    assert setup.consumer.poll() == 1
-    assert capsys.readouterr().err == f"hive host dropped launch order {item}: refused\n"
-    assert not setup.redis.xrange(setup.orders.stream("host"))
+    assert [key for key in setup.redis.keys("*") if key.endswith(":acks")] == []
 
 
 @pytest.mark.parametrize("field,value", [("harness", "claude"), ("profile", "qa"), ("account", "other")])
@@ -399,8 +326,7 @@ def test_runtime_substitution_is_refused_and_terminated(setup, field, value):
     setup.runtime.spawn.return_value = replace(
         setup.runtime.spawn.return_value, value=replace(placed, **{field: value})
     )
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     assert setup.orders.ack(setup.order).failure == "identity"
     stopped = setup.runtime.terminate.call_args.args[0]
     assert stopped.execution_id == setup.agent.execution_id
@@ -481,8 +407,7 @@ def test_launch_that_crosses_expiry_is_terminated(setup, monkeypatch):
         return original
 
     setup.runtime.spawn.side_effect = delayed
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.failure == "expired"
@@ -496,7 +421,7 @@ def test_launch_that_crosses_expiry_is_terminated(setup, monkeypatch):
 def test_queued_orders_with_full_length_launches_all_acknowledge_live_inside_their_lifetime(setup, monkeypatch):
     from scripts import init_agent
     from scripts.hive import launch, orders
-    from scripts.hive.orders import LaunchOrder, carried
+    from scripts.hive.orders import Start, carried
     from scripts.swarm import lease
     from scripts.swarm.store import AgentRecord
 
@@ -519,7 +444,7 @@ def test_queued_orders_with_full_length_launches_all_acknowledge_live_inside_the
         return original
 
     setup.runtime.spawn.side_effect = full_length_launch
-    queued = []
+    placed = []
     for index in range(4):
         agent = setup.store.start_execution(
             "fixture",
@@ -537,7 +462,7 @@ def test_queued_orders_with_full_length_launches_all_acknowledge_live_inside_the
             ),
         )
         setup.redis.set(f"prompt-{index}", json.dumps(carried("fixture", {"id": f"task-{index}"}, "opening")))
-        order = LaunchOrder(
+        order = Start(
             "fixture",
             agent.execution_id,
             agent.generation,
@@ -552,11 +477,11 @@ def test_queued_orders_with_full_length_launches_all_acknowledge_live_inside_the
             sent + launch.TTL_MS,
             "host",
         )
-        queued.append((setup.orders.send("host", order), order))
-    for (item, order), started in zip(queued, (0, 15000, 40000, 90000)):
+        placed.append(order)
+    for order, started in zip(placed, (0, 15000, 40000, 90000)):
         now[0] = sent + started
-        setup.consumer.consume(item, {"order": json.dumps(asdict(order))})
-    acks = [setup.orders.ack(order) for _, order in queued]
+        setup.consumer.begin(order)
+    acks = [setup.orders.ack(order) for order in placed]
     assert [(ack.status, ack.failure) for ack in acks] == [("live", "")] * 4
     setup.runtime.terminate.assert_not_called()
 
@@ -568,8 +493,7 @@ def test_the_launch_ends_on_the_hive_clock_an_acknowledgement_margin_before_the_
     monkeypatch.setattr(lease, "now_ms", lambda store: 1_000_000)
     monkeypatch.setattr(orders, "time", SimpleNamespace(time=lambda: 5_000.0))
     order = replace(setup.order, expires_at=1_300_000)
-    setup.orders.send("host", order)
-    setup.consumer.poll()
+    setup.consumer.begin(order)
     assert setup.runtime.spawn.call_args.args[0].task["launch_until_ms"] == 5_270_000
     assert orders.ACK_MARGIN_MS == 30000
 
@@ -596,8 +520,7 @@ def test_epoch_takeover_during_launch_refuses_live_admission(setup, monkeypatch)
         return original
 
     setup.runtime.spawn.side_effect = takeover
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     assert setup.orders.ack(setup.order).failure == "refused"
     stopped = setup.runtime.terminate.call_args.args[0]
     assert stopped.execution_id == setup.agent.execution_id
@@ -611,8 +534,7 @@ def test_unqualified_process_after_spawn_is_reported_ambiguous(setup, pid, table
     placed = replace(setup.runtime.spawn.return_value.value, profile_decision={"validation": {"pid": pid}})
     setup.runtime.spawn.return_value = replace(setup.runtime.spawn.return_value, value=placed)
     setup.runtime.table.return_value = table
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.failure == "ambiguous"
@@ -626,8 +548,7 @@ def test_failed_cleanup_is_reported_ambiguous(setup):
     placed = replace(setup.runtime.spawn.return_value.value, profile="qa")
     setup.runtime.spawn.return_value = replace(setup.runtime.spawn.return_value, value=placed)
     setup.runtime.terminate.return_value = Outcome("terminate", Status.REFUSED, "local")
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     ack = setup.orders.ack(setup.order)
     assert ack.status == "failed"
     assert ack.failure == "ambiguous"
@@ -668,21 +589,12 @@ def test_the_local_order_consumer_spawns_on_the_worker_claude_cap(setup: SimpleN
 def test_order_keys_isolate_hives_and_execution_receipts(setup):
     from scripts.hive import registry
 
-    assert setup.orders.stream("host") == f"{registry.key('host')}:orders"
-    assert setup.orders.stream("other") != setup.orders.stream("host")
     assert setup.orders.receipt(replace(setup.order, slug="other")) != setup.orders.receipt(setup.order)
     assert setup.orders.store.redis is setup.redis
     assert setup.orders.receipt(replace(setup.order, hive="other")) != setup.orders.receipt(setup.order)
     assert setup.orders.receipt(setup.order) == (
         f"{registry.key('host')}:launch-orders:fixture:{setup.order.execution_id}:{setup.order.generation}"
     )
-
-
-def test_poll_consumes_only_a_bounded_batch(setup):
-    for _ in range(33):
-        setup.redis.xadd(setup.orders.stream("host"), {"order": "invalid"})
-    assert setup.consumer.poll() == 32
-    assert len(setup.redis.xrange(setup.orders.stream("host"))) == 1
 
 
 @pytest.mark.parametrize("elapsed,expected", [(299999, None), (300000, "ambiguous"), (300001, "ambiguous")])
@@ -730,7 +642,7 @@ def test_replaced_execution_is_refused_before_spawn(setup, monkeypatch, occupant
 
     current = {} if occupant is None else {setup.agent.seat: replace(setup.agent, execution_id=occupant)}
     monkeypatch.setattr(setup.consumer.store.execution_registry, "occupants", lambda slug: current)
-    with pytest.raises(SwarmError, match="^launch order names a replaced execution$"):
+    with pytest.raises(SwarmError, match="^start names a replaced execution$"):
         setup.consumer.identity(setup.order, setup.agent)
     setup.runtime.spawn.assert_not_called()
 
@@ -738,7 +650,7 @@ def test_replaced_execution_is_refused_before_spawn(setup, monkeypatch, occupant
 def test_mismatched_admission_reports_the_identity_refusal(setup):
     from scripts.swarm.store import SwarmError
 
-    with pytest.raises(SwarmError, match="^launch order does not match the admitted execution$"):
+    with pytest.raises(SwarmError, match="^start does not match the admitted execution$"):
         setup.consumer.identity(replace(setup.order, generation=9), setup.agent)
 
 
@@ -757,9 +669,8 @@ def _outside(redis, prefix):
 def test_a_joined_hive_applies_a_launch_order_writing_only_its_own_keys(setup):
     from scripts.hive import registry
 
-    setup.orders.send("host", setup.order)
     before = _outside(setup.redis, registry.key("host"))
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(setup.order)
     assert _outside(setup.redis, registry.key("host")) == before
     ack = setup.orders.ack(setup.order)
     assert ack.status == "live"
@@ -784,9 +695,8 @@ def test_a_joined_hive_acknowledges_an_unknown_execution_when_redis_denies_the_c
         raise NoPermissionError("No permissions to access a key")
 
     order = replace(setup.order, execution_id="unknown")
-    setup.orders.send("host", order)
     monkeypatch.setattr(setup.redis, "incr", denied)
-    assert setup.consumer.poll() == 1
+    setup.consumer.begin(order)
     assert setup.orders.ack(order) == Ack("failed", {}, "identity")
     setup.runtime.spawn.assert_not_called()
 
@@ -794,20 +704,10 @@ def test_a_joined_hive_acknowledges_an_unknown_execution_when_redis_denies_the_c
 def test_a_refused_launch_terminates_the_placed_pane_and_process(setup):
     placed = setup.runtime.spawn.return_value.value
     setup.runtime.spawn.return_value = replace(setup.runtime.spawn.return_value, value=replace(placed, profile="qa"))
-    setup.orders.send("host", setup.order)
-    setup.consumer.poll()
+    setup.consumer.begin(setup.order)
     stopped = setup.runtime.terminate.call_args.args[0]
     assert stopped.runtime_target == {"host_id": "host", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
     assert stopped.pane_id == "pane"
-
-
-def test_an_order_for_another_hive_does_not_hold_back_the_rest_of_the_batch(setup, capsys):
-    stray = setup.orders.send("host", replace(setup.order, hive="other"))
-    setup.orders.send("host", setup.order)
-    assert setup.consumer.poll() == 2
-    assert f"hive host dropped launch order {stray}: identity\n" in capsys.readouterr().err
-    assert setup.orders.ack(setup.order).status == "live"
-    assert not setup.redis.xrange(setup.orders.stream("host"))
 
 
 @pytest.mark.parametrize(
@@ -1017,11 +917,10 @@ def test_started_order_of_a_dead_pod_fails_restarted_at_once(setup):
     from scripts.hive.orders import Ack, Consumer
 
     setup.runtime.spawn.side_effect = KeyboardInterrupt
-    setup.orders.send("host", setup.order)
     with pytest.raises(KeyboardInterrupt):
-        Consumer(setup.redis, "host", setup.runtime, pod="old").poll()
+        Consumer(setup.redis, "host", setup.runtime, pod="old").begin(setup.order)
     assert setup.redis.hget(setup.orders.receipt(setup.order), "pod") == "old"
-    Consumer(setup.redis, "host", setup.runtime, pod="new").poll()
+    Consumer(setup.redis, "host", setup.runtime, pod="new").begin(setup.order)
     assert setup.orders.ack(setup.order) == Ack("failed", {}, "restarted")
     setup.runtime.spawn.assert_called_once()
 
@@ -1173,8 +1072,7 @@ def failed_master(setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
 @pytest.mark.feature("hive-failed-master-launch-pane")
 def test_a_failed_master_launch_closes_its_shell_before_acknowledging(failed_master: Any) -> None:
     launch = failed_master
-    launch.setup.orders.send("host", launch.order)
-    launch.consumer.poll()
+    launch.consumer.begin(launch.order)
     assert launch.state.closed == ["w5M:p3VA"]
     assert launch.state.open is False
     ack = launch.setup.orders.ack(launch.order)
@@ -1182,8 +1080,7 @@ def test_a_failed_master_launch_closes_its_shell_before_acknowledging(failed_mas
     assert ack.failure == "refused: exited before canary"
     assert ack.target == {"host_id": "host"}
     assert ack.execution == {"pane_id": "w5M:p3VA"}
-    launch.setup.orders.send("host", launch.order)
-    launch.consumer.poll()
+    launch.consumer.begin(launch.order)
     assert launch.setup.orders.ack(launch.order) == ack
     assert launch.herdr.spawn.call_count == 1
     assert launch.state.closed == ["w5M:p3VA"]
@@ -1195,8 +1092,7 @@ def test_a_failed_master_without_a_pane_keeps_its_failure(failed_master: Any) ->
 
     launch = failed_master
     launch.herdr.spawn.side_effect = SpawnError("exited before canary", harness="claude")
-    launch.setup.orders.send("host", launch.order)
-    launch.consumer.poll()
+    launch.consumer.begin(launch.order)
     ack = launch.setup.orders.ack(launch.order)
     assert (ack.status, ack.failure, ack.target, ack.execution) == ("failed", "refused: exited before canary", {}, {})
     assert launch.state.closed == []
@@ -1219,8 +1115,7 @@ def test_failed_master_cleanup_retries_after_restart_and_expiry_without_spawning
         launch.state.refused = True
     else:
         monkeypatch.setattr(launch.adapter, "terminate", Mock(side_effect=RuntimeError("cleanup unavailable")))
-    launch.setup.orders.send("host", launch.order)
-    launch.consumer.poll()
+    launch.consumer.begin(launch.order)
     assert launch.setup.orders.ack(launch.order) is None
     assert launch.state.open is True
     assert launch.state.closed == []
@@ -1230,7 +1125,7 @@ def test_failed_master_cleanup_retries_after_restart_and_expiry_without_spawning
     monkeypatch.setattr(launch.adapter, "terminate", terminate)
     monkeypatch.setattr(lease, "now_ms", Mock(return_value=launch.order.expires_at + 1))
     restarted = Consumer(launch.setup.redis, "host", launch.adapter, pod="replacement-pod")
-    restarted.poll()
+    restarted.begin(launch.order)
     assert launch.state.closed == ["w5M:p3VA"]
     ack = launch.setup.orders.ack(launch.order)
     assert (ack.status, ack.failure, ack.target, ack.execution) == (
@@ -1356,6 +1251,26 @@ def test_a_retire_cannot_follow_a_reopened_session_or_another_name(setup: Simple
     assert setup.orders.command_ack("host", order.id) == Ack("failed", {}, "recorded")
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_resume_on_a_hive_whose_clock_runs_behind_still_replaces_the_launch(setup: SimpleNamespace) -> None:
+    from scripts.hive.orders import DONE, CommandOrder
+
+    copy = replace(setup.agent, state="working", pane_id="old", launched_at=9_000)
+    setup.store.put_agent("fixture", copy)
+    assert setup.store.claim("fixture", "task", copy.name, 600_000)
+    placed = replace(setup.runtime.spawn.return_value.value, pane_id="new", launched_at=1_234)
+    setup.runtime.recover.return_value = replace(setup.runtime.spawn.return_value, value=placed)
+    order = CommandOrder(
+        "resume:1", "resume", "fixture", copy.name, copy.execution_id, copy.generation, "back", 9_000, "old"
+    )
+
+    assert setup.consumer.resume(order).status == DONE
+
+    setup.store.put_agent("fixture", copy)
+    for held in (setup.store.agents("fixture")[0], setup.store.execution("fixture", copy.execution_id)):
+        assert (held.pane_id, held.launched_at) == ("new", 9_001)
+
+
 @pytest.mark.feature("hive-command-freshness")
 @pytest.mark.parametrize("reason", ["recorded", "expired"])
 def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamespace, reason: str) -> None:
@@ -1365,10 +1280,10 @@ def test_launch_cleanup_consumes_refusal_before_a_later_reap(setup: SimpleNamesp
     launch = HiveLaunch(setup.store, "fixture", setup.held, Mock())
     receipt = setup.orders.command_receipt("host", f"reap:{setup.agent.name}:{setup.order.execution_id}")
     setup.redis.hset(receipt, mapping={"sent": "1", "ack": Ack("failed", {}, reason).encode()})
-    launch.reap(setup.order, setup.agent)
+    launch.reap(setup.agent)
     assert not setup.redis.exists(receipt)
     assert not setup.redis.xrange(setup.orders.commands("host"))
-    launch.reap(setup.order, setup.agent)
+    launch.reap(setup.agent)
     assert len(setup.redis.xrange(setup.orders.commands("host"))) == 1
 
 

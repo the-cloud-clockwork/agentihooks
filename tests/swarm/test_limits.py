@@ -15,7 +15,7 @@ import pytest
 from hooks.context import master_checkpoints
 from profiles.package.roles._guards import order_limit as guard
 from scripts import seat_brief
-from scripts.swarm import limits, prompt, runtime
+from scripts.swarm import checkpoints, limits, prompt
 
 ORDER = "I want that delivered in the next hour no prs just dev fuxking work"
 NOW = datetime(2026, 12, 22, 9, 22, 12, tzinfo=UTC)
@@ -26,7 +26,7 @@ SEATED = {"AGENTIHOOKS_SWARM": "sw"}
 @pytest.fixture(autouse=True)
 def timers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     started: list[list[str]] = []
-    monkeypatch.setattr(runtime, "SWARM_HOME", tmp_path / "swarm")
+    monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path / "swarm")
     monkeypatch.setattr(limits, "Popen", lambda command, **_: started.append(command))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "master")

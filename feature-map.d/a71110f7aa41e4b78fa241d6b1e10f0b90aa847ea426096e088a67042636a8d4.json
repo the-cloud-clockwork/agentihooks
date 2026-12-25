@@ -1,0 +1,21 @@
+{
+  "id": "login-folder-sweep",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-slot-only-login",
+  "behaviour": "The hourly cleanup removes the claude ai login folder of an ended session, and any set aside copy beside a live one, once its conversations are in the shared folder. A folder a live process runs on or names, one written to in the last ten minutes and one whose conversation the shared folder holds shorter are kept, and a run without --enforce only reports.",
+  "seam": "hooks.lifecycle.login_folders.sweep_login_folders, called by hooks.lifecycle.run.sweep",
+  "tests": [
+    "tests/lifecycle/test_login_folders.py::test_a_conversation_whose_newer_file_is_shorter_keeps_the_old_folder",
+    "tests/lifecycle/test_login_folders.py::test_a_dry_run_only_reports",
+    "tests/lifecycle/test_login_folders.py::test_a_file_a_session_made_in_its_linked_folder_moves_to_the_main_folder",
+    "tests/lifecycle/test_login_folders.py::test_a_folder_a_live_process_runs_on_stays_and_its_set_aside_copy_goes",
+    "tests/lifecycle/test_login_folders.py::test_a_folder_a_process_only_names_in_its_arguments_stays",
+    "tests/lifecycle/test_login_folders.py::test_a_folder_built_for_a_launch_still_on_its_way_stays",
+    "tests/lifecycle/test_login_folders.py::test_a_folder_rebuilt_while_the_sweep_waits_for_its_lock_stays",
+    "tests/lifecycle/test_login_folders.py::test_a_scope_elsewhere_and_a_missing_folder_sweep_nothing",
+    "tests/lifecycle/test_login_folders.py::test_a_session_that_starts_during_the_sweep_keeps_its_folder",
+    "tests/lifecycle/test_login_folders.py::test_an_ended_old_copy_goes_once_its_conversations_are_in_the_shared_folder",
+    "tests/lifecycle/test_login_folders.py::test_removing_a_linked_folder_leaves_what_it_links_to",
+    "tests/lifecycle/test_login_folders.py::test_the_hourly_sweep_reports_login_folders_with_its_scope_and_action"
+  ]
+}

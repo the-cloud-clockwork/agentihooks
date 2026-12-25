@@ -17,6 +17,18 @@ IMAGES = ("swarm-image.yml", "swarm-node-image.yml", "ci-lab-image.yml")
 TAG = {"event_name": "release", "ref": "refs/tags/v2.9.1", "run_id": 1000}
 WORKER = "registry/agentihooks-worker"
 SWARM = "ghcr.io/the-cloud-clockwork/agentihooks-swarm"
+LAB = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
+RELEASE_JOBS = {
+    LAB: ("ci-lab-image.yml", "image"),
+    WORKER: ("swarm-node-image.yml", "release"),
+    SWARM: ("swarm-image.yml", "release"),
+}
+OVERLAPS = [
+    pytest.param("v2.1.7", "v2.1.8", "release", id="newer-runs-before-the-older-moves-release"),
+    pytest.param("v2.1.7", "v2.1.8", "2.1.7", id="newer-runs-before-the-older-pushes-its-version"),
+    pytest.param("v2.1.8", "v2.1.7", "release", id="older-runs-before-the-newer-moves-release"),
+    pytest.param("v2.1.8", "v2.1.7", "2.1.8", id="older-runs-before-the-newer-pushes-its-version"),
+]
 COMMITS = {"v2.1.7": "aaa", "v2.1.7rc1": "aaa", "v2.1.8": "bbb"}
 SEEDED = {"2.1.6": "d6", "release": "d6", "sha-aaa": "d7", "sha-bbb": "d8"}
 
@@ -167,16 +179,25 @@ def _fakes(
     (tools / "docker").write_text(
         "#!/usr/bin/env bash\n"
         'printf "docker %s\\n" "$*" >> "$COMMAND_LOG"\n'
+        '[[ "$1" != tag && "$1" != push ]] || exit 0\n'
         '[[ "$1 $2" == "buildx imagetools" ]] || exit 2\n'
         'if [[ "$3" == inspect ]]; then\n'
-        '  [[ "${4##*:}" != "$FAKE_ERROR" ]] || { echo "ERROR: $4: unauthorized" >&2; exit 1; }\n'
-        '  [[ -f "$REGISTRY/${4##*:}" ]] && exit 0\n'
-        '  echo "ERROR: $4: not found" >&2; exit 1\n'
+        '  image="${*: -1}"\n'
+        '  [[ "${image##*:}" != "$FAKE_ERROR" ]] || { echo "ERROR: $image: unauthorized" >&2; exit 1; }\n'
+        '  [[ -f "$REGISTRY/${image##*:}" ]] || { echo "ERROR: $image: not found" >&2; exit 1; }\n'
+        '  printf \'{"digest": "%s"}\\n\' "$(cat "$REGISTRY/${image##*:}")"\n'
+        "  exit 0\n"
         "fi\n"
         "shift 3\n"
         "tags=()\n"
         'while [[ "$1" == --tag ]]; do tags+=("${2##*:}"); shift 2; done\n'
-        'for tag in "${tags[@]}"; do cp "$REGISTRY/${1##*:}" "$REGISTRY/$tag"; done\n'
+        'if [[ "${tags[0]}" == "${RIVAL_BEFORE:-}" && ! -e "$COMMAND_LOG.rival" ]]; then\n'
+        '  touch "$COMMAND_LOG.rival"\n'
+        '  RELEASE="$RIVAL_RELEASE" GITHUB_SHA="$RIVAL_SHA" bash -e -c "$RIVAL_RUN" >&2 || exit 3\n'
+        "fi\n"
+        'for tag in "${tags[@]}"; do\n'
+        '  [[ "$tag" == "${FAKE_STUCK:-}" ]] || cp "$REGISTRY/${1##*:}" "$REGISTRY/$tag"\n'
+        "done\n"
     )
     (tools / "git").write_text(
         "#!/usr/bin/env bash\n"
@@ -218,6 +239,89 @@ def _tags(registry: Path) -> dict[str, str]:
     return {path.name: path.read_text() for path in sorted(registry.iterdir())}
 
 
+def _release_step(image: str) -> str:
+    workflow, job = RELEASE_JOBS[image]
+    steps = _load(workflow)["jobs"][job]["steps"]
+    [run] = [step["run"] for step in steps if "/release.sh " in step.get("run", "")]
+    return run
+
+
+def _release_step_run(image: str, env: dict[str, str], tag: str) -> subprocess.CompletedProcess[str]:
+    job_env = {"IMAGE": image, "WORKER": image, "CANDIDATE": "candidate", "RELEASE": tag, "GITHUB_SHA": COMMITS[tag]}
+    argv = ["bash", "-e", "-c", _release_step(image)]
+    return subprocess.run(argv, env={**env, **job_env}, cwd=ROOT, capture_output=True, text=True)
+
+
+def _overlapping_releases(tmp_path: Path, image: str, first: str, rival: str, before: str) -> dict[str, str]:
+    registry, env = _fakes(tmp_path, "v2.1.6 v2.1.7 v2.1.8", SEEDED)
+    hook = {
+        "RIVAL_BEFORE": before,
+        "RIVAL_RUN": _release_step(image),
+        "RIVAL_RELEASE": rival,
+        "RIVAL_SHA": COMMITS[rival],
+    }
+    result = _release_step_run(image, {**env, **hook}, first)
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "commands.rival").exists()
+    return _tags(registry)
+
+
+@pytest.mark.feature("ci-lab-worker-release-tag-moves-only-for-the-newest-published-release")
+@pytest.mark.parametrize(
+    "order",
+    [
+        pytest.param(("v2.1.8", "v2.1.7"), id="older-finishes-last"),
+        pytest.param(("v2.1.7", "v2.1.8"), id="newer-finishes-last"),
+    ],
+)
+def test_the_lab_worker_release_tag_stays_on_the_newer_release_whichever_finishes_last(
+    tmp_path: Path, order: tuple[str, str]
+) -> None:
+    registry, env = _fakes(tmp_path, "v2.1.6 v2.1.7 v2.1.8", SEEDED)
+    for tag in order:
+        result = _release_step_run(LAB, env, tag)
+        assert result.returncode == 0, result.stderr
+    assert _tags(registry) == {**SEEDED, "2.1.7": "d7", "2.1.8": "d8", "release": "d8"}
+
+
+@pytest.mark.feature("ci-lab-worker-release-tag-moves-only-for-the-newest-published-release")
+@pytest.mark.parametrize(("first", "rival", "before"), OVERLAPS)
+def test_the_lab_worker_release_tag_ends_on_the_newer_release_when_two_runs_overlap(
+    tmp_path: Path, first: str, rival: str, before: str
+) -> None:
+    left = _overlapping_releases(tmp_path, LAB, first, rival, before)
+    assert left == {**SEEDED, "2.1.7": "d7", "2.1.8": "d8", "release": "d8"}
+
+
+@pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
+@pytest.mark.parametrize(("first", "rival", "before"), OVERLAPS)
+def test_the_worker_release_tag_ends_on_the_newer_release_when_two_runs_overlap(
+    tmp_path: Path, first: str, rival: str, before: str
+) -> None:
+    left = _overlapping_releases(tmp_path, WORKER, first, rival, before)
+    assert left == {**SEEDED, "2.1.7": "d7", "2.1.8": "d8", "release": "d8"}
+
+
+@pytest.mark.feature("swarm-release-tag-moves-only-for-the-newest-published-release")
+@pytest.mark.parametrize(("first", "rival", "before"), OVERLAPS)
+def test_the_swarm_release_tag_ends_on_the_newer_release_when_two_runs_overlap(
+    tmp_path: Path, first: str, rival: str, before: str
+) -> None:
+    left = _overlapping_releases(tmp_path, SWARM, first, rival, before)
+    assert left == {**SEEDED, "2.1.7": "d7", "2.1.8": "d8", "release": "d8"}
+
+
+@pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
+def test_a_release_tag_that_never_holds_the_newest_release_fails_the_run_after_a_few_tries(tmp_path: Path) -> None:
+    registry, env = _fakes(tmp_path, "v2.1.6 v2.1.7", SEEDED)
+    result = _release_step_run(WORKER, {**env, "FAKE_STUCK": "release"}, "v2.1.7")
+    assert result.returncode == 1
+    assert f"{WORKER}:release does not hold v2.1.7 after 5 moves" in result.stderr
+    assert _tags(registry) == {**SEEDED, "2.1.7": "d7"}
+    commands = (tmp_path / "commands").read_text()
+    assert commands.count(f"create --tag {WORKER}:release ") == 5
+
+
 @pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
 @pytest.mark.parametrize(
     "order",
@@ -237,7 +341,7 @@ def test_the_worker_release_tag_stays_on_the_newer_release_whichever_finishes_la
 
 
 @pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
-def test_a_worker_release_moves_the_release_tag_before_its_version_while_a_newer_release_is_only_tagged(
+def test_a_worker_release_pushes_its_version_before_the_release_tag_while_a_newer_release_is_only_tagged(
     tmp_path: Path,
 ) -> None:
     registry, release = _worker_release(tmp_path, "v2.1.6 v2.1.7 v2.1.8")
@@ -246,8 +350,8 @@ def test_a_worker_release_moves_the_release_tag_before_its_version_while_a_newer
     assert _tags(registry) == {**SEEDED, "2.1.7": "d7", "release": "d7"}
     creates = [line for line in (tmp_path / "commands").read_text().splitlines() if " create " in line]
     assert creates == [
-        f"docker buildx imagetools create --tag {WORKER}:release {WORKER}:sha-aaa",
         f"docker buildx imagetools create --tag {WORKER}:2.1.7 {WORKER}:sha-aaa",
+        f"docker buildx imagetools create --tag {WORKER}:release {WORKER}:2.1.7",
     ]
 
 
@@ -280,19 +384,38 @@ def test_a_worker_prerelease_tags_only_its_version_without_reading_tags(tmp_path
 
 
 @pytest.mark.feature("worker-release-tag-moves-only-for-the-newest-published-release")
-def test_the_queued_hive_job_moves_the_worker_release_tag_and_the_image_job_moves_none() -> None:
+def test_the_release_job_moves_the_worker_release_tag_and_the_image_job_moves_none() -> None:
     jobs = _load("swarm-node-image.yml")["jobs"]
     moving = [step.get("name") for step in jobs["image"]["steps"] if ":release" in step.get("run", "")]
     assert moving == []
-    hive = jobs["hive"]
-    assert hive["concurrency"] == {"group": "hive-worker-release", "queue": "max", "cancel-in-progress": False}
-    assert hive["env"]["WORKER"] == "ghcr.io/the-cloud-clockwork/agentihooks-worker"
-    worker = _step(hive, "Tag the worker release and move the release tag unless a newer release already published")
+    release = jobs["release"]
+    assert release["permissions"] == {"contents": "read", "packages": "write"}
+    assert release["env"] == {
+        "IMAGE": "ghcr.io/the-cloud-clockwork/agentihooks-worker",
+        "RELEASE": "${{ github.event.release.tag_name }}",
+    }
+    worker = _step(release, "Tag the worker release and move the release tag unless a newer release already published")
     assert "env" not in worker
-    assert worker["run"] == 'bash docker/swarm-node/release.sh "$WORKER" "$RELEASE" "$GITHUB_SHA"\n'
-    names = [step.get("name", step.get("uses")) for step in hive["steps"]]
+    assert worker["run"] == 'bash docker/swarm-node/release.sh "$IMAGE" "$RELEASE" "$GITHUB_SHA"\n'
+    names = [step.get("name", step.get("uses")) for step in release["steps"]]
+    assert names.index("actions/checkout@v4") < names.index(worker["name"])
     assert names.index("docker/login-action@v3") < names.index(worker["name"])
-    assert names.index(worker["name"]) < names.index("Publish the hive worker once per release version")
+
+
+@pytest.mark.feature("worker-release-retag-runs-on-the-light-pool")
+def test_the_worker_retag_runs_on_the_light_pool_between_the_image_and_hive_jobs() -> None:
+    jobs = _load("swarm-node-image.yml")["jobs"]
+    retagging = [
+        name
+        for name, job in jobs.items()
+        if any("swarm-node/release.sh" in step.get("run", "") for step in job["steps"])
+    ]
+    assert retagging == ["release"]
+    release = jobs["release"]
+    assert release["if"] == "github.event_name == 'release'"
+    assert release["with"]["pool"] == "light"
+    assert "concurrency" not in release
+    assert (release["needs"], jobs["hive"]["needs"]) == ("image", "release")
 
 
 def _resolved(block: dict[str, str], tag: str) -> dict[str, str]:

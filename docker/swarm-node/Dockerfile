@@ -23,7 +23,7 @@ WORKDIR /build
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
 COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
-COPY docker/swarm-node/supervisor.py docker/swarm-node/health.py docker/swarm-node/entrypoint.sh docker/swarm-node/layout.json docker/swarm-node/cache-policy.json /opt/swarm-node/
+COPY docker/swarm-node/supervisor.py docker/swarm-node/health.py docker/swarm-node/entrypoint.sh docker/swarm-node/layout.json /opt/swarm-node/
 COPY docker/swarm-node/ssh/ /opt/swarm-node/ssh/
 RUN python /opt/swarm-node/worker_image.py validate --architecture "$TARGETARCH" --base-image "$BASE_IMAGE" \
     && python -c 'import json; from pathlib import Path; s=json.loads(Path("/opt/swarm-node/versions.lock").read_text())["debian_snapshot"]; Path("/etc/apt/sources.list").write_text(f"deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/{s} bookworm main\ndeb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/{s} bookworm-security main\n")' \
@@ -43,7 +43,8 @@ COPY pyproject.toml README.md ./
 COPY hooks/ hooks/
 COPY scripts/ scripts/
 COPY profiles/ profiles/
-RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS=0.0.0 pip install --no-cache-dir --no-deps --no-build-isolation .
+RUN SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS=0.0.0 pip install --no-cache-dir --no-deps --no-build-isolation . \
+    && rm -r /opt/venv/lib/python3.12/site-packages/agentihooks-0.0.0.dist-info
 COPY docs/swarm-v2/schemas/ /opt/venv/lib/python3.12/site-packages/docs/swarm-v2/schemas/
 COPY profiles/ /opt/agentihooks/templates/
 COPY profiles/package/roles/ /opt/agentihooks/templates/

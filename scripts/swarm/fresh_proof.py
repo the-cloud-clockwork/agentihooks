@@ -7,11 +7,15 @@ and records what it observed. No command, agent, master or operator writes a rec
 """
 
 import copy
+import http.client
 import json
 import math
+import os
 import re
 import subprocess
 import time
+import urllib.error
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,9 +23,59 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context import profile_chain
-from scripts.swarm import fresh_checks, hash_pages
-from scripts.swarm.store import ROOT
+from scripts.feature_checks import (
+    bundle_digests,
+    bundle_skill_words,
+    controller_slow_start,
+    direct_fix_wait,
+    dispatcher_launch_apart,
+    expert_launch_apart,
+    flake_landing,
+    front_door_taken_back,
+    gate_head_base,
+    gate_stored_first,
+    google_secret_skipped,
+    hive_compare_refusal,
+    hive_fix_close,
+    hive_pod_owner,
+    hive_pod_parts,
+    hive_pod_terminals,
+    hive_start_keeps_drain,
+    home_by_address,
+    install_record_lock,
+    lab_flake_feed,
+    lab_report_reads,
+    ledger_light_imports,
+    lost_answer,
+    memory_owner_unnamed,
+    memory_packs_projects,
+    mutation_beside,
+    mutation_copy_links,
+    page_burst_load,
+    quiet_dev_chart,
+    removed_hook_text,
+    rollout_halt,
+    rollout_two_pods,
+    server_reload,
+    sidecar_guard,
+    slave_seat_mail,
+    type_gate_borders,
+    urgent_fresh_wait,
+)
+from scripts.storage.errors import NotPermitted
+from scripts.swarm import (
+    coverage_ruling_check,
+    fresh_checks,
+    hash_pages,
+    herdr_resume_check,
+    lab_backlog_check,
+    lab_room_check,
+    lab_start_check,
+    recorded_launch_check,
+)
+from scripts.swarm.store import ROOT, SwarmError
 
+PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
 RECEIPTS = f"{ROOT}:fresh-proof:receipts"
@@ -34,6 +88,12 @@ REMOTE_RE = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$")
 REFLOG_RE = re.compile(r"\{(\d+)\}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
+UNANSWERED = (
+    "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
+    "try again in a minute"
+)
+SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
+SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
 Runner = Callable[..., Any]
 
 
@@ -81,17 +141,270 @@ def _feature_restriction() -> bool:
     )
 
 
+def _slave_lane_held() -> bool:
+    """Whether a task held for the slave seat is not ready for a worker while a free one is, and the ledger takes a
+    slave as its claimant and refuses an engineer."""
+    from scripts.swarm import readiness
+    from scripts.swarm_ledger import ledger_tasks
+
+    lanes = {"held": "slave", "free": "eng"}
+    rows: dict[str, Any] = {
+        name: {"id": name, "title": name, "state": "open", "lane": lane} for name, lane in lanes.items()
+    }
+    doc: dict[str, Any] = {"overview": "o", "tasks": list(rows.values()), "phases": [], "freezes": []}
+    ready: Callable[..., bool] = cast(Any, readiness).ready
+    if [name for name, row in rows.items() if ready(row, rows, doc, {}, "", slug="probe")] != ["free"]:
+        return False
+    check: Callable[[dict[str, Any]], None] = cast(Any, ledger_tasks).check_task
+    check({**rows["held"], "claimed_by": "slave@a1b2c3-0001"})
+    try:
+        check({**rows["held"], "claimed_by": "engineer@a1b2c3-0001"})
+    except ValueError as refusal:
+        return str(refusal) == ledger_tasks.SLAVE_CLAIMS
+    return False
+
+
+def _hive_pod_identity() -> bool:
+    """Whether the hub writes the pod a launch report names on the agent record, and a quiet pod is told from the
+    sibling that keeps its hive beating, each only while pod identity is switched on."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+
+    from scripts.events.config import BusConfig
+    from scripts.events.memory import open_bus
+    from scripts.hive import account_slots, pod_identity, presence, registry
+    from scripts.hub import admission
+
+    held = {"hive": "probe", "name": "agent", "task": {"seat": "seat"}}
+    launch = dict.fromkeys(account_slots.LAUNCH_DECISION, "")
+    report = {"task": "t", "generation": 0, "hive": "probe", pod_identity.FIELD: "pod-0", "launch": launch}
+
+    def played(switch: str) -> tuple[str, bool]:
+        store: Any = MagicMock()
+        store.redis.get.return_value = json.dumps(held)
+        store.execution_occupants.return_value = {"seat": SimpleNamespace(name="agent", execution_id="e")}
+        bus: Any = open_bus(BusConfig())
+        with patch.dict(os.environ, {pod_identity.SETTING: switch}):
+            admission.Admission(store, MagicMock(), MagicMock()).launched("probe", report)
+            for beats, pod in enumerate(("pod-0", "pod-1")):
+                with patch.object(registry, "member_name", return_value=pod):
+                    presence.beat(bus, "probe", beats)
+            quiet = presence.pod_lost(bus, "probe", "pod-0", presence.TTL_MS)
+        bus.close()
+        written: dict[str, str] = store.execution_registry.set_launch.call_args.args[2]
+        return written.get(pod_identity.FIELD, ""), quiet
+
+    return (played("true"), played("false")) == (("pod-0", True), ("", False))
+
+
+def _relinked(named: dict[str, str], others: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+    """What a task on the plan of its phase holds after a link to its own plan and after the link back."""
+    from unittest.mock import MagicMock, patch
+
+    from scripts.swarm_ledger import ledger_tasks, plan_ranges
+
+    texts = {
+        "probe:phase": "# Plan\n<!-- slice: first -->\nStep\n",
+        "probe:own": "# Own\nIntro\n<!-- slice: first -->\nStep\n",
+    }
+    task: dict[str, Any] = {"id": "t", "lane": "eng", "phase": "p", "plan_url": "probe:phase", "plan_slice": "first"}
+    task |= {"plan_lines": "2-3", "slice": "slices/phase.first"}
+    ref = {"artifact": "probe:phase", "lines": "1-3"}
+    doc: dict[str, Any] = {
+        "plans": [{"id": name, "artifact": f"probe:{name}"} for name in ("phase", "own")],
+        "phases": [{"id": "p", "plan": "plans/phase", "plan_ref": ref}],
+        "slices": [{"id": "phase.first", "phase": "phases/p", "anchor": "first", "lines": "2-3"}],
+        "tasks": [task, *others],
+    }
+
+    def stored(ref: dict[str, str], doc: dict[str, Any]) -> str:
+        return texts[ref["artifact"]]
+
+    context: Any = MagicMock(refused=[], meta={}, stamps={}, slug="probe", dirty=False)
+    seen: list[tuple[Any, ...]] = []
+    with patch.object(plan_ranges, "stored_text", side_effect=stored):
+        for link in ("probe:own", "probe:phase"):
+            write = {"op": "task_update", "by": "planner", "item": "tasks/t", "fields": {"plan_url": link, **named}}
+            seen.append((ledger_tasks.apply(doc, write, context), task["plan_lines"], task["slice"]))
+    return seen
+
+
+def _plan_relinked_slice() -> bool:
+    """Whether a task linked to its own plan and back takes its slice's lines in each, and its slice record back."""
+    return _relinked({}, []) == [(True, "3-4", ""), (True, "2-3", "slices/phase.first")]
+
+
+def _plan_relinked_named_slice() -> bool:
+    """Whether a link back to the phase's plan that names the held slice gives its slice record, and is refused while
+    another open task holds that slice."""
+    named = {"plan_slice": "first"}
+    holder = {"id": "o", "phase": "p", "plan_slice": "first", "plan_lines": "2-3"}
+    free, held = _relinked(named, []), _relinked(named, [holder])
+    away = (True, "3-4", "")
+    return free == [away, (True, "2-3", "slices/phase.first")] and held == [away, (False, "3-4", "")]
+
+
 def _receipt_rule() -> bool:
     published = Runtime("o/r", "abc", 1000)
     return not admits(published, 1000) and admits(published, 1001)
 
 
-def _hold_expiry() -> bool:
-    from scripts.swarm import hold_expiry
+def _status_mail_open_pulls() -> bool:
+    """Whether the loaded bundle's progress email keeps an open pull request in flight, keeps one whose state cannot be
+    read and marks it, drops a merged one, and names no task the operator cut as a blocker."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from os import environ
+    from unittest.mock import Mock, patch
 
-    spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN)
-    return hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED and hold_expiry.judged(spec, 10.0, 4.0) == (
-        hold_expiry.KEPT
+    collect = cast(Any, fresh_checks)._progress_email_collect()
+    if collect is None:
+        return False
+    link = "https://github.com/probe/probe/pull/"
+    states = {f"{link}1": "MERGED", f"{link}2": "OPEN", f"{link}3": ""}
+    rows = [("Merged", "open", f"{link}1", False), ("Open", "open", f"{link}2", False)]
+    rows += [("Unreadable", "open", f"{link}3", False), ("Cut", "blocked", "", True), ("Held", "blocked", "", False)]
+    names = ("title", "state", "pr_url", "out_of_scope")
+    tasks = [
+        {"id": f"t-probe-{row[0]}", "phase": collect.DOC_PHASE, **dict(zip(names, row, strict=True))} for row in rows
+    ]
+    settings = {"enabled": False, "cadence_hours": None, "recipient": "", "branch": "dev"}
+
+    def run(argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        state = next(states[word] for word in argv if word in states)
+        return subprocess.CompletedProcess(argv, 0 if state else 1, state, "")
+
+    printed = StringIO()
+    with (
+        patch.multiple(
+            collect,
+            subprocess=Mock(run=run),
+            owner_repo=Mock(return_value="probe/probe"),
+            read_doc=Mock(return_value={"body": {}}),
+            swarm_data=Mock(return_value={"tasks": tasks}),
+            swarm_paused=Mock(return_value=False),
+            doc_changes=Mock(return_value=([], 0)),
+        ),
+        patch.multiple(
+            collect._state,
+            repo_name_from_cwd=Mock(return_value="probe"),
+            read_state=Mock(return_value=settings),
+            read_history=Mock(return_value={}),
+        ),
+        patch.dict(environ, AGENTIHOOKS_SWARM="probe"),
+        redirect_stdout(printed),
+    ):
+        collect.main([])
+    report = json.loads(printed.getvalue())
+    in_flight = [(row["title"], bool(row.get("unread"))) for row in report["in_flight"]]
+    blockers = [row["title"] for row in report["blockers"]]
+    return in_flight == [("Open", False), ("Unreadable", True)] and blockers == ["Held"]
+
+
+def _unloaded_repo_fix() -> bool:
+    """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
+    and one judged while a hive has not reported, are registered as pending."""
+    from unittest.mock import Mock, patch
+
+    from scripts.hive import config, registry
+
+    reports: dict[str, dict[str, list[str]]] = {"one": {"bundle": ["github.com/probe/loaded"]}, "two": {"bundle": []}}
+    kept = Mock(hget=Mock(return_value=None))
+
+    def waits(repo: str, known: dict[str, dict[str, list[str]]]) -> bool:
+        def read(redis: Any, hive_id: str) -> dict[str, list[str]] | None:
+            return known.get(hive_id)
+
+        task = {"id": repo, "change": "fix", FIELD: "fresh-receipt-rule"}
+        task["pr_url"] = f"https://github.com/probe/{repo}/pull/1"
+        with (
+            patch.object(registry, "hives", return_value=[{"id": name} for name in reports]),
+            patch.object(registry, "live", return_value=True),
+            patch.object(config, "read", read),
+        ):
+            return "waits for a session" in require(kept, "probe", task)
+
+    asked = (waits("elsewhere", reports), waits("loaded", reports), waits("elsewhere", {"one": reports["one"]}))
+    return asked == (False, True, True) and kept.hset.call_count == 2
+
+
+def _late_store_receipt() -> bool:
+    """Whether a start the store did not answer is kept, and a later tool call hands its receipts, with that start, to
+    a process of its own."""
+    from tempfile import TemporaryDirectory
+    from types import SimpleNamespace
+    from unittest.mock import Mock, call, patch
+
+    from hooks import _async, config
+    from hooks.context import fresh_receipt
+    from scripts.swarm import store as stores
+
+    clock = Mock(return_value=1000.5)
+    answers = [stores.Unreachable("probe"), SimpleNamespace(redis=None)]
+    with (
+        TemporaryDirectory() as folder,
+        patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
+        patch.object(fresh_receipt, "time", SimpleNamespace(time=clock)),
+        patch.object(stores, "connect", side_effect=answers) as connect,
+        patch.object(_async, "fork_and_call") as fork,
+        patch(f"{__name__}.record", return_value=[]) as recorded,
+    ):
+        try:
+            fresh_receipt.run({"session_id": "probe", "source": "startup"})
+        except stores.Unreachable:
+            clock.return_value += fresh_receipt.GAPS_S[0]
+        fresh_receipt.retry({"session_id": "probe"})
+        waited = connect.call_count == 1
+        later, *values = fork.call_args.args
+        later(*values)
+        return waited and recorded.call_args == call(None, "probe", "startup", 1_000_000)
+
+
+def _thread_patch_scan_offline() -> bool:
+    """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
+    from scripts import ci_thread_patches
+
+    return "--disable-version-check" in ci_thread_patches.command(ci_thread_patches.RULE)
+
+
+def _hold_expiry() -> bool:
+    """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
+    baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from scripts.swarm import delivery_week, hold_expiry
+
+    def measure(metric: str, since_ms: int, until_ms: int) -> float:
+        return 7.0
+
+    now = datetime.now(UTC)
+    push = {"activity_type": "push", "timestamp": now.isoformat(), "before": "a", "after": "b"}
+
+    def answer(args: list[str], repo_dir: str, run: Runner) -> str:
+        if "/activity?" in args[1]:
+            return json.dumps(push)
+        if "/compare/" in args[1]:
+            return "1"
+        heads = ["b"] if "status=failure" in args[1] else []
+        return json.dumps({"total": len(heads), "heads": heads})
+
+    spec = hold_expiry.HoldSpec("probe", "median_hours_open", hold_expiry.DOWN, hold_expiry.GITHUB)
+    old = {"metric": "merged", "activated_ms": 0, "baseline": 3.0, "status": hold_expiry.RETIRED}
+    kept: dict[str, str] = {f"{hold_expiry.KEY}:probe": json.dumps(old)}
+    store = SimpleNamespace(get=kept.get, set=kept.__setitem__)
+    hold_expiry.evaluate(store, 1, measure, {"probe": spec})
+    watch = hold_expiry.state(store, "probe")
+    until = int(now.timestamp() * 1000) + 1000
+    with patch.object(delivery_week, "READS", SimpleNamespace(_gh=answer)):
+        read = hold_expiry.github_measure("o/r")(hold_expiry.RED_PER_LANDING, until - hold_expiry.WINDOW_MS, until)
+    return (
+        hold_expiry.judged(spec, 10.0, 10.0) == hold_expiry.RETIRED
+        and hold_expiry.judged(spec, 10.0, 4.0) == hold_expiry.KEPT
+        and watch["status"] == hold_expiry.WATCHING
+        and math.isclose(watch["baseline"], 7.0)
+        and read is not None
+        and math.isclose(read, 1.0)
     )
 
 
@@ -105,11 +418,8 @@ def _root_slot_count() -> bool:
     rows: list[dict[str, Any]] = [
         {"id": f"w{n}", "phase": "p1", "state": "open", "lane": "eng", "hive": readiness.ROOT} for n in range(3)
     ]
-    doc: dict[str, Any] = {
-        "tasks": rows,
-        "phases": [{"id": "p1"}],
-        "freezes": [{"verb": "freeze", "target": "tasks/w2"}],
-    }
+    rows[2]["phase"] = "p2"
+    doc: dict[str, Any] = {"tasks": rows, "phases": [{"id": "p1"}, {"id": "p2", "out_of_scope": True}]}
     reads: list[str] = []
 
     def config(slug: str) -> SwarmConfig:
@@ -180,13 +490,46 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     title = "Fast to dev, gate at main"
     model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
     tiers = (package / "rules" / "delivery-tiers.md").read_text(encoding="utf-8")
-    return f"\n### {title}\n" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
+    return f"\n**{title}**" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
 def _branch_lanes_checkout() -> bool:
     from scripts import ci_checkout_imports
 
     return not ci_checkout_imports.absent(SOURCE)
+
+
+def _changed_tests_one_fetch() -> bool:
+    """Whether the list of changed tests, made in a clone that left old contents behind, is right and took one fetch."""
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from scripts.ci_mutation import scope
+
+    plain = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
+    options = [part for setting in plain for part in ("-c", setting)]
+    names = [f"tests/test_{number}.py" for number in range(3)]
+    with TemporaryDirectory() as folder:
+        source, clone, trace = (Path(folder) / name for name in ("source", "clone", "trace"))
+        (source / "tests").mkdir(parents=True)
+
+        def git(*words: str) -> None:
+            subprocess.run(["git", *options, "-C", str(source), *words], check=True, capture_output=True, timeout=30)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "uploadpack.allowFilter", "true")
+        git("config", "uploadpack.allowAnySHA1InWant", "true")
+        for value in range(2):
+            for name in names:
+                (source / name).write_text(f"def test_it():\n    assert {value}, {name!r}\n")
+            git("add", ".")
+            git("commit", "-q", "-m", "probe")
+        git("clone", "-q", "--filter=blob:none", source.as_uri(), str(clone))
+        with patch.dict(os.environ, {"GIT_TRACE2_EVENT": str(trace)}):
+            found = scope.branch_tests(clone, "HEAD~1", "HEAD")
+        events = [json.loads(line) for line in trace.read_text().splitlines()]
+    fetches = [event for event in events if event["event"] == "child_start" and "fetch" in event["argv"]]
+    return found == tuple(f"{name}::test_it" for name in names) and len(fetches) == 1
 
 
 def _load_shard_median_ratio() -> bool:
@@ -220,40 +563,34 @@ def _ledger_life_leftovers() -> bool:
 
 
 def _quota_pass_recovery() -> bool:
-    from scripts.tick import quota_path
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
 
-    def snapshot(week: float, state: str, demand: int, reset: int = 1798329599) -> dict[str, Any]:
-        row = {"harness": "codex", "name": "probe", "state": state, "week_left": week, "week_resets_at": reset}
-        return {
-            "numeric": {
-                "observations": [row],
-                "seats": [{"harness": "codex", "account": "probe", "spend_before": reset}],
-                "demand": {"eng": demand},
-            },
-            "details": {},
-            "heads": None,
-            "reservations": [],
-        }
+    from scripts.swarm import capacity, quota_notice, tick
+    from scripts.tick import cpu_worker, quota_path
+    from scripts.tick.deadline import Deadline
 
-    first = snapshot(43.00000000000001, "OPEN", 1)
-    rounded = snapshot(43.0, "OPEN", 1)
-    moved = snapshot(42.0, "OPEN", 2)
-    closed = snapshot(42.0, "CLOSED", 2)
-    jittered = quota_path.snapshot_authority(snapshot(43.0, "OPEN", 1, 1798329600))
-    new_week = snapshot(43.0, "OPEN", 1, 1798329599 + 7 * 24 * 3600)
-    reserved = snapshot(42.0, "CLOSED", 2)
-    reserved["numeric"]["observations"][0]["reserved"] = "probe"
-    return (
-        quota_path.snapshot_authority(first) == quota_path.snapshot_authority(rounded)
-        and quota_path.snapshot_authority(rounded) != quota_path.snapshot_authority(moved)
-        and quota_path.placement_authority(rounded) == quota_path.placement_authority(moved)
-        and quota_path.placement_authority(moved) != quota_path.placement_authority(closed)
-        and not quota_path.differing(quota_path.snapshot_authority(rounded), jittered)
-        and bool(quota_path.differing(quota_path.snapshot_authority(rounded), quota_path.snapshot_authority(new_week)))
-        and quota_path.placement_authority(rounded) == quota_path.placement_authority(new_week)
-        and not quota_path.placement_change(moved, reserved)
-        and bool(quota_path.placement_change(moved, closed))
-    )
+    reset = 1798329599
+    readings: list[int] = []
+
+    def moving(*args: Any) -> dict[str, Any]:
+        readings.append(reset + len(readings) * 7 * 24 * 3600)
+        return {"prepared": {}, "numeric": {"week_resets_at": readings[-1]}, "details": {}}
+
+    runtime = SimpleNamespace(quota_snapshot=None, quota_accept=Mock(return_value={}))
+    reply = SimpleNamespace(value={}, pid=0, cpu_s=0.0)
+    with (
+        patch.object(tick, "PLACING", nullcontext()),
+        patch.object(tick.panic, "state", Mock(return_value=None)),
+        patch.object(quota_path, "gather", moving),
+        patch.object(cpu_worker.WORKER, "run", Mock(return_value=reply)),
+        patch.object(capacity, "apply", Mock(return_value=["stored"])),
+        patch.object(quota_notice, "notices", Mock(return_value=[])),
+    ):
+        store = SimpleNamespace(config=Mock(return_value=None), agents=Mock(return_value=[]))
+        stored = quota_path.refresh("probe", None, store, None, runtime, 0, Deadline.after(60))
+    return stored == ["stored"] and readings == [reset]
 
 
 def _slave_reply_route() -> bool:
@@ -276,6 +613,65 @@ def _slave_reply_route() -> bool:
             return slave_seats.reroute_item(object(), "engineer@abcdef-0002", name)
 
     return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
+
+
+def _memory_packs_by_owner() -> bool:
+    """Whether a context pack and a lesson made from sessions of two owners open with the right to both, and answer a
+    reader of one owner as if they did not exist."""
+    from tempfile import TemporaryDirectory
+
+    from hooks.memory import revocation
+    from hooks.memory.api.ingest import Grant, stored_identity
+    from hooks.memory.catalog import Catalog, SessionSource
+
+    def read(projects: list[str], key: str) -> list[str]:
+        answers: list[str] = []
+        for reader in (stored.pack, stored.lesson):
+            try:
+                answers.append(str(reader(Grant("probe", "probe", frozenset(projects)), "probe", key)["text"]))
+            except revocation.Withheld as error:
+                answers.append(f"withheld: {error}")
+        return answers
+
+    owners = ["probe/a", "probe/b"]
+    sessions = [stored_identity(owner, "session") for owner in owners]
+    with TemporaryDirectory() as folder:
+        catalog: Any = Catalog(Path(folder) / "catalog.sqlite3")
+        for uid in sessions:
+            catalog.register(SessionSource("probe", uid, "g", "claude", uid, "retain-until-deleted"))
+        stored: Any = cast(Any, revocation).Propagator(catalog)
+        stored.put_pack("probe", "held", {"text": "held"}, sessions)
+        stored.put_lesson("probe", "held", "held", sessions)
+        opened, missing = read(owners, "held"), read(owners, "missing")
+        narrow = [read([owner], "held") for owner in owners]
+        catalog.close()
+    return opened == ["held", "held"] and narrow == [missing, missing]
+
+
+def _hive_request_names_pod() -> bool:
+    """Whether a hive names its pod in its refresh and join requests while pod identity is on, and in neither while it
+    is off."""
+    from tempfile import TemporaryDirectory
+    from unittest.mock import patch
+
+    from scripts.hive import auth, cli, join, registry
+
+    grant = {"id": "probe", "redis_url": "redis://probe/0"}
+
+    def posted(switch: str) -> list[Any]:
+        with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:
+            environ = {
+                "AGENTIHOOKS_HOME": folder,
+                "AGENTIHOOKS_HIVE_URL": "https://probe",
+                "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "probe",
+                "AGENTIHOOKS_HIVE_POD_IDENTITY": switch,
+            }
+            cli.refresh_env(environ)
+            join.enroll(Path(folder) / auth.ENV_FILE, environ)
+        return [made.args[2] for made in post.call_args_list]
+
+    plain = {"ledger_credential": "probe"}
+    return posted("") == [plain] * 2 and posted("true") == [{**plain, "member": registry.member_name()}] * 2
 
 
 def _slave_placement_refusal() -> bool:
@@ -372,24 +768,348 @@ def _fable_swarm_launch() -> bool:
                 return launched == args and not output.getvalue()
 
 
+def _seat_launch_lines_kept() -> bool:
+    """Whether the result line of a seat launch stays stored when the step that read it fails and until the pass takes
+    the return of the step that reports it, and is reported no more after that."""
+    from contextlib import suppress
+    from types import SimpleNamespace
+
+    from scripts.swarm import launch_lines
+    from scripts.tick.step import Write
+
+    told = ["probe launch failed"]
+    rows = [json.dumps(told)]
+    removals: list[Write] = []
+
+    def key(*parts: str) -> str:
+        return ":".join(parts)
+
+    def lrange(name: str, start: int, end: int) -> list[str]:
+        return list(rows)
+
+    def ltrim(name: str, start: int, end: int) -> None:
+        del rows[:start]
+
+    def failing() -> list[str]:
+        raise TimeoutError
+
+    store = SimpleNamespace(key=key, redis=SimpleNamespace(lrange=lrange, ltrim=ltrim))
+    token = launch_lines.REMOVALS.set(removals)
+    try:
+        with suppress(TimeoutError):
+            launch_lines.reporting(store, "probe", "slave", failing)
+        reported = launch_lines.reporting(store, "probe", "slave", list)
+        kept = len(rows)
+        for removal in removals:
+            launch_lines.remove(store, removal)
+        return (reported, kept, launch_lines.reporting(store, "probe", "slave", list)) == (told, 1, [])
+    finally:
+        launch_lines.REMOVALS.reset(token)
+
+
+def _agent_member_unwritten() -> bool:
+    """Whether an updated agent record without a pod name is stored with no member key, which an older reader refuses,
+    and one with a name keeps it."""
+    from dataclasses import replace
+    from unittest.mock import Mock, patch
+
+    from scripts.swarm import lease
+    from scripts.swarm.execution import ExecutionRegistry
+    from scripts.swarm.store import AgentRecord
+
+    def stored(member: str) -> dict[str, Any]:
+        agent = AgentRecord(
+            "probe", "eng", "probe", seat="eng-1@probe", execution_id="probe", generation=1, member=member
+        )
+        doc: dict[str, Any] = {"executions": {"probe": agent.row()}, "archive": {}, "intents": {}}
+
+        def fenced(_store: object, _slug: str, _epoch: object, change: Callable[[dict[str, Any]], Any]) -> Any:
+            return change(doc)
+
+        with patch.object(lease, "fenced", fenced):
+            ExecutionRegistry(Mock()).update("probe", replace(agent, pane_id="w1:p1"))
+        return cast(dict[str, Any], doc["executions"]["probe"])
+
+    bare, named = stored(""), stored("probe-0")
+    return "member" not in bare and bare["pane_id"] == "w1:p1" and AgentRecord(**named).member == "probe-0"
+
+
+def _doctor_dev_workflow_no_checkout() -> bool:
+    """Whether the Doctor finds a red dev workflow by the repository name in the settings of a swarm whose checkout
+    folder is missing, and reports a failed read as a failed detector."""
+    from functools import partial
+    from types import SimpleNamespace
+    from unittest.mock import Mock, patch
+
+    from scripts.doctor import ci, ci_read, detect
+    from scripts.swarm.store import SwarmConfig
+
+    config = SwarmConfig("probe", "/gone", 1, 0, repo_origin="github.com/o/r")
+    store = SimpleNamespace(redis=Mock(), config=Mock(return_value=config))
+    red = {"name": "probe", "path": ".github/workflows/probe.yml", "conclusion": "failure"}
+    runs = [red | {"id": number, "created_at": "", "html_url": ""} for number in range(ci.DEV_STREAK)]
+
+    def answers(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if "cwd" in options or options["env"]["GH_REPO"] != "o/r":
+            raise FileNotFoundError(options.get("cwd"))
+        rows = runs if command[2] == ci_read.DEV_PUSHES else []
+        return subprocess.CompletedProcess(command, 0, "\n".join(map(json.dumps, rows)), "")
+
+    def read(run: Runner) -> tuple[list[str], list[str]]:
+        with patch.object(ci_read, "dev_pushes", partial(cast(Any, ci_read).dev_pushes, run=run)):
+            reader = detect.readers(store, None, "probe", 1, environ={})["dev workflow"]
+            found, failed = cast(Any, detect).collect({"dev workflow": reader})
+        return [finding.id for finding in found], [line.split(": ")[1] for line in failed]
+
+    down = Mock(side_effect=subprocess.CalledProcessError(1, "gh"))
+    return read(answers) == (["red-dev-workflow/probe.yml"], []) and read(down) == ([], ["CalledProcessError"])
+
+
+class _LabRecords:
+    """The records of the lab's bucket in a dict, counting the ones a read is sent."""
+
+    def __init__(self) -> None:
+        from types import SimpleNamespace
+
+        self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
+        self.logins, self.sent, self._revision, self._held = self, 0, 0, dict[str, Any]()
+
+    def put(self, key: str, value: bytes | None) -> None:
+        from scripts.inbox.records import Record
+
+        self._revision += 1
+        self._held[key] = Record(value, self._revision)
+
+    def get(self, key: str) -> Any:
+        return self.many([key])[key]
+
+    def many(self, keys: list[str]) -> dict[str, Any]:
+        from scripts.inbox.records import Record
+
+        self.sent += len(keys)
+        return {key: self._held.get(key, Record(None, 0)) for key in keys}
+
+    def at_once(self, keys: list[str]) -> tuple[dict[str, Any], bool]:
+        return self.many(keys), True
+
+    def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Any]:
+        return self.since(root, 0, revision)
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Any]:
+        return self.many(
+            [key for key, one in self._held.items() if key.startswith(f"{root}.") and one.revision > after]
+        )
+
+    def now_ms(self) -> int:
+        return 1_800_000_000_000
+
+    def verify(self, step: Any, keys: list[str]) -> None:
+        self.sent += len(keys)
+
+    def commit(self, step: Any) -> None:
+        for key, write in {**step.fresh, **step.unchecked, **step.writes}.items():
+            self.put(key, write.value)
+
+
+def _lab_queue_reads_changes() -> bool:
+    """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
+    claimed one, and the whole queue is read again once the connection was lost."""
+    from scripts.ci_lab.queue import Queue
+    from scripts.ci_lab.units import Unit
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records, waiting = _LabRecords(), 450
+    records.put(GATE, ON_RECORDS.encode())
+    jobs = Queue(StoreClient(None, lambda: cast(Any, records)))
+
+    def walk() -> tuple[list[str], int]:
+        before = records.sent
+        found = [name for name, read in jobs.waiting() if read() is not None]
+        return found, records.sent - before
+
+    names = jobs.enqueue([Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)], "head", {})
+    first, _ = walk()
+    job = jobs.job(names[0])
+    claimed = job is not None and jobs.claim(job, "worker", "token", 100, 50)
+    after, changed = walk()
+    records.bus._nc.stats["reconnects"] += 1
+    again, whole = walk()
+    return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
+    "agent-member-unwritten": _agent_member_unwritten,
+    "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
+    "bundle-doctrine-digested": bundle_digests.digested,
+    "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
+    "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
+    "changed-tests-one-fetch": _changed_tests_one_fetch,
+    "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
+    "codex-ended-rows": fresh_checks.codex_ended_rows,
+    "commit-close-outcome": fresh_checks.commit_close_outcome,
+    "controller-start-slow-store": controller_slow_start.rides_out,
+    "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
+    "direct-fix-waits-alone": direct_fix_wait.alone,
+    "direct-landing-ends-flake": flake_landing.settled,
+    "dispatcher-launch-apart": dispatcher_launch_apart.apart,
+    "doctor-dev-workflow-no-checkout": _doctor_dev_workflow_no_checkout,
+    "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
+    "documentation-own-evidence": fresh_checks.documentation_own_evidence,
+    "exits-batched-reads": fresh_checks.exits_batched_reads,
+    "expert-landing-and-note": fresh_checks.expert_landing_and_note,
+    "expert-launch-apart": expert_launch_apart.apart,
+    "expert-room-hold": fresh_checks.expert_room_hold,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
+    "fix-check-asks-service": fresh_checks.fix_check_asks_service,
+    "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
+    "front-door-taken-back": front_door_taken_back.counted,
+    "google-secret-skipped": google_secret_skipped.skipped,
+    "graphql-protection-refused": fresh_checks.graphql_protection_refused,
+    "hand-started-master-record": fresh_checks.hand_started_master_record,
+    "hive-code-names": fresh_checks.hive_code_names,
+    "hive-compare-refusal": hive_compare_refusal.refused,
+    "hive-fix-close-waits": hive_fix_close.waits,
+    "hive-gone-pod-fence": hive_pod_owner.gone_pod_fence,
+    "hive-image-release": fresh_checks.hive_image_release,
+    "hive-pod-identity": _hive_pod_identity,
+    "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
+    "hive-pod-parts": hive_pod_parts.read_as_one,
     "hive-rollout-start-probe": _hive_start_probe,
+    "hive-store-outage": fresh_checks.hive_store_outage,
+    "home-served-by-address": home_by_address.served,
+    "ledger-light-imports": ledger_light_imports.light,
     "hold-expiry-verdict": _hold_expiry,
+    "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
+    "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
+    "inbox-every-hive": fresh_checks.inbox_every_hive,
+    "install-record-lock": install_record_lock.held,
+    "intent-own-text": fresh_checks.intent_own_text,
+    "join-check-small-read": fresh_checks.join_check_small_read,
+    "join-reports-open-only": fresh_checks.join_reports_open_only,
+    "manifesto-runner-pools": fresh_checks.manifesto_runner_pools,
+    "master-count-lanes": fresh_checks.master_count_lanes,
+    "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
+    "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
+    "master-google-grant": fresh_checks.master_google_grant,
+    "master-google-launch": fresh_checks.master_google_launch,
+    "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
+    "master-seat-words": fresh_checks.master_seat_words,
+    "hive-pod-terminals": hive_pod_terminals.reached,
+    "hive-request-names-pod": _hive_request_names_pod,
+    "hive-start-keeps-drain": hive_start_keeps_drain.holds,
+    "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
+    "memory-packs-by-owner": _memory_packs_by_owner,
+    "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
+    "mcp-server-reload": server_reload.answered,
+    "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
+    "missing-skill-home": fresh_checks.missing_skill_home,
+    "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
+    "master-start-keeps-session": fresh_checks.master_start_keeps_session,
+    "message-step-expiry": fresh_checks.message_step_expiry,
+    "monitor-stored-reading": fresh_checks.monitor_stored_reading,
+    "mutation-copy-links": mutation_copy_links.kept,
+    "mutation-beside-release": mutation_beside.released,
+    "mutation-kept-results": fresh_checks.mutation_kept_results,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
+    "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
+    "lab-gate-head-base": gate_head_base.matched,
+    "lab-gate-stored-first": gate_stored_first.kept,
+    "lab-heavy-unit-room": lab_room_check.room_kept,
+    "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
+    "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
+    "lab-flakes-in-tick-budget": lab_flake_feed.counted,
+    "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
+    "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-queue-reads-changes": _lab_queue_reads_changes,
+    "lab-report-large-pages": lab_report_reads.quick,
+    "lab-scheduler-first-start": lab_start_check.started_at_first_try,
+    "lab-stale-test-names": fresh_checks.lab_stale_test_names,
+    "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
+    "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
+    "late-store-receipt": _late_store_receipt,
+    "launch-check-store-error": fresh_checks.launch_check_store_error,
+    "live-agents-sampled": fresh_checks.live_agents_sampled,
+    "landing-tries-again": fresh_checks.landing_tries_again,
+    "local-session-names-one-read": fresh_checks.local_session_names_one_read,
+    "login-quota-account": fresh_checks.login_quota_account,
+    "lost-answer-settled": lost_answer.told_as_it_ends,
+    "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
+    "page-burst-during-load": page_burst_load.read_again,
+    "plan-own-document": fresh_checks.plan_own_document,
+    "plan-own-slice-record": fresh_checks.plan_own_slice_record,
+    "plan-relinked-named-slice": _plan_relinked_named_slice,
+    "plan-relinked-slice": _plan_relinked_slice,
+    "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "prepush-line-limit": fresh_checks.prepush_line_limit,
+    "prepush-map-entries": fresh_checks.prepush_map_entries,
+    "prepush-type-proof": fresh_checks.prepush_type_proof,
+    "prepush-untested-module": fresh_checks.prepush_untested_module,
+    "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
+    "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
+    "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
+    "dev-push-red-told": fresh_checks.dev_push_red_told,
+    "scheduled-run-failure-told": fresh_checks.scheduled_run_failure_told,
+    "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
+    "progress-email-letter-case": fresh_checks.progress_email_letter_case,
+    "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
+    "status-mail-open-pulls": _status_mail_open_pulls,
+    "quick-master-grace": fresh_checks.quick_master_grace,
+    "quick-room-after-read": fresh_checks.quick_room_after_read,
+    "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
+    "quiet-dev-chart": quiet_dev_chart.published_once,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
+    "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
+    "rollout-halt-by-release": rollout_halt.listed,
+    "rollout-two-pods": rollout_two_pods.waits_for_both,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
     "slave-placement-refusal": _slave_placement_refusal,
     "load-shard-median-ratio": _load_shard_median_ratio,
+    "reap-batched-reads": fresh_checks.reap_batched_reads,
+    "refresh-job-ends-itself": fresh_checks.refresh_job_ends_itself,
+    "refresh-job-no-checkout": fresh_checks.refresh_job_no_checkout,
+    "refused-token-unshown": fresh_checks.openbao_header_refusal,
+    "launch-slot-refusals": fresh_checks.launch_slot_refusals,
+    "login-folder-current": fresh_checks.login_folder_current,
+    "ops-commit-close": fresh_checks.ops_commit_close,
+    "batch-read-current": fresh_checks.batch_read_current,
+    "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "removed-hook-text": removed_hook_text.silent,
+    "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
+    "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
+    "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
+    "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
+    "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
+    "seat-launch-lines-kept": _seat_launch_lines_kept,
+    "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
+    "sidecar-size-guard": sidecar_guard.held,
+    "size-cap-current-dev": fresh_checks.size_cap_current_dev,
+    "slave-lane-held": _slave_lane_held,
+    "slave-mail-flood": slave_seat_mail.notices_end,
+    "slave-seat-mail-kept": slave_seat_mail.kept,
+    "status-batched-reads": fresh_checks.status_batched_reads,
+    "step-starvation-rounds": fresh_checks.step_starvation_rounds,
+    "storage-own-errors": fresh_checks.storage_own_errors,
+    "thread-patch-scan-offline": _thread_patch_scan_offline,
+    "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
+    "transfer-write-retries": fresh_checks.transfer_write_retries,
+    "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
+    "type-gate-borders": type_gate_borders.kept,
+    "unloaded-repo-fix-closes": _unloaded_repo_fix,
+    "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
+    "unstarted-session-freed": fresh_checks.unstarted_session_freed,
+    "urgent-fresh-wait-named": urgent_fresh_wait.named,
+    "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
+    "work-sources-read": fresh_checks.work_sources_read,
+    "worker-question-route": fresh_checks.worker_question_route,
 }
 
 
@@ -453,27 +1173,147 @@ def passed(redis: Any, slug: str, task: dict[str, Any]) -> bool:
     )
 
 
-def require(redis: Any, slug: str, task: dict[str, Any]) -> str:
-    """Why the fix may not close yet, registering it as pending; empty when it is not a fix or its receipt passed."""
+def marked(task: dict[str, Any]) -> bool:
+    """Whether the task itself says it needs a receipt: a fix, a task naming a check or one already waiting for it."""
     from scripts.swarm import change_class
 
-    if change_class.classify(task) != change_class.FIX:
+    return change_class.classify(task) == change_class.FIX or bool(task.get(FIELD)) or task.get("awaiting") == FRESH
+
+
+def _loaded(repo: str) -> bool:
+    """Whether sessions load the repository: agentihooks itself or a bundle of this machine."""
+    if repo == PACKAGE:
+        return True
+    roots = profile_chain.bundle_roots(cast(Any, profile_chain).read_state())
+    return any(found.repo == repo for _, root in roots if (found := runtime(root)) is not None)
+
+
+def _unloaded(redis: Any, url: str) -> bool:
+    """Whether a landing link names a repository no session loads: not this machine, which may be a service without a
+    bundle, and none of the live hives, each of which must have reported its bundle."""
+    from scripts.hive import config, registry
+
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    if link is None or _loaded(repo := link.group(1).lower()):
+        return False
+    at = registry.wall_ms()
+    read: Callable[[Any, str], dict[str, Any] | None] = cast(Any, config).read
+    reports = [read(redis, hive["id"]) for hive in registry.hives(redis) if registry.live(hive, at)]
+    reported: list[list[str] | None] = [report.get("bundle") if report else None for report in reports]
+    return bool(reported) and all(found is not None and f"github.com/{repo}" not in found for found in reported)
+
+
+def _read(path: str) -> Any:
+    from scripts.swarm import github_reads, merge_queue
+
+    with github_reads.calling("swarm.fresh_proof"):
+        return merge_queue.rest(path, subprocess.run)
+
+
+def unmarked(task: dict[str, Any]) -> str:
+    """Why a task nobody marked may not close: its landing, the link in pr_url, changed what an agent or the operator
+    sees and no check is named. Empty when it is marked, landed nothing or landed where no session loads it."""
+    from scripts.swarm import done_gate
+
+    url = task.get("pr_url") or ""
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    if marked(task) or link is None or not _loaded(link.group(1).lower()):
+        return ""
+    try:
+        path = done_gate.visible_change(task, link.group(1), link.group(2), _read)
+    except (SwarmError, KeyError, TypeError) as exc:
+        raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
+    if not path:
+        return ""
+    return (
+        f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
+        f"sees, so it closes only on a registered fresh session check: send the front door master {url} to set "
+        f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
+    )
+
+
+def unmarked_landing(task: dict[str, Any], *links: str) -> str:
+    """As ``unmarked``, for the first of the task's landing links that refuses."""
+    return next(filter(None, (unmarked({**task, "pr_url": link}) for link in links if link)), "")
+
+
+def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
+    """As ``require``, and also why an unmarked task may not close, judged by what it landed."""
+    return unmarked(task) or require(redis, slug, task)
+
+
+def _listed(url: str) -> frozenset[str] | None:
+    from scripts.swarm_ledger import ledger_link
+
+    try:
+        with cast(Any, ledger_link).urlopen(urllib.request.Request(f"{url}/api/v1/fresh-checks"), SERVED_S) as response:
+            names: Any = json.loads(response.read())["data"]
+            return frozenset(cast(list[str], names)) if isinstance(names, list) else None
+    except urllib.error.HTTPError as exc:
+        return frozenset() if exc.code == 404 else None
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, SystemExit):
+        return None
+
+
+def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
+    """The check names the hosted ledger service lists, whose package may be newer than this host's: none without a
+    service or from one too old to list them, None when it did not answer. An answer younger than kept_s is reused."""
+    from scripts.swarm_ledger import hosted_probe
+
+    url: str = cast(Any, hosted_probe).address() or os.environ.get("SWARM_URL", "").strip().rstrip("/")
+    if not url:
+        return frozenset()
+    kept = SERVED.get(url)
+    if kept is None or time.monotonic() - kept[0] >= kept_s:
+        names = _listed(url)
+        kept = SERVED[url] = (time.monotonic(), names)
+    return kept[1]
+
+
+class Unregistered(SwarmError):
+    """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
+
+
+def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
+    """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
+    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused. Raises
+    Unregistered when the login may not write the pending list."""
+    if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
     check = task.get(FIELD) or ""
     if check not in CHECKS:
-        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {', '.join(sorted(CHECKS))}"
+        names = served(kept_s) if check else frozenset[str]()
+        if names is None:
+            return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
+        if check not in names:
+            known = ", ".join(sorted(CHECKS))
+            return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
     if passed(redis, slug, task):
         return ""
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
-    redis.hset(PENDING, field_key(slug, task["id"]), json.dumps(entry))
-    return f"tasks/{task['id']} {WAITS.format(check=check)}"
+    waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
+    try:
+        redis.hset(PENDING, field_key(slug, task["id"]), json.dumps(entry))
+    except NotPermitted as exc:
+        raise Unregistered(waits) from exc
+    return waits
 
 
 def _observe(check: str) -> bool:
     try:
         return CHECKS[check]() is True
+    except lab_start_check.CannotTell:
+        raise
     except Exception:
         return False
+
+
+def _answer(check: str) -> dict[str, Any]:
+    """Return what a receipt records of a check: whether it passed, and why when this machine cannot tell."""
+    try:
+        return {"passed": _observe(check)}
+    except lab_start_check.CannotTell as reason:
+        return {"passed": False, "cannot_tell": str(reason)}
 
 
 def record(
@@ -514,7 +1354,7 @@ def record(
             "published_ms": found.published_ms,
             "session": session,
             "started_ms": started_ms,
-            "passed": _observe(entry["check"]),
+            **_answer(entry["check"]),
             "at": int(time.time() * 1000),
         }
         redis.hset(RECEIPTS, key, json.dumps(receipt))

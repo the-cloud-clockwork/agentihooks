@@ -92,7 +92,8 @@ def test_the_baseline_pull_costs_about_717_runner_minutes_per_merged_pull_reques
     )
     assert {name: tier["per_merged"] for name, tier in found["tiers"].items()} == {
         "branch push": 156.5,
-        "promotion": 113.8,
+        "dev push": 113.8,
+        "promotion": 0.0,
         "pull request": 339.7,
         "queue": 87.3,
         "release": 3.7,

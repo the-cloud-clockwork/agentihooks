@@ -28,7 +28,9 @@ def client(request: pytest.FixtureRequest) -> Iterator[Any]:
     import fakeredis
 
     if request.param == "redis":
-        yield fakeredis.FakeRedis(decode_responses=True)
+        fake = fakeredis.FakeRedis(decode_responses=True)
+        fake.ping()
+        yield fake
         return
     with opened(request.getfixturevalue("url"), f"held-{abs(hash(request.node.name))}") as records:
         yield records

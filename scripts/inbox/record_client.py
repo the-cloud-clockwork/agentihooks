@@ -1,31 +1,37 @@
 """One client for every key the swarm keeps in Redis, which answers from Redis or from NATS records.
 
-AGENTIHOOKS_SWARM_STORE is off by default, and off means the plain redis-py client: nothing here is in the way. With
-"records" the client follows the gate, one record in NATS that says where the keys live. All keys live on one side, so
-no transaction is ever split. A gate that says held makes every command wait while the keys move.
+scripts.events.config.on_records says whether a process follows the gate, one record in NATS that says where the keys
+live; one that does not gets the plain redis-py client, with nothing here in the way. All keys live on one side, so no
+transaction is ever split. A gate that says held makes every command wait while the keys move.
 """
 
 import contextlib
 import fnmatch
 import secrets
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import replace
-from functools import cached_property
+from functools import cached_property, partial
 from importlib import import_module
 from typing import Any
-
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import LockError, LockNotOwnedError, NoPermissionError, RedisError, ResponseError, WatchError
-from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_bell, record_commands
 from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_step import Script
 from scripts.inbox.record_step import step as step
-from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis
-from scripts.inbox.records import GATE, Moment
+from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
+from scripts.inbox.records import GATE, Moment, Step
+from scripts.storage.errors import (
+    Changed,
+    LockFailed,
+    LockLost,
+    NotPermitted,
+    StoreError,
+    StoreGone,
+    StoreRefused,
+    StoreSilent,
+)
 
 ON_REDIS, HELD, ON_RECORDS = "redis", "held", "records"
 MEMO_S = 1.0
@@ -49,13 +55,33 @@ def side_of(gate: bytes | None) -> str:
 
 def open_records() -> Answering:
     """The store's two buckets, over the one connection this process keeps to its root bus."""
-    from scripts.events.config import BusConfig, store_environ
+    from scripts.events.config import NO_NATS, BusConfig, creates_store, store_environ
 
-    config = BusConfig.from_environ(store_environ())
+    environ = store_environ()
+    config = BusConfig.from_environ(environ)
     if config.backend != "nats":
-        raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone(NO_NATS)
     state: Any = import_module("scripts.events.state")
-    return Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    records = Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
+    if creates_store(environ):
+        _create(records, config.replicas)
+    return records
+
+
+def _create(records: Answering, replicas: int) -> None:
+    """Make the buckets of a store nobody set up and open its gate; a gate that says anything is left as it is."""
+    try:
+        if records.get(GATE).value is not None:
+            return
+    except StoreGone:
+        pass
+    records.provision(replicas)
+    records.run(_opened)
+
+
+def _opened(step: Step) -> None:
+    if step.get(GATE) is None:
+        step.put(GATE, ON_RECORDS.encode())
 
 
 class StoreClient:
@@ -81,7 +107,7 @@ class StoreClient:
         asked = Moment.now()
         try:
             side = side_of(self.store.records.get(GATE).value)
-        except RedisError:
+        except StoreError:
             if self._side and self._read_at.within(TRUSTED_S):
                 return self._side
             raise
@@ -92,13 +118,21 @@ class StoreClient:
         stop = time.monotonic() + (HELD_S if self._held_s is None else self._held_s)
         while (side := self._gate()) == HELD:
             if time.monotonic() > stop:
-                raise RedisConnectionError("the swarm's keys are moving between Redis and NATS; try again")
+                raise StoreGone("the swarm's keys are moving between Redis and NATS; try again")
             time.sleep(HELD_PAUSE_S)
         return side == ON_RECORDS
 
     def answers(self) -> bool | None:
         """Whether NATS answers for the keys now, whatever was read before; None while Redis holds them."""
         return True if side_of(self.store.records.get(GATE).value) == ON_RECORDS else None
+
+    def cuts(self) -> int:
+        """How often the connection to NATS was lost."""
+        return record_bell.cuts(self.store.records.bus)
+
+    def forget(self) -> None:
+        """Drop what was kept of earlier reads of the records."""
+        self.store.forget()
 
     def _on_the_server(self, name: str) -> Callable[..., Any]:
         """A command on Redis itself while the keys are in NATS. A Redis that is gone has no users and no settings, and
@@ -109,8 +143,10 @@ class StoreClient:
                 return NO_SERVER[name]
             try:
                 return getattr(self.base, name)(*args, **kwargs)
-            except (RedisConnectionError, RedisTimeout) as error:
-                if type(error) not in (RedisConnectionError, RedisTimeout) or getattr(error, "status_code", None):
+            except (StoreGone, StoreSilent) as error:
+                from scripts.storage.redis_backend import gone
+
+                if not gone(error) or getattr(error, "status_code", None):
                     raise
                 self._gone_at = Moment.now()
                 return NO_SERVER[name]
@@ -139,6 +175,9 @@ class StoreClient:
         if self.on_records():
             return self._one((STEP, (body, script.keys, script), {}))
         return _issue(self.base, (STEP, (body, script.keys, script), {}))
+
+    def run_as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
+        return self.store.as_one(body, keys, checked) if self.on_records() else body()
 
     def register_script(self, script: str | bytes) -> "Registered":
         return Registered(self, script)
@@ -180,6 +219,9 @@ class StoreClient:
     def publish(self, channel: str, message: Any) -> int:
         if not self.on_records():
             return self.base.publish(channel, message)
+        if (held := joined()) is not None:
+            held.after.append(partial(record_bell.publish, self.store.records.bus, channel, message))
+            return 0
         record_bell.publish(self.store.records.bus, channel, message)
         return 0
 
@@ -209,7 +251,7 @@ class StoreClient:
                     value = func(pipe)
                     answers = pipe.execute()
                     return value if options.get("value_from_callable") else answers
-                except WatchError:
+                except Changed:
                     if delay := options.get("watch_delay"):
                         time.sleep(delay)
 
@@ -235,7 +277,7 @@ class Listener:
         stop = float("inf") if timeout is None else time.monotonic() + timeout
         while True:
             if self._client.moved_from(self._side):
-                raise RedisConnectionError("the swarm's keys moved between Redis and NATS; subscribe again")
+                raise StoreGone("the swarm's keys moved between Redis and NATS; subscribe again")
             wait_s = max(0.0, min(WAIT_S, stop - time.monotonic()))
             found = self._held.get_message(ignore_subscribe_messages=ignore_subscribe_messages, timeout=wait_s)
             if found is not None or time.monotonic() >= stop:
@@ -304,7 +346,7 @@ class StorePipeline:
 
     def watch(self, *names: str) -> bool:
         if self.explicit:
-            raise RedisError("Cannot issue a WATCH after a MULTI")
+            raise StoreError("Cannot issue a WATCH after a MULTI")
         if not self._start():
             return self._pipe.watch(*names)
         self.client.store.watch(self._watched, names)
@@ -316,9 +358,9 @@ class StorePipeline:
 
     def multi(self) -> None:
         if self.explicit:
-            raise RedisError("Cannot issue nested calls to MULTI")
+            raise StoreError("Cannot issue nested calls to MULTI")
         if self.calls:
-            raise RedisError("Commands without an initial WATCH have already been issued")
+            raise StoreError("Commands without an initial WATCH have already been issued")
         self.explicit = True
 
     def __getattr__(self, name: str) -> Callable[..., Any]:
@@ -369,7 +411,7 @@ class StorePipeline:
         answers = iter(self._stored([call for call in self.calls if call[0] != "publish"]))
         for name, args, kwargs in self.calls:
             if name == "publish":
-                with contextlib.suppress(RedisError):
+                with contextlib.suppress(StoreError):
                     self.client.publish(*args, **kwargs)
         return [0 if call[0] == "publish" else next(answers) for call in self.calls]
 
@@ -391,8 +433,8 @@ def _sliced(store: RecordStore, calls: list[Call]) -> list[Any]:
     """Commands with no transaction around them, in halves when together they change too many records for one step."""
     try:
         return store.transact(calls)
-    except ResponseError as error:
-        if len(calls) == 1 or isinstance(error, NoPermissionError):
+    except StoreRefused as error:
+        if len(calls) == 1 or isinstance(error, NotPermitted):
             raise
         half = len(calls) // 2
         return _sliced(store, calls[:half]) + _sliced(store, calls[half:])
@@ -432,15 +474,15 @@ class Lock:
             return held
 
         if not self.token:
-            raise LockError("Cannot release a lock that's not owned or is already unlocked.")
+            raise LockFailed("Cannot release a lock that's not owned or is already unlocked.")
         released = self.client.store.transact([(STEP, (body, (self.name,)), {})])[0]
         self.token = ""
         if not released:
-            raise LockNotOwnedError("Cannot release a lock that's no longer owned")
+            raise LockLost("Cannot release a lock that's no longer owned")
 
     def __enter__(self) -> "Lock":
         if not self.acquire():
-            raise LockError("Unable to acquire lock within the time specified")
+            raise LockFailed("Unable to acquire lock within the time specified")
         return self
 
     def __exit__(self, *_: object) -> None:

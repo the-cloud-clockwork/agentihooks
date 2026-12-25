@@ -21,10 +21,12 @@ LOOP_RE = re.compile(
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
 RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
 LOG_VIEWS = frozenset({"--log", "--log-failed"})
+LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
+JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WAITED_READ = "waited-run-read"
 
 
-def is_wait(tool_name: str | None, tool_input: dict) -> bool:
+def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
     if tool_name in NATIVE_WAITS:
         return True
     if tool_name == "write_stdin":
@@ -41,14 +43,14 @@ def _nested_commands(program: str) -> list[str]:
     return [call["cmd"] for call in exec_calls(program) if call.get("cmd")]
 
 
-def declared_wait(slug: str, name: str) -> dict | None:
+def declared_wait(slug: str, name: str) -> dict[str, Any] | None:
     from scripts.swarm import idle
     from scripts.swarm.store import connect
 
     return idle.wait(connect().redis, slug, name)
 
 
-def nudge(payload: dict, environ: Mapping[str, str] | None = None) -> str:
+def nudge(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> str:
     from scripts.swarm.naming import lane_of
 
     env = os.environ if environ is None else environ
@@ -56,7 +58,7 @@ def nudge(payload: dict, environ: Mapping[str, str] | None = None) -> str:
     if not (slug and task and name) or worker_mode.active(env) or lane_of(name) not in WORKERS:
         return ""
     if not is_wait(payload.get("tool_name"), payload.get("tool_input") or {}) or declared_wait(slug, name):
-        return ""
+        return _covered_notice(slug, name, payload)
     return (
         f"=== SWARM WAIT ===\nYou hold task {task} and are starting a wait with no declared wait, which the health "
         f"check reads as a stale claim. Declare it first: agentihooks swarm {slug} wait --on checks <pr url> | reply "
@@ -119,35 +121,99 @@ def _check_loop(command: str) -> bool:
     return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
 
 
-def _runs_read(tokens: list[str]) -> set[str]:
-    """The numbers of the Actions runs whose status one gh command reads."""
+def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
+    """The words each ``for`` loop of the commands gives its variable."""
+    loops = [tokens for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]]
+    return {name: words for _, name, _, *words in loops if name.isidentifier()}
+
+
+def _spelled(arg: str, lists: dict[str, list[str]]) -> list[str]:
+    """``arg`` once per word of the loop whose variable it names, or alone when it names none."""
+    for name, words in lists.items():
+        pieces = re.split(rf"\$(?:\{{{name}\}}|{name}(?!\w))", arg)
+        if len(pieces) > 1:
+            return [word.join(pieces) for word in words]
+    return [arg]
+
+
+def _runs_read(tokens: list[str], lists: dict[str, list[str]]) -> set[str]:
+    """The numbers of the Actions runs whose status one gh command reads, loop variables spelled out."""
     if not _check_read(tokens):
         return set()
     args = _gh_args(tokens)
+    spelled = [word for arg in args[1:] for word in _spelled(arg, lists)]
     if args[:2] == ["run", "view"]:
-        return {arg for arg in args[2:] if arg.isdigit()}
-    return {number for arg in args[1:] for number in RUN_PATH_RE.findall(arg)}
+        return {word for word in spelled if word.isdigit()}
+    return {number for word in spelled for number in RUN_PATH_RE.findall(word)}
+
+
+def _seeks_log(found: list[list[str]]) -> bool:
+    """Whether the commands read a log, or the job numbers a log is fetched with, which no wait notice replaces."""
+    for args in map(_gh_args, found):
+        text = " ".join(args)
+        if (
+            any(arg.split("=")[0] in LOG_VIEWS for arg in args)
+            or LOG_PATH_RE.search(text)
+            or JOB_NUMBER_RE.search(text)
+        ):
+            return True
+    return False
+
+
+def _status_runs(found: list[list[str]]) -> set[str]:
+    """The runs whose status the commands read for its own sake."""
+    lists = _loop_lists(found)
+    return set() if _seeks_log(found) else {number for tokens in found for number in _runs_read(tokens, lists)}
+
+
+def _covered(slug: str, name: str) -> set[str]:
+    """The numbers of the Actions runs the agent's own open wait covers."""
+    from scripts.swarm import run_wait
+
+    wait: Any = declared_wait(slug, name)
+    on: dict[str, Any] = (wait or {}).get("on") or {}
+    urls = run_wait.targets(on) if on else []
+    return {number for url in urls for _, number in run_wait.RUN_URL.findall(url)}
+
+
+def _covered_notice(slug: str, name: str, payload: dict[str, Any]) -> str:
+    """What a worker is told that reads the status of a run its own open wait covers."""
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
+    command = str(tool_input.get("command") or tool_input.get("cmd"))
+    if payload.get("tool_name") not in WAIT_TOOLS or "gh" not in command:
+        return ""
+    read = _status_runs(_loop_commands(command))
+    covered = sorted(read & _covered(slug, name)) if read else []
+    if not covered:
+        return ""
+    return (
+        f"=== SWARM WAIT ===\nYour open checks wait already covers run {', '.join(covered)}. It ends by itself when "
+        "the run finishes or turns red, and your inbox then names the result and the failed jobs, so read no status "
+        "of it meanwhile: do other work of your task or end the turn."
+    )
 
 
 def _log_waited_reads(slug: str, name: str, tool: str, found: list[list[str]]) -> None:
-    """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it."""
+    """Leave one observe row in the gate log for each run the commands read while the agent's own wait covers it, and
+    one fail-open row for each run read while that wait cannot be read."""
     from scripts.gates.base import Who
-    from scripts.swarm import run_wait
 
     log: Any = import_module("scripts.gates.log")
-    read = {number for tokens in found for number in _runs_read(tokens)}
+    read = _status_runs(found)
     if not read:
         return
+    from scripts.swarm.store import SwarmError
+    from scripts.swarm.store_faults import StoreError
+
+    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
     try:
-        wait: Any = declared_wait(slug, name)
-        on: dict[str, Any] = (wait or {}).get("on") or {}
-        urls = run_wait.targets(on) if on else []
-        waited = {number for url in urls for _, number in run_wait.RUN_URL.findall(url)}
-        who = Who(name=name, swarm=slug, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
-        for number in sorted(read & waited):
-            reason = f"read the status of run {number}, which its own declared wait covers"
-            log.append(slug, log.Row.of(WAITED_READ, "observe", who, tool, reason))
-    except Exception as error:
+        kind, runs, why = "observe", read & _covered(slug, name), ", which its own declared wait covers"
+    except (SwarmError, StoreError, OSError, ValueError) as error:
+        kind, runs, why = "fail-open", read, f" while its own declared wait could not be read: {error}"
+    try:
+        for number in sorted(runs):
+            log.append(slug, log.Row.of(WAITED_READ, kind, who, tool, f"read the status of run {number}{why}"))
+    except OSError as error:
         print(f"waited run read not logged: {error}", file=sys.stderr)
 
 
@@ -159,7 +225,7 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     slug, name = (os.environ.get(key) for key in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME"))
     if not slug or not name or payload.get("tool_name") not in WAIT_TOOLS:
         return
-    tool_input = payload.get("tool_input") or {}
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
     command = tool_input.get("command") or tool_input.get("cmd")
     found = commands(command) if command else []
     if lane_of(name) in WORKERS and any(_github_watch(tokens) for tokens in found):

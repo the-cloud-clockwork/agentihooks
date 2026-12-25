@@ -20,10 +20,10 @@ CATALOG = {
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(model_catalog, "catalog", lambda *args: CATALOG)
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", "/repo", 2, 1, state="paused"))
     return saved
 

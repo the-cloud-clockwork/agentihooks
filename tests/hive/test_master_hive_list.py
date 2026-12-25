@@ -143,6 +143,46 @@ def test_the_second_master_seat_also_stays_on_the_listed_hive(setup: Any) -> Non
 
 
 @pytest.mark.feature("master-hive-list-selector")
+def test_a_numbered_master_takes_the_next_listed_hive_beside_the_front_door(setup: Any) -> None:
+    front = front_door(setup)
+    vm_with_master_swarms(setup)
+    root(setup, prefer={"master": 0})
+    config = listed(setup, "root", "vm")
+    assert setup.launcher.select(config, "master", front).hive == "root"
+    assert setup.launcher.select(config, "master", {"id": "master-2", "seat": "master-2@fixture"}).hive == "vm"
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize("gone", [{"heartbeat_at": 1}, {"draining": "yes"}])
+def test_a_numbered_master_comes_back_to_the_first_hive_when_no_later_one_is_open(
+    setup: Any, gone: dict[str, Any]
+) -> None:
+    front_door(setup)
+    vm_with_master_swarms(setup)
+    write_hive(setup, id="vm", **gone)
+    root(setup)
+    task = {"id": "master-2", "seat": "master-2@fixture"}
+    assert setup.launcher.select(listed(setup, "root", "vm"), "master", task).hive == "root"
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize(
+    ("gone", "front", "numbered"),
+    [("", "one", "two"), ("one", "two", "two"), ("two", "one", "three"), ("three", "one", "two")],
+)
+def test_each_seat_kind_keeps_its_hive_while_another_listed_hive_is_silent(
+    gone: str, front: str, numbered: str
+) -> None:
+    from scripts.hive import placement, registry
+
+    now = 10_000_000
+    names = ["one", "two", "three"]
+    hives = [{**registry._default(name, "no"), "heartbeat_at": 1 if name == gone else now} for name in names]
+    found = [placement.master_hosts(hives, names, now, lead) for lead in (True, False)]
+    assert [hosts[0]["id"] for hosts in found if isinstance(hosts, list)] == [front, numbered]
+
+
+@pytest.mark.feature("master-hive-list-selector")
 def test_worker_lanes_ignore_the_master_hive_list(setup: Any) -> None:
     write_hive(setup, id="vm", excluded=[], slots=[LOGIN_SLOT])
     selected = setup.launcher.select(listed(setup, "root"), "eng", {"id": "task"})

@@ -21,9 +21,9 @@ PUBLIC = "redis://hive.example:6380/2"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _serve(httpd):
@@ -417,7 +417,9 @@ def test_help_names_every_command_and_option(monkeypatch, capsys):
         "Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore",
         "Write a new controller service credential to a private file, retiring the previous one",
         "Run the hive refresh endpoint",
-        "Set name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities as key=value",
+        "Give every hive made before the name rule its random code once, herdr entry included",
+        "Set name, ui, ephemeral, draining, pinned, excluded, master-swarms, prefer, max-agents, capabilities, "
+        "made-as as key=value",
         "Print a hive's record as JSON",
         "One line per hive with its liveness",
     ):

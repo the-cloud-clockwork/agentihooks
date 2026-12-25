@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
@@ -13,12 +12,6 @@ pytestmark = pytest.mark.unit
 class TestFileReadCache:
     """Tests for file read deduplication cache."""
 
-    def setup_method(self):
-        """Clear in-memory cache before each test."""
-        from hooks.context import file_read_cache
-
-        file_read_cache._memory_cache.clear()
-
     def test_mark_and_was_file_read(self, tmp_path):
         """mark_file_read then was_file_read returns True."""
         from hooks.context.file_read_cache import mark_file_read, was_file_read
@@ -27,9 +20,8 @@ class TestFileReadCache:
         f.write_text("content")
         session_id = "session-abc"
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            mark_file_read(session_id, str(f))
-            assert was_file_read(session_id, str(f)) is True
+        mark_file_read(session_id, str(f))
+        assert was_file_read(session_id, str(f)) is True
 
     def test_unread_file_returns_false(self, tmp_path):
         """was_file_read returns False for never-read file."""
@@ -38,8 +30,7 @@ class TestFileReadCache:
         f = tmp_path / "unread.py"
         f.write_text("content")
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            assert was_file_read("session-xyz", str(f)) is False
+        assert was_file_read("session-xyz", str(f)) is False
 
     def test_mtime_change_allows_reread(self, tmp_path):
         """After marking, modifying file mtime → was_file_read returns False."""
@@ -49,15 +40,13 @@ class TestFileReadCache:
         f.write_text("original content")
         session_id = "session-mtime"
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            mark_file_read(session_id, str(f))
-            assert was_file_read(session_id, str(f)) is True
+        mark_file_read(session_id, str(f))
+        assert was_file_read(session_id, str(f)) is True
 
-            # Modify mtime by 2 seconds into the future
-            old_mtime = os.stat(str(f)).st_mtime
-            os.utime(str(f), (old_mtime + 2, old_mtime + 2))
+        old_mtime = os.stat(str(f)).st_mtime
+        os.utime(str(f), (old_mtime + 2, old_mtime + 2))
 
-            assert was_file_read(session_id, str(f)) is False
+        assert was_file_read(session_id, str(f)) is False
 
     def test_clear_session_cache(self, tmp_path):
         """mark 3 files, clear, was_file_read → False for all."""
@@ -74,16 +63,15 @@ class TestFileReadCache:
             f.write_text(f"content {i}")
             files.append(str(f))
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            for fp in files:
-                mark_file_read(session_id, fp)
-            for fp in files:
-                assert was_file_read(session_id, fp) is True
+        for fp in files:
+            mark_file_read(session_id, fp)
+        for fp in files:
+            assert was_file_read(session_id, fp) is True
 
-            clear_session_cache(session_id)
+        clear_session_cache(session_id)
 
-            for fp in files:
-                assert was_file_read(session_id, fp) is False
+        for fp in files:
+            assert was_file_read(session_id, fp) is False
 
     def test_cross_session_isolation(self, tmp_path):
         """Session A reads file; session B's was_file_read → False."""
@@ -92,23 +80,9 @@ class TestFileReadCache:
         f = tmp_path / "shared.py"
         f.write_text("content")
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            mark_file_read("session-A", str(f))
-            assert was_file_read("session-A", str(f)) is True
-            assert was_file_read("session-B", str(f)) is False
-
-    def test_memory_fallback(self, tmp_path):
-        """Redis unavailable → file_read_cache still works via memory dict."""
-        from hooks.context.file_read_cache import mark_file_read, was_file_read
-
-        f = tmp_path / "fallback.py"
-        f.write_text("content")
-        session_id = "session-fallback"
-
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            assert was_file_read(session_id, str(f)) is False
-            mark_file_read(session_id, str(f))
-            assert was_file_read(session_id, str(f)) is True
+        mark_file_read("session-A", str(f))
+        assert was_file_read("session-A", str(f)) is True
+        assert was_file_read("session-B", str(f)) is False
 
     def test_check_and_block_raises_for_read_file(self, tmp_path):
         """check_and_block_redundant_read raises BlockAction for already-read file."""
@@ -120,10 +94,9 @@ class TestFileReadCache:
         session_id = "session-block"
         payload = {"session_id": session_id, "tool_input": {"file_path": str(f)}}
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            mark_file_read(session_id, str(f))
-            with pytest.raises(BlockAction):
-                check_and_block_redundant_read(payload)
+        mark_file_read(session_id, str(f))
+        with pytest.raises(BlockAction):
+            check_and_block_redundant_read(payload)
 
     def test_check_and_block_allows_first_read(self, tmp_path):
         """check_and_block_redundant_read does not raise on first read."""
@@ -134,21 +107,13 @@ class TestFileReadCache:
         session_id = "session-first"
         payload = {"session_id": session_id, "tool_input": {"file_path": str(f)}}
 
-        with patch("hooks.context.file_read_cache.get_redis", return_value=None):
-            # Should not raise
-            check_and_block_redundant_read(payload)
+        check_and_block_redundant_read(payload)
 
 
-@pytest.fixture(params=[False, True], ids=["memory", "redis"])
-def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> dict[str, Any]:
+@pytest.fixture
+def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from hooks import config, hook_manager
-    from hooks.context import file_read_cache
 
-    file_read_cache._memory_cache.clear()
-    import fakeredis
-
-    redis = fakeredis.FakeRedis() if request.param else None
-    monkeypatch.setattr(file_read_cache, "get_redis", lambda: redis)
     monkeypatch.setattr(config, "FILE_READ_CACHE_ENABLED", True)
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in (
@@ -172,8 +137,6 @@ def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytes
     monkeypatch.setattr("hooks.context.conditions.post_effect", lambda _: None)
     monkeypatch.setattr("hooks.context.conditions.write_guard", lambda *args: None)
     monkeypatch.setattr("hooks.targets.capabilities.can_inject_context", lambda _: True)
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", lambda **kwargs: None)
-    monkeypatch.setattr("hooks.tool_memory.record_error", lambda _: None)
     path = tmp_path / "opening.md"
     path.write_text("opening line\n" * 1545)
     return {
@@ -370,22 +333,6 @@ def test_read_without_identity_does_not_record_coverage(
     assert recorded == []
 
 
-def test_redis_range_cache_uses_versioned_session_keys(partial_read: dict[str, Any]) -> None:
-    import json
-
-    from hooks._redis import redis_key
-    from hooks.context import file_read_cache
-
-    redis = file_read_cache.get_redis()
-    if redis is None:
-        return
-    file_read_cache.mark_read_result(partial_read)
-    path = partial_read["tool_input"]["file_path"]
-    encoded = redis.hget(redis_key("file_read_ranges", partial_read["session_id"]), path)
-    assert json.loads(encoded) == [[1, 402]]
-    assert not file_read_cache.was_file_read("another-session", path, 1, 1)
-
-
 @pytest.mark.parametrize("delta", [0.001, 0.01])
 def test_range_revision_threshold_invalidates_cached_lines(
     partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch, delta: float
@@ -398,27 +345,12 @@ def test_range_revision_threshold_invalidates_cached_lines(
     assert not file_read_cache.was_file_read(partial_read["session_id"], partial_read["tool_input"]["file_path"], 1, 1)
 
 
-@pytest.mark.parametrize("missing_mtime", ["stored", "current"])
-def test_unavailable_revision_is_a_cache_miss_without_redis_error(
-    partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch, missing_mtime: str
-) -> None:
-    from hooks._redis import redis_key
+def test_a_file_that_is_gone_is_a_cache_miss(partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import file_read_cache
 
-    redis = file_read_cache.get_redis()
-    if redis is None:
-        return
     file_read_cache.mark_read_result(partial_read)
-    session_id = partial_read["session_id"]
-    path = partial_read["tool_input"]["file_path"]
-    if missing_mtime == "stored":
-        redis.hdel(redis_key("file_mtime", session_id), path)
-    else:
-        monkeypatch.setattr(file_read_cache, "_get_mtime", lambda _: None)
-    messages: list[str] = []
-    monkeypatch.setattr(file_read_cache, "log", lambda message, details: messages.append(message))
-    assert not file_read_cache.was_file_read(session_id, path, 1, 1)
-    assert messages == []
+    monkeypatch.setattr(file_read_cache, "_get_mtime", lambda _: None)
+    assert not file_read_cache.was_file_read(partial_read["session_id"], partial_read["tool_input"]["file_path"], 1, 1)
 
 
 def _delivered_again(partial_read: dict[str, Any], identity: dict[str, str]) -> dict[str, Any]:
@@ -466,24 +398,14 @@ def test_parent_and_sub_agent_reads_never_refuse_each_other(
 
 
 @pytest.mark.feature("read-cache-per-agent")
-def test_sub_agent_read_lands_under_its_session_and_agent_key(
-    partial_read: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import json
-
-    import fakeredis
-
-    from hooks._redis import redis_key
+def test_sub_agent_read_lands_under_its_session_and_agent_key(partial_read: dict[str, Any]) -> None:
+    from hooks import config, state_file
     from hooks.context import file_read_cache
 
-    redis = fakeredis.FakeRedis()
-    monkeypatch.setattr(file_read_cache, "get_redis", lambda: redis)
     file_read_cache.mark_read_result({**partial_read, "agent_id": "scout-one"})
-    path = partial_read["tool_input"]["file_path"]
-    encoded = redis.hget(redis_key("file_read_ranges", "partial-opening/scout-one"), path)
-    assert encoded is not None
-    assert json.loads(encoded) == [[1, 402]]
-    assert redis.hget(redis_key("file_read_ranges", "partial-opening"), path) is None
+    kept = state_file.read(file_read_cache.KEPT, "partial-opening", config.FILE_READ_CACHE_TTL)
+    assert list(kept) == ["partial-opening/scout-one"]
+    assert kept["partial-opening/scout-one"][partial_read["tool_input"]["file_path"]]["ranges"] == [[1, 402]]
 
 
 @pytest.mark.feature("read-cache-per-agent")

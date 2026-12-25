@@ -2,7 +2,7 @@
   "id": "run-wait-ends-on-suite-event",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
-  "behaviour": "A completed check suite of GitHub Actions ends every checks wait held on the Actions run of that suite and tells its holder through the inbox, with or without a pull request. The webhook receiver publishes the suite to every swarm the hub has seen a task event of, a rerun of the same suite is a new event, and a suite of another app publishes nothing. The timed waits pass stores the suite id of the run on the held wait, so an event of another run or repository reads nothing. The hub drops the cached running read before it checks the run, and asks for the event again while GitHub still reports the run going and the event is younger than two minutes. The timed pass still ends a wait no event names.",
+  "behaviour": "A completed check suite of GitHub Actions ends every checks wait held on the Actions run of that suite and tells its holder through the inbox, with or without a pull request. The webhook receiver publishes the suite to every swarm the hub has seen a task event of, a rerun of the same suite is a new event, and a suite of another app publishes nothing. The declaration, or else the timed waits pass, stores the suite id of the run on the held wait, so an event of another run or repository reads nothing. The hub drops the cached running read before it checks the run, and asks for the event again while GitHub still reports the run going and the event is younger than two minutes. Each completed suite leaves one hub log line with the waits it matched, those it ended and its age. The timed pass still ends a wait no event names.",
   "seam": "scripts.hub.wait_ends.WaitEnds.handle",
   "semgrep_rule": "run-wait-suite-reads-fresh",
   "tests": [
@@ -11,9 +11,14 @@
     "tests/hub/test_pulls.py::test_a_task_event_makes_its_swarm_known_and_a_suite_reaches_every_known_swarm_once",
     "tests/hub/test_pulls.py::test_a_rerun_of_a_suite_is_a_new_event_with_a_higher_version",
     "tests/hub/test_wait_ends.py::test_a_finished_suite_ends_the_wait_on_its_run_past_the_cached_running_read",
+    "tests/hub/test_wait_ends.py::test_every_finished_suite_leaves_one_hub_line_with_its_waits_and_age",
     "tests/hub/test_wait_ends.py::test_a_suite_of_another_run_reads_nothing_and_leaves_the_wait",
     "tests/hub/test_wait_ends.py::test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it_is_fresh",
     "tests/swarm/test_run_wait.py::test_a_held_run_wait_learns_the_check_suite_of_its_run",
-    "tests/swarm/test_github_reads.py::test_forgetting_a_running_run_makes_the_next_read_fresh"
+    "tests/swarm/test_github_reads.py::test_forgetting_a_running_run_makes_the_next_read_fresh",
+    "tests/hub/test_wait_ends.py::test_a_finished_suite_reads_the_task_of_each_holder_in_the_swarm_of_the_event",
+    "tests/hub/test_github_webhooks.py::test_a_finished_suite_reaches_a_known_swarm_through_a_tracker_opened_on_first_use",
+    "tests/hub/test_pulls.py::test_a_known_swarm_is_stored_once",
+    "tests/hub/test_pulls.py::test_a_suite_event_is_named_from_its_swarm_repository_suite_and_time"
   ]
 }

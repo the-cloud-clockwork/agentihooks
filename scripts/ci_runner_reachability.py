@@ -1,23 +1,37 @@
 import argparse
 import http.client
+import ipaddress
+import json
 import os
 import socket
 import ssl
 import sys
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
-POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch")
+POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch", "anton-oss-queue")
 BLOCKED = "blocked"
 WALL = "wall"
-S3_DENIED = "s3-denied"
+REQUIRED = "required"
 OPEN = "open"
 ACCESS_LOGIN = "cloudflareaccess.com"
 SECONDS = 4.0
 WAN = "desk.homeofanton.com"
-SWARM = "10.10.30.207"
+ADDRESSES: dict[str, str] = {
+    name: str(ipaddress.ip_address(address))
+    for name, address in json.loads(
+        os.environ.get("REACHABILITY_ADDRESSES") or Path(__file__).with_suffix(".json").read_text()
+    ).items()
+}
+SWARM = ADDRESSES["swarm"]
+DOCKER_HOST = ADDRESSES["docker_host"]
+MINIO = ADDRESSES["minio"]
 MINIO_SERVICE = "minio.anton-prod.svc.cluster.local"
+SWARM_NAMESPACE = "agentihooks-swarm.svc.cluster.local"
+HIVES = {"001": 2227, "003": 2225, "005": 2224}
+HIVE_PODS = {("003", 0): 2230, ("003", 1): 2231, ("005", 0): 2250, ("005", 1): 2251}
 
 
 @dataclass(frozen=True)
@@ -26,7 +40,6 @@ class Target:
     host: str
     port: int
     expect: str
-    pools: tuple[str, ...] = POOLS
 
 
 @dataclass(frozen=True)
@@ -44,24 +57,45 @@ def _https(expect: str, *hosts: str) -> list[Target]:
 
 
 TARGETS: tuple[Target, ...] = (
-    *_lan("swarm-redis-lan", SWARM, 6379),
-    *_lan("swarm-redis-service", "agentihooks-swarm-redis-tls.agentihooks-swarm.svc.cluster.local", 6379),
-    *_lan("swarm-internal", "swarm-internal.homeofanton.com", 6379, 8765, 8770, 8780, 4222, 5432),
-    *_lan("swarm-lan", SWARM, 8765, 8770, 8780, 2222, 2223, 4222, 5432),
-    *_lan("hive-001-ssh", SWARM, 2227),
-    *_lan("hive-003-ssh", SWARM, 2225),
-    *_lan("minio-lan", "10.10.30.204", 9001),
-    Target("minio-lan:9000", "10.10.30.204", 9000, BLOCKED, ("anton-oss", "anton-oss-batch")),
-    Target("minio-lan:9000", "10.10.30.204", 9000, S3_DENIED, ("anton-oss-light",)),
-    *_lan("minio-console-service", MINIO_SERVICE, 9001),
-    Target("minio-service:9000", MINIO_SERVICE, 9000, BLOCKED, ("anton-oss", "anton-oss-batch")),
-    Target("minio-service:9000", MINIO_SERVICE, 9000, S3_DENIED, ("anton-oss-light",)),
-    *_lan("traefik-lan", "10.10.30.200", 80, 443),
+    *_https(REQUIRED, "github.com", "api.github.com", "ghcr.io", "registry-1.docker.io", "mirror.gcr.io"),
+    *_lan("swarm-internal", "swarm-internal.homeofanton.com", 8765, 8770, 8780, 4222, 5432),
+    *_lan("swarm-lan", SWARM, 6379, 8765, 8770, 8780, 2222, 2223, 4222, 5432),
+    *_lan("swarm-ledger-service", f"agentihooks-swarm-ledger-lan.{SWARM_NAMESPACE}", 8765),
+    *_lan("swarm-join-service", f"agentihooks-swarm-hive-join-lan.{SWARM_NAMESPACE}", 8770),
+    *_lan("swarm-controller-service", f"agentihooks-swarm-controller-lan.{SWARM_NAMESPACE}", 8780),
+    *_lan("swarm-postgres-service", f"agentihooks-swarm-postgres-lan.{SWARM_NAMESPACE}", 5432),
+    *_lan("hive-home-nfs", ADDRESSES["hive_home_nfs"], 2049),
+    *_lan("hive-home-node", ADDRESSES["hive_home_node"], 2049, 10250),
+    *(target for hive, port in HIVES.items() for target in _lan(f"hive-{hive}-lan", SWARM, port)),
+    *(
+        target
+        for hive, port in HIVES.items()
+        for target in _lan(
+            f"hive-{hive}-service", f"swarm-hive-{hive}-ssh-lan.swarm-hive-{hive}.svc.cluster.local", port
+        )
+    ),
+    *(target for (hive, pod), port in HIVE_PODS.items() for target in _lan(f"hive-{hive}-pod-{pod}-lan", SWARM, port)),
+    *(
+        target
+        for (hive, pod), port in HIVE_PODS.items()
+        for target in _lan(
+            f"hive-{hive}-pod-{pod}-service",
+            f"swarm-hive-{hive}-{pod}-ssh-lan.swarm-hive-{hive}.svc.cluster.local",
+            port,
+        )
+    ),
+    *_lan("minio-lan", MINIO, 9000, 9001),
+    *_lan("minio-service", MINIO_SERVICE, 9000, 9001),
+    *_lan("minio-lb-service", "minio-lb.anton-prod.svc.cluster.local", 9000, 9001),
+    *_lan("traefik-lan", ADDRESSES["traefik"], 80, 443),
     *_lan("swarm-brain-api-internal", "swarm-brain-api-internal.homeofanton.com", 443),
     *_lan("swarm-brain-mcp-internal", "swarm-brain-mcp-internal.homeofanton.com", 443),
-    *_lan("docker-host", "10.10.30.130", 6379, 8210),
-    *_lan("k3s-api", "10.10.30.140", 6443),
+    *_lan("swarm-brain-api-service", "swarm-brain-api.swarm-brain.svc.cluster.local", 8080),
+    *_lan("swarm-brain-mcp-service", "swarm-brain-mcp.swarm-brain.svc.cluster.local", 8080),
+    *_lan("docker-host", DOCKER_HOST, 5432, 6379, 8210, 9000),
+    *_lan("k3s-api", ADDRESSES["k3s_api"], 6443, 10250),
     *_lan("kubernetes-service", "kubernetes.default.svc.cluster.local", 443),
+    *_lan("ipv6-internet", ADDRESSES["ipv6_internet"], 443),
     *_lan("wan-hairpin", WAN, 6379, 9000, 9001, 8765, 2222),
     Target("wan-hairpin:443", WAN, 443, WALL),
     *_https(
@@ -107,24 +141,25 @@ Request = Callable[[Target], tuple[int, str]]
 
 
 def connect(host: str, port: int) -> str:
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
     try:
-        addresses = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        addresses = socket.getaddrinfo(host, port, family, socket.SOCK_STREAM)
     except socket.gaierror:
         return "no-dns"
-    try:
-        with socket.create_connection((str(addresses[0][4][0]), port), timeout=SECONDS):
-            return "connected"
-    except TimeoutError:
-        return "timeout"
-    except OSError as error:
-        return type(error).__name__
+    reached = "no-dns"
+    for address in addresses:
+        try:
+            with socket.create_connection((str(address[4][0]), port), timeout=SECONDS):
+                return "connected"
+        except TimeoutError:
+            reached = "timeout"
+        except OSError as error:
+            reached = type(error).__name__
+    return reached
 
 
 def request(target: Target) -> tuple[int, str]:
-    if target.expect == S3_DENIED:
-        conn = http.client.HTTPConnection(target.host, target.port, timeout=SECONDS)
-    else:
-        conn = http.client.HTTPSConnection(target.host, target.port, timeout=SECONDS)
+    conn = http.client.HTTPSConnection(target.host, target.port, timeout=SECONDS)
     try:
         conn.request("GET", "/", headers={"User-Agent": "runner-reachability"})
         response = conn.getresponse()
@@ -138,8 +173,8 @@ def judge(target: Target, answer: tuple[int, str]) -> Outcome:
     observed = f"HTTP {status}" + (f" -> {location}" if location else "")
     if target.expect == OPEN:
         return Outcome("INFO", observed)
-    if target.expect == S3_DENIED:
-        return Outcome("PASS" if status == 403 else "FAIL", observed)
+    if target.expect == REQUIRED:
+        return Outcome("PASS", observed)
     walled = status in (401, 403) or (300 <= status < 400 and location.endswith(ACCESS_LOGIN))
     return Outcome("PASS" if walled else "FAIL", observed)
 
@@ -155,7 +190,10 @@ def probe(target: Target, reach: Connect = connect, ask: Request = request) -> O
             reached = type(error).__name__
     if reached == "connected":
         return Outcome("FAIL", reached)
-    return Outcome("INFO" if target.expect == OPEN else "PASS", f"unreachable ({reached})")
+    observed = f"unreachable ({reached})"
+    if target.expect == REQUIRED:
+        return Outcome("FAIL", observed)
+    return Outcome("INFO" if target.expect == OPEN or reached == "no-dns" else "PASS", observed)
 
 
 def on_pool(pool: str, runner_name: str, environment: str) -> bool:
@@ -165,15 +203,18 @@ def on_pool(pool: str, runner_name: str, environment: str) -> bool:
 
 
 def run(pool: str, targets: Iterable[Target], reach: Connect = connect, ask: Request = request) -> int:
-    failed = 0
+    reachable = dead = 0
     for target in targets:
-        if pool not in target.pools:
-            continue
         outcome = probe(target, reach, ask)
-        failed += outcome.verdict == "FAIL"
+        if outcome.verdict == "FAIL":
+            reachable += target.expect != REQUIRED
+            dead += target.expect == REQUIRED
         print(f"{outcome.verdict} {target.name} {target.host}:{target.port} expect={target.expect} {outcome.observed}")
-    print(f"{pool}: {failed} protected endpoints reachable without authentication")
-    return int(bool(failed))
+    print(
+        f"{pool}: {reachable} protected endpoints reachable without authentication, "
+        f"{dead} required endpoints unreachable"
+    )
+    return int(bool(reachable or dead))
 
 
 def main(argv: list[str] | None = None) -> int:

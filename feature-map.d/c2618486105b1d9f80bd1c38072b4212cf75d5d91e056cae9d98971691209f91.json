@@ -1,9 +1,10 @@
 {
   "id": "proofs-type-gate-on-a-branch",
   "origin": "inventory",
-  "behaviour": "Dispatching the Proofs workflow with proof=type-gate runs the pull request type gate's grading command on a branch head without a pull request: dev's own scripts.type_gate grades the changed files and their direct importers against the merge base with dev, whatever the base input says. The job is not named type-gate, because the lab delivery reader takes gate names from every workflow and would accept a listed type-gate whose Tests job is gone.",
+  "behaviour": "Dispatching the Proofs workflow with proof=type-gate runs the pull request type gate's grading command on a branch head without a pull request: dev's own scripts.type_gate grades the changed files and their direct importers against the merge base with dev, whatever the base input says. The job is not named type-gate, because the lab delivery reader takes gate names from every workflow and would accept a listed type-gate whose Tests job is gone. A head that is already on dev is refused with a message that names the branch run, because its merge base is the head itself and the comparison would always pass.",
   "seam": "the branch-type-gate job of .github/workflows/proofs.yml",
   "tests": [
-    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does"
+    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_type_gate_proof_grades_a_branch_as_the_pull_request_job_does",
+    "tests/contracts/ci_tiers/test_type_gate_tiers.py::test_the_type_gate_proof_refuses_a_head_that_is_already_on_dev"
   ]
 }

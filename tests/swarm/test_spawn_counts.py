@@ -56,9 +56,9 @@ def test_a_redelivered_start_and_a_rewritten_placed_agent_count_one_spawn_each(r
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, ".", 0, 0))
     return found
 

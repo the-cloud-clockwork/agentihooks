@@ -101,6 +101,7 @@ jobs:
           mkdir load-base
           git archive FETCH_HEAD | tar -x -C load-base
           cp tests/ledger_load/gate.py load-base/tests/ledger_load/gate.py
+          cp tests/ledger_load/memory.py load-base/tests/ledger_load/memory.py
           mkdir -p "$GITHUB_WORKSPACE/load-evidence"
 
       - name: Write and read a full size ledger from ten clients within the server budget
@@ -117,7 +118,7 @@ jobs:
               "$HOME/venv/bin/python" -c 'import pathlib, scripts.swarm_ledger.ledger_server as m; assert pathlib.Path(m.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()), m.__file__'
               REDIS_URL="redis://127.0.0.1:6379/$database" \
                 AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
-                "$HOME/venv/bin/python" -m tests.ledger_load.gate --folder "$GITHUB_WORKSPACE/load-evidence/$side" \
+                "$HOME/venv/bin/python" -m tests.ledger_load.memory --folder "$GITHUB_WORKSPACE/load-evidence/$side" \
                 --paired --base FETCH_HEAD 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side.log"
             ) &
             pids+=("$!")

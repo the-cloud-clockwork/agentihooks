@@ -24,14 +24,13 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(commands, "hive_id", lambda: "workstation")
     monkeypatch.setattr(context_recycle, "_used", lambda session: 1_000)
     monkeypatch.setattr(reboot, "boot_id", lambda: "boot-1")
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, compact_limit=600))
     return result
 

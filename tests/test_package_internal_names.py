@@ -1,3 +1,4 @@
+import json
 import re
 import shutil
 from pathlib import Path
@@ -18,14 +19,41 @@ LEAKS = re.compile(
 CITATIONS = re.compile(r"\bmanifesto\b|§", re.IGNORECASE)
 
 
+def _decoded_leak(value: object, cited: bool) -> str | None:
+    """The first string under a decoded JSON value that names something internal, else None."""
+    if isinstance(value, str):
+        return value if LEAKS.search(CITATIONS.sub(" ", value) if cited else value) else None
+    if isinstance(value, dict):
+        for key, sub in value.items():
+            if (leak := _decoded_leak(key, cited)) is not None or (leak := _decoded_leak(sub, cited)) is not None:
+                return leak
+        return None
+    if isinstance(value, list):
+        for item in value:
+            if (leak := _decoded_leak(item, cited)) is not None:
+                return leak
+        return None
+    return None
+
+
 def internal_names(root: Path) -> dict[str, list[str]]:
-    """Every line naming something internal; the package manifestos may name manifestos and cite their sections."""
+    """Every line naming something internal, plus a JSON file's own decoded strings, so an escaped spelling never
+    passes; the package manifestos may name manifestos and cite their sections."""
     found = {}
     for path in sorted(p for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
         cited = path.relative_to(root).parts[0] == "manifestos"
-        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+        text = path.read_text(errors="replace")
+        for number, line in enumerate(text.splitlines(), 1):
             if LEAKS.search(CITATIONS.sub(" ", line) if cited else line):
                 found.setdefault(str(path.relative_to(root)), []).append(f"{number}: {line.strip()}")
+        if path.suffix == ".json":
+            try:
+                decoded = json.loads(text)
+            except ValueError:
+                decoded = None
+            leak = _decoded_leak(decoded, cited)
+            if leak is not None:
+                found.setdefault(str(path.relative_to(root)), []).append(f"json: {leak}")
     return found
 
 
@@ -74,6 +102,14 @@ def test_package_scan_turns_red_on_a_planted_name(tmp_path, planted):
     (tree / "skills" / "planted.md").write_text(f"# Notes\n\nWritten for {planted}.\n")
 
     assert internal_names(tree)["skills/planted.md"] == [f"3: Written for {planted}."]
+
+
+def test_package_scan_turns_red_on_a_planted_escaped_name_in_json(tmp_path):
+    tree = tmp_path / "package"
+    shutil.copytree(PACKAGE, tree, ignore=shutil.ignore_patterns("__pycache__"))
+    (tree / "skills" / "planted.json").write_text('{"note": "g\\u0061teway-tools"}')
+
+    assert internal_names(tree)["skills/planted.json"] == ["json: gateway-tools"]
 
 
 def test_a_package_manifesto_may_cite_sections_but_names_nothing_internal(tmp_path: Path) -> None:

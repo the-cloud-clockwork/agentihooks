@@ -158,9 +158,9 @@ def test_an_unreadable_journal_fails_the_detector():
 
 
 def test_the_reader_joins_claim_lines_with_current_and_ended_lives_of_every_swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     store.create(SwarmConfig("other", "/repo", 1, 0))
     store.put_agent("sw", AgentRecord("engineer@a-1", "eng", "t1", pane_id="w5M", started_at=AT - 10))
@@ -197,11 +197,10 @@ def test_the_reader_joins_claim_lines_with_current_and_ended_lives_of_every_swar
 def test_the_reader_places_ended_lives_on_the_hive_their_execution_ran_on():
     from dataclasses import asdict, replace
 
-    import fakeredis
-
     from scripts.swarm import fencing
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     names = ("ci@archived", "ci@live", "ci@local")
     for name in names:

@@ -10,11 +10,10 @@ SWARMS = ("hive-a", "hive-b")
 
 
 def store():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    made = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    made = RedisStore(StoreDouble())
     for slug in SWARMS:
         made.create(SwarmConfig(slug, "agentihooks", 1, 0))
     return made

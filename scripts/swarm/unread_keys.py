@@ -98,7 +98,7 @@ def _marked(redis: Any, keys: Sequence[str], sooner: Sooner) -> list[str]:
 
 
 def _end(redis: Any, keys: Sequence[str], sooner: Sooner) -> int:
-    """End the marked keys in one transaction, which a key that changes meanwhile stops with a WatchError."""
+    """End the marked keys in one transaction, which a key that changes meanwhile stops with Changed."""
     with redis.pipeline() as pipe:
         pipe.watch(*keys)
         picked = _marked(redis, keys, sooner)

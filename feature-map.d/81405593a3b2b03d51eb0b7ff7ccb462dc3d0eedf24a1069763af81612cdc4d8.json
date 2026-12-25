@@ -2,12 +2,13 @@
   "id": "lab-missing-manifest-fails",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-ttl",
-  "behaviour": "A lab test unit whose stored dependency manifest is gone when it is leased ends with the explicit outcome missing_manifest before any tree, venv or test run, instead of crashing the worker until the unit is lost and its check concludes neutral. Its gate and check conclude failure, the check summary names the unit as missing its stored dependency manifest, no verdict is stored for it, and a later enqueue of the same job starts it again. A missing manifest digest or a digest mismatch is still refused.",
-  "seam": "scripts.ci_lab.executors.tests, scripts.ci_lab.outcomes.MISSING_MANIFEST and UNSTORED, Scheduler._remember and Scheduler._output, scripts.ci_lab.queue ENQUEUE restart set",
+  "behaviour": "A lab test unit whose stored dependency manifest, or mutant unit whose stored list of test files, is gone when it is leased ends with the explicit outcome missing_manifest before any tree, venv or run, instead of crashing the worker until the unit is lost and its check concludes neutral. Its gate and check conclude failure, the check summary names the unit as missing its stored manifest, no verdict is stored for it, and a later enqueue of the same job starts it again. A missing manifest digest or a digest mismatch of a test unit is still refused.",
+  "seam": "scripts.ci_lab.executors.tests and mutation, scripts.ci_lab.outcomes.MISSING_MANIFEST and UNSTORED, Scheduler._remember and Scheduler._output, scripts.ci_lab.queue ENQUEUE restart set",
   "tests": [
     "tests/ci_lab/test_missing_manifest.py::test_a_lease_without_its_stored_manifest_ends_missing_manifest_before_any_test_resource",
     "tests/ci_lab/test_missing_manifest.py::test_a_lease_with_a_wrong_manifest_identity_is_still_refused",
     "tests/ci_lab/test_missing_manifest.py::test_a_unit_missing_its_manifest_fails_its_gate_names_it_and_stores_no_verdict",
-    "tests/ci_lab/test_missing_manifest.py::test_a_job_that_ended_missing_its_manifest_starts_again_on_its_next_enqueue"
+    "tests/ci_lab/test_missing_manifest.py::test_a_job_that_ended_missing_its_manifest_starts_again_on_its_next_enqueue",
+    "tests/ci_lab/test_executors.py::test_a_mutant_lease_without_its_stored_manifest_ends_missing_manifest_before_any_tree_or_run"
   ]
 }

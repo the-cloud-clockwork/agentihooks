@@ -1,7 +1,9 @@
 import json
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
@@ -9,9 +11,9 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, quota_state, session_bands
 from scripts.routing import claude_api, codex_api, master_account, place
 from scripts.routing.slots import API, INTERACTIVE, SUBSCRIPTION, account_key
-from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt
+from scripts.swarm import autoscale, freeze, host_budget, master_pin, plan_cap_floor, preempt, quota_pace, quota_samples
 from scripts.swarm.ledger_client import pass_state
-from scripts.swarm.store import AUTO_SCALING, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import AUTOMATIC, QUOTA_SCALING, AgentRecord, RedisStore, SwarmConfig
 
 if TYPE_CHECKING:
     from scripts.routing.reservation import SlotGate
@@ -21,6 +23,7 @@ SCALED_LANES = ("eng", "ci", "plan")
 LABELS = {"claude": "Claude", "codex": "Codex"}
 CODEX_SHARE = 0.3
 SHARED_LANES = ("eng", "ci")
+COMMENTS_LATER: ContextVar[list[Callable[[], None]] | None] = ContextVar("quota_comments_later", default=None)
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,7 @@ class Account:
     reserved: str = ""
     observed_at: float | None = field(default=None, compare=False)
     unreserved_cap: int | None = None
+    unanswered: bool = False
 
 
 def _left(window: balancer.QuotaWindow, now: float) -> float | None:
@@ -50,13 +54,12 @@ def _state(cap: int | None, left: float | None) -> str:
 
 
 def _master_snapshot(environ: dict, now: float) -> dict[str, tuple[float, balancer.ProbeResult]]:
-    from redis.exceptions import RedisError
-
     from hooks.context import quota_usage
+    from scripts.storage.errors import StoreError
 
     try:
         master = master_account.load(environ).get("claude")
-    except (OSError, RedisError):
+    except (OSError, StoreError):
         return {}
     if master is None or master.kind != INTERACTIVE:
         return {}
@@ -279,7 +282,14 @@ def reserve(rows: list[Account], held: "SlotGate | None") -> list[Account]:
     if held is None:
         return rows
     return [
-        replace(row, state=quota_state.CLOSED, cap=0, reserved=held.reason, unreserved_cap=row.cap)
+        replace(
+            row,
+            state=quota_state.CLOSED,
+            cap=0,
+            reserved=held.reason,
+            unreserved_cap=row.cap,
+            unanswered=not held.answered,
+        )
         if held.closes_row(row.harness, row.kind, row.name, row.week_left)
         else row
         for row in rows
@@ -293,6 +303,7 @@ def unreserved(rows: list[Account]) -> list[Account]:
             state=_state(row.unreserved_cap, quota_state.routing_left(row.harness, row.five_left, row.week_left)),
             cap=row.unreserved_cap,
             reserved="",
+            unanswered=False,
         )
         if row.reserved
         else row
@@ -473,6 +484,53 @@ def no_spawns(since_ms: int) -> int:
     return 0
 
 
+Pace = Mapping[tuple[str, str], float | None]
+
+
+def no_pace(observations: Iterable[Account] = ()) -> Pace:
+    """No burn estimate for any account, so every paced cap stays the band cap."""
+    return {}
+
+
+def no_reserved(slug: str, now_ms: int) -> frozenset[str]:
+    return frozenset()
+
+
+def pace_estimates(redis: Any, observations: Iterable[Account]) -> dict[tuple[str, str], float | None]:
+    """The burn estimate of each subscription account from the quota samples stored for it."""
+    return {
+        (row.harness, row.name): quota_pace.estimate(
+            [quota_samples.decode(raw) for raw in redis.lrange(quota_samples.key(row.harness, row.name), 0, -1)]
+        )
+        for row in observations
+        if row.kind != API
+    }
+
+
+def paced(rows: list[Account], pace: Pace, now: float) -> list[Account]:
+    """Each subscription account with its cap taken from its paced budget; api accounts keep theirs."""
+    return [
+        row if row.kind == API else replace(row, cap=quota_pace.paced_cap(row, pace.get((row.harness, row.name)), now))
+        for row in rows
+    ]
+
+
+def pace_view(rows: list[Account], pace: Pace, now: float) -> dict[str, dict[str, Any]]:
+    """Per harness: the paced session budget, the mean burn of the accounts with an estimate and the hours to the
+    nearest weekly reset still ahead."""
+    view: dict[str, dict[str, Any]] = {}
+    for harness in ("claude", "codex"):
+        own = [row for row in rows if row.harness == harness and row.kind != API]
+        burns = [b for b in (pace.get((row.harness, row.name)) for row in own) if b is not None]
+        resets = [row.week_resets_at for row in own if row.week_resets_at is not None and row.week_resets_at > now]
+        view[harness] = {
+            "budget": sum(row.cap or 0 for row in own),
+            "burn": round(sum(burns) / len(burns), 2) if burns else None,
+            "hours": round((min(resets) - now) / 3600, 1) if resets else None,
+        }
+    return view
+
+
 @dataclass(frozen=True)
 class ScaleInputs:
     observations: list[Account]
@@ -484,6 +542,7 @@ class ScaleInputs:
     spent: Callable[[int], int] = no_spawns
     now_ms: int = 0
     reserved: frozenset[str] = frozenset()
+    pace: Callable[[], Pace] = field(default=no_pace, compare=False)
 
 
 def host_room(config: SwarmConfig, inputs: ScaleInputs) -> dict:
@@ -527,11 +586,20 @@ def warned_accounts(observations: list[Account], environ: dict[str, str]) -> dic
     }
 
 
+def _quota_rows(config: SwarmConfig, inputs: ScaleInputs) -> tuple[list[Account], dict[str, dict[str, Any]] | None]:
+    rows = _open(inputs.observations, inputs.warned)
+    if config.scaling != QUOTA_SCALING:
+        return rows, None
+    now, estimates = inputs.now_ms / 1000, inputs.pace()
+    rows = paced(rows, estimates, now)
+    return rows, pace_view(rows, estimates, now)
+
+
 def autoscaled(
     config: SwarmConfig, inputs: ScaleInputs, host: dict | None = None
 ) -> tuple[SwarmConfig, dict[str, Any] | None]:
     demand: dict[str, int] = inputs.demand or dict.fromkeys(LANES, 0)
-    if config.scaling != AUTO_SCALING:
+    if config.scaling not in AUTOMATIC:
         return plan_cap_floor.manual(config, demand), None
     host = host or granted(host_room(config, inputs), inputs.previous, inputs.now_ms)
     stored = inputs.previous.get("autoscale") or {}
@@ -545,22 +613,26 @@ def autoscaled(
         inputs.reserved,
         config.max_agents,
     )
-    free = _placeable(_open(inputs.observations, inputs.warned))
+    rows, pace = _quota_rows(config, inputs)
+    free = _placeable(rows)
+    live = _busy(inputs.agents)
+    ready = plan_cap_floor.within(config, demand, live)
     decision = autoscale.calculate(
-        _busy(inputs.agents),
+        live,
         free,
         unspent(host, inputs.spent),
-        demand,
+        ready,
         previous,
         now_ms=inputs.now_ms,
         review=autoscale.Review(config.review_share, _harnesses(config, autoscale.REVIEW)),
     )
+    decision["reason"] += plan_cap_floor.bounded(config, demand, ready)
     caps = decision["ceilings"] = plan_cap_floor.held(
         config, plan_cap_floor.ceilings(decision["ceilings"], demand), demand
     )
     reviewers = caps.get(autoscale.REVIEW, config.max_review)
     scaled = replace(config, max_eng=caps["eng"], max_ci=caps["ci"], max_plan=caps["plan"], max_review=reviewers)
-    return scaled, {**decision, "host": host}
+    return scaled, {**decision, "host": host, **({"pace": pace} if pace else {})}
 
 
 def ready_work(
@@ -598,8 +670,9 @@ def live_inputs(slug: str, store: RedisStore, ledger: Any, environ: dict[str, st
     if host_budget.deployed(environ):
         from scripts.swarm_v2 import deployed
 
-        host = deployed.worker_host(environ, slug)
-    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved)
+        host = deployed.worker_host(environ, slug, store)
+    pace = partial(pace_estimates, store.redis, observations)
+    return ScaleInputs(observations, agents, demand, host, read(store, slug), warned, spent, now_ms, reserved, pace)
 
 
 def tick_host(inputs: ScaleInputs) -> dict[str, Any] | None:
@@ -614,9 +687,13 @@ def spawn_counter(store: RedisStore, now_ms: int) -> Callable[[int], int]:
     return lambda since_ms: host_spent(store, since_ms, now_ms)
 
 
-def feed_spent(runtime, store: RedisStore, now_ms: int) -> None:
+def feed_spent(runtime: Any, store: RedisStore, now_ms: int) -> None:
     if hasattr(runtime, "quota_spent"):
         runtime.quota_spent(spawn_counter(store, now_ms))
+    if hasattr(runtime, "quota_paced"):
+        runtime.quota_paced(partial(pace_estimates, store.redis))
+    if hasattr(runtime, "quota_reserved"):
+        runtime.quota_reserved(partial(preempt.reserved_lanes, store))
 
 
 def fixture_inputs(readings: dict) -> ScaleInputs:
@@ -640,6 +717,7 @@ def record(row: Account) -> dict[str, Any]:
     dropped = set() if row.kind == API else {"kind", "weight"}
     dropped |= {"unreserved_cap"}
     dropped |= set() if row.reserved else {"reserved"}
+    dropped |= set() if row.unanswered else {"unanswered"}
     dropped |= set() if row.observed_at is not None else {"observed_at"}
     return {key: value for key, value in row.__dict__.items() if key not in dropped}
 
@@ -812,8 +890,22 @@ def read(store: Any, slug: str) -> dict[str, Any]:
     return json.loads(value) if value else {}
 
 
-def caps(decision: dict, config: SwarmConfig) -> dict[str, int]:
-    return decision.get("effective", _configured(config))
+def _current(decision: dict[str, Any], config: SwarmConfig) -> bool:
+    return config.scaling in AUTOMATIC and "autoscale" in decision
+
+
+def caps(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int] | None = None) -> dict[str, int]:
+    if _current(decision, config):
+        return decision["effective"]
+    return _configured(plan_cap_floor.manual(config, demand or {}))
+
+
+def shown(decision: dict[str, Any], config: SwarmConfig, demand: dict[str, int]) -> dict[str, Any]:
+    if not decision or _current(decision, config):
+        return decision
+    held = caps(decision, config, demand)
+    reason = f"the configured caps are in force under {config.scaling} scaling; {decision['reason']}"
+    return {**decision, "configured": held, "effective": held, "reason": reason}
 
 
 def status_line(decision: dict) -> str:
@@ -823,12 +915,23 @@ def status_line(decision: dict) -> str:
     return f"quota capacity eng {caps['eng']} ci {caps['ci']} plan {caps['plan']} because {decision['reason']}"
 
 
-def _prepared(store, slug: str, task: dict) -> dict:
-    saved = store.redis.hget(store.key(slug, "launch-assignments"), task["id"])
+def with_launches(store: Any, slug: str, ready: dict[str, list[dict[str, Any]]]) -> dict[str, list[dict[str, Any]]]:
+    """Each ready task with its handoff envelope and launch assignment, those of all tasks read in two requests."""
+    ids = [task["id"] for tasks in ready.values() for task in tasks]
+    if not ids:
+        return {lane: [] for lane in ready}
+    envelopes = store.handoff_envelopes(slug, ids)
+    saved = dict(zip(ids, store.redis.hmget(store.key(slug, "launch-assignments"), ids), strict=True))
     return {
-        **task,
-        "handoff_envelope": store.handoff_envelope(slug, task["id"]),
-        "launch_assignment": json.loads(saved) if saved else {},
+        lane: [
+            {
+                **task,
+                "handoff_envelope": envelopes[task["id"]],
+                "launch_assignment": json.loads(saved[task["id"]] or "{}"),
+            }
+            for task in tasks
+        ]
+        for lane, tasks in ready.items()
     }
 
 
@@ -891,8 +994,7 @@ def prepare(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_m
     demand = ready_demand(ready)
     requirements = None
     if hasattr(runtime, "quota_requirements"):
-        prepared = {lane: [_prepared(store, slug, task) for task in tasks] for lane, tasks in ready.items()}
-        requirements = runtime.quota_requirements(config, prepared)
+        requirements = runtime.quota_requirements(config, with_launches(store, slug, ready))
     agents = [agent for agent in store.agents(slug) if not _ended(agent, rows)]
     previous = read(store, slug)
     if hasattr(runtime, "quota_previous"):
@@ -941,11 +1043,19 @@ def apply(
     store.redis.set(store.key(slug, "quota-capacity"), json.dumps(decision))
     if changed and rows:
         task = next((row for row in rows.values() if not row.get("done")), next(iter(rows.values())))
-        try:
-            if hasattr(ledger, "capacity_comment"):
-                ledger.capacity_comment(slug, task["id"], text, now_ms)
-            else:
-                ledger.comment(slug, task["id"], text, by="swarm")
-        except LedgerRefused as exc:
-            print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
+
+        def comment() -> None:
+            try:
+                if hasattr(ledger, "capacity_comment"):
+                    ledger.capacity_comment(slug, task["id"], text, now_ms)
+                else:
+                    ledger.comment(slug, task["id"], text, by="swarm")
+            except LedgerRefused as exc:
+                print(f"swarm notice dropped, the ledger refused it: {exc}", file=sys.stderr)
+
+        later = COMMENTS_LATER.get()
+        if later is None:
+            comment()
+        else:
+            later.append(comment)
     return found["skipped"] + ([text] if changed else [])

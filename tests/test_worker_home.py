@@ -51,7 +51,7 @@ def inprocess(monkeypatch):
             patch.setattr(Path, "home", classmethod(lambda cls: home))
             patch.setenv("HOME", str(home))
             patch.setenv("AGENTIHOOKS_PYTHON", pending["request"]["interpreter"])
-            patch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "stdio")
+            patch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
             with contextlib.redirect_stdout(io.StringIO()):
                 worker_home.materialize(attempt, target)
 
@@ -118,11 +118,11 @@ def test_bootstrap_renders_both_targets_into_separate_homes(fixture):
     assert all(python in command for command in hook_commands(settings))
     servers = json.loads((claude_home / ".claude.json").read_text())["mcpServers"]
     assert sorted(servers) == ["agentihooks", "fixture-claude-mcp"]
-    assert servers["agentihooks"]["command"] == python
+    assert servers["agentihooks"]["url"] == "http://localhost:8642/mcp"
 
     config = tomllib.loads((codex_home / ".codex" / "config.toml").read_text())
     assert sorted(config["mcp_servers"]) == ["agentihooks", "fixture-codex-mcp"]
-    assert config["mcp_servers"]["agentihooks"]["command"] == python
+    assert config["mcp_servers"]["agentihooks"]["url"] == "http://localhost:8642/mcp"
     assert config["model_reasoning_effort"] == "high"
     assert config["notify"][0] == python
     wrapper = codex_home / ".codex" / "agentihooks-hook.sh"
@@ -524,7 +524,7 @@ def test_render_child_environment_points_into_the_attempt(monkeypatch, tmp_path)
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
         "AGENTIHOOKS_PYTHON": "/opt/venv/bin/python",
-        "AGENTIHOOKS_MCP_TRANSPORT": "stdio",
+        "AGENTIHOOKS_MCP_SUPERVISOR": "none",
     }
 
 

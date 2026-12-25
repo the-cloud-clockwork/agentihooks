@@ -235,8 +235,6 @@ _GUARDRAIL_DESCRIPTIONS = {
     "file_dedup": "Blocks re-reading unchanged files already in context",
     "context_compression": "Token compression on injected content (only when CONTEXT_COMPRESSION_SCOPE=all)",
     "context_audit": "Tracks per-tool token consumption across the session",
-    "effort_policy": "Injects thinking/effort guidance, warns on expensive subagents",
-    "compact_suggest": "Smart /compact suggestions based on audit data",
 }
 
 
@@ -245,11 +243,9 @@ def check_guardrails() -> dict[str, Any]:
     try:
         from hooks.config import (
             BASH_FILTER_ENABLED,
-            COMPACT_SUGGEST_ENABLED,
             CONTEXT_AUDIT_ENABLED,
             CONTEXT_COMPRESSION_SCOPE,
             CONTEXT_REFRESH_COMPRESSION,
-            EFFORT_POLICY_ENABLED,
             FILE_READ_CACHE_ENABLED,
         )
 
@@ -262,15 +258,13 @@ def check_guardrails() -> dict[str, Any]:
             # compressed, so reporting "active" on level alone would mislead.
             "context_compression": CONTEXT_REFRESH_COMPRESSION != "off" and CONTEXT_COMPRESSION_SCOPE == "all",
             "context_audit": CONTEXT_AUDIT_ENABLED,
-            "effort_policy": EFFORT_POLICY_ENABLED,
-            "compact_suggest": COMPACT_SUGGEST_ENABLED,
         }
     except Exception:
         pass
     active = sum(1 for v in flags.values() if v)
     return {
         "active": active,
-        "total": len(flags) or 6,
+        "total": len(flags) or 4,
         "details": flags,
         "descriptions": _GUARDRAIL_DESCRIPTIONS,
         "ok": active > 0,
@@ -353,12 +347,9 @@ def _query_mcp_tools(url: str, headers: dict[str, str]) -> Optional[int]:
 def _count_hooks_utils_tools() -> int:
     """Count tools from the agentihooks MCP server by building it."""
     try:
-        from hooks.mcp import build_server
+        from hooks.mcp import build_server, tool_names
 
-        server = build_server()
-        if hasattr(server, "_tool_manager"):
-            return len(server._tool_manager._tools)
-        return 0
+        return len(tool_names(build_server()))
     except Exception:
         return 0
 
@@ -512,26 +503,10 @@ def check_quota() -> dict[str, Any]:
 def check_session(session_id: str) -> dict[str, Any]:
     result: dict[str, Any] = {"id": session_id, "ok": False}
     try:
-        from hooks._redis import get_redis, redis_key
+        from hooks.observability.context_audit import get_audit_summary
+        from hooks.observability.token_monitor import kept_metrics, warned_level
 
-        r = get_redis()
-        if r is None:
-            result["error"] = "Redis unavailable"
-            # Try in-memory fallback for context audit
-            try:
-                from hooks.observability.context_audit import get_audit_summary
-
-                audit = get_audit_summary(session_id)
-                if audit:
-                    result["tool_audit"] = audit
-                    result["ok"] = True
-            except Exception:
-                pass
-            return result
-
-        # Token metrics
-        token_key = redis_key("tokens", session_id)
-        metrics = r.hgetall(token_key)
+        metrics = kept_metrics(session_id)
         if metrics:
             result["fill_pct"] = float(metrics.get("fill_pct", 0))
             result["burn_rate"] = int(float(metrics.get("burn_rate", 0)))
@@ -539,19 +514,12 @@ def check_session(session_id: str) -> dict[str, Any]:
             result["remaining"] = int(float(metrics.get("remaining", 0)))
             result["ok"] = True
 
-        # Context audit
-        try:
-            from hooks.observability.context_audit import get_audit_summary
+        audit = get_audit_summary(session_id)
+        if audit:
+            result["tool_audit"] = audit
+            result["ok"] = True
 
-            audit = get_audit_summary(session_id)
-            if audit:
-                result["tool_audit"] = audit
-        except Exception:
-            pass
-
-        # Warn state
-        warn_key = redis_key("token_warn", session_id)
-        warn_level = r.hget(warn_key, "level")
+        warn_level = warned_level(session_id)
         if warn_level:
             result["warn_level"] = warn_level
 

@@ -13,15 +13,19 @@ source audit and imported once from its highest class: `full_raw`, then `preview
 | Situation | Result |
 |---|---|
 | The same transcript in several folders | one import; every folder is kept in `source_references` |
-| The same native id on two installations | two sessions, `corpus:provider:installation:native_id` |
+| The same native id on two installations | two sessions, `owner:corpus:provider:installation:native_id` |
 | Two copies at the top class with different content | the session is quarantined as `conflicting_source_content` with both digests |
 | Raw bytes that do not match their recorded digest | that copy is quarantined as `refused_source` |
 | A catalog event already held at a backfill event identity with other content | the session is quarantined as `event_identity_conflict`; the held event is unchanged |
 
-A raw session uses the importer's generation, `import:<raw sha256>`, so a session `hooks.memory.importer` already
-committed replays with no second copy. Preview and vector sessions use `legacy:<digest>`. Records keep their original
+A raw session uses the generation `import:<raw sha256>`, so a session already committed under that generation
+replays with no second copy. Preview and vector sessions use `legacy:<digest>`. Records keep their original
 timestamps as `source_time`, and a blank legacy timestamp is stored as absent; a project comes only from an absolute
 alias, and events without one count as unknown attribution apart from verified alias events.
+
+The plan names the project that owns everything it imports in `owner`, also for history whose own project is not
+known. The importer never guesses it: a plan without an owner is refused as `invalid_plan`, one with an owner outside
+the grant as `forbidden_scope`, before any write. History of another owner goes into another plan.
 
 Each imported session is recorded with its migration run, importer version, source digest, fidelity and confidence.
 
@@ -43,11 +47,11 @@ python -m hooks.memory.legacy_backfill deactivate LEDGER RUN_ID
 python -m hooks.memory.legacy_backfill projection CATALOG LEDGER CORPUS
 ```
 
-`PLAN` is JSON with `corpus`, `aliases`, `batch_size` and `sources`; a source's `raw` names a transcript file beside
-the plan. The command is a local, unauthenticated operator invocation: whoever can run it on the host holding the
+`PLAN` is JSON with `corpus`, `owner`, `aliases`, `batch_size` and `sources`; a source's `raw` names a transcript
+file beside the plan. The command is a local, unauthenticated operator invocation: whoever can run it on the host holding the
 catalog acts as the operator. The grant's principal is `operator`, its corpus `--corpus` and its projects the
-`--project` values, and the grant check then limits what the run may write. A refused run prints its error and exits
-1.
+`--project` values, which must include the plan's owner. The grant check then limits what the run may write. A
+refused run prints its error and exits 1.
 
 ## Rollback
 

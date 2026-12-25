@@ -3,10 +3,12 @@
 import hashlib
 import json
 import os
+from typing import Any
 
 import pytest
 
 from hooks.memory import postgres
+from hooks.memory.api.ingest import ingest
 from hooks.memory.catalog import Catalog
 from tests import sv2_idx02_cases, sv2_idx04_cases, sv2_idx05_cases
 from tests.sv2_idx05_cases import Bank, body, grant
@@ -46,7 +48,16 @@ def on_postgres(monkeypatch):
     admin.close()
 
 
-def tools_script(bank):
+def append(bank: Bank, name: str, **changes: str) -> dict[str, Any]:
+    narrow = grant(bank.inputs, narrow=True)
+    [project] = narrow.projects
+    sent = next(item["sent_uid"] for item in bank.inputs["sessions"] if item["name"] == name)
+    added = {"sequence": 1, "byte_start": 0, "byte_end": 1, "project_id": project, "record": {"kind": "meta"}}
+    fields = {"batch_id": "append", "session_uid": sent, "source_generation": "appended", "owner_project": project}
+    return ingest(bank.corpus.catalog, narrow, body(bank.inputs, **{**fields, **changes}, events=[added]))
+
+
+def tools_script(bank: Bank) -> tuple[list[dict[str, Any]], dict[str, Any], int, dict[str, Any]]:
     inputs = bank.inputs
     first = bank.ask("session_list", body(inputs, limit=2))
     second = bank.ask("session_list", body(inputs, limit=2, cursor=first["next_cursor"]))
@@ -61,11 +72,23 @@ def tools_script(bank):
         bank.ask("session_get", body(inputs, session_uid=cited["session_uid"])),
         bank.ask("session_list", body(inputs), granted=grant(inputs, narrow=True)),
         bank.ask("session_list", {**body(inputs), "access_domain": inputs["foreign_corpus"]}),
+        append(bank, "lock", owner_project=""),
+        append(bank, "lock", batch_id="beside"),
+        append(bank, "kernel"),
     ]
     bank.revoke("readme")
     bank.restart()
     answers.append(bank.ask("session_list", body(inputs)))
-    return answers, bank.protected(), bank.counter("session_search_scope_rejections")
+    stranger = grant(inputs, narrow=True)
+    missing = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING, stranger)
+    unnamed = sv2_idx05_cases.unnamed(bank)
+    seen = {
+        "cited": unnamed,
+        "owner": sv2_idx05_cases.reads(bank, unnamed),
+        "stranger": sv2_idx05_cases.reads(bank, unnamed, stranger),
+        "missing": missing,
+    }
+    return answers, bank.protected(), bank.counter("session_search_scope_rejections"), seen
 
 
 def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_path):
@@ -74,8 +97,17 @@ def test_session_tools_answer_and_store_the_same_on_postgres(on_postgres, tmp_pa
     on_postgres()
     bank = Bank(inputs, tmp_path / "postgres")
     assert isinstance(bank.corpus.catalog.db, postgres.Connection)
-    assert tools_script(bank) == on_sqlite
+    stored = tools_script(bank)
+    assert stored == on_sqlite
     assert on_sqlite[0][1]["total"] == 3 and on_sqlite[2] >= 1
+    for seen in (stored[3], on_sqlite[3]):
+        assert seen["stranger"] == seen["missing"]
+        assert {answer["state"] for answer in seen["owner"].values()} == {"answered"}
+        assert sv2_idx05_cases.finds(seen["owner"], seen["cited"])
+    unowned, beside, own = on_sqlite[0][-4:-1]
+    assert unowned["error"]["class"] == "invalid_request" and beside["state"] == own["state"] == "committed"
+    assert beside["stored_session_uid"] != bank.uid("lock") and own["stored_session_uid"] == bank.uid("kernel")
+    assert sv2_idx05_cases.outcomes(bank.corpus.catalog) == dict.fromkeys(sv2_idx05_cases.PACK_CASES, "holds")
 
 
 def normalized(rows):

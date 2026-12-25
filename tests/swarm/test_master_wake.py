@@ -19,9 +19,9 @@ SEAT = "master@sw"
 
 @pytest.fixture
 def setup():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, state="paused"))
     master = AgentRecord("master@a1b2c3-0001", MASTER, "", pane_id="w1:m1", harness="claude", started_at=START)
     store.put_agent("sw", master)

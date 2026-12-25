@@ -19,6 +19,11 @@ class TestDetection:
     def test_missing_file_yields_nothing(self, tmp_path):
         assert list(iter_transcript_records(tmp_path / "nope.jsonl")) == []
 
+    def test_a_transcript_with_no_text_yet_yields_nothing(self, tmp_path: Path) -> None:
+        path = tmp_path / "started.jsonl"
+        path.write_text("\n")
+        assert list(iter_transcript_records(path)) == []
+
     def test_corrupt_first_line_still_detects_codex(self, tmp_path):
         # A rollout read mid-write can have a truncated/corrupt first line.
         # detection must look past it instead of misdetecting as claude.
@@ -135,20 +140,6 @@ class TestConsumers:
         markers = _parse_transcript_for_markers(str(CLAUDE), max_markers=5)
         assert len(markers) == 1
         assert markers[0]["type"] == "lesson"
-
-    def test_tool_memory_scan_claude_errors(self):
-        from hooks.tool_memory import _scan_transcript_for_errors
-
-        entries = _scan_transcript_for_errors(str(CLAUDE), session_id="s")
-        assert len(entries) == 1
-        assert entries[0]["tool"] == "Bash"
-        assert "command not found" in entries[0]["error"]
-
-    def test_tool_memory_scan_codex_no_false_positives(self):
-        from hooks.tool_memory import _scan_transcript_for_errors
-
-        # Codex outputs carry no is_error flag — scan must stay silent, not guess.
-        assert _scan_transcript_for_errors(str(CODEX), session_id="s") == []
 
     def test_auto_save_reads_both(self):
         from hooks.memory.auto_save import _read_transcript

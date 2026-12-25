@@ -15,7 +15,7 @@ DROP_REFUSED = ", the store refused its drop, retrying next pass"
 
 
 def skip_refused(function: Callable[..., Any], *args: Any) -> Any:
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent
 
     try:
         return tick.timing.call(function, *args)
@@ -23,20 +23,19 @@ def skip_refused(function: Callable[..., Any], *args: Any) -> Any:
         name = f"{function.__module__}.{function.__qualname__}"
         print(f"{name} skipped, the ledger refused its write: {exc}", file=sys.stderr)
         return [f"skipped {name}: the ledger refused its write"]
-    except RedisTimeoutError as exc:
+    except StoreSilent as exc:
         name = f"{function.__module__}.{function.__qualname__}"
         print(f"{name} skipped, its Redis read timed out: {exc}", file=sys.stderr)
         return [f"skipped {name}: its Redis read timed out"]
 
 
 def skip_dropped(function: Callable[..., Any], *args: Any) -> Any:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreGone, StoreSilent
 
     for _ in range(2):
         try:
             return tick.timing.call(function, *args) or []
-        except (RedisConnectionError, RedisTimeoutError) as exc:
+        except (StoreGone, StoreSilent) as exc:
             dropped = exc
     name = f"{function.__module__}.{function.__qualname__}"
     print(f"{name} skipped, its Redis connection dropped or timed out twice: {dropped}", file=sys.stderr)  # pyright: ignore[reportPossiblyUnboundVariable]
@@ -176,12 +175,15 @@ def _follow(slug: str, store: Any, runtime: Any, agent: Any, pid: int | None) ->
 
 
 def _rebind(slug: str, store: Any, runtime: Any, agent: Any, pid: int) -> Any:
+    from scripts.swarm.execution import with_pane
+
     found: Any = (runtime.conversations() or {}).items()  # pyright: ignore[reportUnknownVariableType]
     panes = [p for p, c in found if c and c == agent.conversation_id and "/" not in p]
     if len(panes) != 1:
         return None
     validation = {**agent.profile_decision.get("validation", {}), "pid": pid}
-    rebound = replace(agent, pane_id=panes[0], profile_decision={**agent.profile_decision, "validation": validation})
+    decision = {**agent.profile_decision, "validation": validation}
+    rebound = replace(with_pane(agent, panes[0]), profile_decision=decision)
     store.put_agent(slug, rebound)
     return rebound
 
@@ -191,7 +193,7 @@ def _ended(agent: Any, rows: dict[str, Any]) -> bool:
     ended = agent.lane != tick.MASTER and (
         task.get("done")
         or task.get("state") in {"done", "blocked", "handoff"}
-        or (task.get("awaiting") == "verify" and not task.get("claimed_by"))
+        or (task.get("awaiting") in {"verify", "fresh"} and not task.get("claimed_by"))
         or (not _current_owner(agent, task) and _on_hive(agent))
     )
     return agent.state == "finished" or bool(ended)

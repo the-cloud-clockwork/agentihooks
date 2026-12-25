@@ -19,11 +19,10 @@ MINUTE_START = 1_792_000_040.0
 
 
 def _scheduler(machine="proof"):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine=machine)
+    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine=machine)
 
 
 def test_ensure_registers_one_minute_cron_with_the_tick_slot():
@@ -67,12 +66,11 @@ def test_a_pending_entry_counts_as_live():
 
 
 def test_ensure_holds_the_registration_lock_and_scopes_keys_per_machine():
-    import fakeredis
-
     from scripts.scheduler import lease
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     locks = []
     real = lease.held
     here, there = (

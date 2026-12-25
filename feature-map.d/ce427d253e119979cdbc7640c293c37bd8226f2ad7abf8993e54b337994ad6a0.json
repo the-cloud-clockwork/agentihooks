@@ -1,0 +1,10 @@
+{
+  "id": "suite-scripts-folder-last-on-path",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-own-setup-faults",
+  "behaviour": "The test suite puts the scripts folder last on the import path, so a file that imports the profiles package collects on its own with no editable install.",
+  "seam": "tests/conftest.py import path, read by a child pytest collection",
+  "tests": [
+    "tests/ci_lab/test_stale_selection.py::test_a_profile_guard_file_collects_alone_without_an_editable_install"
+  ]
+}

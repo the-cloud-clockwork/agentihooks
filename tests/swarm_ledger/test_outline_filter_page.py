@@ -91,6 +91,7 @@ def shown(page, section="tasks"):
     )
 
 
+@pytest.mark.browser
 def test_typing_keeps_only_the_items_whose_title_or_id_matches(ledger):
     page, _ = ledger
     page.fill("#outline-filter", "OUTLINE filter")
@@ -105,6 +106,7 @@ def test_typing_keeps_only_the_items_whose_title_or_id_matches(ledger):
     page.wait_for_function("() => document.querySelector('#ol-sec-questions')")
 
 
+@pytest.mark.browser
 def test_the_state_filter_keeps_only_items_in_that_state(ledger):
     page, _ = ledger
     page.select_option("#outline-state", "claimed")
@@ -114,6 +116,7 @@ def test_the_state_filter_keeps_only_items_in_that_state(ledger):
     page.wait_for_function("() => document.querySelectorAll('#ol-sec-tasks .ol-items a').length === 12")
 
 
+@pytest.mark.browser
 def test_type_ahead_finds_a_done_task_not_yet_loaded_and_reveals_it(ledger):
     page, reads = ledger
     page.fill("#outline-filter", "quota router")
@@ -128,6 +131,7 @@ def test_type_ahead_finds_a_done_task_not_yet_loaded_and_reveals_it(ledger):
     )
 
 
+@pytest.mark.browser
 def test_remote_matches_page_until_every_match_is_listed(ledger):
     page, reads = ledger
     page.fill("#outline-filter", "old task")
@@ -148,6 +152,7 @@ def test_remote_matches_page_until_every_match_is_listed(ledger):
     assert sorted(ids) == sorted(t["id"] for t in HIDDEN_TASKS if t["id"] != "t5")
 
 
+@pytest.mark.browser
 def test_tasks_group_under_their_phase_titles_done_tasks_included(ledger):
     page, _ = ledger
     groups = page.locator("#ol-sec-tasks .ol-group").all_text_contents()
@@ -159,6 +164,7 @@ def test_tasks_group_under_their_phase_titles_done_tasks_included(ledger):
     assert "t21" in order[order.index("Ship it") :]
 
 
+@pytest.mark.browser
 def test_a_fresh_viewer_sees_the_answered_questions_closed_and_a_saved_choice_wins(ledger):
     page, _ = ledger
     assert not page.locator("#ol-sec-questions").evaluate("box => box.open")
@@ -191,6 +197,7 @@ def test_a_fresh_viewer_sees_the_answered_questions_closed_and_a_saved_choice_wi
     assert not page.locator("#ol-sec-phases").evaluate("box => box.open")
 
 
+@pytest.mark.browser
 def test_arrows_and_j_k_walk_the_visible_outline_links_and_enter_reveals(ledger):
     page, _ = ledger
     links = page.locator("#outline a[data-target]").evaluate_all(
@@ -215,6 +222,7 @@ def test_arrows_and_j_k_walk_the_visible_outline_links_and_enter_reveals(ledger)
     )
 
 
+@pytest.mark.browser
 def test_j_and_k_start_at_the_outline_and_walk_task_links_in_the_task_list(ledger):
     page, _ = ledger
     page.locator("body").press("j")
@@ -238,6 +246,7 @@ def test_j_and_k_start_at_the_outline_and_walk_task_links_in_the_task_list(ledge
     )
 
 
+@pytest.mark.browser
 def test_typing_in_a_form_control_is_never_taken_for_navigation(ledger):
     page, _ = ledger
     page.focus("#outline-filter")
@@ -257,6 +266,7 @@ def test_typing_in_a_form_control_is_never_taken_for_navigation(ledger):
     assert page.evaluate("() => document.activeElement === document.querySelector('#outline a[data-target]')")
 
 
+@pytest.mark.browser
 def test_the_filter_controls_carry_labels_and_a_visible_focus_ring(ledger):
     page, _ = ledger
     assert page.get_attribute("#outline-filter", "aria-label") == "Filter the outline by title or id"

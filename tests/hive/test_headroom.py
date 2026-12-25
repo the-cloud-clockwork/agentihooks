@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from scripts.hive import cli, daemon, headroom, registry
-from scripts.hive.orders import Orders
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -24,9 +23,9 @@ MEMINFO = (
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -74,7 +73,7 @@ def cgroup(tmp_path, monkeypatch):
 
 def test_measure_reads_the_five_minute_load_and_available_memory(proc, monkeypatch):
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: 8)
-    assert headroom.measure(3, 77_000, proc) == {
+    assert headroom.measure(77_000, proc) == {
         "cpus": 8,
         "load1": 9.1,
         "load5": 3.456,
@@ -84,24 +83,24 @@ def test_measure_reads_the_five_minute_load_and_available_memory(proc, monkeypat
         "swap_total_mb": 2000,
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
-        "pending": 3,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 77_000,
     }
 
 
 def test_measure_reads_free_disk_at_the_nearest_existing_folder_of_the_worktree_root(proc, disk, tmp_path):
-    assert headroom.measure(0, 1, proc)["disk_free_gb"] == 9
+    assert headroom.measure(1, proc)["disk_free_gb"] == 9
     assert disk == [tmp_path / "home"]
     (tmp_path / "home" / "dev" / "worktrees").mkdir(parents=True)
-    headroom.measure(0, 1, proc)
+    headroom.measure(1, proc)
     assert disk[-1] == tmp_path / "home" / "dev" / "worktrees"
 
 
 def test_measure_follows_the_worktree_root_and_floor_the_hive_sets(proc, disk, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path))
     monkeypatch.setenv("WT_MIN_FREE_GB", "80")
-    measured = headroom.measure(0, 1, proc)
+    measured = headroom.measure(1, proc)
     assert (measured["disk_free_gb"], measured["disk_floor_gb"], disk) == (9, 80, [tmp_path])
 
 
@@ -109,57 +108,53 @@ def test_measure_takes_the_smaller_of_the_worktree_root_and_the_windows_drive_li
     proc, disk, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(headroom, "WINDOWS", tmp_path)
-    assert headroom.measure(0, 1, proc)["disk_free_gb"] == 3
+    assert headroom.measure(1, proc)["disk_free_gb"] == 3
     assert disk == [tmp_path / "home", tmp_path]
 
 
 def test_measure_reads_an_empty_worktree_root_or_floor_as_unset_like_wt_sh(proc, disk, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKTREE_ROOT", "")
     monkeypatch.setenv("WT_MIN_FREE_GB", "")
-    measured = headroom.measure(0, 1, proc)
+    measured = headroom.measure(1, proc)
     assert (measured["disk_floor_gb"], disk) == (50, [tmp_path / "home"])
 
 
 def test_measure_counts_the_agent_processes_in_the_process_table_it_reads(proc, agents):
     agents.update({"claude": {11: "a", 12: "b"}, "codex": {13: "c"}})
-    assert headroom.measure(0, 1, proc)["agents"] == {"claude": 2, "codex": 1}
+    assert headroom.measure(1, proc)["agents"] == {"claude": 2, "codex": 1}
 
 
 def test_measure_rounds_the_memory_total_down_to_whole_megabytes(proc):
     (proc / "meminfo").write_text(MEMINFO.replace("16000000 kB", "16000900 kB"))
-    total = headroom.measure(0, 0, proc)["total_mb"]
+    total = headroom.measure(0, proc)["total_mb"]
     assert (type(total), total) == (int, 15625)
 
 
 def test_measure_counts_one_cpu_when_the_count_is_unknown(proc, monkeypatch):
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: None)
-    assert headroom.measure(0, 1, proc)["cpus"] == 1
+    assert headroom.measure(1, proc)["cpus"] == 1
 
 
 def test_measure_is_none_without_a_memory_total(proc):
     (proc / "meminfo").write_text(MEMINFO.replace("MemTotal", "MemFree"))
-    assert headroom.measure(0, 1, proc) is None
+    assert headroom.measure(1, proc) is None
 
 
 @pytest.mark.parametrize("missing", ["loadavg", "meminfo"])
 def test_measure_is_none_when_a_process_file_cannot_be_read(proc, missing):
     (proc / missing).unlink()
-    assert headroom.measure(0, 1, proc) is None
+    assert headroom.measure(1, proc) is None
 
 
 @pytest.mark.parametrize(("loadavg", "meminfo"), [("1.0\n", MEMINFO), ("1.0 x 1.0\n", MEMINFO), ("1 2 3\n", "")])
 def test_measure_is_none_on_unreadable_numbers(proc, loadavg, meminfo):
     (proc / "loadavg").write_text(loadavg)
     (proc / "meminfo").write_text(meminfo)
-    assert headroom.measure(0, 1, proc) is None
+    assert headroom.measure(1, proc) is None
 
 
-def test_publish_counts_waiting_launch_orders_and_expires_with_the_heartbeat(redis, proc, monkeypatch):
+def test_publish_expires_with_the_heartbeat(redis, proc, monkeypatch):
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: 4)
-    stream = Orders(redis).stream("box")
-    redis.xadd(stream, {"order": "{}"})
-    redis.xadd(stream, {"order": "{}"})
-    redis.xadd(Orders(redis).stream("other"), {"order": "{}"})
     headroom.publish(redis, "box", 5_000, proc)
     assert json.loads(redis.get(f"{registry.key('box')}:headroom")) == {
         "cpus": 4,
@@ -171,15 +166,15 @@ def test_publish_counts_waiting_launch_orders_and_expires_with_the_heartbeat(red
         "swap_total_mb": 2000,
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
-        "pending": 2,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 5_000,
     }
     assert 29_000 < redis.pttl(headroom.key("box")) <= 30_000
 
 
 def test_measure_and_publish_read_the_host_process_files_by_default(redis):
-    assert headroom.measure(0, 1)["measured_at"] == 1
+    assert headroom.measure(1)["measured_at"] == 1
     headroom.publish(redis, "box", 2)
     assert json.loads(redis.get(headroom.key("box")))["measured_at"] == 2
 
@@ -192,7 +187,7 @@ def test_publish_writes_nothing_without_a_measurement(redis, proc):
 
 def test_read_takes_numbers_up_to_two_heartbeats_old(redis):
     assert headroom.STALE_MS == 2 * daemon.BEAT_SECONDS * 1000 == 30_000
-    record = {"cpus": 2, "load5": 0.5, "available_mb": 100, "pending": 0, "measured_at": 10_000}
+    record = {"cpus": 2, "load5": 0.5, "available_mb": 100, "measured_at": 10_000}
     redis.set(headroom.key("box"), json.dumps(record))
     assert headroom.read(redis, "box", 40_000) == record
     assert headroom.read(redis, "box", 40_001) is None
@@ -200,8 +195,8 @@ def test_read_takes_numbers_up_to_two_heartbeats_old(redis):
 
 
 def test_summary_names_each_number_or_missing_telemetry():
-    record = {"cpus": 8, "load5": 3.456, "available_mb": 8000, "pending": 2, "measured_at": 1}
-    assert headroom.summary(record) == "cpus=8\tload5=3.46\tavailable-mb=8000\tpending=2"
+    record = {"cpus": 8, "load5": 3.456, "available_mb": 8000, "measured_at": 1}
+    assert headroom.summary(record) == "cpus=8\tload5=3.46\tavailable-mb=8000"
     assert headroom.summary(None) == "headroom=missing"
 
 
@@ -217,15 +212,14 @@ def test_summary_shows_the_tighter_of_node_and_pod_memory_with_the_pod_limit(nod
         "total_mb": 29857,
         "pod_total_mb": 4200,
         "pod_available_mb": pod,
-        "pending": 0,
         "measured_at": 1,
     }
-    assert headroom.summary(record) == f"cpus=16\tload5=4.73\tavailable-mb={shown}\tpod-limit-mb=4200\tpending=0"
+    assert headroom.summary(record) == f"cpus=16\tload5=4.73\tavailable-mb={shown}\tpod-limit-mb=4200"
 
 
 def test_summary_shows_node_memory_when_the_pod_reading_is_incomplete():
-    record = {"cpus": 8, "load5": 1.0, "available_mb": 8000, "pod_total_mb": 4200, "pending": 0, "measured_at": 1}
-    assert headroom.summary(record) == "cpus=8\tload5=1.00\tavailable-mb=8000\tpending=0"
+    record = {"cpus": 8, "load5": 1.0, "available_mb": 8000, "pod_total_mb": 4200, "measured_at": 1}
+    assert headroom.summary(record) == "cpus=8\tload5=1.00\tavailable-mb=8000"
 
 
 def test_beat_publishes_headroom_at_the_beat_time_in_whole_milliseconds(redis, monkeypatch):
@@ -244,7 +238,7 @@ def test_beat_leaves_headroom_with_its_heartbeat_when_a_later_step_fails(redis, 
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(daemon.time, "time", lambda: 12.3456)
-    monkeypatch.setattr(headroom, "measure", lambda pending, now_ms, proc, previous: {"measured_at": now_ms})
+    monkeypatch.setattr(headroom, "measure", lambda now_ms, proc, previous: {"measured_at": now_ms})
 
     def fails(*args):
         raise RuntimeError("herdr timed out")
@@ -261,12 +255,12 @@ def test_hive_list_shows_live_headroom_beside_each_hive(redis, monkeypatch, caps
     monkeypatch.setattr(cli, "now_ms", lambda: 40_000)
     registry.update(redis, "box", ["ui=no"])
     registry.update(redis, "old", ["ui=no"])
-    record = {"cpus": 8, "load5": 1.0, "available_mb": 512, "pending": 1, "measured_at": 20_000}
+    record = {"cpus": 8, "load5": 1.0, "available_mb": 512, "measured_at": 20_000}
     redis.set(headroom.key("box"), json.dumps(record))
     redis.set(headroom.key("old"), json.dumps({**record, "measured_at": 9_999}))
     assert cli.main(["list"]) == 0
     assert capsys.readouterr().out == (
-        "box\tstale\tui=no\tworkers=0 of 0 (auto)\texcluded=master\tcpus=8\tload5=1.00\tavailable-mb=512\tpending=1\trelease=unknown\n"
+        "box\tstale\tui=no\tworkers=0 of 0 (auto)\texcluded=master\tcpus=8\tload5=1.00\tavailable-mb=512\trelease=unknown\n"
         "old\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
     )
 
@@ -337,13 +331,13 @@ def test_hive_list_shows_a_pod_hive_within_its_pod_memory_limit(redis, proc, cgr
     registry.update(redis, "anton-2", ["ui=no"])
     headroom.publish(redis, "anton-2", 5_000, proc)
     assert cli.main(["list"]) == 0
-    assert "\tcpus=16\tload5=3.46\tavailable-mb=2606\tpod-limit-mb=4200\tpending=0\t" in capsys.readouterr().out
+    assert "\tcpus=16\tload5=3.46\tavailable-mb=2606\tpod-limit-mb=4200\t" in capsys.readouterr().out
 
 
 def test_measure_adds_the_pod_memory_and_cpu_limits_beside_the_node_reading(proc, cgroup, monkeypatch):
     monkeypatch.setattr(headroom.os, "cpu_count", lambda: 8)
     limit(cgroup, POD_LIMITS)
-    assert headroom.measure(0, 5, proc) == {
+    assert headroom.measure(5, proc) == {
         "cpus": 8,
         "load1": 9.1,
         "load5": 3.456,
@@ -357,16 +351,45 @@ def test_measure_adds_the_pod_memory_and_cpu_limits_beside_the_node_reading(proc
         "pod_cpu_usec": 9_000_000,
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
-        "pending": 0,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 5,
     }
 
 
 def test_measure_rounds_pod_memory_down_to_whole_megabytes(proc, cgroup):
     limit(cgroup, {"memory.max": "6607077375\n", "memory.current": "943718400\n", "memory.stat": "inactive_file 0\n"})
-    measured = headroom.measure(0, 5, proc)
+    measured = headroom.measure(5, proc)
     assert (measured["pod_total_mb"], measured["pod_available_mb"]) == (6300, 5400)
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_measure_adds_the_pods_own_cpu_request_from_the_downward_api_env(
+    proc: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(headroom.CPU_REQUEST_ENV, "15000")
+    measured = headroom.measure(5, proc)
+    assert measured is not None
+    assert measured["pod_cpu_request"] == 15.0
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_measure_keeps_no_cpu_request_without_the_downward_api_env(proc: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(headroom.CPU_REQUEST_ENV, raising=False)
+    measured = headroom.measure(5, proc)
+    assert measured is not None
+    assert "pod_cpu_request" not in measured
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+@pytest.mark.parametrize("value", ["0", "-50", "not-a-number", ""])
+def test_measure_keeps_no_cpu_request_on_an_unusable_downward_api_env(
+    proc: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv(headroom.CPU_REQUEST_ENV, value)
+    measured = headroom.measure(5, proc)
+    assert measured is not None
+    assert "pod_cpu_request" not in measured
 
 
 @pytest.mark.parametrize(
@@ -391,7 +414,7 @@ def test_measure_rounds_pod_memory_down_to_whole_megabytes(proc, cgroup):
 )
 def test_measure_keeps_the_node_reading_alone_for_each_unlimited_pod_resource(proc, cgroup, files, pod):
     limit(cgroup, files)
-    measured = headroom.measure(0, 5, proc)
+    measured = headroom.measure(5, proc)
     assert {field: value for field, value in measured.items() if field.startswith("pod_")} == pod
     assert measured["total_mb"] == 15625
 
@@ -412,7 +435,7 @@ def test_measure_keeps_the_node_reading_alone_for_each_unlimited_pod_resource(pr
 )
 def test_measure_is_none_on_an_unreadable_pod_limit(proc, cgroup, files):
     limit(cgroup, files)
-    assert headroom.measure(0, 5, proc) is None
+    assert headroom.measure(5, proc) is None
 
 
 @pytest.mark.parametrize(
@@ -430,7 +453,7 @@ def test_measure_is_none_on_an_unreadable_pod_limit(proc, cgroup, files):
 )
 def test_measure_reads_pod_load_from_cpu_time_since_the_previous_reading(proc, cgroup, previous, load):
     limit(cgroup, POD_LIMITS)
-    measured = headroom.measure(0, 20_000, proc, previous)
+    measured = headroom.measure(20_000, proc, previous)
     assert {field: value for field, value in measured.items() if field == "pod_load"} == load
 
 
@@ -452,7 +475,7 @@ STAT = "cpu  600 0 200 1000 100 10 40 50 50 0\ncpu0 600 0 200 1000 100 10 40 50 
 
 def _measured(proc: Path, previous: dict[str, Any] | None = None) -> dict[str, Any]:
     """Measure headroom against the test proc folder, failing when the reading is missing."""
-    measured = headroom.measure(0, 20_000, proc, previous)
+    measured = headroom.measure(20_000, proc, previous)
     assert measured is not None
     return measured
 

@@ -29,15 +29,15 @@ MEMBER = {
 @pytest.fixture
 def server() -> Any:
     """The fake Redis server the swarm store talks to, so a second client can stand for a restarted controller."""
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 def _client(server: Any) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    return RedisStore(StoreDouble(server))
 
 
 @pytest.fixture

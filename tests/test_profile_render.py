@@ -938,7 +938,7 @@ def test_claude_render_mcp_and_shared_data(world, capsys):
     out = render.render_claude("rb-role")
 
     claude_json = json.loads((out / ".claude.json").read_text())
-    agentihooks = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+    agentihooks = install._build_mcp_config()["mcpServers"]["agentihooks"]
     assert claude_json["mcpServers"] == {
         "agentihooks": agentihooks,
         "bundle-srv": {"command": "bundle-server"},
@@ -2320,8 +2320,8 @@ def test_cli_usage(world, capsys):
     )
     with pytest.raises(SystemExit):
         render.main([])
-    assert capsys.readouterr().err.startswith(
-        "usage: agentihooks profile [-h] {render,measure,validate,binding,persona}"
+    assert " ".join(capsys.readouterr().err.split()).startswith(
+        "usage: agentihooks profile [-h] {render,measure,injections,certify,validate,binding,persona}"
     )
     with pytest.raises(SystemExit):
         render.main(["--help"])

@@ -1,0 +1,23 @@
+{
+  "id": "swarm-unmarked-fresh-session-proof",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3045",
+  "behaviour": "A task nobody marked as a fix closes only on a registered fresh session check when its landing in agentihooks or a loaded bundle changed a file an agent or the operator sees; the refusal names the file and the missing check. A landing of only tests, docs, release notes, feature records, GitHub workflows or the CI scripts in the Helm chart's own ci folder closes as before, and so does one in any other repository; one that also changes a chart template, the chart values or code does not. A direct landing is judged with the earlier commits that name its task, or its issue and no other task. An unreadable landing is not closed. The ledger write itself never reads GitHub.",
+  "seam": "scripts.swarm.fresh_proof.unmarked in swarm done and the ledger's task set command, and scripts.swarm.fresh_proof.require_landed in the ready merge pass",
+  "tests": [
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_refuses_an_unmarked_task_whose_landing_changed_what_a_session_shows",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_closes_an_unmarked_task_that_landed_only_text_and_tests",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_closes_a_landing_of_only_a_chart_ci_script_and_refuses_one_mixed_with_what_runs",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_judges_a_direct_landing_with_the_earlier_commits_that_name_the_task",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_leaves_out_an_earlier_commit_of_another_task_that_names_the_same_issue",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_on_a_marked_direct_landing_leaves_the_check_to_the_ledger_and_hands_it_the_commit",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_done_refuses_while_github_does_not_show_the_landing",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_the_merge_pass_holds_an_unmarked_visible_landing_until_a_fresh_session_shows_it",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_a_direct_ledger_close_asks_the_same_before_it_writes",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_the_ledger_write_reads_no_landing",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_a_landing_in_a_loaded_bundle_is_judged_too",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_a_visible_file_on_a_later_page_or_behind_a_rename_is_found",
+    "tests/swarm/test_unmarked_fresh_proof.py::test_only_files_a_session_shows_count_as_behaviour",
+    "tests/swarm/test_fresh_checks.py::test_the_unmarked_landing_check_fails_once_every_file_or_no_file_counts"
+  ]
+}

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts import deps_preflight, install
+from scripts.ci_select import STORE_DOUBLES
 
 _ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,7 +38,7 @@ def fakeredis_modules():
     paths = sorted(
         path
         for path in (_ROOT / "tests").rglob("test_*.py")
-        if path != Path(__file__).resolve() and "fakeredis" in path.read_text()
+        if path != Path(__file__).resolve() and any(double in path.read_text() for double in STORE_DOUBLES)
     )
     names = [".".join(path.relative_to(_ROOT).with_suffix("").parts) for path in paths]
     out = subprocess.run([sys.executable, "-c", _PROBE, *names], cwd=_ROOT, capture_output=True, text=True)

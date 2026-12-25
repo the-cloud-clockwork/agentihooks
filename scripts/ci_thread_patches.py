@@ -54,22 +54,27 @@ def check(found: set[str], baseline: set[str], previous: set[str]) -> list[str]:
     return problems
 
 
+def command(rule: str) -> list[str]:
+    return [
+        "semgrep",
+        "scan",
+        "--json",
+        "--strict",
+        "--timeout",
+        "30",
+        "--metrics",
+        "off",
+        "--disable-version-check",
+        "--x-ignore-semgrepignore-files",
+        "--config",
+        rule,
+        "tests",
+    ]
+
+
 def scan(root: Path, rule: str) -> set[str]:
     result = subprocess.run(
-        [
-            "semgrep",
-            "scan",
-            "--json",
-            "--strict",
-            "--timeout",
-            "30",
-            "--metrics",
-            "off",
-            "--x-ignore-semgrepignore-files",
-            "--config",
-            rule,
-            "tests",
-        ],
+        command(rule),
         cwd=root,
         capture_output=True,
         text=True,

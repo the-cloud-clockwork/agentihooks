@@ -50,9 +50,9 @@ def project(store: RedisStore, slug: str, now_ms: int) -> dict:
 
 class Swarm:
     def __init__(self, data: dict):
-        import fakeredis
+        from tests.store_double import StoreServer
 
-        self.data, self.slug, self.ran, self.server = data, data["swarm"], [], fakeredis.FakeServer()
+        self.data, self.slug, self.ran, self.server = data, data["swarm"], [], StoreServer()
         self.store = self.connect()
         self.store.create(SwarmConfig(self.slug, ".", 3, 0, state="stopped"))
         self.agent, self.heartbeat_ms = None, 0
@@ -167,9 +167,9 @@ class Swarm:
         return self.store.execution(self.slug, self.agent.execution_id)
 
     def connect(self) -> RedisStore:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        return RedisStore(fakeredis.FakeRedis(server=self.server, decode_responses=True))
+        return RedisStore(StoreDouble(self.server))
 
     def snapshot(self) -> dict:
         keys = sorted(key for key in self.store.redis.keys("*") if not key.endswith("lifecycle-conflicts"))

@@ -1,0 +1,19 @@
+rules:
+  - id: feature-expert-seat-launch-detached
+    languages: [python]
+    severity: ERROR
+    message: The expert seats pass starts its launch detached through the seat launch module, so a slow launch never holds the placement lock.
+    patterns:
+      - pattern-not-inside: |
+          def launch(...):
+            ...
+      - pattern-either:
+          - pattern: launch(...)
+          - pattern: SEAT.seat_spawn.place(...)
+          - pattern: SEAT.seat_spawn.place_seat(...)
+          - pattern: seat_spawn.place(...)
+          - pattern: seat_spawn.place_seat(...)
+    paths:
+      include:
+        - /scripts/swarm/expert_seat.py
+        - '*expert-seat-launch-detached.test.py'

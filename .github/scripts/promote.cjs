@@ -1,16 +1,32 @@
 const { runJobs } = require('./executor_jobs.cjs');
 
-const GRADE = 'Gate — Required';
+const GATE_EVENT = 'workflow_dispatch';
+const GRADE = 'Promotion ready';
 const HOTFIX_GRADE = 'Launch hotfix grade';
 const HOTFIX_STEP = 'Confirm the launch hotfix route';
-const EXEMPT = ['mutation-stats-seed', 'test-summary'];
-const settled = (job, hotfix) => EXEMPT.includes(job.name) ||
+const EXEMPT = ['mutation', 'mutation-shard', 'mutation-stats', 'mutation-plan', 'mutation-refine', 'mutation-probe',
+  'mutation-replan', 'mutation-stats-seed', 'Gate — Required', 'test-summary'];
+const STATUS_LENGTH = 140;
+const settled = (job, hotfix) => EXEMPT.includes(job.name.split(' (')[0]) ||
   (job.status === 'completed' && (hotfix || ['success', 'skipped'].includes(job.conclusion)));
+
+function besideRelease(jobs, hotfix) {
+  const named = held => EXEMPT.filter(name => jobs.some(job => job.name.split(' (')[0] === name && held(job)));
+  const red = named(job => job.status === 'completed' && !['success', 'skipped'].includes(job.conclusion));
+  const open = named(job => job.status !== 'completed');
+  const said = [...(red.length ? [`Red beside it: ${red.join(', ')}.`] : []), ...(open.length ? [`Not finished: ${open.join(', ')}.`] : [])];
+  const text = [`${hotfix ? HOTFIX_GRADE : GRADE} passed.`, ...said].join(' ');
+  return {
+    description: !said.length ? 'The integration grade passed for the verified snapshot tree.' :
+      text.length > STATUS_LENGTH ? `${text.slice(0, STATUS_LENGTH - 1)}…` : text,
+    rows: [['Red beside the release', red.join(', ') || 'none'], ['Not finished beside the release', open.join(', ') || 'none']],
+  };
+}
 
 async function snapshotGradeComplete(github, context, api, report, triggering = context, hotfix = false) {
   const jobs = await runJobs(github, api, context.runId);
   const selected = context.runId !== triggering.runId;
-  if (selected && !jobs.some(job => job.run_id === context.runId && job.name === 'Promotion ready' &&
+  if (selected && !jobs.some(job => job.run_id === context.runId && job.name === GRADE &&
       job.status === 'completed' && job.conclusion === 'success')) throw new Error('Selected promotion grade is no longer ready');
   const current = jobs.filter(job => job.run_id === context.runId && job.name === 'promote / promote' &&
     (selected || job.status !== 'completed'));
@@ -68,14 +84,14 @@ async function supersededBy(github, api, graded, main) {
 async function newerGreenGrade(github, context, api) {
   const current = (await github.rest.actions.getWorkflowRun({ ...api, run_id: context.runId })).data;
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
-    ...api, workflow_id: current.workflow_id, branch: 'dev', event: 'push',
+    ...api, workflow_id: current.workflow_id, branch: 'dev', event: GATE_EVENT,
     created: `>=${current.created_at}`, per_page: 100,
   });
   for (const run of runs.filter(run => run.run_number > current.run_number &&
-      run.event === 'push' && run.head_branch === 'dev' && !(run.run_attempt === 1 && run.status === 'queued'))
+      run.event === GATE_EVENT && run.head_branch === 'dev' && !(run.run_attempt === 1 && run.status === 'queued'))
     .sort((a, b) => b.run_number - a.run_number)) {
     const jobs = await runJobs(github, api, run.id);
-    if (!jobs.some(job => job.run_id === run.id && job.name === 'Promotion ready' &&
+    if (!jobs.some(job => job.run_id === run.id && job.name === GRADE &&
         job.status === 'completed' && job.conclusion === 'success')) continue;
     if ((await github.rest.repos.compareCommits({ ...api, base: context.sha, head: run.head_sha })).data.status === 'ahead') {
       return run;
@@ -101,7 +117,7 @@ async function hotfixRoute(github, context, api) {
 module.exports = async ({ github, context, core, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) => {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
-  if (context.eventName !== 'push' || context.ref !== 'refs/heads/dev' ||
+  if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   const api = { owner, repo };
   const triggering = context;
@@ -119,6 +135,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   if (newer && main.commit.tree.sha === graded.commit.tree.sha) {
     return endSuperseded(core, triggering.sha, main, newer.head_sha, 'Newer green dev already promoted');
   }
+  let beside = { rows: [] };
   if (main.commit.tree.sha !== graded.commit.tree.sha) {
     const head = `promotion/${context.sha}`;
     const ref = `heads/${head}`;
@@ -153,6 +170,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     let ready = false;
     let previousPoll;
     const reportPoll = (count, jobs) => {
+      beside = besideRelease(jobs, hotfix);
       const unsettled = jobs.filter(job => job.status !== 'completed')
         .map(job => `${job.name} ${job.status}`).sort();
       const poll = `Promotion grade poll: current promote jobs=${count}; unsettled jobs=${unsettled.join(', ') || 'none'}`;
@@ -168,7 +186,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
       if (latest.head.sha !== snapshot) throw new Error('Promotion pull request moved away from the graded head');
       if (latest.mergeable === false) throw new Error('Promotion pull request has merge conflicts');
       if (!reported && await snapshotGradeComplete(github, context, api, reportPoll, triggering, hotfix)) {
-        await github.rest.repos.createCommitStatus({ ...status, state: 'success', description: 'The integration grade passed for the verified snapshot tree.' });
+        await github.rest.repos.createCommitStatus({ ...status, state: 'success', description: beside.description });
         reported = true;
       }
       const statuses = await github.paginate(github.rest.repos.listCommitStatusesForRef,
@@ -209,14 +227,14 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   core.setOutput('graded', context.sha);
   core.setOutput('main', main.sha);
   await core.summary.addHeading('Promotion').addTable([
-    ['Graded dev', context.sha], ['Promoted main', main.sha], ['Tree', graded.commit.tree.sha],
+    ['Graded dev', context.sha], ['Promoted main', main.sha], ['Tree', graded.commit.tree.sha], ...beside.rows,
   ]).write();
 };
 
 module.exports.closeAbandoned = async ({ github, context, core, app, deadline = Infinity }) => {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
-  if (context.eventName !== 'push' || context.ref !== 'refs/heads/dev' ||
+  if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   if (!app) throw new Error('The promotion App slug is required to recognise its own pull requests');
   const api = { owner, repo };

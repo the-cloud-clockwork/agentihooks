@@ -103,8 +103,9 @@ def test_a_direct_push_waits_for_the_operator_approval_line(level: str, lane: st
         "after it needs a new one. Then leave the crew with agentihooks api --slug sw --as "
         f"sw-{lane}-1 leave and close the task: agentihooks swarm sw done --commit <full GitHub link of the commit on "
         "dev>, whose message names the task or its issue; a task marked as a fix also needs its registered fresh "
-        "session check, so when done refuses for it, send the front door master that link with the msg send command "
-        "above and agentihooks swarm sw wait --on reply <id>. Any other "
+        "session check: done leaves it waiting for that check and ends your session, and only when done refuses for it "
+        "send the front door master that link with the msg send command above and agentihooks swarm sw wait "
+        "--on reply <id>. Any other "
         "repository keeps its own way in, and the next steps are for one that takes pull requests."
     )
     assert text.count("HEAD:dev") == 1

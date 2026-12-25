@@ -13,9 +13,9 @@ BUILDERS = ["s-261216-222901", "antoncore-gate-tests", "a8658015-5d0f-4c6e-9d57-
 
 @pytest.fixture
 def inbox() -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def _registry(monkeypatch: pytest.MonkeyPatch, rows: dict[str, dict[str, Any]]) -> None:

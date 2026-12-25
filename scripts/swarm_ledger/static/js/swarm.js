@@ -19,6 +19,7 @@ import { unchanged } from "./render_cycle.js";
 
 const LIVE_LANES = [["eng", "max_eng"], ["ci", "max_ci"], ["plan", "max_plan"]];
 const ROLES = ["master", "engineer", "planner", "qa", "cicd", "documentation"];
+export const UNNAMED = "unnamed hive";
 export let swarm = null;
 export let swarmReadError = "";
 export let pending = "";
@@ -99,7 +100,7 @@ export function emptyRow(columns, text) {
 }
 
 export function laneCeilings(sw) {
-  const scaled = (sw.config.scaling === "auto" && ((sw.quota_capacity || {}).autoscale || {}).ceilings) || {};
+  const scaled = sw.config.lane_ceilings || {};
   return Object.fromEntries(LIVE_LANES.map(([lane, key]) => [key, scaled[lane] ?? sw.config[key] ?? 0]));
 }
 
@@ -137,7 +138,7 @@ function agentRows(sw, now) {
   const agents = [...(sw.agents || [])].sort((x, y) => (y.lane === "master") - (x.lane === "master"));
   return agents.map((a) => {
     const master = a.lane === "master", offer = sw.lifecycle && sw.lifecycle.agents && sw.lifecycle.agents[a.name];
-    return { name: a.name, master, hiveJoin: a.hive_join || null, gates: a.gates || [], lane: master ? "—" : a.lane, profile: a.profile || "—", overlays: (a.overlays || []).join(" · ") || "—", model: modelText(a) || "—", transport: a.capabilities || null, task: master ? "" : a.task || "", account: master ? a.account || "" : "", route: a.route || "", hive: a.hive || "", remoteControl: master && a.remote_control && a.remote_control.state ? a.remote_control : null,
+    return { name: a.name, master, hiveJoin: a.hive_join || null, gates: a.gates || [], lane: master ? "—" : a.lane, profile: a.profile || "—", overlays: (a.overlays || []).join(" · ") || "—", model: modelText(a) || "—", transport: a.capabilities || null, task: master ? "" : a.task || "", account: master ? a.account || "" : "", route: a.route || "", hiveName: a.hive ? a.hive_name || UNNAMED : "", remoteControl: master && a.remote_control && a.remote_control.state ? a.remote_control : null,
       state: master && (a.status || "working") === "working" ? "live" : a.status || "working", promoted: !!a.promoted, age: a.started_at ? span(now - a.started_at) : "—",
       finished: a.status === "finished", since: a.state_since || 0, terminal: terminalView((sw.terminals || {})[a.name], now),
       execution: executionView((sw.executions || {})[a.name], now), lifecycle: offer ? { offer, controls: sw.lifecycle.controls.filter((c) => c.action in offer.disabled), terminate: !!offer.terminate } : null };
@@ -145,7 +146,7 @@ function agentRows(sw, now) {
 }
 
 function agentRow(a, remote) {
-  return agentCellTips(withId(cells(((id) => a.hive ? h("span", {}, id, h("span", { class: "sw-sub", title: `hive ${a.hive}`, text: a.hive })) : id)(a.account || a.route ? h("span", {}, idCell(a.name), ...[a.account && h("span", { class: "sw-sub", title: `account ${a.account}`, text: a.account }), a.route && h("span", { class: "sw-sub", text: a.route })].filter(Boolean)) : idCell(a.name)), a.lane, a.profile, a.overlays, a.model, a.remoteControl ? ((on) => h("span", { "data-tip": `Remote Control: ${a.remoteControl.state} (${a.remoteControl.detail}), phone access ${on ? "available" : "unavailable"}` }, label(`phone access ${on ? "available" : "unavailable"}`, a.remoteControl.state), h("span", { class: "sw-sub", text: a.remoteControl.detail }), ...(a.transport ? [transportCell(a.transport)] : [])))(a.remoteControl.state === "on") : transportCell(a.transport), a.task ? h("a", { href: `#item-tasks-${a.task}`, text: a.task }) : "—",
+  return agentCellTips(withId(cells(((id) => a.hiveName ? h("span", {}, id, h("span", { class: "sw-sub", title: a.hiveName, text: a.hiveName })) : id)(a.account || a.route ? h("span", {}, idCell(a.name), ...[a.account && h("span", { class: "sw-sub", title: `account ${a.account}`, text: a.account }), a.route && h("span", { class: "sw-sub", text: a.route })].filter(Boolean)) : idCell(a.name)), a.lane, a.profile, a.overlays, a.model, a.remoteControl ? ((on) => h("span", { "data-tip": `Remote Control: ${a.remoteControl.state} (${a.remoteControl.detail}), phone access ${on ? "available" : "unavailable"}` }, label(`phone access ${on ? "available" : "unavailable"}`, a.remoteControl.state), h("span", { class: "sw-sub", text: a.remoteControl.detail }), ...(a.transport ? [transportCell(a.transport)] : [])))(a.remoteControl.state === "on") : transportCell(a.transport), a.task ? h("a", { href: `#item-tasks-${a.task}`, text: a.task }) : "—",
     h("span", {}, a.promoted ? h("span", { class: "sw-promoted", "data-tip": `${a.state} · promoted` }, label(a.state), " ", label("promoted")) : label(a.state), joinCell(a.hiveJoin)),
     ...(remote ? [executionCell(a.execution), terminalCell(a.terminal, a.execution)] : []), a.age, a.finished ? h("span") : agentActions(a, pending, swarmReadError)), `agent-${a.name}`));
 }

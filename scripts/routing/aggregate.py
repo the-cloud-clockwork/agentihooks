@@ -2,9 +2,9 @@ import json
 import os
 import threading
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import registry
+from scripts.hive import parts, registry
 from scripts.routing.slots import account_key
 from scripts.swarm_v2.runtime.base import LOCAL, RuntimeRouter
 
@@ -30,16 +30,15 @@ def _scan(redis: "Redis", now: float) -> dict[str, dict[str, Any]]:
 
     rows: dict[str, dict[str, Any]] = {}
     seen: set[str] = set()
-    for hive in registry.hives(redis):
-        if not registry.live(hive, int(now * 1000)):
-            continue
-        key = registry.key(hive["id"])
-        raw = redis.get(f"{key}:sessions")
+    hives = [hive for hive in registry.hives(redis) if registry.live(hive, int(now * 1000))]
+    names = [f"{registry.key(hive['id'])}:{part}" for hive in hives for part in ("sessions", "quota")]
+    reports = cast("list[str | None]", redis.mget(names)) if names else []
+    for hive, raw, quota_raw in zip(hives, reports[::2], reports[1::2], strict=True):
         if raw is None:
             continue
         counts = json.loads(raw)
         seen.update(execution for ids in counts.get("_executions", {}).values() for execution in ids)
-        quotas = json.loads(redis.get(f"{key}:quota") or "{}")
+        quotas = json.loads(quota_raw or "{}")
         for slot in hive["slots"]:
             reported = f"{slot['harness']}:{slot['account']}"
             row = rows.setdefault(name(reported), {**slot, "sessions": 0, "quota": None})
@@ -109,12 +108,13 @@ def elsewhere(redis: "Redis", harness: str, now: float, own: str) -> dict[str, i
     for hive in registry.hives(redis):
         if not registry.live(hive, int(now * 1000)):
             continue
-        report = json.loads(redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
+        document = f"{registry.key(hive['id'])}:sessions"
+        report = json.loads(redis.get(document) or "{}")
         seen.update(execution for ids in report.get("_executions", {}).values() for execution in ids)
-        if hive["id"] != own:
-            for slot, count in report.items():
-                if slot.startswith(f"{harness}:"):
-                    slots[slot] = slots.get(slot, 0) + count
+        counted = parts.summed(parts.others(redis, own, document)) if hive["id"] == own else report
+        for slot, count in counted.items():
+            if slot.startswith(f"{harness}:"):
+                slots[slot] = slots.get(slot, 0) + count
     for slot, count in LaunchSlots(redis).counts(seen).items():
         if slot.startswith(f"{harness}:"):
             slots[slot] = slots.get(slot, 0) + count

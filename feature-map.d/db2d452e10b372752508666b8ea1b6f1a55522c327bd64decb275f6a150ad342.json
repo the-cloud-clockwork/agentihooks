@@ -1,0 +1,18 @@
+{
+  "id": "mcp-http-caller-identity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t1-10",
+  "behaviour": "One agentihooks MCP server answers each caller from the identity its own request headers carry. A request that carries none, an empty one or an unexpanded variable is refused where a tool needs to know who calls, and the identity of the shell that started the server never answers for it.",
+  "seam": "hooks.mcp._session.caller_environ over a streamable HTTP request",
+  "tests": [
+    "tests/test_mcp_http.py::test_two_callers_on_one_server_read_their_own_homes",
+    "tests/test_mcp_http.py::test_a_call_without_identity_is_refused_and_never_answered_from_the_servers_shell",
+    "tests/test_mcp_peer.py::test_the_holder_is_the_process_at_the_clients_end",
+    "tests/test_mcp_peer.py::test_a_connection_from_another_machine_has_no_holder",
+    "tests/test_mcp_peer.py::test_only_the_named_variables_of_a_process_are_read",
+    "tests/test_mcp_peer.py::test_a_worker_run_that_sends_no_header_still_cannot_nest_a_run",
+    "tests/test_mcp_peer.py::test_a_session_keeps_its_own_narrower_grant",
+    "tests/test_mcp_peer.py::test_a_plan_is_ingested_by_a_process_that_carries_the_callers_identity",
+    "tests/test_mcp_daemon.py::TestEnsureRunning::test_the_child_gets_no_token_or_session_grant_of_the_shell"
+  ]
+}

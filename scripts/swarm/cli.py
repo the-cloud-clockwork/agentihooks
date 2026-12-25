@@ -7,9 +7,10 @@ agentihooks swarm <id> start | pause | stop [--now] | status | probe | url
 agentihooks swarm <id> close [--note TEXT] [--now] | reopen | remove
 agentihooks swarm <id> snapshot | shutdown | restore [--from FILE]
 agentihooks swarm <id> take-master [--replace] | master up | master move --to HIVE
-agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | freeze | focus | unfreeze
+agentihooks swarm <id> set KEY=VALUE | autoscale | verdict | focus | unfreeze
 agentihooks swarm <id> learned [--all] | TEXT [--maturity data|note|insight|canon]  --all lists every seat's notes
 agentihooks swarm <id> promote SEAT NUMBER insight|canon --reason TEXT | retire SEAT NUMBER --reason TEXT
+agentihooks swarm <id> renew SEAT NUMBER --reason TEXT [--ttl 2d] [--quote WORDS]
 agentihooks swarm <id> culture add TEXT | culture set FILE | culture show | reindex
 Agent identity comes from --as or AGENTIHOOKS_AGENT_NAME.
 Agent work: issue URL | pr URL | branch | publish | review | done | block NOTE | progress | wait
@@ -75,11 +76,11 @@ from scripts.swarm import (
     dispatch_seat,
     doc_report,
     done_gate,
-    enhance_review,
     expert_commands,
     expert_launch,
     failed_panes,
     focus_push,
+    fresh_proof,
     git_https,
     handoff_commands,
     hive_release,
@@ -104,7 +105,6 @@ from scripts.swarm import (
     phase_state,
     phases,
     plan_cap_floor,
-    plan_review,
     prerequisite_wait,
     priming_trace,
     prompt,
@@ -124,6 +124,7 @@ from scripts.swarm import (
     stack,
     stages,
     take_master,
+    tasks_read,
     templates,
     tick_heartbeat,
     tick_master,
@@ -147,6 +148,7 @@ from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, def
 from scripts.swarm.status import (
     MIN_COMPACT_LIMIT,
     agent_hive,
+    at_once,
     auto_snapshot,
     findings,
     live_agents,
@@ -162,6 +164,7 @@ from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
     ASSIST,
     AUTO_SCALING,
+    AUTOMATIC,
     AUTONOMY,
     DEFAULT_MASTERS_STEP,
     DELEGATE,
@@ -1016,6 +1019,7 @@ def create_config(args: argparse.Namespace) -> SwarmConfig:
         autonomy=template.autonomy or DELEGATE,
         scratch=not ledger_creator.shared(os.environ),
         caps_pinned=args.max_eng_agents is not None or args.max_ci_agents is not None,
+        plan_cap_held=args.max_plan_agents is not None,
         codex_inbox_transport=APP_SERVER_TRANSPORT,
         masters_step=DEFAULT_MASTERS_STEP,
         engine=EVENTS_ENGINE,
@@ -1411,10 +1415,6 @@ def _store_master_rules(store, slug, rules):
         master_scale.set_rule(store.redis, slug, rule)
 
 
-def _pinned(changes):
-    return {"caps_pinned": True} if {"max_eng", "max_ci"} & changes.keys() else {}
-
-
 def _manual_count_step(counts):
     return {"masters_step": 0} if counts else {}
 
@@ -1469,14 +1469,14 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             raise SwarmError(
                 f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
-                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
+                f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
             )
         changes[SETTABLE[key]] = _whole_setting(key, int(value))
     changes = _engine_origin(store.config(args.slug), changes)
     restored = plan_cap_floor.restored(store.config(args.slug), changes)
     ledger_layers.set_active(store, LedgerClient(), args.slug, checks)
-    config = focus_push.store_settings(store, args.slug, {**changes, **_pinned(changes), **restored})
+    config = focus_push.store_settings(store, args.slug, changes, restored)
     _store_master_counts(store, args.slug, counts, hives)
     _store_master_rules(store, args.slug, rules)
     asked = any(pair.startswith("master-agent=") for pair in args.pairs)
@@ -1619,20 +1619,25 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
 
 
 def cmd_status(store: Any, args: Any) -> None:
-    if args.json:
-        store.config(args.slug)
-        print(json.dumps(status_report(store, args.slug, LedgerClient().state(args.slug), HerdrRuntime())))
-        return
-    outage.show(args.slug, False)
-    if refused := restore_parts.refusal(store, args.slug):
-        print(refused, flush=True)
+    if not args.json:
+        outage.show(args.slug, False)
+        if refused := restore_parts.refusal(store, args.slug):
+            print(refused, flush=True)
     config = store.config(args.slug)
-    agents = live_agents(store.agents(args.slug), HerdrRuntime())
     ledger = LedgerClient()
-    doc = ledger.state(args.slug)
+    plain: list[Callable[[], Any]] = [
+        lambda: ledger.events(args.slug),
+        lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
+        lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
+    ]
+    doc, *rest = at_once(lambda: ledger.state(args.slug), *([] if args.json else plain))
+    view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+    if args.json:
+        print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
+        return
+    events, agents, admission_lines = rest
     tasks = doc["tasks"]
-    counts = task_counts(tasks)
-    found = findings(store, args.slug, config, tasks, ledger.events(args.slug))
+    found = findings(store, args.slug, config, tasks, events, view)
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
     )
@@ -1640,7 +1645,7 @@ def cmd_status(store: Any, args: Any) -> None:
         "gate modes  "
         + "  ".join(f"{name}={modes.label(mode)}" for name, mode in catalog.current(config.gates).items())
     )
-    print("tasks  " + "  ".join(f"{k} {v}" for k, v in counts.items()))
+    print("tasks  " + "  ".join(f"{k} {v}" for k, v in task_counts(tasks).items()))
     spawned = store.spawns(args.slug)
     print(
         "spawns last hour  " + ("  ".join(f"{harness} {count}" for harness, count in sorted(spawned.items())) or "none")
@@ -1651,7 +1656,8 @@ def cmd_status(store: Any, args: Any) -> None:
     from scripts.swarm import capacity, incidents, quota_view
     from scripts.swarm_ledger import ledger_freezes
 
-    quota = quota_view.lines(capacity.read(store, args.slug), now_ms(), quota_view.live(agents), config.scaling)
+    decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
+    quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
@@ -1660,7 +1666,7 @@ def cmd_status(store: Any, args: Any) -> None:
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
     held += exit_holds.status_lines(store, args.slug, now_ms())
-    held += section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"])
+    held += admission_lines
     for line in ledger_freezes.lines(doc) + quota + held + outbox.status_lines():
         print(line)
     print(bottleneck.line(bottleneck.read(store, args.slug), now_ms()))
@@ -1700,13 +1706,13 @@ def cmd_status(store: Any, args: Any) -> None:
         )
 
 
-def cmd_freeze(store: RedisStore, args: argparse.Namespace) -> None:
+def write_focus(store: RedisStore, args: argparse.Namespace) -> None:
     writer = clearance.freezer(store, args.slug, Who.from_env())
     by = None if writer == clearance.OPERATOR else writer
     full = store.config(args.slug).autonomy == FULL
     if by and not args.quote and not full:
         raise SwarmError(
-            "below full autonomy the master writes freezes only with the operator's words: pass them with --quote"
+            "below full autonomy the master writes a focus only with the operator's words: pass them with --quote"
         )
     given: dict[str, Any] = vars(args)
     lifetime = instruction_cli.ttl_ms(given.get("ttl", ""), operator=by is None)
@@ -1725,17 +1731,20 @@ def cmd_cover(store, args):
     print(json.dumps(stage_cover.cover(store, args.slug, doc, request, now_ms())))
 
 
-cmd_focus = cmd_unfreeze = focus_check.checked(cmd_freeze, lambda: LedgerClient())
+cmd_focus = cmd_unfreeze = focus_check.checked(write_focus, lambda: LedgerClient())
 
 
-def autoscale_lines(config, decision):
-    caps = decision["ceilings"]
-    pending = decision["pending_raise"]
-    lines = [f"scaling {config.scaling}, ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"]
-    if config.scaling != AUTO_SCALING:
-        lines.append(
-            f"manual scaling keeps the configured caps eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
-        )
+def autoscale_lines(config: SwarmConfig, found: dict[str, Any] | None) -> list[str]:
+    decision: dict[str, Any] = found or {}
+    caps, pending = decision["ceilings"], decision["pending_raise"]
+    ceilings = f"ceilings eng {caps['eng']}, ci {caps['ci']}, plan {caps['plan']}"
+    lines = [f"scaling {config.scaling}, {ceilings}"]
+    if config.scaling not in AUTOMATIC:
+        held = f"eng {config.max_eng}, ci {config.max_ci}, plan {config.max_plan}"
+        lines = [
+            f"scaling {config.scaling}, the configured caps are in force: {held}",
+            f"automatic scaling would hold {ceilings}",
+        ]
     if pending["target"] is not None:
         lines.append(f"pending raise to {pending['target']}, held {pending['ticks']} of 3 ticks")
     lines.append(f"host room {decision['host']['room']}: {decision['host']['reason']}")
@@ -1752,10 +1761,13 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         inputs = capacity.fixture_inputs(json.loads(Path(args.fixture).read_text()))
     else:
         inputs = capacity.live_inputs(args.slug, store, LedgerClient(), dict(os.environ), now_ms())
-    _, decision = capacity.autoscaled(replace(config, scaling=AUTO_SCALING), inputs, capacity.tick_host(inputs))
+    applied = config.scaling in AUTOMATIC
+    scaling = config.scaling if applied else AUTO_SCALING
+    _, decision = capacity.autoscaled(replace(config, scaling=scaling), inputs, capacity.tick_host(inputs))
     known = args.slug in store.slugs()
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
+    held = config if applied else plan_cap_floor.manual(config, inputs.demand or {})
     hives, refused = readable_hives(store) if not args.fixture else ([], {})
     admitted: list[str] = []
     if hives or refused:
@@ -1768,7 +1780,8 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
             json.dumps(
                 {
                     "scaling": config.scaling,
-                    "applied": config.scaling == AUTO_SCALING,
+                    "applied": applied,
+                    **({} if applied else {"caps": capacity.caps({}, held)}),
                     **(decision or {}),
                     **slots,
                     **shown | ({"admission_unreadable": refused} if refused else {}),
@@ -1778,7 +1791,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         )
         return
     local = [f"local slots {slots['local_slots']}, host room guard applies"] if known else []
-    print("\n".join([*autoscale_lines(config, decision), *local, *admitted]))
+    print("\n".join([*autoscale_lines(held, decision), *local, *admitted]))
 
 
 def cmd_names(store, args):
@@ -2113,6 +2126,12 @@ def cmd_publish(store, args):
     print(json.dumps(publication_command(store, args)))
 
 
+def cmd_land(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import landing
+
+    landing.command(store, args.slug, _me(store, args), partial(_worker, store, args), _local_repo(store, args.slug))
+
+
 def cmd_branch(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
@@ -2250,6 +2269,13 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
     print(json.dumps(result))
 
 
+def _require_shown(task: dict[str, Any], *links: str) -> None:
+    """Refuse to close an unmarked landing an agent or the operator sees. The ledger write refuses a marked one and
+    registers its check, or leaves that to the merge pass on a hive, whose login may not write that record."""
+    if refused := fresh_proof.unmarked_landing(task, *links):
+        raise SwarmError(refused)
+
+
 def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     if agent.lane == dispatch_seat.LANE:
@@ -2266,10 +2292,9 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
-        raise SwarmError(_unproven(ledger_kinds.kind(row), missing))
-    if args.commit:
-        proof.setdefault("evidence", args.commit)
-    url = None if args.commit else args.pr or row.get("pr_url")
+        raise SwarmError(done_gate.unproven(ledger_kinds.kind(row), missing))
+    url, commit = done_gate.landing(row, proven, args.pr, args.commit)
+    proof = done_gate.evidenced(proven, proof, commit)
     pull = ledger_events.view(url) if done_gate.gated(proven) and url else None
     if pull is not None and pull.state == "OPEN" and pull.queued:
         at = now_ms()
@@ -2283,14 +2308,19 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
             on=waits.on("merge", url),
         )
         raise SwarmError(f"pull request {url} is in the merge queue; waiting for it to land before swarm done")
-    refused = done_gate.refuse(row, proven, url, args.commit, _pull_reader(url, pull), ledger_events.landed)
+    refused = done_gate.refuse(row, proven, url, commit, _pull_reader(url, pull), ledger_events.landed)
     if refused:
         raise SwarmError(refused)
-    closing = enhance_review.close(args.slug, row, store.config(args.slug).autonomy)
-    fields = {**done_gate.DONE, **({"pr_url": args.pr} if args.pr else {}), **({"proof": proof} if proof else {})}
-    closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
-    enhance_review.settle(ledger, InboxStore(store.redis), args.slug, agent.name, closing)
-    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": args.pr or row.get("pr_url")})
+    _require_shown(row, commit, url)
+    link = args.pr or (commit if fresh_proof.marked(row) or ledger_kinds.kind(row) == "troubleshoot" else "")
+    fields = {**done_gate.DONE, **({"pr_url": link} if link else {}), **({"proof": proof} if proof else {})}
+    try:
+        closed = ledger.update_task(args.slug, agent.task, fields, by=agent.name)
+    except SwarmError as exc:
+        if not ready.wait_fresh(ledger, args.slug, row, fields, agent.name, exc):
+            raise
+        return _leave_waiting(store, args.slug, agent, commit)
+    _close_members(ledger, args.slug, agent, row, {**fields, "pr_url": link or row.get("pr_url")})
     waits.settle_notices(InboxStore(store.redis), agent, "done")
     _retire(store, args.slug, agent, "finished its task and exited")
     doc_report.report(
@@ -2302,19 +2332,13 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     )
 
 
-def _unproven(kind, missing):
-    if kind == "research":
-        return (
-            "a research task is done only with its proof: "
-            "--finding must be a single link to the artifact; put prose in a task comment"
-        )
-    if kind == "workflow":
-        return (
-            f"a workflow task is done only when {workflow_task.STATE} in its workspace says passed "
-            f"and the judge verdict record {workflow_task.VERDICT} says pass"
-        )
-    flags = ", ".join("--" + key.replace("_", "-").replace(" or ", " or --") for key in missing)
-    return f"a {kind} task is done only with its proof: give {flags}"
+def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, commit: str) -> None:
+    """End the agent of a landed fix that waits for its fresh session check; the merge pass closes the task."""
+    waits.settle_notices(InboxStore(store.redis), agent, "a landing that waits for its fresh session check")
+    _retire(store, slug, agent, "landed its fix and exited")
+    after = "stop now; the swarm closes the task once its fresh session check passes, and closes this session"
+    found = {"task": agent.task, "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": commit, "next": after}
+    print(json.dumps(found))
 
 
 def _workflow_proof(store, slug, agent, ledger, row):
@@ -2352,25 +2376,16 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     row = ledger.task(args.slug, agent.task)
     if row is None:
         raise SwarmError(f"ledger {args.slug} has no task {agent.task}")
-    for dependency in prerequisite_wait.dependencies(store, args.slug, agent, row, args.note):
-        if (ledger.task(args.slug, dependency) or {}).get("state") != "done":
-            held = waits.on("task", dependency)
-            at = now_ms()
-            until = at + waits.CHECKED_MINUTES * 60_000
-            idle.declare_wait(store.redis, args.slug, agent.name, until, args.note, at, on=held)
-            waits.settle_notices(InboxStore(store.redis), agent, "a new wait")
-            print(json.dumps({"task": agent.task, "state": "claimed", "waits_on": held}))
-            return
     from scripts.swarm import publish
 
-    refused = "" if args.dev_red else _block_refusal(store, args.slug, row)
-    if refused:
+    if not args.dev_red and (refused := _block_refusal(store, args.slug, row)):
         raise SwarmError(refused)
     pushed, held = publish.block_branches(_local_repo(store, args.slug), row, agent, args.slug)
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
-    block_agent(store, args.slug, agent, args.note, ledger, red_run)
+    with prerequisite_wait.behind(store, args.slug, agent, "" if args.dev_red else args.note, ledger, row):
+        block_agent(store, args.slug, agent, args.note, ledger, red_run)
     cause: dict[str, Any] = {"dev_red_run": red_run} if red_run is not None else {}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
@@ -2445,7 +2460,7 @@ def cmd_wait_inbox(store, args, agent):
         idle.end_wait(store.redis, args.slug, agent.name, now_ms())
 
 
-def cmd_wait(store, args):
+def cmd_wait(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _me(store, args)
     if args.final and (not args.on or args.on[0][0] != "merge"):
         raise SwarmError("--final requires --on merge for the task final deliverable")
@@ -2473,6 +2488,8 @@ def cmd_wait(store, args):
             if head is None:
                 waits.run_wait.admitted_pending(held["target"])
             held["head"] = head
+        if held["kind"] == "checks" and waits.run_wait.RUN_URL.fullmatch(held["target"]):
+            waits.run_wait.learn_suite(held)
     at = now_ms()
     until = at + (args.minutes or waits.CHECKED_MINUTES) * 60_000
     idle.declare_wait(store.redis, args.slug, agent.name, until, args.reason, at, on=held)
@@ -2495,13 +2512,6 @@ def cmd_progress(store, args):
     print(json.dumps({"agent": agent.name, "task": agent.task, "progress": line}))
 
 
-def cmd_plan(store: RedisStore, args: argparse.Namespace) -> None:
-    agent, autonomy = _me(store, args), store.config(args.slug).autonomy
-    decision = plan_review.Decision(args.action, args.note, args.override, args.task)
-    result = plan_review.decide(LedgerClient(), args.slug, agent, autonomy, args.phase, decision)
-    print(json.dumps(result))
-
-
 def cmd_handoff(store: RedisStore, args: argparse.Namespace) -> None:
     agent: AgentRecord = _me(store, args)
     text = _read(args.doc, "handoff document")
@@ -2522,7 +2532,7 @@ def _hand_off(
         f"## {heading}\n{handoff_check.section(text, heading)}" for heading in ("Done", "Stopped at", "Next")
     )
     waits.settle_notices(InboxStore(store.redis), agent, "a handoff")
-    rows = _own_rows(ledger, slug, agent.task)
+    rows = tasks_read.own_rows(ledger, slug, agent.task)
     envelope = handoff_envelope.build(store, slug, agent, reason, rows, now_ms())
     envelope = handoff_envelope.with_orders(envelope, store, ledger, agent)
     store.memory.add_recap(_seat(agent), agent.name, agent.task, recap, now_ms())
@@ -2615,14 +2625,6 @@ def cmd_restore_decision(store: RedisStore, args: argparse.Namespace) -> None:
     print(json.dumps(asdict(outcome)))
 
 
-def _own_rows(ledger, slug, task_id):
-    try:
-        row = ledger.task(slug, task_id)
-    except SwarmError:
-        return None
-    return [row] if row else []
-
-
 def cmd_learned(store: Any, args: argparse.Namespace) -> None:
     from scripts.swarm import learned_cli
 
@@ -2674,6 +2676,13 @@ def cmd_demote(store: RedisStore, args: argparse.Namespace) -> None:
 
     name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_DEMOTE, MASTER_LANES)
     learned_cli.demote(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
+
+
+def cmd_renew(store: RedisStore, args: argparse.Namespace) -> None:
+    from scripts.swarm import learned_cli
+
+    name = _master_or_operator(store, args, learned_cli.ONLY_MASTER_RENEW, MASTER_LANES)
+    learned_cli.renew(store, learned_cli.address(args.slug, args.seat), name, args, now_ms())
 
 
 def cmd_culture(store: RedisStore, args: argparse.Namespace) -> None:
@@ -2785,17 +2794,12 @@ def typed(argv):
     return main(argv)
 
 
-def dispatch(argv):
+def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
-        if len(argv) > 1 and argv[1].partition("=")[0] in (
-            *SETTABLE,
-            *LANE_KEYS,
-            *EFFORT_KEYS,
-            *SCALING_KEYS,
-            "autonomy",
-        ):
+        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, "autonomy"}
+        if len(argv) > 1 and argv[1].partition("=")[0] in settings:
             argv = [argv[0], "set", *argv[1:]]
         elif len(argv) == 3 and argv[2] == "up" and argv[1] != "master":
             argv = [argv[0], "agent-up", argv[1]]
@@ -2806,10 +2810,11 @@ def dispatch(argv):
         print(f"swarm: {text}", file=sys.stderr)
         return 1
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
-        store = _tick_store() if handler in (cmd_tick, cmd_waits) else connect()
+        opened = _tick_store() if handler in (cmd_tick, cmd_waits) else connect()
+        store = clearance.admitted(opened, who.name, handler is cmd_exit)
         if store is None:
             return 0
         if "slug" in args:
@@ -2823,7 +2828,7 @@ def dispatch(argv):
         panic.settle()
         if action in control_notifications.CONTROLS:
             control_notifications.notify(store, args, LedgerClient(), before, action)
-    except (SwarmError, InboxError, RedisError) as exc:
+    except (SwarmError, InboxError, StoreError) as exc:
         panic.settle()
         if handler is cmd_status and outage.show(args.slug, args.json):
             return 0
@@ -2831,13 +2836,13 @@ def dispatch(argv):
     return 0
 
 
-def failed(args, who, exc) -> int:
+def failed(args: argparse.Namespace, who: Who, exc: Exception) -> int:
     """A say to agents that met a Redis outage is queued; any other failure is reported, a bare Redis error raised."""
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    if isinstance(exc, (Unreachable, RedisError)) and queued_say(args, who):
+    if isinstance(exc, (Unreachable, StoreError)) and queued_say(args, who):
         return 0
-    if isinstance(exc, RedisError):
+    if isinstance(exc, StoreError):
         raise exc
     print(f"swarm: {exc}", file=sys.stderr)
     return 1

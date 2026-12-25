@@ -8,7 +8,8 @@ questions:
       Judge a plan for work not built yet: planned_pieces lists what the engineer will build, each with the areas it
       touches and why, and planned_areas the files it will touch. No code, test, pull request or proof exists yet, and
       none is expected at this stage. Does the planned work serve the phase intent, given the project overview and the
-      task?
+      task? Work a scope_rulings entry names was put in scope on the task by its master or the operator, and counts as
+      serving the phase.
     "true": the planned work serves the phase
     "false": the planned work serves something other than the phase
   - name: covers
@@ -35,7 +36,8 @@ questions:
     type: yesno
     instructions: >-
       Does the plan add scope the plan chunk does not ask for? A planned behaviour, file, command or feature the plan
-      chunk does not ask for is scope.
+      chunk does not ask for is scope, unless a scope_rulings entry names it: the task's master or the operator put
+      that in scope.
     "true": the plan adds scope beyond the plan chunk
     "false": the plan stays within the plan chunk
   - name: misses_line

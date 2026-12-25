@@ -1,16 +1,20 @@
 """The lab-verdict job: the base branch's lab authority and the lab App's verdict on each authoritative gate.
 
 `authority` reads the gates the lab grades from the protected grader's delivery.yaml, so a pull request head can
-never widen them, and AGENTIHOOKS_LAB_OFF empties them: lab.authoritative on pull requests, lab.queue.authoritative on
-merge groups and nothing on any other event. `verdict` waits for the head's completed `lab/<gate>` check run from the
+never widen them, and AGENTIHOOKS_LAB_OFF empties them: lab.authoritative on pull requests
+and on the gate run of dev, lab.queue.authoritative on merge groups and nothing on any other event. `verdict` waits for the head's completed `lab/<gate>` check run from the
 lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authoritative gate: success or skipped as
 posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
 gate fails like any other and the step prints an error that names the check and the command that grades it again.
+On a gate run the grader is checked out at the revision the gate compares with, and a check graded against another base,
+or naming none, counts as absent. `current` reads each authoritative gate's check once more when the gate sums up and
+returns the needs of that job with those grades, so a grade that landed after the wait counts.
 """
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -25,6 +29,7 @@ from scripts.ci_lab.delivery import OUTPUT, cutover, lab, queue_cutover
 gh_api = cast("Callable[..., subprocess.CompletedProcess[str]]", scripts.ci_budget.rate_limit.gh_api)
 
 PULL_REQUEST = "pull_request"
+GATE = "workflow_dispatch"
 MERGE_GROUP = "merge_group"
 COMPLETED = "completed"
 PASSED = ("success", "skipped")
@@ -34,20 +39,31 @@ LOST = (
     "::error::The lab lost a unit of {check} and posted no verdict: "
     "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
 )
+UNREAD = "::error::The GitHub API rate limit kept {check} unread, so its gate counts as failed."
 POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
+AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
 
 Fetch = Callable[[str], list[dict[str, Any]]]
 
 
+def grades_another_commit(environ: Mapping[str, str]) -> bool:
+    """Return whether the gate run names a head other than its own commit, which carries the lab's checks."""
+    if "GITHUB_EVENT_PATH" not in environ:
+        return False
+    event: dict[str, Any] = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
+    inputs: dict[str, str] = event.get("inputs") or {}
+    return inputs.get("head", "") not in ("", environ["GITHUB_SHA"])
+
+
 def authority(grader_root: Path, event: str, environ: Mapping[str, str]) -> dict[str, str]:
-    """Return the authoritative output: the base's gates as a JSON object on pull requests and merge groups, nothing
-    elsewhere."""
-    readers = {PULL_REQUEST: cutover, MERGE_GROUP: queue_cutover}
+    """Return the authoritative output: the base's gates as a JSON object on pull requests, merge groups and
+    dispatched gate runs, nothing elsewhere. A gate run that grades another commit than its own has none."""
+    readers = {PULL_REQUEST: cutover, GATE: cutover, MERGE_GROUP: queue_cutover}
     if event not in readers:
         return {}
-    gates = readers[event](grader_root, environ)
+    gates = [] if event == GATE and grades_another_commit(environ) else readers[event](grader_root, environ)
     return {"authoritative": json.dumps({gate: True for gate in gates}, sort_keys=True)}
 
 
@@ -74,6 +90,26 @@ def lost(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[
     newest = {check: _newest(runs, app) for check, runs in listings.items()}
     ended = (COMPLETED, NEUTRAL)
     return [check for check, run in newest.items() if run is not None and (run["status"], run["conclusion"]) == ended]
+
+
+def graded_base(run: Mapping[str, Any]) -> str:
+    """Return the base revision a lab check's summary says it was graded against, empty when it names none."""
+    output: Mapping[str, Any] = run.get("output") or {}
+    found = AGAINST.search(str(output.get("summary")))
+    return found[1] if found else ""
+
+
+def gate_base(grader_root: Path, environ: Mapping[str, str]) -> str:
+    """Return the revision of the grader checkout on a gate run, the base the gate compares with, empty on any other."""
+    if environ.get("GITHUB_EVENT_NAME") != GATE:
+        return ""
+    command = ["git", "-C", str(grader_root), "rev-parse", "HEAD"]
+    return subprocess.run(command, capture_output=True, text=True, check=True).stdout.strip()
+
+
+def against(fetch: Fetch, base: str) -> Fetch:
+    """Return a fetch that lists only the check runs graded against the base, or every run without a base."""
+    return lambda check: [run for run in fetch(check) if not base or graded_base(run) == base]
 
 
 def remembering(fetch: Fetch, seen: dict[str, list[dict[str, Any]]]) -> Fetch:
@@ -137,12 +173,26 @@ def fetcher(repo: str, sha: str) -> Fetch:
     return fetch
 
 
-def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, wait: float) -> dict[str, str]:
-    """Return lab_<gate> for every authoritative gate, named by the base's check prefix."""
+def lab_checks(grader_root: Path, authoritative: str) -> dict[str, str]:
+    """Return the check of every authoritative gate, named by the base's check prefix."""
     gates = sorted(gate for gate, held in json.loads(authoritative or "{}").items() if held is True)
     prefix = lab(grader_root)["check_prefix"]
-    results = verdicts({gate: f"{prefix}/{gate}" for gate in gates}, fetch, app, wait)
+    return {gate: f"{prefix}/{gate}" for gate in gates}
+
+
+def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, wait: float) -> dict[str, str]:
+    """Return lab_<gate> for every authoritative gate."""
+    results = verdicts(lab_checks(grader_root, authoritative), fetch, app, wait)
     return {f"lab_{gate}": result for gate, result in results.items()}
+
+
+def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str) -> dict[str, Any]:
+    """Return the needs of the job that sums up the gate with each authoritative lab grade as it stands now, read once
+    without a wait; a grade that is missing or pending now is a failure."""
+    job: Mapping[str, Any] = needs["lab-verdict"]
+    outputs: Mapping[str, str] = job["outputs"]
+    grades = lab_outputs(grader_root, outputs["authoritative"], fetch, app, 0.0)
+    return {**needs, "lab-verdict": {**job, "outputs": {**outputs, **grades}}}
 
 
 def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
@@ -154,22 +204,30 @@ def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
-    """Run `authority <grader root> <event>` or `verdict <grader root> <authoritative> <repo> <sha> <app>`; the
-    verdict step ends with one error line for each check the lab left neutral."""
+    """Run `authority <grader root> <event>`, `verdict <grader root> <authoritative> <repo> <sha> <app>` or
+    `current <grader root> <repo> <sha> <app>`; the verdict and current steps end with one error line for each check
+    the lab left neutral or GitHub did not list."""
     step, grader, *rest = argv
     notes: list[str] = []
     if step == "authority":
         [event] = rest
         outputs = authority(Path(grader), event, environ)
-    elif step == "verdict":
-        authoritative, repo, sha, app = rest
+    elif step in ("verdict", "current"):
+        needs: dict[str, Any] = json.loads(environ["NEEDS"]) if step == "current" else {}
+        given = [needs["lab-verdict"]["outputs"]["authoritative"], *rest] if needs else rest
+        authoritative, repo, sha, app = given
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
-        outputs = lab_outputs(Path(grader), authoritative, remembering(fetcher(repo, sha), seen), app, WAIT_S)
-        notes = [LOST.format(check=check) for check in lost(seen, app)]
+        fetch = remembering(against(fetcher(repo, sha), gate_base(Path(grader), environ)), seen)
+        if needs:
+            outputs = {"needs": json.dumps(current(Path(grader), needs, fetch, app))}
+        else:
+            outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)
+        unread = [check for check in lab_checks(Path(grader), authoritative).values() if check not in seen]
+        notes = [LOST.format(check=check) for check in lost(seen, app)] + [UNREAD.format(check=c) for c in unread]
     else:
-        raise ValueError(f"unknown step {step!r}; expected authority or verdict")
+        raise ValueError(f"unknown step {step!r}; expected authority, verdict or current")
     publish(outputs, environ)
     for note in notes:
         print(note)

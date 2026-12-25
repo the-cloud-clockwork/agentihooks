@@ -7,9 +7,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
-from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC, QUOTA_USAGE_TOOL_CALLS
+from hooks.compat import fcntl
+from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC
 from hooks.context.account_sessions import UNROUTED, environment_account
 
+FABLE_RETRY_S = 900
 _TITLE = "ATTENTION TO QOUTA USAGE"
 
 
@@ -18,7 +20,28 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "quota_usage" / f"{safe_id}.json"
 
 
-def record_rate_limits(session_id: str, rate_limits: dict[str, Any], environ: Mapping[str, str] = os.environ) -> None:
+def _stored(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
+
+
+def reading_account(environ: Mapping[str, str]) -> str:
+    """The account this session's readings are stored under, "" for a login that no router placed."""
+    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
+    return "" if account == UNROUTED else account
+
+
+def record_rate_limits(
+    session_id: str,
+    rate_limits: dict[str, Any],
+    environ: Mapping[str, str] = os.environ,
+    api_ms: float | None = None,
+) -> None:
+    """Store the session's reading. ``api_ms``, the time spent in model calls, stands still while the status line only
+    repaints, so a repaint never makes an old reading new."""
     if not session_id or not isinstance(rate_limits, dict):
         return
     windows = dict[str, Any]()
@@ -32,11 +55,16 @@ def record_rate_limits(session_id: str, rate_limits: dict[str, Any], environ: Ma
         }
     if not windows:
         return
-    snapshot = dict[str, Any](updated_at=time.time(), rate_limits=windows)
-    account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
-    if account != UNROUTED:
-        snapshot["account"] = account
     path = _snapshot_path(session_id)
+    previous = _stored(path)
+    if api_ms is not None and previous.get("api_ms") == api_ms:
+        return
+    repainted = api_ms is not None and "api_ms" not in previous and previous.get("rate_limits") == windows
+    snapshot = dict[str, Any](updated_at=previous["updated_at"] if repainted else time.time(), rate_limits=windows)
+    if api_ms is not None:
+        snapshot["api_ms"] = api_ms
+    if account := reading_account(environ):
+        snapshot["account"] = account
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
@@ -67,49 +95,70 @@ def latest_snapshot(account: str) -> tuple[float, dict] | None:
     return max(_snapshots(account), key=lambda entry: entry[0], default=None)
 
 
+def _band_path(session_id: str) -> Path:
+    return AGENTIHOOKS_HOME / "quota_policy" / _snapshot_path(session_id).with_suffix(".band").name
+
+
+def forget_bands(session_id: str) -> None:
+    """Let the next prompt or tool call tell the quota again, as after a compaction."""
+    if session_id:
+        _band_path(session_id).unlink(missing_ok=True)
+
+
 def clear_session_state(session_id: str) -> None:
     if session_id:
         _snapshot_path(session_id).unlink(missing_ok=True)
+        forget_bands(session_id)
+
+
+def _own_reading(session_id: str) -> tuple[float, str, dict[str, Any]] | None:
+    data = _stored(_snapshot_path(session_id)) if session_id else {}
+    at, limits = data.get("updated_at"), data.get("rate_limits")
+    if not isinstance(at, (int, float)) or not isinstance(limits, dict):
+        return None
+    if time.time() - at > QUOTA_USAGE_STALE_SEC:
+        return None
+    return float(at), str(data.get("account") or ""), cast("dict[str, Any]", limits)
 
 
 def _load_native(session_id: str) -> dict | None:
-    if not session_id:
+    own = _own_reading(session_id)
+    if own is None:
         return None
-    try:
-        data = json.loads(_snapshot_path(session_id).read_text(encoding="utf-8"))
-        if time.time() - float(data["updated_at"]) > QUOTA_USAGE_STALE_SEC:
-            return None
-        rate_limits = data.get("rate_limits")
-        return rate_limits if isinstance(rate_limits, dict) else None
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-        return None
+    probed = _router_reading()
+    return probed[2] if probed and probed[1] == own[1] and probed[0] > own[0] else own[2]
 
 
-def _load_router_cache() -> dict | None:
+def live_reading(session_id: str) -> tuple[float, str, dict[str, Any]] | None:
+    """When, for which account and with which windows this session's quota was last measured, by its own model answers
+    or by a newer probe of the same account."""
+    own, probed = _own_reading(session_id), _router_reading()
+    if own is None or (probed and probed[1] == own[1] and probed[0] > own[0]):
+        return probed
+    return own
+
+
+def _router_reading() -> tuple[float, str, dict[str, Any]] | None:
     accounts = [name for name, value in os.environ.items() if name.startswith("AH_CC_TOKEN_") and value]
     if len(accounts) != 1:
         return None
-    try:
-        data = json.loads((AGENTIHOOKS_HOME / "claude-router-cache.json").read_text(encoding="utf-8"))
-        modes = data.get("modes") or {}
-        for mode in ("fable", "normal"):
-            entry = ((modes.get(mode) or {}).get("accounts") or {}).get(accounts[0])
-            if not isinstance(entry, dict) or time.time() - float(entry["observed_at"]) > QUOTA_USAGE_STALE_SEC:
-                continue
-            result = entry.get("result") or {}
-            return {
-                "five_hour": {
-                    "used_percentage": (result.get("five_hour") or {}).get("used"),
-                    "resets_at": (result.get("five_hour") or {}).get("resets_at"),
-                },
-                "seven_day": {
-                    "used_percentage": (result.get("seven_day") or {}).get("used"),
-                    "resets_at": (result.get("seven_day") or {}).get("resets_at"),
-                },
-            }
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+    modes = _stored(AGENTIHOOKS_HOME / "claude-router-cache.json").get("modes")
+    found = list[tuple[float, dict[str, Any]]]()
+    for mode in cast("dict[str, Any]", modes if isinstance(modes, dict) else {}).values():
+        entry = ((mode or {}).get("accounts") or {}).get(accounts[0])
+        if isinstance(entry, dict) and isinstance(entry.get("observed_at"), (int, float)):
+            result = cast("dict[str, Any]", entry.get("result") or {})
+            if result.get("provider_status") != "rejected":
+                found.append((float(entry["observed_at"]), result))
+    at, result = max(found, key=lambda seen: seen[0], default=(0.0, dict[str, Any]()))
+    if time.time() - at > QUOTA_USAGE_STALE_SEC:
         return None
-    return None
+    windows = {name: result.get(name) or {} for name in ("five_hour", "seven_day")}
+    limits: dict[str, Any] = {
+        name: {"used_percentage": window.get("used"), "resets_at": window.get("resets_at")}
+        for name, window in windows.items()
+    }
+    return at, accounts[0].removeprefix("AH_CC_TOKEN_"), limits
 
 
 def _reset_text(epoch: object) -> str:
@@ -132,9 +181,10 @@ def _window_line(label: str, window: object) -> str | None:
 
 
 def quota_banner(session_id: str) -> str | None:
-    rate_limits = _load_native(session_id) or _load_router_cache()
-    if not rate_limits:
+    reading = live_reading(session_id)
+    if reading is None:
         return None
+    rate_limits = reading[2]
     lines = [
         line
         for line in (
@@ -143,14 +193,48 @@ def quota_banner(session_id: str) -> str | None:
         )
         if line
     ]
-    if len(lines) != 2:
+    if not lines:
         return None
-    lines.append(f"Shown every {QUOTA_USAGE_TOOL_CALLS} tool calls")
     width = 78
     border = "═" * width
     title = f"║  {_TITLE}".ljust(width + 1) + "║"
     body = "\n".join((f"║  {line}".ljust(width + 1) + "║") for line in lines)
     return f"╔{border}╗\n{title}\n╠{border}╣\n{body}\n╚{border}╝"
+
+
+def _bands(limits: Mapping[str, Any]) -> dict[str, int]:
+    """Per measured window, how many of the levels its quota left has fallen under."""
+    from scripts.session_bands import FIVE_HOUR_BANDS
+
+    found = dict[str, int]()
+    for name in ("five_hour", "seven_day"):
+        used = (limits.get(name) or {}).get("used_percentage")
+        if isinstance(used, (int, float)):
+            found[name] = sum(100.0 - used < level for level, _ in FIVE_HOUR_BANDS)
+    return found
+
+
+def _new_band(session_id: str, bands: Mapping[str, int]) -> bool:
+    """Record the bands as told; whether any differs from the one told before. A window left unread keeps its record."""
+    path = _band_path(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        told = _stored(path)
+        if all(told.get(name) == band for name, band in bands.items()):
+            return False
+        handle.truncate(0)
+        handle.write(json.dumps({**told, **bands}))
+    return True
+
+
+def banner_on_change(session_id: str) -> str | None:
+    """The quota banner when a window entered another band since this session was last told, else None."""
+    reading = live_reading(session_id) if session_id else None
+    banner = quota_banner(session_id) if reading else None
+    if reading is None or banner is None or not _new_band(session_id, _bands(reading[2])):
+        return None
+    return banner
 
 
 def _transcript_limit(path: Path) -> dict[str, Any] | None:
@@ -184,6 +268,35 @@ def _transcript_limit(path: Path) -> dict[str, Any] | None:
     return None
 
 
+def _refused_at(event: dict[str, Any]) -> float | None:
+    try:
+        return datetime.fromisoformat(str(event.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def fable_reading(account: str) -> tuple[float, float] | None:
+    """When a probe last measured the account's Fable week, and the percent used; None while a refusal stands."""
+    modes = _stored(AGENTIHOOKS_HOME / "claude-router-cache.json").get("modes")
+    fable = cast("dict[str, Any]", modes if isinstance(modes, dict) else {}).get("fable") or {}
+    entry = (fable.get("accounts") or {}).get(f"AH_CC_TOKEN_{account}") or {}
+    result = entry.get("result") or {}
+    used = (result.get("fable") or {}).get("used")
+    if result.get("provider_status") == "rejected" or not isinstance(used, (int, float)):
+        return None
+    return float(entry.get("observed_at") or 0), float(used)
+
+
+def _fable_has_room(account: str, refused_at: float | None) -> bool:
+    """Whether a probe after the refusal found room for Fable, as after a refresh that keeps the reset date."""
+    reading = fable_reading(account)
+    return refused_at is not None and reading is not None and reading[0] > refused_at and reading[1] < 100
+
+
+def _refusal_marker(session_id: str) -> Path:
+    return _snapshot_path(session_id).with_suffix(".fable-refusal")
+
+
 def _model_limit_report(
     session_id: str, account: str, reset: int | None, reason: str, environ: Mapping[str, str]
 ) -> None:
@@ -191,7 +304,7 @@ def _model_limit_report(
     from scripts.inbox.store import InboxError, connect
     from scripts.swarm.store_faults import StoreError
 
-    marker = _snapshot_path(session_id).with_suffix(".fable-refusal")
+    marker = _refusal_marker(session_id)
     identity = f"{account}:{reset}"
     if marker.exists() and marker.read_text() == identity:
         return
@@ -220,6 +333,9 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
     if reset is not None and reset <= time.time():
         return None
     account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
+    if _fable_has_room(account, _refused_at(event)):
+        _refusal_marker(session_id).unlink(missing_ok=True)
+        return None
     when = datetime.fromtimestamp(reset, timezone.utc).strftime("%Y-%m-%d %H:%M UTC") if reset else "unknown"
     reason = f"account={account} Fable week exhausted; reset {when}; choose another model before retrying"
     _model_limit_report(session_id, account, reset, reason, environ)
@@ -237,9 +353,16 @@ def model_limit_block(payload: dict[str, Any], environ: Mapping[str, str] = os.e
 
 
 def guard_model_limit(payload: dict[str, Any]) -> None:
+    """Block a prompt to a spent Fable week; every ``FABLE_RETRY_S`` one prompt goes through and measures it again."""
+    from hooks.context import quota_refresh
     from hooks.hook_manager import BlockAction
 
-    if reason := model_limit_block(payload):
+    reason = model_limit_block(payload)
+    if reason is None:
+        return
+    refused_at = _refused_at(_transcript_limit(Path(payload.get("transcript_path") or "")) or {})
+    if refused_at is None or time.time() - refused_at < FABLE_RETRY_S:
+        quota_refresh.told(payload.get("session_id", ""), {"fable": (100, 100)}, refused_at or time.time())
         raise BlockAction(reason)
 
 

@@ -1,5 +1,7 @@
 """The swarm panel's gate mode controls: one enforce, observe, off group per gate, beside the capacity settings."""
 
+import pytest
+
 from tests.swarm_ledger.test_swarm_layout import browser, open_page, status
 
 __all__ = ["browser", "open_page"]
@@ -15,6 +17,7 @@ def groups(page):
     )
 
 
+@pytest.mark.browser
 def test_every_gate_shows_its_current_mode_inside_the_capacity_row(open_page):
     page = open_page(status(gate_modes=MODES))
     assert page.tab.locator("#capacity-box #swarm-gates").count() == 1
@@ -29,6 +32,7 @@ def test_every_gate_shows_its_current_mode_inside_the_capacity_row(open_page):
     ]
 
 
+@pytest.mark.browser
 def test_a_click_sets_that_gate_mode_through_the_swarm_control(open_page):
     page = open_page(status(gate_modes=MODES))
     page.tab.locator('#swarm-gates [aria-label="identity gate mode"] button', has_text="log only").click()
@@ -37,6 +41,7 @@ def test_a_click_sets_that_gate_mode_through_the_swarm_control(open_page):
     assert page.text("#swarm-note") == ""
 
 
+@pytest.mark.browser
 def test_a_status_without_gate_modes_shows_no_gate_controls(open_page):
     page = open_page(status())
     assert page.tab.locator("#swarm-gates button").count() == 0

@@ -12,9 +12,9 @@ from tests.swarm.test_tick import FakeRuntime, tasks
 def _lost_agent(
     monkeypatch: pytest.MonkeyPatch, lane: str = "master"
 ) -> tuple[RedisStore, Any, Any, AgentRecord, Mock]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     ledger: Any = tasks(("t1", "eng"))
     runtime: Any = FakeRuntime()

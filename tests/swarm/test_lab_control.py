@@ -3,6 +3,7 @@
 import io
 import json
 from email.message import Message
+from http.client import IncompleteRead
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
@@ -109,8 +110,9 @@ def test_each_order_posts_its_body_with_the_bearer_token(monkeypatch: pytest.Mon
         (HTTPError(URL, 503, "Unavailable", Message(), io.BytesIO()), f"the lab at {URL} answered 503 on /resume"),
         (URLError("connection refused"), f"the lab at {URL} is unreachable: <urlopen error connection refused>"),
         (TimeoutError("timed out"), f"the lab at {URL} is unreachable: timed out"),
+        (IncompleteRead(b"{", 9), f"the lab at {URL} is unreachable: IncompleteRead(1 bytes read, 9 more expected)"),
     ],
-    ids=["refused", "server-error", "unreachable", "timeout"],
+    ids=["refused", "server-error", "unreachable", "timeout", "cut-reply"],
 )
 def test_a_failed_order_names_why(monkeypatch: pytest.MonkeyPatch, error: Exception, why: str) -> None:
     failing(monkeypatch, error)

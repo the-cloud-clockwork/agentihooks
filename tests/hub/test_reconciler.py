@@ -12,18 +12,17 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def rig():
-    import fakeredis
-
     from scripts.events import memory
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
     from scripts.hive import execution_events, registry, reports
     from scripts.hub import lifecycle, reconciler
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     clock = Mock(return_value=1_000_000)
     bus = memory.open_bus(BusConfig())
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord(
         name="engineer",
         lane="eng",
@@ -1004,5 +1003,5 @@ def test_the_join_report_of_a_settled_hub_admitted_agent_ends_on_the_next_heartb
     join_report.start(rig.store.redis, "rig", rig.agent, "session", {}, {}, rig.clock() - 1_000)
     rig.react.poll()
     join_report.heartbeat(rig.store.redis, "hive", rig.clock())
-    [report] = join_report.listing(rig.store.redis, "hive")
+    report = join_report.read(rig.store.redis, rig.agent)
     assert (report.get("exit_reason"), report["status"]) == (join_report.GONE, "ended")

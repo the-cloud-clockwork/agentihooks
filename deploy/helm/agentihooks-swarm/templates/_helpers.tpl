@@ -32,6 +32,18 @@ app.kubernetes.io/component: {{ .component }}
 {{- printf "%s:%s" .Values.image.repository $tag -}}
 {{- end -}}
 
+{{- define "swarm.hiveImage" -}}
+{{- $dev := toString (.root.Values.workers.devImage | default "") -}}
+{{- $image := .image -}}
+{{- if $dev -}}
+{{- if ne (toString .root.Chart.AppVersion) "dev" -}}
+{{- fail "workers.devImage belongs to a dev hive chart, which carries it; a release chart runs workers.image.tag" -}}
+{{- end -}}
+{{- $image = merge (dict "tag" $dev) $image -}}
+{{- end -}}
+{{- include "swarm.image" (dict "Values" (dict "image" $image)) -}}
+{{- end -}}
+
 {{- define "swarm.ledgerUrl" -}}
 {{- printf "%s://%s-ledger:%v" (ternary "https" "http" (not (empty .Values.ledger.tls.secretName))) (include "swarm.fullname" .) .Values.ledger.port -}}
 {{- end -}}
@@ -90,11 +102,58 @@ app.kubernetes.io/component: {{ .component }}
 - name: AGENTIHOOKS_SWARM_REDIS_URL
   value: {{ .Values.redis.url | quote }}
 {{- else if .Values.redis.enabled }}
-- name: AGENTIHOOKS_SWARM_REDIS_URL
-  value: {{ printf "redis://%s-redis:6379/0" (include "swarm.fullname" .) | quote }}
+{{- fail "redis.enabled asks for a Redis the chart no longer starts; unset it to keep the keys in NATS records, or set redis.url or redis.existingSecret" }}
+{{- else if not (include "swarm.store" .) }}
+{{- include "swarm.recordsEnv" . }}
 {{- else if ne (include "swarm.store" .) "records" }}
-{{- fail "set redis.enabled, redis.url or redis.existingSecret" }}
+{{- fail "set redis.url or redis.existingSecret, or leave AGENTIHOOKS_SWARM_STORE unset to keep the keys in NATS records" }}
 {{- end }}
+{{- end -}}
+
+{{- define "swarm.redisNamed" -}}
+{{- $redis := .Values.redis -}}
+{{- $roles := $redis.roles | default dict -}}
+{{- if or $redis.url $redis.existingSecret.name ($roles.controller | default dict).name -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "swarm.onDefaultStore" -}}
+{{- if not (or (include "swarm.store" .) (include "swarm.redisNamed" .)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "swarm.recordsEnv" -}}
+{{- $old := printf "%s-redis" (include "swarm.fullname" .) -}}
+{{- if lookup "apps/v1" "StatefulSet" .Release.Namespace $old }}
+{{- fail (printf "this release keeps its keys in Redis: move them with python -m scripts.inbox.records_move, delete the StatefulSet %s, then upgrade" $old) }}
+{{- end }}
+{{- $own := splitList "," (include "swarm.ownNames" (append (.sets | default list) .Values.secretEnv)) -}}
+{{- $url := (.Values.controller.env | default dict).AGENTIHOOKS_BUS_URL | default (include "swarm.busUrl" .) -}}
+{{- $url = required "with no store and no Redis named the swarm keeps its keys in NATS: enable nats, or set hub.bus.url to one" $url -}}
+{{- $defaults := dict "AGENTIHOOKS_SWARM_STORE" "records" "AGENTIHOOKS_SWARM_STORE_CREATE" "1" -}}
+{{- $defaults = merge $defaults (dict "AGENTIHOOKS_BUS" "nats" "AGENTIHOOKS_BUS_URL" $url) -}}
+{{- range $name, $value := $defaults }}
+{{- if not (has $name $own) }}
+- name: {{ $name }}
+  value: {{ $value | quote }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{- define "swarm.ownNames" -}}
+{{- $names := list -}}
+{{- range . -}}
+{{- if kindIs "map" . -}}
+{{- $names = concat $names (keys .) -}}
+{{- else -}}
+{{- range . -}}
+{{- $names = append $names .name -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- join "," $names -}}
 {{- end -}}
 
 {{- define "swarm.store" -}}
@@ -168,6 +227,7 @@ app.kubernetes.io/component: {{ .component }}
 
 {{- define "swarm.env" -}}
 {{- $role := .role -}}
+{{- $sets := .sets -}}
 {{- with .root -}}
 - name: AGENTIHOOKS_DEPLOYMENT
   value: {{ .Values.deployment | quote }}
@@ -186,7 +246,7 @@ app.kubernetes.io/component: {{ .component }}
 - name: AGENTIHOOKS_HIVE_WRITE_LEAD
   value: {{ . | quote }}
 {{- end }}
-{{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role) }}
+{{ include "swarm.redisEnv" (dict "Values" .Values "Chart" .Chart "Release" .Release "role" $role "sets" $sets) }}
 {{- range .Values.secretEnv }}
 - name: {{ .name }}
   valueFrom:
@@ -304,6 +364,46 @@ claim:{{ .persistentVolumeClaim.claimName }}
 
 {{- define "swarm.workerProgressDeadlineSeconds" -}}
 600
+{{- end }}
+
+{{- define "swarm.hiveMembers" -}}
+{{- $members := toString (ternary 1 .members (kindIs "invalid" .members)) -}}
+{{- if not (has $members (list "1" "2")) -}}
+{{- fail (printf "workers.members must be 1 or 2, not %s" $members) -}}
+{{- end -}}
+{{- $members -}}
+{{- end }}
+
+{{- define "swarm.hiveKinds" -}}
+{{- if eq (include "swarm.hiveMembers" .) "1" -}}
+Deployment
+{{- else -}}
+{{- $first := toString (.firstMember | default 0) -}}
+{{- if not (has $first (list "0" "1")) -}}
+{{- fail (printf "workers.firstMember must be 0 or 1, not %s" $first) -}}
+{{- end -}}
+{{- if not .keepDeployment -}}
+StatefulSet
+{{- else if eq $first "1" -}}
+Deployment,StatefulSet
+{{- else -}}
+{{- fail "workers.keepDeployment needs workers.firstMember 1: a hive never runs three pods" -}}
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{- define "swarm.cpuShare" -}}
+{{- $cpu := toString .cpu -}}
+{{- if not (regexMatch "^([0-9]+m|[0-9]+([.][0-9]+)?)$" $cpu) -}}
+{{- fail (printf "workers.resources cpu %s must be a CPU quantity such as 4500m or 14" $cpu) -}}
+{{- end -}}
+{{- $milli := ternary (trimSuffix "m" $cpu | int) (round (mulf (float64 $cpu) 1000.0) 0 | int) (hasSuffix "m" $cpu) -}}
+{{- $each := div $milli .share -}}
+{{- if mod $each 1000 -}}
+{{- printf "%dm" $each -}}
+{{- else -}}
+{{- div $each 1000 -}}
+{{- end -}}
 {{- end }}
 
 {{- define "swarm.hivePlacement" -}}

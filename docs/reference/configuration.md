@@ -40,7 +40,7 @@ These variables control how `agentihooks init` installs and configures Claude Co
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AGENTIHOOKS_HOME` | `~/.agentihooks` | Root directory for all runtime data: logs, memory, state. Set to a shared mount for Kubernetes deployments. |
-| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. Valid values: `channels,enforcement` (see `hooks/mcp/_registry.py`). |
+| `MCP_CATEGORIES` | `all` | Comma-separated list of MCP tool categories to load. The values are listed under [Filtering categories](../mcp-tools/index.md#filtering-categories). |
 | `ALLOWED_TOOLS` | -- | Legacy: comma-separated list of specific tool names. Takes precedence over category filtering after categories are loaded. |
 | `ENABLE_TOOL_SEARCH` | `true` | Set in the `env` block of `settings.json`. Makes all MCP tools lazy-loaded on demand -- shown as "(loaded on-demand)" in `/context`. Eliminates approximately 79K token upfront cost from MCP tool schemas. |
 
@@ -48,21 +48,25 @@ These variables control how `agentihooks init` installs and configures Claude Co
 
 ## MCP Transport
 
-Only relevant when running `agentihooks` as a network server instead of a
-per-session stdio subprocess -- for clients that filter stdio MCP servers out at
-load time. See [MCP Transport](../hooks/mcp-transport.md) for the full setup.
+The `agentihooks` MCP server is one process per machine that every session
+reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `MCP_TRANSPORT` | `stdio` | `stdio`, `sse`, or `streamable-http`. An unrecognised value warns on stderr and falls back to `stdio`. |
+| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default; an unrecognised value warns on stderr and falls back to it. |
 | `MCP_HOST` | `localhost` | Bind address for network transports, and the host written into the `~/.claude.json` url. The loopback bind is the only access boundary -- neither transport carries authentication. Spelled `localhost` rather than `127.0.0.1` deliberately: an enterprise policy was observed dropping a dotted-quad entry from the client's configured-server set outright. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/). |
 | `MCP_SCHEME` | `http` | Scheme in the `~/.claude.json` url. The daemon serves plaintext, which is correct for a loopback bind; set `https` only when a TLS reverse proxy fronts it. |
-| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |
+| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | Daemon supervisor: `systemd` where a user bus exists, `pidfile` otherwise. Force either to exercise both paths on one machine; `none` leaves the server to whoever runs the container; an unrecognised value warns on stderr and falls back to detection. Drive the daemon with `agentihooks mcp start\|stop\|restart\|status`. |
 | `MCP_PORT` | `8642` | Bind port for network transports. |
 | `MCP_SSE_PATH` | `/sse` | Event-stream path under `sse`. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | Endpoint path under `streamable-http`. |
-| `MCP_STATELESS_HTTP` | `false` | Stateless HTTP mode. Only relevant behind a non-sticky reverse proxy. |
-| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). Required under a network transport, where one process serves every session and the environment cannot identify the caller. |
+| `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
+| `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION` | `false` | Mark `condition_set` and `condition_clear` as needing the user. Claude Code then asks on every call, also with permissions skipped, and refuses the call in a run with nobody to answer. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER` | -- | What writes the answer of `doctrine_brief`: `gateway`, or `borrow_caller_model` for the calling client's own model. Unset, the tool is not served. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |
+| `AGENTIHOOKS_DOCTRINE_SAMPLER_KEY_VARIABLE` | -- | Name of the variable that holds the gateway key, never the key itself. |
+| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). One process serves every session, so its environment cannot identify the caller. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Read by `agentihooks init` only, overriding `MCP_TRANSPORT` for that run. Use for a one-off install without editing `~/.agentihooks/.env`. |
 
 ---
@@ -74,13 +78,12 @@ load time. See [MCP Transport](../hooks/mcp-transport.md) for the full setup.
 | `LOG_ENABLED` | `true` | Enable or disable hook logging entirely. |
 | `CLAUDE_HOOK_LOG_FILE` | `~/.agentihooks/logs/hooks.log` | Hook event log file path. |
 | `AGENT_LOG_FILE` | `~/.agentihooks/logs/agent.log` | Agent transcript log file path. |
-| `AGENTIHOOKS_LOG_MAX_MB` | `20` | Size at which `hooks.log`, `agent.log` and `async-hooks.log` rotate. |
+| `AGENTIHOOKS_LOG_MAX_MB` | `20` | Size at which `hooks.log` and `async-hooks.log` rotate. |
 | `LIFECYCLE_GC_ENABLED` | `true` | Workspace lifecycle: per-call claims, disk warning, session-triggered sweeps and the hourly `agentihooks-gc` scheduler cron. `false` removes the cron on the next install. |
 | `AGENTIHOOKS_GC_INTERVAL_MIN` | `60` | Minimum minutes between session-triggered sweeps. |
 | `AGENTIHOOKS_DISK_WARN_GB` | `100` | Free space (smaller of `$HOME` and, on WSL, `/mnt/c`) below which every tool call is warned and a sweep starts. |
 | `AGENTIHOOKS_LOG_BACKUPS` | `3` | Rotated copies kept per log (`.1` newest). `0` truncates instead. |
 | `LOG_TRANSCRIPT` | `true` | Auto-log conversation transcript entries on each hook event. |
-| `STREAM_AGENT_LOG` | `true` | Stream transcript to `AGENT_LOG_FILE` in real-time. |
 | `LOG_HOOKS_COMMANDS` | `false` | Enable verbose command output logging. |
 | `LOG_USE_COLORS` | `true` | ANSI colors in log output. Set `false` for CloudWatch Logs. |
 
@@ -91,17 +94,15 @@ load time. See [MCP Transport](../hooks/mcp-transport.md) for the full setup.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `MEMORY_AUTO_SAVE` | `true` | Auto-save session digest to memory store on `Stop` event. |
-| `REDIS_URL` | -- | Redis connection string. Format: `redis://:PASSWORD@host:port/db`. Used by token monitor (burn rate), file read cache (dedup), and warning edge-triggers. All features degrade gracefully when Redis is unavailable. Uses DB0 on the shared Redis instance (same as agenticore). Leave unset to keep the state on this host: the retry breaker, the token monitor and the context audit in files under `hook-state` in the agentihooks home, memories in JSONL, the file read cache in process memory. |
-| `REDIS_SESSION_TTL` | `86400` | Session TTL in seconds (24 hours). |
-| `REDIS_POSITION_TTL` | `3600` | Position TTL in seconds (1 hour). |
-| `REDIS_KEY_PREFIX` | `agenticore` | Redis key prefix for all stored keys. |
-| `REDIS_SOCKET_TIMEOUT` | `5.0` | Hook runtime Redis socket timeout in seconds. The hive endpoint does not read it. |
+| `REDIS_URL` | -- | Redis address, read by swarm readers only while the swarm's records are switched off. Hooks do not read it: they keep their state in files under the agentihooks home, most of it in `hook-state`, and memories in `agent_memories.jsonl`. |
+| `REDIS_KEY_PREFIX` | `agenticore` | Prefix of the scheduler's keys and of the event relay's streams. |
+| `REDIS_SOCKET_TIMEOUT` | `5.0` | Socket timeout in seconds of the client at `REDIS_URL`. The hive endpoint does not read it. |
 
 ---
 
 ## Token Control
 
-Controls the Token Control Layer, which reduces context window consumption in agentic sessions. All features are individually disableable. Requires Redis for burn-rate tracking and edge-trigger warnings; degrades gracefully without it.
+Controls the Token Control Layer, which reduces context window consumption in agentic sessions. All features are individually disableable.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
@@ -109,24 +110,16 @@ Controls the Token Control Layer, which reduces context window consumption in ag
 | `TOKEN_MONITOR_ENABLED` | `true` | Enable the `statusLine` script (`hooks/statusline.py`) context window monitor. Outputs a 3-line status bar (line 1: fill %, model, cost; line 2: token counts, burn rate, cache ratio, git branch; line 3: active agentihooks profile, settings-profile, channels subscription list from `AGENTIHOOKS_BASE_CHANNELS`) plus a conditional 4th line for threshold warnings or native rate limits. `used_pct` is recomputed from `total_input_tokens / context_window_size * 100` to avoid stale payload values. |
 | `TOKEN_WARN_PCT` | `60` | Fill percentage at which a warning banner is injected into Claude's context. Edge-triggered: fires only once per session per threshold level. |
 | `TOKEN_CRITICAL_PCT` | `80` | Fill percentage at which a critical banner is injected. |
-| `TOKEN_REDIS_TTL` | `3600` | TTL (seconds) for Redis keys storing token metrics and warning state. |
+| `TOKEN_REDIS_TTL` | `3600` | Seconds the files with token metrics, the warning level and the context audit are kept after the last write. |
 | `BASH_FILTER_ENABLED` | `true` | Truncate verbose bash command output before it enters the context window. |
 | `BASH_FILTER_MAX_LINES` | `50` | Line limit for docker/kubectl output (keeps last N lines). |
 | `BASH_FILTER_MAX_CHARS` | `5000` | Character cap for install/build output. Other output (cat, git diff, grep) is never trimmed. |
 | `BASH_FILTER_TEST_MAX_FAILURES` | `10` | Maximum FAILED blocks to retain from test runner output. |
 | `BASH_FILTER_GIT_MAX_COMMITS` | `20` | Maximum commits to retain from `git log` output. |
 | `FILE_READ_CACHE_ENABLED` | `true` | Block redundant re-reads of unmodified files within a session. Files modified since last read are always allowed through (mtime guard). |
-| `FILE_READ_CACHE_BACKEND` | `redis` | Cache backend. `redis` uses the configured `REDIS_URL`; any other value forces the in-process memory fallback. |
-| `FILE_READ_CACHE_TTL` | `21600` | TTL (seconds) for Redis cache keys (6 hours). |
-| `MCP_HYGIENE_ENABLED` | `true` | Inject an MCP server usage reminder at `SessionStart` prompting Claude to disable unused servers via `/mcp`. |
+| `FILE_READ_CACHE_TTL` | `21600` | Seconds the reads of a session are kept after the last one (6 hours). A compaction clears them. |
 | `CONTEXT_AUDIT_ENABLED` | `true` | Track cumulative byte output per tool type across the session. Emits an audit report on Stop when fill exceeds `CONTEXT_AUDIT_THRESHOLD_PCT`. |
 | `CONTEXT_AUDIT_THRESHOLD_PCT` | `70` | Context fill % threshold for emitting the audit report on Stop. |
-| `COMPACT_SUGGEST_ENABLED` | `true` | Replace generic "/compact" warnings with smart suggestions showing top context consumers from audit data. |
-| `EFFORT_POLICY_ENABLED` | `true` | Inject thinking/effort guidance at `SessionStart` based on `DEFAULT_EFFORT`. Warns on PostToolUse when Agent tool spawns with unnecessarily expensive models. |
-| `DEFAULT_EFFORT` | `medium` | Default reasoning effort level: `low`, `medium`, or `high`. Controls guidance injected at session start. |
-| `THINKING_BUDGET_TOKENS` | `0` | Advisory thinking token ceiling per response. 0 = no limit. |
-| `MCP_TOOL_WARN_THRESHOLD` | `40` | Warn at `SessionStart` if total MCP tools across all servers exceed this count. |
-| `MCP_SCHEMA_AVG_TOKENS` | `150` | Estimated tokens per MCP tool schema (used in `agentihooks mcp report`). |
 
 ---
 
@@ -149,11 +142,9 @@ configured baseline, and the override clears when the session ends.
 
 ## Delivery Requirements
 
-Every agent session starts with a delivery requirements summary of at most 50 words, injected at `SessionStart` on the Claude, Codex and Copilot targets for standalone sessions and swarm seats alike. `agentihooks init` prints the same summary as its last line. The summary names both file settings below, sends related work straight to dev as one delivery between them with no pull request, never split, sends a delivery above the cap whole to the master, and asks for the source root fix rather than a workaround the user did not ask for.
-
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. |
+| `AGENTIHOOKS_CODEREVIEW_FILELIMIT` | `100` | Changed file cap of one pull request and of the merge queue. Never split a change into several pull requests: a delivery above the cap stays whole, the agent sends its measured count to the master, and a master decision recorded for the observed head and count admits it. The merge queue counts a pull request GitHub reports above the cap again, by comparing its head with current `dev`, and judges that count, which its refusal names. |
 
 ---
 
@@ -246,6 +237,8 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_CODEX_READING_MAX_AGE_H` | `6` | Hours a Codex quota reading keeps setting the account's cap while its 7-day window has not reset |
 | `AGENTIHOOKS_AICODE_TOKEN_REFRESH_INTERVAL_H` | `6` | Hours between the refreshes a session start kicks off |
 | `OPENBAO_URL`, `OPENBAO_TOKEN` | — | OpenBao address and token for the KV v2 secrets at `AGENTIHOOKS_CODEX_CREDS_PATH` (written by `codex login` and the refresher) and `secret/agentihooks/claude-creds` (written by `claude login`), both read by `accounts env`. The scheduled operator terminal setup reads them only from `~/.agentihooks/.env` and its `*.env` companions (see [Operator terminal from a clean install](../pillars/swarm.md#operator-terminal-from-a-clean-install)) |
+| `AGENTIHOOKS_MASTER_GOOGLE_MINTER_TOKEN` | — | Hub only: OpenBao token that mints and revokes each master launch's Google sign in token at `OPENBAO_URL`; without it the hub answers `not configured` |
+| `AGENTIHOOKS_MASTER_GOOGLE_SOCKET` | — | Set inside a master session on a hive that declares `gws`: the socket of the holder that runs its `gws` commands. Never set it by hand |
 | `AGENTIHOOKS_CODEX_CREDS_PATH` | `agentihooks/codex-creds` | KV v2 path on the `secret` mount holding every `AH_CX_TOKEN_<slug>` and `AH_CX_REFRESH_<slug>`, read by `accounts env` and written by `codex login` and `codex refresh` |
 | `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` | — | Offer a Claude `api` slot: a `CLAUDE_CODE_USE_*` platform flag, a foreign `ANTHROPIC_BASE_URL` with either credential, or `ANTHROPIC_API_KEY` alone. Token children never inherit them |
 | `CODEX_API_KEY`, `OPENAI_API_KEY` | — | Either offers a Codex `api` slot (first set wins) |
@@ -254,8 +247,12 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_ROUTE_ACCOUNT` | set by the router | Account a Claude token launch was routed to (`api` for the api side); a login or bare launch removes an inherited one |
 | — | — | Api weights and caps are routing settings, not variables: `agentihooks balance set` (see [CLI Commands](cli-commands.md#agentihooks-balance)) |
 | — | — | Each account's live session cap comes from its five-hour window alone: 6 at 60%+ left, 4 at 40-60%, 3 at 10-40%, 2 at 5-10%, none below 5% until reset; no new session below 5% of the week. The next session goes to the eligible account with the fewest live sessions, ties to the soonest resetting week. |
+| `AGENTIHOOKS_BUS_COUNTS` | unset | A file to which every program that opens the message servers, the hive service, the hub, the controller, a hook or a command, appends one JSON line every 15 seconds while it asks and one when it ends. A line has its process and program and, for each function that asked and each subject it asked about, the requests, the bytes received and the requests that were answered with an error or not at all. Unset counts nothing and leaves every connection as it is. The agents a hive starts count into its file too. |
 | `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` | `120` | Seconds without a successful heartbeat before the hive replaces both Redis clients and restarts its helpers. Also caps the delay between reconnect attempts. |
-| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions a hive reports, the hub admits and the hive worker spawn takes for one Claude subscription; the cap is this ceiling times the smaller of five hour and week left, at least the band unless the ceiling is lower |
+| `AGENTIHOOKS_HIVE_POD_IDENTITY` | `false` | `true` lets a hive of more than one pod name the pod that acts for it, by its host name. The hub, the controller and every hive read it. While it is off none of them writes, sends or reads a pod name. The hive endpoint does not read it: it honours a pod name in any request. While it is on a starting pod also keeps a hive wide drain that a person or `hive remove` set. Turn it on only when every one of them runs a release that has it, since an older one refuses an agent record that names a pod |
+| `HIVE_MEMBERS` | `1` | How many pods a hive wants, set by its chart. Read only while `AGENTIHOOKS_HIVE_POD_IDENTITY` is on; a hive with fewer live pods for 10 minutes raises the `missing hive pod` finding |
+| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat and hands it to the panes it opens |
+| `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
 | `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy |
 | `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the quota policy |
@@ -265,8 +262,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails in preference order, read by `--route claude-ai` and master login placement; logins it does not name follow in slot order (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |
-| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) on every prompt and on the tool call cadence |
-| `QUOTA_USAGE_TOOL_CALLS` | `5` | Tool calls between quota usage banners |
+| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) when a quota window enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
 
 ---
@@ -281,16 +277,6 @@ own limits and arrival order.
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `HOOK_INJECTION_MAX_CHARS` | `9000` | Claude event budget in UTF-16 code units. Keep positive and below 10,000; zero or negative disables fitting and priority sorting. |
-
----
-
-## Tool Memory
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `AGENTICORE_TOOL_MEMORY_PATH` | `~/.agenticore_tool_memory.ndjson` | Path to the tool error memory file. |
-| `AGENTICORE_TOOL_MEMORY_MAX` | `100` | Maximum number of error entries to store. |
-| `AGENTICORE_TOOL_MEMORY_SHOW` | `5` | Maximum selected entries per `PreToolUse` event, each limited to 160 characters before event budget fitting. |
 
 ---
 
@@ -497,7 +483,7 @@ and the step starvation step floors every step's alarm window to it, critical an
 | `AGENTIHOOKS_SCHEDULER_UNIT` | unset | Set to `1` only by the `agentihooks-scheduler.service` user unit. A supervisor that sees it marks its runtime folder so `ensure_running` starts the unit instead of a child, and drains a supervisor started outside the unit. Never set it by hand; see [The scheduler runs in its own user unit](../pillars/swarm.md#the-scheduler-runs-in-its-own-user-unit) |
 | `AGENTIHOOKS_TICK_HOOK_READS` | `observe` | What a live site hook's read of a pass box key its site does not declare does: `observe` logs a warning and the read answers, `enforce` raises `UndeclaredHookRead`, `off` checks nothing. Stripped and lowercased; an unknown value observes. Read each time a pass builds its site hooks; see [Site hook reads](tick-engine-steps.md#site-hook-reads) |
 | `AGENTIHOOKS_TICK_PROFILE_STEPS` | unset | Comma separated engine step names, as the tick step catalogue prints them, such as `master scale,reap`. `scripts.swarm.timing.within` runs each listed step under `cProfile` and writes one `swarm_tick_step_profile` JSON line to standard error per run, with its wall time, pass id and top 25 functions by cumulative and by own time. Unset or empty profiles nothing. Profiling slows the listed steps, so empty it once the lines are read; see [Profile a step](tick-engine-steps.md#profile-a-step) |
-| `AGENTIHOOKS_TICK_STAGE` | `S1` | Rollout stage whose pass p95 target holds new spawns: `S1` 384, `S2` 240, `S3` 120, `S4` 100 seconds (the golden pass duration, `scripts.tick.engine.GOLDEN_PASS_S`), matched exactly, so `s2` is refused. Any other value makes `update_pass_budget` raise `KeyError` inside the tick pass, before the observe group runs |
+| `AGENTIHOOKS_TICK_STAGE` | `S1` | Rollout stage whose round target holds new spawns at two or more outlier rounds of the last ten: `S1` 384, `S2` 240, `S3` 120, `S4` 100 seconds (the golden pass duration, `scripts.tick.engine.GOLDEN_PASS_S`), matched exactly, so `s2` is refused. Any other value makes `update_pass_budget` raise `KeyError` inside the tick pass, before the observe group runs |
 
 Set the stage by adding or editing one `AGENTIHOOKS_TICK_STAGE=S2` line in `~/.agentihooks/.env`; keep a single line
 per key. Check a cadence from the repository root with the workspace Python:
@@ -584,5 +570,5 @@ Manifestos load from the package layer (`profiles/package/manifestos/`, shipped 
 | `RETRY_BREAKER_HARD_MAX` | `10` | Hard limit -- block after this many identical failures. |
 | `RETRY_BREAKER_TTL` | `300` | Seconds before a failure fingerprint expires from the counter. |
 | `CONTROLS_BYPASS_ENABLED` | `true` | Enable the controls toggle (bypass mode). Operator phrase `disable controls` lifts branch, non-protected PR, hotfix and non-main force-push gates session-wide. Agents open a PR into `main`, `master` or `v1` whenever needed, with no signal; merging into them stays with CI; PyPI publication still requires `release dance`. See [Guardrail 9](/docs/pillars/guardrails/#guardrail-9-controls-toggle-bypass-mode). |
-| `KUBECTL_MUTATION_GUARD_ENABLED` | `true` | HARD-FLOOR live-patching guard. PreToolUse Bash hook that blocks `kubectl exec`/`cp` writes, `kubectl edit`/`patch`/`set`/`scale`/`rollout-restart`/`annotate`/`label`/`drain`/`debug`/`create -f`/`apply -f`/`autoscale`, `helm install`/`upgrade`/`rollback` outside CI, `argocd app sync --local`, SSH-edit, `scp` INTO host, and `docker exec` writes. Does NOT honor bypass mode, hotfix signals, or release-gate signals — code is the source of truth. See CI Manifesto §3.5 and `rules/code-is-source.md`. |
+| `KUBECTL_MUTATION_GUARD_ENABLED` | `true` | HARD-FLOOR live-patching guard. PreToolUse Bash hook that blocks `kubectl exec`/`cp` writes, `kubectl edit`/`patch`/`set`/`scale`/`rollout-restart`/`annotate`/`label`/`drain`/`debug`/`create -f`/`apply -f`/`autoscale`, `helm install`/`upgrade`/`rollback` outside CI, `argocd app sync --local`, SSH-edit, `scp` INTO host, and `docker exec` writes. Does NOT honor bypass mode, hotfix signals, or release-gate signals — code is the source of truth. A Python or shell program started through `kubectl exec` in a pod of the swarm's services (namespace `agentihooks-swarm` or `agentihooks`, or no namespace and a pod named `agentihooks-swarm-…`) is logged and still runs: one `observe` row of gate `service-pod-program` in `~/.agentihooks/swarm/<slug>/gates/log.jsonl` names the pod and the allowed way, a separate pod or job with its own memory limit. See CI Manifesto §3.5 and `rules/code-is-source.md`. |
 | `AGENTIHOOKS_SERENA` | `true` | Serena edit guard. PreToolUse hook that blocks a built-in or shell rewrite of Python in a linked worktree, routing it to Serena's symbol tools instead. `false` turns the whole guard off for that session or machine: every edit is let through and no Serena directive is injected; unset or any other value keeps it on. Deleting a whole Python file stays open in the session's own checkout and is refused in any other. See [Guardrail 10](/docs/pillars/guardrails/#guardrail-10-serena-edit-guard), Development Manifesto §7 and `rules/code-intelligence.md`. |

@@ -9,7 +9,6 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from redis.exceptions import RedisError
 
 from scripts.ci_lab import scheduler, shadow
 from scripts.ci_lab.digests import Toolchain
@@ -20,6 +19,7 @@ from scripts.ci_lab.webhooks import HeadEvent, envelope, head_events
 from scripts.dep_manifest import _git
 from scripts.events.envelope import Envelope
 from scripts.scheduler.process_interval import Interval
+from scripts.storage.errors import StoreError
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     BASE,
@@ -171,10 +171,10 @@ def test_a_bus_inbox_whose_observer_fails_leaves_the_batch_heads_unacknowledged_
     deliveries = [Delivery(envelope(bare)), Delivery(completed_check("lint", "success"))]
 
     def refuse(data: Mapping[str, Any]) -> None:
-        raise RedisError("lab redis down")
+        raise StoreError("lab redis down")
 
     inbox = scheduler.BusInbox(Consumer([*deliveries]), observe=refuse)
-    with pytest.raises(RedisError, match="lab redis down"):
+    with pytest.raises(StoreError, match="lab redis down"):
         inbox.heads()
     assert [delivery.acked for delivery in deliveries] == [False, False]
     assert [delivery.termed for delivery in deliveries] == [False, False]

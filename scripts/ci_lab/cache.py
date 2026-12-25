@@ -4,6 +4,7 @@ import fcntl
 import os
 import shutil
 import stat
+import subprocess
 import sys
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
@@ -86,6 +87,43 @@ def _directory(path: Path) -> None:
         raise PolicyError(f"unsafe cache directory: {path}")
 
 
+def _invalid(generation: Path) -> bool:
+    marker = generation / ".invalid"
+    return marker.exists() or marker.is_symlink()
+
+
+def _folder(path: Path) -> bool:
+    return path.is_dir() and not path.is_symlink()
+
+
+def _readable(mirror: Path) -> bool:
+    """Return whether the folder is itself a git repository, no checkout of one, in which git reads the object of every
+    ref, which opens each pack a fetch wrote and finds a cut one."""
+    command = ["git", f"--git-dir={mirror}", "for-each-ref", "--format=%(objecttype)"]
+    return subprocess.run(command, stdout=subprocess.DEVNULL).returncode == 0
+
+
+def _connected(store: Path) -> bool:
+    """Return whether every mirror of the store holds all commits and trees its refs reach, which takes git half a
+    minute on this repository, so only a failed fetch asks for it."""
+    check = ["fsck", "--connectivity-only", "--no-dangling"]
+    mirrors = [mirror for mirror in store.iterdir() if (mirror / "objects").is_dir()]
+    return all(subprocess.run(["git", f"--git-dir={mirror}", *check]).returncode == 0 for mirror in mirrors)
+
+
+def _adopt(previous: Path, generation: Path) -> None:
+    """Move the readable git mirrors of an earlier Pod's healthy generation into this Pod's, without the lock files a
+    killed git left, which refuse every later fetch; the root lock shows that no git still runs in them."""
+    if _invalid(previous) or not _folder(previous / "store"):
+        return
+    for mirror in sorted((previous / "store").iterdir()):
+        target = generation / "store" / mirror.name
+        if _folder(mirror) and not target.exists() and _readable(mirror):
+            for stale in list(mirror.rglob("*.lock")):
+                stale.unlink()
+            mirror.rename(target)
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
@@ -93,16 +131,17 @@ def _generation(root: Path, pod: str) -> Path:
     if generation.exists() or generation.is_symlink():
         if not _marked(generation):
             raise PolicyError("current cache generation is not owned")
-        if (generation / ".invalid").exists() or (generation / ".invalid").is_symlink():
+        if _invalid(generation):
             shutil.rmtree(generation)
-    for previous in root.iterdir():
-        if previous.name != pod and _pod(previous.name) and _marked(previous):
-            shutil.rmtree(previous)
     if not generation.exists():
         generation.mkdir(mode=0o750)
         (generation / ".owner").write_text(MARKER)
     _directory(generation / "node")
     _directory(generation / "store")
+    for previous in list(root.iterdir()):
+        if previous.name != pod and _pod(previous.name) and _marked(previous):
+            _adopt(previous, generation)
+            shutil.rmtree(previous)
     return generation
 
 
@@ -189,6 +228,10 @@ def run(
     *,
     required: bool = False,
 ) -> int:
+    """Return what start answers over this Pod's cache generation, or over environ without a policy. A failed git call
+    that ends start marks the generation invalid, so the next start does not read a mirror that may be damaged. An
+    outage says nothing about the mirrors, so a failed listing never does, and a failed fetch only when git finds an
+    object missing."""
     configuration = _configuration(environ, required)
     if configuration is None:
         return start(environ)
@@ -202,6 +245,10 @@ def run(
         watcher.start()
         try:
             return start(resolved)
+        except subprocess.CalledProcessError as error:
+            if "ls-remote" not in error.cmd and ("fetch" not in error.cmd or not _connected(generation / "store")):
+                (generation / ".invalid").touch()
+            raise
         finally:
             try:
                 watcher.close()

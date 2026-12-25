@@ -10,17 +10,16 @@ SEAT = "eng-1@swarm"
 
 @pytest.fixture
 def mail(monkeypatch):
-    import fakeredis
-
     from scripts.inbox import bus
     from scripts.inbox.store import InboxStore
+    from tests.store_double import StoreDouble
 
     shared = memory.open_bus(BusConfig())
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setattr(bus, "OPEN_WAIT_S", 30.0)
     publisher = bus.SeatPublisher(lambda: shared)
     monkeypatch.setattr(bus, "_publisher", lambda config: publisher)
-    yield InboxStore(fakeredis.FakeRedis(decode_responses=True)), shared
+    yield InboxStore(StoreDouble()), shared
     shared.close()
 
 
@@ -99,10 +98,9 @@ def test_without_the_nats_bus_nothing_is_published(mail, monkeypatch):
 
 
 def test_a_failed_publish_keeps_the_redis_send_and_says_so(monkeypatch, capsys):
-    import fakeredis
-
     from scripts.inbox import bus
     from scripts.inbox.store import InboxStore
+    from tests.store_double import StoreDouble
 
     attempts = []
 
@@ -113,7 +111,7 @@ def test_a_failed_publish_keeps_the_redis_send_and_says_so(monkeypatch, capsys):
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     publisher = bus.SeatPublisher(broken)
     monkeypatch.setattr(bus, "_publisher", lambda config: publisher)
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     item = store.send("alice", SEAT, "work")
     assert store.get(item.id).state == "pending"
     assert "nats unreachable" in capsys.readouterr().err

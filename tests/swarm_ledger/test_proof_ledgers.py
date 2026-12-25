@@ -22,9 +22,9 @@ JSON = {"Content-Type": "application/json"}
 
 @pytest.fixture
 def hive():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     with patch("scripts.swarm.store.redis_client", return_value=redis):
         yield redis
 

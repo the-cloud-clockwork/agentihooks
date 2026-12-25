@@ -148,8 +148,8 @@ def test_the_held_tick_view_admits_tasks_under_focused_slices_and_plans(tmp_path
             {"id": "other", "phase": "phase-other", "state": "open"},
         ],
         freezes=[
-            {"verb": "focus", "target": "phases/phase-one"},
-            {"verb": "focus", "target": "plans/plan-two"},
+            {"verb": "focus", "target": "phases/phase-one", "by": "operator"},
+            {"verb": "focus", "target": "plans/plan-two", "by": "operator"},
         ],
     )
 

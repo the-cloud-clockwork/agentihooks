@@ -1,0 +1,13 @@
+{
+  "id": "hive-rollout-halt-by-name",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-01-lost-work",
+  "behaviour": "A halted rollout lease is reported to the swarm its holder hive serves by matching the release name in the lease holder to the name each hive was made under, its made_as field, the release name alone or followed by a dash and the hive's own name, so a hive shown under a random code still raises its halt; a hive that stored no such field is matched by its name, and one that only shares the holder's namespace name does not count as its holder.",
+  "seam": "scripts.hive.rollout_halts.halted",
+  "tests": [
+    "tests/hive/test_rollout_halts.py::test_a_lease_held_by_a_hive_shown_under_a_code_is_found_by_what_it_was_made_under",
+    "tests/hive/test_rollout_halts.py::test_a_hive_named_as_the_holders_namespace_does_not_hold_its_lease",
+    "tests/hive/test_rollout_halts.py::test_a_lease_is_halted_for_every_hive_its_holder_release_runs",
+    "tests/hive/test_rollout_halts.py::test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hive"
+  ]
+}

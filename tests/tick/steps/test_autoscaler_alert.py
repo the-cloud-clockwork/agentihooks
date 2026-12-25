@@ -25,13 +25,12 @@ def test_autoscaler_alert() -> None:
 @pytest.mark.feature("swarm-autoscaler-scale-up-alert")
 def test_the_tick_hands_the_autoscaler_watch_its_slug_store_ledger_and_state(monkeypatch: pytest.MonkeyPatch) -> None:
     """A tick pass runs the autoscaler watch with the swarm's slug, store, ledger and ledger state."""
-    import fakeredis
-
     from scripts.swarm import autoscaler_watch, tick
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     seen: list[tuple[Any, ...]] = []
     monkeypatch.setattr(autoscaler_watch, "alert_pass", lambda *args: seen.append(args) or ["watched the autoscaler"])

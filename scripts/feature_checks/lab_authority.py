@@ -1,6 +1,6 @@
 """Live check of the lab authoritative static gates: this checkout lists lint, type-gate and test-count as lab
 authoritative, keeps their authority through the exclusion catalog, declares the lab check that replaces each job
-and skips each job behind the lab verdict, with the skip clause as one of the terms its condition joins with and,
+and skips each job behind the lab authority, with the skip clause as one of the terms its condition joins with and,
 and reads only commit id context names its static key carries. It prints one line per part and reads only files in
 the checkout; a delivery file its reader refuses fails with one line."""
 
@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 GATES = ("lint", "type-gate", "test-count")
 WIRING = ".github/gate-wiring.json"
 WORKFLOW = ".github/workflows/test.yml"
-CLAUSE = "fromJSON(needs.lab-verdict.outputs.authoritative || '{{}}')['{gate}'] != true"
+CLAUSE = "fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true"
 HELD = "the checkout holds {part}"
 LACKS = "FAIL: the checkout lacks {part}"
 UNREAD = "a delivery file its reader accepts: {error}"
@@ -74,7 +74,7 @@ def parts(root: Path, workflow_text: str) -> list[tuple[str, bool]]:
     found = [("exactly lint, type-gate and test-count in the lab authoritative list", listed == list(GATES))]
     for gate in GATES:
         job = jobs.get(gate, {})
-        skipped = CLAUSE.format(gate=gate) in _terms(job.get("if")) and "lab-verdict" in job.get("needs", [])
+        skipped = CLAUSE.format(gate=gate) in _terms(job.get("if")) and "lab-authority" in job.get("needs", [])
         replaced = checks.get(f"lab/{gate}", {}).get("replaces") == f"test.yml/{gate}"
         found += [
             (f"lab authority for {gate}", gate in kept),

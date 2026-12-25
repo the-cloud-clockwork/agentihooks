@@ -225,7 +225,7 @@ def test_importer_names_used_as_data_do_not_discard_observed_reads(tmp_path: Pat
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
-@pytest.mark.parametrize("prefix", [".pytest_cache", ".git", ".venv", "node_modules"])
+@pytest.mark.parametrize("prefix", [".pytest_cache", ".git", ".venv", "node_modules", ".hypothesis"])
 def test_failed_shared_reads_of_ignored_runtime_paths_keep_nodes_complete(tmp_path: Path, prefix: str) -> None:
     folder = tmp_path / "inputs"
     folder.mkdir()

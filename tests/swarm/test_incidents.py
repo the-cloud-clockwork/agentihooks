@@ -381,8 +381,6 @@ def test_mail_claim_observes_concurrent_delivery_and_recovery(store, monkeypatch
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
 
-    from redis.client import Pipeline
-
     from scripts.swarm import incidents
 
     root = incidents.key("ledger")
@@ -390,7 +388,8 @@ def test_mail_claim_observes_concurrent_delivery_and_recovery(store, monkeypatch
     incidents.step(store.redis, "ledger", True)
     paused, resume = Event(), Event()
     blocked = [False]
-    original = Pipeline.hgetall
+    pipe_type = type(store.redis.pipeline())
+    original = pipe_type.hgetall
 
     def delayed(pipe, name):
         snapshot = original(pipe, name)
@@ -400,7 +399,7 @@ def test_mail_claim_observes_concurrent_delivery_and_recovery(store, monkeypatch
             assert resume.wait(5)
         return snapshot
 
-    monkeypatch.setattr(Pipeline, "hgetall", delayed)
+    monkeypatch.setattr(pipe_type, "hgetall", delayed)
     with ThreadPoolExecutor(max_workers=1) as pool:
         first = pool.submit(incidents.mail, store.redis, "ledger", "master@sw", "first")
         assert paused.wait(5)

@@ -7,16 +7,18 @@ from typing import Any, cast
 
 
 def available(client: Any) -> bool:
-    from redis import ConnectionPool, Redis, RedisError
     from redis.backoff import NoBackoff
     from redis.retry import Retry
+
+    from scripts.storage.errors import StoreError
+    from scripts.storage.redis_backend import redis
 
     asks: Any = getattr(cast(object, client).__class__, "answers", None)
     if asks is not None:
         try:
             if asks(client):
                 return True
-        except RedisError:
+        except StoreError:
             return False
     source = client.connection_pool
     options = source.connection_kwargs | {
@@ -27,10 +29,10 @@ def available(client: Any) -> bool:
         "retry_on_error": [],
         "health_check_interval": 0,
     }
-    pool = ConnectionPool(connection_class=source.connection_class, **options)
+    pool = redis.ConnectionPool(connection_class=source.connection_class, **options)
     try:
-        return bool(cast(Any, Redis(connection_pool=pool)).ping())
-    except RedisError:
+        return bool(cast(Any, redis.Redis(connection_pool=pool)).ping())
+    except StoreError:
         return False
     finally:
         pool.disconnect()

@@ -7,13 +7,12 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.parametrize("channel", [None, "scheduler-proof"])
 def test_timer_broadcast_is_delivered_once_after_crash_and_clear(monkeypatch, channel):
-    import fakeredis
-
     from hooks.context import broadcast
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import BroadcastSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", at=100, payload="fleet notice", now=90)
     timer.timeout.connect(BroadcastSlot(channel))
@@ -58,13 +57,12 @@ def test_publication_recognizes_a_retained_receipt_from_an_earlier_runner(tmp_pa
 
 
 def test_scheduled_broadcast_retains_delivery_and_normal_broadcasts(monkeypatch):
-    import fakeredis
-
     from hooks.context import broadcast
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import BroadcastSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", delay=0, payload="scheduled", now=100)
     timer.timeout.connect(BroadcastSlot())
@@ -90,14 +88,13 @@ def test_scheduled_broadcast_retains_delivery_and_normal_broadcasts(monkeypatch)
 
 
 def test_broadcast_recovers_a_crash_between_fire_and_publication(monkeypatch):
-    import fakeredis
-
     import hooks.context.scheduled_broadcasts as scheduled_broadcasts
     from hooks.context import broadcast
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import BroadcastSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", delay=1, payload="recovered", now=100)
     timer.timeout.connect(BroadcastSlot())

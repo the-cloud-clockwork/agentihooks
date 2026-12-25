@@ -65,7 +65,9 @@ def _expected(template: templates.Template, *caps: int, pinned: bool) -> SwarmCo
 
 def test_the_create_config_takes_template_caps_unless_a_flag_pins_them(wide: templates.Template) -> None:
     assert cli.create_config(_args()) == _expected(wide, 5, 4, 3, pinned=False)
-    assert cli.create_config(_args(max_eng_agents=2, max_plan_agents=6)) == _expected(wide, 2, 4, 6, pinned=True)
+    assert cli.create_config(_args(max_eng_agents=2, max_plan_agents=6)) == replace(
+        _expected(wide, 2, 4, 6, pinned=True), plan_cap_held=True
+    )
     assert cli.create_config(_args(max_ci_agents=1)) == _expected(wide, 5, 1, 3, pinned=True)
 
 

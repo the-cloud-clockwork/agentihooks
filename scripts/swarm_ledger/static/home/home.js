@@ -1,6 +1,6 @@
 import { monitor } from "./monitor.js";
 import { loadTips, readCollection, readLayout, openSession, writeBin, writeLayout, writeLedgerSwarm } from "../js/api.js";
-import { leavesSoon, lifeRule, lifeText } from "../js/life_text.js";
+import { leavesSoon, lifeText } from "../js/life_text.js";
 
 const HEADINGS = { home: "HOME", archive: "ARCHIVE", bin: "BIN" };
 const asked = new URLSearchParams(location.search).get("view");
@@ -60,8 +60,7 @@ function shell() {
   main.querySelector(".row.head").replaceChildren(...HEADS[view].map(headCell));
   main.after(h("nav", { class: "fabs", "aria-label": "Ledger navigation" }, ...FABS.filter(([place]) => place !== "home" || view !== "home")
     .map(([place, href, label, name]) => h("a", { class: "fab", id: `${place}-fab`, href, "aria-label": label, "aria-current": place === view ? "page" : null }, icon(name)))));
-  main.querySelector("header").after(h("div", { id: "notice", role: "status", "aria-live": "polite", "aria-atomic": "true" }), h("p", { id: "life-rule" }));
-  main.querySelector(".panel").setAttribute("aria-describedby", "life-rule");
+  main.querySelector("header").after(h("div", { id: "notice", role: "status", "aria-live": "polite", "aria-atomic": "true" }));
 }
 
 async function collection(path) {
@@ -319,8 +318,7 @@ function emptyState() {
   const cell = h("span", { role: "cell", "aria-colspan": String(HEADS[view].length) });
   if (view === "bin") cell.append("The bin is empty. Deleted ledgers stay here for 30 days. Restore returns a ledger to HOME and leaves its swarm stopped. ",
     h("a", { href: "/", text: "Go to HOME" }));
-  else if (view === "archive") cell.append("The archive is empty. A ledger without the Active check comes here from HOME, and so does one that stays paused for long. ",
-    h("a", { href: "/", text: "Go to HOME" }));
+  else if (view === "archive") cell.append("The archive is empty. ", h("a", { href: "/", text: "Go to HOME" }));
   else cell.append("No ledgers yet. Create one from a content file: ", h("code", { text: "agentihooks ledger new --content content.json" }));
   return h("li", { class: "empty", role: "row" }, cell);
 }
@@ -346,7 +344,6 @@ async function refresh(announce = true) {
       counted(view, rows.length);
     }
     for (const [place, count] of counts) counted(place, count);
-    rule();
     reorder();
     if (announce) notice("");
     return true;
@@ -356,13 +353,9 @@ async function refresh(announce = true) {
   }
 }
 
-function rule() {
-  document.getElementById("life-rule").textContent = shown.size ? lifeRule(view, tips) : "";
-}
-
 async function start() {
   shell();
-  loadTips().then((read) => { tips = read; rule(); });
+  loadTips().then((read) => { tips = read; });
   sorting();
   columns();
   await refresh();

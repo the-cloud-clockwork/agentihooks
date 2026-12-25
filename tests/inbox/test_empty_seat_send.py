@@ -8,9 +8,9 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 
 def _environment(monkeypatch, slug="demo"):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, "/r", 3, 2))
     box = InboxStore(store.redis)
     rows = []

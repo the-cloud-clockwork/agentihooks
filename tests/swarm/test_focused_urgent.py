@@ -17,7 +17,7 @@ def state(rows: list[dict[str, Any]], focus: tuple[str, ...] = ()) -> dict[str, 
     return {
         "tasks": rows,
         "phases": [],
-        "freezes": [{"verb": "focus", "target": f"tasks/{target}"} for target in focus],
+        "freezes": [{"verb": "focus", "target": f"tasks/{target}", "by": "operator"} for target in focus],
     }
 
 

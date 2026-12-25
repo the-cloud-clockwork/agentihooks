@@ -29,12 +29,11 @@ def test_a_master_handoff_landing_mid_tick_still_launches_the_successor_with_the
     runtime = HandoffMidPass(store)
     tick("sw", store, tasks(), runtime, 1)
     runtime.armed = True
-    tick("sw", store, tasks(), runtime, 2)
-    assert [a.state for a in masters(store)] == ["finished"]
-    actions = tick("sw", store, tasks(), runtime, 3)
-    assert "retired master@a1b2c3-0001" in actions and "spawned master master@a1b2c3-0002" in actions
+    assert "spawned master master@a1b2c3-0002" in tick("sw", store, tasks(), runtime, 2)
+    assert runtime.killed == ["master@a1b2c3-0001"] and runtime.live == {"master@a1b2c3-0002"}
     assert runtime.masters[-1][1]["handoff"] == "operator wants caps at four"
-    assert [a.name for a in masters(store)] == ["master@a1b2c3-0002"]
+    tick("sw", store, tasks(), runtime, 3)
+    assert [a.name for a in masters(store)] == ["master@a1b2c3-0002"] and len(runtime.masters) == 2
 
 
 def test_a_finished_agent_is_never_written_back_to_working(store):

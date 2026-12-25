@@ -6,7 +6,6 @@ from unittest.mock import Mock, patch
 import pytest
 
 import hooks.context.inbox_delivery as delivery
-import hooks.context.ledger_decision as decision
 import hooks.context.swarm_refocus as refocus
 from hooks import hook_manager
 from hooks.context import broadcast, swarm_ledger, swarm_wait_nudge, worker_mode
@@ -20,10 +19,6 @@ from scripts.swarm_v2 import broadcast_bridge
 from scripts.swarm_v2 import broadcasts as fleet
 from tests.swarm_ledger import legacy_page
 
-ROOT = Path(__file__).resolve().parents[2]
-PLAN_ACCEPT = json.loads((ROOT / "tests" / "fixtures" / "ledger_decision_payloads.json").read_text(encoding="utf-8"))[
-    "claude_plan_accept"
-]
 LEDGER = {
     "title": "Rig grade swarm",
     "overview": "Borrow what OpenRig does that we lack.",
@@ -39,7 +34,6 @@ def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     legacy_page.store(ledgers, "rig", LEDGER)
     monkeypatch.setenv("LEDGER_DIR", str(ledgers))
     monkeypatch.setattr(refocus, "STATE_DIR", tmp_path / "refocus-state")
-    monkeypatch.setattr(decision, "STATE_DIR", tmp_path / "decision-state")
     for name in ("AGENTIHOOKS_TARGET", "AGENTIHOOKS_REFOCUS_MAX_CHARS", worker_mode.FLAG):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
@@ -54,9 +48,9 @@ def worker(monkeypatch):
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(delivery, "connect", lambda environ=None: store)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "bob")
     return store
@@ -84,12 +78,6 @@ def _pre(capsys, session="s1"):
 def _prompt(capsys, session="s1"):
     hook_manager.on_user_prompt_submit({"session_id": session, "hook_event_name": "UserPromptSubmit", "prompt": "go"})
     flush("UserPromptSubmit")
-    return capsys.readouterr().out
-
-
-def _plan_accept(capsys):
-    hook_manager.on_post_tool_use(dict(PLAN_ACCEPT))
-    flush("PostToolUse")
     return capsys.readouterr().out
 
 
@@ -130,19 +118,15 @@ def test_a_worker_run_gets_no_refocus_block(worker, capsys):
     assert "SWARM REFOCUS" not in _prompt(capsys)
 
 
-def test_the_flag_in_an_explicit_environment_quiets_inbox_refocus_and_plan_directive(isolated, store):
+def test_the_flag_in_an_explicit_environment_quiets_inbox_and_refocus(store: InboxStore) -> None:
     environ = {**os.environ, worker_mode.FLAG: "1"}
     item = store.send("alice", "bob", "review my branch")
-    (isolated / ".sessions" / f"{PLAN_ACCEPT['session_id']}.json").write_text(
-        json.dumps({"slug": "rig", "name": "master@323133-0001"}), encoding="utf-8"
-    )
     assert delivery.pending_context("s1", environ) == ""
     assert store.get(item.id).state == "pending"
     with patch.object(store, "confirm_shown") as confirm:
         delivery.confirm_shown("s1", environ)
     confirm.assert_not_called()
     assert refocus.refocus_context("s1", "prompt", environ) == ""
-    assert decision.directive(dict(PLAN_ACCEPT), environ) == ""
 
 
 def test_a_bound_session_without_a_session_id_gets_no_refocus_block():
@@ -151,21 +135,6 @@ def test_a_bound_session_without_a_session_id_gets_no_refocus_block():
 
 def test_an_interactive_bound_session_still_gets_its_refocus_block():
     assert "SWARM REFOCUS" in refocus.refocus_context("s1", "prompt")
-
-
-def test_a_worker_run_gets_no_plan_mode_directive(isolated, worker, capsys):
-    (isolated / ".sessions" / f"{PLAN_ACCEPT['session_id']}.json").write_text(
-        json.dumps({"slug": "rig", "name": "master@323133-0001"}), encoding="utf-8"
-    )
-    assert decision.directive(dict(PLAN_ACCEPT)) == ""
-    assert "LEDGER DECISION" not in _plan_accept(capsys)
-
-
-def test_an_interactive_bound_session_still_gets_the_plan_mode_directive(isolated):
-    (isolated / ".sessions" / f"{PLAN_ACCEPT['session_id']}.json").write_text(
-        json.dumps({"slug": "rig", "name": "master@323133-0001"}), encoding="utf-8"
-    )
-    assert "LEDGER DECISION" in decision.directive(dict(PLAN_ACCEPT))
 
 
 def test_a_worker_run_gets_no_broadcast(broadcasts, worker, capsys):

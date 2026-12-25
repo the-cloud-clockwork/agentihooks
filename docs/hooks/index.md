@@ -17,7 +17,7 @@ flowchart LR
     HM -->|dispatch| H2[PreToolUse handler]
     HM -->|dispatch| H3[Stop handler]
     H1 --> A1[Inject context]
-    H2 --> A2[Scan secrets\nInject tool memory]
+    H2 --> A2[Scan secrets\nRun guards]
     H3 --> A3[Send error email\nAuto-save memory]
 ```
 
@@ -61,9 +61,9 @@ Hook arrays are **replaced, not merged**, across scopes. All hooks must live in 
 |------|---------------|
 | [Events](events.md) | All 10 hook events with payload schemas and handler behavior |
 | [Worker Mode](worker-mode.md) | `AGENTIHOOKS_WORKER_RUN=1` for headless profile runs: inbox, broadcasts, refocus, wait nudge, claim watch and the plan mode ledger directive turn off; every guardrail stays |
-| [Hook Injection Budget](injection-budget.md) | Claude event limits, context priority, shortening notices and tool memory configuration |
+| [Hook Injection Budget](injection-budget.md) | Claude event limits, context priority, and shortening notices |
 | [Context Preprocessor](context-preprocessor.md) | Token compression for injected banners and tool output (scope=all) |
-| [MCP Transport](mcp-transport.md) | Running `agentihooks` over `sse`/`streamable-http` instead of stdio, for clients that filter stdio MCP servers out. Covers the daemon `agentihooks init` now starts, `agentihooks mcp status` for diagnosing config-vs-reality drift, the systemd and pidfile supervisors, and the explicit `session_id` the network mode requires. |
+| [MCP Transport](mcp-transport.md) | The one `agentihooks` MCP server per machine that every session reaches over HTTP: how it knows who calls, the daemon `agentihooks init` starts, `agentihooks mcp status` for diagnosing config-vs-reality drift, and the systemd and pidfile supervisors. |
 | [**Broadcast System**](broadcast.md) | **Real-time fleet messaging** — send messages to Claude Code and Codex sessions sharing the broadcast store. Deploy freezes, incident response, credential rotation, team coordination. Optional channel filtering via `AGENTIHOOKS_BASE_CHANNELS` env var for targeted delivery. |
 
 {: .highlight }

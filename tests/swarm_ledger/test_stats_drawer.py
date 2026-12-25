@@ -50,6 +50,7 @@ def is_open(tab):
     return tab.evaluate("document.body.classList.contains('stats-open')")
 
 
+@pytest.mark.browser
 def test_the_arrow_opens_and_closes_the_stats_drawer(tab):
     toggle, panel = tab.locator("#stats-toggle"), tab.locator("#stats-column")
     assert toggle.is_visible()
@@ -69,6 +70,7 @@ def test_the_arrow_opens_and_closes_the_stats_drawer(tab):
     assert not is_open(tab)
 
 
+@pytest.mark.browser
 def test_escape_and_a_tap_outside_close_the_drawer_without_reaching_the_page(tab):
     toggle = tab.locator("#stats-toggle")
     toggle.click()
@@ -89,6 +91,7 @@ def test_escape_and_a_tap_outside_close_the_drawer_without_reaching_the_page(tab
     assert tab.evaluate("window.__pageClicks") == clicks + 1
 
 
+@pytest.mark.browser
 def test_a_left_swipe_from_the_right_half_opens_and_a_right_swipe_closes(tab):
     assert not tab.evaluate(SWIPE, [100, 10, 0])
     assert not tab.evaluate(SWIPE, [370, 340, 0])
@@ -98,6 +101,7 @@ def test_a_left_swipe_from_the_right_half_opens_and_a_right_swipe_closes(tab):
     assert not tab.evaluate(SWIPE, [150, 320, 0])
 
 
+@pytest.mark.browser
 def test_the_drawer_closes_and_its_arrow_hides_on_a_wide_screen(tab):
     tab.locator("#stats-toggle").click()
     tab.set_viewport_size({"width": 1440, "height": 900})
@@ -107,6 +111,7 @@ def test_the_drawer_closes_and_its_arrow_hides_on_a_wide_screen(tab):
     assert not tab.evaluate(SWIPE, [1400, 1200, 0])
 
 
+@pytest.mark.browser
 def test_the_chat_send_button_sends_the_typed_message(tab):
     tab.locator("#chat-fab").click()
     box = tab.locator("#chat-input")
@@ -146,6 +151,7 @@ def lab_page(browser: Any) -> Iterator[Callable[[dict | None], Any]]:
 
 
 @pytest.mark.feature("ledger-stats-lab")
+@pytest.mark.browser
 def test_the_lab_row_lists_pending_units_and_predicted_wait_per_class_before_the_top_bottleneck(lab_page: Any) -> None:
     now = int(time.time() * 1000)
     classes = [
@@ -176,6 +182,7 @@ def test_the_lab_row_lists_pending_units_and_predicted_wait_per_class_before_the
     assert row.evaluate("e => e.scrollWidth <= e.clientWidth")
 
 
+@pytest.mark.browser
 def test_a_failed_lab_read_names_its_error_and_no_reading_shows_no_lab_row(lab_page: Any) -> None:
     now = int(time.time() * 1000)
     page = lab_page({"at": None, "error": "connection refused", "error_at": now - 60_000, "classes": []})

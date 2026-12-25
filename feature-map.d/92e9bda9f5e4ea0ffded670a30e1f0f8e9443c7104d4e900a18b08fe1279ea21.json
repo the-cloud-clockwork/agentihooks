@@ -1,0 +1,20 @@
+{
+  "id": "dispatch-seat-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dispatcher-launch-apart",
+  "behaviour": "The dispatch seat step reserves the dispatcher seat and starts its launch in a detached child that carries the open triggers, so a slow launch never holds the placement lock. While the launch runs, a pass starts no second dispatcher and neither wakes nor ends the seat. The next pass returns the child's spawned, waiting, skipped or failed line, and a failed launch is tried again. The fresh session check dispatcher-launch-apart runs one pass after a failed launch and one while the seat is reserved.",
+  "seam": "scripts.swarm.dispatch_seat.run, scripts.swarm.dispatch_seat.launch, scripts.swarm.seat_launch.place, scripts.swarm.seat_launch.start, scripts.tick.steps.masters._dispatch_seat",
+  "semgrep_rule": "feature-dispatch-seat-launch-detached",
+  "tests": [
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_slow_dispatcher_launch_does_not_hold_the_placement_lock",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_pass_during_a_launch_neither_starts_wakes_nor_ends_the_dispatcher",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_the_reservation_and_the_prompt_carry_the_open_triggers",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_failed_launch_is_reported_by_the_next_pass_and_tried_again",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_that_finds_no_room_says_the_dispatcher_waits",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_swarm_paused_during_a_launch_reports_its_result_and_starts_no_other",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_that_outlives_its_reservation_gets_no_second_dispatcher",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_ends",
+    "tests/tick/steps/test_dispatch_launch_detached.py::test_the_dispatch_step_stays_kept_and_placing_with_its_feature",
+    "tests/test_dispatcher_launch_apart_check.py::test_the_dispatcher_check_needs_a_launch_apart_from_the_pass"
+  ]
+}

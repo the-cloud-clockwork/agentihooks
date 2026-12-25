@@ -44,11 +44,11 @@ cd agentihooks
 
 ## 3. Create the dedicated venv
 
-AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pin, settable in `~/.agentihooks/.env`), the activated `VIRTUAL_ENV`, a `.venv` next to the repo or in its parent directory, then a `.venv` in the cwd. All hook commands written into `~/.claude/settings.json` point at the resolved Python, so every hook subprocess finds the right packages regardless of which shell or terminal Claude Code is launched from.
+AgentiHooks resolves its Python in this order: `AGENTIHOOKS_PYTHON` (explicit pin, settable in `~/.agentihooks/.env`), the activated `VIRTUAL_ENV`, a `.venv` next to the repo or in its parent directory, then a `.venv` in the cwd. All hook commands written into `~/.claude/settings.json` point at the resolved Python, so every hook subprocess finds the right packages regardless of which shell or terminal Claude Code is launched from. The MCP servers run from the environment of the installed `agentihooks` command instead, see [MCP Transport](../hooks/mcp-transport.md#which-python).
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 ```
 
 The `[all]` extra pulls in every optional dependency: `boto3`, `psycopg2`, `redis`, `pyyaml`, `playwright`, and others.
@@ -305,16 +305,12 @@ The agent should list tools from agentihooks (e.g., `channel_list`, `brain_statu
 On first install, `~/.agentihooks/.env` is seeded from `.env.example`. Edit it to configure integrations. Minimum recommended settings:
 
 ```bash
-# Redis -- enables burn rate tracking, file read cache, warning edge-triggers
-REDIS_URL=redis://:PASSWORD@host:port/0
-
 # Token control
 TOKEN_CONTROL_ENABLED=true
 TOKEN_WARN_PCT=60
 TOKEN_CRITICAL_PCT=80
 BASH_FILTER_ENABLED=true
 FILE_READ_CACHE_ENABLED=true
-MCP_HYGIENE_ENABLED=true
 MEMORY_AUTO_SAVE=true
 ```
 
@@ -379,8 +375,8 @@ Run the MCP server directly (useful for testing):
 MCP_CATEGORIES=channels,enforcement <your venv>/bin/python -m hooks.mcp
 ```
 
-That runs it in the foreground on stdio, which is only useful for testing. To run
-it as a daemon for a network transport, use `agentihooks mcp start` — it resolves
+That runs it in the foreground over HTTP on the port the machine's own server
+uses; set `MCP_PORT` to a free one. To run it as a daemon, use `agentihooks mcp start` — it resolves
 the interpreter, picks a supervisor, and records the pid. See
 [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 

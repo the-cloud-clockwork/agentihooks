@@ -276,7 +276,8 @@ def test_publisher_checks_parent_results_without_inheriting_skips():
     workflow = Path(__file__).parents[1] / ".github/workflows/test.yml"
     job = yaml.safe_load(workflow.read_text())["jobs"]["coverage-baseline"]
     assert job["needs"] in (["unit", "gate-required"], ["unit", "coverage-ratchet"])
-    condition = "!cancelled() && github.event_name == 'push' && needs.unit.result == 'success'"
+    on_dev = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+    condition = f"!cancelled() && {on_dev} && needs.unit.result == 'success'"
     if "coverage-ratchet" in job["needs"]:
         condition += " && needs.coverage-ratchet.result == 'success'"
     assert job["if"] == "${{ " + condition + " }}"

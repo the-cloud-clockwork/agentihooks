@@ -1,0 +1,17 @@
+{
+  "id": "openbao-header-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-openbao-header-refusal",
+  "behaviour": "An OpenBao token the HTTP client would refuse as a header is reported by the name of its variable, never its content, wherever the header is built, while a valid token is sent as is and an unreachable OpenBao keeps its message.",
+  "seam": "openbao_kv.read, gws_credentials.install, account_env.load, the hive openbao probe and the hosted migration's server_secret",
+  "tests": [
+    "tests/test_openbao_header_refusal.py::test_the_client_names_the_variable_of_a_refused_token_and_never_its_content",
+    "tests/test_openbao_header_refusal.py::test_the_gws_install_reports_a_refused_token_without_its_content",
+    "tests/test_openbao_header_refusal.py::test_the_accounts_command_names_a_refused_token_and_reads_the_fallback_file",
+    "tests/test_openbao_header_refusal.py::test_the_hive_probe_reads_unreachable_and_names_a_refused_token",
+    "tests/test_openbao_header_refusal.py::test_the_hosted_migration_names_a_refused_token_and_never_its_content",
+    "tests/test_openbao_header_refusal.py::test_the_gws_install_keeps_its_message_for_an_unreachable_openbao",
+    "tests/test_openbao_header_refusal.py::test_every_openbao_header_takes_its_token_through_the_check",
+    "tests/swarm/test_fresh_checks.py::test_the_openbao_header_check_fails_once_a_refused_token_shows_its_content"
+  ]
+}

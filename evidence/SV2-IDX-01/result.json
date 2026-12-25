@@ -1,7 +1,7 @@
 {
   "package": "SV2-IDX-01",
   "dependency": "SV2-SES-05",
-  "dependency_evidence": "evidence/SV2-SES-05/result.json records the SV2-SES-05 importer contract this package archives; its tested commit is 2e383a033 and the importer and ingest tables are unchanged here",
+  "dependency_evidence": "evidence/SV2-SES-05/result.json, last held by commit 10821080c3208a4965cf30c6b5759e4f1e0d4b0b, records the SV2-SES-05 importer contract this package archives; its tested commit is 2e383a033 and the importer and ingest tables are unchanged here",
   "integration_gate": "G4",
   "issue": "https://github.com/the-cloud-clockwork/agentihooks/issues/7028",
   "pull_request": "https://github.com/the-cloud-clockwork/agentihooks/pull/7033",

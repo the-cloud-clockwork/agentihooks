@@ -83,13 +83,14 @@ the tick report.
 
 ## The tests
 
-All five tests carry `@pytest.mark.feature("swarm-tick-pass-budget")`.
+The tests carry `@pytest.mark.feature("swarm-tick-pass-budget")`.
 
 | Test | Passes when |
 | --- | --- |
 | `test_simulated_load_pass_fits_the_budget` | The pass sees 15 workers, 900 tasks and one recorded pass, `run_tick` returns its action list, and `pass_p95_s` is at most the budget |
 | `test_a_step_made_300_seconds_slower_breaks_the_budget` | A second pass with `delivery.migrate_outbox` charged 300 extra seconds, called exactly once, ends above the budget while the unchanged pass stays within it; the budget headroom over the unchanged pass is under 300 seconds; the slowed pass ends with `the controller lease is stale` |
-| `test_the_budget_only_shrinks_against_its_base` | The budget in the file is at most the budget on `origin/dev` and at most 384 seconds |
+| `test_the_budget_only_shrinks_against_its_base` | The budget in the file is at most the budget of the base revision and at most 384 seconds |
+| `test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names` | In a repository with no `origin`, the base budget is the one of the commit `CI_LAB_BASE` names and a higher budget is refused; `origin/dev` wins once it resolves |
 | `test_a_raised_budget_is_refused` | `check_budget` refuses 385 over 384, 300 over 299.5, and 400 over a base of 500, since 400 is above the initial 384 |
 | `test_an_equal_or_lower_budget_is_accepted` | `check_budget` accepts 384 against 384, 200 against 384 and 299.5 against 300 |
 
@@ -113,10 +114,14 @@ that any 300 second slowdown crosses it.
 pass budget <current>s rises above <ceiling>s; a pull request may only lower it
 ```
 
-`base_budget()` reads the base from git. It requires `origin/dev` to resolve,
-then reads `tests/swarm/tick_scenarios/load_budget.json` at `origin/dev` with
-`git show`. When `origin/dev` holds no budget file, the base is the initial 384
-seconds.
+`base_budget()` reads `tests/swarm/tick_scenarios/load_budget.json` with `git show`
+at the first of these revisions, and takes the initial 384 seconds when that
+revision holds no budget file:
+
+1. `origin/dev`, when it resolves.
+2. The commit `CI_LAB_BASE` names. A CI lab worker tree has no `origin`, so the
+   worker hands each test batch the base commit of its lease.
+3. `origin/dev` after fetching it from `origin`, as on a shallow GitHub checkout.
 
 ### Lowering the budget
 
@@ -135,7 +140,7 @@ A budget below the measured pass fails
 `feature-map.json` carries the entry `swarm-tick-pass-budget`, origin
 `inventory`, ledger item `ledger:rig-grade-swarm/tasks/tc-a4`, seam
 `scripts.swarm.cli.run_tick timed by its pass record and read back through
-tick_report.read`, and the five tests above. Its live check is:
+tick_report.read`, and the tests above. Its live check is:
 
 ```bash
 python -m scripts.install swarm rig-grade-swarm tick-report
@@ -176,7 +181,7 @@ CPU share uses summed own and reaped child CPU of retained steps, excluding the 
 
 | Symptom | Cause and action |
 | --- | --- |
-| `origin/dev does not resolve, so the base budget cannot be read` | The checkout has no `origin/dev` ref. Fetch it with `git fetch origin dev` before the run |
+| `origin/dev does not resolve and fetching dev failed` | The checkout has no `origin/dev` ref, no `CI_LAB_BASE` and no reachable `origin`. Fetch it with `git fetch origin dev` before the run |
 | `pass budget 400.0s rises above 384.0s; a pull request may only lower it` | The budget file was raised. Restore it to the `origin/dev` value or lower |
 | `simulated pass <n>s exceeds <budget>s` | The change added charged calls. Compare `calls` and `steps` in the `TICK_LOAD` line of the failing run with a run on `dev`, and remove the extra ledger, runtime or Redis calls |
 | `assert report["outcome"] == STALE` fails in the slowdown test | The lease window or the tick's lease check changed, so the slowed pass ran to the end. Read the slowed pass's `outcome` in its `TICK_LOAD` line |

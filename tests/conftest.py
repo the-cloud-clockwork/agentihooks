@@ -31,6 +31,7 @@ database_guard.install()
 from scripts.ci_cpu_quota import request_workers, requested_cpus
 from scripts.shard_sizing import FIRST_SHARD_FILES, SECONDS_PER_SOURCE_BYTE, source_sizes
 from tests import installer_isolation, ledger_guard, mutation_trace, redis_key_guard
+from tests.browser_marker import pytest_runtest_makereport as pytest_runtest_makereport
 from tests.flake_ledger import WORKER_FILES
 from tests.records_limit import RECORDS_LIMIT_S, on_records
 from tests.shards import (
@@ -45,7 +46,7 @@ from tests.shards import (
 )
 from tests.workflow_commands import refuse_commands
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+sys.path.append(str(Path(__file__).parent.parent / "scripts"))
 
 REDIS_PORT = 6379
 _real_connect = socket.socket.connect
@@ -193,7 +194,7 @@ def _shard_files(config: Any) -> frozenset[str]:
 def pytest_configure(config):
     # A cold import that a request thread interrupts drops redis.asyncio but keeps its submodules, breaking fakeredis.
     importlib.import_module("redis.asyncio")
-    importlib.import_module("fakeredis")
+    importlib.import_module("scripts.storage.redis_backend")
     _reused(config)
     config.args.sort(key=lambda arg: (Path(arg.split("::", 1)[0]).parent.parts, arg))
     workers = getattr(config.option, "numprocesses", None)
@@ -325,6 +326,7 @@ def _isolate_real_user_paths(
     # A suite run from a swarm agent's shell inherits its swarm, seat, task and routed account.
     for _inherited in [name for name in os.environ if name.startswith("AGENTIHOOKS_")]:
         monkeypatch.delenv(_inherited)
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
     # Mutation stats collection runs this suite with its cache set; nested gate runs must not share it.
     monkeypatch.delenv("MUTATION_STATS_CACHE", raising=False)
     monkeypatch.delenv("MUTATION_STATS_ROOT", raising=False)
@@ -354,7 +356,6 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("REDIS_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
     for _prefixed in (
         "hooks._redis._KEY_PREFIX",
-        "hooks.memory.store._KEY_PREFIX",
         "hooks.observability.event_relay.STREAM_KEY_PREFIX",
     ):
         monkeypatch.setattr(_prefixed, swarm_v2_isolation.RUN_PREFIX)
@@ -393,6 +394,7 @@ def _isolate_real_user_paths(
     fake_state_dir = fake_home / ".agentihooks"
     monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("scripts.swarm.runtime.SWARM_HOME", fake_state_dir / "swarm")
+    monkeypatch.setattr("scripts.swarm.checkpoints.SWARM_HOME", fake_state_dir / "swarm")
     monkeypatch.setattr("hooks.context.voice_output._FLAG_DIR", fake_state_dir / "voice_flags")
     monkeypatch.setattr("hooks.context.voice_output._QUOTA_FLAG", fake_state_dir / "voice_flags" / "quota_exhausted")
     monkeypatch.setattr("hooks.context.voice_output._LAST_SPOKE_FLAG", fake_state_dir / "voice_flags" / "last_spoke_ts")
@@ -415,9 +417,9 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.quota_policy.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_usage.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.swarm_refocus.STATE_DIR", fake_state_dir / "swarm-refocus")
-    monkeypatch.setattr("hooks.context.ledger_decision.STATE_DIR", fake_state_dir / "ledger-decision")
     monkeypatch.setattr("hooks.context.branch_guard.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.prod_lockdown.AGENTIHOOKS_HOME", fake_state_dir)
+    monkeypatch.setattr("hooks.context.claude_md_sanity._LIMIT_DIR", fake_state_dir / "claude_md_limits")
     monkeypatch.setattr("hooks.context.controls_toggle._FLAG_DIR", fake_state_dir / "controls_flags")
     monkeypatch.setattr("hooks.context.controls_toggle._GLOBAL_FLAG", fake_state_dir / "controls_flags" / "active.flag")
     monkeypatch.setattr("hooks.context.voice_output._FLAG_DIR", fake_state_dir / "voice_flags")
@@ -671,6 +673,13 @@ def _fresh_config_probes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _reap_starts_with_no_agent_left_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.tick.steps import agents
+
+    monkeypatch.setattr(agents, "_LEFT", {})
+
+
+@pytest.fixture(autouse=True)
 def _swarm_tick_reaps_no_real_process(tmp_path, monkeypatch):
     from scripts.swarm import tick_reaper
 
@@ -693,15 +702,14 @@ def _workstation_headroom_is_roomy(monkeypatch):
 
     measure = headroom.measure
 
-    def roomy(pending, now_ms, proc=None, previous=None):
+    def roomy(now_ms, proc=None, previous=None):
         if proc is not None:
-            return measure(pending, now_ms, proc, previous)
+            return measure(now_ms, proc, previous)
         return {
             "cpus": 1000,
             "load5": 0.0,
             "available_mb": 10**7,
             "total_mb": 10**7,
-            "pending": pending,
             "measured_at": now_ms,
         }
 
@@ -905,6 +913,15 @@ def _first_read_gate_offline(
 ) -> None:
     if request.path.parent == Path(__file__).parent / "gates":
         monkeypatch.setenv("AGENTIHOOKS_GATE_FIRST_READ", "off")
+
+
+@pytest.fixture(autouse=True)
+def _standing_entries_never_end_with_the_calendar(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Count the end of canon notes, register rules and shipped conditions from the year 2100, so a test turns red on
+    no calendar day; a test of the end sets the real ship day back."""
+    from scripts import ttl
+
+    monkeypatch.setattr(ttl, "STANDING_SHIPPED_AT_MS", 4_102_444_800_000)
 
 
 @pytest.fixture(autouse=True)

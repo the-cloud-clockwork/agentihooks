@@ -116,7 +116,9 @@ def report(run: dict[str, Any], jobs: list[dict[str, Any]], end_s: float) -> dic
             "stage": stage,
             "seconds": round(spent),
             "budget": budget(
-                "sonar-after-unit" if stage == "sonar" and run.get("event") == "push" else stage,
+                "sonar-after-unit"
+                if stage == "sonar" and run.get("event") == "workflow_dispatch" and run.get("head_branch") == "dev"
+                else stage,
                 jobs,
             ),
         }

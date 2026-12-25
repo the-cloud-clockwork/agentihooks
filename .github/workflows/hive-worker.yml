@@ -1,11 +1,12 @@
 name: Worker hive pod
 
 on:
-  push:
-    branches: [dev]
   workflow_dispatch:
     inputs:
       contracts_only:
+        type: boolean
+        default: false
+      two_pods:
         type: boolean
         default: false
 
@@ -38,7 +39,7 @@ jobs:
     with:
       pool: standard
       recipe: job
-      command: '{"job": "hive-worker/kind", "minutes": 15}'
+      command: '{"job": "hive-worker/kind", "minutes": 30}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

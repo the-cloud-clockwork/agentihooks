@@ -57,7 +57,7 @@ EVERYTHING = frozenset({">"})
 DEFAULT_API = "$JS.API"
 LAB_USER = "swarm-ci-lab-scheduler"
 LAB_LEAF = "scripts/events/lab_names.py"
-LAB_NAMES = ((LAB_LEAF, "LAB_STREAM"), (LAB_LEAF, "LAB_CONSUMER"))
+LAB_NAMES = ((LAB_LEAF, "LAB_STREAM"), (LAB_LEAF, "LAB_CONSUMER"), (LAB_LEAF, "RELAY_CONSUMER"))
 LAB_SOURCE = ", ".join(f"{source} {name}" for source, name in LAB_NAMES)
 
 
@@ -140,8 +140,16 @@ def source_name(agentihooks: str, source: str, name: str) -> str:
 
 
 def lab_grants(agentihooks: str, api: str = DEFAULT_API) -> dict[str, dict[str, frozenset[str]]]:
-    consumer = ".".join(source_name(agentihooks, source, name) for source, name in LAB_NAMES)
-    publish = [f"{api}.CONSUMER.INFO.{consumer}", f"{api}.CONSUMER.MSG.NEXT.{consumer}", f"$JS.ACK.{consumer}.>"]
+    stream, *durables = (source_name(agentihooks, source, name) for source, name in LAB_NAMES)
+    publish = [
+        subject
+        for consumer in (f"{stream}.{durable}" for durable in durables)
+        for subject in (
+            f"{api}.CONSUMER.INFO.{consumer}",
+            f"{api}.CONSUMER.MSG.NEXT.{consumer}",
+            f"$JS.ACK.{consumer}.>",
+        )
+    ]
     return {"publish": _direction(publish), "subscribe": _direction(SHARED_INBOX)}
 
 

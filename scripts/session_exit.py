@@ -47,9 +47,7 @@ def record_exit(path: Path, status: int, harness: str, name: str, environ: dict[
 
 def fail_pending_canary(status: int, harness: str, environ: dict[str, str]) -> None:
     """An agent that exits before its profile canary fails the launch wait now instead of at its deadline."""
-    report = environ.get(binding.REPORT)
-    if report and Path(report).is_file():
-        binding.refuse(Path(report), f"the {harness} agent exited with status {status} before it reported its canary")
+    binding.refuse_launch(environ, f"the {harness} agent exited with status {status} before it reported its canary")
 
 
 def main(argv: list[str] | None = None) -> int:

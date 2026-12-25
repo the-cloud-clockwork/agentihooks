@@ -15,7 +15,7 @@ from scripts.ci_lab.objects import LocalObjects
 from scripts.swarm import metrics_outbox
 
 if TYPE_CHECKING:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = "a" * 40
@@ -101,10 +101,10 @@ class Spool:
 
 
 @pytest.fixture
-def client() -> fakeredis.FakeRedis:
-    import fakeredis
+def client() -> StoreDouble:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -123,9 +123,7 @@ def registry() -> metrics.Registry:
 
 
 @pytest.fixture
-def recorder(
-    client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
-) -> shadow.Shadow:
+def recorder(client: StoreDouble, blobs: LocalObjects, spool: Spool, registry: metrics.Registry) -> shadow.Shadow:
     return shadow.Shadow(client, blobs, spool, registry, shadow.Sources(STATIC, LAB_APP), lambda: NOW_MS)
 
 
@@ -211,7 +209,7 @@ def history(tmp_path: Path) -> tuple[Path, str, str]:
 
 @pytest.mark.feature("lab-shadow-comparison")
 def test_every_actions_check_run_of_a_pull_request_head_maps_to_a_gate_or_is_listed_unmapped(
-    client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
+    client: StoreDouble, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
 ) -> None:
     static = shadow.static_jobs(ROOT)
     assert {name: shadow.gate_of(name, static) for name in CHECK_RUNS} == CHECK_RUNS
@@ -249,7 +247,7 @@ def test_the_recorder_imports_without_the_http_client_the_dashboard_column_check
 
 @pytest.mark.feature("lab-shadow-comparison")
 def test_shards_fold_into_one_row_that_counts_each_turn_into_a_mismatch(
-    recorder: shadow.Shadow, client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
+    recorder: shadow.Shadow, client: StoreDouble, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
 ) -> None:
     assert recorder.observe(lab("tests")) is None
     assert recorder.observe(delivery("unit-selected (3.12, 1)")) == shadow.Row(
@@ -284,7 +282,7 @@ def test_shards_fold_into_one_row_that_counts_each_turn_into_a_mismatch(
 
 
 def test_a_lab_failure_of_one_static_step_against_a_green_actions_job_is_a_mismatch(
-    recorder: shadow.Shadow, client: fakeredis.FakeRedis, registry: metrics.Registry
+    recorder: shadow.Shadow, client: StoreDouble, registry: metrics.Registry
 ) -> None:
     assert recorder.observe(delivery("lint", head=OTHER)) is None
     passed = shadow.Row(OTHER, "lint", "g3", "pass", "pass", False)
@@ -296,7 +294,7 @@ def test_a_lab_failure_of_one_static_step_against_a_green_actions_job_is_a_misma
     assert shadow.rows(client) == [failed]
 
 
-def test_deliveries_that_carry_no_verdict_record_nothing(recorder: shadow.Shadow, client: fakeredis.FakeRedis) -> None:
+def test_deliveries_that_carry_no_verdict_record_nothing(recorder: shadow.Shadow, client: StoreDouble) -> None:
     quiet = [
         delivery("lint", action="created"),
         delivery("docs", action="created"),
@@ -320,6 +318,28 @@ def test_deliveries_that_carry_no_verdict_record_nothing(recorder: shadow.Shadow
     assert client.smembers("agentihooks-ci:shadow-unmapped") == {"docs", "lab-shadow/docs"}
 
 
+@pytest.mark.feature("lab-shadow-comparison")
+def test_a_repeated_unmapped_name_reaches_the_store_once_and_a_failed_write_is_tried_again(
+    recorder: shadow.Shadow, client: StoreDouble, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store: Any = client.sadd
+    sent: list[str] = []
+
+    def sadd(key: str, name: str) -> Any:
+        sent.append(name)
+        if len(sent) == 1:
+            raise ConnectionError("the store is away")
+        return store(key, name)
+
+    monkeypatch.setattr(client, "sadd", sadd)
+    with pytest.raises(ConnectionError):
+        recorder.observe(delivery("docs"))
+    for name in ("docs", "docs", "sonar", "docs", "sonar"):
+        assert recorder.observe(delivery(name, head=OTHER)) is None
+    assert sent == ["docs", "docs", "sonar"]
+    assert client.smembers(shadow.UNMAPPED_KEY) == {"docs", "sonar"}
+
+
 def test_the_lab_check_run_summary_names_the_grader_revision() -> None:
     assert shadow.grader_revision(lab("lint", grader="abc123")["check_run"]["output"]["summary"]) == "abc123"
     assert shadow.grader_revision("Run: 1\nGrader revision: def456\nDetails: x") == "def456"
@@ -335,7 +355,7 @@ def test_a_lab_summary_without_a_grader_revision_records_an_empty_one(recorder: 
 
 
 def test_a_match_is_recorded_without_counting_a_mismatch(
-    recorder: shadow.Shadow, client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
+    recorder: shadow.Shadow, client: StoreDouble, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
 ) -> None:
     row = recorder.record(OTHER, "semgrep/scan", "fail", "fail", "g4")
     assert row == shadow.Row(OTHER, "semgrep/scan", "g4", "fail", "fail", False)
@@ -348,7 +368,7 @@ def test_a_match_is_recorded_without_counting_a_mismatch(
 
 
 def test_the_default_clock_stamps_rows_in_milliseconds(
-    monkeypatch: pytest.MonkeyPatch, client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool
+    monkeypatch: pytest.MonkeyPatch, client: StoreDouble, blobs: LocalObjects, spool: Spool
 ) -> None:
     monkeypatch.setattr(shadow.time, "time_ns", lambda: 1_700_000_000_123_456_789)
     recorder = shadow.Shadow(client, blobs, spool, metrics.Registry(), shadow.Sources(STATIC, LAB_APP))
@@ -406,12 +426,12 @@ def test_the_report_command_reads_the_lab_redis(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     recorder: shadow.Shadow,
-    client: fakeredis.FakeRedis,
+    client: StoreDouble,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     import redis
 
-    def from_url(url: str, **options: object) -> fakeredis.FakeRedis:
+    def from_url(url: str, **options: object) -> StoreDouble:
         assert (url, options) == (URL, {"decode_responses": True})
         return client
 
@@ -470,7 +490,7 @@ def test_the_report_command_refuses_without_a_lab_redis(capsys: pytest.CaptureFi
 
 @pytest.mark.feature("lab-shadow-reusable-caller-pairing")
 def test_the_recorder_pairs_bare_semgrep_with_every_reusable_actions_job(
-    client: fakeredis.FakeRedis, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
+    client: StoreDouble, blobs: LocalObjects, spool: Spool, registry: metrics.Registry
 ) -> None:
     sources = shadow.Sources(shadow.static_jobs(ROOT), LAB_APP)
     recorder = shadow.Shadow(client, blobs, spool, registry, sources, lambda: NOW_MS)

@@ -12,8 +12,10 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import account_slots
 from scripts.hub import admission, admission_seats, slots
+from scripts.inbox.record_step import apart
 from scripts.swarm import admission_view, model_catalog
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.master_start import DEADLINE_MS
+from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
@@ -27,9 +29,9 @@ SLUG = "sw"
 
 @pytest.fixture
 def rig():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc([task("t1"), task("t2", lane="ci", pr_url="https://example.invalid/pull/1")])
     rows = {row["id"]: row for row in found["tasks"]}
@@ -479,7 +481,6 @@ def test_a_refused_transfer_attach_releases_the_claim_the_agent_and_the_ledger_r
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.handoff import transfers
-    from scripts.swarm.store import SwarmError
 
     def refuse(store: object, slug: str, agent: object) -> None:
         raise SwarmError("The transfer changed; retry the command")
@@ -631,6 +632,51 @@ def test_another_hive_never_receives_an_unlisted_starting_admission(rig: SimpleN
     assert len(rig.ledger.writes) == 1
 
 
+def second_engineer_task(rig: SimpleNamespace) -> dict[str, Any]:
+    """An open task t3 on the engineer lane beside t1, and the ask of another hive for it."""
+    row = task("t3")
+    rig.found["tasks"].append(row)
+    rig.rows["t3"] = row
+    return ask(hive="hive-b", task="t3")
+
+
+@pytest.mark.feature("hub-admission-seat-choice-race")
+def test_an_admission_never_replaces_the_agent_another_hive_started_during_its_seat_choice(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import tick as tick_module
+
+    rig.store.update(SLUG, max_agents=0)
+    other, free_seat = second_engineer_task(rig), tick_module._free_seat
+    started: list[Any] = []
+
+    def racing(slug: str, lane: str, taken: set[str], preferred: str) -> str:
+        if not started:
+            started.append(None)
+            with apart():
+                started[0] = rig.admitter.admit(SLUG, ask())
+        return free_seat(slug, lane, taken, preferred)
+
+    monkeypatch.setattr(tick_module, "_free_seat", racing)
+    admitted = rig.admitter.admit(SLUG, other)
+
+    seated = {agent.task: (agent.name, agent.seat) for agent in rig.store.agents(SLUG)}
+    assert seated == {"t1": (started[0]["name"], "eng-1@sw"), "t3": (admitted["name"], "eng-2@sw")}
+    assert rig.store.claimant(SLUG, "t3") == admitted["name"]
+
+
+@pytest.mark.feature("hub-admission-seat-choice-race")
+@pytest.mark.parametrize("age, seat", [(DEADLINE_MS - 1, "eng-2@sw"), (DEADLINE_MS, "eng-1@sw")])
+def test_a_seat_whose_starting_agent_is_not_listed_yet_is_taken_until_the_launch_deadline(
+    rig: SimpleNamespace, age: int, seat: str
+) -> None:
+    first = rig.admitter.admit(SLUG, ask())
+    rig.store.redis.hdel(rig.store.key(SLUG, "agents"), first["name"])
+    rig.admitter.clock = lambda: 7_000 + age
+
+    assert rig.admitter.admit(SLUG, second_engineer_task(rig))["task"]["seat"] == seat
+
+
 @pytest.mark.parametrize(
     "fields",
     [{"lane": "ci"}, {"generation": 1}, {"task": "gone"}],
@@ -678,7 +724,6 @@ def test_a_seat_whose_earlier_execution_ended_is_admitted_at_the_next_generation
 
 
 def test_a_refused_execution_start_releases_the_claim_and_the_agent(rig, monkeypatch):
-    from scripts.swarm.store import SwarmError
 
     def refuse(slug, agent, previous_execution_id=""):
         raise SwarmError("refused start")
@@ -1118,7 +1163,8 @@ def test_a_repeat_ask_whose_own_ask_was_kept_before_its_turn_answers_that_admiss
     kept: list[dict[str, Any] | None] = []
 
     def admitting(row: dict[str, Any], hive: str) -> str:
-        kept.append(rig.admitter.admit(SLUG, ask()))
+        with apart():
+            kept.append(rig.admitter.admit(SLUG, ask()))
         unplaceable: str = placement(row, hive)
         return unplaceable
 
@@ -1176,9 +1222,10 @@ def test_a_repeat_ask_that_read_the_offer_claimed_by_its_own_finished_admission_
     read = other.view.task
 
     def task(slug: str, task_id: str, mark: Callable[[str], None]) -> Any:
-        kept.append(rig.admitter.admit(SLUG, ask()))
-        if not listed:
-            rig.store.redis.hdel(rig.store.key(SLUG, "agents"), rig.store.claimant(SLUG, "t1"))
+        with apart():
+            kept.append(rig.admitter.admit(SLUG, ask()))
+            if not listed:
+                rig.store.redis.hdel(rig.store.key(SLUG, "agents"), rig.store.claimant(SLUG, "t1"))
         return read(slug, task_id, mark)
 
     monkeypatch.setattr(other.view, "task", task)
@@ -1351,6 +1398,11 @@ def test_an_admission_of_a_task_with_a_pull_request_answers_inside_the_wait_whil
     assert now == [7_000]
 
 
+def timed_lines(printed: str) -> list[str]:
+    """The printed lines without the store requests a claim line names after its timings."""
+    return [line.partition(" requests ")[0] for line in printed.splitlines()]
+
+
 def late_clock(offset: int) -> Callable[[], int]:
     readings: list[None] = []
 
@@ -1369,7 +1421,7 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
 
     rig.admitter.admit(SLUG, ask())
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
@@ -1390,7 +1442,7 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
     finally:
         SERVE_WAITED_MS.reset(waited)
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
@@ -1427,7 +1479,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
             yield busy
 
     monkeypatch.setattr(rig.admitter, "_outdated", bump(100, rig.admitter._outdated))
-    monkeypatch.setattr(rig.admitter, "_key", bump(200, rig.admitter._key))
+    monkeypatch.setattr(rig.admitter, "_held", bump(200, rig.admitter._held))
     monkeypatch.setattr(rig.ledger, "task", bump(400, rig.ledger.task))
     monkeypatch.setattr(admission.readiness, "withdrawal", bump(500, admission.readiness.withdrawal))
     monkeypatch.setattr(rig.admitter, "_unplaceable", bump(600, rig.admitter._unplaceable))
@@ -1440,7 +1492,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
 
     rig.admitter.admit(SLUG, ask())
 
-    assert capsys.readouterr().err.splitlines() == [
+    assert timed_lines(capsys.readouterr().err) == [
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
         f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
@@ -2247,7 +2299,6 @@ def test_an_admitted_engineer_classifies_its_profile_on_the_hive_without_a_ledge
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.swarm import ledger_read, profile_choice
-    from scripts.swarm.store import SwarmError
 
     def refused(slug: str, *keys: str) -> dict:
         raise SwarmError(f"the hosted ledger is unavailable for {slug}: a remote ledger client needs a pinned identity")
@@ -2728,7 +2779,7 @@ def test_full_hive_accounts_hold_without_spending_a_claim_or_writing(rig: Simple
     _advertise_seats(rig, advertised)
     values = [
         {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}},
-        {"holders": {}, "hives": {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}},
+        {"holders": {}, "hives": {"hive-a": {"cap": 2, "sessions": 2, "observed": [], "expires_ms": 7_001}}},
     ]
     for slot, value in zip(advertised, values, strict=True):
         _account_value(seat_bus.bucket, account_slots.key(slot["harness"], slot["account"]), value)
@@ -2824,13 +2875,13 @@ def test_a_closed_hive_account_holds_without_reading_occupancy(
     "holders, hives, cap, free",
     [
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 1, False),
-        ({"busy": {"hive": "hive-b", "expires_ms": 7_001}}, {}, 1, True),
+        ({"busy": {"hive": "hive-b", "expires_ms": 7_001}}, {}, 1, False),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_000}}, {}, 1, True),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001, "master": True}}, {}, 1, True),
         ({"busy": {"hive": "hive-a", "expires_ms": 7_001}}, {}, 2, True),
         ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 2, False),
         ({}, {"hive-a": {"sessions": 2, "observed": [], "expires_ms": 7_000}}, 1, True),
-        ({}, {"hive-b": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 1, True),
+        ({}, {"hive-b": {"sessions": 2, "observed": [], "expires_ms": 7_001}}, 1, False),
         (
             {"busy": {"hive": "hive-a", "expires_ms": 7_001}},
             {"hive-a": {"sessions": 1, "observed": ["busy"], "expires_ms": 7_001}},
@@ -2864,24 +2915,21 @@ def test_a_closed_hive_account_holds_without_reading_occupancy(
         "nonnegative-manual-count",
     ],
 )
-def test_hive_account_occupancy_counts_only_live_local_workers(
+def test_account_occupancy_counts_the_live_workers_of_every_hive(
     seat_bus: Any, holders: dict[str, Any], hives: dict[str, Any], cap: int, free: bool
 ) -> None:
     key = account_slots.key("claude", "a")
-    value = {"holders": holders, "hives": hives}
+    value = {"holders": holders, "hives": {hive: {"cap": cap, **row} for hive, row in hives.items()}}
     _account_value(seat_bus.bucket, key, value)
 
-    assert (
-        admission_seats.available("hive-a", [{"harness": "claude", "account": "a", "cap": cap}], ("claude",), 7_000)
-        is free
-    )
+    assert admission_seats.available([{"harness": "claude", "account": "a", "cap": cap}], ("claude",), 7_000) is free
 
     assert json.loads(seat_bus.bucket.get(key).value) == value
 
 
 @pytest.mark.feature("hub-admission-hive-account-seat")
 def test_an_unreported_account_has_a_free_hive_seat(seat_bus: Any) -> None:
-    assert admission_seats.available("hive-a", [{"harness": "claude", "account": "new", "cap": 1}], ("claude",), 7_000)
+    assert admission_seats.available([{"harness": "claude", "account": "new", "cap": 1}], ("claude",), 7_000)
     seat_bus.opened.assert_called_once_with(BusConfig.from_environ())
 
 
@@ -2897,7 +2945,7 @@ def test_a_seatless_hive_leaves_the_queued_offer_for_a_second_hive(
 
     advertised = [{"harness": "claude", "account": "a", "cap": 1}]
     _advertise_seats(rig, advertised)
-    _advertise_seats(rig, advertised, "hive-b")
+    _advertise_seats(rig, [{**advertised[0], "account": "b"}], "hive-b")
     _account_value(
         seat_bus.bucket,
         account_slots.key("claude", "a"),

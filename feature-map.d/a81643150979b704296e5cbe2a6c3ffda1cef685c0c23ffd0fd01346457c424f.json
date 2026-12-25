@@ -1,0 +1,21 @@
+{
+  "id": "new-swarm-inbox-over-shared-bucket",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3068",
+  "behaviour": "A swarm that owns no live message in the inbox bucket every swarm once shared gets its own empty inbox state by itself while that bucket still holds entries of others. A swarm with a live message there is refused with the words legacy state requires explicit key ownership, and so is every swarm while an entry's owner cannot be told or the bucket cannot be read. Delivery records whose message was purged refuse nobody, the shared bucket is only read, and a refused swarm costs one read until the bucket changes.",
+  "seam": "NatsBus.for_swarm through ScopedStateStore provisioning of the inbox bucket and scripts.events.legacy_inbox.owners, over the KV_inbox stream of a real NATS server",
+  "tests": [
+    "tests/events/test_legacy_inbox.py::test_a_new_swarm_gets_an_empty_inbox_while_the_shared_bucket_holds_entries_of_others",
+    "tests/events/test_legacy_inbox.py::test_a_swarm_with_a_message_in_the_shared_bucket_is_refused_and_nothing_is_moved",
+    "tests/events/test_legacy_inbox.py::test_a_message_stored_in_pages_still_names_its_owner",
+    "tests/events/test_legacy_inbox.py::test_a_deleted_message_owns_nothing",
+    "tests/events/test_legacy_inbox.py::test_a_delivery_record_whose_message_was_purged_refuses_no_swarm",
+    "tests/events/test_legacy_inbox.py::test_an_entry_whose_owner_cannot_be_told_refuses_every_swarm",
+    "tests/events/test_legacy_inbox.py::test_a_failed_read_of_the_shared_bucket_refuses_and_the_next_call_reads_again",
+    "tests/events/test_legacy_inbox.py::test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes",
+    "tests/events/test_nats_listing.py::test_every_owner_of_the_old_inbox_is_named_while_its_messages_are_written_again",
+    "tests/swarm/test_fresh_checks.py::test_the_shared_inbox_check_fails_once_every_swarm_or_no_swarm_is_refused",
+    "tests/events/test_legacy_inbox.py::test_a_controller_round_of_a_new_swarm_makes_its_inbox_and_meets_no_refusal",
+    "tests/events/test_legacy_inbox.py::test_a_controller_round_of_a_swarm_with_a_message_in_the_shared_bucket_meets_the_refusal"
+  ]
+}

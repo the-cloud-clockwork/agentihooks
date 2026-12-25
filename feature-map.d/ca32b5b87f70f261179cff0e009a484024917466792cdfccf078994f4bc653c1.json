@@ -1,0 +1,15 @@
+{
+  "id": "brain-alert-scope",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-alert-scope",
+  "behaviour": "An emergency alert belongs to the brain that raised it: only that brain's sessions receive it, a session subscribed to every channel included, and only that brain clears it. Two signal files are two brains. An alert sent to the whole fleet, on the plain amygdala channel or on none, reaches every session and no brain clears it. An alert an older install left on the plain channel goes once a brain answers.",
+  "seam": "hooks.context.amygdala_hook.check_amygdala against the broadcast file, read back through hooks.context.broadcast.get_pending_broadcasts",
+  "tests": [
+    "tests/context/test_brain_scope_isolation.py::test_an_alert_reaches_only_the_sessions_of_the_brain_that_raised_it",
+    "tests/context/test_brain_scope_isolation.py::test_a_session_without_a_brain_or_an_alert_subscription_sees_no_alert",
+    "tests/context/test_brain_scope_isolation.py::test_only_the_brain_that_raised_an_alert_clears_it",
+    "tests/context/test_brain_scope_isolation.py::test_no_brain_clears_an_alert_sent_to_the_whole_fleet",
+    "tests/context/test_brain_scope_isolation.py::test_two_signal_files_are_two_brains",
+    "tests/context/test_brain_scope_isolation.py::test_an_unscoped_alert_of_an_older_install_goes_once_a_brain_answers"
+  ]
+}

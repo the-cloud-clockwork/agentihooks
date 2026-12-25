@@ -65,10 +65,13 @@ def herdr(environ: Mapping[str, str]) -> list[str]:
 
 def gws(environ: Mapping[str, str]) -> list[str]:
     from scripts import gws_credentials
+    from scripts.hive import master_services
 
     exe = shutil.which("gws")
     if exe is None:
         return ["installed=no"]
+    if master_services.asks_hub(environ):
+        return ["installed=yes", "login=per master"]
     problem = gws_credentials.check(lambda argv: _run([exe, *argv[1:]], dict(environ)).stdout)
     return ["installed=yes", f"login={'signed out' if problem else 'ok'}"]
 
@@ -80,10 +83,14 @@ def openbao(environ: Mapping[str, str], opener: Opener = urllib.request.urlopen)
     states = [f"address={'set' if url else 'missing'}", f"token={'present' if token else 'missing'}"]
     if not (url and token):
         return states
-    request = urllib.request.Request(url.removesuffix("/") + LOOKUP_PATH, headers={TOKEN_HEADER: token})
     try:
+        headers = {TOKEN_HEADER: openbao_kv.header_token(token)}
+        request = urllib.request.Request(url.removesuffix("/") + LOOKUP_PATH, headers=headers)
         with opener(request, timeout=PROBE_TIMEOUT_S):
             lookup = "ok"
+    except openbao_kv.OpenBaoError as exc:
+        lookup = "unreachable"
+        _diagnostic("openbao", str(exc), environ)
     except urllib.error.HTTPError:
         lookup = "refused"
     except (urllib.error.URLError, OSError, ValueError):

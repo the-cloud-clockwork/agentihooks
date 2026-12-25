@@ -2,7 +2,7 @@ from collections.abc import Callable
 from typing import Any, cast
 from urllib.parse import unquote
 
-from scripts.swarm_ledger import ledger_blockers, ledger_task_duplicates, ports, request_metrics
+from scripts.swarm_ledger import ledger_blockers, ledger_task_duplicates, ledger_tasks, ports, request_metrics
 
 from . import receipts, resources, schemas
 from .errors import APIError
@@ -118,6 +118,8 @@ def apply(services: Services, slug: str, principal: str, payload: Doc, worktree:
         services, (slug, principal, worktree), payload, task_ids, lambda: doc["_meta"].get("warnings", [])
     )
     screen = ledger_task_duplicates.screen(doc, operations)
+    with request_metrics.step("fresh_checks"):
+        ledger_tasks.ask_checks(doc, operations)
     with request_metrics.step("write_gate"):
         fence, gate = gated(services, slug, payload, screen)
     state: Doc

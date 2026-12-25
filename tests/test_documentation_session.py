@@ -1,6 +1,8 @@
 import fcntl
 import json
 import os
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -112,6 +114,108 @@ def test_a_source_task_without_a_pull_request_queues_documentation_with_no_diff_
     assert "Delivered pull request: none recorded on the source task, so no delivered diff is attached." in description
     assert "LoginRecovery" not in description
     assert "+class WidgetPolicy:" not in description
+
+
+PULL = "https://github.com/example/repo/pull/7"
+OLDER_PULL = "https://github.com/example/repo/pull/3"
+LANDED = "https://github.com/example/repo/commit/" + "a" * 40
+GH = """#!/usr/bin/env bash
+case "$*" in
+  "pr diff https://github.com/example/repo/pull/7 --color never") name=PulledWidget ;;
+  "pr diff https://github.com/example/repo/pull/3 --color never") name=OlderWidget ;;
+  "api repos/example/repo/commits/{sha} -H Accept: application/vnd.github.diff") name=LandedWidget ;;
+  *) exit 1 ;;
+esac
+printf 'diff --git a/policy.py b/policy.py\\n--- a/policy.py\\n+++ b/policy.py\\n@@ -0,0 +1 @@\\n+class %s:\\n' "$name"
+""".replace("{sha}", "a" * 40)
+
+
+def document(
+    sources: dict[str, dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, dict[str, Any]]:
+    """The documentation task each finished source got, by source id, from sessions sharing one checkout."""
+    root, tools = tmp_path / "repo", tmp_path / "tools"
+    root.mkdir()
+    tools.mkdir()
+    repository(root)
+    (tools / "gh").write_text(GH)
+    (tools / "gh").chmod(0o755)
+    added: dict[str, dict[str, Any]] = {}
+    ledger = SimpleNamespace(
+        task=lambda slug, key: sources.get(key) or added.get(key),
+        add_task=lambda slug, fields, by: added.update({fields["task"]: fields}),
+    )
+    monkeypatch.setenv("PATH", f"{tools}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "fixture")
+    monkeypatch.delenv("AGENTIHOOKS_CLASSIFIER_CHILD", raising=False)
+    monkeypatch.setattr(documentation_session, "HOME", tmp_path / "state")
+    monkeypatch.setattr(documentation_session, "LedgerClient", lambda **kwargs: ledger)
+    monkeypatch.setattr(documentation_session, "fork_and_call", lambda fn, *args, **kwargs: fn(*args))
+    monkeypatch.setattr(documentation.runner, "decide", answer())
+    for task in sources:
+        monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
+        documentation_session.start({"session_id": f"session-{task}", "cwd": str(root)})
+    unrelated(root)
+    for task in sources:
+        documentation_session.end({"session_id": f"session-{task}", "cwd": str(root)})
+    return {fields["depends_on"][0]: fields for fields in added.values()}
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+@pytest.mark.parametrize(
+    ("kind", "recorded", "proof"),
+    [
+        ("code", "", {"evidence": LANDED}),
+        ("code", OLDER_PULL, {"evidence": LANDED}),
+        ("ci", LANDED, {"evidence": LANDED}),
+        ("ops", "", {"evidence": LANDED}),
+        ("ops", LANDED, {"command": "apply", "output": "applied"}),
+        ("troubleshoot", LANDED, {"evidence": LANDED.replace("a" * 40, "b" * 40)}),
+    ],
+)
+def test_two_finished_sources_each_document_only_their_own_recorded_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, recorded: str, proof: dict[str, str]
+) -> None:
+    sources = {
+        "t1": {"id": "t1", "title": "Pulled", "state": "done", "pr_url": PULL},
+        "t2": {"id": "t2", "title": "Landed", "state": "done", "kind": kind, "pr_url": recorded, "proof": proof},
+    }
+    tasks = document(sources, tmp_path, monkeypatch)
+    assert sorted(tasks) == ["t1", "t2"]
+    pulled, landed = tasks["t1"]["description"], tasks["t2"]["description"]
+    assert f"Source task: t1. Delivered pull request: {PULL}.\n" in pulled
+    assert f"Source task: t2. Delivered commit: {LANDED}.\n" in landed
+    assert "+class PulledWidget:" in pulled
+    assert "+class LandedWidget:" in landed
+    assert not [name for name in ("LandedWidget", "OlderWidget", "LoginRecovery") if name in pulled]
+    assert not [name for name in ("PulledWidget", "OlderWidget", "LoginRecovery") if name in landed]
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+@pytest.mark.parametrize(("kind", "evidence"), [("troubleshoot", LANDED), ("code", f"The defect came with {LANDED}")])
+def test_a_commit_a_source_only_mentions_is_no_delivered_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, evidence: str
+) -> None:
+    source = {"id": "t1", "title": "Pulled", "kind": kind, "pr_url": PULL, "proof": {"evidence": evidence}}
+    description = document({"t1": source}, tmp_path, monkeypatch)["t1"]["description"]
+    assert f"Delivered pull request: {PULL}.\n" in description
+    assert "+class PulledWidget:" in description
+    assert "LandedWidget" not in description
+
+
+@pytest.mark.feature("documentation-evidence-from-own-source")
+def test_every_recorded_commit_adds_its_change_and_a_shared_file_is_named_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository(tmp_path)
+    second = LANDED.replace("a" * 40, "b" * 40)
+    section = "diff --git a/policy.py b/policy.py\n--- a/policy.py\n+++ b/policy.py\n@@ -0,0 +1 @@\n+class "
+    diffs = {LANDED: f"{section}FirstWidget:\n", second: f"{section}SecondWidget:\n"}
+    evidence = documentation_session.documentation_evidence
+    monkeypatch.setattr(evidence, "commit_diff", diffs.__getitem__)
+    result = evidence.collect(tmp_path, "", {"id": "t1", "proof": {"evidence": f"{LANDED} {second}"}})
+    assert result["files"] == ["policy.py"]
+    assert result["changes"] == diffs[LANDED] + diffs[second]
 
 
 @pytest.mark.parametrize("task", ["master", "t9"])

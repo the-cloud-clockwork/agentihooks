@@ -1,0 +1,20 @@
+rules:
+  - id: run-wait-declaration-walks-finished-runs
+    languages: [python]
+    severity: ERROR
+    message: Drop the cached reads and move a new checks wait past its finished runs as it is declared, or it keeps the check suite id of a finished run whose event is past and only a timed pass moves it on.
+    patterns:
+      - pattern: |
+          def learn_suite($HELD, ...):
+              ...
+      - pattern-not: |
+          def learn_suite($HELD, ...):
+              ...
+              forget(*targets($HELD))
+              ...
+              runs_resolution($HELD, ...)
+              ...
+    paths:
+      include:
+        - /scripts/swarm/run_wait.py
+        - '*.test.py'

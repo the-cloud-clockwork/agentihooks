@@ -5,8 +5,10 @@ import signal
 import ssl
 import subprocess
 import sys
+import threading
 import time
 from contextlib import suppress
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -99,7 +101,6 @@ def startup(
         '  [[ ! -f "$AGENTIHOOKS_HOME/ledger-ca.pem" ]] || cp "$AGENTIHOOKS_HOME/ledger-ca.pem" "$AGENTIHOOKS_HOME/hive-join-ca-file"\n'
         '  [[ "$REFUSE" != join ]] || exit 9\nfi\n'
         'if [[ "$*" == "deps ensure" ]]; then [[ "$REFUSE" != deps ]] || exit 4; fi\n'
-        'if [[ "$1" == gws ]]; then [[ "$REFUSE" != gws ]] || exit 1; fi\n'
         'if [[ "$*" == "hive run" ]]; then printf %s "${LEDGER_CA_PEM:+set}" > "$AGENTIHOOKS_HOME/hive-run-ca-pem"; fi\n'
         'if [[ "$*" == "hive run" && "${GH_TOKEN:-}" == "$GITHUB_PERSONAL_ACCESS_TOKEN" ]]; then\n'
         '  touch "$AGENTIHOOKS_HOME/gh-token-matches"\nfi\n'
@@ -250,8 +251,6 @@ RUN = [
     "herdr configure",
     "herdr check",
     "deps ensure",
-    "gws install",
-    "gws check",
     "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= prefer=",
     "hive set --reason the chart sets the agent cap worker-member max-agents=auto",
     "hive run",
@@ -328,14 +327,35 @@ def test_a_pod_from_a_chart_without_the_pin_setting_writes_no_pin(
     assert not any("pinned=" in line for line in commands.splitlines())
 
 
-def test_the_charted_release_name_is_registered_on_every_start(tmp_path, monkeypatch):
+@pytest.mark.feature("hive-code-names")
+def test_the_charted_release_is_registered_as_what_the_hive_was_made_under(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("HIVE_NAME", "swarm-hive-002")
     result, commands, _, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     assert (
         "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no excluded=master master-swarms= "
-        "prefer= name=swarm-hive-002"
+        "prefer= made-as=swarm-hive-002"
     ) in commands.splitlines()
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+@pytest.mark.parametrize(
+    ("switch", "call"),
+    [
+        ("true", "hive set --keep --started --reason the worker started worker-member ui=no ephemeral=yes "),
+        ("false", "hive set --keep --reason the worker started worker-member ui=no ephemeral=yes draining=no "),
+    ],
+)
+def test_a_start_asks_for_no_plain_undrain_only_while_the_hive_names_its_pods(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, switch: str, call: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", switch)
+    result, commands, _, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    [started] = [line for line in commands.splitlines() if line.startswith("hive set --keep")]
+    assert started == f"{call}excluded=master master-swarms= prefer="
 
 
 def test_the_charted_agent_cap_replaces_the_stored_cap_on_every_start(tmp_path, monkeypatch):
@@ -922,21 +942,84 @@ def test_failed_deps_ensure_still_runs_the_hive(tmp_path):
 
 
 @pytest.mark.feature("gws-hive-signed-in")
-def test_every_start_delivers_and_checks_gws_after_deps_ensure(tmp_path: Path) -> None:
-    result, commands, _, _ = startup(tmp_path, bundle=True)
+@pytest.mark.parametrize("declared", ["", "gws"])
+def test_a_start_writes_no_shared_gws_sign_in_and_deletes_an_earlier_one_where_masters_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: str
+) -> None:
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", declared)
+    monkeypatch.setenv("OPENBAO_URL", "https://bao.example.test")
+    shared = tmp_path / "home" / ".config" / "gws"
+    shared.mkdir(parents=True)
+    names = [".encryption_key", "client_secret.json", "credentials.enc", "sa_token_cache.json", "token_cache.json"]
+    for name in names:
+        (shared / name).write_text("fixture")
+    result, commands, home, _ = startup(tmp_path, bundle=True)
     assert result.returncode == 0, result.stderr
-    lines = commands.splitlines()
-    assert lines[lines.index("deps ensure") + 1 : lines.index("deps ensure") + 3] == ["gws install", "gws check"]
-    assert "worker-hive: gws" not in result.stderr
-
-
-@pytest.mark.feature("gws-hive-signed-in")
-def test_a_failed_gws_delivery_and_check_still_run_the_hive(tmp_path: Path) -> None:
-    result, commands, _, _ = startup(tmp_path, bundle=True, refuse="gws")
-    assert result.returncode == 0, result.stderr
-    assert "worker-hive: agentihooks gws install failed; gws keeps the credentials it has\n" in result.stderr
-    assert "worker-hive: gws is not signed in; agents cannot read Google documents\n" in result.stderr
+    assert not any(line.startswith("gws") for line in commands.splitlines())
+    assert sorted(path.name for path in shared.iterdir()) == ([] if declared else names)
+    assert not (home / "master-services" / "pending").exists()
     assert commands.endswith("hive run\n")
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_with_missing_master_inputs_names_them_and_still_runs_the_hive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao claude-login")
+    monkeypatch.setenv("AGENTIHOOKS_MASTER_CLAUDE_LOGIN", "true")
+    monkeypatch.setenv("OPENBAO_URL", "https://bao.example.test")
+    monkeypatch.delenv("OPENBAO_TOKEN", raising=False)
+    result, commands, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "openbao: OPENBAO_TOKEN is missing\n" in result.stderr
+    assert "claude-login: OPENBAO_TOKEN is missing\n" in result.stderr
+    assert "bao.example.test" not in result.stderr
+    assert commands.splitlines()[1:] == RUN
+    assert (home / "master-services" / "pending").is_file()
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_restores_the_declared_openbao_access_without_printing_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dotenv import dotenv_values
+
+    class Lookup(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            accepted = self.path == "/v1/auth/token/lookup-self" and self.headers["X-Vault-Token"] == "fixture-bao"
+            self.send_response(200 if accepted else 403)
+            self.end_headers()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Lookup)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao")
+    monkeypatch.setenv("OPENBAO_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setenv("OPENBAO_TOKEN", "fixture-bao")
+    try:
+        result, _, home, _ = startup(tmp_path)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert result.returncode == 0, result.stderr
+    access = home / "master-services" / "access.env"
+    assert dotenv_values(access)["OPENBAO_TOKEN"] == "fixture-bao"
+    assert access.stat().st_mode & 0o777 == 0o600
+    assert not (home / "master-services" / "pending").exists()
+    assert "OPENBAO_TOKEN" not in (home / "hive-container.env").read_text()
+    assert "fixture-bao" not in result.stdout + result.stderr
+
+
+@pytest.mark.feature("hive-master-services-restored")
+def test_a_start_that_declares_no_master_service_needs_no_master_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("HIVE_MASTER_SERVICES", "OPENBAO_URL", "OPENBAO_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    result, commands, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert "OPENBAO" not in result.stderr
+    assert commands.splitlines()[1:] == RUN
+    assert not (home / "master-services").exists()
 
 
 def test_a_failed_bundle_clone_is_logged_and_the_hive_runs_on_the_package_roles(tmp_path: Path) -> None:

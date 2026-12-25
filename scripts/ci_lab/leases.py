@@ -3,18 +3,20 @@
 import hmac
 import json
 import secrets
-from collections.abc import Callable
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field, replace
+from threading import Lock
 
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNBUILT, key_list
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
-from scripts.ci_lab.queue import RETENTION_MS, Queue
+from scripts.ci_lab.queue import RETENTION_MS, Job, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "ReapHold", "Room", "release", "solo", "unstored"]
 
 REQUEUES = 1
+ROOM_MS = 15_000
 
 Manifests = Callable[[Unit], str]
 
@@ -24,13 +26,18 @@ def unstored(unit: Unit) -> str:
     return ""
 
 
+def unwanted() -> str:
+    """The image port where nothing names a wanted worker image: no worker is stale."""
+    return ""
+
+
 SOLO = frozenset({("static", "type-gate")})
 
 
 def solo(unit: Unit) -> bool:
     """Whether a worker runs one such unit at a time: a unit of a kind and job whose step fills gigabytes of memory,
     the job being what the unit's first member names before its first slash."""
-    return bool(unit.members) and (unit.kind, unit.members[0].partition("/")[0]) in SOLO
+    return (unit.kind, requirements.job_of(unit.members)) in SOLO
 
 
 @dataclass(frozen=True)
@@ -48,6 +55,30 @@ class Grant:
 
 
 @dataclass
+class Room:
+    """The one worker that takes no unit queued behind a heavy one until its memory can hold that one; its room lapses
+    ROOM_MS after the last lease poll that kept it."""
+
+    worker: str = ""
+    until_ms: int = 0
+    lock: Lock = field(default_factory=Lock)
+
+    def keep(self, worker: str, now_ms: int) -> bool:
+        """Keep room on the worker, or renew it, unless another worker's room has not lapsed."""
+        with self.lock:
+            if worker != self.worker and now_ms < self.until_ms:
+                return False
+            self.worker, self.until_ms = worker, now_ms + ROOM_MS
+            return True
+
+    def leave(self, worker: str) -> None:
+        """End the worker's room, if it is the one that keeps it."""
+        with self.lock:
+            if worker == self.worker:
+                self.until_ms = 0
+
+
+@dataclass
 class Leases:
     queue: Queue
     ttl_ms: int
@@ -56,13 +87,14 @@ class Leases:
     poll_ms: int
     pods: Pods = unmanaged
     manifests: Manifests = unstored
-    image: str = ""
+    image: Callable[[], str] = unwanted
     images: PodImages = unread
     retention_ms: int = RETENTION_MS
+    room: Room = field(default_factory=Room)
 
     def stale(self, worker: str) -> bool:
         """Whether the worker's pod runs a floating image other than the one the lab wants."""
-        _, _, wanted = self.image.partition("@")
+        _, _, wanted = self.image().partition("@")
         if not wanted:
             return False
         found = self.images(worker)
@@ -79,13 +111,16 @@ class Leases:
         free_memory_bytes: int = requirements.UNBOUNDED,
         memory_bytes: int = requirements.UNBOUNDED,
     ) -> list[Grant]:
-        """Grant fitting pending jobs, polling until some are granted or the wait ends; the worker's offer is its free
-        slots while it waits and what its grants leave once it returns, and a poll that grants marks its pod busy. A
-        worker that holds a solo unit is granted no other one, so its memory never holds two; the test reads the unit
-        when the lease is taken, whenever the job was enqueued."""
-        self.queue.offer(worker, free_slots, self.clock())
+        """Grant fitting pending jobs, polling until some are granted, the wait ends or the wanted image changes, so a
+        worker found fresh before the change takes no unit keyed after it; the worker's offer is the free
+        slots its free memory can fill while it waits and what its grants leave once it returns, and a poll that grants
+        marks its pod busy. A worker that holds a solo unit is granted no other one, so its memory never holds two; the
+        test reads the unit when the lease is taken, whenever the job was enqueued."""
+        self.queue.offer(worker, requirements.slots_for(free_slots, free_memory_bytes), self.clock())
         grants = self._poll(worker, free_slots, capabilities, wait_ms, free_memory_bytes, memory_bytes)
-        self.queue.offer(worker, free_slots - sum(grant.slots for grant in grants), self.clock())
+        slots = free_slots - sum(grant.slots for grant in grants)
+        memory = free_memory_bytes - sum(grant.memory_bytes for grant in grants)
+        self.queue.offer(worker, requirements.slots_for(slots, memory), self.clock())
         if grants:
             self.pods(worker, True)
         return grants
@@ -100,6 +135,7 @@ class Leases:
         memory_bytes: int,
     ) -> list[Grant]:
         deadline = self.clock() + wait_ms
+        wanted = self.image()
         while not (
             grants := self._take(
                 worker, free_slots, capabilities, free_memory_bytes, memory_bytes, deadline if wait_ms > 0 else None
@@ -109,6 +145,8 @@ class Leases:
             if left <= 0:
                 return []
             self.sleep(min(self.poll_ms, left))
+            if self.image() != wanted:
+                return []
         return grants
 
     def _take(
@@ -120,6 +158,8 @@ class Leases:
         memory_bytes: int = requirements.UNBOUNDED,
         deadline: int | None = None,
     ) -> list[Grant]:
+        """Claim fitting pending jobs in lease order. The walk stops at a job the worker keeps room for, and only a walk
+        that met none to its end gives the room up."""
         grants: list[Grant] = []
         if free_slots <= 0:
             return grants
@@ -128,17 +168,17 @@ class Leases:
             if deadline is not None and self.clock() >= deadline:
                 break
             job = read()
-            if job is None or job.requirement.slots > free_slots or job.requirement.memory_bytes > free_memory_bytes:
+            if job is None or job.requirement.slots > free_slots or not job.requirement.capabilities <= capabilities:
+                continue
+            if job.requirement.memory_bytes > free_memory_bytes:
+                if self._keeps_room(job, worker, free_memory_bytes, memory_bytes):
+                    break
                 continue
             token = secrets.token_hex(16)
             now = self.clock()
             expires_ms = now + self.ttl_ms
-            if not job.requirement.capabilities <= capabilities:
+            if solo(job.unit) and (held := self._holds_solo(worker) if held is None else held):
                 continue
-            if solo(job.unit):
-                held = self._holds_solo(worker) if held is None else held
-                if held:
-                    continue
             if deadline is not None and self.clock() >= deadline:
                 break
             unit = replace(job.unit, manifest=self.manifests(job.unit))
@@ -165,7 +205,18 @@ class Leases:
             free_memory_bytes -= job.requirement.memory_bytes
             if free_slots <= 0:
                 break
+        else:
+            self.room.leave(worker)
         return grants
+
+    def _keeps_room(self, job: Job, worker: str, free_memory_bytes: int, memory_bytes: int) -> bool:
+        """Whether the worker keeps room for a job its free memory cannot hold: its whole memory could, it has memory a
+        small unit would take, it runs no solo unit beside a solo job, and no other worker keeps room."""
+        if job.requirement.memory_bytes > memory_bytes or free_memory_bytes < requirements.LEAST:
+            return False
+        if solo(job.unit) and self._holds_solo(worker):
+            return False
+        return self.room.keep(worker, self.clock())
 
     def _holds_solo(self, worker: str) -> bool:
         """Whether the worker holds a live lease on a solo unit, read from the records of every leased job."""
@@ -184,13 +235,23 @@ class Leases:
 
     def complete(self, job: str, token: str, outcome: str) -> bool:
         """Record the outcome of a job whose live lease the token holds, refusing an outcome no worker reports."""
-        if outcome not in COMPLETED:
-            return False
+        return outcome in COMPLETED and self._end(job, token, outcome)
+
+    def _end(self, job: str, token: str, outcome: str) -> bool:
         record = self.queue.job(job)
         if record is None or not self.queue.finish(record, token, outcome, self.retention_ms):
             return False
         release(self.queue, self.pods, record.worker)
         return True
+
+    def crash(self, job: str, token: str, reason: str, missing: Sequence[str] = ()) -> bool:
+        """Keep why the worker of a live lease raised, cut to CRASH_CHARS whatever its worker sent; the lease stays and
+        still reaps. A worker that names the packages the lab's cache lacks ends the lease at once as unbuilt instead,
+        with their names kept as the reason."""
+        kept = key_list(missing) if missing else reason
+        if not self.queue.crash(job, token, kept.encode(errors="replace").decode()[:CRASH_CHARS]):
+            return False
+        return not missing or self._end(job, token, UNBUILT)
 
     def reap(self, now_ms: int) -> list[tuple[str, str]]:
         """Requeue each expired lease once; a job that expires again is lost."""
@@ -212,3 +273,21 @@ def release(queue: Queue, pods: Pods, worker: str) -> None:
         pods(worker, False)
         if queue.holds(worker):
             pods(worker, True)
+
+
+@dataclass
+class ReapHold:
+    """The time from a scheduler's first pass in which it reaps nothing, so a worker whose heartbeats no scheduler
+    answered renews its expired lease first; no time at all unless one is given."""
+
+    ms: int = 0
+    until_ms: int | None = None
+    ended: bool = False
+
+    def over(self, now_ms: int) -> bool:
+        """Whether the hold, which starts at the first call, has ended; an ended hold stays so if the clock steps
+        back."""
+        if self.until_ms is None:
+            self.until_ms = now_ms + self.ms
+        self.ended = self.ended or now_ms >= self.until_ms
+        return self.ended

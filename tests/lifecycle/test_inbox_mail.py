@@ -15,9 +15,9 @@ ROWS = {"gone-id": {"name": "gone", "status": "closed"}, "live-id": {"name": "bu
 
 @pytest.fixture
 def inbox(monkeypatch: pytest.MonkeyPatch) -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = InboxStore(StoreDouble())
     monkeypatch.setattr(inbox_store, "connect", lambda environ=None, client=None: store)
     monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: ROWS)
     return store

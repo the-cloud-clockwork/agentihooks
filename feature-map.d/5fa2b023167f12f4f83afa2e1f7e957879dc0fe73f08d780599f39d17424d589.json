@@ -1,0 +1,13 @@
+{
+  "id": "lab-invalid-check-post-is-final",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-refusal-reason",
+  "behaviour": "A check run post GitHub answers 422 is final for that body: the poster raises PostInvalid with the reason from the answer body, remembers the refused request of that check run and refuses the same one again without sending it, and the scheduler logs the reason once with the check name and the head and goes on to the grade's other checks. A changed body is sent, and a scheduler that restarted sends the refused body once more. A server error or a timeout is still posted again after each one minute hold.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over scripts.ci_lab.checks.Checks with requests.request mocked, and Checks.post and Dispatches.post on their own",
+  "tests": [
+    "tests/ci_lab/test_invalid_posts.py::test_an_invalid_answer_is_posted_once_and_its_reason_logged_once_while_the_other_check_posts",
+    "tests/ci_lab/test_invalid_posts.py::test_a_check_refused_as_invalid_is_sent_again_once_its_body_changes",
+    "tests/ci_lab/test_invalid_posts.py::test_a_server_error_or_a_timeout_is_posted_again_after_each_hold",
+    "tests/ci_lab/test_invalid_posts.py::test_each_poster_sends_an_invalid_body_once_and_a_changed_one_again"
+  ]
+}

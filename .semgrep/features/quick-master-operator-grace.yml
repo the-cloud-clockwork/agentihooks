@@ -1,0 +1,35 @@
+rules:
+  - id: feature-quick-master-operator-grace
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, nothing ends or replaces a quick swarm's master without asking the operator's 300 second
+      grace: relaunch --force and stop ask _hold first, and the job that ends a master after its handoff waits in
+      _outlast.
+    pattern-either:
+      - patterns:
+          - pattern: |
+              def $FUNC(...):
+                ...
+          - metavariable-regex:
+              metavariable: $FUNC
+              regex: ^(_relaunch|_stop)$
+          - pattern-not: |
+              def $FUNC(...):
+                ...
+                _hold(...)
+                ...
+      - patterns:
+          - pattern: |
+              def close_master(...):
+                ...
+          - pattern-not: |
+              def close_master(...):
+                ...
+                $ALIVE = _outlast(...)
+                ...
+    paths:
+      include:
+        - /scripts/quick/cli.py
+        - /hooks/lifecycle/handoff_close.py
+        - '*.test.py'

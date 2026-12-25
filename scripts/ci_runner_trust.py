@@ -18,7 +18,6 @@ LOADER = "the-cloud-clockwork/agentihooks/.github/workflows/runner-trust.yml@dev
 POOLS = ("anton-oss", "anton-oss-light", "anton-oss-batch")
 # The only org shared workflow known to place its job on the runner named by its runs_on input.
 SHARED = "the-cloud-clockwork/.github/.github/workflows/semgrep-reusable.yml@main"
-HOSTED_SHARED = frozenset({"the-cloud-clockwork/agentihooks/.github/workflows/docs-sanity.yml@main"})
 QUEUE_POOLS = {"anton-oss": "anton-oss-queue"}
 DOCKER_POOLS = {"anton-oss-batch": "anton-oss"}
 DOCKER_OUTPUT = "needs.mutation-plan.outputs.docker"
@@ -52,6 +51,7 @@ CLASS_POOLS = {
     "queue": "anton-oss-queue",
 }
 ACTOR_EVENTS = frozenset({"push", "workflow_dispatch", "schedule", "release", "repository_dispatch"})
+PROVEN_EVENTS = ACTOR_EVENTS | {"merge_group", "pull_request", "pull_request_target", "workflow_call"}
 HOSTED = "ubuntu-latest"
 CALL_BUDGET = 32
 API_SECONDS = 120
@@ -138,7 +138,7 @@ def executor_contract() -> dict[str, Any]:
         "permissions": {"contents": "read"},
         "jobs": {
             "admission": {
-                "runs-on": HOSTED,
+                "runs-on": home("light"),
                 "timeout-minutes": 5,
                 "outputs": {
                     name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")
@@ -301,6 +301,11 @@ def selector(
     return "${{ " + condition + " && " + label + " || 'ubuntu-latest' }}"
 
 
+def home(cls: str) -> str:
+    policy = json.loads((Path(__file__).resolve().parents[1] / ACTORS).read_text())
+    return selector(policy, CLASS_POOLS[cls], trusted_reruns=True)
+
+
 def selectors(policy: object, pool: str) -> set[str]:
     if not isinstance(policy, dict):
         return set()
@@ -324,15 +329,8 @@ def _remote(uses: str) -> str:
     return f"{parts[0].lower()}/{parts[1].lower()}/{parts[2]}"
 
 
-def _hosted_shared(uses: str) -> bool:
-    """Match a hosted only shared workflow, owner and repository without case, path and ref exactly."""
-    return _remote(uses) in HOSTED_SHARED
-
-
 def _trusted_runner(job: dict[Any, Any], actors: object) -> bool:
     uses = job.get("uses")
-    if isinstance(uses, str) and _hosted_shared(uses):
-        return True
     if uses:
         return _remote(uses) == SHARED and _hosted((job.get("with") or cast(dict[Any, Any], {})).get("runs_on"))
     runner = job.get("runs-on")
@@ -374,15 +372,13 @@ def covers(granted: object, needed: Mapping[str, str]) -> bool:
     return all(LEVELS.get(str(scopes.get(scope)), 0) >= LEVELS[level] for scope, level in needed.items())
 
 
-def _call_problems(key: str, job: dict[Any, Any], inherited: object, recipes: bool) -> list[str]:
+def _call_problems(key: str, job: dict[Any, Any], inherited: object) -> list[str]:
     from scripts.ci_executor import recipe
     from scripts.ci_executor.authority import CALLER, PROFILES, profile_of
 
     if not executor_call(job):
         return [f"{key}: protected execution is called only at {EXECUTOR_CALL} with a class pool and the App secrets"]
     called: dict[Any, Any] = job["with"]
-    if "recipe" in called and not recipes:
-        return [f"{key}: protected execution takes a recipe only once the installed executor declares one"]
     held = recipe(called.get("recipe", "command")).authority
     granted = job.get("permissions", inherited)
     needed = held.permissions or PROFILES["read"]
@@ -395,7 +391,9 @@ def _call_problems(key: str, job: dict[Any, Any], inherited: object, recipes: bo
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
-    return _calls_executor(job.get("uses", "")) or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER
+    if _calls_executor(job.get("uses", "")):
+        return True
+    return file == EXECUTOR_FILE and job.get("runs-on") in (ADMITTED_RUNNER, home("light"))
 
 
 def _undeclared_reads(file: str, workflow: dict[Any, Any], declared: Collection[str]) -> list[str]:
@@ -422,27 +420,17 @@ def _executor_problems(workflows: dict[str, dict[Any, Any]]) -> list[str]:
     from scripts.ci_executor import candidate_contract, is_candidate
 
     problems: list[str] = []
-    installed = executor_contract()
-    if EXECUTOR_FILE in workflows:
-        executor = dict(workflows[EXECUTOR_FILE])
-        executor.pop("name", None)
-        if True in executor:
-            executor["on"] = executor.pop(True)
-        if is_candidate(executor):
-            installed = candidate_contract()
-        elif executor != installed:
-            problems.append(
-                f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit"
-            )
-    called = installed["on"]["workflow_call"]
+    if EXECUTOR_FILE in workflows and not is_candidate(workflows[EXECUTOR_FILE]):
+        problems.append(f"{EXECUTOR_FILE}: protected execution may only run the admitted runner on the admitted commit")
+    declared = candidate_contract()["on"]["workflow_call"]["outputs"]
     for file, workflow in workflows.items():
-        problems += _undeclared_reads(file, workflow, called.get("outputs", {}))
+        problems += _undeclared_reads(file, workflow, declared)
     return problems + [
         problem
         for file, workflow in workflows.items()
         for name, job in workflow.get("jobs", {}).items()
         if _calls_executor(job.get("uses", ""))
-        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"), "recipe" in called["inputs"])
+        for problem in _call_problems(f"{file}/{name}", job, workflow.get("permissions"))
     ]
 
 
@@ -451,17 +439,34 @@ def _events(workflow: dict[Any, Any]) -> Any:
     return [events] if isinstance(events, str) else events or {}
 
 
-def _targeted(workflows: dict[str, dict[Any, Any]]) -> set[str]:
-    pending = [file for file, workflow in workflows.items() if "pull_request_target" in _events(workflow)]
-    targeted = set(pending)
+def _reached(workflows: dict[str, dict[Any, Any]]) -> dict[str, set[str]]:
+    reached = {file: {str(event) for event in _events(workflow)} for file, workflow in workflows.items()}
+    pending = list(workflows)
     while pending:
-        for job in workflows[pending.pop()].get("jobs", {}).values():
+        file = pending.pop()
+        for job in workflows[file].get("jobs", {}).values():
             uses = job.get("uses", "")
             called = Path(uses).name
-            if uses.startswith("./.github/workflows/") and called in workflows and called not in targeted:
-                targeted.add(called)
+            if uses.startswith("./.github/workflows/") and called in workflows and not reached[file] <= reached[called]:
+                reached[called] |= reached[file]
                 pending.append(called)
-    return targeted
+    return reached
+
+
+def _stays_hosted(job: dict[Any, Any]) -> bool:
+    uses = job.get("uses", "")
+    return uses == LOADER or uses.startswith("./.github/workflows/") or _trusted_runner(job, None)
+
+
+def _outside_problems(workflows: dict[str, dict[Any, Any]], reached: dict[str, set[str]]) -> list[str]:
+    return [
+        f"{file}/{name}: an outside pull request or account can start it through {unproven}, "
+        "which the choice of runner cannot tell apart, so it stays on a hosted runner"
+        for file, workflow in workflows.items()
+        if (unproven := ", ".join(sorted(reached[file] - PROVEN_EVENTS)))
+        for name, job in workflow.get("jobs", {}).items()
+        if not _stays_hosted(job)
+    ]
 
 
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
@@ -476,7 +481,9 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
         if loader != loader_contract():
             problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
     problems.extend(_executor_problems(workflows))
-    targeted = _targeted(workflows)
+    reached = _reached(workflows)
+    problems.extend(_outside_problems(workflows, reached))
+    targeted = {file for file, events in reached.items() if "pull_request_target" in events}
     for file, workflow in workflows.items():
         jobs = workflow.get("jobs", {})
         for name, job in jobs.items():

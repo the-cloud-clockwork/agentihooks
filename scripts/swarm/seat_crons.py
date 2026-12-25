@@ -2,13 +2,13 @@
 seat, but for the safety nudge kept at the front door seat, ensured when a swarm starts or its front door master joins
 and cancelled when the swarm stops or closes."""
 
-import json
 import shutil
 import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -17,8 +17,9 @@ from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
+from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
-from scripts.swarm import naming, safety_nudge
+from scripts.swarm import naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -29,7 +30,14 @@ LOCK = "seat-crons-lock"
 WAIT_S = 30
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
-EMAIL_ROOT = ".swarm-progress-notification-email"
+EMAIL_CHECK = "13,43 * * * *"
+EMAIL_READ: dict[str, float] = {}
+OVERDUE_S = 1800
+OVERDUE = (
+    "The progress email to the operator is overdue: the due check of {at:%Y-%m-%d %H:%M} UTC should have sent it and "
+    "none went out since. Find out what kept the slave from sending it, then have it sent now. Its state "
+    "shows with agentihooks progress-email read {repo}."
+)
 DOCUMENT = "seat-crons"
 TICKED = "tick"
 SERVED = "seat_docs"
@@ -45,6 +53,7 @@ class Place:
     slug: str
     email: Path
     resources: Path
+    enabled: object = None
 
 
 @dataclass(frozen=True)
@@ -72,20 +81,53 @@ def _resources(place: Place) -> list[str]:
 
 
 def _email(place: Place) -> list[str] | None:
-    try:
-        enabled = json.loads(place.email.read_text()).get("enabled")
-    except (OSError, ValueError, AttributeError):
-        enabled = None
-    if enabled is False:
+    if place.enabled is False:
         return None
-    return [] if enabled is True else [f"an enabled {place.email}"]
+    return [] if place.enabled is True else [f"an enabled progress email of {place.email.parent.name}"]
+
+
+def missed_check(record: progress_email.Record | None, now: float) -> float | None:
+    """When the due check ran that should have sent the progress email, once OVERDUE_S passed after it with none sent;
+    None while the email is on time, off or not set up."""
+    due = None if record is None else progress_email.due_at(record)
+    if due is None:
+        return None
+    check = next_due(EMAIL_CHECK, "UTC", due)
+    return check if now - check >= OVERDUE_S else None
+
+
+def _alarm(store: RedisStore, slug: str, now: float) -> None:
+    """Give the front door master one item per progress email that is overdue; the ref keeps it from the live slave,
+    which is the one that did not send it."""
+    from scripts.inbox.outbox import stable_id
+    from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
+
+    if now - EMAIL_READ.get(slug, 0) < STAMP_S:
+        return
+    EMAIL_READ[slug] = now
+    try:
+        config = store.config(slug)
+        if config.state in ENDED:
+            return
+        repo = Path(config.repo).name
+        check = missed_check(progress_email.read(store, repo, Path.home()), now)
+        if check is None:
+            return
+        key = f"progress-email:{slug}:{check:.0f}"
+        text = OVERDUE.format(at=datetime.fromtimestamp(check, UTC), repo=repo)
+        inbox = InboxStore(store.redis)
+        inbox.send("swarm", front_door.seat(slug), text, ref=f"inbox-escalation:{key}", item_id=stable_id(key))
+    except DuplicateItem:
+        return
+    except (SwarmError, InboxError) as exc:
+        print(f"warning: the progress email of {slug} was not checked: {exc}", file=sys.stderr)
 
 
 RETIRED = ("7,37 * * * *", "11,41 * * * *", "3,23,53 * * * *", "5,35 * * * *")
 SLAVE_REPORT = "9,39 * * * *"
 CRONS = (
     SeatCron(
-        "13,43 * * * *",
+        EMAIL_CHECK,
         "Progress email due check (seat cron): run the swarm-progress-notification-email skill's due_check.sh with "
         "{email}. On no stop. On yes follow the skill steps from lock acquire through mark sent. " + QUIET,
         _email,
@@ -154,7 +196,7 @@ def place(config: SwarmConfig, home: Path) -> Place:
     duties = home / ".agentihooks" / "swarm" / config.slug / "master"
     return Place(
         config.slug,
-        home / EMAIL_ROOT / Path(config.repo).name / "state.json",
+        home / progress_email.FOLDER / Path(config.repo).name / "state.json",
         duties / "resource-check.log",
     )
 
@@ -229,8 +271,8 @@ def fire(store: RedisStore, slug: str, now: float) -> list[str]:
 
 
 def _seat_slug(row: dict[str, Any]) -> str:
-    """The swarm whose seat inboxes are every target of an active or moving cron, else nothing."""
-    if row["kind"] != "cron" or row["state"] not in ("active", MOVING) or not row["slots"]:
+    """The swarm whose seat inboxes are every target of an active, pending or moving cron, else nothing."""
+    if row["kind"] != "cron" or row["state"] not in ("active", "pending", MOVING) or not row["slots"]:
         return ""
     if any(slot["kind"] != "inbox" or not is_seat(slot["address"]) for slot in row["slots"]):
         return ""
@@ -247,6 +289,15 @@ def _same(one: Document, other: Document) -> bool:
     return _targets(one) == _targets(other) and all(one[field] == other[field] for field in fields)
 
 
+def _takes_over(twin: Document, claimed: Document) -> bool:
+    """Whether the twin takes a moved cron's claimed slot: it has not fired that slot, or claimed it too and reached
+    fewer targets."""
+    if twin["state"] == "active":
+        return twin["due"] <= claimed["scheduled_at"]
+    own: Document = twin.get("pending", {})
+    return own.get("scheduled_at") == claimed["scheduled_at"] and len(own["delivered"]) < len(claimed["delivered"])
+
+
 def _insert(row: Document, kept: Document) -> None:
     entries = kept["entries"]
     if row["id"] in entries:
@@ -254,17 +305,20 @@ def _insert(row: Document, kept: Document) -> None:
     twin = next((one for one in entries.values() if one["state"] in commands.OPEN and _same(one, row)), None)
     if twin is None:
         entries[row["id"]] = row
+    elif row["state"] == "pending":
+        if _takes_over(twin, row["pending"]):
+            twin.update(state="pending", pending=row["pending"])
     elif twin["state"] == "active":
         twin["due"] = min(twin["due"], row["due"])
 
 
 def _mark(current: Document) -> None:
-    if current["state"] == "active":
+    if current["state"] in ("active", "pending"):
         current["state"] = MOVING
 
 
-def _activate(current: Document) -> None:
-    current["state"] = "active"
+def _unmark(current: Document) -> None:
+    current["state"] = "pending" if "pending" in current else "active"
 
 
 def _dropped(entry_id: str, slug: str, kept: Document) -> None:
@@ -274,28 +328,30 @@ def _dropped(entry_id: str, slug: str, kept: Document) -> None:
 
 def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
     """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
-    written into the swarm document by id or folded into its twin there, then dropped from the host document. A swarm
-    store that refuses the write puts it back to active on the host."""
-    from redis.exceptions import AuthenticationError, NoPermissionError
+    written into the swarm document by id or folded into its twin there, then dropped from the host document. A pending
+    cron moves with its pending details, so its receipt ids stay unless its twin keeps its own. A swarm
+    store that refuses the write puts it back to its state before the move on the host."""
+    from scripts.storage.errors import LoginRefused, NotPermitted
 
     hosted = _typed(host)
     hosted.update(entry_id, _mark, lease=lease)
     record: Document = hosted.document()["entries"][entry_id]
     if record["state"] != MOVING:
         return
-    row: Document = {**record, "state": "active"}
+    row: Document = {**record}
+    _unmark(row)
     try:
         _typed(on).change(partial(_insert, row))
-    except (AuthenticationError, NoPermissionError):
-        hosted.update(entry_id, _activate, lease=lease)
+    except (LoginRefused, NotPermitted):
+        hosted.update(entry_id, _unmark, lease=lease)
         raise
     hosted.change(partial(_dropped, entry_id, slug), lease=lease)
 
 
 def serve(host: Scheduler, now: float | None = None) -> None:
     """Move this host's seat crons into their swarms' documents before the host claims them, then fire each swarm
-    document this host wrote while no tick stamped it for BACKUP_S seconds. A cron with any target other than a seat
-    inbox of one known swarm stays on the host."""
+    document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue
+    progress email. A cron with any target other than a seat inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
     hosted = _typed(host).document()
     rows: list[Document] = list(hosted["entries"].values())
@@ -312,6 +368,7 @@ def serve(host: Scheduler, now: float | None = None) -> None:
                 _move(host, document(store, slug), slug, entry_id, lease)
         served = _typed(host).document().get(SERVED) or {}
     for slug in served:
+        _alarm(store, slug, now)
         on = document(store, slug)
         if now - _ticked(on) >= BACKUP_S and _due(on, now):
             with suppress(Busy, LostLock):
@@ -375,6 +432,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     retired slave report cron the code aimed at the slave seat are cancelled. The folder of the task completion check
     is made with an empty list when it is missing."""
     where = place(config, home)
+    email = progress_email.read(swarm_store(on.state), where.email.parent.name, home)
+    where = replace(where, enabled=email and email["state"].get("enabled"))
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []

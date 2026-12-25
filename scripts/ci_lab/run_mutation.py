@@ -115,9 +115,12 @@ class Recorder:
         self.tests: dict[str, set[str]] = {}
         self.durations: dict[str, float] = {}
 
-    def plugin(self) -> SimpleNamespace:
-        """Return the pytest plugin that starts each test afresh and records each of its reports."""
-        return SimpleNamespace(pytest_runtest_logstart=self.start, pytest_runtest_logreport=self.record)
+    def plugin(self) -> ModuleType:
+        """Return the pytest plugin that starts each test afresh and records each of its reports, a module since pytest
+        hashes a hook's plugins for a test that sits outside the folder of a loaded conftest."""
+        plugin = ModuleType("lab_trace")
+        vars(plugin).update(pytest_runtest_logstart=self.start, pytest_runtest_logreport=self.record)
+        return plugin
 
     def start(self) -> None:
         """Forget the hits of the test before."""

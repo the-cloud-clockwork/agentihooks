@@ -1,3 +1,4 @@
+import time
 from collections.abc import Mapping
 from pathlib import Path
 from unittest.mock import Mock
@@ -232,6 +233,9 @@ def _hook_decision(
 def test_the_quota_hook_hands_a_worker_off_its_master_login_at_the_reservation_line(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, masters: int, line: float
 ) -> None:
+    now = time.time()
+    assert _hook_decision(monkeypatch, tmp_path, masters, line, "engineer@1") is None
+    monkeypatch.setattr(quota_policy, "time", Mock(time=lambda: now + 121))
     decision = _hook_decision(monkeypatch, tmp_path, masters, line, "engineer@1")
     assert decision is not None and decision.target is not None
     assert (decision.action, decision.trigger, decision.target.account) == ("handoff", "week", "spare")

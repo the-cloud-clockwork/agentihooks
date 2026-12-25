@@ -1,6 +1,7 @@
 import json
 import subprocess
 import time
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, cast
@@ -37,23 +38,48 @@ def recorded_branch(dependency: dict[str, Any], origin: str) -> str:
     return dependency.get("branch") or ""
 
 
+def _comparison(origin: str, branch: str) -> Any:
+    remote = parse(origin)
+    response = github_reads.rest(
+        "stacked-dependency-branch",
+        ["api", "--hostname", remote.host, f"repos/{remote.path}/compare/dev...{quote(branch, safe='')}"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=READ_SECONDS,
+    )
+    return json.loads(response.stdout)
+
+
 @lru_cache(maxsize=256)
 def ahead(origin: str, branch: str, window: int) -> bool:
     try:
-        remote = parse(origin)
-        response = github_reads.rest(
-            "stacked-dependency-branch",
-            ["api", "--hostname", remote.host, f"repos/{remote.path}/compare/dev...{quote(branch, safe='')}"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=READ_SECONDS,
-        )
-        comparison = json.loads(response.stdout)
-        count = cast(dict[str, object], comparison).get("ahead_by") if isinstance(comparison, dict) else None
+        count = _comparison(origin, branch).get("ahead_by")
         return type(count) is int and count > 0
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
         return False
+
+
+@lru_cache(maxsize=256)
+def commits_ahead(origin: str, branch: str, window: int) -> tuple[int, ...] | None:
+    """Author times in milliseconds, which a rebase keeps; None when GitHub gave no answer."""
+    if not origin:
+        return ()
+    try:
+        commits = _comparison(origin, branch)["commits"]
+        return tuple(int(datetime.fromisoformat(row["commit"]["author"]["date"]).timestamp() * 1000) for row in commits)
+    except subprocess.CalledProcessError as exc:
+        return () if "HTTP 404" in str(exc.stderr) else None
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def delivery(task: dict[str, Any], origin: str, own: str) -> tuple[str, str]:
+    """The repository and branch that hold the task's work: the recorded ones, else the holder's own branch on the
+    swarm's origin."""
+    if branch := task.get("branch"):
+        return repository_key(task.get("branch_repo") or "") or origin, branch
+    return origin, own
 
 
 def published(dependency: dict[str, Any], task: dict[str, Any], slug: str) -> bool:

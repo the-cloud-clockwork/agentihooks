@@ -6,7 +6,6 @@ from pathlib import Path
 
 import pytest
 
-from hooks.context import delivery_requirements
 from scripts.swarm import prompt
 
 pytestmark = pytest.mark.unit
@@ -145,14 +144,6 @@ def test_no_opening_prompt_holds_finished_work_back_from_dev(kind: str, autonomy
     task = {"id": "t1", "title": "x", "kind": kind, "phase": "p1"}
 
     assert _held(prompt.build("sw", "/repo", lane, "engineer@a1b2c3-0001", task, autonomy=autonomy)) == []
-
-
-@pytest.mark.feature("fast-to-dev-gate-at-main")
-def test_the_session_notice_asks_for_no_minimum_size() -> None:
-    notice = delivery_requirements.render(100)
-
-    assert _held(notice) == []
-    assert "MIN_FILES" not in notice and "at once" in notice
 
 
 @pytest.mark.feature("fast-to-dev-gate-at-main")

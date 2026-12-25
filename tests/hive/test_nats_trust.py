@@ -66,9 +66,9 @@ def bao(monkeypatch):
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _signer(records: dict) -> nats_grant.Signer:

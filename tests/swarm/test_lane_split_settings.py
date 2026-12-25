@@ -24,7 +24,8 @@ def test_a_cap_the_operator_or_master_sets_is_pinned(created, pair):
 
 def test_other_settings_leave_the_caps_unpinned(created):
     assert test_cli.run("sw", "set", "compact-limit=500", "max-plan-agents=2") == 0
-    assert created.config("sw").caps_pinned is False
+    config = created.config("sw")
+    assert (config.caps_pinned, config.plan_cap_held, config.review_cap_held) == (False, True, False)
 
 
 @pytest.mark.parametrize("flag", ["--max-eng-agents", "--max-ci-agents"])

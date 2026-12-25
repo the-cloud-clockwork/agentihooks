@@ -81,9 +81,9 @@ def silent(monkeypatch: pytest.MonkeyPatch) -> Iterator[SilentGateway]:
 
 @pytest.fixture
 def client() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    return FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def culture_text(count: int = LINES) -> str:

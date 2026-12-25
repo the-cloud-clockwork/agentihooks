@@ -83,9 +83,8 @@ def content_tasks(content) -> int:
     return max(len(content.get("tasks", [])), len(content.get("phases", [])))
 
 
-def swarm_tasks(doc) -> int:
-    """A swarm ledger's tasks, counting each automatic phase still waiting for its planner as one."""
+def swarm_tasks(doc: dict) -> int:
+    """A swarm ledger's tasks, counting each phase that has no task yet as one."""
     tasks = doc.get("tasks", [])
-    planned = {task.get("phase") for task in tasks}
-    waiting = [p for p in doc.get("phases", []) if p.get("planning") == "auto" and p.get("id") not in planned]
-    return len(tasks) + len(waiting)
+    filled = {task.get("phase") for task in tasks}
+    return len(tasks) + sum(phase.get("id") not in filled for phase in doc.get("phases", []))

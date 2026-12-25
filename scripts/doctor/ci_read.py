@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from redis import Redis
 
 TEST = re.compile(
-    r"(?:(PASSED|FAILED|SKIPPED) (tests/\S+::.+?)|(tests/\S+::.+?) (PASSED|FAILED|SKIPPED))(?:\s+\[\s*\d+%\])?\s*$"
+    r"(?:(PASSED|FAILED|SKIPPED) (tests/\S+::.+?)(?<!\s)|(tests/\S+::.+?) (PASSED|FAILED|SKIPPED))(?:\s+\[\s*\d+%\])?\s*$"
 )
 
 RUNS = "repos/{owner}/{repo}/actions"
@@ -180,10 +180,10 @@ def pull_requests(
     return [fresh[i] if i in fresh else saved[i]["record"] for i in range(len(pulls)) if i in fresh or saved[i]]
 
 
-def _repo_rows(repo_dir: str, endpoint: str, jq: str, run: Callable[..., Any], *pages: str) -> list[dict[str, Any]]:
+def _repo_rows(repo: str, endpoint: str, jq: str, run: Callable[..., Any], *pages: str) -> list[dict[str, Any]]:
     output = run(
         ["gh", "api", endpoint, *pages, "--jq", jq],
-        cwd=repo_dir,
+        **github_reads.location(repo),
         capture_output=True,
         text=True,
         check=True,
@@ -192,12 +192,12 @@ def _repo_rows(repo_dir: str, endpoint: str, jq: str, run: Callable[..., Any], *
     return [json.loads(line) for line in output.splitlines()]
 
 
-def dev_pushes(repo_dir: str, run: Callable = subprocess.run) -> dict:
-    runs = _repo_rows(repo_dir, DEV_PUSHES, RUNS_JQ, run)
+def dev_pushes(repo: str, run: Callable = subprocess.run) -> dict:
+    runs = _repo_rows(repo, DEV_PUSHES, RUNS_JQ, run)
     green, jobs = {}, {}
     for path, streak in ci.red_streaks(runs).items():
         last = _repo_rows(
-            repo_dir,
+            repo,
             f"{RUNS}/workflows/{path.split('/')[-1]}/runs?branch=dev&event=push&status=success&per_page=1",
             RUNS_JQ,
             run,
@@ -205,6 +205,6 @@ def dev_pushes(repo_dir: str, run: Callable = subprocess.run) -> dict:
         if last:
             green[path] = last[0]
         listing = f"repos/{{owner}}/{{repo}}/actions/runs/{streak[0]['id']}/jobs?per_page=100"
-        found = _repo_rows(repo_dir, listing, JOBS_JQ, run, "--paginate")
+        found = _repo_rows(repo, listing, JOBS_JQ, run, "--paginate")
         jobs[streak[0]["id"]] = sorted(ci_jobs.caller(j["name"]) for j in found if j["conclusion"] in ci.DEV_FAILED)
     return {"runs": runs, "green": green, "jobs": jobs}

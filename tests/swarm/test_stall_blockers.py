@@ -22,9 +22,9 @@ HOUR = 60 * MINUTE
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     found = RedisStore(redis)
     found.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
@@ -163,7 +163,7 @@ def test_a_phase_focus_counts_only_the_pull_requests_of_its_phase(store: RedisSt
     doc = {
         "phases": [{"id": "p1"}, {"id": "p2"}],
         "tasks": tasks,
-        "freezes": [{"verb": "focus", "target": "phases/p1"}],
+        "freezes": [{"verb": "focus", "target": "phases/p1", "by": "operator"}],
     }
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-b": _open()}), now, _never)
     assert blockers.active(store, SLUG, now) == {}
@@ -305,7 +305,7 @@ def test_a_focus_counts_only_its_own_pull_requests(store: RedisStore) -> None:
     now = _now(store)
     _merged(store, now - 2 * HOUR)
     tasks = [_task("a", "pr-a"), _task("b", "pr-b")]
-    doc = {"tasks": tasks, "freezes": [{"verb": "focus", "target": "tasks/b"}]}
+    doc = {"tasks": tasks, "freezes": [{"verb": "focus", "target": "tasks/b", "by": "operator"}]}
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-a": _open(), "pr-b": _merged_pr(now)}), now, _never)
     assert blockers.active(store, SLUG, now) == {}
     stall_blockers.observe(store, SLUG, doc, tasks, _pulls(**{"pr-a": _open(), "pr-b": _open()}), now, _never)
@@ -386,9 +386,9 @@ def test_off_skips_both_categories(store: RedisStore) -> None:
 
 
 def test_a_recorded_since_starts_only_a_first_sighting() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     blockers.record(store, SLUG, "cat", "one", 100, since=40)
     blockers.record(store, SLUG, "cat", "two", 200, since=150)
     assert blockers.active(store, SLUG, 200)["cat"] == blockers.Blocker("cat", 40, 200, 2, "two")

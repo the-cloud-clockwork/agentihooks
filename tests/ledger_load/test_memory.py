@@ -1,3 +1,7 @@
+import sqlite3
+import subprocess
+import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -50,6 +54,61 @@ def test_paired_load_keeps_the_server_log_and_removes_storage_when_the_run_raise
         assert (tmp_path / "server.log").read_text() == log
         assert (tmp_path / "server-read.log").read_text() == "reader failed\n"
     assert not folders[0].exists()
+
+
+@pytest.mark.feature("ledger-load-memory-store")
+def test_a_server_that_died_during_the_run_is_still_stopped_by_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
+    stopped: list[subprocess.Popen[bytes]] = []
+    server = subprocess.Popen([sys.executable, "-c", ""])
+    server.wait(timeout=30)
+
+    def command() -> int:
+        gate.stop_server(server)
+        return 0
+
+    monkeypatch.setattr(gate, "stop_server", stopped.append)
+    monkeypatch.setattr(gate, "run", gate.run)
+    monkeypatch.setattr(gate, "main", command)
+    assert memory.main() == 0
+    assert stopped == [server]
+
+
+@pytest.mark.feature("ledger-load-memory-store")
+def test_a_ledger_is_built_on_disk_and_only_its_finished_copy_reaches_the_memory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    held: list[sqlite3.Connection] = []
+    copies: list[tuple[list[str], list[tuple[str]]]] = []
+
+    def store(folder: Path, doc: dict[str, str]) -> str:
+        assert not folder.is_relative_to(Path("/dev/shm"))
+        held.append(sqlite3.connect(folder / gate.DATABASE))
+        held[0].execute("PRAGMA journal_mode=WAL")
+        held[0].execute("CREATE TABLE ledger (title TEXT)")
+        held[0].execute("INSERT INTO ledger VALUES (?)", (doc["title"],))
+        held[0].commit()
+        assert (folder / f"{gate.DATABASE}-wal").stat().st_size
+        return "token"
+
+    def run(folder: Path) -> tuple[list[str], float | None]:
+        assert folder.is_relative_to(Path("/dev/shm"))
+        assert gate.store(folder, {"title": "still in the write log"}) == "token"
+        files = sorted(path.name for path in folder.iterdir())
+        with closing(sqlite3.connect(folder / gate.DATABASE)) as copy:
+            copies.append((files, copy.execute("SELECT title FROM ledger").fetchall()))
+        return [], 0.3
+
+    monkeypatch.setattr(gate, "stop_server", lambda process: None)
+    monkeypatch.setattr(gate, "store", store)
+    monkeypatch.setattr(gate, "run", run)
+    monkeypatch.setattr(gate, "main", lambda: len(gate.run(tmp_path)[0]))
+    try:
+        assert memory.main() == 0
+    finally:
+        for connection in held:
+            connection.close()
+    assert copies == [([gate.DATABASE], [("still in the write log",)])]
+    assert gate.store is store
 
 
 @pytest.mark.feature("ledger-load-server-resources")

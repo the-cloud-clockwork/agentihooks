@@ -19,6 +19,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from scripts.swarm_v2.keyspace import brain_identity
+
 
 @pytest.fixture(autouse=True)
 def _isolated_home(monkeypatch, tmp_path):
@@ -242,7 +244,7 @@ def test_amygdala_http_publishes_broadcast_on_active_signal(monkeypatch):
         assert ah._check_via_http() is True
 
     channel, desired = reconcile.call_args.args
-    assert channel == "amygdala"
+    assert channel == f"amygdala@{brain_identity(url='http://kb:8080')}"
     assert desired[0]["severity"] == "critical"
     assert "Prod broke" in desired[0]["message"]
 
@@ -262,7 +264,7 @@ def test_amygdala_http_clears_when_signal_absent(monkeypatch):
     ):
         assert ah._check_via_http() is True
 
-    reconcile.assert_called_once_with("amygdala", [])
+    reconcile.assert_called_once_with(f"amygdala@{brain_identity(url='http://kb:8080')}", [])
 
 
 def test_amygdala_http_reconciles_same_signal_across_processes(monkeypatch):

@@ -74,6 +74,7 @@ def open_artifact(tab, title):
 
 
 @pytest.mark.feature("ledger-artifacts-panel")
+@pytest.mark.browser
 def test_icon_lists_every_artifact_newest_first_with_author_task_and_time(page):
     page.get_by_role("button", name="Artifacts").click()
     rows = page.locator("#art-list .art-row")
@@ -89,6 +90,7 @@ def test_icon_lists_every_artifact_newest_first_with_author_task_and_time(page):
     assert badge.inner_text() == "3"
 
 
+@pytest.mark.browser
 def test_markdown_renders_headings_tables_and_code(page):
     viewer = open_artifact(page, "Handoff template proposal")
     body = viewer.locator(".art-body")
@@ -104,6 +106,7 @@ def test_markdown_renders_headings_tables_and_code(page):
     assert not viewer.is_visible()
 
 
+@pytest.mark.browser
 def test_inline_code_and_links_nested_in_bold_and_italic_are_formatted(page):
     nested = b"**Verdict `early-real`** and *see `ledger say` [docs](https://example.com)*\n"
     page.route(
@@ -117,6 +120,7 @@ def test_inline_code_and_links_nested_in_bold_and_italic_are_formatted(page):
     assert "`" not in body.inner_text()
 
 
+@pytest.mark.browser
 def test_json_is_pretty_printed_as_plain_nested_blocks_that_never_fold(page):
     viewer = open_artifact(page, "Proposal shape")
     body = viewer.locator(".art-body")
@@ -133,6 +137,7 @@ def test_json_is_pretty_printed_as_plain_nested_blocks_that_never_fold(page):
 
 
 @pytest.mark.feature("ledger-artifacts-panel")
+@pytest.mark.browser
 def test_svg_renders_as_an_image_and_its_script_never_runs(page):
     viewer = open_artifact(page, "Handoff flow diagram")
     viewer.locator(".art-body .hint").wait_for(state="detached")
@@ -168,6 +173,7 @@ def trash_page(browser):
     tab.close()
 
 
+@pytest.mark.browser
 def test_delete_marks_the_artifact_pending_until_the_server_moves_it(trash_page):
     tab, sent = trash_page
     assert tab.locator("#art-badge").inner_text() == "2"
@@ -181,6 +187,7 @@ def test_delete_marks_the_artifact_pending_until_the_server_moves_it(trash_page)
 
 
 @pytest.mark.feature("ledger-artifacts-panel")
+@pytest.mark.browser
 def test_the_trash_lists_days_left_and_restore_brings_an_artifact_back(trash_page):
     tab, _ = trash_page
     row = tab.locator("#art-trash .art-row", has_text="Old logo draft")

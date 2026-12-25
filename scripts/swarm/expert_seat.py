@@ -1,9 +1,10 @@
 """The seats of the expert lineages, kept by one pass of the tick.
 
-An expert claims no ledger task, so nothing else places it. For each running lineage this pass launches one expert
-on the lineage's seat, follows an accepted handoff with the next expert on the same seat, leaves the next expert a
-handoff when the last one was lost without one, runs the closing steps a completed lineage is still owed and
-finishes the expert of a lineage that ended. The expert verb of the command line calls the same closing steps.
+An expert claims no ledger task, so nothing else places it. For each running lineage this pass starts the launch of
+one expert on the lineage's seat in a detached child, whose result the next pass reports. It follows an accepted
+handoff with the next expert on the same seat, leaves the next expert a handoff when the last one was lost without
+one, runs the closing steps a completed lineage is still owed and finishes the expert of a lineage that ended. The
+expert verb of the command line calls the same closing steps.
 """
 
 import contextlib
@@ -18,7 +19,16 @@ from scripts.handoff import check, envelope, transfers
 from scripts.inbox import exits, outbox
 from scripts.inbox.seats import seat_address  # pyright: ignore[reportUnknownVariableType]
 from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
-from scripts.swarm import dispatch_seat, expert_launch, expert_lineage, expert_mission, seat_spawn
+from scripts.swarm import (
+    dispatch_seat,
+    expert_launch,
+    expert_lineage,
+    expert_mission,
+    launch_lines,
+    panic,
+    seat_launch,
+    seat_spawn,
+)
 from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 
 LANE = expert_launch.LANE
@@ -39,6 +49,9 @@ RETURNED = "expert lineage {id} is {state} and no expert holds its seat any more
 WHAT = "expert of lineage {lineage}"
 SPAWNED = "spawned expert {name} on lineage {lineage} as its expert number {number}"
 WAITS = "lineage {lineage} waits: {error}"
+HALTED = "the swarm is {state}"
+PANIC = "the swarm is in panic"
+SKIPPED = "expert launch skipped on lineage {lineage}: {why}"
 FAILED = "expert spawn failed on lineage {lineage}: {error}"
 WHY_CHARS = 300
 ENDED = "ended expert {name}: lineage {lineage} is {state}"
@@ -77,25 +90,36 @@ SEAT: Any = SimpleNamespace(
 
 
 def run(slug: str, config: Any, store: Any, runtime: Any, now_ms: int) -> list[str]:
-    """One pass over the expert seats of a swarm: the lines of what it did. A completed lineage gets the closing
-    steps it is still owed and the expert of an ended lineage is finished, whatever the swarm's state; nothing
-    launches while the swarm is paused, stopping or stopped, and a seat that holds a record in any state gets no
-    second expert. Each lineage is served on its own: a fault in one becomes a line and the others go on."""
+    """One pass over the expert seats of a swarm: the lines of the launches that ended since the last one, then of what
+    it did. A completed lineage gets the closing steps it is still owed and the expert of an ended lineage is finished,
+    whatever the swarm's state; nothing launches while the swarm is paused, stopping or stopped, and a seat that holds
+    a record in any state gets no second expert. Each lineage is served on its own: a fault in one becomes a line and
+    the others go on."""
+    return launch_lines.reporting(store, slug, LANE, lambda: _serve(slug, config, store, runtime, now_ms))
+
+
+def _serve(slug: str, config: Any, store: Any, runtime: Any, now_ms: int) -> list[str]:
+    """Serve every lineage once. A seat whose launch is still in flight is left alone. The agents are read after the
+    reservations, which a child drops only once its record is stored, so no pass starts a second expert beside a
+    launch that just ended."""
     owed = expert_lineage.closing(store, slug)
     actions: list[str] = []
     for lineage in owed:
         actions += _guarded(lineage.id, _closed, slug, store, lineage)
+    launching = seat_launch.reserved(store, slug)
     experts: list[AgentRecord] = [agent for agent in store.agents(slug) if agent.lane == LANE]
     lineages = expert_lineage.running(store, slug)
     kept = {lineage.id for lineage in (*lineages, *owed)}
     for agent in experts:
-        if agent.state != "finished" and agent.task not in kept:
+        if agent.state != "finished" and agent.task not in kept and agent.seat not in launching:
             actions += _guarded(agent.task, _end, slug, store, agent)
-    if config.state in HELD:
-        return actions
     seated = {agent.task for agent in experts}
     for lineage in lineages:
-        if lineage.id not in seated:
+        if lineage.id in seated or lineage.seat in launching:
+            continue
+        if config.state in HELD:
+            expert_lineage.launch_waited(store, slug, lineage.id, HALTED.format(state=config.state), now_ms)
+        else:
             actions += _guarded(lineage.id, _launch, slug, config, store, runtime, lineage, now_ms)
     return actions
 
@@ -178,20 +202,26 @@ def keep_handoff(
 def returned(store: Any, slug: str, seat: str, lineage: str, state: str) -> None:
     """Send the mail still open on the seat of a lineage that ended to the master's seat with the reason, so no
     message waits on a seat nobody will hold again."""
-    inbox = InboxStore(store.redis)
-    for item in inbox.open_items(seat):
-        reason = RETURNED.format(id=lineage, state=state)
-        inbox.redirect(item.id, SWARM, seat_address(slug, MASTER), reason, expected_address=seat)
+    reason = RETURNED.format(id=lineage, state=state)
+    for inbox in InboxStore(store.redis).worlds():
+        for item in inbox.open_items(seat):
+            inbox.redirect(item.id, SWARM, seat_address(slug, MASTER), reason, expected_address=seat)
 
 
 def _launch(
     slug: str, config: Any, store: Any, runtime: Any, lineage: expert_lineage.Lineage, now_ms: int
 ) -> list[str]:
-    """Launch the next expert of a running lineage on its empty seat, behind the holds every seat waits on. Its task
-    carries the lineage, the mission, its number in the lineage, the stored handoff with the transfer it attaches,
-    and the launch an expert is held to. The expert is counted just before its spawn and the count taken back when
-    the spawn fails, so a failure after the spawn never leaves a running expert uncounted."""
-    tick: Any = import_module("scripts.swarm.tick")
+    """Start the launch of the next expert of a running lineage on its empty seat in a detached child, behind the holds
+    every seat waits on, with the handoff its seat lacks left first."""
+    if held := _hold(slug, config, store, runtime, lineage, now_ms):
+        return [held]
+    left = _left(slug, store, lineage, expert_lineage.launches(store, slug, lineage.id) + 1, now_ms)
+    claim = seat_launch.SeatClaim(LANE, lineage.id, {})
+    return [*left, *seat_launch.start(slug, config, store, runtime, claim, now_ms)]
+
+
+def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_lineage.Lineage, now_ms: int) -> str:
+    """Why the launch of the lineage waits for room, kept beside the lineage, or nothing when it may go on."""
     what = WHAT.format(lineage=lineage.id)
     held: str = (
         SEAT.seat_spawn.placed_elsewhere(runtime, LANE, {"id": lineage.id})
@@ -199,50 +229,75 @@ def _launch(
         or SEAT.seat_spawn.host_hold(slug, store, now_ms, what)
     )
     if held:
-        return [held]
-    number = expert_lineage.launches(store, slug, lineage.id) + 1
-    left = _left(slug, store, lineage, number, now_ms)
+        expert_lineage.launch_waited(store, slug, lineage.id, failure_text(held), now_ms)
+    return held
+
+
+def _stale(slug: str, config: Any, store: Any, lineage: expert_lineage.Lineage) -> str:
+    """Why a launch the pass started must place no expert any more: its lineage ended, or the swarm was held or fell
+    into panic since. Nothing when it may go on."""
+    if lineage.state != expert_lineage.RUNNING:
+        return f"it is {lineage.state}"
+    if panic.state(store, slug) is not None:
+        return PANIC
+    return HALTED.format(state=config.state) if config.state in HELD else ""
+
+
+def launch(slug: str, config: Any, store: Any, runtime: Any, name: str, now_ms: int) -> str:
+    """The detached child's body: place the next expert of the lineage of that id on its reserved seat, unless the
+    launch no longer fits. Its task carries the lineage, the mission, its number in the lineage, the stored handoff
+    with the transfer it attaches, and the launch an expert is held to. The expert is counted just before its spawn
+    and the count taken back when the spawn fails, so a failure after the spawn never leaves a running expert
+    uncounted."""
+    tick: Any = import_module("scripts.swarm.tick")
+    lineage = expert_lineage.get(store, slug, name)
+    if stale := _stale(slug, config, store, lineage):
+        return SKIPPED.format(lineage=name, why=stale)
+    if held := _hold(slug, config, store, runtime, lineage, now_ms):
+        return held
+    number = expert_lineage.launches(store, slug, name) + 1
     counted: list[int] = []
 
     def prepare(record: AgentRecord) -> dict[str, Any]:
         transfer: dict[str, Any] | None = SEAT.transfers.attach(store, slug, record, seat=record.seat)
         task: dict[str, Any] = {
-            "id": lineage.id,
+            "id": name,
             "title": lineage.title,
             "mission": lineage.mission,
             "generation": number,
-            "handoff": transfer["handoff"] if transfer else store.handoff(slug, lineage.id),
+            "handoff": transfer["handoff"] if transfer else store.handoff(slug, name),
             "transfer": transfer,
             "requires_harness": expert_launch.HARNESS,
             expert_launch.EFFORT_KEY: lineage.effort,
         }
         primed: dict[str, Any] = tick.primed(store, slug, record.seat, task)
-        counted.append(expert_lineage.launched(store, slug, lineage.id))
+        counted.append(expert_lineage.launched(store, slug, name))
         return primed
 
-    seat = SEAT.seat_spawn.Seat(LANE, lineage.id)
+    seat = SEAT.seat_spawn.Seat(LANE, name)
     try:
         record, placed = SEAT.seat_spawn.place_seat(slug, config, store, runtime, seat, now_ms, prepare)
     except SEAT.seat_spawn.SeatFailed as failed:
         if counted:
-            expert_lineage.unlaunched(store, slug, lineage.id)
+            expert_lineage.unlaunched(store, slug, name)
         store.drop_agent(slug, failed.record.name)
         if SEAT.seat_spawn.room_refused(failed.error):
             SEAT.transfers.detach(store, slug, failed.record)
-            return [*left, WAITS.format(lineage=lineage.id, error=failed.error)]
+            expert_lineage.launch_waited(store, slug, name, failure_text(failed.error), now_ms)
+            return WAITS.format(lineage=name, error=failed.error)
         why = failure_text(failed.error)
-        expert_lineage.launch_failed(store, slug, lineage.id, failed.record.name, why, now_ms)
+        expert_lineage.launch_failed(store, slug, name, failed.record.name, why, now_ms)
         SEAT.transfers.failed(store, slug, failed.record, why)
-        return [*left, FAILED.format(lineage=lineage.id, error=why)]
+        return FAILED.format(lineage=name, error=why)
     record = tick.placed_record(record, placed)
     store.put_agent(slug, record)
-    expert_lineage.launch_recovered(store, slug, lineage.id)
+    expert_lineage.launch_recovered(store, slug, name)
     SEAT.dispatch_seat.move_mail_home(store, record)
-    return [*left, SPAWNED.format(name=record.name, lineage=lineage.id, number=number)]
+    return SPAWNED.format(name=record.name, lineage=name, number=number)
 
 
-def failure_text(error: BaseException) -> str:
-    """The text a failed launch is kept and printed with: its error with secrets redacted and the login of any
+def failure_text(error: BaseException | str) -> str:
+    """The text a failed or waiting launch is kept with: its error with secrets redacted and the login of any
     address dropped, on one line and cut at WHY_CHARS, or the name of the error's type when it says nothing."""
     text = " ".join(_without_login(word) for word in redact(str(error), mode="strict").split())
     return text[:WHY_CHARS] or type(error).__name__

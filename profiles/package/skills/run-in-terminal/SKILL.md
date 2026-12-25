@@ -1,15 +1,6 @@
 ---
 name: run-in-terminal
-description: >
-  Run any command in any directory in a new herdr tab, or a native terminal tab
-  (Windows Terminal from WSL2, Terminal.app, Linux).
-  Defaults to $HOME with an interactive shell, but accepts an arbitrary
-  command (claude, npm run dev, a chained `a && b`, anything) and an optional
-  target directory. On a native-terminal failure it checks WSL interop and
-  prints the exact command that failed. Use when the user says "run in terminal",
-  "run-in-terminal", "run terminal", "run <cmd> in <dir>", "run this in <dir>", "run command in
-  directory", "open claude at <path>", "open a shell at <path>", or
-  "launch terminal at <path>".
+description: "Runs any command in any directory in a new herdr tab or terminal. Use when the user says \"run in terminal\", \"run-in-terminal\", or \"run terminal\"."
 argument-hint: "[command] [--dir <directory>] [--title <tab-title>]"
 ---
 

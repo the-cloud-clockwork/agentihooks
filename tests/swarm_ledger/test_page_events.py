@@ -28,6 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SLUG = "pageevents-2026-01-01"
 
 
+@pytest.mark.browser
 def test_the_page_applies_every_patch_the_server_builds_to_the_same_value(browser):
     page = browser.new_page()
     source = (MODULES / "patch.js").read_text(encoding="utf-8").replace("export function", "function")
@@ -77,6 +78,7 @@ def stub_page(browser, answers):
 
 
 @pytest.mark.feature("ledger-orders-panel")
+@pytest.mark.browser
 def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(browser: Any) -> None:
     doc = {**DOC, "_meta": {"rev": 3}}
     context, page, seen = stub_page(browser, [(doc, SWARM, "first"), 410, (doc, SWARM, "second")])
@@ -99,6 +101,7 @@ def test_the_page_sends_its_cursor_in_a_header_and_reloads_without_it_after_410(
     ]
 
 
+@pytest.mark.browser
 def test_a_failed_stream_marks_the_page_offline_and_the_next_snapshot_recovers_it(browser):
     doc = {**DOC, "_meta": {"rev": 3}}
     context, page, _ = stub_page(browser, [503, (doc, SWARM, "back")])
@@ -137,6 +140,7 @@ def note(n):
 
 @pytest.mark.feature("ledger-orders-panel")
 @pytest.mark.parametrize("_iteration", range(30))
+@pytest.mark.browser
 def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
     browser: Any, live: Any, _iteration: int
 ) -> None:
@@ -243,6 +247,7 @@ def test_tabs_get_ledger_and_swarm_changes_without_polling_the_document(
     assert server.HUB.watched() == []
 
 
+@pytest.mark.browser
 def test_a_page_recovers_a_burst_in_one_stream_and_matches_a_fresh_reload(browser, live, monkeypatch):
     base, _ = live
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
@@ -280,3 +285,89 @@ def test_a_page_recovers_a_burst_in_one_stream_and_matches_a_fresh_reload(browse
     finally:
         release.set()
         context.close()
+
+
+HELD_LOAD = """(() => {
+  const read = window.fetch;
+  const frames = __FRAMES__;
+  let orders = 0, taken;
+  const framesTaken = new Promise((resolve) => { taken = resolve; });
+  window.notesRead = 0;
+  window.loadHeld = true;
+  window.fetch = async (...args) => {
+    const path = new URL(args[0], location.href).pathname;
+    if (path.endsWith('/orders') && ++orders === frames) taken();
+    const response = await read(...args);
+    if (path.endsWith('/sections/notes')) window.notesRead++;
+    if (path.endsWith('/notifications') && window.loadHeld) {
+      await framesTaken;
+      window.loadHeld = false;
+    }
+    return response;
+  };
+})();"""
+
+
+def hold_load(page: Any, frames: int) -> None:
+    """Keep the page's first load running until it took this many open frames; it reads the orders once per frame."""
+    page.add_init_script(HELD_LOAD.replace("__FRAMES__", str(frames)))
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
+def test_a_burst_recovered_while_the_first_load_runs_is_read_again(
+    browser: Any, live: tuple[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    base, _ = live
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    hold_load(page, 2)
+    hub = server.HUB
+    hub.retained = 1
+    release = threading.Event()
+    original_wait = hub.wait
+
+    def held_wait(slug: str, seq: int, timeout: float) -> Any:
+        if not release.wait(10):
+            raise TimeoutError("burst was never released")
+        return original_wait(slug, seq, timeout)
+
+    monkeypatch.setattr(hub, "wait", held_wait)
+    try:
+        page.goto(f"{base}/{SLUG}")
+        page.wait_for_function("() => window.notesRead === 1", timeout=10000)
+        for n in range(8):
+            server.repository.apply_ops(SLUG, ops=[note(n)])
+        assert page.evaluate("window.loadHeld")
+        release.set()
+        page.wait_for_function("() => document.body.textContent.includes('streamed note 7')", timeout=10000)
+        for n in range(8):
+            assert page.locator("#notes").get_by_text(f"streamed note {n}", exact=True).count() == 1
+        assert page.evaluate("window.notesRead") == 2
+    finally:
+        release.set()
+        context.close()
+
+
+@pytest.mark.feature("ledger-page-bounded-section-loads")
+@pytest.mark.browser
+def test_the_first_frame_of_a_page_makes_its_load_read_no_part_twice(
+    browser: Any, live: tuple[str, dict[str, Any]]
+) -> None:
+    base, _ = live
+    server.HUB.open(
+        SLUG,
+        lambda: {
+            **server.stream_resources(SLUG),
+            "ledger": server.ledger_view(server.repository.export_document(SLUG), SLUG),
+        },
+    )
+    server.HUB.close(SLUG)
+    context = browser.new_context(viewport={"width": 1920, "height": 1080})
+    page = context.new_page()
+    hold_load(page, 1)
+    page.goto(f"{base}/{SLUG}")
+    page.wait_for_function("() => window.notesRead > 0 && !window.loadHeld", timeout=10000)
+    page.wait_for_timeout(1000)
+    assert page.evaluate("window.notesRead") == 1
+    context.close()

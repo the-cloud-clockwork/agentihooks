@@ -73,6 +73,7 @@ def inputs(page):
     )
 
 
+@pytest.mark.browser
 def test_quota_rows_show_kind_weight_and_cap_with_inputs_only_on_api_rows(routing_page):
     page = routing_page()
     assert page.table("swarm-quota") == [
@@ -87,12 +88,14 @@ def test_quota_rows_show_kind_weight_and_cap_with_inputs_only_on_api_rows(routin
     ]
 
 
+@pytest.mark.browser
 def test_an_unset_cap_reads_empty_with_none_as_its_placeholder(routing_page):
     page = routing_page({"claude-api-weight": 10, "codex-api-weight": 0})
     cap = page.tab.locator('#swarm-quota input[data-routing="claude-api-max-sessions"]')
     assert (cap.input_value(), cap.get_attribute("placeholder")) == ("", "none")
 
 
+@pytest.mark.browser
 def test_editing_the_weight_writes_it_as_the_operator_and_shows_the_stored_value(routing_page):
     page = routing_page()
     weight = page.tab.locator('#swarm-quota input[data-routing="claude-api-weight"]')
@@ -106,6 +109,7 @@ def test_editing_the_weight_writes_it_as_the_operator_and_shows_the_stored_value
     assert dict((key, value) for key, value, _ in inputs(page))["claude-api-weight"] == "40"
 
 
+@pytest.mark.browser
 def test_clearing_the_cap_sends_null(routing_page):
     page = routing_page()
     cap = page.tab.locator('#swarm-quota input[data-routing="claude-api-max-sessions"]')
@@ -119,6 +123,7 @@ def test_clearing_the_cap_sends_null(routing_page):
     assert dict((key, value) for key, value, _ in inputs(page))["claude-api-max-sessions"] == ""
 
 
+@pytest.mark.browser
 def test_a_value_that_is_not_a_whole_number_reaches_the_server_as_text_to_be_refused(routing_page):
     page = routing_page(refusal="Invalid value for claude-api-weight")
     weight = page.tab.locator('#swarm-quota input[data-routing="claude-api-weight"]')
@@ -129,6 +134,7 @@ def test_a_value_that_is_not_a_whole_number_reaches_the_server_as_text_to_be_ref
     assert dict((key, value) for key, value, _ in inputs(page))["claude-api-weight"] == "25"
 
 
+@pytest.mark.browser
 def test_a_whole_number_beyond_exact_integers_reaches_the_server_as_text(routing_page):
     page = routing_page(refusal="Invalid value for claude-api-max-sessions")
     cap = page.tab.locator('#swarm-quota input[data-routing="claude-api-max-sessions"]')
@@ -138,6 +144,7 @@ def test_a_whole_number_beyond_exact_integers_reaches_the_server_as_text(routing
     assert [body for body, _, _ in page.patches] == [{"claude-api-max-sessions": "90071992547409931"}]
 
 
+@pytest.mark.browser
 def test_unread_settings_leave_the_inputs_disabled_and_are_not_read_again_on_every_render(browser):
     page = RoutingPage(browser, payload(), 1920, None)
     try:
@@ -152,6 +159,7 @@ def test_unread_settings_leave_the_inputs_disabled_and_are_not_read_again_on_eve
         page.context.close()
 
 
+@pytest.mark.browser
 def test_a_refused_write_names_the_reason_and_restores_the_stored_value(routing_page):
     page = routing_page(refusal="Routing settings need the operator")
     weight = page.tab.locator('#swarm-quota input[data-routing="claude-api-weight"]')
@@ -162,6 +170,7 @@ def test_a_refused_write_names_the_reason_and_restores_the_stored_value(routing_
     assert dict((key, value) for key, value, _ in inputs(page))["claude-api-weight"] == "25"
 
 
+@pytest.mark.browser
 def test_the_quota_box_folds_on_its_header_and_its_refresh_does_not(routing_page):
     page = routing_page()
     assert page.tab.locator("#quota-table").is_visible()
@@ -172,12 +181,14 @@ def test_the_quota_box_folds_on_its_header_and_its_refresh_does_not(routing_page
     page.tab.wait_for_function("() => Object.values(localStorage).some((v) => v.includes('\"quota-fold\":false'))")
 
 
+@pytest.mark.browser
 def test_the_wider_quota_table_still_fits_its_box_at_1920(routing_page):
     page = routing_page()
     scroll = page.tab.eval_on_selector("#quota-box .sw-scroll", "s => [s.scrollWidth, s.clientWidth]")
     assert scroll[0] == scroll[1]
 
 
+@pytest.mark.browser
 def test_the_quota_table_lines_up_with_the_agents_table_above_it(routing_page):
     page = routing_page()
     assert abs(page.box("quota-table")["x"] - page.box("agents-table")["x"]) < 1

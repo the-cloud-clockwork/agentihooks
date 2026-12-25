@@ -12,9 +12,9 @@ from tests.swarm.test_tick import FakeLedger
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", 1, 1, state="paused"))
     return found
 

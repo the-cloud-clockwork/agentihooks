@@ -7,11 +7,10 @@ from tests.swarm_ledger.test_ledger_relay import _cli, core, make_ledger
 
 @pytest.fixture
 def doctor(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
     store = RedisStore(redis)
     for slug, code, template in (("watched", "aa1111", ""), ("doctor", "bb2222", "doctor"), ("other", "cc3333", "")):

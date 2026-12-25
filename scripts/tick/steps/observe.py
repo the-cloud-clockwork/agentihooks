@@ -128,7 +128,8 @@ def step_automated_cleanup(
 ) -> list[str]:
     automated_gc: Any = import_module("scripts.swarm.automated_gc")
 
-    return automated_gc.run(slug, store, ledger, runtime, now_ms, partial(tick._collected, slug, store, ledger, rows))
+    collect = partial(tick._collected, slug, store, ledger, rows)
+    return tick.skip_refused(automated_gc.run, slug, store, ledger, runtime, now_ms, collect)
 
 
 def step_exits_sweep(slug: str, store: Any, ledger: Any) -> list[str]:
@@ -202,11 +203,7 @@ def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, An
     agents = [a for a in agents if a.name in legacy_names or a.name in facts]
     holders = held_elsewhere.holders(store)
     for agent in agents:
-        if (
-            agent.state == "awaiting-decision"
-            or (agent.lane == MASTER and agent.state == "starting")
-            or tick._acknowledging(slug, store, agent)
-        ):
+        if agent.state == "awaiting-decision" or (agent.lane == MASTER and agent.state == "starting"):
             continue
         task = rows.get(agent.task, {})
         if tick._ended(agent, rows):
@@ -312,10 +309,7 @@ def _failed_launch(
 ) -> str:
     agent, found = miss.agent, miss.found
     fields, elapsed = ", ".join(found), now_ms - launch_check.session_started_at(agent)
-    if (
-        idle_state.verdict(idle_state.IDLE, idle_state.heartbeat(store.redis, slug, agent.name), None, now_ms)
-        == idle_state.WORKING
-    ):
+    if idle_state.working(store.redis, slug, agent.name, now_ms):
         launch_check.record(store, slug, agent, found, now_ms, elapsed, held=True)
         launch_check.forget(store, slug, agent.name)
         return f"{agent.name} failed its launch check on {fields}; reported only while working"
@@ -372,13 +366,6 @@ def _retire_launch(slug: str, store: Any, runtime: Any, agent: Any, now_ms: int)
     return True
 
 
-def _acknowledging(slug: str, store: Any, agent: Any) -> bool:
-    if agent.lane == MASTER:
-        return False
-    raw = store.redis.hget(store.key(slug, "launches"), agent.name)
-    return bool(raw) and json.loads(raw).get("state") in (tick.ACKNOWLEDGING, "launching")
-
-
 STEPS = (
     CallStep(
         "config load",
@@ -403,7 +390,7 @@ STEPS = (
     CallStep("recover master", "observe", partial(_run, step_recover_master), CONFIGURED, CONFIG),
     CallStep("ledger state", "observe", partial(_run, step_ledger_state), writes=pass_domains("doc", "rows")),
     CallStep("automated cleanup", "observe", partial(_run, step_automated_cleanup), frozenset({"ledger state"}), ROWS),
-    CallStep("exits sweep", "observe", partial(_run, step_exits_sweep)),
+    CallStep("exits sweep", "observe", partial(_run, step_exits_sweep), feature="exits-sweep-batch-home"),
     CallStep("master start watch", "observe", partial(_run, step_master_start_watch), CONFIGURED, CONFIG),
     CallStep("launch checks", "observe", partial(_run, step_launch_checks), LISTED, pass_domains("rows", "doc")),
     CallStep("track outages", "observe", partial(_run, step_track_outages), LISTED, ROWS),

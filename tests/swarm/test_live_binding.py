@@ -453,12 +453,11 @@ def test_prompt_hook_cannot_replace_command_hook(mounted):
 
 @pytest.fixture
 def ticking():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     runtime = FakeRuntime()
     runtime.bindings = lambda agents: {a.name: {**live_binding.assignment(a), "hooks": True} for a in agents}

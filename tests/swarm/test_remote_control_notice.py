@@ -15,9 +15,9 @@ ON = {"state": "on", "detail": "master 1 · sw"}
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(remote_control, "connect", lambda environ=None: redis)
     monkeypatch.setattr(remote_control, "now_ms", lambda: 12_500)
     return RedisStore(redis)
@@ -83,11 +83,10 @@ def test_the_decision_lives_on_the_execution_and_stays_out_of_the_legacy_project
     import json
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     name = store.next_name("fixture", "master")
     master = AgentRecord(name, "master", "master", seat="master@fixture", started_at=1, remote_control=ON)
@@ -102,11 +101,10 @@ def test_the_decision_lives_on_the_execution_and_stays_out_of_the_legacy_project
 def test_an_execution_written_before_the_decision_existed_reads_back_empty():
     import json
 
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     name = store.next_name("fixture", "master")
     store.start_execution("fixture", AgentRecord(name, "master", "master", seat="master@fixture", started_at=1))

@@ -7,6 +7,8 @@ import json
 import re
 import time
 import uuid
+from pathlib import Path
+from typing import Any
 
 from scripts.gates import log
 from scripts.gates.log import safe_name
@@ -38,29 +40,27 @@ def lifted(slug, session_id, gate, home=None, now=None):
     return _fresh(lift_path(slug, session_id, gate, home), now)
 
 
-def _shared(home):
-    import redis
-
+def _shared(home: Path | str | None) -> Any:
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError, connect
 
     try:
         return connect()
-    except (redis.RedisError, SwarmError):
+    except (StoreError, SwarmError):
         if home is None:
             raise
         return None
 
 
-def _load(slug, scope, subject, gate, home):
-    import redis
-
+def _load(slug: str, scope: str, subject: str, gate: str, home: Path | str | None) -> dict[str, Any]:
+    from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError
 
     try:
         store = _shared(home)
         if store is not None:
             return store.gate_lift(slug, scope, subject, gate)
-    except (redis.RedisError, SwarmError, ValueError):
+    except (StoreError, SwarmError, ValueError):
         return {}
     path = (
         agent_lift_path(slug, subject, gate, home) if scope == "agents" else task_lift_path(slug, subject, gate, home)

@@ -6,6 +6,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from hooks.memory import postgres
 
@@ -120,6 +121,10 @@ EVENTS = (
     f"WHERE {SCOPE} ORDER BY sequence"
 )
 QUARANTINED = f"SELECT sequence, event_id, reason FROM session_quarantine WHERE {SCOPE} ORDER BY sequence"
+FOREIGN = (
+    f"SELECT 1 FROM session_event WHERE {SESSION_KEY} AND project_id IS NOT NULL "
+    "AND project_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1"
+)
 COUNTER = "SELECT value FROM ingest_counter WHERE access_domain = ? AND name = ?"
 TOMBSTONE = (
     "INSERT INTO session_tombstone SELECT ?, COALESCE(MAX(sequence), 0) + 1, ?, ?, ?, ? "
@@ -133,6 +138,10 @@ TOMBSTONE_KEYS = ("sequence", "session_uid", "state", "revision", "recorded_at")
 
 
 class Conflict(Exception):
+    pass
+
+
+class ForeignSession(Exception):
     pass
 
 
@@ -157,6 +166,7 @@ class BatchCommit:
     events: list[StoredEvent]
     rejected: list[dict]
     schema_version: str
+    projects: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -303,8 +313,11 @@ class Catalog:
         )
         return {**result, "state": "committed", "durable_through": self._advance(batch)}
 
-    def commit(self, batch: BatchCommit) -> dict:
+    def commit(self, batch: BatchCommit) -> dict[str, Any]:
         with self._transaction():
+            granted = json.dumps(sorted(batch.projects))
+            if self.db.execute(FOREIGN, (batch.access_domain, batch.session_uid, granted)).fetchone():
+                raise ForeignSession
             stored = self.db.execute(
                 BATCH,
                 (batch.access_domain, batch.batch_id),

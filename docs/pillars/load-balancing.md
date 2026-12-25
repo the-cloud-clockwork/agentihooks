@@ -33,7 +33,10 @@ tell which account a session runs on. Token values are never printed or logged.
 ### Loading accounts from OpenBao
 
 `agentihooks init` adds one line to its managed `~/.bashrc` block that runs
-`eval "$(agentihooks accounts env)"` in every new shell. The command reads the
+`eval "$(agentihooks accounts env)"` in every new interactive shell; a shell
+sshd starts only to run a probe or bridge command still reads the profile and
+the rest of the managed block, but is non-interactive, so only that loader
+line is skipped. The command reads the
 KV v2 secret `agentihooks/claude-creds` on the `secret` mount with
 `OPENBAO_URL` and `OPENBAO_TOKEN`. Each key is an account's variable name,
 `account_names.token_env` of its email: `AH_CC_TOKEN_<slug>`, the slug being the
@@ -383,6 +386,16 @@ worker's quota policy uses the same ceiling and hands the worker off. Masters
 are exempt from the worker reservation; their normal account eligibility and
 quota limits still apply. Other accounts keep their normal routing rules, and
 workers can use their tokens or the configured API capacity.
+
+The live masters are looked up on the message server, and a look up can fail,
+most often because a hook gives the server one second to answer. A launch and a
+handoff target then hold every declared master login at once. A running worker
+is not ordered away by the failure alone: its session keeps the accounts of its
+last answered look up and asks again at the next tool call. Once no look up has
+answered for two minutes since the first failure, every declared master login
+holds for it too, together with the accounts of that last answer. The swarm tick
+waits the same two minutes before it warns a worker whose account only a failed
+look up holds.
 
 For example, with one master and 65% of its account's week used, workers may
 still use that account. A second master lowers the ceiling to 60%, so the same
@@ -758,71 +771,97 @@ printed with that spelling:
 ╠══════════════════════════════════════════════════════════════════════════════╣
 ║  5H REMAINING: 96% | resets in 1h59m                                         ║
 ║  7D REMAINING: 23% | resets Sun 11:00 UTC                                    ║
-║  Shown every 5 tool calls                                                    ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 ```
 
 | When | Injected |
 |---|---|
-| Every user prompt | Always, when quota numbers are available |
-| PreToolUse | Every `QUOTA_USAGE_TOOL_CALLS` tool calls of the session, counted by the enforcement tool call counter; skipped on a call that already carries a quota policy directive |
+| User prompt | When a window entered another band since the session was last told |
+| PreToolUse | On the same change; skipped on a call that already carries a quota policy directive, and on a sub agent's call, so the change is left for its parent |
 
-Where the numbers come from, first match wins:
+A band is the space between two levels of quota left: 60, 40, 10 and 5 percent, for the five hour window and the week
+alike. The first reading of a session always tells, and so does the first one after a compaction. Inside one band the
+session hears nothing more, whether the numbers fall or rise. The bands told are kept beside the quota policy records in
+`~/.agentihooks/quota_policy/<session id>.band`. The handoff, wait and stop directives of the
+[quota policy](#quota-policy) do not depend on the band.
+
+Where the numbers come from, the newest reading of the session's account wins:
 
 1. **The session's own snapshot.** The status line writes the `rate_limits`
    Claude Code reports to `~/.agentihooks/quota_usage/<session id>.json`
-   (folder mode 0700, file mode 0600). SessionEnd deletes it.
+   (folder mode 0700, file mode 0600). SessionEnd deletes it. The snapshot is
+   as old as the last model answer: a repaint of an idle status line, seen by
+   an unchanged `cost.total_api_duration_ms`, does not renew it.
 2. **The router cache.** When the session carries exactly one
    `AH_CC_TOKEN_<slug>`, the banner reads that account's entry from
    `~/.agentihooks/claude-router-cache.json`.
 
-A reading older than `QUOTA_USAGE_STALE_SEC` is ignored. With no fresh reading,
-or a reading missing either window, no banner is shown; a fresh snapshot missing
-a window also keeps the router cache from being read. A reset time under an
+A reading older than `QUOTA_USAGE_STALE_SEC` is ignored, and with no fresh
+reading no banner is shown. A window the reading does not carry has no line: a
+Claude Max account shows the week alone. A reset time under an
 hour prints as `resets in 42m`, under a day as `resets in 1h59m`, later as the
 UTC weekday and time, and as `reset unknown` when the reading has no reset
 time.
 
-Turn the banner off with `QUOTA_USAGE_INJECTION_ENABLED=false`, or change its
-cadence, in the shell before the session starts or in `~/.agentihooks/.env`:
+Turn the banner off with `QUOTA_USAGE_INJECTION_ENABLED=false`, in the shell before the session starts or in `~/.agentihooks/.env`:
 
 ```bash
 QUOTA_USAGE_INJECTION_ENABLED=true
-QUOTA_USAGE_TOOL_CALLS=10
 QUOTA_USAGE_STALE_SEC=300
 ```
 
 `QUOTA_USAGE_STALE_SEC` also bounds the reading the [quota policy](#quota-policy)
 trusts.
 
-### Testing the banner cadence
+## Quota refreshed
 
-`hooks.context.quota_usage` copies `QUOTA_USAGE_TOOL_CALLS` from `hooks.config`
-when it is imported, and the PreToolUse cadence reads `hooks.config`. A test
-that changes the cadence patches both with `monkeypatch`, so teardown restores
-each module's own value:
+A quota warning stays in the conversation after the quota was refreshed, also
+when the operator refreshed it by hand and the reset date stayed the same. So
+every quota message a session gets is put on record in
+`~/.agentihooks/quota_policy/<session id>.told`: per window the account, the
+percent used, the level that caused the message and its time.
 
-```python
-import hooks.config as config
-import hooks.context.quota_usage as quota_usage
+| Message | Level on record |
+|---|---|
+| Swarm notice, handoff order | 85% used, 98% of the week or 95% of the five hour window |
+| Swarm early warning | The warning threshold, or 30% on a reserved account |
+| `QUOTA HANDOFF REQUIRED`, `QUOTA WAIT`, `QUOTA STOP` | The line that caused it |
+| Codex `QUOTA WARNING` | The warning threshold |
+| Fable block | 100% of the Fable week |
 
-monkeypatch.setattr(quota_usage, "QUOTA_USAGE_TOOL_CALLS", 1)
-monkeypatch.setattr(config, "QUOTA_USAGE_TOOL_CALLS", 1)
+A swarm message carries its windows in the item's reference and is recorded by
+the agent's own hook, from the items the inbox confirms at that hook.
+
+A live reading of the same account that is newer than the message, below the
+recorded percent and below the level is a refresh. The lowest level told holds,
+since a fall from 98% to 90% leaves the notice of 85% true. The session gets one
+message at its next prompt or tool call and the record is cleared, so the next
+real warning is told again:
+
+```text
+QUOTA REFRESHED: account work now has 92% of its 7-day quota left. Ignore every earlier quota warning. A handoff ordered for quota and not yet given is withdrawn.
 ```
 
-A test that asserts the `Shown every N tool calls` line sets the cadence it
-expects instead of relying on the default:
+While another warned window is still over its level the message ends with
+`Ignore every earlier quota warning about that window.` A conversation resumed
+on another account with room gets the head `QUOTA CHANGED` instead. A session
+that was never warned hears nothing.
 
-```python
-monkeypatch.setattr(quota_usage, "QUOTA_USAGE_TOOL_CALLS", 5)
-```
+The swarm withdraws its own message too. Once a known reading is back below the
+level, the round cancels the open notice, warning or handoff order in the
+agent's inbox and clears its mark; an item that was only just delivered waits
+for the next round, after its session confirmed it.
 
-`test_banner_renders_requested_cadence_after_injection_tests_patch_it` in
-`tests/test_quota_usage.py` guards this. It runs the injection kinds test that
-patches the cadence to 1, then the banner rendering test, both in one
-subprocess interpreter with the xdist and cache plugins disabled, and passes
-only when both exit 0. The banner test's result therefore does not depend on
-which tests a CI shard ran before it.
+It needs no swarm and no router: a session on the native login compares its own
+readings, and a Codex session also the stored reading of its account. A subagent
+never gets the message, because the warnings are in the main conversation. The
+record outlives the session's end, since a resumed conversation still carries
+the warnings, and is removed after 30 days. `QUOTA_POLICY_ENABLED=false` turns
+the message off with the policy.
+
+A prompt blocked by a spent Fable week goes through again once a later probe of
+the account finds room for Fable, and otherwise one prompt every 15 minutes
+measures it again.
 
 ## Early swarm quota warnings
 
@@ -1204,8 +1243,7 @@ on becomes the refresh authority.
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % a handoff target needs |
 | `AGENTIHOOKS_WAIT_MIN_WEEK_LEFT` | `10` | 7-day left % that makes a spent 5h window wait instead of stop |
 | `QUOTA_POLICY_ENABLED` | `true` | Turn the quota policy off |
-| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner on every prompt and on the tool call cadence |
-| `QUOTA_USAGE_TOOL_CALLS` | `5` | Tool calls between quota usage banners |
+| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when a quota window enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
 
 Set them in the shell or in `~/.agentihooks/.env`.

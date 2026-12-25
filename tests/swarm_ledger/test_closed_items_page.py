@@ -92,6 +92,7 @@ def more(page, scope, name):
     return page.locator(f"{scope} button[data-closed={name}]")
 
 
+@pytest.mark.browser
 def test_the_done_group_shows_the_last_ten_newest_first_and_counts_the_hidden(ledger):
     page, reads, _ = ledger
     assert done_ids(page) == [f"t{n}" for n in range(24, 14, -1)]
@@ -101,6 +102,7 @@ def test_the_done_group_shows_the_last_ten_newest_first_and_counts_the_hidden(le
     assert reads == []
 
 
+@pytest.mark.browser
 def test_show_more_loads_the_next_ten_from_the_server_then_the_rest(ledger):
     page, reads, _ = ledger
     more(page, "#tasks-done", "tasks").click()
@@ -116,6 +118,7 @@ def test_show_more_loads_the_next_ten_from_the_server_then_the_rest(ledger):
     assert page.locator("#tasks-done > .done-head").text_content() == "25 done"
 
 
+@pytest.mark.browser
 def test_the_phases_section_and_the_stats_count_hidden_phases_and_offer_show_more(ledger):
     page, reads, _ = ledger
     assert page.locator("#phases > li[id^=item-phases-]").count() == 11
@@ -128,12 +131,14 @@ def test_the_phases_section_and_the_stats_count_hidden_phases_and_offer_show_mor
     assert more(page, "#phases", "phases").count() == 0
 
 
+@pytest.mark.browser
 def test_a_hidden_done_dependency_reads_as_done(ledger):
     page, _, _ = ledger
     assert page.locator("#item-phases-p90 .phase-state").text_content() == "Building"
     assert "Waiting until" not in page.locator("#item-tasks-t90").text_content()
 
 
+@pytest.mark.browser
 def test_the_outline_lists_the_held_items_and_loads_more_done_items(ledger):
     page, reads, _ = ledger
     outline = "#ol-sec-tasks"
@@ -146,6 +151,7 @@ def test_the_outline_lists_the_held_items_and_loads_more_done_items(ledger):
     assert more(page, outline, "tasks").text_content() == "Show 5 more done · 5 left"
 
 
+@pytest.mark.browser
 def test_the_show_more_button_wears_the_page_more_link_style(ledger):
     page, _, _ = ledger
     button = more(page, "#tasks-done", "tasks")
@@ -161,6 +167,7 @@ def serve(served, rev, **changes):
     served["doc"] = ledger_state({**DOC, **changes, "_meta": meta}, rev=rev)
 
 
+@pytest.mark.browser
 def test_a_row_leaving_the_server_window_after_a_load_stays_and_the_next_page_follows_it(ledger):
     page, reads, served = ledger
     more(page, "#tasks-done", "tasks").click()
@@ -182,6 +189,7 @@ def test_a_row_leaving_the_server_window_after_a_load_stays_and_the_next_page_fo
     assert done_ids(page)[-5:] == ["t4", "t3", "t2", "t1", "t0"]
 
 
+@pytest.mark.browser
 def test_reopening_a_loaded_row_keeps_the_next_page_aligned(ledger):
     page, reads, served = ledger
     more(page, "#tasks-done", "tasks").click()
@@ -200,6 +208,7 @@ def test_reopening_a_loaded_row_keeps_the_next_page_aligned(ledger):
     assert done_ids(page)[-5:] == ["t4", "t3", "t2", "t1", "t0"]
 
 
+@pytest.mark.browser
 def test_a_priority_on_a_hidden_done_task_reads_done_not_removed(ledger):
     page, _, served = ledger
     priorities = [
@@ -211,6 +220,7 @@ def test_a_priority_on_a_hidden_done_task_reads_done_not_removed(ledger):
     assert page.locator("#priorities .prio-title").all_text_contents() == ["This task is done", "This task was removed"]
 
 
+@pytest.mark.browser
 def test_a_plan_counts_its_hidden_phases(ledger):
     page, _, served = ledger
     phases = [{**p, "plan": "plans/pl1"} for p in KEPT_PHASES] + OPEN_PHASES
@@ -235,6 +245,7 @@ def in_view(page, selector):
     )
 
 
+@pytest.mark.browser
 def test_a_link_to_the_twelfth_newest_done_task_pages_it_in_and_shows_it(ledger):
     page, reads, served = ledger
     serve(served, 2, priorities=[{"id": "pr1", "item": "tasks/t13", "text": "check"}])
@@ -245,6 +256,7 @@ def test_a_link_to_the_twelfth_newest_done_task_pages_it_in_and_shows_it(ledger)
     assert reads == [("tasks", {"state": "done", "offset": "10", "limit": "10"})]
 
 
+@pytest.mark.browser
 def test_an_address_naming_a_hidden_done_task_pages_until_it_shows(ledger):
     page, reads, _ = ledger
     page.evaluate("location.hash = '#item-tasks-t2'")
@@ -253,6 +265,7 @@ def test_an_address_naming_a_hidden_done_task_pages_until_it_shows(ledger):
     assert [query["offset"] for _, query in reads] == ["10", "20"]
 
 
+@pytest.mark.browser
 def test_a_comment_on_a_paged_done_task_shows_without_reload(ledger):
     page, reads, served = ledger
     more(page, "#tasks-done", "tasks").click()

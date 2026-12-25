@@ -21,14 +21,14 @@ CONTENT = b"# Requested audit\n\nDesign and architecture findings.\n"
 
 @pytest.fixture
 def publication(ledger_dir, tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setitem(sys.modules, "ledger_artifacts", artifacts)
     folder = tmp_path / "ledgers"
     folder.mkdir()
     monkeypatch.setattr(core, "LEDGER_DIR", folder)
     slug = "master-artifacts"
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, str(tmp_path), 1, 0))
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
     html, _ = make_ledger(slug)

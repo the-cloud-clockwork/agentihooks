@@ -1,26 +1,18 @@
-"""File read deduplication — blocks redundant file re-reads within a session.
+"""File read deduplication: refuses a Read of lines the session already holds.
 
-Uses Redis as primary storage (Set for paths, Hash for mtimes).
-Falls back to an in-process memory dict when Redis is unavailable.
-
-Redis keys:
-    agenticore:file_cache:{session_id}  — Set of already-read file paths
-    agenticore:file_mtime:{session_id}  — Hash of path → mtime float
-
-The mtime guard ensures that if a file is modified between reads, the second
-read is allowed through (and the stored mtime is updated).
+One kept state per session names, for the session and each of its sub agents, the files read, the lines delivered and the
+mtime they were read at. A changed mtime lets the next read through. The state ends with the session, after its lifetime
+or at a compaction, which drops the text it speaks of.
 """
 
-import json
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
-from hooks._redis import get_redis, redis_key
-from hooks.common import log
+from hooks import state_file
 
-_memory_cache: dict[str, dict[str, tuple[float, list[tuple[int, int]]]]] = {}
+KEPT = "file_read_ranges"
 
 
 def _get_mtime(file_path: str) -> float | None:
@@ -31,34 +23,19 @@ def _get_mtime(file_path: str) -> float | None:
         return None
 
 
-def _cache_key(session_id: str) -> str:
-    return redis_key("file_read_ranges", session_id)
+def _session(scope: str) -> str:
+    """The session of a scope, which may name a sub agent after a slash."""
+    return scope.partition("/")[0]
 
 
-def _mtime_key(session_id: str) -> str:
-    return redis_key("file_mtime", session_id)
+def _read_ranges(scope: str, file_path: str) -> list[tuple[int, int]]:
+    from hooks.config import FILE_READ_CACHE_TTL
 
-
-def _read_ranges(session_id: str, file_path: str) -> list[tuple[int, int]]:
+    kept = state_file.read(KEPT, _session(scope), FILE_READ_CACHE_TTL).get(scope, {}).get(file_path)
     current_mtime = _get_mtime(file_path)
-    r = get_redis()
-    if r is not None:
-        try:
-            stored_mtime = r.hget(_mtime_key(session_id), file_path)
-            if stored_mtime is None or current_mtime is None:
-                return []
-            if abs(float(stored_mtime) - current_mtime) >= 0.001:
-                return []
-            encoded = r.hget(_cache_key(session_id), file_path)
-            return [(pair[0], pair[1]) for pair in json.loads(encoded)] if encoded else []
-        except Exception as e:
-            log("file_read_cache: Redis read error", {"error": str(e)})
-            return []
-    stored = _memory_cache.get(session_id, {}).get(file_path)
-    if stored is None or current_mtime is None:
+    if kept is None or current_mtime is None or abs(kept["mtime"] - current_mtime) >= 0.001:
         return []
-    mtime, ranges = stored
-    return ranges if abs(mtime - current_mtime) < 0.001 else []
+    return [(start, end) for start, end in kept["ranges"]]
 
 
 def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -85,19 +62,11 @@ def mark_file_read(session_id: str, file_path: str, start: int = 1, end: int = s
     if mtime is None:
         return
     ranges = _merge_ranges([*_read_ranges(session_id, file_path), (start, end)])
-    r = get_redis()
-    if r is not None:
-        try:
-            cache_k = _cache_key(session_id)
-            mtime_k = _mtime_key(session_id)
-            r.hset(cache_k, file_path, json.dumps(ranges))
-            r.expire(cache_k, FILE_READ_CACHE_TTL)
-            r.hset(mtime_k, file_path, mtime)
-            r.expire(mtime_k, FILE_READ_CACHE_TTL)
-        except Exception as e:
-            log("file_read_cache: Redis write error", {"error": str(e)})
-    else:
-        _memory_cache.setdefault(session_id, {})[file_path] = (mtime, ranges)
+
+    def add(kept: dict[str, Any]) -> None:
+        kept.setdefault(session_id, {})[file_path] = {"mtime": mtime, "ranges": ranges}
+
+    state_file.update(KEPT, _session(session_id), FILE_READ_CACHE_TTL, add)
 
 
 def _delivered_ranges(response: Any) -> list[tuple[int, int]]:
@@ -169,15 +138,5 @@ def check_and_block_redundant_read(payload: dict[str, Any]) -> None:
 
 
 def clear_session_cache(session_id: str) -> None:
-    """Delete all cache entries for *session_id* from Redis and memory."""
-    try:
-        r = get_redis()
-        if r is not None:
-            try:
-                r.delete(_cache_key(session_id), _mtime_key(session_id))
-            except Exception as e:
-                log("file_read_cache: Redis delete error", {"error": str(e)})
-    except KeyboardInterrupt:
-        pass
-
-    _memory_cache.pop(session_id, None)
+    """Forget every read of the session and of its sub agents."""
+    state_file.drop(KEPT, session_id)

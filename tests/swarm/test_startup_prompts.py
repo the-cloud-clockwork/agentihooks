@@ -43,16 +43,15 @@ def test_observe_reports_the_text_typed_into_the_input_line(tmp_path):
 
 
 def test_claimed_selection_prompt_counts_consecutive_ticks_and_reports_health():
-    import fakeredis
-
     from scripts.swarm.idle import beat
     from scripts.swarm.pane import PaneObservation
     from scripts.swarm.status import status_report
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm.tick import _watch_idle
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("prompt-proof", "/repo", max_eng=1, max_ci=0))
     agent = AgentRecord("engineer-one", "eng", "task", idle_ticks=2)
     store.put_agent("prompt-proof", agent)
@@ -113,14 +112,13 @@ def test_unclaimed_or_finished_agents_do_not_raise_input_findings():
 
 
 def test_input_prompt_changes_restart_the_counter_and_native_waiting_has_a_title():
-    import fakeredis
-
     from scripts.swarm.pane import PaneObservation
     from scripts.swarm.store import RedisStore
     from scripts.swarm.tick import _watch_idle, agent_status
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     agent = AgentRecord("engineer", "eng", "task", input_prompt="Old prompt?", input_ticks=8)
     runtime = FakeRuntime()
     runtime.observe = lambda a: PaneObservation("waiting", TITLE)
@@ -151,14 +149,13 @@ def test_runtime_read_failure_uses_the_observed_herdr_state(tmp_path):
 
 
 def test_a_master_selection_prompt_is_visible_without_idle_nudges():
-    import fakeredis
-
     from scripts.swarm.pane import PaneObservation
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm.tick import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0, state="paused"))
     agent = AgentRecord("master", "master", "")
     store.put_agent("sw", agent)
@@ -204,14 +201,13 @@ def test_owned_pane_without_status_is_unknown(tmp_path):
 
 
 def test_master_prompt_observation_preserves_previous_retirement_actions():
-    import fakeredis
-
     from scripts.swarm.pane import PaneObservation
     from scripts.swarm.store import RedisStore
     from scripts.tick.steps.agents import _reap
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord("finished", "eng", "task", state="finished"))
     store.put_agent("sw", AgentRecord("master", "master", ""))
     runtime = FakeRuntime()
@@ -262,14 +258,13 @@ def test_a_pane_herdr_reports_blocked_is_waiting_even_without_a_known_dialog(tmp
 def test_status_text_shows_a_pane_held_at_a_prompt_as_waiting_and_counts_its_finding(tmp_path, monkeypatch, capsys):
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.swarm import cli
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm.tick import _watch_idle
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("prompt-proof", "/repo", max_eng=1, max_ci=0))
     store.put_agent("prompt-proof", AgentRecord("engineer-one", "eng", "task", pane_id="w:p1"))
     ledger = FakeLedger([{"id": "task", "state": "claimed", "title": "Startup proof"}])

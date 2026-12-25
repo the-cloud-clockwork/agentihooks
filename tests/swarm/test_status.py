@@ -7,9 +7,9 @@ from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 
 def test_started_lives_still_raise_the_proof_loop_finding():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     for n in range(4):
         store_seed.record_launch(store, "sw", AgentRecord(f"worker{n}", "eng", "t1", started_at=n), "started")
@@ -19,9 +19,9 @@ def test_started_lives_still_raise_the_proof_loop_finding():
 
 
 def test_restarts_that_are_all_parks_never_reach_the_reruns_threshold():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     store_seed.record_launch(store, "sw", AgentRecord("worker0", "eng", "t1", started_at=0), "started")
     for n in range(1, 8):
@@ -32,9 +32,9 @@ def test_restarts_that_are_all_parks_never_reach_the_reruns_threshold():
 
 
 def test_restarts_that_each_start_on_a_new_pull_request_head_raise_no_proof_loop():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     for n, head in enumerate(["", "a", "b", "c", "c"]):
         store_seed.record_launch(
@@ -45,13 +45,12 @@ def test_restarts_that_each_start_on_a_new_pull_request_head_raise_no_proof_loop
 
 @pytest.mark.feature("review-state-on-ledger")
 def test_proof_loop_reads_each_pull_requests_review_rounds_from_the_task_row(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.gates import log as gate_log
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
     monkeypatch.setenv("AGENTIHOOKS_HEALTH_REVIEW_ROUNDS", "1")
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     task = {"id": "t1", "title": "Review split task", "review_rounds": {"rounds-a": ["a1"], "rounds-b": ["b1"]}}
     assert findings(store, "sw", store.config("sw"), [task], []) == []
@@ -62,13 +61,12 @@ def test_proof_loop_reads_each_pull_requests_review_rounds_from_the_task_row(mon
 
 
 def test_busy_tool_stall_is_reported_until_a_new_tool_call_or_named_wait(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.health import activity
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)
     at = 1_000_000
@@ -100,14 +98,13 @@ def test_busy_tool_stall_is_reported_until_a_new_tool_call_or_named_wait(monkeyp
 
 
 def test_stall_report_respects_actual_launch_and_startup_grace(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.health import activity
     from scripts.swarm.health import findings as health
     from scripts.swarm.status import _health_rows
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path)
     at = 1_000_000
     name = "engineer@a1b2c3-0001"
@@ -128,13 +125,12 @@ def test_stall_report_respects_actual_launch_and_startup_grace(monkeypatch, tmp_
 
 
 def test_unknown_start_and_tool_times_are_not_reported_as_a_stall(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.health import activity
     from scripts.swarm.status import _health_rows
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path)
     worker = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     rows = _health_rows(store, "sw", [worker], {}, 1_000_000)
@@ -142,14 +138,13 @@ def test_unknown_start_and_tool_times_are_not_reported_as_a_stall(monkeypatch, t
 
 
 def test_health_rows_carry_the_minutes_since_the_last_stale_nudge(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm import idle, stale_nudge
     from scripts.swarm.health import activity
     from scripts.swarm.status import _health_rows
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path)
     worker = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     assert _health_rows(store, "sw", [worker], {}, 1_000_000)[0]["last_nudge_minutes"] is None
@@ -158,15 +153,14 @@ def test_health_rows_carry_the_minutes_since_the_last_stale_nudge(monkeypatch, t
 
 
 def test_missing_tool_clock_remains_unmeasured_despite_old_launch_or_heartbeat(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.health import activity
     from scripts.swarm.health import findings as health
     from scripts.swarm.status import _health_rows
     from scripts.swarm.store import AgentRecord
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path)
     at = 3_000_000
     name = "engineer@a1b2c3-0001"
@@ -183,12 +177,11 @@ def test_missing_tool_clock_remains_unmeasured_despite_old_launch_or_heartbeat(m
 
 
 def test_talk_before_the_first_outcome_reads_as_none():
-    import fakeredis
-
     from scripts.gates.progress import Progress
     from scripts.swarm.status import talk_since_outcome
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     marks = Progress(store.redis, "s")
     fresh, worked, master = "engineer@abcdef-0001", "engineer@abcdef-0002", "master@abcdef-0003"
     for _ in range(12):

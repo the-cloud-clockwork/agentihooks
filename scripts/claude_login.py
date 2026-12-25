@@ -215,7 +215,7 @@ class Deps:
 def _rendered(profile: str) -> Path:
     from scripts.profiles import render
 
-    render.render_claude(profile)
+    render.render_claude(profile, strict=False)
     return cast(Path, render.profile_dir(profile)) / "claude"
 
 

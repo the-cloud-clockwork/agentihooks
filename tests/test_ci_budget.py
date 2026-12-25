@@ -169,14 +169,18 @@ def test_a_collected_mutation_plan_inside_its_budget_reports_ok_and_a_slow_one_o
 
 @pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")
 @pytest.mark.parametrize(
-    ("event", "expected_budget", "expected_verdict"),
-    [("pull_request", 240, "over"), ("push", 570, "ok"), ("workflow_dispatch", 240, "over")],
+    ("event", "branch", "expected_budget", "expected_verdict"),
+    [
+        ("pull_request", "eng-1", 240, "over"),
+        ("workflow_dispatch", "dev", 570, "ok"),
+        ("workflow_dispatch", "eng-1", 240, "over"),
+    ],
 )
 def test_sonar_report_preserves_the_dev_analysis_budget(
-    event: str, expected_budget: int, expected_verdict: str
+    event: str, branch: str, expected_budget: int, expected_verdict: str
 ) -> None:
     result = ci_budget.report(
-        {"run_started_at": START, "event": event},
+        {"run_started_at": START, "event": event, "head_branch": branch},
         [_job("sonar", "00:00", "05:00")],
         ci_budget.seconds("2026-10-09T07:05:00Z"),
     )
@@ -218,11 +222,7 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
-        if (
-            job == ci_budget.SELF
-            and jobs[job]["if"]
-            == "${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}"
-        ):
+        if job == ci_budget.SELF and jobs[job]["if"] == "${{ always() && github.event_name == 'workflow_dispatch' }}":
             return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
@@ -300,13 +300,11 @@ def test_cli_requires_both_files(tmp_path, dropped):
 def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() -> None:
     jobs = _workflow_jobs()
     job, gate = jobs[ci_budget.SELF], jobs["gate-required"]
-    assert set(job["needs"]) == (set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER}) | {"sonar-after-unit"}
+    beside = {"mutation-plan", "mutation-stats", "mutation"}
+    graded = set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER} - beside
+    assert set(job["needs"]) == graded | {"sonar-after-unit"}
     assert ci_budget.SELF in gate["needs"]
-    assert job["if"] in (
-        "${{ always() }}",
-        "${{ always() && github.event_name != 'merge_group' && github.event_name != 'pull_request' }}",
-        "${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}",
-    )
+    assert job["if"] == "${{ always() && github.event_name == 'workflow_dispatch' }}"
     assert "permissions" not in job and "continue-on-error" not in job
     mint, read, report = job["steps"][1:]
     assert mint["uses"] == "actions/create-github-app-token@v3.2.0"

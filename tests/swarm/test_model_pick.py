@@ -438,11 +438,10 @@ def test_a_sonnet_lane_on_auto_effort_launches_sonnet_at_high(tmp_path, monkeypa
 
 
 def test_spawn_records_and_stores_classifier_choice(tmp_path, monkeypatch):
-    import fakeredis
-
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import AgentRecord, RedisStore
     from scripts.swarm.tick import placed_record
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(model_pick, "decide", lambda *a, **kw: decision("higher"))
     for key in ("AGENTIHOOKS_CLAUDE_MODEL", "AGENTIHOOKS_CLAUDE_EFFORT"):
@@ -470,7 +469,7 @@ def test_spawn_records_and_stores_classifier_choice(tmp_path, monkeypatch):
     assert seen[seen.index("--model") + 1] == "opus"
     assert seen[seen.index("--effort") + 1] == "high"
     assert (placed.model_source, placed.model_confidence) == ("pplx-decider-v1-27b", 0.9)
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.put_agent("sw", placed_record(AgentRecord("engineer", "eng", "t1"), placed))
     record = saved.agents("sw")[0]
     assert (record.model, record.effort, record.model_source, record.model_confidence) == (
@@ -510,13 +509,12 @@ def test_spawn_offers_the_sonnet_step_only_inside_the_configured_range(tmp_path,
 
 
 def test_status_shows_model_source_and_confidence(monkeypatch, capsys):
-    import fakeredis
-
     from scripts.swarm import cli, status
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", "/r", 1, 0))
     saved.put_agent(
         "sw", AgentRecord("a", "eng", "t", model="sonnet", effort="low", model_source="jev-1.13", model_confidence=0.72)

@@ -16,9 +16,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     for slug in ("sw", "other"):
         saved.create(SwarmConfig(slug, "/repo", 1, 0))
         fencing.migrate_records(saved, slug, writers_upgraded=True)
@@ -37,7 +37,7 @@ def unstamped_batch(store: RedisStore, slug: str) -> None:
 def test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves(
     store: RedisStore, slug: str, aborts: bool
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         fencing.watch(store, "sw", pipe)
@@ -45,7 +45,7 @@ def test_a_transaction_fails_only_when_its_own_swarms_fence_revision_moves(
         pipe.multi()
         pipe.set("written", 1)
         if aborts:
-            with pytest.raises(WatchError):
+            with pytest.raises(Changed):
                 pipe.execute()
         else:
             pipe.execute()

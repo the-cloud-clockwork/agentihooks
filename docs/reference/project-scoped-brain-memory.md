@@ -127,7 +127,8 @@ system ("), which is a separate kernel defect.
 
 ### Search
 
-None of the search surfaces can scope results to one repo:
+Since 24 December 2026 `/vault/search` takes a `project`, and task recall sends the project of the task's
+repository. On 2026-10-05 none of the search surfaces could scope results to one repo:
 - `kb_search`, `brain_search_arcs` and the embeddings `/search` filter only on `producer`
   (the content type, such as `brain-arc` or `brain-lesson`).
 - `/vault/search` is a case-insensitive token match over files under a folder prefix. It

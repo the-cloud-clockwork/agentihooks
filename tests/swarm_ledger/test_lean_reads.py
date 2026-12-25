@@ -71,14 +71,13 @@ def with_work_folder():
 
 
 def test_the_page_read_leaves_published_work_folder_lines_to_the_task_read(served, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import commands
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     with_work_folder()
     (ledger_workspace.folder(SLUG, "t1") / "progress.md").write_text("local copy differs\n")
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/hive", 0, 0))
     commands.publish(store, SLUG, {}, {"t1": {"latest_progress": "red test seen"}})
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)

@@ -1,3 +1,4 @@
+import argparse
 import json
 import uuid
 from pathlib import Path
@@ -306,12 +307,11 @@ def test_worker_authority_and_operation_identifier_collision(live):
 
 
 def test_operator_write_reaches_inbox_once(live, monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    box = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr("scripts.inbox.store.connect", lambda environ=None: box)
     monkeypatch.setattr(api_service, "relay_to_inbox", RELAY)
@@ -1681,12 +1681,11 @@ def test_operator_doctor_phrase_keeps_the_ledger(live, monkeypatch):
 
 @pytest.mark.feature("log-only-gates-removed")
 def test_mutations_count_talk_past_the_budget_on_phase_comments(live: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.gates import progress, talk
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "repo", 1, 1))
     store.update(SLUG, gates={"talk": "enforce"})
@@ -2552,7 +2551,7 @@ def test_cli_collection_consumers_read_all_pages(
     assert send_operation.call_args.kwargs["task"] == "t105"
     plan = tmp_path / "phases.json"
     plan.write_text(json.dumps({"phases": [{"title": "Next phase", "description": "Next"}]}))
-    ledger.cmd_plan(SimpleNamespace(slug=SLUG, path=str(plan), name="api-reader"))
+    ledger.cmd_plan(argparse.Namespace(slug=SLUG, path=str(plan), name="api-reader"))
     assert json.loads(capsys.readouterr().out)["appended"] == ["p106"]
     assert send_operation.call_args.kwargs["phases"][0]["phase"] == "p106"
 

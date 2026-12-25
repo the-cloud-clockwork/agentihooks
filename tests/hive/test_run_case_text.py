@@ -17,9 +17,9 @@ CASE = '{"goal": "grade the nightly build"}\n'
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.feature("hive-run-case-text")

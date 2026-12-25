@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -7,12 +8,11 @@ from tests.swarm.client_class import client_class
 
 
 def test_redis_probes_use_disposable_claim_and_verdict_fields():
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     redis.set(store.key("sw", "claim", "real"), "owner")
     redis.hset(store.key("sw", "findings"), "real", "verdict")
@@ -28,10 +28,9 @@ def test_redis_probes_use_disposable_claim_and_verdict_fields():
 
 
 def test_cheap_checks_require_rendered_profile_settings_transcript_and_pane(tmp_path, monkeypatch):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
     from scripts.swarm import runtime
+    from tests.store_double import StoreDouble
 
     home = tmp_path / "home"
     home.mkdir()
@@ -47,7 +46,7 @@ def test_cheap_checks_require_rendered_profile_settings_transcript_and_pane(tmp_
     }
     before = sorted(p.name for p in tmp_path.iterdir())
     report = {"context": context, "slug": "sw", "execution_id": "execution", "started_at": 1000}
-    checks = join_checks.cheap(FakeRedis(decode_responses=True), report)
+    checks = join_checks.cheap(StoreDouble(), report)
     assert checks["profile"] is True
     assert checks["settings"] is True
     assert checks["transcript"] is True
@@ -131,53 +130,76 @@ def test_a_member_with_a_token_auth_mode_checks_github_as_its_user(monkeypatch: 
     assert calls == [["gh", "api", "user", "--silent"]]
 
 
-def test_status_and_verdict_probe_only_the_engineer_keys():
-    from fakeredis import FakeRedis
-
+@pytest.mark.feature("join-check-small-read")
+def test_the_status_probe_reads_the_last_tick_activity_and_the_verdict_probe_only_its_field() -> None:
     from scripts.hive import join_checks
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(FakeRedis())
-    published, agents, findings = (store.key("sw", name) for name in ("published", "agents", "findings"))
-    touched = []
+    redis = StoreDouble()
+    store = RedisStore(redis)
+    names = ("last-tick-activity", "published", "agents", "findings")
+    activity, published, agents, findings = (store.key("sw", name) for name in names)
+    touched: list[tuple[object, ...]] = []
 
-    class Recording(FakeRedis):
-        def execute_command(self, *args, **options):
-            if len(args) > 1 and args[1] in (published, agents, findings):
-                touched.append(args[:3])
-            return super().execute_command(*args, **options)
+    def recorded(*command: object) -> None:
+        if len(command) > 1 and command[1] in (activity, published, agents, findings):
+            touched.append(command[:3])
 
-    checks = join_checks.redis_checks(Recording(), "sw", "execution")
+    redis.server.on_command = recorded
+    checks = join_checks.redis_checks(redis, "sw", "execution")
     assert checks["redis_status"] is True
     assert checks["redis_verdict"] is True
     field = "join-check-execution"
     assert touched == [
-        ("GET", published),
-        ("HGETALL", agents),
+        ("GET", activity),
         ("HSET", findings, field),
         ("HGET", findings, field),
         ("HDEL", findings, field),
     ]
 
 
-def test_claim_probe_takes_a_one_minute_lease(monkeypatch):
-    from fakeredis import FakeRedis
-
+@pytest.mark.feature("join-check-small-read")
+def test_the_store_checks_receive_under_ten_kilobytes_of_a_large_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import join_checks
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
+
+    redis: Any = StoreDouble()
+    store = RedisStore(redis)
+    redis.set(store.key("sw", "published"), "x" * 4_000_000)
+    redis.hset(store.key("sw", "agents"), mapping={f"agent-{number}": "x" * 1_000 for number in range(50)})
+    redis.set(store.key("sw", "last-tick-activity"), 1_798_133_650_433)
+    answer = redis._one
+    received: list[int] = []
+
+    def sized(call: Any) -> Any:
+        found = answer(call)
+        received.append(len(str(found)))
+        return found
+
+    monkeypatch.setattr(redis, "_one", sized)
+    checks = join_checks.redis_checks(redis, "sw", "execution")
+    assert checks["redis_status"] is True
+    assert 13 <= sum(received) < 10_000
+
+
+def test_claim_probe_takes_a_one_minute_lease(monkeypatch):
+    from scripts.hive import join_checks
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     leases = []
     original = RedisStore.claim
     monkeypatch.setattr(RedisStore, "claim", lambda self, *args: leases.append(args) or original(self, *args))
-    assert join_checks.redis_checks(FakeRedis(decode_responses=True), "sw", "execution")["redis_claim"] is True
+    assert join_checks.redis_checks(StoreDouble(), "sw", "execution")["redis_claim"] is True
     assert leases == [("sw", "join-check-execution", "execution", 60_000)]
 
 
 def test_cheap_checks_pass_their_context_and_read_the_brain_overlay(tmp_path, monkeypatch):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
     from scripts.swarm import runtime
+    from tests.store_double import StoreDouble
 
     home = tmp_path / "home"
     home.mkdir()
@@ -187,7 +209,7 @@ def test_cheap_checks_pass_their_context_and_read_the_brain_overlay(tmp_path, mo
     monkeypatch.setattr(join_checks, "settings_ready", lambda context: seen.append(context) or True)
     context = {"home": str(home), "harness": "claude", "profile": "engineer", "pane": "pane", "transcript_dir": ""}
     report = {"context": context, "slug": "sw", "execution_id": "execution", "started_at": 1}
-    checks = join_checks.cheap(FakeRedis(decode_responses=True), report)
+    checks = join_checks.cheap(StoreDouble(), report)
     assert checks["brain"] is True
     assert checks["started_at"] is True
     assert checks["pane"] is False
@@ -196,10 +218,9 @@ def test_cheap_checks_pass_their_context_and_read_the_brain_overlay(tmp_path, mo
 
 
 def test_shared_login_join_checks_use_each_holders_chain_and_brain(tmp_path, monkeypatch):
-    from fakeredis import FakeRedis
-
     from scripts import master_claude_login as login
     from scripts.hive import join_checks
+    from tests.store_double import StoreDouble
 
     home = tmp_path / "login" / "claude"
     home.mkdir(parents=True)
@@ -223,7 +244,7 @@ def test_shared_login_join_checks_use_each_holders_chain_and_brain(tmp_path, mon
             "started_at": 1,
             "context": {"home": str(home), "profile": f"{slug}-base", "transcript_dir": str(tmp_path), "pane": "pane"},
         }
-        found = join_checks.cheap(FakeRedis(decode_responses=True), report)
+        found = join_checks.cheap(StoreDouble(), report)
         assert (found["profile"], found["brain"]) == (True, expected_brain)
 
 

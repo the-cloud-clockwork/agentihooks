@@ -12,9 +12,9 @@ from tests.doctor.test_active_telemetry import AGENT, LIMITS, NOW, _binding, _lo
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("watch-doctor", "/repo", 1, 0, state="drained", template="doctor"))
     return found
 

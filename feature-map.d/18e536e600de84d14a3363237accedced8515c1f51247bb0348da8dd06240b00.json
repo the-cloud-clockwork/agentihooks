@@ -5,7 +5,7 @@
   "behaviour": "The hub serves the Reconciler reactor on its own detached loop thread that a pass never joins, so a main lane pass returns within seconds while a reconciler poll is held and inbox wake, claim lives, hive loss and lifecycle each handle their events every pass; the detached loop's outcomes reach the next pass result and stopping the hub ends the loop; a detached reactor on standby is reported once per pass, and a hub without detached reactors starts no detached loop; a credential the ledger refuses to one detached reactor leaves a line, the others keep their turn and the loop goes on; stop keeps the lease of a detached poll still running after its bounded join, and a single pass hub serves its detached reactors inside the pass.",
   "seam": "scripts.hub.registry.configured and Registry detached group, scripts.hub.runner.HubRunner.run_once and HubRunner.stop, scripts.hub.runner.main --once",
   "tests": [
-    "tests/hub/test_runner.py::test_the_configured_hub_serves_the_reconciler_off_the_main_lane",
+    "tests/hub/test_runner.py::test_the_configured_hub_serves_no_reactor_on_the_main_lane",
     "tests/hub/test_runner.py::test_a_held_detached_poll_never_holds_a_main_lane_pass",
     "tests/hub/test_runner.py::test_stop_ends_the_detached_loop_and_its_outcomes_reach_a_pass",
     "tests/hub/test_runner.py::test_a_refused_ledger_credential_leaves_a_line_and_the_detached_loop_goes_on",

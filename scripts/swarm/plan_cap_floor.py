@@ -1,5 +1,6 @@
 """Planner cap floor: one planner seat while plan work is ready, and the default planner cap over a stored zero."""
 
+from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
 
@@ -20,18 +21,46 @@ def ceilings(caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
     return {**caps, donor: max(0, caps[donor] - 1), "plan": 1}
 
 
+def lane_held(config: SwarmConfig, lane: str) -> bool:
+    """Whether the stored cap of ``lane`` is a ceiling: the operator set it, or set the eng or ci cap, which holds
+    every lane."""
+    if lane == "plan":
+        return config.caps_pinned or config.plan_cap_held
+    if lane == autoscale.REVIEW:
+        return config.caps_pinned or config.review_cap_held
+    return lane in ("eng", "ci") and config.caps_pinned
+
+
 def held(config: SwarmConfig, caps: dict[str, int], demand: dict[str, int]) -> dict[str, int]:
-    """The autoscale ceilings, each at or under the stored cap once the operator pinned the caps; a stored zero plan
-    cap still yields the one plan seat ``ceilings`` grants while plan work is ready."""
-    if not config.caps_pinned:
-        return caps
-    stored = {
-        "eng": config.max_eng,
-        "ci": config.max_ci,
-        "plan": manual(config, demand).max_plan,
-        autoscale.REVIEW: config.max_review,
+    """The autoscale ceilings, each held lane at or under its stored cap; a stored zero plan cap still yields the one
+    plan seat ``ceilings`` grants while plan work is ready."""
+    return {
+        lane: min(value, _stored(config, lane, demand)) if lane_held(config, lane) else value
+        for lane, value in caps.items()
     }
-    return {lane: min(value, stored[lane]) if lane in stored else value for lane, value in caps.items()}
+
+
+def _stored(config: SwarmConfig, lane: str, demand: dict[str, int]) -> int:
+    return getattr(manual(config, demand) if lane == "plan" else config, f"max_{lane}")
+
+
+def within(config: SwarmConfig, demand: autoscale.Demand, live: dict[str, int]) -> autoscale.Demand:
+    """The ready work with each held lane counted only up to the seats its cap leaves, so autoscale gives the seats
+    past a cap to the other lanes instead of losing them."""
+    ready = {
+        lane: min(count, max(0, _stored(config, lane, demand) - live.get(lane, 0)))
+        if lane_held(config, lane)
+        else count
+        for lane, count in demand.items()
+    }
+    urgent = {lane: min(count, ready[lane]) for lane, count in demand.urgent.items()}
+    return autoscale.Demand(ready, urgent, demand.reserved, demand.max_agents)
+
+
+def bounded(config: SwarmConfig, demand: dict[str, int], ready: dict[str, int]) -> str:
+    """The reason text naming each lane whose ready work ``within`` cut to its cap, empty when it cut none."""
+    cut = [f"{lane} at {_stored(config, lane, demand)}" for lane, count in demand.items() if ready[lane] < count]
+    return f" Set caps hold {', '.join(cut)}." if cut else ""
 
 
 def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
@@ -39,6 +68,10 @@ def manual(config: SwarmConfig, demand: dict[str, int]) -> SwarmConfig:
     if config.max_plan or not demand.get("plan") or autoscale.reserved_of(demand):
         return config
     return replace(config, max_plan=1)
+
+
+def open_plans(tasks: Iterable[dict[str, Any]]) -> dict[str, int]:
+    return {"plan": sum(task.get("lane") == "plan" and task.get("state") == "open" for task in tasks)}
 
 
 def restored(config: SwarmConfig, changes: dict[str, Any] | None = None) -> dict[str, int]:
@@ -53,4 +86,4 @@ def restored(config: SwarmConfig, changes: dict[str, Any] | None = None) -> dict
 
 def restore(store: RedisStore, slug: str) -> None:
     """Write the default plan cap over a stored zero as the swarm starts."""
-    store.update(slug, **restored(store.config(slug)))
+    store.apply(slug, {}, restored(store.config(slug)))

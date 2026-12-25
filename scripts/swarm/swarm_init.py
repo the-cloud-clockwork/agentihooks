@@ -99,7 +99,7 @@ def seed(args: argparse.Namespace) -> dict:
     if args.content:
         return json.loads(Path(args.content).expanduser().read_bytes())
     title = plan_title(args.plan) or args.name.replace("-", " ")
-    return {"title": title, "overview": "", "phases": [{"title": title, "description": "", "planning": "auto"}]}
+    return {"title": title, "overview": "", "phases": [{"title": title, "description": ""}]}
 
 
 def rule(title: str, used=(), out: TextIO | None = None) -> None:

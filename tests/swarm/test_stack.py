@@ -14,7 +14,7 @@ from scripts.gates.verdicts import Verdicts
 from scripts.handoff import check as handoff_check
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import cli, dispatcher, stack
+from scripts.swarm import cli, dispatcher, publish_queue, stack
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -117,8 +117,8 @@ def parked(env, monkeypatch, tmp_path):
     ledger.rows["t1"].update({"depends_on": ["a", "b"], "branch": "eng-t1", "issue_url": ISSUE})
     ledger.updates = []
     update = ledger.update_task
-    ledger.update_task = lambda slug, task, fields, by="swarm", if_state=(): (
-        ledger.updates.append((task, fields, by)) or update(slug, task, fields, by, if_state)
+    ledger.update_task = lambda slug, task, fields, by="swarm", if_state=(), if_match=None: (
+        ledger.updates.append((task, fields, by)) or update(slug, task, fields, by, if_state, if_match)
     )
     ledger.comment = lambda slug, task, text, by: ledger.comments.append((slug, task, text, by))
     for name in ("state", "tasks", "comment", "update_task"):
@@ -599,6 +599,20 @@ def test_origin_source_control_is_the_github_port_of_a_checkout_origin(
     monkeypatch.setattr(stack, "shell", origin)
     assert stack.origin_source_control(tmp_path) == GitHubSourceControl("o/r", tmp_path, "dev")
     assert calls == [["git", "-C", str(tmp_path), "remote", "get-url", "origin"]]
+
+
+@pytest.mark.feature("refresh-job-no-checkout")
+def test_located_source_control_reads_a_named_repository_from_here_and_a_path_from_its_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.tick.adapters.github import GitHubSourceControl
+
+    monkeypatch.setattr(stack, "origin_key", {str(tmp_path / "checkout"): "github.com/o/checkout"}.__getitem__)
+    monkeypatch.chdir(tmp_path)
+    assert stack.located_source_control("o/r") == GitHubSourceControl("o/r", tmp_path, "dev")
+    assert stack.located_source_control(str(tmp_path / "checkout")) == GitHubSourceControl(
+        "o/checkout", tmp_path / "checkout", "dev"
+    )
 
 
 def test_a_port_refusal_reports_the_provider_output_else_the_exception_text() -> None:
@@ -1324,6 +1338,170 @@ def test_restack_registers_the_successor_branch_before_returning(stacked_repo):
     assert task["parked_on"] == []
 
 
+PULL = "https://github.com/org/repo/pull/7"
+
+
+def _descends(repo: Path, ancestor: str) -> bool:
+    done = subprocess.run(["git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, "HEAD"], timeout=10)
+    return done.returncode == 0
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize("lookup", ["github", "port"])
+def test_restack_keeps_the_open_pull_request_branch(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, lookup: str
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    ledger.rows["t1"].update({"pr_url": PULL, "repository_branches": {str(repo): "parked"}})
+    _git(repo, "fetch", "origin")
+    _git(repo, "branch", "--set-upstream-to=origin/parked")
+    if lookup == "github":
+        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked" if pull == PULL else "")
+    else:
+        pull = ChangeState(ChangeRef("org/repo", 7), "open", "", "", False, PULL, "parked", head_repository="org/repo")
+        monkeypatch.setattr(stack, "change", lambda found, refused: pull if found == PULL else None)
+    assert restack() == 0
+    task = ledger.rows["t1"]
+    assert task["branch"] == "parked"
+    assert task["branch_repo"] == str(repo.parent / "origin.git")
+    assert task["repository_branches"] == {str(repo): "parked"}
+    assert task["parked_on"] == []
+    assert _git(repo, "rev-parse", "--abbrev-ref", "@{upstream}") == "origin/parked"
+    assert _descends(repo, "origin/parked")
+    assert _descends(repo, "origin/dev")
+    assert _git(repo, "diff", "--name-only", "origin/dev", "HEAD") == "shared.txt"
+    assert (repo / "blocker.txt").read_text() == "second\n"
+    assert (repo / "shared.txt").read_text() == "task work\n"
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize("head", ["", "other"])
+def test_restack_without_a_pull_request_on_the_recorded_branch_records_the_successor_branch(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, head: str
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    if head:
+        ledger.rows["t1"]["pr_url"] = PULL
+        monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: head)
+    _git(repo, "fetch", "origin")
+    _git(repo, "branch", "--set-upstream-to=origin/parked")
+    assert restack() == 0
+    task = ledger.rows["t1"]
+    assert task["branch"] == "finisher"
+    assert task["repository_branches"] == {str(repo): "finisher"}
+    assert subprocess.run(["git", "-C", str(repo), "rev-parse", "@{upstream}"], capture_output=True).returncode != 0
+    assert not _descends(repo, "origin/parked")
+    assert _git(repo, "rev-parse", "HEAD^") == _git(repo, "rev-parse", "origin/dev")
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize(
+    ("command", "message"),
+    [
+        (["git", "merge"], "cannot join the pull request branch"),
+        (["git", "branch", "--set-upstream-to=origin/parked"], "cannot track the pull request branch"),
+    ],
+)
+def test_restack_reports_a_pull_request_branch_it_cannot_keep(
+    stacked_repo: Parked,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: list[str],
+    message: str,
+) -> None:
+    _, ledger, _, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    real_shell = stack.shell
+
+    def failed(argv: list[str]) -> subprocess.CompletedProcess[str]:
+        if argv[: len(command)] == command:
+            return subprocess.CompletedProcess(argv, 1, stdout="", stderr="git failure\n")
+        return real_shell(argv)
+
+    monkeypatch.setattr(stack, "shell", failed)
+    capsys.readouterr()
+    assert restack() == 1
+    assert capsys.readouterr().err == f"swarm: {message}: git failure\n"
+    assert ledger.updates == []
+    assert ledger.rows["t1"]["parked_on"] == ["a"]
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+@pytest.mark.parametrize("advanced", [True, False])
+def test_restack_after_a_conflict_keeps_only_the_pull_request_branch_it_started_from(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], advanced: bool
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    _git(repo, "switch", "dev")
+    (repo / "shared.txt").write_text("integration work\n")
+    _git(repo, "commit", "-am", "Integration work")
+    _git(repo, "push", "origin", "dev")
+    _git(repo, "switch", "finisher")
+    assert restack() == 1
+    if advanced:
+        late = _git(repo, "commit-tree", "parked^{tree}", "-p", "parked", "-m", "Late work")
+        _git(repo, "push", "origin", f"{late}:parked")
+    (repo / "shared.txt").write_text("resolved task work\n")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "-c", "core.editor=true", "rebase", "--continue")
+    before = _git(repo, "rev-parse", "HEAD")
+    capsys.readouterr()
+
+    assert restack() == int(advanced)
+
+    assert (repo / "shared.txt").read_text() == "resolved task work\n"
+    if advanced:
+        assert capsys.readouterr().err == (
+            "swarm: the pull request branch parked changed during the restack; use a worktree cut from it again\n"
+        )
+        assert _git(repo, "rev-parse", "HEAD") == before
+        assert ledger.updates == []
+        assert ledger.rows["t1"]["parked_on"] == ["a"]
+    else:
+        assert _descends(repo, "origin/parked")
+        assert ledger.rows["t1"]["branch"] == "parked"
+        assert ledger.rows["t1"]["parked_on"] == []
+
+
+@pytest.mark.feature("swarm-restack-keeps-pull-request-branch")
+def test_restack_retried_after_a_failed_ledger_write_keeps_the_resolved_conflict(
+    stacked_repo: Parked, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, ledger, repo, _ = stacked_repo
+    ledger.rows["t1"]["pr_url"] = PULL
+    monkeypatch.setattr(publish_queue, "open_head", lambda remote, pull: "parked")
+    _git(repo, "switch", "dev")
+    (repo / "shared.txt").write_text("integration work\n")
+    _git(repo, "commit", "-am", "Integration work")
+    _git(repo, "push", "origin", "dev")
+    _git(repo, "switch", "finisher")
+    assert restack() == 1
+    (repo / "shared.txt").write_text("resolved task work\n")
+    _git(repo, "add", "shared.txt")
+    _git(repo, "-c", "core.editor=true", "rebase", "--continue")
+    resolved = _git(repo, "rev-parse", "HEAD")
+    write = ledger.update_task
+
+    def refused(*args: object, **kwargs: object) -> None:
+        raise SwarmError("ledger refused the write")
+
+    monkeypatch.setattr(ledger, "update_task", refused)
+    assert restack() == 1
+    assert ledger.rows["t1"]["parked_on"] == ["a"]
+    monkeypatch.setattr(ledger, "update_task", write)
+
+    assert restack() == 0
+
+    assert _git(repo, "rev-parse", "HEAD^1") == resolved
+    assert _git(repo, "rev-parse", "HEAD^2") == _git(repo, "rev-parse", "origin/parked")
+    assert (repo / "shared.txt").read_text() == "resolved task work\n"
+    assert ledger.rows["t1"]["branch"] == "parked"
+    assert ledger.rows["t1"]["parked_on"] == []
+
+
 def test_restack_finds_a_parked_branch_kept_only_in_the_local_checkout(stacked_repo):
     _, ledger, repo, _ = stacked_repo
     _git(repo, "push", "origin", "--delete", "parked")
@@ -1397,7 +1575,11 @@ def test_restack_conflict_lists_files_and_keeps_parked_state(stacked_repo, capsy
     assert ledger.rows["t1"]["stacked_base"] == base
     assert ledger.updates == []
     saved = json.loads((repo / _git(repo, "rev-parse", "--git-path", "agentihooks-restack.json")).read_text())
-    assert saved == {"context": ["sw", "t1", "finisher", base], "onto": _git(repo, "rev-parse", "origin/dev")}
+    assert saved == {
+        "context": ["sw", "t1", "finisher", base],
+        "onto": _git(repo, "rev-parse", "origin/dev"),
+        "parked": _git(repo, "rev-parse", "origin/parked"),
+    }
 
 
 def _task_repo(tmp_path, monkeypatch):

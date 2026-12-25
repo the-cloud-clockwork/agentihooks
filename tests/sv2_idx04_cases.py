@@ -10,7 +10,7 @@ from hooks.memory.catalog import Catalog
 from hooks.memory.embeddings import EmbeddingModel, TransientEmbeddingError
 from hooks.memory.index_worker import IndexWorker, Limits, Target
 from hooks.memory.search import SessionSearch, relevance, tokens
-from tests.sv2_idx02_cases import Session, refusal
+from tests.sv2_idx02_cases import Session, own, refusal
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/session-search.json"
 EVIDENCE_CLASS = (
@@ -47,7 +47,8 @@ def embedder(inputs, name="model", down=False):
 
 
 def session_inputs(inputs, item):
-    keys = ("session_uid", "source_generation", "origin")
+    own(item, item["project"])
+    keys = ("session_uid", "sent_uid", "source_generation", "origin")
     fields = {key: item[key] for key in keys}
     projects = {**inputs["grant"], "projects": [item["project"]]}
     return {**inputs, **fields, "parent_session_uid": None, "grant": projects}

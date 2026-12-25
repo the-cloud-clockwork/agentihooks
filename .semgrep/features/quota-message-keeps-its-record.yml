@@ -1,0 +1,35 @@
+rules:
+  - id: feature-quota-message-keeps-its-record
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, every quota message an agent gets keeps a record of its account, window and percent used, so
+      a refresh is told and the next real warning is sent again: a hook directive, an early warning and a Fable block
+      call quota_refresh.told, and a swarm quota item carries ref=quota_refresh.order_ref(...).
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: render(...)
+              - pattern: _warning_text(...)
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                quota_refresh.told(...)
+                ...
+      - patterns:
+          - pattern: raise BlockAction($REASON)
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                quota_refresh.told(...)
+                ...
+      - patterns:
+          - pattern: $INBOX.send("swarm", ...)
+          - pattern-not: $INBOX.send("swarm", ..., ref=quota_refresh.order_ref(...), ...)
+    paths:
+      include:
+        - /hooks/context/quota_policy.py
+        - /hooks/context/quota_usage.py
+        - /scripts/swarm/quota_notice.py
+        - /scripts/swarm/quota_handoff.py
+        - '*.test.py'

@@ -537,6 +537,11 @@ A kept step (`kept=True`), such as `status publish`, waits at most its own
 budget for the steps it needs and runs even when one of them was dropped,
 unless the pass ended before it started.
 
+`orphans` is kept too. It is the only step that frees a claimed task whose
+agent has no store record, so a `reap` cut at the end of the critical lane no
+longer leaves such tasks claimed. It may run beside that reap, which is why
+every reopen names the claimant and claim generation the pass read.
+
 While it waits, the dependent holds no pass worker; see the last paragraphs of
 [Pass executors](#pass-executors). Each handed off step is tracked on the
 active `scripts.tick.pool.Pass`:
@@ -731,10 +736,9 @@ plus `orphans`. Three steps need exactly that set:
 
 `registry.latest_start(name, steps)` follows the longest needs path to a step
 and sums the floors on that path, or the budget of a step that declares no
-floor. `SPAWN_START_S` is 40 seconds, `CRITICAL_S` less
-`scripts.tick.pool.SPAWN_RESERVE_S`. `tests/tick/test_budgets.py` builds
-`settle` with only its seven prerequisites and asserts a latest start of 22
-seconds, the `reap` floor, below `SPAWN_START_S` whatever the live budgets.
+floor. `tests/tick/test_budgets.py` builds `settle` with only its seven
+prerequisites and asserts a latest start of 22 seconds, the `reap` floor, below
+forty seconds whatever the live budgets.
 This bounds when a step that needs the set can start once each prerequisite
 finishes or is left behind by its budget; it does not bound that step's
 completion.
@@ -743,6 +747,27 @@ The flat pass graph keeps a barrier between each site and the next (see
 [The flat pass graph](#the-flat-pass-graph)), so unrelated earlier sites can
 still add waiting time. Forty seconds is a prerequisite graph bound, not a
 measured wall time guarantee for the pass.
+
+### The time held back for dispatch seat
+
+`scripts.tick.pool.RESERVE_SHARES` holds back the last twentieth of the
+critical lane, three of its sixty seconds, for `dispatch seat`. Every step it
+needs, directly or through another, `quota notice` among them, runs against the
+lane less those seconds. One cut there does not drop `dispatch seat`, which
+then runs on the last stored quota decision. It is a kept step as well, so it
+also runs when another placing step holds the one placement worker until after
+the lane ended. `settle` has no such reserve and is not kept: it marks an empty
+swarm drained, so it runs only when the steps it needs ended.
+
+`quota notice` reads its inputs under the host placement lock, computes without
+it and takes it again to store the decision. It reads once more only when a seat
+was placed in between. When its time ends during a reading, it lets go of the
+lock at once and the late reading ends alone, so the placing steps that wait for
+the lock go on.
+
+The ledger comment about a changed decision goes out after the lock is let go,
+timed as the row `quota comment` inside the step. A comment that fails is
+printed and dropped, and the step goes on.
 
 ### The flat pass graph
 
@@ -1165,12 +1190,12 @@ files a pull request selects) of the Tests workflow run pytest with these per
 test limits:
 
 ```text
---timeout=60 --timeout-method=thread -o faulthandler_timeout=45
+--timeout=60 --timeout-method=thread
 ```
 
-At 45 seconds faulthandler prints the stack of every thread and the test runs
-on. At 60 seconds pytest-timeout prints the stacks again and ends the worker
-process, so pytest-xdist reports the worker crashed and the test fails.
+At 60 seconds pytest-timeout ends the worker process, so pytest-xdist names the
+test, reports the worker crashed and the test fails. The stacks pytest-timeout
+prints in a worker do not reach the job log.
 `pyproject.toml` sets no per test limit, so a local run has none.
 
 Before the split, one test replayed all fifteen scenarios through both entry
@@ -1208,12 +1233,12 @@ and placement steps are in bold; the others hold steps from other changes.
 | 6 | `drained resume` | After the masters | sleeping, drained resume |
 | 7 | `tasks` | After `drained resume` | orphans |
 | 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, release alert, [fleet red notice](fleet-red-notice.md) (slow lane), autoscaler alert (slow lane) |
-| 9 | **`task passes`** | After `reopen passes` | run window, verification notices, size pass, grouping release, dispatcher group |
+| 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release |
 | 10 | `place` | First line inside the placing lock | |
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
 | 13 | `master seats` | Inside the placing lock, only when the swarm is not sleeping | master down, tick master, master scale, seat alarm |
-| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement so a pending dispatcher trigger takes the next free hive slot | dispatch seat, expert seats |
+| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement. Each step reserves its seat, the dispatcher's or that of an expert lineage, and starts the launch in a detached child, which takes a free hive slot | dispatch seat, expert seats |
 | 15 | **`placement`** | Last site inside the placing lock, only when the swarm is not sleeping | rank pass, bottleneck remedy |
 | 16 | `master watch` | After the placing lock | night watch, master alarm |
 | 17 | `close` | Last line of the pass | conversations, session models, handoff transfers, **settle**, **close space** |
@@ -1225,7 +1250,7 @@ The group order and the context each site hands its steps are covered in
 
 Each step makes the same call with the same arguments, through `skip_refused`,
 as the hand written line it replaced. The call looks the module up on the tick
-module (`tick.claim_hold`, `tick.bottleneck_remedy`), so a test
+module (`tick.bottleneck_remedy`), so a test
 that patches one of those names on `scripts.swarm.tick` reaches the step. Where the old line carried a condition,
 the step checks it and returns no actions when it does not hold.
 
@@ -1234,10 +1259,8 @@ the step checks it and returns no actions when it does not hold.
 | Step | Call |
 | --- | --- |
 | run window | `run_window.step` |
-| verification notices | `claim_hold.verification_notices` |
 | size pass | `tasks.size_writes` returns a `sizes` task write per task `difficulty.sizes` sizes, applied by `tasks.task_writer` only while the task is still unsized |
-| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds stopped, applied by `tasks.group_writer` only while the lead still holds the members it read |
-| dispatcher group | `dispatcher.group` |
+| grouping release | `tasks.release_writes` returns a `groups` write per lead `grouping.releases` finds without an agent, applied by `tasks.group_writer` only while the lead still holds the members it read |
 
 ### Placement (`scripts.tick.steps.place`)
 
@@ -1248,7 +1271,7 @@ the step checks it and returns no actions when it does not hold.
 | `placement` | bottleneck remedy | `bottleneck_remedy.step` |
 
 The placement sites launch only seats: the `master seats` steps place the
-master through `seat_spawn.place`, the `dispatch seat` step launches the
+master through `seat_spawn.place`, the `dispatch seat` step starts the
 dispatcher seat and the `expert seats` step keeps one expert on the seat of
 each running [expert lineage](expert-lineage.md). A new lane agent comes from the hub: hives pull lane work and
 the hub admits each launch, see
@@ -1256,6 +1279,28 @@ the hub admits each launch, see
 The one tick step that starts a lane agent is `recover outages` in the
 `agents` group, which restarts a dead agent in its own lane from its handoff
 through `resume.recover_outages`.
+
+The `dispatch seat` step starts the dispatcher as `master scale` starts a
+numbered master, with `seat_launch.start`: it reserves the seat, starts a
+detached child and returns, so a slow launch does not hold the placement lock.
+While the seat is reserved a pass starts no second dispatcher and neither wakes
+nor ends the seat. The next pass prints the child's line, such as `spawned
+dispatcher` or `dispatcher spawn failed`, and starts a failed launch again. The
+child writes its output to `seat-launch.log` in the swarm's folder.
+
+The `expert seats` step starts each expert the same way. While a lineage's seat
+is reserved, a pass starts no second expert for it and does not end the one that
+is starting. The child places nothing when the lineage ended, or the swarm was
+paused or fell into panic, after the pass started it.
+
+The `reap` step counts no starting agent lost while its seat is reserved, so a launch
+longer than the start grace of six minutes keeps its record and its seat.
+
+The `slave-seats`, `master scale`, `dispatch seat` and `expert seats` steps read the lines of
+their launches with `launch_lines.reporting` and return the removal of those
+lines as a write. The engine applies it only when the pass takes the step's
+return, so a step that fails or is given up at its budget leaves the lines for
+the next pass.
 
 ### Close (`scripts.tick.steps.tasks`)
 
@@ -1388,7 +1433,7 @@ lives in `scripts.tick.steps.tasks`.
 
 Each step reads the pass state and leaves it as read. `difficulty.sizes(doc)`
 yields each unsized open task's fields (at most `PER_TICK`, five, per pass);
-`grouping.releases(slug, store, doc)` returns each stopped lead with the reason
+`grouping.releases(slug, store, doc)` returns each lead no agent delivers with the reason
 and its members; `fleet_red.holds` returns new holds, lifted marks and listing
 saves; `dispatcher.rank_decision` returns one `Ranking`;
 `phases.phase_changes(doc)` returns `PhaseChange` items projected from the pass
@@ -1506,7 +1551,8 @@ The server answers each case this way:
 | Any key other than `op`, `id`, `by`, `item` and `if_match` | Rejected before apply: `task_ungroup takes only an id, by, an item tasks/<lead id> and an if_match` |
 
 The API schema lists `if_match` among the `task_ungroup` fields, so the HTTP
-ledger API accepts the same body. `task_group` takes no guard.
+ledger API accepts the same body. The ledger refuses `task_group`: nothing groups
+tasks any more, and the release step ends the groups still stored.
 
 The guard is covered by `tests/swarm_ledger/test_task_group.py` (release on a
 match, refusal after a concurrent regroup, malformed guards),
@@ -1638,6 +1684,18 @@ exception leaves the pass at the same place the hand written call raised it.
 actions, as before; only what it lets through reaches the box. The agent steps
 in `close` are not wrapped, so they always run, and an error there is recorded
 by the engine and does not leave the pass.
+
+The steps `master loop`, `focus id push` and `deliver pending scope` keep what
+they have not sent. They are registered through `host.resumed` inside
+`host.held`: a `TimeoutError` raised once the step deadline has expired is not
+stored. The step logs `left <step> unfinished`, the pass stays successful and
+the next pass sends the rest. Any other exception, a `TimeoutError` with time
+left included, is stored and fails the pass. A timeout inside the send of the
+master loop logs `could not send the master loop duties` instead; the pass
+stays successful there too and the window stays open for the next one. That
+pass sends the same item id again and closes the window when the stored item
+sits at any seat of the swarm, since the master pool may have given it to
+another master or its slave.
 
 ## Adding a step
 

@@ -1,0 +1,12 @@
+{
+  "id": "lab-worker-image-holds-the-static-tools",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-sandbox-tools",
+  "behaviour": "The CI lab worker image build fails before it publishes when semgrep or helm does not run as the runner user on a static unit's search path with a writable temporary home.",
+  "seam": "docker/ci-lab/smoke.sh run against a fake docker, with its image checks run against fake tools",
+  "tests": [
+    "tests/test_ci_lab_image.py::test_the_image_checks_run_semgrep_and_helm_with_a_writable_temporary_home",
+    "tests/test_ci_lab_image.py::test_the_image_checks_refuse_an_image_without_semgrep_or_helm"
+  ],
+  "rules": []
+}

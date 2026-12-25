@@ -56,13 +56,12 @@ env, run = test_cli.env, test_cli.run
 @pytest.fixture(autouse=True)
 def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     """The real seat cron hooks, over one fake scheduler and swarm store per test in place of this host's."""
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler.core import Scheduler
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     for name, hook in HOOKS.items():
         monkeypatch.setattr(seat_crons, name, hook)
     monkeypatch.setattr(
@@ -457,7 +456,9 @@ def test_a_fresh_home_keeps_every_carried_duty_cron_and_reports_what_it_lacks(
     assert schedules() == sorted([*ALWAYS, *DUTIES])
     assert {view["expression"]: view["id"] for view in aimed() if view["expression"] in kept} == kept
     where = duties(env)
-    assert f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled {where.email}" in err
+    assert (
+        f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled progress email of repo" in err
+    )
     assert f"warning: the master seat crons of sw keep the {RESOURCES} cron without {where.resources}" in err
 
 
@@ -572,7 +573,7 @@ def test_an_email_state_without_an_explicit_off_keeps_the_live_email_cron(
     assert run(SLUG, "start") == 0
     assert [view["id"] for view in aimed() if view["expression"] == EMAIL] == [hand]
     assert (
-        f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled {where.email}"
+        f"warning: the master seat crons of sw keep the {EMAIL} cron without an enabled progress email of repo"
         in capsys.readouterr().err
     )
 

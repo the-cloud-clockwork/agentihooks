@@ -82,7 +82,7 @@ def case_b():
 
 
 def case_c():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     store, agent, remote, local, service, clock = _fixture()
     command = request(agent, Action.DETACH)
@@ -96,7 +96,7 @@ def case_c():
     accepted = service.execute("fixture", command, "")
     intermediate = store.operation_journal.records("fixture")[0].phase.value
     snapshot = store.export("fixture")
-    restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    restored = RedisStore(StoreDouble())
     restored.restore("fixture", snapshot)
     clock["now"] = 1
     remote.apply_operation = apply

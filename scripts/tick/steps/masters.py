@@ -12,6 +12,7 @@ from typing import Any
 
 from scripts.swarm import (
     dispatch_seat,
+    launch_lines,
     lifetime,
     master_alarm,
     master_lock,
@@ -22,9 +23,10 @@ from scripts.swarm import (
     operator_grace,
     tick_master,
 )
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import LedgerOffline
-from scripts.swarm.store import AgentRecord, RedisStore
-from scripts.swarm_v2 import master_scale, master_seat_alarm
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
+from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -159,9 +161,10 @@ def _seat_alarm(tick: Any, get: Get) -> Any:
 
 
 def _dispatch_seat(tick: Any, get: Get) -> Any:
+    """Run the dispatcher seat with the pass's sleeping answer, None when the sleeping step left none."""
     if tick.panic.state(get("store"), get("slug")) is not None:
         return []
-    return tick.skip_refused(
+    return tick.skip_dropped(
         SEAT.dispatch_seat.run,
         get("slug"),
         get("config"),
@@ -169,7 +172,7 @@ def _dispatch_seat(tick: Any, get: Get) -> Any:
         get("runtime"),
         get("doc"),
         get("now_ms"),
-        get("sleeping"),
+        get("sleeping") if "sleeping" in get(BOX) else None,
     )
 
 
@@ -324,12 +327,13 @@ STEPS = (
         placing=True,
         feature="tick-master-launch-detached",
     ),
-    CallStep(
+    tasks.WriteStep(
         "master scale",
         SEATS,
-        _held(_master_scale),
-        RESUMED,
-        pass_domains("config", "doc"),
+        _held(launch_lines.launching(_master_scale)),
+        writes=frozenset({launch_lines.domain(MASTER)}),
+        needs=RESUMED,
+        reads=pass_domains("config", "doc"),
         kept=True,
         placing=True,
         feature="master-fill-launch-detached",
@@ -344,13 +348,16 @@ STEPS = (
         placing=True,
         feature="kept-placing-steps-first-on-the-placement-worker",
     ),
-    CallStep(
+    tasks.WriteStep(
         "dispatch seat",
         DISPATCH,
-        _held(_dispatch_seat),
-        RESUMED | {"sleeping", "quota notice"},
-        pass_domains("config", "doc", "sleeping"),
+        _held(launch_lines.launching(_dispatch_seat)),
+        writes=frozenset({launch_lines.domain(dispatch_seat.LANE)}),
+        needs=RESUMED | {"sleeping", "quota notice"},
+        reads=pass_domains("config", "doc", "sleeping"),
+        kept=True,
         placing=True,
+        feature="dispatch-seat-launch-detached",
     ),
     CallStep(
         "night watch",
@@ -382,13 +389,20 @@ def _slave_seats(tick: Any, get: Get) -> Any:
     )
 
 
-SLAVE_SEATS = CallStep(
+SLAVE_SEATS = tasks.WriteStep(
     "slave-seats",
     SEATS,
-    _slave_seats,
+    launch_lines.launching(_slave_seats),
     needs=RESUMED,
     reads=pass_domains("config", "doc") | {Domain("slave-respawn"), Domain("master-revive")},
-    writes=frozenset({Domain("slave-respawn"), Domain("master-down"), Domain("master-revive")}),
+    writes=frozenset(
+        {
+            Domain("slave-respawn"),
+            Domain("master-down"),
+            Domain("master-revive"),
+            launch_lines.domain(SLAVE),
+        }
+    ),
     lane=Lane("tick"),
     effects=frozenset({"coordination", "inbox", "ledger", "runtime", "processes", "source_control"}),
     feature="slave-seat-launch-detached",
@@ -428,6 +442,8 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             placement=record.placement,
             route_kind=record.route_kind,
         )
+        if record.launched_at:
+            adopted = replace(adopted, launched_at=relaunched_at(record, record.started_at))
     else:
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]
         adopted = tick.placed_record(fresh, runtime.recover(name))
@@ -461,7 +477,7 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
     forced = forced or bool(pending.get("task", {}).get("forced"))
     if any(m.state != "finished" for m in masters) or tick.master_start.blocked(pending, now_ms):
         return []
-    if any(m.name in runtime.live_names() for m in masters):
+    if finished_seats.end(store, slug, runtime, masters, now_ms):
         return ["the old master is still running, waiting for it to end before starting the next"]
     if refused := tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
         return master_refusals.record(store, slug, tick.MASTER, refused, now_ms)
@@ -506,16 +522,8 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
 
     try:
         record, placed = tick.seat_spawn.place(slug, config, store, runtime, tick.MASTER, now_ms, prepare)
-    except tick.seat_spawn.SeatFailed as spawn_failure:
-        exc, record = spawn_failure.error, spawn_failure.record
-        store.drop_agent(slug, record.name)
-        if tick.seat_spawn.room_refused(exc):
-            tick.transfers.detach(store, slug, record)
-            tick.master_start.withdraw(store, slug, pending)
-            return master_refusals.record(store, slug, tick.MASTER, f"the master waits: {exc}", now_ms)
-        tick.transfers.failed(store, slug, record)
-        tick.affinity.failed(store, slug, str(exc))
-        return tick.master_start.failed(store, slug, f"master spawn failed: {exc}", now_ms)
+    except tick.seat_spawn.SeatFailed as failure:
+        return _launch_failed(slug, store, runtime, failure, launched != {}, pending, now_ms)
     tick.affinity.placed(store, slug, placed.harness)
     tick.master_move.placed(store, slug)
     record = tick.placed_record(record, placed)
@@ -527,6 +535,28 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         store.clear_handoff(slug, tick.MASTER)
     store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
     return [f"spawned master {record.name}", *tick.master_move.account_moved(slug, launched, record)]
+
+
+def _launch_failed(
+    slug: str, store: Any, runtime: Any, failure: Any, spawning: bool, pending: dict[str, Any], now_ms: int
+) -> list[str]:
+    """Settle a failed front door launch: keep the starting record when its spawn call was made and its session may
+    live, else drop it."""
+    from scripts.swarm import master_launch
+
+    exc, record = failure.error, failure.record
+    no_room = tick.seat_spawn.room_refused(exc)
+    if spawning and not no_room and tick.seat_spawn.may_live(runtime, record.name):
+        store.redis.hdel(store.key(slug, "launch-assignments"), tick.MASTER)
+        return [master_launch.KEPT.format(name=record.name, error=exc)]
+    store.drop_agent(slug, record.name)
+    if no_room:
+        tick.transfers.detach(store, slug, record)
+        tick.master_start.withdraw(store, slug, pending)
+        return master_refusals.record(store, slug, tick.MASTER, f"the master waits: {exc}", now_ms)
+    tick.transfers.failed(store, slug, record)
+    tick.affinity.failed(store, slug, str(exc))
+    return tick.master_start.failed(store, slug, f"master spawn failed: {exc}", now_ms)
 
 
 def _retire_master(slug: Any, store: Any, runtime: Any, master: Any, now_ms: Any) -> Any:
@@ -622,7 +652,9 @@ def respawn_seat(
     config = store.config(slug)
     if seat == tick.MASTER:
         return _respawn_front(slug, config, store, runtime, now_ms, drop or partial(store.drop_agent, slug), True)
-    if tick.seat_address(slug, seat) in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
+    address = tick.seat_address(slug, seat)
+    finished_seats.end(store, slug, runtime, [a for a in store.agents(slug) if a.seat == address], now_ms)  # pyright: ignore[reportUnknownMemberType]
+    if address in master_fill.taken_seats(store, slug, runtime.live_names()):  # pyright: ignore[reportUnknownMemberType]
         return []
     payload = master_fill._assignment(store, slug, seat, doc)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
     return [master_fill.launch(slug, config, store, runtime, seat, payload, now_ms)]  # pyright: ignore[reportUnknownMemberType]
@@ -697,7 +729,7 @@ registry.register(
         needs=RESUMED,
         reads=CONFIG,
         writes=frozenset(),
-        lane=Lane("tick"),
+        lane=Lane("slow"),
         effects=frozenset({"coordination", "inbox"}),
         feature="seat-crons-swarm-document",
     )

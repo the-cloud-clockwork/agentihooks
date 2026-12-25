@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__github_states:27222ab054bd75a2cf258e96597ee8fa083ab8c7f58fe79dea91f5e7328f5ad7": {
+    "reader": "standards-reader (code-reviewer sub agent)",
+    "reason": "Independent Standards ruling on Tests 47201447332 at e804333b0: the cast runs only after the isinstance dict check in the same and chain and is an identity at runtime, so the state read is unchanged."
+  }
+}

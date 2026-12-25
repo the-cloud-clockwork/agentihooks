@@ -253,6 +253,24 @@ def test_the_hub_credential_serves_every_hive_exit_subject() -> None:
     assert "swarm.>" in claims["pub"]["allow"]
 
 
+@pytest.mark.feature("master-google-grant")
+@pytest.mark.parametrize("scope", ["unscoped", "scoped"])
+def test_a_member_credential_asks_for_a_master_grant_only_as_its_own_hive(
+    signer: nats_grant.Signer, scope: str
+) -> None:
+    assert _publish_refusals(signer, _member(signer, scope), "grants.rig.m1", "grants.rig.h2") == [
+        'nats: permissions violation for publish to "grants.rig.h2"'
+    ]
+
+
+@pytest.mark.feature("master-google-grant")
+def test_the_hub_credential_serves_every_grant_subject_and_keeps_its_bucket() -> None:
+    claims = nats_grant.controller_claims()
+
+    assert "grants.*.*" in claims["sub"]["allow"]
+    assert "$KV.hub-master-grants.>" in claims["pub"]["allow"]
+
+
 def _refused(signer: nats_grant.Signer, credentials: str) -> list[str]:
     import asyncio
 
@@ -897,6 +915,7 @@ def test_a_member_credential_carries_exactly_the_hive_member_claims() -> None:
         *(f"$JS.API.STREAM.MSG.GET.KV_{bucket}" for bucket in buckets),
         "slots.*.m1",
         "exits.*.m1",
+        "grants.*.m1",
         "$KV.scheduler-m1.>",
         "$JS.API.STREAM.INFO.KV_scheduler-m1",
         "$JS.API.STREAM.MSG.GET.KV_scheduler-m1",

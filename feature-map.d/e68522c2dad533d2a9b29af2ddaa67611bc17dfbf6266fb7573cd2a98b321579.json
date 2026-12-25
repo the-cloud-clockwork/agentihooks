@@ -1,0 +1,13 @@
+{
+  "id": "master-loop-confirms-pooled-item",
+  "origin": "regression",
+  "ordered_at": "2026-12-24",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-loop-pool-address",
+  "behaviour": "When the master loop step ends after its send and the master pool gives the item to another live master or that master's slave, the next pass confirms the stored item at any seat of the same swarm, open or closed, marks the window once and sends the next window's duties; the same item at an address outside the swarm, or another item under its id, leaves the window open.",
+  "seam": "scripts.swarm.master_loop.deliver, observed through the registered tick step master loop",
+  "tests": [
+    "tests/tick/steps/test_master_loop.py::test_a_retry_confirms_the_item_the_pool_gave_another_master_once_and_the_next_window_still_sends",
+    "tests/swarm/test_slave_inbox_routing.py::test_deliver_accepts_its_own_item_at_any_seat_of_the_swarm_only",
+    "tests/swarm/test_fresh_checks.py::test_the_master_loop_check_fails_once_an_item_at_another_master_is_refused"
+  ]
+}

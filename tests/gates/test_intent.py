@@ -471,9 +471,11 @@ class TestState:
         missing = intent.state_of(DOC, {**DOC["tasks"][0], "workspace": "/nonexistent/x"}, PR)
         assert missing["proof_notes"] == ""
 
-    def test_a_task_with_no_phase_has_empty_phase_fields(self):
+    @pytest.mark.feature("intent-check-task-without-phase")
+    def test_a_task_with_no_phase_is_judged_on_its_own_text(self) -> None:
         state = intent.state_of({**DOC, "phases": []}, DOC["tasks"][0], PR)
-        assert (state["phase"], state["phase_intent"]) == ("", "")
+        assert (state["phase"], state["phase_intent"]) == (state["task"], state["task_text"])
+        assert state["task_text"]
 
     @pytest.mark.parametrize(
         "body,expected,draft",

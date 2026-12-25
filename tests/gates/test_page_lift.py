@@ -26,9 +26,9 @@ LONG = "x" * 400
 
 
 def saved():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/r", 1, 0))
     store.put_agent(SLUG, AgentRecord(name=ME, lane="eng", task=TASK))
     return store

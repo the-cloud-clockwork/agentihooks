@@ -568,7 +568,7 @@ class TestUserEnvManifest:
         assert "CREDENTIAL_GUARD_ENABLED" in defaults
         assert "OTEL_HOOKS_ENABLED" in defaults
         assert "VOICE_SERVICE_URL" in defaults
-        assert defaults["MCP_STATELESS_HTTP"] == "false"
+        assert defaults["MCP_STATELESS_HTTP"] == "true"
         assert defaults["BROADCAST_CRITICAL_ON_PRETOOL"] == "false"
         assert defaults["BROADCAST_PRETOOL_MIN_SEVERITY"] == "critical"
         foreign = {

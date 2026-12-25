@@ -1,0 +1,10 @@
+{
+  "id": "mcp-server-instructions",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "The server greets a caller with the instructions of its own home, else those of the package, cut at 2,000 characters and with a first paragraph of at most 512, on both protocol revisions.",
+  "seam": "an MCP client's handshake with hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_the_greeting_is_the_callers_own_else_the_packages_on_either_protocol"
+  ]
+}

@@ -6,7 +6,7 @@ import re
 import tempfile
 from pathlib import Path
 
-from hooks.memory.api.ingest import Grant
+from hooks.memory.api.ingest import Grant, owned
 from hooks.memory.catalog import ArchiveEntry, Catalog
 
 LEGACY_PREVIEW_CHARS = 4000
@@ -80,11 +80,11 @@ def _verified(store, entry: dict) -> bytes:
     return data
 
 
-def _readable(catalog, grant, domain: str, session_uid: str) -> tuple[dict, list[dict]]:
+def _readable(catalog: Catalog, grant: Grant, domain: str, session_uid: str) -> tuple[dict, list[dict]]:
     if domain != grant.corpus:
         raise EvidenceRefused(FORBIDDEN)
     found = catalog.session(domain, session_uid)
-    if found is None or found["state"] != "retained":
+    if found is None or found["state"] != "retained" or not owned(session_uid, grant.projects):
         raise EvidenceRefused(UNAVAILABLE)
     sources = []
     for source in catalog.sources(domain, session_uid):

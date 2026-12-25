@@ -5,6 +5,7 @@ import shutil
 import sys
 import zipfile
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -70,10 +71,31 @@ def passed_legs(folder: Path) -> list[int]:
     return passed
 
 
-def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
-    from scripts import ci_dev_reuse
+def _record(evidence: Path, run: dict[str, Any]) -> dict[str, Any]:
+    from scripts import ci_reuse
 
-    record = ci_dev_reuse._record(evidence, candidate)  # pyright: ignore[reportPrivateUsage]
+    folder = evidence / str(run["id"])
+    record = ci_reuse._proof(folder / "proof.zip")  # pyright: ignore[reportPrivateUsage]
+    jobs = ci_reuse._lines(folder / "jobs.jsonl")  # pyright: ignore[reportPrivateUsage]
+    producer = "reuse"
+    if run["event"] == "merge_group" and not any(
+        job["name"] == "reuse" and job["conclusion"] == "success" for job in jobs
+    ):
+        producer = (
+            "select" if any(job["name"] == "select" and job["conclusion"] == "success" for job in jobs) else "durations"
+        )
+    if not ci_reuse._authenticated(folder, record, jobs, producer=producer):  # pyright: ignore[reportPrivateUsage]
+        raise ValueError("unauthenticated provenance")
+    expected = {"version": 1, "run": run["id"], "attempt": run["run_attempt"], "event": run["event"]}
+    if any(record.get(key) != value for key, value in expected.items()):
+        raise ValueError("provenance does not describe this attempt")
+    if record["inputs"]["day"] != datetime.now(UTC).date().isoformat():
+        raise ValueError("dependency day changed")
+    return record
+
+
+def _offer(evidence: Path, current: dict[str, Any], candidate: dict[str, Any]) -> dict[str, Any]:
+    record = _record(evidence, candidate)
     if not same_inputs(current, record):
         return {}
     folder = evidence / str(candidate["id"])

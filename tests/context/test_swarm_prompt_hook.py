@@ -7,8 +7,8 @@ from hooks import hook_manager
 @pytest.fixture
 def calls(monkeypatch):
     seen = []
-    monkeypatch.setattr(swarm_heartbeat, "beat", lambda state: seen.append(("beat", state)))
-    monkeypatch.setattr(swarm_heartbeat, "heard", lambda prompt: seen.append(("heard", prompt)))
+    monkeypatch.setattr(swarm_heartbeat, "beat", lambda state, session: seen.append(("beat", state)))
+    monkeypatch.setattr(swarm_heartbeat, "heard", lambda prompt, session, typed: seen.append(("heard", prompt)))
     return seen
 
 
@@ -28,7 +28,7 @@ def test_user_prompt_submit_hands_its_prompt_to_the_heartbeat(monkeypatch, paylo
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", lambda *args: seen.append(args))
     hook_manager.on_user_prompt_submit({"session_id": "s1", "cwd": "/", **payload})
-    assert seen[0] == ("working", prompt)
+    assert seen[0] == ("working", prompt, None, "s1", False)
 
 
 @pytest.mark.parametrize("model", [{"model": "gpt-6.1-sol"}, {}])
@@ -38,7 +38,7 @@ def test_user_prompt_submit_hands_its_prompt_to_the_heartbeat(monkeypatch, paylo
 def test_a_hook_beats_and_reports_the_model_its_payload_names(monkeypatch, handler, event, state, model):
     seen = []
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
-    monkeypatch.setattr(swarm_heartbeat, "beat", lambda beaten: seen.append(("beat", beaten)))
+    monkeypatch.setattr(swarm_heartbeat, "beat", lambda beaten, session: seen.append(("beat", beaten)))
     monkeypatch.setattr(swarm_heartbeat, "report", lambda reported: seen.append(("report", reported)))
     payload = {"hook_event_name": event, "session_id": "s1", "cwd": "/", "transcript_path": "", **model}
     getattr(hook_manager, handler)({**payload, "tool_name": "Bash", "tool_input": {"command": "true"}})
@@ -57,11 +57,10 @@ def shell(command):
     [("cd /w\ngit push -u origin HEAD", "pushed"), ("gh pr create --base dev --fill", "pull request opened")],
 )
 def test_a_pinned_worker_push_or_opened_pull_request_records_its_outcome(command, kind):
-    import fakeredis
-
     from scripts.gates.progress import Mark, Progress
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert swarm_heartbeat.outcome(shell(command), SWARM_ENV, redis, now_ms=77) is True
     assert Progress(redis, "demo").read("engineer@abcdef-0001") == Mark(77, kind, 0)
 
@@ -75,9 +74,9 @@ def test_a_pinned_worker_push_or_opened_pull_request_records_its_outcome(command
     ],
 )
 def test_other_calls_and_unpinned_sessions_record_nothing(payload, env):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert swarm_heartbeat.outcome(payload, env, redis, now_ms=77) is False
     assert redis.keys() == []
 
@@ -93,12 +92,11 @@ def test_post_tool_use_hands_every_harness_call_to_the_outcome_record(monkeypatc
 
 
 def test_a_normalized_codex_push_records_the_outcome_through_the_hook(monkeypatch):
-    import fakeredis
-
     from hooks.targets.normalizer import normalize_payload
     from scripts.gates.progress import Progress
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
     for key, value in SWARM_ENV.items():
         monkeypatch.setenv(key, value)
@@ -110,9 +108,9 @@ def test_a_normalized_codex_push_records_the_outcome_through_the_hook(monkeypatc
 
 
 def test_the_outcome_connects_with_the_session_environment(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis, seen = fakeredis.FakeRedis(decode_responses=True), []
+    redis, seen = StoreDouble(), []
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda env=None: seen.append(env) or redis)
     assert swarm_heartbeat.outcome(shell("git push"), SWARM_ENV) is True
     assert seen == [SWARM_ENV]

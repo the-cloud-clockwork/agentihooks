@@ -1,4 +1,4 @@
-"""The claim Stop gate through the real hook executor, a real ledger server and a Redis server, each its own process:
+"""The claim Stop gate through the real hook executor, a real ledger server and a NATS server, each its own process:
 a stop after the merge is blocked, a stop on pending checks passes with a recorded wait, the third block blocks the task.
 """
 
@@ -6,13 +6,15 @@ import json
 import os
 import subprocess
 import sys
-import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts.swarm.keyspace import ROOT as KEY_ROOT
+from tests.inbox.records_process import answered, child_environ, served
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
@@ -41,15 +43,14 @@ MERGED = {
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch, ledger_port):
-    from fakeredis import FakeRedis, TcpFakeServer
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
+    with served(tmp_path) as (client, url):
+        yield from _rig(tmp_path, monkeypatch, ledger_port, client, url)
 
+
+def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, client: Any, url: str) -> Iterator[Any]:
     from tests.scheduler.process_service import start_scheduler, stop_scheduler
 
-    server = TcpFakeServer(("127.0.0.1", 0), server_type="redis")
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"redis://127.0.0.1:{server.server_address[1]}/0?protocol=3"
-    client = FakeRedis(server=server.fake_server, decode_responses=True, protocol=3)
     ledgers = tmp_path / "ledgers"
     ledgers.mkdir()
     monkeypatch.setattr(core, "LEDGER_DIR", ledgers)
@@ -80,15 +81,13 @@ def rig(tmp_path, monkeypatch, ledger_port):
         "HOME": str(tmp_path),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "PYTHONPATH": str(ROOT),
-        "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
         "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
         "BROADCAST_ENABLED": "false",
-        "REDIS_URL": url,
-        "AGENTIHOOKS_SWARM_REDIS_URL": url,
+        **child_environ(home, url),
         "LEDGER_DIR": str(ledgers),
         "LEDGER_PORT": str(ledger_port),
         "LEDGER_AUTOSTART": "1",
@@ -105,15 +104,9 @@ def rig(tmp_path, monkeypatch, ledger_port):
 
     def stop(extra=None, via=()):
         payload = {"hook_event_name": "Stop", "session_id": SID, "cwd": str(tmp_path), "stop_hook_active": False}
-        return subprocess.run(
-            [*via, sys.executable, "-m", "hooks"],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            cwd=ROOT,
-            env={**env, **(extra or {})},
-            timeout=90,
-        )
+        command = [*via, sys.executable, "-m", "hooks"]
+        given = {"input": json.dumps(payload), "capture_output": True, "text": True, "cwd": ROOT, "timeout": 90}
+        return answered(home, lambda: subprocess.run(command, env={**env, **(extra or {})}, **given))
 
     def ledger_task():
         from scripts.swarm_ledger.storage import default as default_repository
@@ -151,8 +144,6 @@ def rig(tmp_path, monkeypatch, ledger_port):
     finally:
         subprocess.run([sys.executable, str(SCRIPTS / "ledger_server.py"), "--stop"], env=env, timeout=30)
         stop_scheduler(scheduler, client)
-        server.shutdown()
-        server.server_close()
 
 
 def test_a_stop_with_work_owed_is_blocked_and_the_third_blocks_the_task(rig):

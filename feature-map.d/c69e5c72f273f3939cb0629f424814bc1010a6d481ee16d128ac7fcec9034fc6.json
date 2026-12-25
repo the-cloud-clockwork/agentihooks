@@ -1,0 +1,16 @@
+{
+  "id": "session-search-long-event",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-search-long-events",
+  "behaviour": "Session search finds text anywhere in a long event, by word and by vector, and returns that event once. An event is indexed in overlapping pieces of at most 2,000 characters that all name it, up to 200,000 characters; above that its start and its end are indexed. The pieces of one event neither crowd out other events nor appear as context of each other.",
+  "seam": "hooks.memory.chunking.chunk_events and hooks.memory.api.records.SessionTools.session_search",
+  "tests": [
+    "tests/test_memory_long_events.py::test_a_word_after_ten_thousand_characters_is_found_and_names_its_event_once",
+    "tests/test_memory_long_events.py::test_a_meaning_late_in_a_long_event_is_found_by_vector_once",
+    "tests/test_memory_long_events.py::test_an_event_matched_in_every_piece_by_word_and_vector_is_one_result",
+    "tests/test_memory_long_events.py::test_the_pieces_of_one_event_do_not_crowd_out_another_event",
+    "tests/test_memory_long_events.py::test_phrases_in_different_pieces_of_one_event_match_it",
+    "tests/test_memory_long_events.py::test_context_shows_other_events_and_opens_a_long_one_at_its_start",
+    "tests/test_memory_long_events.py::test_an_event_above_the_bound_keeps_its_start_and_its_end"
+  ]
+}

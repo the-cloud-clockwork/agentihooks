@@ -47,16 +47,16 @@ def test_runs_are_read_through_the_port_of_the_swarm_checkout():
     roots = []
     provider = Runs(RUNS, [])
     rows = ci_speed.read_runs("/repo", 0, lambda root: roots.append(root) or provider)
-    assert roots == [Path("/repo")]
+    assert roots == ["/repo"]
     assert RUNS[0]["conclusion"] == "success"
     assert {"head_sha": "", "created_at": "", "run_attempt": 1, **RUNS[0]} in rows
 
 
 @pytest.fixture
 def swarm():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return SimpleNamespace(redis=fakeredis.FakeRedis(decode_responses=True)), SimpleNamespace(repo="/repo")
+    return SimpleNamespace(redis=StoreDouble()), SimpleNamespace(repo="/repo")
 
 
 def record(row: dict[str, Any]) -> WorkflowRun:
@@ -80,12 +80,12 @@ class Runs(FakeSourceControl):
 
 def by_conclusion(
     runs: list[dict[str, Any]], reads: list[tuple[str, ...]], broken: Exception | None = None
-) -> Callable[[Path], FakeSourceControl]:
+) -> Callable[[str], FakeSourceControl]:
     provider = Runs(runs, reads, broken)
     return lambda root: provider
 
 
-def unavailable(stderr: str) -> Callable[[Path], FakeSourceControl]:
+def unavailable(stderr: str) -> Callable[[str], FakeSourceControl]:
     return by_conclusion([], [], subprocess.CalledProcessError(1, ["gh"], stderr=stderr))
 
 

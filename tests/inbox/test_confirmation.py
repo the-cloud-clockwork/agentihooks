@@ -14,9 +14,9 @@ REDELIVERED = "redelivered: never confirmed inside the redelivery window"
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True), session_id="s1")
+    store = InboxStore(StoreDouble(), session_id="s1")
     monkeypatch.setattr(delivery, "connect", lambda environ=None: store)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "bob")
     monkeypatch.delenv("AGENTIHOOKS_TARGET", raising=False)

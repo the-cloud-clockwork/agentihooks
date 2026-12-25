@@ -15,6 +15,7 @@ from typing import Any
 
 from hooks.context import blocker_window
 from scripts import ci_prepush
+from scripts.ci_changelog_fragments import expected_name
 from scripts.ci_lab import head_notice
 from scripts.ci_lab.remote import checkout
 from scripts.gates import entry as gate_entry
@@ -568,11 +569,19 @@ def gate_python(repo: Path) -> str:
     raise SwarmError(f"no python with ruff for the prepush gate; install the dev extra into {venv}")
 
 
+def noted(root: Path, branch: str) -> bool:
+    """Whether dev already holds the changelog fragment named after the branch."""
+    held = ["git", "cat-file", "-e", f"{ci_prepush.BASE}:{expected_name(branch)}"]
+    return subprocess.run(held, cwd=root, capture_output=True).returncode == 0
+
+
 def native_gate(python: str, root: Path, branch: str) -> list[str]:
     if (root / "scripts" / "__init__.py").is_file():
         gate = root / "scripts" / "ci_prepush" / "__init__.py"
-        declared = gate.is_file() and "--require-fragment" in gate.read_text()
-        return [python, "-m", "scripts.ci_prepush", *(["--branch", branch, "--require-fragment"] if declared else [])]
+        command = [python, "-m", "scripts.ci_prepush"]
+        if not gate.is_file() or "--require-fragment" not in gate.read_text():
+            return command
+        return [*command, "--branch", branch, *([] if noted(root, branch) else ["--require-fragment"])]
     code = (
         "import runpy, sys, types; "
         "package = types.ModuleType('scripts'); package.__path__ = [sys.argv[1]]; "
@@ -611,7 +620,7 @@ def grade_and_push(
     source = root / "scripts" / "ci_prepush"
     if (source / "__main__.py").is_file() or source.with_suffix(".py").is_file():
         fields["gate"] = str(source if source.is_dir() else source.with_suffix(".py"))
-        execute(native_gate(python, root, fields["branch"]), root)
+        ci_prepush.show_warnings(execute(native_gate(python, root, fields["branch"]), root))
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
         execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)

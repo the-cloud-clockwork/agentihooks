@@ -1,0 +1,29 @@
+{
+  "conditions": {
+    "bias.filter.yaml": {"at": "2026-12-24"},
+    "blind.filter.yaml": {"at": "2026-12-24"},
+    "build_gate.py": {"at": "2026-12-24"},
+    "claim_stop.py": {"at": "2026-12-24"},
+    "expert_stop.py": {"at": "2026-12-24"},
+    "first_read.sh": {"at": "2026-12-24"},
+    "first_read_reset.py": {"at": "2026-12-24"},
+    "identity_pin.py": {"at": "2026-12-24"},
+    "intent_gate.py": {"at": "2026-12-24"},
+    "no_code_edits.py": {"at": "2026-12-24"},
+    "no_dev_pull_request.py": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "the pull request guard is a standing rule of this repository"},
+    "no_serena_writes.py": {"at": "2026-12-24"},
+    "no_shell_writes.py": {"at": "2026-12-24"},
+    "one_push.py": {"at": "2026-12-24"},
+    "order_limit.py": {"at": "2026-12-24"},
+    "post-bash-first_read_mark.py": {"at": "2026-12-24"},
+    "post-read-first_read_mark.py": {"at": "2026-12-24"},
+    "prompt_guard.py": {"at": "2026-12-24"},
+    "push_stop.py": {"at": "2026-12-24"},
+    "quiet_claim.sh": {"at": "2026-12-24"},
+    "relevance.filter.yaml": {"at": "2026-12-24"},
+    "rerun_budget.py": {"at": "2026-12-24"},
+    "subagent_budget.py": {"at": "2026-12-24"},
+    "ui_slop.filter.yaml": {"at": "2026-12-24"},
+    "watch_budget.py": {"at": "2026-12-24"}
+  }
+}

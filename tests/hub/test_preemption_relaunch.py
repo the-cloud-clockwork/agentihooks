@@ -26,10 +26,10 @@ SLUG = "sw"
 
 @pytest.fixture
 def episode(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(serena_router_daemon, "ensure", lambda: True)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1, engine="events"))
     found = doc([task("lower"), task("higher", rank="high"), task("urgent", rank="urgent"), task("other")])
     if getattr(request, "param", False):

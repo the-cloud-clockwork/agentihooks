@@ -18,9 +18,9 @@ QUIET_AT = NOW_MS - registry.QUIET_MS - 1
 @pytest.fixture
 def store() -> RedisStore:
     """A swarm store on a fake Redis holding one swarm."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", 1, 1))
     return result
 

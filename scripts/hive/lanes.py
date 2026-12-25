@@ -7,16 +7,30 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
-from scripts import serena_router_daemon
+from scripts import mcp_daemon, serena_router_daemon
 from scripts.events import nkey
 from scripts.events.config import BACKEND_ENV, DEFAULT_BACKEND, URL_ENV
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_stop, nats_grant, presence, registry, workstation
+from scripts.hive import (
+    account_slots,
+    admission,
+    execution_stop,
+    nats_grant,
+    pod_identity,
+    pod_owner,
+    presence,
+    registry,
+    starts,
+    workstation,
+)
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
+from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import MASTER, SLAVE
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -39,6 +53,7 @@ class LaneTasks:
             "lane": event.data["lane"],
             "generation": event.version,
             **fields,
+            **pod_identity.own(),
         }
         return ask(request)
 
@@ -52,13 +67,14 @@ class LaneTasks:
         if admitted.get(admission.HELD) == admission.ADMITTING:
             raise admission.Unanswered(admission.ADMITTING)
         if admission.HELD in admitted:
-            raise admission.Held(admitted[admission.HELD])
+            raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
         config = self.configs(event.swarm)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)
         task = placed(event.swarm, admitted["task"])
         if not serena_router_daemon.ensure():
             raise RuntimeError("spawn unavailable: serena")
+        mcp_daemon.ensure()
         return SpawnRequest(config, event.data["lane"], admitted["name"], task)
 
     def reopen(self, event: Envelope, refused: str = "") -> None:
@@ -121,6 +137,19 @@ def scoped(store: Any, credentials: str | None) -> Any:
     return store if swarms is None else InScope(store, swarms)
 
 
+def swarm_room(store: Any, slug: str, launching: str | None) -> tuple[int, int]:
+    """The swarm's live workers across every hive, without the agent being launched, and its max agents."""
+    ceiling = store.config(slug).max_agents
+    if not ceiling:
+        return 0, 0
+    running = sum(
+        1
+        for agent in store.agents(slug)
+        if agent.name != launching and agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES
+    )
+    return running, ceiling
+
+
 def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], held: dict) -> list[Spoke]:
     current = []
     committed = next((built.committed for built in held.values() if built.committed), None) or Committed()
@@ -129,7 +158,15 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
+                spoke_config = SpokeConfig(
+                    config,
+                    lane,
+                    hive,
+                    fit=fit(store, hive),
+                    committed=committed,
+                    swarm_room=partial(swarm_room, store, slug),
+                    alone=partial(pod_owner.alone, getattr(store, "redis", None), hive),
+                )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)
@@ -148,6 +185,7 @@ def stop_once(store: Any, bus: Any, runtime: Any, hive: str, held: dict[str, exe
     for slug in readiness.Source(store).slugs():
         if slug not in held:
             held[slug] = execution_stop.Stopper(bus, slug, hive, runtime)
+            held[slug].redis = getattr(store, "redis", None)
         outcomes += held[slug].poll()
     return outcomes
 
@@ -236,6 +274,45 @@ def _wait_failed(exc: BaseException | None) -> None:
     print(f"hive lane spokes retry wait failed ({type(exc).__name__}: {exc}); sleeping instead", file=sys.stderr)
 
 
+def _present(
+    environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object] = time.sleep
+) -> None:
+    """Beats the hive's presence while ``serving``, apart from the lane loop, which one launch, poll or wait can hold
+    past the presence TTL. A hive that serves no lane beats nothing, since the reconciler reads a presence record as a
+    hive with spokes."""
+    if not lanes(environ.get(EXCLUDED_ENV)):
+        return
+    while serving():
+        try:
+            _keep_beating(environ, serving, wait)
+        except Exception as exc:
+            print(f"hive presence beats stopped ({type(exc).__name__}: {exc}); starting again", file=sys.stderr)
+            wait(IDLE_S)
+
+
+def _keep_beating(environ: Mapping[str, str], serving: Callable[[], bool], wait: Callable[[float], object]) -> None:
+    from scripts.events import factory
+    from scripts.events.config import BusConfig
+    from scripts.swarm import commands
+    from scripts.swarm.store import SwarmError, connect, store_errors
+
+    config = replace(BusConfig.from_environ(environ), provision=False)
+    bus = factory.open_bus(config)
+    try:
+        store, hive = scoped(connect(), config.credentials), commands.hive_id()
+        slugs: list[str] = []
+        while serving():
+            try:
+                slugs = readiness.Source(store).slugs()
+            except (SwarmError, *store_errors()) as exc:
+                print(f"hive presence kept its last swarms; the store read failed ({exc})", file=sys.stderr)
+            for slug in slugs:
+                presence.beat(bus.for_swarm(slug), hive, presence.now_ms())
+            wait(presence.BEAT_SECONDS)
+    finally:
+        bus.close()
+
+
 def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:
     if (environ.get(BACKEND_ENV) or DEFAULT_BACKEND) == "memory":
         print(
@@ -246,4 +323,7 @@ def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread | None:
         return None
     thread = threading.Thread(target=_serve, args=(environ,), name="lane-spokes", daemon=True)
     thread.start()
+    beats = threading.Thread(target=_present, args=(environ, thread.is_alive), name="hive-presence", daemon=True)
+    beats.start()
+    starts.serve(environ)
     return thread

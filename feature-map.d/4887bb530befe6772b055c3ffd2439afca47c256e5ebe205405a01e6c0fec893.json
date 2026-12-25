@@ -1,0 +1,13 @@
+{
+  "id": "block-with-open-dependency-frees-the-claim",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2958",
+  "behaviour": "swarm block on a task with a dependency that is not done, or that the ledger no longer holds, blocks the task, releases the claim and finishes the agent, with the same refusals as on a task without one; it records no wait.",
+  "seam": "agentihooks swarm block",
+  "tests": [
+    "tests/swarm/test_cli.py::test_block_with_an_unfinished_dependency_blocks_the_task_and_frees_the_claim",
+    "tests/swarm/test_block_gate.py::test_a_block_lands_with_a_dependency_the_ledger_no_longer_holds",
+    "tests/swarm/test_block_gate.py::test_a_block_with_an_open_dependency_meets_the_same_protocol_refusal",
+    "tests/swarm/test_prerequisite_wait.py::test_an_unrelated_block_with_an_unfinished_dependency_stays_blocked"
+  ]
+}

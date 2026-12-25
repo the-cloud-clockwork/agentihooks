@@ -91,39 +91,22 @@ class TestCodexSessionStartSingleEnvelope:
         _assert_stdout_is_empty_or_one_json(result.stdout)
 
 
-class TestCodexCiManifestoSingleEnvelope:
-    """ci_manifesto.inject_on_session_start had the same direct-print bug, gated behind CI_MANIFESTO_RUNTIME_INJECT."""
+class TestCodexPromptSingleEnvelope:
+    """A prompt that buffers a warning ends as one JSON envelope on stdout."""
 
     @pytest.fixture(autouse=True)
-    def _setup(self, tmp_path):
+    def _setup(self, tmp_path: Path) -> None:
         self._empty_home = str(tmp_path / "empty_agentihooks")
-        manifesto = tmp_path / "MANIFESTO.md"
-        manifesto.write_text("# Doctrine\n\nCode is the source of truth.\n")
-        self._manifesto_path = str(manifesto)
 
-    def _env(self, **extra) -> dict:
-        return {
+    def test_single_json_envelope_on_user_prompt_submit(self) -> None:
+        key = "AKIA" + "TESTDUMMY0000000"
+        env = {
             **os.environ,
             "AGENTIHOOKS_TARGET": "codex",
             "AGENTIHOOKS_HOME": self._empty_home,
             "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
             "AGENTIHOOKS_SECRETS_MODE": "standard",
-            "CI_MANIFESTO_RUNTIME_INJECT": "true",
-            "CI_MANIFESTO_PATH": self._manifesto_path,
-            **extra,
         }
-
-    def test_single_json_envelope_on_user_prompt_submit(self) -> None:
-        # A prompt-secret hit also buffers a WARNING via inject_context() —
-        # that call site already routed through the emitter correctly before
-        # this fix. Without a second buffered source, an empty buffer makes
-        # flush() a no-op and the pre-fix bug (ci_manifesto's own raw print)
-        # would look like exactly one line by coincidence. Forcing a second
-        # buffered entry is what actually exercises the two-envelope bug:
-        # pre-fix this is [flushed envelope, ci_manifesto's raw print] = 2
-        # lines; post-fix both fold into the one flushed envelope.
-        key = "AKIA" + "TESTDUMMY0000000"
-        env = self._env()
         result = _run(
             {
                 "hook_event_name": "UserPromptSubmit",

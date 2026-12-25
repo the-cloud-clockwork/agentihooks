@@ -13,9 +13,9 @@ COMPOSE = {"AGENTIHOOKS_DEPLOYMENT": "compose"}
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -449,6 +449,63 @@ def test_host_hash_miss_keeps_legacy_lookup(redis: Any, swarm: Any) -> None:
     assert scope.host(redis, "fixture", name) == "m1"
 
 
+@pytest.mark.feature("hub-wait-ends-read-waits-once")
+@pytest.mark.parametrize("projected", ["true", "false"])
+def test_the_batched_hosts_and_waits_equal_the_single_ones(
+    redis: Any, swarm: Any, monkeypatch: pytest.MonkeyPatch, projected: str
+) -> None:
+    from scripts.hive import scope
+    from scripts.swarm import idle
+
+    monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", projected)
+    join(redis, "m1")
+    placed, unprojected = place(swarm, "m1"), place(swarm, "m1", seat="eng-2@fixture")
+    left, quiet = place(swarm, "gone", seat="eng-3@fixture"), place(swarm, "m1", seat="eng-4@fixture")
+    names = [placed, unprojected, left, quiet, "nobody"]
+    for at, name in enumerate(names[:3], start=1):
+        idle.declare_wait(redis, "fixture", name, 100, f"wait {at}", at)
+    redis.hdel(swarm.key("fixture", "hosts"), unprojected)
+
+    hosts = scope.hosts(redis, "fixture", names)
+    assert hosts == {placed: "m1", unprojected: "m1", left: "", quiet: "m1", "nobody": ""}
+    assert hosts == {name: scope.host(redis, "fixture", name) for name in names}
+    waits = idle.waits(redis, "fixture", names)
+    assert [wait and wait["reason"] for wait in waits.values()] == ["wait 1", "wait 2", "wait 3", None, None]
+    assert waits == {name: idle.wait(redis, "fixture", name) for name in names}
+    assert idle.waits(redis, "fixture", []) == {}
+
+
+@pytest.mark.feature("hub-wait-ends-read-waits-once")
+def test_a_member_reads_the_waits_of_its_agents_below_its_own_key(
+    redis: Any, swarm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import scope
+    from scripts.swarm import idle
+
+    mine = place(swarm, "m1")
+    as_member(monkeypatch)
+    monkeypatch.setattr(scope, "members", lambda client: pytest.fail("a member read the member records"))
+    idle.declare_wait(redis, "fixture", mine, 100, "checks", 7)
+    assert idle.waits(redis, "fixture", [mine]) == {mine: {"until": 100, "reason": "checks", "at": 7}}
+    assert idle.waits(redis, "fixture", [mine]) == {mine: idle.wait(redis, "fixture", mine)}
+
+
+@pytest.mark.feature("hub-wait-ends-read-waits-once")
+def test_the_batched_waits_follow_a_renamed_agent(redis: Any, swarm: Any) -> None:
+    from scripts.swarm import idle
+    from scripts.swarm.naming import NameRegistry
+
+    current = place(swarm, "")
+    redis.set(NameRegistry.key("alias", "engineer@old"), current)
+    idle.declare_wait(redis, "fixture", current, 100, "checks", 7)
+    assert idle.waits(redis, "fixture", ["engineer@old"]) == {
+        "engineer@old": {"until": 100, "reason": "checks", "at": 7}
+    }
+    assert idle.waits(redis, "fixture", ["engineer@old"]) == {
+        "engineer@old": idle.wait(redis, "fixture", "engineer@old")
+    }
+
+
 def test_removing_an_agent_removes_its_host(redis: Any, swarm: Any) -> None:
     from scripts.hive import scope
 
@@ -551,26 +608,7 @@ def test_a_cold_host_read_issues_five_redis_commands(redis: Any, swarm: Any, mon
     name = place(swarm, "m1")
     monkeypatch.setenv("SWARM_HOST_PROJECTION_ENABLED", "true")
     issued: list[object] = []
-    direct = redis.execute_command
-    opened = redis.pipeline
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        issued.append(args[0])
-        return direct(*args, **kwargs)
-
-    def pipeline(*args: Any, **kwargs: Any) -> Any:
-        pipe = opened(*args, **kwargs)
-        run = pipe.execute
-
-        def execute(*inner: Any, **options: Any) -> Any:
-            issued.append(tuple(entry[0][0] for entry in pipe.command_stack))
-            return run(*inner, **options)
-
-        monkeypatch.setattr(pipe, "execute", execute)
-        return pipe
-
-    monkeypatch.setattr(redis, "execute_command", command)
-    monkeypatch.setattr(redis, "pipeline", pipeline)
+    redis.server.on_command = lambda *command: issued.append(command[0])
     assert scope.PASS.get() is None
     assert scope.host(redis, "fixture", name) == "m1"
     assert issued == ["HGET", "SMEMBERS", "HGET", "HGETALL", "HGET"]

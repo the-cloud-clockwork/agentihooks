@@ -1,0 +1,10 @@
+{
+  "id": "comment-free-list-lets-a-deleted-file-leave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3048",
+  "behaviour": "The comment gate lets a file leave the comment free list when the same change deletes the file, and still refuses to drop a listed file that exists.",
+  "seam": "scripts.no_comments.grade",
+  "tests": [
+    "tests/test_no_comments.py::test_a_path_leaves_the_list_only_with_its_deleted_file"
+  ]
+}

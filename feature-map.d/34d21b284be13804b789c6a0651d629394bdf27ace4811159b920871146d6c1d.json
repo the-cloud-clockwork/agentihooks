@@ -21,6 +21,7 @@
     "tests/test_gate_protected_lab_authority.py::test_a_clause_moved_back_without_needing_the_lab_verdict_job_is_red",
     "tests/test_gate_protected_lab_authority.py::test_a_wired_pinned_cut_keeps_its_locks",
     "tests/test_gate_protected_lab_authority.py::test_a_wired_cut_may_gain_the_locks",
-    "tests/test_gate_protected_lab_authority.py::test_the_lab_verdict_job_itself_stays_whole"
+    "tests/test_gate_protected_lab_authority.py::test_the_lab_verdict_job_itself_stays_whole",
+    "tests/test_gate_protected_lab_authority.py::test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_red"
   ]
 }

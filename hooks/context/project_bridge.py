@@ -1,18 +1,8 @@
-"""Project bridge — a Claude-shaped repo's own context, for a non-claude target.
+"""Link a Claude-shaped repo's skills where Codex looks for them.
 
-Claude Code loads one instruction attachment at SessionStart carrying every
-`<repo>/.claude/rules/*.md` body plus the project memory (measured in a real
-tcc-qitp session: 37 files, 252,291 bytes). Codex has no rules directory and no
-project-memory channel, so a session opened in the same repo carried the global
-persona and nothing project-specific.
-
-The repo's own CLAUDE.md reaches codex through `project_doc_fallback_filenames`
-(profiles/_base/config.base.toml) and is deliberately NOT re-injected here.
-What this module adds is what no config key can reach: the rule bodies, the
-project memory, and a repo-level skills root codex will scan.
-
-Target-neutral by construction — it reads a Claude-shaped repo and emits through
-``inject_context``. Only the call site knows which target is running.
+Codex scans `<repo>/.agents/skills`, never `<repo>/.claude/skills`. The link is
+the one thing agentihooks writes inside a repo, with its line in the local
+exclude file. It adds no text to a session.
 """
 
 from __future__ import annotations
@@ -21,11 +11,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from hooks.common import inject_context, log
-from scripts.claude_config import claude_home
+from hooks.common import log
 
-_BANNER_HEADER = "RULES IMPORTANT!! (HARD FLOOR) !!"
-_TRAILER = "\n[TRUNCATED — read the remaining rule files directly from .claude/rules/]\n"
 _MAX_WALK_UP = 10
 
 
@@ -122,57 +109,12 @@ def ensure_skills_root(root: Path) -> None:
     _exclude_locally(root, "/.agents/")
 
 
-def _memory_file(root: Path) -> Path | None:
-    from hooks.context.broadcast import encode_cwd
+def link_repo_skills(cwd: str) -> None:
+    """Link the skills of the Claude-shaped repo at *cwd* for a host that does not scan .claude/skills."""
+    from hooks.targets.capabilities import needs_repo_skills_link
 
-    path = claude_home() / "projects" / encode_cwd(str(root)) / "memory" / "MEMORY.md"
-    return path if path.is_file() else None
-
-
-def build_banner(root: Path, budget: int = 0) -> str:
-    """The rule bodies and project memory, or "" when the repo carries neither."""
-    parts: list[str] = []
-    rules_dir = root / ".claude" / "rules"
-    if rules_dir.is_dir():
-        for rule in sorted(rules_dir.glob("*.md")):
-            if rule.name == "README.md":
-                continue
-            try:
-                parts.append(f"--- .claude/rules/{rule.name} ---\n{rule.read_text().strip()}")
-            except OSError:
-                continue
-    memory = _memory_file(root)
-    if memory:
-        try:
-            parts.append(f"--- project memory ---\n{memory.read_text().strip()}")
-        except OSError:
-            pass
-    if not parts:
-        return ""
-
-    body = "\n\n".join(parts)
-    banner = f"{_BANNER_HEADER}\n\n{body}\n"
-    if budget > 0 and len(banner.encode()) > budget:
-        head = f"{_BANNER_HEADER}\n\n"
-        room = max(0, budget - len((head + _TRAILER).encode()))
-        banner = head + body.encode()[:room].decode("utf-8", errors="ignore") + _TRAILER
-    return banner
-
-
-def inject_project_context(cwd: str) -> None:
-    """Bridge the Claude-shaped repo at *cwd* into this session's context."""
-    from hooks.config import PROJECT_BRIDGE_MAX_BYTES
-    from hooks.targets.capabilities import loads_claude_project_tree, needs_repo_skills_link
-
-    if loads_claude_project_tree():
+    if not needs_repo_skills_link():
         return
     root = _repo_root(cwd)
-    if root is None:
-        return
-    if needs_repo_skills_link():
+    if root is not None:
         ensure_skills_root(root)
-    banner = build_banner(root, PROJECT_BRIDGE_MAX_BYTES)
-    if not banner:
-        return
-    inject_context(banner, also_log=False, skip_compression=True)
-    log("project_bridge: injected", {"repo": str(root), "bytes": len(banner.encode())})

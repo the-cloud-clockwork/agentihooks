@@ -11,7 +11,7 @@ class Session:
         self.shown = []
 
     async def send(self, message):
-        self.shown.append(message.message.root.params["meta"]["item_id"])
+        self.shown.append(message.message.params["meta"]["item_id"])
 
 
 def _pass(inbox, session, pushed):

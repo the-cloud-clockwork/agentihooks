@@ -66,11 +66,43 @@ def test_quick_authority_reads_only_the_protected_prefix() -> None:
 @pytest.mark.feature("pr-shards-lab-authority-quick")
 def test_shards_become_ready_without_the_lab_verdict_wait() -> None:
     jobs = _jobs()
-    consumers = {name for name, job in jobs.items() if "lab-authority" in job.get("needs", [])}
-    assert consumers == {"unit", "unit-selected"}
     for gate, needs in (
         ("unit", ["split", "select", "admission", "lab-authority", "queue-order"]),
         ("unit-selected", ["select", "lab-authority"]),
     ):
         assert jobs[gate]["needs"] == needs
         assert f"fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{gate}'] != true" in jobs[gate]["if"]
+
+
+@pytest.mark.feature("gates-lab-authority-quick")
+def test_only_the_verdict_readers_wait_for_the_lab_poll() -> None:
+    jobs = _jobs()
+    readers = {
+        source: {name for name, job in jobs.items() if source in job.get("needs", [])}
+        for source in ("lab-authority", "lab-verdict")
+    }
+    assert readers == {
+        "lab-authority": {
+            "semgrep",
+            "writer-lock",
+            "test-count",
+            "unit",
+            "unit-selected",
+            "shard-check",
+            "sonar",
+            "docs",
+            "lint",
+            "type-gate",
+            "mutation",
+        },
+        "lab-verdict": {"sonar-prepare", "stage-budget", "queue-fail-fast", "gate-required", "promotion-ready"},
+    }
+
+
+@pytest.mark.feature("gates-lab-authority-quick")
+def test_a_gate_reads_the_lab_only_through_the_job_it_needs() -> None:
+    for name, job in _jobs().items():
+        condition = str(job.get("if", ""))
+        for source in ("lab-authority", "lab-verdict"):
+            if f"needs.{source}." in condition:
+                assert source in job["needs"], name

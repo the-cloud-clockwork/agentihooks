@@ -12,10 +12,10 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import ConnectionError as Unreachable
 
 from hooks.context import claim_watch
 from scripts.inbox import hook_records
+from scripts.storage.errors import StoreGone
 from scripts.swarm import hook_redis
 from scripts.swarm.hook_redis import client as hook_client
 from scripts.swarm.keyspace import ROOT
@@ -108,13 +108,12 @@ def test_a_worker_keeps_the_claim_that_names_it_on_nats(switched_on: Any) -> Non
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_held_gate_refuses_a_hook_at_once_and_loses_no_claim(switched_on: Any) -> None:
-    from redis.exceptions import ConnectionError as Unreachable
-
     from scripts.inbox.record_client import GATE, HELD, ON_REDIS
+    from scripts.storage.errors import StoreGone
 
     switched_on.store.records.run(lambda step: step.put(GATE, f"{HELD} {ON_REDIS} mover".encode()))
     begun = time.monotonic()
-    with pytest.raises(Unreachable, match="are moving"):
+    with pytest.raises(StoreGone, match="are moving"):
         hook_redis.client()
     assert claim_watch._holder(os.environ, None, "sw", "t1") is None
     assert time.monotonic() - begun < 2
@@ -131,7 +130,7 @@ def held_hook(switched_on: Any) -> Any:
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_pipeline_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
     begun = time.monotonic()
-    with pytest.raises(Unreachable, match="are moving"):
+    with pytest.raises(StoreGone, match="are moving"):
         with held_hook.pipeline() as pipe:
             pipe.set("held-probe", "changed")
             pipe.execute()
@@ -143,7 +142,7 @@ def test_a_hook_pipeline_refuses_a_held_gate_at_once(held_hook: Any, switched_on
 def test_a_hook_transaction_refuses_a_held_gate_at_once(held_hook: Any) -> None:
     callback = Mock()
     begun = time.monotonic()
-    with pytest.raises(Unreachable, match="are moving"):
+    with pytest.raises(StoreGone, match="are moving"):
         held_hook.transaction(callback, "held-probe")
     assert time.monotonic() - begun < 2
     callback.assert_not_called()
@@ -152,7 +151,7 @@ def test_a_hook_transaction_refuses_a_held_gate_at_once(held_hook: Any) -> None:
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_lock_refuses_a_held_gate_at_once(held_hook: Any, switched_on: Any) -> None:
     begun = time.monotonic()
-    with pytest.raises(Unreachable, match="are moving"):
+    with pytest.raises(StoreGone, match="are moving"):
         held_hook.lock("held-probe")
     assert time.monotonic() - begun < 2
     assert switched_on.store.read([("get", ("held-probe",), {})]) == [None]
@@ -160,7 +159,7 @@ def test_a_hook_lock_refuses_a_held_gate_at_once(held_hook: Any, switched_on: An
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     with socket.create_server(("127.0.0.1", 0)) as silent:
         held: list[socket.socket] = []
@@ -169,9 +168,9 @@ def test_a_nats_that_never_answers_holds_a_hook_for_a_moment_only(monkeypatch: p
             monkeypatch.setenv(name, value)
         monkeypatch.setattr(hook_redis, "_clients", {})
         begun = time.monotonic()
-        with pytest.raises(RedisError):
+        with pytest.raises(StoreError):
             hook_redis.client()
-        with pytest.raises(RedisError):
+        with pytest.raises(StoreError):
             hook_redis.client()
         assert time.monotonic() - begun < 2
 
@@ -211,10 +210,10 @@ def test_the_private_store_opens_when_redis_is_gone(switched_on: Any) -> None:
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_without_nats_settings_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import ConnectionError as Unreachable
+    from scripts.storage.errors import StoreGone
 
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
-    with pytest.raises(Unreachable, match="no NATS settings"):
+    with pytest.raises(StoreGone, match="no NATS settings"):
         hook_records.follow(None).get("probe")
 
 
@@ -261,7 +260,7 @@ def test_without_a_saved_root_login_the_error_stays(saved_login: Path, way: str,
     saved_login.unlink()
     if broken == "unreadable":
         saved_login.write_bytes(b"\xff\xfe")
-    with pytest.raises(Unreachable, match="no NATS settings"):
+    with pytest.raises(StoreGone, match="no NATS settings"):
         opened_by(way).get("probe")
 
 

@@ -6,6 +6,7 @@ const FILE = 'stacks/automation-vm/agentihooks-version';
 const BASE = 'dev';
 const PREFIX = 'agentihooks-release/';
 const STABLE = /^v(\d+)\.(\d+)\.(\d+)$/;
+const COMMIT = /^[0-9a-f]{40}$/;
 const AUTHOR = 'tcc-main-ci[bot]';
 const GATE = 'Gate — Required';
 const UNSTARTED_MS = 60 * 60 * 1000;
@@ -59,9 +60,7 @@ async function pinned(github, api, ref) {
   return { tag: Buffer.from(file.content, 'base64').toString().trim(), sha: file.sha };
 }
 
-async function mergeGreen(github, core, api) {
-  let head = (await github.rest.git.getRef({ ...api, ref: `heads/${BASE}` })).data.object.sha;
-  let current = (await pinned(github, api, head)).tag;
+async function mergeGreen(github, core, api, head, current) {
   let waiting = null;
   let refused = null;
   const merged = new Set();
@@ -138,7 +137,13 @@ module.exports = async ({ github, core, release }) => {
   const tag = release.startsWith('v') ? release : `v${release}`;
   parse(tag);
   const api = { owner: OWNER, repo: REPO };
-  const state = await mergeGreen(github, core, api);
+  const head = (await github.rest.git.getRef({ ...api, ref: `heads/${BASE}` })).data.object.sha;
+  const current = (await pinned(github, api, head)).tag;
+  if (COMMIT.test(current)) {
+    core.info(`${REPO} ${BASE} pins the commit ${current}; left alone, ${tag} is not raised`);
+    return;
+  }
+  const state = await mergeGreen(github, core, api, head, current);
   await raise(github, core, api, tag, state);
   if (state.refused) throw state.refused;
 };

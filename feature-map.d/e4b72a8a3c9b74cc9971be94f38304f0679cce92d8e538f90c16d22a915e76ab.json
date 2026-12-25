@@ -1,0 +1,13 @@
+{
+  "id": "join-check-small-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-join-check-small-read",
+  "behaviour": "The store check of a hive's join report reads the swarm's last tick activity, a value of a few bytes, instead of the whole published status and every agent record, and still fails with its error when the store does not answer or the login may not read.",
+  "seam": "scripts.hive.join_checks.redis_checks, its redis_status check",
+  "tests": [
+    "tests/hive/test_join_checks.py::test_the_status_probe_reads_the_last_tick_activity_and_the_verdict_probe_only_its_field",
+    "tests/hive/test_join_checks.py::test_the_store_checks_receive_under_ten_kilobytes_of_a_large_swarm",
+    "tests/hive/test_join_checks_failures.py::test_a_store_that_does_not_answer_and_a_login_that_may_not_read_fail_the_status_check",
+    "tests/swarm/test_fresh_checks.py::test_the_join_check_read_check_fails_once_the_whole_status_is_read_or_a_failed_read_passes"
+  ]
+}

@@ -16,6 +16,7 @@ from tests.swarm_ledger.test_swarm_layout import open_page as open_page
 
 @pytest.mark.parametrize("populated", [False, True])
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[..., Any], populated: bool) -> None:
     payload = status()
     if populated:
@@ -84,6 +85,7 @@ def test_identical_status_preserves_every_swarm_descendant(open_page: Callable[.
 
 
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_header_state_name_and_attention_still_follow_status(open_page: Callable[..., Any]) -> None:
     page = open_page(status(), width=1920)
     result = page.tab.evaluate(
@@ -160,6 +162,7 @@ def test_header_state_name_and_attention_still_follow_status(open_page: Callable
 @pytest.mark.parametrize("hidden", [False, True])
 @pytest.mark.parametrize("tick_kind", ["completed", "activity", "missing"])
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: bool, tick_kind: str) -> None:
     payload = status()
     if tick_kind == "activity":
@@ -218,6 +221,7 @@ def test_tick_age_preserves_header_nodes(open_page: Callable[..., Any], hidden: 
 
 
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
     open_page: Callable[..., Any],
 ) -> None:
@@ -247,6 +251,7 @@ def test_changed_quota_and_displayed_time_invalidate_only_affected_rows(
 
 
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) -> None:
     page = HivesPage(browser, status(), 1920)
     try:
@@ -282,6 +287,7 @@ def test_identical_periodic_hive_reads_preserve_existing_rows(browser: Browser) 
 
 @pytest.mark.parametrize("remote", [False, True])
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..., Any], remote: bool) -> None:
     payload = status()
     payload["quota"]["rows"][0]["account"] = "nestorcolt_gmail_personal"
@@ -375,6 +381,7 @@ def test_demo_tables_fit_and_follow_desktop_column_rules(hives_page: Callable[..
 
 @pytest.mark.parametrize("kind", ["agents", "seats"])
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_deep_link_page_expansion_settles_before_the_next_render(open_page: Callable[..., Any], kind: str) -> None:
     payload = status()
     if kind == "agents":
@@ -420,6 +427,7 @@ def test_deep_link_page_expansion_settles_before_the_next_render(open_page: Call
 
 
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_context_revocation_settles_without_a_second_replacement(open_page: Callable[..., Any]) -> None:
     page = open_page(context_payload())
     answer(page, {"session:s-41": (200, {"data": {**FIXTURE["evidence"]["session:s-41"], "ref": "session:s-41"}})})
@@ -455,6 +463,7 @@ def test_context_revocation_settles_without_a_second_replacement(open_page: Call
     ],
 )
 @pytest.mark.feature("ledger-swarm-render-cost")
+@pytest.mark.browser
 def test_unchanged_failed_reads_and_empty_recovery_preserve_panel_state(
     open_page: Callable[..., Any], part: str, target: str
 ) -> None:

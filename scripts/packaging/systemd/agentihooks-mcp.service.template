@@ -20,9 +20,8 @@ WorkingDirectory=__CWD__
 #
 # systemd's parser is not a shell: it does not strip an `export ` prefix, so
 # `export MCP_TRANSPORT=sse` in ~/.agentihooks/.env sets a key literally named
-# "export MCP_TRANSPORT" and leaves MCP_TRANSPORT unset. The daemon would fall
-# back to stdio, read an empty stdin, exit 0 — and systemd would report a clean
-# run while ~/.claude.json pointed at a URL with nothing listening.
+# "export MCP_TRANSPORT" and leaves MCP_TRANSPORT unset. The daemon would
+# then serve streamable HTTP while ~/.claude.json named an SSE url.
 #
 # The daemon does not need the line anyway: hooks/config.py parses that same
 # file at import with full export/quote/comment handling. Worse, it parses with

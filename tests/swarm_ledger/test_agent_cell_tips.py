@@ -1,6 +1,9 @@
+import pytest
+
 from tests.swarm_ledger.test_swarm_layout import browser, open_page, status  # noqa: F401
 
 
+@pytest.mark.browser
 def test_a_two_label_agent_cell_carries_its_full_text_as_one_ledger_tip(open_page):  # noqa: F811
     payload = status()
     payload["agents"][0]["capabilities"] = {"push_inbox": True, "native_terminal_attach": False}

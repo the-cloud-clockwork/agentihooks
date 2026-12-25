@@ -137,7 +137,8 @@ def hold(slug: str, words: str, due: datetime, now: datetime, phrase: str = "") 
 
 
 def notices(slug: str, now: datetime) -> list[str]:
-    """The half time and deadline messages of the open limits that were not given yet; a limit due at once has none."""
+    """The half time and deadline messages of the open limits that were not given yet, in one when the deadline came
+    before the half time was told; a limit due at once has none."""
     found: list[str] = []
     for limit in opened(slug):
         start, end = datetime.fromisoformat(limit.set_at), datetime.fromisoformat(limit.due)
@@ -146,6 +147,8 @@ def notices(slug: str, now: datetime) -> list[str]:
         stage, text = ("passed", PASSED) if now >= end else ("half", HALF)
         given = directory(slug) / f"{limit.id}.{stage}"
         if not given.exists():
+            if text == PASSED and not given.with_suffix(".half").exists():
+                text = HALF + PASSED
             given.touch()
             found.append(text + line(limit, now) + STILL)
     return found

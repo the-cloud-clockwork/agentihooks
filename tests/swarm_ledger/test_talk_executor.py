@@ -4,13 +4,14 @@ import json
 import os
 import subprocess
 import sys
-import threading
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.swarm.keyspace import ROOT as KEY_ROOT
+from tests.inbox.records_process import answered, child_environ, served
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
@@ -25,16 +26,14 @@ BUDGET = 10
 
 
 @pytest.fixture
-def rig(tmp_path, monkeypatch, ledger_port):
-    import redis
-    from fakeredis import TcpFakeServer
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
+    with served(tmp_path) as (client, url):
+        yield from _rig(tmp_path, monkeypatch, ledger_port, client, url)
 
+
+def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, client: Any, url: str) -> Iterator[Any]:
     from tests.scheduler.process_service import start_scheduler, stop_scheduler
 
-    server = TcpFakeServer(("127.0.0.1", 0), server_type="redis")
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"redis://127.0.0.1:{server.server_address[1]}/0"
-    client = redis.Redis.from_url(url, decode_responses=True)
     client.hset(
         f"{KEY_ROOT}:swarm:{SLUG}:config",
         mapping={"slug": SLUG, "repo": "/repo", "max_eng": 1, "max_ci": 0, "state": "running", "gates": "{}"},
@@ -46,7 +45,7 @@ def rig(tmp_path, monkeypatch, ledger_port):
     html_path, _ = legacy_page.paths(SLUG, core)
     html_path.write_text(legacy_page.render(new_ledger.build_doc(content), SLUG, 8765), encoding="utf-8")
     core.sync(SLUG)
-    (tmp_path / "home" / ".agentihooks").mkdir(parents=True)
+    home = tmp_path / "home" / ".agentihooks"
     env = {
         **os.environ,
         "HOME": str(tmp_path / "home"),
@@ -55,7 +54,7 @@ def rig(tmp_path, monkeypatch, ledger_port):
         "CONDITIONS_TRUSTED_OWNERS": "*",
         "LEDGER_PORT": str(ledger_port),
         "LEDGER_AUTOSTART": "1",
-        "AGENTIHOOKS_SWARM_REDIS_URL": url,
+        **child_environ(home, url),
         "AGENTIHOOKS_SWARM": SLUG,
         "AGENTIHOOKS_AGENT_NAME": ENG,
     }
@@ -77,14 +76,9 @@ def rig(tmp_path, monkeypatch, ledger_port):
             "tool_input": {"command": command},
             "tool_response": {"stdout": stdout},
         }
-        return subprocess.run(
-            [sys.executable, str(SCRIPTS / "ledger_hook.py")],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            env=env,
-            timeout=60,
-        )
+        argv = [sys.executable, str(SCRIPTS / "ledger_hook.py")]
+        given = {"input": json.dumps(payload), "capture_output": True, "text": True, "timeout": 60}
+        return answered(home, lambda: subprocess.run(argv, env=env, **given))
 
     def mode(chosen):
         client.hset(f"{KEY_ROOT}:swarm:{SLUG}:config", "gates", json.dumps({"talk": chosen}))
@@ -105,8 +99,6 @@ def rig(tmp_path, monkeypatch, ledger_port):
     finally:
         subprocess.run([sys.executable, str(SCRIPTS / "ledger_server.py"), "--stop"], env=env, timeout=30)
         stop_scheduler(scheduler, client)
-        server.shutdown()
-        server.server_close()
 
 
 def say_budget(rig):

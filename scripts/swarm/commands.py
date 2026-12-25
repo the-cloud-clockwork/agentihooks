@@ -8,9 +8,9 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
-from scripts.hive import registry
+from scripts.hive import hive_names, registry
 from scripts.swarm import bottleneck_status, execution_card, lease
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AUTOMATIC, RedisStore, SwarmConfig
 from scripts.swarm_v2.herdr import visibility
 
 TRANSFERS_PUBLISHED = 100
@@ -73,7 +73,7 @@ def rows(store: RedisStore, slug: str) -> list[dict[str, Any]]:
 
 def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> dict[str, Any] | None:
     """Accept a pending row once, however many processes read the queue; a write to another row only asks again."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     client: Any = store.redis
     while True:
@@ -88,7 +88,7 @@ def claim(store: RedisStore, records: str, key: str, owner: str, epoch: int) -> 
                 pipe.hset(records, key, json.dumps(row))
                 pipe.execute()
                 return row
-            except WatchError:
+            except Changed:
                 continue
 
 
@@ -114,7 +114,10 @@ def answer(
 
 
 def finish(store: RedisStore, slug: str, row: dict[str, Any], error: str) -> str:
-    """Record how a claimed row ended, take it off the queue and say so."""
+    """Record how a claimed row ended, its error with each hive by name for the page, take it off the queue and say
+    so."""
+    if error:
+        error = hive_names.worded(error, hive_names.by_id(store.redis))
     row.update(state="failed" if error else "acknowledged", error=error, acknowledged_at=time.time_ns() // 1_000_000)
     client: Any = store.redis
     with client.pipeline() as pipe:
@@ -180,14 +183,27 @@ LIVE_FIELDS = (
 def live_config(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
     """The swarm config the page shows: the one the last tick published, with the control state and every Swarm tab
     control it carries read from the stored config as it is now, so a cap, effort or state set since that tick reads
-    back at once."""
+    back at once. Under auto scaling it carries the lane ceilings that tick published, bounded by the caps held now,
+    and the lanes that are held."""
     stored = config.__dict__
     published = status.get("config", stored)
     live = {key: stored[key] for key in LIVE_FIELDS if key in published and key in stored} | {
         "state": config.state,
         "autonomy": config.autonomy,
     }
-    return {**published, **live}
+    return {**published, **live, **_live_ceilings(status, config)}
+
+
+def _live_ceilings(status: dict[str, Any], config: SwarmConfig) -> dict[str, Any]:
+    from scripts.swarm import plan_cap_floor
+
+    ceilings: dict[str, int] = ((status.get("quota_capacity") or {}).get("autoscale") or {}).get("ceilings") or {}
+    if not ceilings or config.scaling not in AUTOMATIC:
+        return {}
+    return {
+        "lane_ceilings": plan_cap_floor.held(config, ceilings, ceilings),
+        "held_lanes": [lane for lane in ceilings if plan_cap_floor.lane_held(config, lane)],
+    }
 
 
 def view(store: RedisStore, slug: str) -> dict:

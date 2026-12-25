@@ -112,10 +112,10 @@ class FencedRuntime:
         return "" if getattr(router, "placement", None) is not None else NO_KUBERNETES
 
     def placement_refusal(self, lane: str, task: dict) -> str:
-        refused = self._master_home(lane, self._refusal(lane, task))
+        refused = self._master_home(lane, self._refusal(lane, task), task)
         return "" if _to_workstation(lane, refused, self._pass_memo()) else refused
 
-    def _master_home(self, lane: str, refused: str) -> str:
+    def _master_home(self, lane: str, refused: str, task: dict[str, Any] | None = None) -> str:
         """The refusal, or the master hive list wait when this master would start on this machine."""
         here = (self.deployment == LOCAL and not refused) or _to_workstation(lane, refused, self._pass_memo())
         listed = self.store.config(self.slug).master_hives if lane == "master" and here else []
@@ -124,11 +124,14 @@ class FencedRuntime:
         from scripts.hive import placement, placement_waits
         from scripts.hive.launch import loaded_hives
         from scripts.swarm.commands import hive_id
+        from scripts.swarm_v2 import front_door
 
         now = lease.now_ms(self.store)
-        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now)
+        master = _master_task(lane, task or {})
+        front = front_door.holds(self.slug, master.get("seat", ""))
+        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now, front)
         if found:
-            placement_waits.observe(self.store, self.slug, lane, "master", found, now)
+            placement_waits.observe(self.store, self.slug, lane, master["id"], found, now)
         return found or refused
 
     def _pass_memo(self) -> dict | None:
@@ -275,7 +278,7 @@ class FencedRuntime:
 
     def _spawn(self, config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> "Placed":
         with timing.step(f"{__name__}.FencedRuntime._refusal", report=False):
-            refused = self._master_home(lane, self._refusal(lane, task, name))
+            refused = self._master_home(lane, self._refusal(lane, task, name), task)
         workstation = _to_workstation(lane, refused, self._pass_memo())
         from scripts.hive.placement import LOCAL_FULL, MASTER_HIVE_WAIT
 
@@ -329,7 +332,7 @@ def _host_reading(store: RedisStore, machine: str) -> dict[str, Any] | None:
     from scripts.hive import headroom
 
     now = lease.now_ms(store)
-    reading: dict[str, Any] | None = headroom.measure(0, now, previous=headroom.read(store.redis, machine, now))
+    reading: dict[str, Any] | None = headroom.measure(now, previous=headroom.earlier(store.redis, machine, now))
     return reading
 
 
@@ -403,6 +406,7 @@ def _stat(pid) -> list[str]:
 
 CONTAINER_MARKS = ("/.dockerenv", "/run/.containerenv")
 _LIVE: set[str] = set()
+_RENEWALS: dict[str, Any] = {}
 
 
 def _contained() -> bool:
@@ -472,7 +476,7 @@ def ticking(store: RedisStore, slug: str) -> bool:
 def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int, caller: str = "unnamed") -> str | None:
     """The token of the lock, or None while another holds it or the swarm is restored or half restored. A restore looks
     for the lock once it holds its lease, so whoever takes the lock looks for a restore once it holds that."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = store.key(slug, "tick-lock")
     token = json.dumps({"epoch": held.epoch, "token": uuid.uuid4().hex, **_holder()})
@@ -487,7 +491,7 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
         pipe.set(key, token, px=ttl_ms)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "refused", raw)
             return None
         _LIVE.add(token)
@@ -500,7 +504,9 @@ def take_tick_lock(store: RedisStore, slug: str, held: lease.Lease, ttl_ms: int,
 
 def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, str] | str:
     """The controller lease and the tick lock of a new pass, or why none may begin."""
+    from scripts.hub import owned_leases
     from scripts.swarm.commands import hive_id
+    from scripts.swarm.tick import LEASE_MS
 
     if refused := restore_parts.refusal(store, slug):
         return refused
@@ -510,12 +516,15 @@ def begin_pass(store: RedisStore, slug: str, ttl_ms: int) -> tuple[lease.Lease, 
     token = take_tick_lock(store, slug, held, ttl_ms, "pass")
     if token is None:
         return restore_parts.refusal(store, slug) or "another tick is running"
+    _RENEWALS[token] = owned_leases.start(store, slug, LEASE_MS)
     return held, token
 
 
 def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "unnamed") -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
+    if (running := _RENEWALS.pop(token, None)) is not None:
+        running.stop()
     key = store.key(slug, "tick-lock")
     _LIVE.discard(token)
     with store.redis.pipeline() as pipe:
@@ -528,7 +537,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
         pipe.delete(key)
         try:
             pipe.execute()
-        except WatchError:
+        except Changed:
             _journal_lock(slug, caller, "found another holder", raw)
             return
         _journal_lock(slug, caller, "released", raw)
@@ -537,7 +546,7 @@ def release_tick_lock(store: RedisStore, slug: str, token: str, caller: str = "u
 def keep_tick(
     store: RedisStore, slug: str, held: lease.Lease, token: str, ttl_ms: int, caller: str = "unnamed"
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     lease.renew(store, slug, held)
     key = store.key(slug, "tick-lock")
@@ -554,7 +563,7 @@ def keep_tick(
                 pipe.pexpire(key, ttl_ms)
                 pipe.execute()
                 return
-            except WatchError:
+            except Changed:
                 continue
 
 
@@ -640,6 +649,8 @@ DRAINING = threading.Event()
 STOPPING = threading.Event()
 LOST_EXIT = 75
 REVIVE_CHECK_S = 5.0
+START_PAUSE_S = 1.0
+LONGEST_START_PAUSE_S = 8.0
 
 
 def _halt() -> NoReturn:
@@ -737,6 +748,45 @@ def _reached(outage: redis_grace.Outage) -> RedisStore:
             continue
         outage.ended()
         return store
+
+
+def _started[T](
+    step: Callable[[], T],
+    environ: Mapping[str, str],
+    lock: replica.ReplicaLock | None,
+    outage: redis_grace.Outage,
+) -> T:
+    """Run one step between taking the lead and the first pass, again after a growing pause while the store does not
+    answer. Each step's window is half the grace, so the controller ends with this reason before the replica beat ends
+    it as lost."""
+    from scripts.swarm_v2 import control_service
+
+    window, pause = redis_grace.Outage(outage.grace_s / 2, outage.clock), 0.0
+    while True:
+        try:
+            if pause:
+                with control_service.starting(environ):
+                    _tick_wait(pause)
+                    if lock is not None and not lock.take():
+                        _lost()
+            return step()
+        except store_errors() as exc:
+            if not window.tolerated():
+                raise Unreachable(f"the store did not answer the start for {window.grace_s:.0f}s ({exc})") from exc
+            pause = min(pause * 2, LONGEST_START_PAUSE_S) or START_PAUSE_S
+            print(
+                f"controller: the store did not answer the start, trying again after {pause:.0f}s: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+
+
+def _check_proofs(environ: Mapping[str, str], store: RedisStore, proof_swarm: ModuleType) -> None:
+    """Check the proof swarms before the control service starts, with the live probe answered meanwhile."""
+    from scripts.swarm_v2 import control_service
+
+    with control_service.starting(environ):
+        proof_swarm.run(environ, store)
 
 
 def _journal_pass(number: int, outcome: str) -> None:
@@ -913,8 +963,10 @@ def main(argv: list[str]) -> int:
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
             _lead(store, os.environ, lock)
-        proof_swarm.run(os.environ, store)
-        service = control_service.host(os.environ, store, commands.hive_id())
+        _started(lambda: _check_proofs(os.environ, store, proof_swarm), os.environ, lock, outage)
+        service = _started(
+            lambda: control_service.host(os.environ, store, commands.hive_id()), os.environ, lock, outage
+        )
         return _passes(store, service, proof_swarm, args.once, outage, lock)
     except SwarmError as exc:
         print(f"controller: {exc}", file=sys.stderr)

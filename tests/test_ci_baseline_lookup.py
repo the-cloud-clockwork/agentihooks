@@ -210,7 +210,7 @@ def test_lookup_accepts_the_twenty_shard_plan_of_a_dev_push_run(lookup, selector
     assert "id=222\n" in output
 
 
-@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
+@pytest.mark.feature("measured-dev-run-may-have-copied-its-units")
 @pytest.mark.parametrize("selector", _SELECTORS)
 def test_lookup_accepts_a_dev_push_run_that_copied_its_queue_units_in_one_job(
     lookup: Callable[..., _LookupResult], selector: tuple[str, str]

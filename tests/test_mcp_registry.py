@@ -1,8 +1,13 @@
 """Tests for hooks.mcp module."""
 
 import json
+from collections.abc import Callable
+from unittest import mock
 
 import pytest
+
+from tests.mcp_doubles import caller_identity_kept, served
+from tests.mcp_doubles import serve as serve
 
 # build_server loads the MCP SDK: every file that loads it shares one worker.
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -24,8 +29,7 @@ def tools(monkeypatch):
 
     from hooks.mcp import build_server
 
-    server = build_server()
-    return {name: tool.fn for name, tool in server._tool_manager._tools.items()}
+    return served(build_server())
 
 
 class TestMCPRegistry:
@@ -53,6 +57,7 @@ class TestMCPRegistry:
             "agents",
             "plans",
             "doctrine",
+            "disclosure",
             "workflows",
         }
 
@@ -84,17 +89,39 @@ class TestMCPRegistry:
 
         assert callable(build_server)
 
+    def test_the_channel_list_counts_messages_per_channel_and_global_ones(
+        self, tools: dict[str, Callable[..., str]]
+    ) -> None:
+        from hooks.context.broadcast import create_broadcast
+
+        for channel, message in (("brain", "one"), ("brain", "two"), ("ops", "three")):
+            assert json.loads(tools["channel_publish"](channel=channel, message=message))["success"]
+        assert create_broadcast("to every session", ttl_seconds=3600)
+        assert json.loads(tools["channel_list"]()) == {
+            "success": True,
+            "channels": {"brain": 2, "ops": 1},
+            "global_messages": 1,
+            "total_messages": 4,
+        }
+
 
 class TestTransportResolution:
-    """MCP_TRANSPORT selects the transport; anything unrecognised degrades to stdio."""
+    """MCP_TRANSPORT selects the transport; anything unrecognised degrades to streamable HTTP."""
 
-    def test_defaults_to_stdio_when_unset(self, monkeypatch):
+    @pytest.mark.parametrize("value", [None, "", "stdio", "STDIO"])
+    def test_an_unset_or_retired_transport_serves_streamable_http_in_silence(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
+    ) -> None:
         from hooks.mcp import resolve_transport
 
-        monkeypatch.delenv("MCP_TRANSPORT", raising=False)
-        assert resolve_transport() == "stdio"
+        if value is None:
+            monkeypatch.delenv("MCP_TRANSPORT", raising=False)
+        else:
+            monkeypatch.setenv("MCP_TRANSPORT", value)
+        assert resolve_transport() == "streamable-http"
+        assert capsys.readouterr().err == ""
 
-    @pytest.mark.parametrize("value", ["sse", "streamable-http", "STDIO", " sse "])
+    @pytest.mark.parametrize("value", ["sse", "streamable-http", "SSE", " sse "])
     def test_accepts_valid_transports(self, monkeypatch, value):
         from hooks.mcp import resolve_transport
 
@@ -106,51 +133,81 @@ class TestTransportResolution:
         from hooks.mcp import resolve_transport
 
         monkeypatch.setenv("MCP_TRANSPORT", "websocket")
-        assert resolve_transport() == "stdio"
+        assert resolve_transport() == "streamable-http"
         assert "websocket" in capsys.readouterr().err
 
 
-class TestServerNetworkSettings:
-    """Host/port/paths are FastMCP constructor settings, not .run() arguments."""
+class TestToolFilters:
+    def test_allowed_tools_keeps_the_named_tools_of_the_chosen_categories(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.mcp import build_server, tool_names
 
-    def test_defaults(self, monkeypatch):
-        from hooks.mcp import build_server
+        monkeypatch.setenv("ALLOWED_TOOLS", "Channel_List, timer_add")
+        assert tool_names(build_server(["channels", "culture"])) == ["channel_list"]
+
+    def test_a_selection_that_serves_no_tool_warns(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], serve: Callable[[], None]
+    ) -> None:
+        from fastmcp import FastMCP
+
+        monkeypatch.setattr(FastMCP, "run", lambda self, **options: None)
+        monkeypatch.setenv("MCP_CATEGORIES", "nonsense")
+        serve()
+        assert "ZERO tools" in capsys.readouterr().err
+
+    def test_a_server_that_fails_early_gives_the_caller_its_identity_back(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.mcp import serve
+        from hooks.mcp._session import resolve_session_id
+
+        monkeypatch.setattr("hooks.mcp._current.serve_state", mock.Mock(side_effect=RuntimeError("no state")))
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "own-session")
+        with pytest.raises(RuntimeError, match="no state"), caller_identity_kept():
+            serve()
+
+        assert resolve_session_id() == "own-session"
+
+
+class TestServerNetworkSettings:
+    """Where the server listens, per transport."""
+
+    @pytest.mark.parametrize(
+        ("transport", "path", "stateless"), [("streamable-http", "/mcp", True), ("sse", "/sse", False)]
+    )
+    def test_defaults(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str, stateless: bool) -> None:
+        """The host is the name the installer's url uses, not merely loopback: a bind on 127.0.0.1 under a url naming
+        `localhost` breaks wherever that name resolves to ::1 first."""
+        from hooks.mcp import network_settings
 
         for var in ("MCP_HOST", "MCP_PORT", "MCP_SSE_PATH", "MCP_STREAMABLE_HTTP_PATH", "MCP_STATELESS_HTTP"):
             monkeypatch.delenv(var, raising=False)
 
-        settings = build_server().settings
-        # Must match the installer's url default, not merely be loopback: a bind
-        # on 127.0.0.1 under a url naming `localhost` breaks wherever that name
-        # resolves to ::1 first.
-        assert settings.host == "localhost"
-        assert settings.port == 8642
-        assert settings.sse_path == "/sse"
-        assert settings.streamable_http_path == "/mcp"
-        assert settings.stateless_http is False
+        assert network_settings(transport) == {
+            "host": "localhost",
+            "port": 8642,
+            "path": path,
+            "stateless_http": stateless,
+        }
 
-    def test_env_overrides(self, monkeypatch):
-        from hooks.mcp import build_server
+    @pytest.mark.parametrize(("transport", "path"), [("streamable-http", "/rpc"), ("sse", "/events")])
+    def test_env_overrides(self, monkeypatch: pytest.MonkeyPatch, transport: str, path: str) -> None:
+        from hooks.mcp import network_settings
 
         monkeypatch.setenv("MCP_HOST", "0.0.0.0")
         monkeypatch.setenv("MCP_PORT", "9001")
         monkeypatch.setenv("MCP_SSE_PATH", "/events")
         monkeypatch.setenv("MCP_STREAMABLE_HTTP_PATH", "/rpc")
-        monkeypatch.setenv("MCP_STATELESS_HTTP", "true")
+        monkeypatch.setenv("MCP_STATELESS_HTTP", "false")
 
-        settings = build_server().settings
-        assert settings.host == "0.0.0.0"
-        assert settings.port == 9001
-        assert settings.sse_path == "/events"
-        assert settings.streamable_http_path == "/rpc"
-        assert settings.stateless_http is True
+        assert network_settings(transport) == {"host": "0.0.0.0", "port": 9001, "path": path, "stateless_http": False}
 
     def test_non_integer_port_warns_and_uses_default(self, monkeypatch, capsys):
-        from hooks.mcp import build_server
+        from hooks.mcp import network_settings
 
         monkeypatch.setenv("MCP_PORT", "not-a-port")
-        settings = build_server().settings
-        assert settings.port == 8642
+        assert network_settings("streamable-http")["port"] == 8642
         assert "MCP_PORT" in capsys.readouterr().err
 
 
@@ -214,8 +271,8 @@ class TestSessionScopedTools:
 
         assert seen["session_id"] == "explicit-sid"
 
-    def test_env_fallback_still_works_under_stdio(self, tools, monkeypatch):
-        """Omitting the argument must keep working for one-process-per-session."""
+    def test_env_fallback_still_works_inside_the_callers_process(self, tools, monkeypatch):
+        """Omitting the argument must keep working for a tool run in the session's own process."""
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "env-sid")
         seen = {}
 

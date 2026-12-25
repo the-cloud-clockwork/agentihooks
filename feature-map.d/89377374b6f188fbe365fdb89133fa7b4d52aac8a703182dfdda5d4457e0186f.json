@@ -1,0 +1,11 @@
+{
+  "id": "ledger-burst-off-the-runner-disk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-timing-flakes",
+  "behaviour": "The burst of sixteen ledger writers during mixed reads keeps its ledger on memory, so its clients' ten second limit measures the ledger server and never how long the runner's disk takes to commit the writes one after another.",
+  "seam": "POST /api/v1/ledgers/<slug>/operations through scripts.swarm_ledger.api_service.WriteHandler, over the store the listening fixture of tests/swarm_ledger/test_server_backlog.py opens",
+  "tests": [
+    "tests/swarm_ledger/test_server_backlog.py::test_the_burst_ledger_commits_without_the_runner_disk",
+    "tests/swarm_ledger/test_server_backlog.py::test_sixteen_writers_during_mixed_reads_complete_without_resets"
+  ]
+}

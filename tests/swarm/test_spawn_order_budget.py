@@ -2,7 +2,6 @@
 
 import gzip
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -40,19 +39,14 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(fleet_red, "read", lambda repo, *args, **kwargs: ())
 
 
-def scanned(records: list[dict[str, Any]], verb: str, task: dict[str, Any], chain: list[str]) -> int:
-    """The nearest covering level as a scan over every record finds it."""
-    targets = [r["target"] for r in records if r["verb"] == verb]
-    levels = [chain.index(t) if t in chain else len(chain) for t in targets if freeze.covers(t, task, chain)]
-    return min(levels, default=sys.maxsize)
+def scanned(records: list[dict[str, Any]], task: dict[str, Any], chain: list[str]) -> bool:
+    """Whether a scan over every record finds one covering the task."""
+    return any(freeze.covers(record["target"], task, chain) for record in records)
 
 
 @pytest.mark.feature("swarm-spawn-order-once-per-pass")
-@pytest.mark.parametrize("verb", ["freeze", "focus"])
-def test_the_indexed_freeze_targets_find_the_level_a_full_scan_finds(verb: str) -> None:
-    other = "freeze" if verb == "focus" else "focus"
+def test_the_indexed_focus_targets_cover_the_tasks_a_full_scan_covers() -> None:
     targets = ("lane:eng", "kind:ops", "lane:", "kind", "tasks/t1", "phases/p1", "plans/q", "lane:ci", "lane:eng:x")
-    records = [{"verb": verb, "target": target} for target in targets] + [{"verb": other, "target": "tasks/t2"}]
     tasks = [
         ({"id": "t1", "lane": "eng"}, ["tasks/t1", "slices/s", "phases/p1", "plans/q"]),
         ({"id": "t2", "lane": "plan", "kind": "ops"}, ["tasks/t2", "phases/p2"]),
@@ -62,15 +56,17 @@ def test_the_indexed_freeze_targets_find_the_level_a_full_scan_finds(verb: str) 
         ({"id": "t6", "lane": "plan"}, ["tasks/t6", "lane:eng:x"]),
     ]
     for task, chain in tasks:
-        assert freeze._nearest(records, verb, task, chain) == scanned(records, verb, task, chain)
+        for chosen in (targets, *((target,) for target in targets), ()):
+            records = [{"verb": "focus", "target": target} for target in chosen]
+            assert freeze._covered(records, task, chain) is scanned(records, task, chain)
 
 
 @pytest.mark.feature("swarm-spawn-order-once-per-pass")
-def test_the_freeze_index_is_built_once_per_freeze_list() -> None:
-    records = [{"verb": "freeze", "target": "tasks/t1"}, {"verb": "focus", "target": "lane:eng"}]
+def test_the_focus_index_is_built_once_per_focus_list() -> None:
+    records = [{"verb": "focus", "target": "tasks/t1"}, {"verb": "focus", "target": "lane:eng"}]
     first = freeze._targets(records)
     assert freeze._targets(records) is first
-    assert first == {"freeze": (frozenset({"tasks/t1"}), ()), "focus": (frozenset(), (("lane", "eng"),))}
+    assert first == (frozenset({"tasks/t1"}), (("lane", "eng"),))
     assert freeze._targets([*records]) is not first
 
 
@@ -78,7 +74,7 @@ def test_the_freeze_index_is_built_once_per_freeze_list() -> None:
 def test_the_readiness_hold_keeps_the_fix_phase_and_open_dependencies() -> None:
     task = {"id": "t1", "state": "open", "lane": "eng", "phase": "fix"}
     other = {"id": "o1", "state": "open", "lane": "eng", "phase": "work"}
-    doc = {"tasks": [task, other], "phases": [], "freezes": [{"verb": "focus", "target": "tasks/o1"}]}
+    doc = {"tasks": [task, other], "phases": [], "freezes": [{"verb": "focus", "target": "tasks/o1", "by": "operator"}]}
     rows = {row["id"]: row for row in doc["tasks"]}
     graph = hierarchy.project(doc)[0]
     assert claim_hold.holds(task, rows, doc, graph, "fix") is False

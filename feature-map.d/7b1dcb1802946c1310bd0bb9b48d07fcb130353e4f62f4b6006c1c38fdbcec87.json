@@ -1,0 +1,11 @@
+{
+  "id": "mcp-disclosure-prompts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
+  "behaviour": "The release, audit, handoff and swarm prompts carry their document from the caller's home, name the related ones and link its templates, and exist only where the home holds that document.",
+  "seam": "an MCP client to the prompts of hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_disclosure.py::test_a_prompt_carries_its_document_and_the_template_links",
+    "tests/test_mcp_disclosure.py::test_the_four_prompts_name_the_related_documents_the_home_holds"
+  ]
+}

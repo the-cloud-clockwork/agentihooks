@@ -204,7 +204,8 @@ def main() -> None:
             try:
                 from hooks.context.quota_usage import record_rate_limits
 
-                record_rate_limits(session_id, rate_limits)
+                api_ms = (payload.get("cost") or payload).get("total_api_duration_ms")
+                record_rate_limits(session_id, rate_limits, api_ms=api_ms)
             except Exception:
                 pass
 
@@ -371,26 +372,12 @@ def main() -> None:
 
                 warn, level = should_warn_context(float(used_pct), session_id)
                 if warn:
-                    try:
-                        from hooks.config import COMPACT_SUGGEST_ENABLED
-
-                        if COMPACT_SUGGEST_ENABLED:
-                            from hooks.context.compact_advisor import format_suggestion
-                            from hooks.observability.context_audit import get_audit_summary
-
-                            audit = get_audit_summary(session_id)
-                            suggestion = format_suggestion(float(used_pct), level, audit if audit else None)
-                            color = _RED + _BOLD if level == "critical" else _YELLOW
-                            parts_3.append(f"{color}{suggestion}{_RESET}")
-                        else:
-                            raise ImportError("disabled")
-                    except Exception:
-                        if level == "critical":
-                            parts_3.append(
-                                f"{_RED}{_BOLD}CONTEXT {used_pct:.0f}% — /compact now or start new session{_RESET}"
-                            )
-                        else:
-                            parts_3.append(f"{_YELLOW}CONTEXT {used_pct:.0f}% — consider /compact soon{_RESET}")
+                    if level == "critical":
+                        parts_3.append(
+                            f"{_RED}{_BOLD}CONTEXT {used_pct:.0f}% — /compact now or start new session{_RESET}"
+                        )
+                    else:
+                        parts_3.append(f"{_YELLOW}CONTEXT {used_pct:.0f}% — consider /compact soon{_RESET}")
             except Exception:
                 pass
 

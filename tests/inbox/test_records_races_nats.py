@@ -10,9 +10,6 @@ from typing import Any
 
 import pytest
 from nats.errors import NoServersError
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
-from redis.exceptions import TimeoutError as RedisTimeout
 
 from scripts.events import nats_batch
 from scripts.events.config import BusConfig
@@ -22,6 +19,7 @@ from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
 from scripts.inbox.record_store import Answering, Commands
 from scripts.inbox.records import Record
+from scripts.storage.errors import StoreError, StoreGone, StoreSilent
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -80,7 +78,7 @@ def test_a_step_that_failed_on_values_read_at_two_moments_runs_again(client: Sto
             written.append("2")
             both(client, "2")
         if one != redis.get("b"):
-            raise RedisError("already claimed")
+            raise StoreError("already claimed")
         return one
 
     assert step(client, body, Script("unused")) == "2"
@@ -89,10 +87,10 @@ def test_a_step_that_failed_on_values_read_at_two_moments_runs_again(client: Sto
 @pytest.mark.feature("swarm-record-store")
 def test_a_step_that_failed_on_values_that_still_stand_raises(client: StoreClient) -> None:
     def body(redis: Commands) -> None:
-        raise RedisError(f"already claimed by {redis.get('a')}")
+        raise StoreError(f"already claimed by {redis.get('a')}")
 
     both(client, "1")
-    with pytest.raises(RedisError, match="claimed by 1"):
+    with pytest.raises(StoreError, match="claimed by 1"):
         step(client, body, Script("unused"))
 
 
@@ -164,8 +162,12 @@ def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[Any], Awaita
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
-    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+    client: StoreClient,
+    records: Answering,
+    listing: Callable[[Callable[[Any], Awaitable[object]]], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(records, "_direct", False)
     held = [f"k{number}" for number in range(6)]
 
     def write(names: list[str]) -> None:
@@ -181,8 +183,13 @@ def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_listing_that_lost_a_message_fails(
-    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+    client: StoreClient,
+    records: Answering,
+    listing: Callable[[Callable[[Any], Awaitable[object]]], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(records, "_direct", False)
+
     async def lose_one(subscription: Any) -> None:
         heartbeat = True
         while heartbeat:
@@ -190,7 +197,7 @@ def test_a_listing_that_lost_a_message_fails(
 
     both(client, "1")
     listing(lose_one)
-    with pytest.raises(RedisTimeout):
+    with pytest.raises(StoreSilent):
         client.scan_iter()
 
 
@@ -268,11 +275,11 @@ def test_a_lease_written_after_a_sleep_no_clock_of_the_host_counted_ends_in_the_
 
 
 @pytest.mark.feature("swarm-record-store")
-def test_nats_down_at_the_start_is_a_redis_error() -> None:
+def test_nats_down_at_the_start_is_a_store_error() -> None:
     def down() -> Answering:
         raise NoServersError
 
-    with pytest.raises(RedisConnectionError):
+    with pytest.raises(StoreGone):
         StoreClient(None, down).get("a")
 
 
@@ -285,14 +292,14 @@ def test_a_listener_fails_once_the_keys_moved(records: Answering, monkeypatch: p
     gate(records, HELD)
     assert listener.get_message(timeout=0) is None
     gate(records, ON_RECORDS)
-    with pytest.raises(RedisConnectionError, match="subscribe again"):
+    with pytest.raises(StoreGone, match="subscribe again"):
         listener.get_message(timeout=0)
     again = client.pubsub()
     again.subscribe("bell")
     client.publish("bell", "eng-1@sw")
     assert [again.get_message(timeout=5)["type"] for _ in range(2)] == ["subscribe", "message"]
     gate(records, ON_REDIS)
-    with pytest.raises(RedisConnectionError, match="subscribe again"):
+    with pytest.raises(StoreGone, match="subscribe again"):
         next(again.listen())
     again.close()
 
@@ -306,7 +313,7 @@ def test_a_listener_fails_after_nats_dropped_the_connection(client: StoreClient)
     client.store.records.bus._loop.run(nc.flush())
     nc.stats["reconnects"] += 1
     assert [listener.get_message(timeout=5)["data"] for _ in range(2)] == [1, "before the cut"]
-    with pytest.raises(RedisConnectionError, match="subscribe again"):
+    with pytest.raises(StoreGone, match="subscribe again"):
         listener.get_message(timeout=0)
     listener.close()
     again = client.pubsub()
@@ -329,7 +336,7 @@ def test_a_long_wait_ends_soon_after_the_connection_was_cut(client: StoreClient)
     cutter = threading.Timer(1.0, lambda: bus._loop.run(cut()))
     cutter.start()
     begun = time.monotonic()
-    with pytest.raises(RedisConnectionError, match="subscribe again"):
+    with pytest.raises(StoreGone, match="subscribe again"):
         listener.get_message(timeout=45)
     assert 1 <= time.monotonic() - begun < 20
     cutter.join()
@@ -345,7 +352,7 @@ def test_a_long_wait_ends_soon_after_the_keys_moved(client: StoreClient, records
     mover = threading.Timer(1.0, lambda: gate(records, ON_REDIS))
     mover.start()
     begun = time.monotonic()
-    with pytest.raises(RedisConnectionError, match="moved"):
+    with pytest.raises(StoreGone, match="moved"):
         listener.get_message(timeout=45)
     assert time.monotonic() - begun < 20
     mover.join()

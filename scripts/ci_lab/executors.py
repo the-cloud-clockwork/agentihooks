@@ -67,6 +67,7 @@ STATS = run_mutation.STATS
 MUTANT = "mutant"
 KILLED = "killed"
 INPUTS_BASE = "inputs.base"
+LEASED_BASE = "CI_LAB_BASE"
 MASK = b"***"
 MUTANT_SUFFIX = "__mutmut_"
 OPTIONS = ("-q", "-p", "no:cacheprovider")
@@ -86,16 +87,16 @@ class Trees:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @contextlib.contextmanager
-    def shared(self, *heads: str) -> Generator[tuple[list[Path], list[bool]]]:
-        """Lease the read only tree of each revision for the block, with whether the store fetched each, and release
-        every one it leased."""
+    def shared(self, *heads: str, sealed: bool = True) -> Generator[tuple[list[Path], list[bool]]]:
+        """Lease the sealed tree of each revision for the block, or its tree with git's file modes, with whether the
+        store fetched each, and release every one it leased."""
         leased: list[str] = []
         try:
             trees: list[Path] = []
             fetched: list[bool] = []
             for head in heads:
                 with self.lock:
-                    tree, cut = self.worktrees.lease(head)
+                    tree, cut = self.worktrees.lease(head, sealed)
                 trees.append(tree)
                 fetched.append(cut)
                 leased.append(head)
@@ -103,7 +104,7 @@ class Trees:
         finally:
             for head in leased:
                 with self.lock:
-                    self.worktrees.release(head)
+                    self.worktrees.release(head, sealed)
 
     @contextlib.contextmanager
     def owned(self, head: str, base: str) -> Generator[tuple[Path, bool]]:
@@ -173,7 +174,7 @@ class Pod:
     """What every adapter reads: the trees, the folder units run, report and keep venvs in, the sandbox ports and
     whitelist, the unit time limit, the clock that times a unit, the secrets static steps read, by name, and the
     scheduler's bundle port a static unit asks for a lease's graded commit its own store cannot fetch, when it
-    serves one."""
+    serves one, and the node's uv cache a venv build reads offline, when the worker names one."""
 
     trees: Trees
     root: Path
@@ -184,6 +185,7 @@ class Pod:
     secrets: Mapping[str, str] = field(default_factory=dict[str, str])
     bundler: Callable[[str, str, str], bytes | None] | None = None
     trampolines: Trampolines = field(default_factory=Trampolines)
+    node_cache: Path | None = None
 
     @property
     def runs(self) -> Path:
@@ -197,8 +199,8 @@ class Pod:
 
     @property
     def build(self) -> Build:
-        """The sandbox a head's venv build runs in: the pod's ports, whitelist and unit time limit."""
-        return Build(self.ports, self.whitelist, self.timeout)
+        """The sandbox a head's venv build runs in: the pod's ports, whitelist, unit time limit and node uv cache."""
+        return Build(self.ports, self.whitelist, self.timeout, self.node_cache)
 
 
 class ManifestRefused(ValueError):
@@ -207,9 +209,8 @@ class ManifestRefused(ValueError):
 
 @dataclass(frozen=True)
 class Suite:
-    """The test adapter's inputs beyond the lease: the dependency manifest file and the flake ledger."""
+    """The test adapter's input beyond the lease: the flake ledger."""
 
-    manifest: Path
     flakes: Path
 
 
@@ -225,8 +226,10 @@ class Mutation:
 
 
 def lockfile_digest(tree: Path) -> str:
-    """Return the sha256 of the tree's lockfile, the key of its venv."""
-    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes()).hexdigest()
+    """Return the sha256 of the tree's lockfile followed by its excludes list when it has one, the key of its venv."""
+    excludes = tree / venvs.EXCLUDES
+    excluded = excludes.read_bytes() if excludes.is_file() else b""
+    return hashlib.sha256((tree / venvs.LOCKFILE).read_bytes() + excluded).hexdigest()
 
 
 def _report(root: Path, record: Mapping[str, Any]) -> Path:
@@ -254,6 +257,7 @@ def _context(lease: Lease, found: StaticGate, secrets: Mapping[str, str]) -> dic
     return {
         INPUTS_BASE: lease.base,
         **commit_ids(lease.graded_commit, lease.head, lease.base),
+        "github.event.inputs.head": "",
         "github.event_name": "pull_request",
         "github.run_id": lease.job,
         "github.run_attempt": "1",
@@ -329,8 +333,8 @@ def static(pod: Pod, lease: Lease, root: Path) -> Finished:
 
 
 def _missing_manifest(root: Path, unit: Unit) -> Finished:
-    """Return a test unit's explicit failure for a lease that carries no stored dependency manifest, with a report
-    naming the unit and a log saying so, before any tree, venv or test run."""
+    """Return the explicit failure of a test or mutant unit whose lease carries no stored manifest, with a report
+    naming the unit and a log saying so, before any tree, venv or run."""
     report = _report(root, {"missing_manifest": unit.key, "seconds": 0.0})
     log = report.parent / "log.txt"
     log.write_text(f"{unit.key}: missing manifest\n")
@@ -341,8 +345,10 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     """Run the lease's test batch on its head with the venv of the head's lockfile digest, the manifest and the flake
     ledger, on as many workers as its slots, cutting every attempt and report folder inside root; the report counts
     the git and uv cache lookups it made and carries the flake ledger rows of a batch its retry passed, with the unit
-    key as run and the attempt count as run_attempt. A lease that names a graded commit runs its batch on that test
-    merge instead of the bare head."""
+    key as run and the attempt count as run_attempt. The batch runs from the head's tree with git's file modes, which
+    its sandbox binds read only, and the venv builds from the sealed one. A lease that names a graded commit runs its
+    batch on that test merge instead of the bare head. A lease that names a base has it in the pod's store and in
+    the batch's environment as CI_LAB_BASE, since the tree has no origin to read it from."""
     if not lease.unit.manifest_digest:
         raise ManifestRefused(f"{lease.unit.key}: missing manifest digest")
     if not lease.unit.manifest:
@@ -354,9 +360,17 @@ def tests(pod: Pod, suite: Suite, lease: Lease, root: Path) -> Finished:
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
         _ensure_graded(pod, lease)
-    with pod.trees.shared(reading) as ((tree,), fetched):
-        venv, built = venvs.venv_for(lockfile_digest(tree), tree, pod.venvs, pod.build)
-        lab = run_tests.Lab(root, pod.ports, pod.whitelist, manifest, suite.flakes, pod.timeout, False)
+    whitelist = pod.whitelist
+    if lease.base:
+        with pod.trees.lock:
+            pod.trees.worktrees.mirror.fetch(lease.base)
+        whitelist = {**whitelist, LEASED_BASE: lease.base}
+    with (
+        pod.trees.shared(reading) as ((locked,), fetched),
+        pod.trees.shared(reading, sealed=False) as ((tree,), _),
+    ):
+        venv, built = venvs.venv_for(lockfile_digest(locked), locked, pod.venvs, pod.build)
+        lab = run_tests.Lab(root, pod.ports, whitelist, manifest, suite.flakes, pod.timeout, False)
         started = pod.clock()
         verdict = run_tests.run(lease.unit.members, tree, venv, lease.slots, lab)
         seconds = pod.clock() - started
@@ -380,10 +394,8 @@ def _trampolined(tree: Path, base: str, head: str) -> list[str]:
 
 
 def _traced(unit: Unit, written: Sequence[str]) -> list[str]:
-    """Return the test files a mutant unit's manifest names for its stats, refusing a unit that carries none and one
-    with a member the tree holds behind no trampoline."""
-    if not unit.manifest:
-        raise ValueError(f"mutant unit {unit.key} carries no manifest of the test files to trace")
+    """Return the test files a mutant unit's manifest names for its stats, refusing a unit with a member the tree holds
+    behind no trampoline."""
     missing = sorted(set(unit.members).difference(written))
     if missing:
         raise ValueError(f"mutant unit {unit.key} names mutants its tree holds behind no trampoline: {missing}")
@@ -404,11 +416,13 @@ def _run(
     pod: Pod, root: Path, grader: Path, venv: Path, request: Mapping[str, Any]
 ) -> tuple[dict[str, Any] | None, Path]:
     """Run one mutation runner request in the sandbox from the grader tree, bound read only, so the grader's copy of
-    the runner grades the tree the request names; the result is None when the runner failed."""
+    the runner grades the tree the request names, on the tool path of a test unit; the result is None when the runner
+    failed."""
     folder = Path(tempfile.mkdtemp(dir=root))
     source, output = folder / "request.json", folder / "result.json"
     source.write_text(json.dumps(request))
-    box = Sandbox(root, grader, pod.ports, pod.whitelist, (grader,))
+    whitelist = {**pod.whitelist, "PATH": run_static.tool_path(venv, pod.whitelist)}
+    box = Sandbox(root, grader, pod.ports, whitelist, (grader,))
     argv = [str(venv / "bin" / "python"), "-m", run_mutation.__name__, str(source), str(output)]
     outcome = box.run(argv, pod.timeout)
     return (json.loads(output.read_text()) if outcome.code == 0 else None), outcome.log
@@ -420,8 +434,11 @@ def mutation(pod: Pod, settings: Mutation, lease: Lease, root: Path) -> Finished
     tree of the head that holds behind trampolines the functions the head changes against the lease's base,
     graded by the grader tree's copy of the mutation runner, cutting every request and report folder inside root;
     the report counts the git and uv cache lookups it made. A lease that names a graded commit runs in that
-    commit's tree and traces its changes against the lease's base instead of the bare head."""
+    commit's tree and traces its changes against the lease's base instead of the bare head. A mutant unit whose lease
+    carries no manifest ends missing_manifest before any of that."""
     unit = lease.unit
+    if unit.kind == MUTANT and not unit.manifest:
+        return _missing_manifest(root, unit)
     take_peak()
     reading = lease.graded_commit or lease.head
     if lease.graded_commit:
@@ -457,20 +474,25 @@ def executors(pod: Pod, suite: Suite, settings: Mutation) -> dict[str, Executor]
 
 
 def settings(environ: Mapping[str, str]) -> tuple[Pod, Suite, Mutation]:
-    """Return the pod, suite and mutation settings the worker contract environment names."""
+    """Return the pod, suite and mutation settings the worker contract environment names. The pod's whitelist gains the
+    browser path of the worker image when the environment names one, so every unit finds Chromium."""
     allowed = worker.environment(environ)
     root = Path(allowed[contract.WORK_ROOT])
     node = Path(allowed[contract.GIT_MIRROR])
     mirror = Mirror(node, root / "store", str(node), worktrees.lab(allowed), allowed.get(contract.REPOSITORY, ""))
-    trees = Trees(Worktrees(mirror, root / "trees", TREES))
+    trees = Trees(Worktrees(mirror, root / "trees", 2 * TREES))
     ports = PortAllocator(FIRST_PORT, LAST_PORT, PORT_WIDTH)
     prefix = contract.SECRET_PREFIX
     secrets = {name.removeprefix(prefix): value for name, value in allowed.items() if name.startswith(prefix)}
     bundler = worker.Client(allowed[contract.SCHEDULER_URL]).bundle
-    pod = Pod(trees, root, ports, WHITELIST, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler)
+    cache = allowed.get(contract.UV_CACHE_DIR)
+    node_cache = Path(cache) if cache else None
+    browsers = {contract.BROWSERS: allowed[contract.BROWSERS]} if contract.BROWSERS in allowed else {}
+    whitelist = {**WHITELIST, **browsers}
+    pod = Pod(trees, root, ports, whitelist, UNIT_TIMEOUT_S, secrets=secrets, bundler=bundler, node_cache=node_cache)
     for folder in (pod.runs, pod.venvs):
         folder.mkdir(parents=True, exist_ok=True)
-    suite = Suite(Path(allowed[contract.MANIFEST]), Path(allowed[contract.FLAKES]))
+    suite = Suite(Path(allowed[contract.FLAKES]))
     budget, cap = float(allowed[contract.MUTATION_BUDGET]), int(allowed[contract.MUTATION_CAP])
     return pod, suite, Mutation(Path(allowed[contract.MUTATION_CACHE]), Path(allowed[contract.KILLERS]), budget, cap)
 

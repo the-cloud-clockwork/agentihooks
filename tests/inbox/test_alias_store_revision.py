@@ -27,9 +27,9 @@ def bus(monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
 
 @pytest.fixture
 def store(bus: Any) -> InboxStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def _point(store: InboxStore, old: str, new: str) -> None:
@@ -151,9 +151,9 @@ def test_a_seen_mark_refuses_when_the_alias_never_settles_on_the_bus(
 def test_the_redis_backend_reads_no_store_revisions_because_its_watch_sees_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
-    names = name_state.NameState(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    names = name_state.NameState(StoreDouble())
     names.amend("alias", "sw-eng-1", lambda _: "engineer@abcdef-0002", lambda _: None)
     assert names.revisions(("alias", "sw-eng-1"), ("aliases-of", "engineer@abcdef-0002")) == ()

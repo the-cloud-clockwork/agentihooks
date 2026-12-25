@@ -21,9 +21,9 @@ MEMBER_REDIS = "redis://" + "member@h:1/0"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -54,7 +54,7 @@ def test_the_refresh_answer_carries_the_ledger_ca_the_service_trusts(admin, pem,
         httpd.server_close()
 
     assert refreshed.get("ledger_ca") == (pem if trusted else None)
-    assert sorted(refreshed) == sorted(["id", "redis_url", *(["ledger_ca"] if trusted else [])])
+    assert sorted(refreshed) == sorted(["id", "name", "redis_url", *(["ledger_ca"] if trusted else [])])
 
 
 def _granted(monkeypatch, tmp_path, **extra):

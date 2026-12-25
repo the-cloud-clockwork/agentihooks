@@ -1,0 +1,10 @@
+rules:
+  - id: feature-crash-retry-reads-per-test-reruns
+    languages: [python]
+    severity: ERROR
+    message: Worker crashes must use the crashed test retry count.
+    pattern: $CONFIG.getoption("reruns", ...)
+    paths:
+      include:
+        - tests/flake_ledger.py
+        - '*.test.py'

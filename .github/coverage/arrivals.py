@@ -5,14 +5,18 @@ actions/github-script step with the job runtime token and lists artifacts throug
 the results service, spending no GitHub REST quota. It downloads listed coverage
 into .coverage-shards and flattens each database beside it as flat-<name> for
 combine.sh. Downloads from one listing run side by side, up to WORKERS at once.
+The full scope takes each leg's small copy, without test contexts, into the folder
+of its full upload.
 
 A shard ends when its coverage or selected leg bundle downloads, or its later
 separate flake report appears without coverage. A rerun counts only separate flake
 reports changed since its first listing. A selected bundle without a database ends
-the wait and leaves combine.sh to reject its missing coverage. When queue_watch.py
-supplies a fresh queue state, only started producer time spends the wait budget;
-without that state, elapsed time counts normally. The helper returns after every
-shard ends or the deadline expires. combine.sh rejects missing coverage.
+the wait and leaves combine.sh to reject its missing coverage. When a
+fresh queue state file exists, only started producer time spends the wait budget;
+without one, as in every workflow run, elapsed time counts normally. The helper returns after every
+shard ends, after QUIET seconds in which the service answered and offered nothing
+new, as when a shard lost its runner, or when the deadline expires. combine.sh
+rejects missing coverage.
 """
 
 import base64
@@ -38,6 +42,7 @@ INTERVAL = 3
 TIMEOUT = 30
 WORKERS = 8
 WAIT = 44 * 60
+QUIET = 60
 JOB_POLL = 10 * INTERVAL
 QUEUE_STATE = Path(".sonar-shard-queue-state")
 STALE = 3 * JOB_POLL
@@ -48,6 +53,8 @@ PART = ".part"
 SELECTED = "selected"
 MARKER = "flakes-3.12-{}"
 PLAIN = re.compile(r"coverage-3\.12-(\d+)")
+SMALL_PREFIX = "sonar-"
+SMALL = re.compile(SMALL_PREFIX + PLAIN.pattern)
 BRANCH = re.compile(r"(?:branch-coverage|durations)-3\.12-(\d+)-\d+")
 CARRIED = "branch-*/*/.coverage*"
 DATABASES = (".coverage", "reused-coverage/.coverage")
@@ -185,7 +192,7 @@ class FileJobs:
 
 def shard_of(name: str, scope: str, shards: int) -> int | None:
     """Return the shard a coverage artifact of this scope belongs to, or None for any other artifact."""
-    patterns = (PLAIN, BRANCH) if scope == SELECTED else (PLAIN,)
+    patterns = (PLAIN, BRANCH) if scope == SELECTED else (SMALL,)
     for pattern in patterns:
         if found := pattern.fullmatch(name):
             shard = int(found[1])
@@ -214,13 +221,18 @@ def databases(folder: Path) -> list[Path]:
     return [path for path in found if path.is_file() and path.stat().st_size]
 
 
+def folder_of(name: str, out: Path) -> Path:
+    """Return the folder an artifact unpacks into: a small copy takes the name of the full upload the merge reads."""
+    return out / name.removeprefix(SMALL_PREFIX)
+
+
 def landed(service: Service, names: list[str], out: Path) -> Iterator[str]:
     """Fetch the named artifacts on at most WORKERS threads and yield each one unpacked, as it lands.
 
     A fetch that raises re-raises here once the other fetches of the pass have ended.
     """
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        fetches = {pool.submit(service.fetch, name, out / name): name for name in names}
+        fetches = {pool.submit(service.fetch, name, folder_of(name, out)): name for name in names}
         for fetch in as_completed(fetches):
             if fetch.result():
                 yield fetches[fetch]
@@ -280,9 +292,9 @@ def arrive(
     timer: Timer,
     jobs: Jobs | None = None,
 ) -> list[int]:
-    """Take each shard's coverage as it lands, spending the wait only while a shard job runs; return what is left."""
+    """Take each shard's coverage as it lands until every shard ends or the wait runs out; return what is left."""
     out.mkdir(parents=True, exist_ok=True)
-    budget_start = timer.now()
+    budget_start = quiet_start = timer.now()
     checked = budget_start - JOB_POLL
     running = True
     taken: set[str] = set()
@@ -301,10 +313,12 @@ def arrive(
             ]
             for name in landed(service, offered, out):
                 taken.add(name)
-                queue.extend(databases(out / name))
+                queue.extend(databases(folder_of(name, out)))
                 print(f"{name} landed {timer.now() - budget_start:.0f} s into the wait", flush=True)
             left = pending(listed, first, taken, run.scope, run.shards, run.attempt)
-        if not left or timer.now() - budget_start >= seconds:
+        if listed is None or offered:
+            quiet_start = timer.now()
+        if not left or timer.now() - budget_start >= seconds or timer.now() - quiet_start >= QUIET:
             break
         flattening = advance(flattening, queue)
         timer.pause(INTERVAL)
@@ -315,6 +329,7 @@ def arrive(
             running = True if started is None else started
         if jobs is not None and not running:
             budget_start += INTERVAL
+            quiet_start += INTERVAL
     if flattening is not None:
         flattening.stop()
     return left
@@ -331,10 +346,15 @@ def main() -> int:
     scope = os.environ["SCOPE"]
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
     service = Results(base, token)
-    left = arrive(service, Scope(shards, scope, attempt), OUT, WAIT, Wall(), FileJobs(QUEUE_STATE))
+    timer = Wall()
+    began = timer.now()
+    left = arrive(service, Scope(shards, scope, attempt), OUT, WAIT, timer, FileJobs(QUEUE_STATE))
     if left:
         named = ", ".join(map(str, left))
-        print(f"::warning::Shards {named} had not ended after {WAIT // 60} minutes; the merge names their coverage.")
+        print(
+            f"::warning::Shards {named} had neither coverage nor a flake report after {timer.now() - began:.0f} s; "
+            "the merge fails on the first shard without coverage."
+        )
     else:
         print(f"All {shards} shards ended.", flush=True)
     return 0

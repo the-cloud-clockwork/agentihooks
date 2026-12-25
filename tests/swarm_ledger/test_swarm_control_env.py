@@ -11,11 +11,10 @@ EXE = "/opt/bin/agentihooks"
 
 @pytest.fixture
 def calls(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/hive", 0, 0))
     seen = {"run": [], "terminate": [], "store": store}
 

@@ -7,12 +7,11 @@ commands with no transaction around them are run for each bucket apart.
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from redis.exceptions import ResponseError
-
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET, bucket_of
 from scripts.inbox.record_layout import TWO_BUCKETS
 from scripts.inbox.record_store import WILDCARD, BucketRecords, Call, RecordStore, keys_of
 from scripts.inbox.records import Step
+from scripts.storage.errors import StoreRefused
 
 
 class Stores:
@@ -29,11 +28,19 @@ class Stores:
         if watched is not None and watched.read:
             found.add(self._logins if watched.records is self._logins.records else self._main)
         if len(found) > 1:
-            raise ResponseError(TWO_BUCKETS)
+            raise StoreRefused(TWO_BUCKETS)
         return found.pop() if found else self._main
 
     def step(self) -> Step:
         return self._main.step()
+
+    def forget(self) -> None:
+        for store in dict.fromkeys((self._main, self._logins)):
+            store.forget()
+
+    def as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
+        """body as one step on the bucket of the swarm's other keys; a login key it names is read and stored apart."""
+        return self._main.as_one(body, keys, checked)
 
     def watch(self, step: Step, keys: Iterable[str]) -> None:
         names = [*keys]

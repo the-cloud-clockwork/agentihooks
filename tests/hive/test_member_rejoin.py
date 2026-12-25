@@ -11,16 +11,29 @@ from scripts.hive import auth, cli, daemon, hive_state, purge, registry
 
 pytestmark = pytest.mark.unit
 
-SETTINGS = ["name=swarm-hive-003", "ephemeral=yes", "capabilities=anton", "master-swarms=rig", "max-agents=48"]
-CHART = {"name": "swarm-hive-003", "ephemeral": "yes", "capabilities": ["anton"], "master_swarms": ["rig"]}
+SETTINGS = [
+    "name=hive-ab23",
+    "made-as=swarm-hive-003",
+    "ephemeral=yes",
+    "capabilities=anton",
+    "master-swarms=rig",
+    "max-agents=48",
+]
+CHART = {
+    "name": "hive-ab23",
+    "made_as": "swarm-hive-003",
+    "ephemeral": "yes",
+    "capabilities": ["anton"],
+    "master_swarms": ["rig"],
+}
 REPORT = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
 
 
 @pytest.fixture
 def redis(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    client = StoreDouble()
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: REPORT)
     monkeypatch.setattr(cli, "refresh_lock", lambda environ: nullcontext())
     registry.update(client, "machine", SETTINGS)
@@ -35,7 +48,7 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
 ) -> None:
     """The member's next beat after a purge refreshes through the hub, rewrites the settings it held rather than
     defaults, and reconnects so the daemon talks Redis on the refreshed credential."""
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     refreshed: list[str] = []
 
@@ -50,7 +63,7 @@ def test_a_beating_member_missing_from_the_index_is_indexed_again_with_its_setti
     assert refreshed == []
     purge.forget(redis, "machine")
     assert "machine" not in hive_state.index(redis)
-    with pytest.raises(ConnectionError, match="rejoined the hive index"):
+    with pytest.raises(StoreGone, match="rejoined the hive index"):
         daemon.beat(redis, "machine")
     assert refreshed == ["machine"]
     assert "machine" in hive_state.index(redis)

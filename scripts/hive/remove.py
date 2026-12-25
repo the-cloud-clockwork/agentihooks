@@ -22,12 +22,15 @@ from scripts.hive import (
     master_notice,
     member_swarms,
     nats_grant,
+    pod_identity,
     registry,
+    reports,
 )
 from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
 from scripts.hive.purge import recorded as _recorded
+from scripts.swarm import operator_grace
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -36,6 +39,8 @@ if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord, RedisStore
 
 POLL_S = 15
+RECOVERY_S = 180
+SAME_POD_MS = 5_000
 WITHDRAWN = "hive {hive} stopped draining for its release, so its hand off order no longer applies"
 REMOVED = "hive {hive} was removed, so its hand off order no longer applies"
 RECOVERY = """## Intent
@@ -86,6 +91,12 @@ class Plan:
     dry_run: bool = False
     signer_path: str | None = None
     sync: str | None = None
+    made_as: str = ""
+
+    @property
+    def release(self) -> str:
+        """The name the hive's manifests and create state carry, which its label no longer tells once it has a code."""
+        return self.made_as or self.label
 
 
 class TaskLedger(Protocol):
@@ -110,6 +121,13 @@ def process_namespace() -> str:
     return local_namespace()
 
 
+def pod_started() -> int:
+    """When this pod started, the time its hive reports carry."""
+    from scripts.swarm_v2.runtime.process import started_ms
+
+    return started_ms()
+
+
 def wip_push(path: Path) -> str:
     """Pushes the worktree's committed and uncommitted work to a wip branch on origin and names that branch."""
     from hooks.lifecycle import act
@@ -129,13 +147,25 @@ class Host:
     namespace: Callable[[], str] = process_namespace
     worktrees: Path = field(default_factory=lambda: Path.home() / "dev" / "worktrees")
     rescue: Callable[[Path], str] = wip_push
+    started: Callable[[], int] = pod_started
+
+
+@dataclass(frozen=True)
+class Leaving:
+    """The member a drain stops while another live member keeps its hive open."""
+
+    member: str
+    namespace: str
+    since_ms: int
+    started_ms: int
 
 
 def resolve(redis: "Redis", given: str) -> tuple[str, str]:
     if name := (auth.member(redis, given) or {}).get("name"):
         return _sole(redis, given, name), name
     if member := machine.named_member(redis, given):
-        return _sole(redis, member, given), given
+        name = str((auth.member(redis, member) or {}).get("name") or given)
+        return _sole(redis, member, name), name
     if unsent := bus_revocations.unsent(redis, given):
         return unsent[0], bus_revocations.name_of(redis, unsent[0]) or given
     if registry.show(redis, given) is not None or MEMBER_ID.fullmatch(given):
@@ -241,30 +271,34 @@ def _order(
 
 
 def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str = "") -> str:
-    """Drains hive, or only member while another live member of the hive takes its new agents."""
+    """Drains hive, or only member while another live member of the hive takes its new agents. Recovery starts
+    RECOVERY_S before the wait ends, once the agents had at least RECOVERY_S, or the whole of a shorter wait."""
     from scripts.inbox.store import InboxStore
 
     client: Any = store.redis
     if registry.show(client, hive) is None:
         raise auth.HiveError(f"hive {hive} has no record to drain")
-    deadline_at = int((host.wall() + wait_s) * 1000)
-    drain = registry.Drain(registry.drain_owner(), "the hive is stopping", deadline_at)
+    since_ms = int(host.wall() * 1000)
+    drain = registry.Drain(registry.drain_owner(), registry.STOPPING, int((host.wall() + wait_s) * 1000))
     own = host.namespace() if member else ""
-    shared = bool(own) and registry.leave(client, hive, member, drain)
-    if not shared:
+    leaving = None
+    if own and registry.leave(client, hive, member, drain):
+        leaving = Leaving(member, own, since_ms, host.started())
+    else:
         master_notice.drained(store, hive, registry.update(client, hive, ["draining=yes"], drain=drain))
     inbox, ordered = InboxStore(client), {}
-    deadline = host.clock() + wait_s
-    while remaining := _unhanded(store, client, hive, own if shared else "", int(host.wall() * 1000)):
-        _order(inbox, ordered, remaining, ROLL, hive)
+    handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
+    deadline = host.clock() + handoff_s
+    while remaining := _unhanded(store, client, hive, leaving, int(host.wall() * 1000)):
+        _order(inbox, ordered, _undocumented(store, remaining), ROLL, hive)
         if host.clock() >= deadline:
-            ended = _recover(store, hive, wait_s, remaining, host)
+            ended = _recover(store, hive, handoff_s, remaining, host)
             break
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
     _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive))
-    return f"{ended}; only member {member} drained, the hive stays open for its other members" if shared else ended
+    return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
 def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
@@ -274,16 +308,43 @@ def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: 
             world.settle(item_id, SENDER, "cancel", reason)
 
 
-def _unhanded(store: "RedisStore", client: Any, hive: str, own: str, now_ms: int) -> list[tuple[str, "AgentRecord"]]:
-    """The hive's running agents still to hand off; with own, only those whose process runs in that namespace."""
+def _unhanded(
+    store: "RedisStore", client: Any, hive: str, leaving: Leaving | None, now_ms: int
+) -> list[tuple[str, "AgentRecord"]]:
+    """The hive's running agents still to hand off, or that did while the operator talks to them; with leaving, only
+    those that run on that member."""
+    listed = _sibling_names(client, hive, leaving) if leaving else frozenset[str]()
     return [
         (slug, agent)
         for slug, agent in hosted(store, hive)
         if agent.task
         and _running(client, agent, now_ms)
-        and not _handed(store, slug, agent)
-        and (not own or agent.runtime_target.get("process_namespace") == own)
+        and (not _handed(store, slug, agent) or operator_grace.keeps(store, slug, agent, True, now_ms))
+        and (leaving is None or _runs_on(client, agent, leaving, listed))
     ]
+
+
+def _sibling_names(client: Any, hive: str, leaving: Leaving) -> frozenset[str]:
+    """The agents another live member of the hive lists in the hive's last report; none when leaving wrote it."""
+    report: dict[str, Any] = reports.Reports(client).read(hive) or {}
+    if told := reports.pods(report):
+        return frozenset(name for pod, part in told.items() if pod != leaving.member for name in part["names"])
+    if abs(report.get("started_at", 0) - leaving.started_ms) <= SAME_POD_MS:
+        return frozenset()
+    return frozenset(report.get("names") or ())
+
+
+def _runs_on(client: Any, agent: "AgentRecord", leaving: Leaving, listed: frozenset[str]) -> bool:
+    """Whether agent runs on leaving: by its recorded process namespace, else by the member of its join report. One
+    with neither counts as leaving's unless a sibling lists it or it launched after leaving stopped taking agents. A
+    record that names its pod decides first."""
+    if named := pod_identity.named({pod_identity.FIELD: agent.member}):
+        return named == leaving.member
+    if namespace := agent.runtime_target.get("process_namespace"):
+        return namespace == leaving.namespace
+    if member := join_report.read(client, agent).get("member"):
+        return member == leaving.member
+    return agent.name not in listed and max(agent.launched_at, agent.started_at) < leaving.since_ms
 
 
 def _running(client: Any, agent: "AgentRecord", now_ms: int) -> bool:
@@ -302,6 +363,11 @@ def _handed(store: "RedisStore", slug: str, agent: "AgentRecord") -> bool:
     return (store.handoff_envelope(slug, agent.task) or {}).get("agent") == agent.name
 
 
+def _undocumented(store: "RedisStore", remaining: list[tuple[str, "AgentRecord"]]) -> list[tuple[str, "AgentRecord"]]:
+    """The agents of ``remaining`` without an accepted handoff; the others are masters the operator still talks to."""
+    return [(slug, agent) for slug, agent in remaining if not _handed(store, slug, agent)]
+
+
 def _recover(
     store: "RedisStore", hive: str, wait_s: int, remaining: list[tuple[str, "AgentRecord"]], host: Host
 ) -> str:
@@ -309,6 +375,9 @@ def _recover(
     from scripts.swarm_ledger.ledger_workspace import folder
 
     at = int(host.wall() * 1000)
+    remaining = _undocumented(store, remaining)
+    if not remaining:
+        return f"hive {hive} stops after {wait_s} seconds; the operator still talked to a master that had handed off"
     for slug, agent in remaining:
         text = RECOVERY.format(
             name=agent.name,
@@ -353,27 +422,39 @@ def _rescued(path: Path, host: Host) -> str:
         return f"left in worktree {path} because its push failed ({error})"
 
 
-def stop_services(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
-    """Stop and disable the hive and scheduler user services installed on the plan's machine over its herdr SSH route,
-    so a removed hive's host stops reaching the swarm; an unreachable host is named and the later steps still run."""
+def stop_services(redis: "Redis", plan: Plan, host: Host) -> list[str]:
+    """Stop and disable the hive and scheduler user services over the herdr SSH route of every terminal of the plan's
+    hive, one per pod, so a removed hive's host stops reaching the swarm; an unreachable host is named and the later
+    steps still run."""
+    saved = machine.targets(host.run)
+    pods = any(machine.pod_hive(label) == plan.label for label in saved)
+    own = machine.carried([*registry.hives(redis), *auth.members(redis).values()]) if pods else set[str]()
+    targets = [
+        saved[label]
+        for label in sorted(saved)
+        if label == plan.label or machine.terminal_hive(label, own) == plan.label
+    ]
+    if not targets:
+        return [f"herdr holds no machine {plan.label}, so there is no SSH route to stop its services on"]
+    return [_stop_services_on(target, plan, host) for target in targets]
+
+
+def _stop_services_on(target: str, plan: Plan, host: Host) -> str:
     from scripts.hive.daemon import UNIT
     from scripts.scheduler.service import UNIT as SCHEDULER
 
-    target = machine.targets(host.run).get(plan.label)
-    if target is None:
-        return [f"herdr holds no machine {plan.label}, so there is no SSH route to stop its services on"]
     if plan.dry_run:
-        return [f"would stop and disable {UNIT} and {SCHEDULER} where installed on {target}"]
+        return f"would stop and disable {UNIT} and {SCHEDULER} where installed on {target}"
     argv = ["ssh", "-o", "BatchMode=yes", target, STOP_UNITS.format(units=f"{UNIT} {SCHEDULER}")]
     try:
         stopped = machine.run_checked(host.run, argv, None, machine.SSH_TIMEOUT_S).splitlines()
     except auth.HiveError as error:
-        return [
+        return (
             f"could not stop the services on {target} ({error}); stop and disable {UNIT} and {SCHEDULER} there by hand"
-        ]
+        )
     if not stopped:
-        return [f"{target} has no agentihooks user service to stop"]
-    return [f"stopped and disabled {', '.join(stopped)} on {target}"]
+        return f"{target} has no agentihooks user service to stop"
+    return f"stopped and disabled {', '.join(stopped)} on {target}"
 
 
 def revoke(
@@ -416,7 +497,7 @@ def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Pla
 def unregister(redis: "Redis", plan: Plan, home: Path) -> list[str]:
     nodes = sorted(node for node, name in redis.hgetall(machine.MACHINES).items() if name == plan.label)
     state = home / create.STATE_FILE
-    created = _created(state) == plan.label
+    created = _created(state) == plan.release
     if plan.dry_run:
         held = redis.exists(*_keys(redis, plan.hive)) + _recorded(redis, plan.hive)
         lines = [f"would delete {held} registry records of {plan.hive}"]
@@ -458,8 +539,8 @@ def unmanifest(
     clock: Callable[[], float] = time.monotonic,
 ) -> list[str]:
     template = create_github.read(run, plan.repo, create_render.TEMPLATE_PATH, plan.base)
-    written = create_render.paths(template, plan.label)
-    prefixed = [pattern.format(release=PREFIXED.format(label=plan.label)) for pattern in MANIFESTS]
+    written = create_render.paths(template, plan.release)
+    prefixed = [pattern.format(release=PREFIXED.format(label=plan.release)) for pattern in MANIFESTS]
     tree = create_github.gh(run, ["api", f"repos/{plan.repo}/git/trees/{plan.base}?recursive=1", "--jq", TREE])
     paths = [
         path
@@ -474,7 +555,7 @@ def unmanifest(
             f"would open a pull request into {plan.repo} {plan.base} deleting {listed} and merge it once its checks pass"
         ]
     message = f"Remove worker hive {plan.label}\n\nOpened by agentihooks hive remove."
-    url = create_github.open_pr(run, plan.repo, plan.base, f"remove-{plan.label}", dict.fromkeys(paths), message)
+    url = create_github.open_pr(run, plan.repo, plan.base, f"remove-{plan.release}", dict.fromkeys(paths), message)
     if create_github.merge(run, url):
         return [f"opened pull request {url} deleting {listed}; it merges once its checks pass"]
     required = create_github.required_checks(run, plan.repo, plan.base)
@@ -504,7 +585,7 @@ def _until(
 
 STEPS = (
     ("drain", lambda store, bao, plan, host: drain(store, plan, host)),
-    ("host", stop_services),
+    ("host", lambda store, bao, plan, host: stop_services(store.redis, plan, host)),
     ("member", lambda store, bao, plan, host: revoke(store.redis, plan.hive, plan.signer, plan.dry_run, bao)),
     ("signer", unlist),
     ("herdr", lambda store, bao, plan, host: machine.forget(plan.label, host.known_hosts, host.run, plan.dry_run)),

@@ -34,6 +34,7 @@ WORDS = {
     "canary": "its mounted profile canary",
 }
 REPORT_ONLY = frozenset({"late", *(f"hive_{name}" for name in join_report.OPTIONAL)})
+SPARED_AT_WORK = REPORT_ONLY | {f"hive_{name}" for name in join_report.STORE_CHECKS}
 OUTCOMES = {
     "relaunch": "It is being retired and relaunched once.",
     "spent": "Its one automatic relaunch is spent; operator action is required.",

@@ -9,21 +9,26 @@ import pytest
 from scripts.swarm import cli, ledger_events, stall_watch
 from scripts.tick import engine
 from scripts.tick.step import Context
-from scripts.tick.steps import PASS, budgets, host
+from scripts.tick.steps import PASS, host, observe
 from tests.swarm.test_cli import env, run  # noqa: F401
 from tests.swarm.test_delivery import FakeHerdr
 
 pytestmark = pytest.mark.unit
 
 SLOWEST_OBSERVED_VIEW_S = 2.88
+SLOWEST_OBSERVED_LISTING_S = 7.0
 
 
 @pytest.mark.feature("swarm-tick-late-view")
 def test_the_view_budget_covers_the_measured_ledger_read() -> None:
-    assert budgets.FLOORS["tick view"] == budgets.FLOORS["ledger state"]
     step = next(step for step in host.STEPS if step.name == "tick view")
-    assert step.budget_s == budgets.timing_of("ledger state")[0]
     assert step.budget_s >= SLOWEST_OBSERVED_VIEW_S
+
+
+@pytest.mark.feature("tick-ledger-listing-limit")
+def test_the_ledger_listing_limit_covers_a_slow_listing_that_would_shut_every_seat_step() -> None:
+    step = next(step for step in observe.STEPS if step.name == "ledger state")
+    assert SLOWEST_OBSERVED_LISTING_S < step.budget_s <= 10.0
 
 
 @pytest.mark.feature("swarm-tick-late-view")

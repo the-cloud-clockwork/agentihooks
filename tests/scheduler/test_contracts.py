@@ -17,23 +17,21 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def scheduler():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
 
 def test_default_clock_and_machine_namespace(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from hooks._redis import redis_key
     from scripts.scheduler import core
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(core, "time", SimpleNamespace(time=lambda: 100, monotonic=time.monotonic, sleep=time.sleep))
     monkeypatch.setattr(core, "socket", SimpleNamespace(gethostname=lambda: "default-machine"))
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = core.Scheduler(RedisStateStore(redis, "scheduler"))
     assert scheduler.key("entries") == redis_key("scheduler", "default-machine:entries")
     timer = scheduler.timer(owner="operator", payload="notice", delay=0)

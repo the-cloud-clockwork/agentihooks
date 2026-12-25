@@ -1,0 +1,11 @@
+{
+  "id": "bundle-doctrine-digested-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-8",
+  "behaviour": "A fresh session check, bundle-doctrine-digested, passes when the session's own profile home holds a digest of 1 to 400 characters for every doctrine section it loads from the linked bundle and the doctrine check finds no fault in it; package sections are not judged, and a session with no doctrine home fails.",
+  "seam": "fresh_proof.CHECKS over the rendered home named by the session's config folder and the source rows beside it",
+  "tests": [
+    "tests/test_bundle_digests.py::test_the_check_fails_once_a_bundle_section_of_the_home_has_no_digest_or_a_long_one",
+    "tests/test_bundle_digests.py::test_the_check_fails_on_a_doctrine_fault_and_without_a_home"
+  ]
+}

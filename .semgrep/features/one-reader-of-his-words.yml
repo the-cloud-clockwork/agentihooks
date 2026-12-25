@@ -1,0 +1,46 @@
+rules:
+  - id: feature-one-reader-of-his-words
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, his typed words are read in one place and one place decides that a master may leave:
+      hooks.context.keep_going finds keep going and the handoff word, hooks.context.operator_words tells his words from
+      a delivery, and scripts.swarm.operator_grace answers whether a master stays (held, keeps, talks, due, refuse;
+      scripts.quick.grace for a quick swarm). Ask those, never the times, the words or the 300 seconds behind them.
+    pattern-either:
+      - pattern: $M.last_answer(...)
+      - pattern: $M.last_order(...)
+      - pattern: $M.last_word(...)
+      - pattern: $M.nobodys(...)
+      - pattern: idle.said(...)
+      - pattern: $M.is_operator_prompt(...)
+      - pattern: is_operator_prompt(...)
+      - pattern: typed_time.last(...)
+      - pattern: keep_going.order(...)
+      - pattern: operator_grace.released_at(...)
+      - pattern: operator_grace.freed_at(...)
+      - pattern: operator_grace.lifted_at(...)
+      - pattern: operator_grace.withdraws(...)
+      - pattern: operator_grace.GRACE_MS
+      - patterns:
+          - pattern-either:
+              - pattern: re.$FIND($WORDS, ...)
+              - pattern: re.compile($WORDS)
+              - pattern: $WORDS in $TEXT
+          - metavariable-regex:
+              metavariable: $WORDS
+              regex: '(?is).*(ke+\+?p\b.{0,20}(go|push)|hand.{0,12}(off|over).{0,30}\bnow\b)'
+    paths:
+      include:
+        - /hooks
+        - /scripts
+        - '*.test.py'
+      exclude:
+        - /hooks/context/keep_going.py
+        - /hooks/context/operator_words.py
+        - /hooks/context/swarm_heartbeat.py
+        - /hooks/context/quick_swarm.py
+        - /scripts/quick/grace.py
+        - /scripts/swarm/idle.py
+        - /scripts/swarm/operator_grace.py
+        - /scripts/swarm/typed_time.py

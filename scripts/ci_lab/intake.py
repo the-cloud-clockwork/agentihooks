@@ -5,20 +5,22 @@ Every head is recorded on the bus; only a head whose actor is on the runner trus
 """
 
 import json
+import re
 from collections.abc import Callable, Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from scripts.ci_lab.units import Priority, priority_of
-from scripts.ci_lab.webhooks import NOTICE, PLANT, HeadEvent, pull_lane
+from scripts.ci_lab.webhooks import GATE, NOTICE, PLANT, HeadEvent, pull_lane
 from scripts.ci_runner_trust import ACTORS, validate_actors
 
 __all__ = [
     "GradeRequest",
     "admit",
     "answered",
+    "promoted",
     "reconcile",
     "request_from",
     "served",
@@ -30,14 +32,18 @@ __all__ = [
 RERUN = "rerequested"
 RECONCILE = "reconcile"
 PULL_REQUEST = "pull_request"
-TIER_EVENTS = {"check_run": PULL_REQUEST, NOTICE: PULL_REQUEST, PLANT: PULL_REQUEST}
+PROMOTER = "tcc-main-ci[bot]"
+PROMOTION = re.compile("promotion/([0-9a-f]{40})")
+TIER_EVENTS = {"check_run": PULL_REQUEST, NOTICE: PULL_REQUEST, PLANT: PULL_REQUEST, GATE: PULL_REQUEST}
 
 
 @dataclass(frozen=True)
 class GradeRequest:
     """One head of one repository the lab is asked to grade against its base, in a tier, for an actor. A pull
     request head carries its pull request number, 0 for every other event, and, once resolved, the test merge
-    GitHub built for it, empty until then."""
+    GitHub built for it, empty until then. A promotion pull request into main names the graded dev revision it
+    carries, empty for every other head. A gate request is the head of a gate run on dev and keeps when that run asked
+    for it, 0 for every other head."""
 
     repo: str
     head: str
@@ -48,6 +54,9 @@ class GradeRequest:
     plant: bool = False
     pull_number: int = 0
     graded_commit: str = ""
+    promotion: str = ""
+    gate: bool = False
+    asked_ms: int = 0
 
 
 def request_from(event: HeadEvent) -> GradeRequest:
@@ -61,6 +70,7 @@ def request_from(event: HeadEvent) -> GradeRequest:
         bypass_negative=event.action == RERUN,
         plant=event.event == "plant",
         pull_number=event.pull_number,
+        gate=event.event == GATE,
     )
 
 
@@ -69,9 +79,21 @@ def trusted_actors(root: Path) -> frozenset[str]:
     return frozenset(validate_actors(json.loads((root / ACTORS).read_text())))
 
 
-def admit(event: HeadEvent, trusted: Collection[str]) -> GradeRequest | None:
-    """Return the grade request for a trusted actor's head, and none for an untrusted head, which stays recorded only."""
-    return request_from(event) if event.actor in trusted else None
+def admit(event: HeadEvent, trusted: Collection[str], lane: str = "", asked_ms: int = 0) -> GradeRequest | None:
+    """Return the grade request for a trusted actor's head, and none for an untrusted head, which stays recorded only.
+    The lane is the head's branch, which names the graded revision of a promotion, and asked_ms is when a gate run
+    asked for its head."""
+    if event.actor not in trusted:
+        return None
+    asked = asked_ms if event.event == GATE else 0
+    return replace(request_from(event), promotion=promoted(event, lane), asked_ms=asked)
+
+
+def promoted(event: HeadEvent, lane: str) -> str:
+    """Return the dev revision a promotion pull request carries to main, empty for any other head: the promotion App
+    opened it from the branch promotion/<graded revision>."""
+    found = PROMOTION.fullmatch(lane)
+    return found[1] if found and event.event == PULL_REQUEST and event.actor == PROMOTER else ""
 
 
 def slug(repo: str) -> str:

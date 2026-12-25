@@ -1,4 +1,4 @@
-"""Open rows pages stay inside the reply bound, the tasks open read folds in the frozen marks, and the summary read
+"""Open rows pages stay inside the reply bound, the tasks open read folds in the held marks, and the summary read
 keeps its crew window and one cached build per ledger."""
 
 from types import SimpleNamespace
@@ -65,14 +65,14 @@ def test_open_page_refuses_an_oversized_first_row_with_resource_too_large() -> N
 
 
 @pytest.mark.feature("ledger-summary-read")
-def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks(monkeypatch: pytest.MonkeyPatch) -> None:
-    rows: list[dict[str, Any]] = [{"id": "frozen-task"}, {"id": "loose-task"}]
+def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_held_marks(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows: list[dict[str, Any]] = [{"id": "held-task"}, {"id": "loose-task"}]
     captured: dict[str, Any] = {}
     monkeypatch.setattr(routes.task_list, "rows", lambda repository, slug: (1, {}, rows))
 
-    def fake_view_rows(path: str, given_rows: list[Any], frozen: set[str]) -> list[Any]:
-        captured["args"] = (path, given_rows, frozen)
-        return []
+    def fake_view_rows(path: str, given_rows: list[Any]) -> list[Any]:
+        captured["args"] = (path, given_rows)
+        return list(enumerate(given_rows))
 
     monkeypatch.setattr(routes.summary, "view_rows", fake_view_rows)
     monkeypatch.setattr(routes.resources, "open_page", lambda view, query: view)
@@ -80,28 +80,31 @@ def test_open_read_tasks_path_reads_task_rows_and_folds_in_the_frozen_marks(monk
         Any,
         SimpleNamespace(
             repository="repo-placeholder",
-            ledger=SimpleNamespace(section=lambda slug, name: {"frozen": ["tasks/frozen-task"]}),
+            ledger=SimpleNamespace(section=lambda slug, name: {"held": ["tasks/held-task"]}),
         ),
     )
     result = routes.open_read(services, "slug-x", "tasks", {})
-    assert captured["args"] == ("tasks", rows, {"tasks/frozen-task"})
-    assert result == []
+    assert captured["args"] == ("tasks", rows)
+    assert result == [
+        (0, {"id": "held-task", "marks": {"held": True}}),
+        (1, {"id": "loose-task", "marks": {"held": False}}),
+    ]
 
 
 @pytest.mark.feature("ledger-summary-read")
-def test_open_read_non_graph_path_skips_marks_and_uses_an_empty_frozen_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_open_read_non_graph_path_skips_marks(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, Any] = {}
     monkeypatch.setattr(routes, "collection", lambda services, slug, path: ["row-a"])
 
-    def fake_view_rows(path: str, given_rows: list[Any], frozen: set[str]) -> list[Any]:
-        captured["args"] = (path, given_rows, frozen)
+    def fake_view_rows(path: str, given_rows: list[Any]) -> list[Any]:
+        captured["args"] = (path, given_rows)
         return []
 
     monkeypatch.setattr(routes.summary, "view_rows", fake_view_rows)
     monkeypatch.setattr(routes.resources, "open_page", lambda view, query: view)
     services = cast(Any, SimpleNamespace())
     result = routes.open_read(services, "slug-x", "followups", {})
-    assert captured["args"] == ("followups", ["row-a"], set())
+    assert captured["args"] == ("followups", ["row-a"])
     assert result == []
 
 

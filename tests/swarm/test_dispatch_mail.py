@@ -272,7 +272,7 @@ def test_launch_rechecks_mail_after_capacity_checks(mailbox, monkeypatch, capsys
         expected = ["p1"]
     actions = run(store, runtime, ledger)
     if remaining == "none":
-        assert actions == []
+        assert actions == ([] if boundary == "capacity" else [dispatch_seat.SKIPPED])
         assert runtime.spawned == []
         assert seats(store) == []
     else:
@@ -321,7 +321,8 @@ def test_launch_needs_mail_still_waiting_for_the_dispatcher(mailbox, monkeypatch
 
         monkeypatch.setattr(tick, "primed", settle_during_prepare)
     launches = change == "delivered"
-    assert bool(run(store, runtime, doc())) == launches
+    actions = run(store, runtime, doc())
+    assert launches or actions == ([dispatch_seat.SKIPPED] if boundary == "prepare" else [])
     assert len(runtime.spawned) == int(launches)
     assert len(seats(store)) == int(launches)
 

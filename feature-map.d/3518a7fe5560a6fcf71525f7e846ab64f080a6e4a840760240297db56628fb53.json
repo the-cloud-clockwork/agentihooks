@@ -1,0 +1,14 @@
+{
+  "id": "done-recheck-accepts-dev-commit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-done-recheck-old-pull",
+  "behaviour": "A code or ci task closed by its commit stays done when an earlier pull request on it was closed without a merge: the done recheck accepts the commit link in the stored proof once dev contains that commit and its message names the task or its issue. A task with no such commit, and a split task, reopens on its unmerged pull request, and a GitHub that does not answer about the commit leaves the task done for that pass. The close keeps the commit link beside evidence text the agent gave.",
+  "seam": "scripts.swarm.done_gate.recheck_pass to the task's stored proof, written by done_gate.evidenced and read through ledger_events.landed",
+  "tests": [
+    "tests/swarm/test_done_gate.py::test_a_task_closed_by_its_commit_on_dev_stays_done_beside_an_old_closed_pull_request",
+    "tests/swarm/test_done_gate.py::test_a_done_task_without_its_own_commit_on_dev_still_reopens_on_a_closed_pull_request",
+    "tests/swarm/test_done_gate.py::test_a_silent_github_leaves_a_task_with_a_commit_proof_done_until_it_answers",
+    "tests/swarm/test_done_gate.py::test_a_merged_pull_request_needs_no_read_of_the_commit",
+    "tests/swarm/test_fresh_checks.py::test_the_done_recheck_check_fails_once_the_proof_is_ignored_or_any_proof_is_accepted"
+  ]
+}

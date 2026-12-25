@@ -123,11 +123,10 @@ def _views(views: dict) -> dict:
 
 
 def _ledger(views: dict, now_ms: int) -> dict:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     visibility.publish(store, SLUG, views.values())
     return visibility.read(store, SLUG, now_ms)
 

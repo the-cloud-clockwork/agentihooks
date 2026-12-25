@@ -1,0 +1,54 @@
+rules:
+  - id: feature-master-ending-one-module
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Every ending of a master clears its handoff marks, or a keep going he typed before brings it back:
+      scripts.swarm.operator_grace is the one module that writes a master as finished. Call operator_grace.end, which
+      ends an agent of any lane, or put the ending of another agent under `if agent.lane != MASTER`. Left out by name:
+      dispatch_seat._end ends only the dispatcher, expert_seat._end and close only experts, recorded_launch_check
+      compares two copies and writes nothing, cli._retire is reached only after its callers refused a master,
+      project_legacy and _resolve keep a record that is already finished as it is, and a record dropped in the next
+      statement is not there to bring back.
+    patterns:
+      - pattern-either:
+          - pattern: dataclasses.replace($A, ..., state="finished", ...)
+          - patterns:
+              - pattern: dataclasses.replace($A, ..., state=$STATE, ...)
+              - metavariable-regex:
+                  metavariable: $STATE
+                  regex: ^([A-Za-z_]+\.)*FINISHED$
+      - pattern-not-inside: |
+          def _retire(store, slug, agent, exit_text):
+              ...
+      - pattern-not-inside: |
+          def _end(slug, store, seat, why=CLOSED):
+              ...
+      - pattern-not-inside: |
+          def _end(slug: str, store: Any, agent: AgentRecord) -> list[str]:
+              ...
+      - pattern-not-inside: |
+          def close(store: Any, slug: str, ended: expert_lineage.Lineage, text: str) -> None:
+              ...
+      - pattern-not-inside: |
+          def project_legacy(...):
+              ...
+      - pattern-not-inside: |
+          def _resolve(current: AgentRecord, agent: AgentRecord, ...):
+              ...
+      - pattern-not-inside: |
+          $S.put_agent($SLUG, dataclasses.replace($A, state="finished"))
+          $S.drop_agent($SLUG, $A.name, ...)
+      - pattern-not-inside: |
+          if $A.lane != MASTER:
+              ...
+              $S.put_agent($SLUG, dataclasses.replace($A, state="finished"))
+              ...
+    paths:
+      include:
+        - /hooks
+        - /scripts
+        - '*.test.py'
+      exclude:
+        - /scripts/swarm/operator_grace.py
+        - /scripts/swarm/recorded_launch_check.py

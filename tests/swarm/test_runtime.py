@@ -497,7 +497,7 @@ def test_a_codex_planner_starts_with_a_read_only_repo_and_network(
 
     monkeypatch.setenv("HOME", "/h")
     monkeypatch.setenv("LEDGER_DIR", "/l")
-    monkeypatch.setenv("AGENTIHOOKS_HOME", "/state")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
     monkeypatch.delenv("WORKTREE_ROOT", raising=False)
     monkeypatch.setattr(daemon, "local_checkout", lambda repo: "/hive/dev/repo")
     monkeypatch.setattr(tempfile, "tempdir", "/t")
@@ -506,7 +506,8 @@ def test_a_codex_planner_starts_with_a_read_only_repo_and_network(
         "-c",
         'permissions.planner={extends=":read-only", network={enabled=true}, '
         'filesystem={"/l"="write", "/h/.agentihooks/swarm"="write", "/h/scratchpad"="write", '
-        '"/state/ledger-exports"="write", "/hive/dev/repo/.git"="write", "/h/dev/worktrees"="write", '
+        f'"{tmp_path}/state/ledger-exports"="write", "{tmp_path}/state/inbox-outbox"="write", '
+        '"/hive/dev/repo/.git"="write", "/h/dev/worktrees"="write", '
         '"/t"="write"}}',
         "-c",
         'default_permissions="planner"',
@@ -517,7 +518,8 @@ def _grants(ledger: str, home: str, exports: str) -> str:
     return (
         'permissions.planner={extends=":read-only", network={enabled=true}, '
         f'filesystem={{"{ledger}"="write", "{home}/.agentihooks/swarm"="write", "{home}/scratchpad"="write", '
-        f'"{exports}"="write", "/repo/.git"="write", "{home}/dev/worktrees"="write", "/t"="write"}}}}'
+        f'"{exports}"="write", "{Path(exports).parent}/inbox-outbox"="write", "/repo/.git"="write", '
+        f'"{home}/dev/worktrees"="write", "/t"="write"}}}}'
     )
 
 

@@ -7,7 +7,7 @@ from typing import Any
 
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.envelope import Envelope
-from scripts.hive import execution_events, master_notice, presence
+from scripts.hive import execution_events, master_notice, pod_identity, presence
 from scripts.hub import lease
 from scripts.hub.reconciler import event_slugs
 from scripts.hub.registry import Reactor
@@ -27,6 +27,7 @@ class HiveLoss:
         self._bus = bus
         self._store = store
         self._entered: dict[str, int] | None = None
+        self._quiet: dict[tuple[str, str, str], int] = {}
         self._state = bus.state(BUCKET)
         self._clock = clock
         self._emit = execution_events.emit
@@ -55,20 +56,22 @@ class HiveLoss:
         self._polled = now
         entry = self._state.get(INDEX)
         prune = now >= self._pruned + PRUNE_MS
-        by_hive = defaultdict(list)
+        by_pod = defaultdict(list)
         for key, raw in (json.loads(entry.value) if entry else {}).items():
-            by_hive[(raw["swarm"], raw["data"]["hive"])].append((key, Envelope.from_dict(raw)))
+            data = raw["data"]
+            by_pod[(raw["swarm"], data["hive"], pod_identity.named(data))].append((key, Envelope.from_dict(raw)))
         self._observe(now, entry is not None)
-        done, losses = [], []
-        for (swarm, hive), starts in by_hive.items():
+        done: list[str] = []
+        losses: dict[tuple[str, str], list[Envelope]] = defaultdict(list)
+        for (swarm, hive, pod), starts in by_pod.items():
             if not guard():
                 break
-            lost = self._judged(swarm, now) and presence.lost(self._bus.for_swarm(swarm), hive, now)
+            lost = self._lost(swarm, hive, pod, now)
             if lost or prune:
-                settled, exits = self._settle(starts, lost, now)
+                settled, exits = self._settle(starts, bool(lost), now)
                 done += settled
                 if exits:
-                    losses.append((swarm, hive, exits))
+                    losses[swarm, lost] += exits
         else:
             if prune:
                 self._pruned = now
@@ -81,7 +84,20 @@ class HiveLoss:
                 return bool(found)
 
             self._edit(drop)
-            self._report(losses)
+            self._report([(swarm, lost, exits) for (swarm, lost), exits in losses.items()])
+
+    def _lost(self, swarm: str, hive: str, pod: str, now: int) -> str:
+        """The lost hive, or its one lost pod while another keeps the hive beating; empty while neither is lost. A pod
+        is lost only once it stayed quiet for one beat more, since after a bus outage its sibling may beat first."""
+        bus = self._bus.for_swarm(swarm)
+        if not self._judged(swarm, now):
+            return ""
+        if presence.lost(bus, hive, now):
+            return hive
+        if not pod or not presence.pod_lost(bus, hive, pod, now):
+            self._quiet.pop((swarm, hive, pod), None)
+            return ""
+        return f"{hive} pod {pod}" if now - self._quiet.setdefault((swarm, hive, pod), now) >= GAP_MS else ""
 
     def _observe(self, now: int, watching: bool) -> None:
         """Record since when each swarm has been on the events engine, keeping the last record when the store fails."""

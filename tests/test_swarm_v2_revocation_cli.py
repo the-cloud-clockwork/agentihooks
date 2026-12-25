@@ -31,7 +31,7 @@ def test_cli_registers_derived_material_and_propagates_a_revocation(catalog, pat
     document.write_text(json.dumps({"packs": packs, "lessons": [{"lesson_id": "l1", "text": "t", "support": ["s1"]}]}))
     assert cli.main(["register", path, DOMAIN, "--document", str(document)]) == 0
     assert json.loads(capsys.readouterr().out) == {"packs": 1, "lessons": 1}
-    granted, propagator = revocation.Grant("p", DOMAIN, frozenset()), revocation.Propagator(catalog)
+    granted, propagator = revocation.Grant("p", DOMAIN, frozenset({"s1"})), revocation.Propagator(catalog)
     assert propagator.pack(granted, DOMAIN, "p1") == {"previews": ["x"]}
     assert propagator.lesson(granted, DOMAIN, "l1") == {
         "lesson_id": "l1",

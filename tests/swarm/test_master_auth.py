@@ -208,13 +208,12 @@ def _master_spawn(tmp_path, login, task):
 def test_fallback_launch_raises_the_finding_and_a_valid_login_at_handoff_clears_it(tmp_path):
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.swarm.health.findings import Limits, findings
     from scripts.swarm.store import AgentRecord, RedisStore
     from scripts.swarm.tick import placed_record
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
 
     def stored(placed):
         store.put_agent("proof", placed_record(AgentRecord("agent", "master", "master", seat="master@proof"), placed))
@@ -240,11 +239,10 @@ def test_desired_route_survives_storage_outside_the_strict_projection():
     import json
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     record = AgentRecord("agent", "master", "master", seat="master@proof", desired_route_kind="interactive")
     store.put_agent("proof", record)
     assert "desired_route_kind" not in json.loads(store.redis.hget(store.key("proof", "agents"), "agent"))

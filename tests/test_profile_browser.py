@@ -1,5 +1,9 @@
 import os
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -85,131 +89,106 @@ def test_missing_swarm_environment_uses_the_standalone_folder(monkeypatch):
 @pytest.mark.asyncio
 async def test_proxy_exposes_upstream_tools_and_preserves_failures(tmp_path, types):
     session = AsyncMock()
-    tool = types.Tool(name="browser_take_screenshot", inputSchema={"type": "object"})
+    tool = types.Tool(name="browser_take_screenshot", input_schema={"type": "object"})
     session.list_tools.return_value = types.ListToolsResult(tools=[tool])
-    failure = types.CallToolResult(isError=True, content=[types.TextContent(type="text", text="browser failed")])
+    failure = types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text="browser failed")])
     session.call_tool.return_value = failure
-    server = browser.proxy(session, tmp_path)
-    listed = await server.request_handlers[types.ListToolsRequest](types.ListToolsRequest(method="tools/list"))
-    assert listed.root.tools == [tool]
-    called = await server.request_handlers[types.CallToolRequest](
-        types.CallToolRequest(
-            method="tools/call",
-            params=types.CallToolRequestParams(
-                name="browser_take_screenshot",
-                arguments={"filename": "/repo/proof.png"},
-            ),
-        )
-    )
-    assert called.root == failure
+    async with _client(browser.proxy(session, tmp_path)) as client:
+        assert (await client.list_tools()).tools == [tool]
+        assert await client.call_tool("browser_take_screenshot", {"filename": "/repo/proof.png"}) == failure
     session.call_tool.assert_awaited_once_with("browser_take_screenshot", {"filename": str(tmp_path / "proof.png")})
 
 
 @pytest.mark.asyncio
-async def test_server_runs_the_task_browser_over_mcp(monkeypatch, types):
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
-
-    import anyio
-    from mcp import ClientSession
-    from mcp.client import stdio as client_stdio
-
+async def test_server_runs_the_task_browser_over_mcp(monkeypatch: pytest.MonkeyPatch, types: Any) -> None:
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof-swarm")
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "hp1")
     out = Path.home() / ".agentihooks/swarm/proof-swarm/tasks/hp1"
-    upstream = AsyncMock()
-    upstream.__aenter__.return_value = upstream
-    tool = types.Tool(name="browser_take_screenshot", inputSchema={"type": "object"})
-    upstream.list_tools.return_value = types.ListToolsResult(tools=[tool])
-    result = types.CallToolResult(content=[types.TextContent(type="text", text="saved in task")])
-    upstream.call_tool.return_value = result
-    launch = {}
-    upstream_read, upstream_write = object(), object()
-    to_server, server_read = anyio.create_memory_object_stream(10)
-    to_client, client_read = anyio.create_memory_object_stream(10)
-
-    @asynccontextmanager
-    async def playwright():
-        yield SimpleNamespace(chromium=SimpleNamespace(executable_path="/browser/chromium"))
-
-    @asynccontextmanager
-    async def transport(params):
-        launch["params"] = params
-        yield upstream_read, upstream_write
-
-    def session(read, write, **kwargs):
-        assert read is upstream_read and write is upstream_write
-        launch["roots"] = kwargs["list_roots_callback"]
-        return upstream
-
-    @asynccontextmanager
-    async def stdio():
-        yield server_read, to_client
-
-    monkeypatch.setattr("playwright.async_api.async_playwright", playwright)
-    monkeypatch.setattr(client_stdio, "stdio_client", transport)
-    monkeypatch.setattr("mcp.ClientSession", session)
-    monkeypatch.setattr("mcp.server.stdio.stdio_server", stdio)
-    async with anyio.create_task_group() as group:
-        group.start_soon(browser.serve)
-        async with ClientSession(client_read, to_server) as client:
-            assert (await client.initialize()).serverInfo.name == "swarm-browser"
-            assert (await client.list_tools()).tools == [tool]
-            assert await client.call_tool("browser_take_screenshot", {"filename": "/repo/proof.png"}) == result
-        group.cancel_scope.cancel()
-    assert launch["params"] == browser.parameters(out, "/browser/chromium")
-    assert (await launch["roots"](None)).roots == [types.Root(uri=out.as_uri())]
-    upstream.initialize.assert_awaited_once()
-    upstream.call_tool.assert_awaited_once_with("browser_take_screenshot", {"filename": str(out / "proof.png")})
+    upstream, tool = _upstream(types)
+    launches, results = await _session_against(
+        monkeypatch,
+        upstream,
+        [
+            lambda client: client.list_tools(),
+            lambda client: client.call_tool("browser_take_screenshot", {"filename": "/repo/proof.png"}),
+        ],
+    )
+    assert results[0].tools == [tool]
+    assert results[1] == upstream.call_tool_mcp.return_value
+    assert launches == ["playwright", "playwright-mcp"]
+    transport, options = upstream.launched
+    expected = browser.parameters(out, "/browser/chromium")
+    assert [getattr(transport, name) for name in LAUNCH] == [getattr(expected, name) for name in LAUNCH]
+    assert options == {"roots": [out.as_uri()]}
+    upstream.call_tool_mcp.assert_awaited_once_with("browser_take_screenshot", {"filename": str(out / "proof.png")})
 
 
-def _upstream(types):
+LAUNCH = ("command", "args", "cwd", "env", "keep_alive")
+
+
+def _upstream(types: Any) -> tuple[AsyncMock, Any]:
     upstream = AsyncMock()
     upstream.__aenter__.return_value = upstream
     tool = types.Tool.model_validate(
         {"name": "browser_navigate", "inputSchema": {"type": "object"}, "_meta": {"source": "playwright"}}
     )
-    upstream.list_tools.return_value = types.ListToolsResult(tools=[tool])
-    upstream.call_tool.return_value = types.CallToolResult(content=[types.TextContent(type="text", text="ok")])
+    upstream.list_tools_mcp.return_value = types.ListToolsResult(tools=[tool])
+    upstream.call_tool_mcp.return_value = types.CallToolResult(content=[types.TextContent(type="text", text="ok")])
     return upstream, tool
 
 
-async def _session_against(monkeypatch, upstream, actions):
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
-
+@asynccontextmanager
+async def _client(server: Any) -> AsyncIterator[Any]:
+    """A session with a low level server, in memory."""
     import anyio
     from mcp import ClientSession
-    from mcp.client import stdio as client_stdio
+    from mcp.shared.memory import create_client_server_memory_streams
+
+    async with create_client_server_memory_streams() as (near, far), anyio.create_task_group() as group:
+        group.start_soon(server.run, *far, server.create_initialization_options())
+        async with ClientSession(*near) as client:
+            await client.initialize()
+            yield client
+        group.cancel_scope.cancel()
+
+
+async def _session_against(
+    monkeypatch: pytest.MonkeyPatch, upstream: AsyncMock, actions: list[Callable[[Any], Awaitable[Any]]]
+) -> tuple[list[str], list[Any]]:
+    """What the actions answer through the served proxy, and which programs that launched."""
+    import anyio
+    from mcp import ClientSession
+    from mcp.shared.memory import create_client_server_memory_streams
+
+    from scripts import mcp_client
 
     launches = []
-    to_server, server_read = anyio.create_memory_object_stream(10)
-    to_client, client_read = anyio.create_memory_object_stream(10)
 
     @asynccontextmanager
-    async def playwright():
+    async def playwright() -> AsyncIterator[SimpleNamespace]:
         launches.append("playwright")
         yield SimpleNamespace(chromium=SimpleNamespace(executable_path="/browser/chromium"))
 
-    @asynccontextmanager
-    async def transport(params):
+    def connect(transport: Any, **options: Any) -> AsyncMock:
         launches.append("playwright-mcp")
-        yield object(), object()
-
-    @asynccontextmanager
-    async def stdio():
-        yield server_read, to_client
+        upstream.launched = (transport, options)
+        return upstream
 
     monkeypatch.setattr("playwright.async_api.async_playwright", playwright)
-    monkeypatch.setattr(client_stdio, "stdio_client", transport)
-    monkeypatch.setattr("mcp.ClientSession", lambda read, write, **kwargs: upstream)
-    monkeypatch.setattr("mcp.server.stdio.stdio_server", stdio)
-    async with anyio.create_task_group() as group:
-        group.start_soon(browser.serve)
-        async with ClientSession(client_read, to_server) as client:
-            await client.initialize()
-            results = [await action(client) for action in actions]
-        group.cancel_scope.cancel()
+    monkeypatch.setattr(mcp_client, "connect", connect)
+    async with create_client_server_memory_streams() as (near, far):
+
+        @asynccontextmanager
+        async def stdio() -> AsyncIterator[Any]:
+            yield far
+
+        monkeypatch.setattr("mcp.server.stdio.stdio_server", stdio)
+        async with anyio.create_task_group() as group:
+            group.start_soon(browser.serve)
+            async with ClientSession(*near) as client:
+                assert (await client.initialize()).server_info.name == "swarm-browser"
+                results = [await action(client) for action in actions]
+            group.cancel_scope.cancel()
     return launches, results
 
 
@@ -222,20 +201,20 @@ async def test_a_session_that_only_lists_cached_tools_never_launches_the_browser
     launches, results = await _session_against(monkeypatch, upstream, [lambda client: client.list_tools()])
     assert results[0].tools == [tool] * count
     assert launches == []
-    upstream.initialize.assert_not_awaited()
+    upstream.list_tools_mcp.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_a_list_without_a_matching_cache_launches_once_and_caches_the_tools(monkeypatch, types):
     upstream, tool = _upstream(types)
     monkeypatch.setattr(browser, "fingerprint", lambda: "playwright-mcp 1")
-    browser.save_tools([types.Tool(name="stale", inputSchema={"type": "object"})], "playwright-mcp 1")
+    browser.save_tools([types.Tool(name="stale", input_schema={"type": "object"})], "playwright-mcp 1")
     monkeypatch.setattr(browser, "fingerprint", lambda: "playwright-mcp 2")
     listing = [lambda client: client.list_tools()] * 2
     launches, results = await _session_against(monkeypatch, upstream, listing)
     assert [r.tools for r in results] == [[tool], [tool]]
     assert launches == ["playwright", "playwright-mcp"]
-    upstream.list_tools.assert_awaited_once()
+    upstream.list_tools_mcp.assert_awaited_once()
     assert browser.cached_tools("playwright-mcp 2") == [tool]
     upstream, _ = _upstream(types)
     launches, results = await _session_against(monkeypatch, upstream, listing[:1])
@@ -305,9 +284,8 @@ async def test_the_first_tool_call_launches_the_browser_once_and_keeps_the_task_
     ]
     launches, results = await _session_against(monkeypatch, upstream, calls)
     assert launches == ["playwright", "playwright-mcp"]
-    upstream.initialize.assert_awaited_once()
-    upstream.list_tools.assert_not_awaited()
-    assert [c.args for c in upstream.call_tool.await_args_list] == [
+    upstream.list_tools_mcp.assert_not_awaited()
+    assert [c.args for c in upstream.call_tool_mcp.await_args_list] == [
         ("browser_take_screenshot", {"filename": str(out / "proof.png")}),
         ("browser_navigate", {"url": "http://localhost:8765"}),
     ]

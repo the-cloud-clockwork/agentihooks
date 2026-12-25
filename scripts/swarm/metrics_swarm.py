@@ -1,6 +1,7 @@
 import hashlib
 import json
 import socket
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -54,6 +55,9 @@ QUOTA = metrics_outbox.Table(
         ("week_known", "Int64"),
         ("sessions", "Int64"),
     ),
+)
+LIVE = metrics_outbox.Table(
+    "agent_samples", (("lane", "String"), ("harness", "String"), ("account", "String"), ("live", "Int64"))
 )
 CLASSIFIERS = metrics_outbox.Table(
     "classifier_calls",
@@ -382,6 +386,21 @@ def quota_rows(slug: str, now_ms: int, quota: dict) -> list[dict]:
     ]
 
 
+def live_rows(slug: str, now_ms: int, live: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per lane, harness and account of the live registry agents, or one zero row when there are none."""
+    groups = Counter((agent["lane"], agent["harness"], agent["account"]) for agent in live) or {("", "", ""): 0}
+    return [
+        {
+            **_base(slug, now_ms, ["agent sample", now_ms, lane, harness, account], {}),
+            "lane": lane,
+            "harness": harness,
+            "account": account,
+            "live": count,
+        }
+        for (lane, harness, account), count in groups.items()
+    ]
+
+
 def classifier_rows(calls: list, host: str) -> list[dict]:
     return [
         {
@@ -535,6 +554,7 @@ def record_pass(
         ),
         (HOST, [host_row(slug, now_ms, host_budget.read_host(), quota)]),
         (QUOTA, quota_rows(slug, now_ms, quota)),
+        (LIVE, live_rows(slug, now_ms, live)),
         (CLASSIFIERS, classifier_rows(classifiers.rows, socket.gethostname())),
     )
     for table, rows in batches:

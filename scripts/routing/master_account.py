@@ -1,5 +1,7 @@
 import os
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,6 +27,9 @@ class MasterAccount:
     @property
     def marker(self) -> str:
         return f"MASTER {self.tier}".rstrip()
+
+
+_READING: ContextVar[list[tuple[MasterAccount, ...]] | None] = ContextVar("live_masters_reading", default=None)
 
 
 def _kind(harness: str, slug: str, environ: Mapping[str, str]) -> str:
@@ -105,7 +110,28 @@ def load_logins(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
     return logins(open_store(place._client(environ), environ), environ)
 
 
+@contextmanager
+def one_reading() -> Iterator[None]:
+    """Within it the live masters are looked up in the store once, so every gate of one account check judges the same
+    lookup; one that fails is not kept, and nothing is kept past the end."""
+    token = _READING.set([])
+    try:
+        yield
+    finally:
+        _READING.reset(token)
+
+
 def load_live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
+    kept = _READING.get()
+    if kept:
+        return kept[0]
+    found = _live(environ)
+    if kept is not None:
+        kept.append(found)
+    return found
+
+
+def _live(environ: Mapping[str, str]) -> tuple[MasterAccount, ...]:
     from scripts.swarm import store as swarm_store
     from scripts.swarm_v2 import masters
 

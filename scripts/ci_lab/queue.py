@@ -12,10 +12,10 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
-from scripts.ci_lab.queue_steps import BAND, LAG, QUEUE, RANKS, Change, in_turn, on_records
+from scripts.ci_lab.queue_steps import BAND, FRONT, LAG, QUEUE, RANKS, Change, in_turn, on_records
 from scripts.ci_lab.units import Unit
 
-__all__ = ["BAND", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
+__all__ = ["BAND", "FRONT", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
 
 PREFIX = "agentihooks-ci:queue:"
 UNRANKED = RANKS
@@ -34,7 +34,7 @@ class Requirement:
 
 
 def charged(units: Sequence[Unit]) -> dict[str, Requirement]:
-    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind)) for unit in units}
+    return {unit.key: Requirement(memory_bytes=resources.memory_for(unit.kind, unit.members)) for unit in units}
 
 
 DEFAULT = Requirement()
@@ -56,6 +56,12 @@ class Job:
     rank: int = UNRANKED
     graded_commit: str = ""
     lease_history: tuple[dict[str, int | str], ...] = ()
+    crash: str = ""
+
+    def reaped(self, state: str) -> list[str]:
+        """Return the lines that name this job's reap and, when its worker recorded one, its crash reason."""
+        crash = [f"crash of {self.id}: {json.dumps(self.crash)}"] if self.crash else []
+        return [f"reaped {self.id} {state}", *crash]
 
 
 SCORE = f"""
@@ -145,6 +151,13 @@ redis.call('HSET', KEYS[1], 'heartbeat_ms', ARGV[4], 'expires_ms', ARGV[3])
 return 1
 """
 
+CRASHED = """
+if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
+if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 0 end
+redis.call('HSET', KEYS[1], 'crash', ARGV[3])
+return 1
+"""
+
 FINISH = """
 if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
@@ -157,6 +170,7 @@ return 1
 
 REAP = (
     SCORE
+    + f"local front = {FRONT}"
     + """
 local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
 if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
@@ -165,15 +179,18 @@ table.insert(history, {
   leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
   heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
   expires_ms = tonumber(expires), reaped_ms = tonumber(ARGV[2]),
-  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+  worker = redis.call('HGET', KEYS[1], 'worker') or '',
+  crash = redis.call('HGET', KEYS[1], 'crash') or nil
 })
+redis.call('HDEL', KEYS[1], 'crash')
 redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history), 'expires_ms', expires)
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
 redis.call('ZREM', KEYS[2], ARGV[1])
 if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
   redis.call('HINCRBY', KEYS[1], 'attempts', 1)
   redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  redis.call('ZADD', KEYS[3], score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
+  local placed = score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]) - front
+  redis.call('ZADD', KEYS[3], placed, ARGV[1])
   redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
   redis.call('PERSIST', KEYS[1])
   return 'pending'
@@ -257,19 +274,20 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
     """Return the job a record holds, or None when the record is gone."""
     if not record:
         return None
+    members = tuple(json.loads(record["members"]))
     return Job(
         id=job,
         head=record["head"],
         unit=Unit(
             kind=record["kind"],
             key=record["key"],
-            members=tuple(json.loads(record["members"])),
+            members=members,
             manifest_digest=record.get("manifest_digest", ""),
         ),
         requirement=Requirement(
             slots=int(record["slots"]),
             capabilities=frozenset(json.loads(record["capabilities"])),
-            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"])),
+            memory_bytes=max(int(record.get("memory_bytes", 0)), resources.memory_for(record["kind"], members)),
         ),
         state=record["state"],
         attempts=int(record["attempts"]),
@@ -281,6 +299,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         rank=int(record.get("rank", UNRANKED)),
         graded_commit=record.get("graded_commit", ""),
         lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
+        crash=record.get("crash", ""),
     )
 
 
@@ -295,16 +314,18 @@ class Queue:
         self.client = client
         self.turn = Lock()
         self._taken: dict[str, float] = {}
+        self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue, self.turn)
         self._drop = Change(client, DROP, queue_steps.drop, self.turn)
         self._retire = Change(client, RETIRE, queue_steps.retire, self.turn)
         self._claim = Change(client, CLAIM, queue_steps.claim, self.turn)
         self._extend = Change(client, EXTEND, queue_steps.extend, self.turn)
+        self._crash = Change(client, CRASHED, queue_steps.crash, self.turn)
         self._finish = Change(client, FINISH, queue_steps.finish, self.turn)
         self._reap = Change(client, REAP, queue_steps.reap, self.turn)
         self._retry = Change(client, RETRY, queue_steps.retry, self.turn)
         self._prune = Change(client, PRUNE, queue_steps.prune, self.turn)
-        self._tally = Change(client, TALLY, queue_steps.tally, self.turn)
+        self._tally = Change(client, TALLY, queue_steps.tally)
         self._drain = client.register_script(DRAIN)
         self._demote = Change(client, DEMOTE, queue_steps.demote, self.turn)
 
@@ -341,7 +362,7 @@ class Queue:
                 "members": json.dumps(unit.members),
                 "manifest_digest": unit.manifest_digest,
                 "slots": need.slots,
-                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind)),
+                "memory_bytes": max(need.memory_bytes, resources.memory_for(unit.kind, unit.members)),
                 "capabilities": json.dumps(sorted(need.capabilities)),
                 "state": "pending",
                 "attempts": 0,
@@ -434,18 +455,37 @@ class Queue:
             after = f"({rows[-1][1]}"
 
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
-        """Yield the pending jobs in lease order, each with the call that reads its record. On records every page of the
-        order reads the whole pending set, so the order is read once and the jobs a page at a time, and a job claimed
-        since is left out."""
+        """Yield the pending jobs in lease order, each with the call that reads its record. On records the order is
+        taken once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
+        claimed since is left out."""
         if not on_records(self.client):
             for job in self.ordered():
                 yield job, partial(self.job, job)
             return
         began = time.monotonic()
-        for page in batched(self.pending(), PAGE):
-            for job, record in zip(page, list(self.jobs(page))):
+        order, read = self._order()
+        for page in batched(order, PAGE):
+            unread = [(job, score) for job, score in page if job not in read]
+            for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
+                if record is not None:
+                    read[job] = (score, record)
+            for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
-                    yield job, partial(_same, record)
+                    yield job, partial(_same, read[job][1] if job in read else None)
+
+    def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
+        """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
+        holds of a pending record changes only together with its score. A lost connection drops all that was kept; what a
+        walk from before it keeps names the old count of cuts, so the next walk drops that too."""
+        cuts = self.client.cuts()
+        since, before = self._read
+        if cuts != since:
+            self.client.forget()
+            before = {}
+        order = self.client.zrange(_key("pending"), 0, -1, withscores=True)
+        read = {job: before[job] for job, score in order if job in before and before[job][0] == score}
+        self._read = cuts, read
+        return order, read
 
     def members(self, head: str, state: str) -> set[str]:
         return set(self.client.smembers(_head(head, state)))
@@ -519,11 +559,17 @@ class Queue:
         return [_job(job) for job in self.leased()]
 
     def tally(self, job: Job) -> bool:
-        """Mark the job's finished attempt counted; True only for the first caller of that attempt."""
+        """Mark the job's finished attempt counted; True only for the first caller of that attempt. It never waits for
+        the queue's turn: it changes only the job's own record, and runs again when another write changed that first."""
         return bool(self._tally(keys=[_job(job.id)], args=[job.attempts]))
 
     def extend(self, job: str, token: str, expires_ms: int, heartbeat_ms: int = 0) -> bool:
         return bool(self._extend(keys=[_job(job), _key("leased")], args=[job, token, expires_ms, heartbeat_ms]))
+
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Keep the reason on the record of a lease the token holds; the reap moves it into that attempt's lease
+        history."""
+        return bool(self._crash(keys=[_job(job), _key("leased")], args=[job, token, reason]))
 
     def finish(self, job: Job, token: str, outcome: str, retention_ms: int = RETENTION_MS) -> bool:
         """Record the outcome of a lease the token holds, its record and its head's done set expiring retention_ms
@@ -563,8 +609,9 @@ class Queue:
         return int(self._prune(keys=[_key("offers")], args=[since_ms]))
 
     def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
-        """Requeue an expired lease while attempts remain, its record kept with no expiry, else mark it lost, its
-        record and its head's done set expiring retention_ms later; empty when it no longer expired."""
+        """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped, while
+        attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
+        expiring retention_ms later; empty when it no longer expired."""
         keys = [
             _job(job.id),
             _key("leased"),

@@ -98,9 +98,9 @@ class Source:
 
 class World:
     def __init__(self) -> None:
-        import fakeredis
+        from tests.store_double import StoreServer
 
-        self.redis = fakeredis.FakeServer()
+        self.redis = StoreServer()
         self.clock = [1000]
         self.api = ApiServer(policy()["namespace"])
         self.store = self.client()
@@ -108,9 +108,9 @@ class World:
         self.grant = {"allowed": True}
 
     def client(self) -> RedisStore:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        return RedisStore(fakeredis.FakeRedis(server=self.redis, decode_responses=True))
+        return RedisStore(StoreDouble(self.redis))
 
     def clocked(self):
         return mock.patch("time.time", lambda: self.clock[0] / 1000)

@@ -21,7 +21,7 @@ from typing import Any
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from scripts.gates import log as gate_log
 from scripts.gates.base import Who
-from scripts.swarm.slice_screen import ONE_PR, levels
+from scripts.swarm import naming
 from scripts.swarm_ledger import ledger_comments
 
 PLAN = "plan.md"
@@ -29,9 +29,11 @@ VERDICT = "plan-verdict.json"
 PURPOSE = "trace-plan"
 FORMAT = "one piece per line: - what | area, area | why"
 SCOPE_MARK = "in scope:"
+COVER_MARK = "covered:"
 MAX_AUTHORIZATIONS = 5
 MAX_PIECES = 100
 RETURNS = 1
+ONE_PR = 1
 PASS, FAIL, UNCHECKED = "pass", "fail", "unchecked"
 NO_ANSWER = "the classifier did not answer"
 FAIL_KINDS = {"enforce": "deny", "observe": "observe"}
@@ -126,18 +128,38 @@ def intent(doc, task_id):
     }
 
 
-def authorizations(task):
-    found = [
-        {"id": c["id"], "by": c["by"], "text": c["text"]}
-        for c in task.get("comments", [])
-        if not c.get("deleted") and _authorizes(c)
-    ]
+def rulings(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the latest scope rulings among the comments of ``task``, in stored order."""
+    found = [c for c in task.get("comments", []) if not c.get("deleted") and _authorizes(c)]
     return found[-MAX_AUTHORIZATIONS:]
 
 
-def _authorizes(comment) -> bool:
+def authorizations(task: dict[str, Any]) -> list[dict[str, str]]:
+    return [{"id": c["id"], "by": c["by"], "text": c["text"]} for c in rulings(task)]
+
+
+def _authorizes(comment: dict[str, Any]) -> bool:
     marked = comment["text"].lstrip().lower().startswith(SCOPE_MARK)
-    return "relayed_by" in comment or (marked and (comment["by"] == "operator" or comment["by"].startswith("master@")))
+    return "relayed_by" in comment or (marked and _rules(comment["by"]))
+
+
+def _rules(by: str) -> bool:
+    return by == "operator" or by.startswith("master@") or naming.master_lane(by)
+
+
+def coverage_rulings(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rulings among the comments of ``task`` that its plan covers it: who, when it was made or amended,
+    and the reason its marked line gives."""
+    return [
+        {"id": c["id"], "by": c["by"], "at": max(c.get("at") or 0, c.get("edited_at") or 0), "reason": reason}
+        for c in task.get("comments", [])
+        if not c.get("deleted") and _rules(c["by"]) and (reason := _coverage_reason(c["text"]))
+    ]
+
+
+def _coverage_reason(text: str) -> str:
+    lines = (line.strip() for line in text.splitlines())
+    return next((line[len(COVER_MARK) :].strip() for line in lines if line.lower().startswith(COVER_MARK)), "")
 
 
 def _ids(state):
@@ -510,6 +532,10 @@ def report(task_id, record, block):
         "reasons": record["reasons"],
         "next": step,
     }
+
+
+def levels(definition: definitions.Definition) -> list[str]:
+    return next(spec.question.levels for spec in definition.questions if spec.name == "size")
 
 
 def __getattr__(name):

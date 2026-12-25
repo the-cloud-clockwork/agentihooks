@@ -10,11 +10,12 @@ from typing import Any, cast
 import pytest
 
 from scripts.doctor import loop, priming
+from scripts.storage.errors import StoreError
 from scripts.swarm import cli
 from scripts.swarm.health import focus_check
 from scripts.swarm.ledger_client import LedgerClient, LedgerOffline
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_ledger import ledger, ledger_freezes
+from scripts.swarm_ledger import ledger, ledger_freezes, ledger_server
 from scripts.swarm_ledger.api import resources, routes
 from scripts.swarm_ledger.api.errors import APIError
 from tests.swarm.test_freeze import ELSEWHERE, doc, record, task
@@ -60,17 +61,17 @@ def every(found: dict[str, Any], now_ms: int) -> list[dict[str, Any]]:
 
 @pytest.mark.feature("swarm-focus-verdict")
 def test_every_task_under_a_focus_gets_its_claim_gate_verdict() -> None:
-    found = one(ledger_doc(record("phases/p1", "focus"), record("tasks/t5")), "focus/phases/p1")
+    found = one(ledger_doc(record("phases/p1", "focus")), "focus/phases/p1")
     assert found is not None
     assert verdicts(found) == {
         "t1": "claimable",
         "t2": "it waits on task t3",
-        "t5": "the freeze on task t5 holds it",
+        "t5": "claimable",
         "t6": "it is claimed by engineer@one",
         "t7": "it is out of scope",
         "t8": "it is in a pull request",
     }
-    assert (found["target"], found["claimable"], found["done"]) == ("phases/p1", 1, ["t4"])
+    assert (found["target"], found["claimable"], found["done"]) == ("phases/p1", 2, ["t4"])
     assert focus_check.lines("focus", "phases/p1", found)[-1] == "  t4  it is already done"
 
 
@@ -123,19 +124,6 @@ def test_focus_and_unfreeze_print_the_verdict_after_the_write(
     ]
     assert [entry[:3] for entry in fake.freezes] == [("demo", verb, "tasks/t2")]
     assert asked == [("demo", "tasks/t2")]
-
-
-@pytest.mark.feature("swarm-focus-verdict")
-def test_freeze_prints_no_verdict(
-    swarm: tuple[RedisStore, Any],  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    _, fake = swarm
-    acting(monkeypatch)
-    fake.focus_verdicts = lambda slug, target: pytest.fail("freeze asked for a verdict")
-    assert cli.main(["demo", "freeze", "tasks/t2"]) == 0
-    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.feature("swarm-focus-verdict")
@@ -199,6 +187,28 @@ def test_the_fix_phase_comes_from_the_swarm_config_and_is_empty_without_a_swarm(
     assert slugs == ["demo", "demo", "demo"]
 
 
+@pytest.mark.feature("claim-gate-read-asks-no-store")
+def test_the_claim_gate_reads_of_a_swarm_ask_the_message_store_for_its_settings_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    doctor = SwarmConfig("demo", "/repo", max_eng=1, max_ci=1, template=priming.TEMPLATE)
+    answers: list[Any] = [StoreError("stalled"), SwarmError("no swarm demo"), doctor]
+    asked: list[str] = []
+
+    def config(slug: str) -> SwarmConfig:
+        asked.append(slug)
+        found = answers.pop(0)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    store = SimpleNamespace(config=config)
+    monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
+    phases = [routes.fix_phase(ledger_server.api_services(), "demo") for _ in range(5)]
+    assert phases == ["", "", loop.FIX_PHASE, loop.FIX_PHASE, loop.FIX_PHASE]
+    assert asked == ["demo", "demo", "demo"]
+
+
 class Context:
     def __init__(self) -> None:
         self.refused: list[str] = []
@@ -227,7 +237,7 @@ def test_unfreeze_of_a_target_that_does_not_exist_is_refused() -> None:
 def test_the_focus_read_lists_every_focus_with_verdicts_and_unclaimed_minutes() -> None:
     found = ledger_doc(
         {**record("tasks/t1", "focus"), "at": MINUTE, "reason": "ship it"},
-        record("tasks/t5"),
+        record("tasks/t5", "freeze"),
         record("tasks/t4", "focus"),
         record("tasks/t6", "focus"),
     )

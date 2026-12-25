@@ -11,9 +11,9 @@ EVENT = {"rev": 3, "by": "operator", "kind": "note added", "id": "n-1", "text": 
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 @pytest.fixture

@@ -10,7 +10,6 @@ from scripts.inbox.store import InboxStore
 from scripts.routing.reservation import is_master_session
 from scripts.swarm.effort_range import bounds
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_ledger import ledger_enhancement
 from scripts.swarm_ledger.ledger_tasks import _block_author
 from scripts.swarm_v2 import masters, slave_seats
 from scripts.swarm_v2.slave_seats import (
@@ -32,16 +31,16 @@ SLAVE_SECOND = f"slave-2@{SLUG}"
 
 
 def _client(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
+    return StoreDouble(server)
 
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
@@ -247,13 +246,6 @@ def test_slave_lane_gets_master_permission_and_quota_parity() -> None:
     assert quota_master(environ) is True
     assert _block_author("slave@abcdef-0001") is True
     assert _block_author("eng@abcdef-0001") is False
-    doc = {"tasks": [{"id": "t1", "lane": "eng", "state": "open", "enhancement": ""}]}
-    op = {"op": "task_enhancement", "id": "e1", "by": "slave@abcdef-0001", "item": "tasks/t1", "enhancement": "planned"}
-    ctx: Any = SimpleNamespace(
-        meta={}, refused=[], dirty=False, record=lambda *a, **k: None, stamp=lambda *a: None, slug="proof"
-    )
-    assert ledger_enhancement.apply(doc, op, ctx) is True
-    assert doc["tasks"][0]["enhancement"] == "planned"
 
 
 def test_paired_excludes_an_occupant_missing_only_harness(swarm: RedisStore) -> None:
@@ -405,6 +397,31 @@ def test_redirect_to_master_does_nothing_without_a_paired_master(swarm: RedisSto
     untouched = inbox.get(open_item.id)
     assert untouched.address == SLAVE_FRONT
     assert untouched.state == "pending"
+
+
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+def test_a_retired_slave_on_a_hive_leaves_its_open_message_with_its_master_once(swarm: RedisStore) -> None:
+    from scripts.hive import auth
+
+    swarm.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    swarm.redis.sadd(auth.INDEX, "m1")
+    name = swarm.names.next(SLUG, "slave")
+    swarm.start_execution(
+        SLUG, AgentRecord(name, "slave", "slave", seat=SLAVE_FRONT, state="working", pane_id="p1", hive="m1")
+    )
+    swarm.seats.occupy(SLAVE_FRONT, name, at=1)
+    item = InboxStore(swarm.redis).send("operator", SLAVE_FRONT, "check this")
+    assert [row.id for row in InboxStore(swarm.redis, world="m1").pending_items(SLAVE_FRONT)] == [item.id]
+
+    slave_seats._retire_orphans(SLUG, swarm, SimpleNamespace(), {}, set())
+
+    held = [
+        (world.world, row.id, row.address, row.state)
+        for world in InboxStore(swarm.redis).worlds()
+        for address in (FRONT, SLAVE_FRONT)
+        for row in world.inbox(address)
+    ]
+    assert held == [("", item.id, FRONT, "pending")]
 
 
 @pytest.mark.feature("slave-seat-tick-lifecycle")

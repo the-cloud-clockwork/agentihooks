@@ -58,6 +58,7 @@ def traces(record: dict[str, Any]) -> list[str]:
 
 
 @pytest.mark.feature("page-equivalence-added-outline-section")
+@pytest.mark.browser
 def test_a_contract_naming_an_added_outline_section_makes_head_and_base_records_identical(
     base: str, planted: None, tmp_path: Path
 ) -> None:
@@ -65,6 +66,7 @@ def test_a_contract_naming_an_added_outline_section_makes_head_and_base_records_
 
 
 @pytest.mark.feature("page-equivalence-added-outline-section")
+@pytest.mark.browser
 def test_the_head_outline_signature_and_jump_list_leave_out_the_hidden_section(
     base: str, planted: None, tmp_path: Path
 ) -> None:
@@ -77,6 +79,7 @@ def test_the_head_outline_signature_and_jump_list_leave_out_the_hidden_section(
 
 
 @pytest.mark.feature("page-equivalence-added-outline-section")
+@pytest.mark.browser
 def test_the_planted_outline_section_without_the_contract_still_differs_from_the_base(
     base: str, planted: None, tmp_path: Path
 ) -> None:

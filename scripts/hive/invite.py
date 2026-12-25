@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypeGuard
 import yaml
 
 from scripts import openbao_kv
-from scripts.hive import auth, bus_revocations, member_swarms
+from scripts.hive import auth, bus_revocations, machine, member_swarms, names
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -50,6 +50,16 @@ def default_path(label: str) -> str:
     return f"k8s/agentihooks-hive-{label}"
 
 
+def identity(redis: "Redis", label: str) -> tuple[str, str]:
+    """The name a label means and the name its record carries: an existing hive's own two, found by its code or its old
+    name, else the label itself, refused outside the hive name rule."""
+    member = machine.named_member(redis, label)
+    if member is None:
+        return names.check(label), label
+    name = str((auth.member(redis, member) or {}).get("name") or label)
+    return name, machine.made_as(redis, member, name)
+
+
 def invite(
     redis: "Redis",
     bao: openbao_kv.OpenBao,
@@ -57,6 +67,7 @@ def invite(
     local_redis_url: str,
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> str:
+    label, made_as = identity(redis, request.label)
     current = _read(bao, request.path)
     like = _read(bao, request.like) if request.like else {}
     if request.like and not like:
@@ -71,8 +82,10 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    access, accessor = _openbao_access(bao, request.label, run)
-    grant = _mint(redis, bao, request.label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
+    access, accessor = _openbao_access(bao, label, run)
+    grant = _mint(redis, bao, label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
+    if made_as != label:
+        auth.rename(redis, grant["id"], label, made_as)
     if request.minted is not None:
         request.minted(f"{grant['id']}")
     member_settings = {"AGENTIHOOKS_SWARM_URL": entries.get(SWARM_URL)}
@@ -96,7 +109,7 @@ def invite(
         except auth.HiveError as revoked:
             raise auth.HiveError(f"{exc}; the new member {grant['id']} was not revoked ({revoked})") from None
         raise auth.HiveError(str(exc)) from None
-    done = f"invited hive member {grant['id']} as {request.label}; {openbao_kv.summary(request.path, entries, total)}"
+    done = f"invited hive member {grant['id']} as {label}; {openbao_kv.summary(request.path, entries, total)}"
     if scoped:
         done = "; ".join([done, *member_swarms.sync(request.sync, run)])
     previous = _env(current.get(CREDENTIAL)).get(HIVE_ID)

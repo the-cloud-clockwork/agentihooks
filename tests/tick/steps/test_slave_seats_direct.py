@@ -18,16 +18,16 @@ SLAVE_FRONT = f"slave@{SLUG}"
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
 def swarm(server) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    store = RedisStore(StoreDouble(server))
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return store
 

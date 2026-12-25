@@ -51,7 +51,7 @@ def _workflow() -> dict[Any, Any]:
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]
 
 
-def test_stored_durations_share_selection_admission_before_both_shard_paths():
+def test_stored_durations_share_selection_admission_before_both_shard_paths() -> None:
     jobs = _workflow()["jobs"]
     assert "durations" not in jobs
     admission = jobs["select"]
@@ -59,9 +59,12 @@ def test_stored_durations_share_selection_admission_before_both_shard_paths():
     assert admission["outputs"]["key"] == "${{ steps.stored.outputs.cache-matched-key }}"
     assert admission["outputs"]["queued"] == "${{ steps.republished.outputs.queued }}"
     assert admission["outputs"]["source"] == "${{ steps.unit-source.outputs.source }}"
+    [unset] = [step for step in admission["steps"] if step.get("id") == "unit-source"]
+    assert "GITHUB_OUTPUT" not in unset["run"]
+    assert "select.outputs.source" not in str(jobs)
     assert "select" in jobs["split"]["needs"]
     assert "select" in jobs["unit-selected"]["needs"]
-    assert jobs["split"]["env"]["UNIT_SOURCE"] == "${{ needs.select.outputs.source }}"
+    assert "UNIT_SOURCE" not in jobs["split"]["env"]
     assert any(
         step.get("with", {}).get("key") == "${{ needs.select.outputs.key }}" for step in jobs["unit-selected"]["steps"]
     )
@@ -94,10 +97,10 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
     assert admission["if"] == "github.event_name == 'workflow_dispatch'"
     step = admission["steps"][0]
     assert step["name"] == "Require explicit gate plant intent for a full Tests dispatch"
-    assert step["env"] == {"GATE_PLANT": "${{ inputs.gate_plant }}"}
+    assert step["env"] == {"GATE_PLANT": "${{ inputs.gate_plant }}", "GATE_BASE": "${{ inputs.base }}"}
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
-        env=dict(os.environ, GATE_PLANT=gate_plant),
+        env=dict(os.environ, GATE_PLANT=gate_plant, GATE_BASE="origin/dev", GITHUB_REF="refs/heads/topic"),
         capture_output=True,
         text=True,
     )
@@ -159,7 +162,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
         ["select", "reuse", "admission"],
         ["test-count", "select", "reuse", "admission"],
     )
-    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
     if "swarm-image" in gate["needs"]:
         assert jobs["swarm-image"]["uses"] == "./.github/workflows/swarm-smoke.yml"
 
@@ -172,8 +175,9 @@ def test_cheap_gates_share_the_lint_job_and_each_grades_after_an_earlier_red() -
     assert jobs["lint-actions"]["timeout-minutes"] == 10
     lint_steps = {step.get("name"): step for step in jobs["lint"]["steps"]}
     actions_steps = {step.get("name"): step for step in jobs["lint-actions"]["steps"]}
-    assert all("continue-on-error" not in step for step in lint_steps.values())
-    assert all("continue-on-error" not in step for step in actions_steps.values())
+    retried = "Check out the graded commit without old file contents"
+    for steps in (lint_steps, actions_steps):
+        assert [name for name, step in steps.items() if "continue-on-error" in step] == [retried]
     assert all("if" not in lint_steps[name] for name in LINT_SETUP)
     assert all("if" not in actions_steps[name] for name in ACTIONS_SETUP)
     assert list(lint_steps)[-1] == LINT_CONTROLS[-1]
@@ -314,7 +318,7 @@ def test_post_shard_graders_do_not_wait_on_each_other_and_the_gate_needs_each() 
 
 def test_semgrep_grades_registry_pack_findings_new_against_the_base_in_parallel():
     job = _workflow()["jobs"]["semgrep"]
-    assert job["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert job["needs"] in (["admission"], ["admission", "lab-authority"])
     assert job["uses"] == "./.github/workflows/semgrep.yml"
     assert job["with"]["base"] == (
         "${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && 'origin/dev'"
@@ -323,7 +327,7 @@ def test_semgrep_grades_registry_pack_findings_new_against_the_base_in_parallel(
     )
     assert "continue-on-error" not in job
     assert job["if"].replace(
-        " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['semgrep'] != true", ""
+        " && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['semgrep'] != true", ""
     ) in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
@@ -351,7 +355,7 @@ def test_unit_matrix_does_not_fail_fast():
 
 def test_test_count_floor_runs_per_suite_beside_unit_against_the_base():
     job = _workflow()["jobs"]["test-count"]
-    assert job["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert job["needs"] in (["admission"], ["admission", "lab-authority"])
     assert (
         job["strategy"]["matrix"]["python-version"]
         == _workflow()["jobs"]["unit"]["strategy"]["matrix"]["python-version"]
@@ -426,8 +430,8 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     recorded = next(step for step in recorder["steps"] if step.get("name") == "Upload the suite count record")
     count = _workflow()["jobs"]["collect"]["steps"]
     names = [step.get("name") for step in count]
-    record = count[names.index("Record the head count for the next queue group")]
-    upload = count[names.index("Upload the head count for the next queue group")]
+    record = count[names.index("Record the head count for later bases")]
+    upload = count[names.index("Upload the head count for later bases")]
     assert names.index("Upload the early collection") < names.index(record["name"]) < names.index(upload["name"])
     for step in (record, upload):
         assert _evaluate("${{ " + step["if"] + " }}", event_name="merge_group") is True
@@ -440,18 +444,40 @@ def test_a_merge_group_records_its_head_count_for_the_next_group_after_its_early
     assert upload["uses"] == recorded["uses"] == "./.github/actions/retry-upload"
 
 
-def test_every_dev_head_records_its_count_outside_the_promotion_queue():
+@pytest.mark.feature("dev-count-record-line-never-fills")
+def test_the_dev_count_workflow_is_set_to_hold_one_waiting_run_outside_the_promotion_queue() -> None:
     from scripts.ci_branch_lanes import problems
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows/count-record.yml").read_text())
     assert workflow[True] == {"push": {"branches": ["dev"]}}
     assert problems(workflow) == []
-    assert workflow["concurrency"]["queue"] == "max"
-    assert workflow["concurrency"].get("cancel-in-progress", False) is False
+    assert workflow["concurrency"] == {
+        "group": "count-record-${{ github.ref }}",
+        "queue": "single",
+        "cancel-in-progress": False,
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"count-record"}
     assert "needs" not in workflow["jobs"]["count-record"]
     assert "count-record" not in _workflow()["jobs"]
+
+
+@pytest.mark.feature("dev-count-record-line-never-fills")
+@pytest.mark.parametrize(
+    ("event_name", "ref", "records"),
+    [
+        ("workflow_dispatch", "refs/heads/dev", True),
+        ("workflow_dispatch", "refs/heads/task", False),
+        ("merge_group", "refs/heads/gh-readonly-queue/dev/pr-1", True),
+        ("pull_request", "refs/pull/1/merge", False),
+    ],
+)
+def test_the_gate_run_on_dev_records_the_count_of_the_head_it_grades(event_name: str, ref: str, records: bool) -> None:
+    from tests.test_ci_hosted_lanes import _evaluate
+
+    for name in ("Record the head count for later bases", "Upload the head count for later bases"):
+        condition = "${{ " + _step("collect", name)["if"] + " }}"
+        assert _evaluate(condition, event_name=event_name, ref=ref) is records
 
 
 @pytest.mark.parametrize("answer", ["fail", "none", "branch", "badzip", "match"])
@@ -940,13 +966,13 @@ def test_the_base_grader_and_the_hold_grade_the_commit_the_lookup_restored() -> 
         assert _step("coverage-ratchet", name)["env"]["BASE"] == graded
 
 
-def test_coverage_ratchet_grades_a_batched_dev_push_against_the_previous_tip(tmp_path):
+def test_coverage_ratchet_grades_the_gate_against_its_dispatched_base(tmp_path: Path) -> None:
     base = next(
         step
         for step in _workflow()["jobs"]["coverage-ratchet"]["steps"]
         if step.get("name") == "Resolve the measured base tree"
     )
-    assert base["env"]["PUSH_BEFORE"] == "${{ github.event_name == 'push' && github.event.before || '' }}"
+    assert base["env"]["DISPATCHED_BASE"] == "${{ needs.select.outputs.base }}"
     git = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@t"]
     subprocess.run([*git, "init", "-q"], check=True)
     tips = []
@@ -954,7 +980,7 @@ def test_coverage_ratchet_grades_a_batched_dev_push_against_the_previous_tip(tmp
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "c"], check=True)
         tips.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip())
     output = tmp_path / "output"
-    env = dict(os.environ, PUSH_BEFORE=tips[0], QUEUE_BASE="", DISPATCHED_BASE="", GITHUB_OUTPUT=str(output))
+    env = dict(os.environ, QUEUE_BASE="", DISPATCHED_BASE=tips[0], GITHUB_OUTPUT=str(output))
     subprocess.run(["bash", "-e", "-c", base["run"]], cwd=tmp_path, env=env, check=True)
     assert f"commit={tips[0]}" in output.read_text().splitlines()
 
@@ -1150,9 +1176,8 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
     }
     for name in ("unit", "lint"):
         job = jobs[name]
-        authority = "lab-authority" if name == "unit" else "lab-verdict"
         assert job["if"].replace(
-            f" && fromJSON(needs.{authority}.outputs.authoritative || '{{}}')['{name}'] != true", ""
+            f" && fromJSON(needs.lab-authority.outputs.authoritative || '{{}}')['{name}'] != true", ""
         ) in (
             expected[name],
             "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
@@ -1183,16 +1208,16 @@ def test_mutation_runs_in_tests_beside_unit_and_lint():
         "mutation-replan",
         "mutation-shard",
         "admission",
-        "lab-verdict",
+        "lab-authority",
     ]
     assert workflow["jobs"]["mutation-stats"]["needs"] in ("mutation-plan", ["mutation-plan", "admission"])
     assert workflow["jobs"]["mutation-plan"].get("needs", []) in ([], ["admission"])
-    lab = " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['mutation'] != true"
+    lab = " && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['mutation'] != true"
     assert job["if"].replace(lab, "") in (
         "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
         "${{ !cancelled() && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
     )
-    assert job["if"].endswith(" && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['mutation'] != true }}")
+    assert job["if"].endswith(" && fromJSON(needs.lab-authority.outputs.authoritative || '{}')['mutation'] != true }}")
     dispatch = workflow[True]["workflow_dispatch"]["inputs"]["base"]
     assert dispatch["required"] is True
     assert dispatch["default"] == "origin/dev"

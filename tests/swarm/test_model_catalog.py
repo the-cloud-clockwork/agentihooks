@@ -96,9 +96,9 @@ def codex_home(tmp_path):
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def test_codex_keeps_only_listed_models_in_picker_order_with_their_levels(codex_home):

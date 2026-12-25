@@ -27,9 +27,9 @@ def isolated_recovery(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_a_hive_offers_a_recovery_only_login_without_restoring_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     connection = object()
     monkeypatch.setattr(daemon, "fill_operator_env", lambda: None)
     monkeypatch.setattr(daemon, "carry_lab", lambda environ: None)
@@ -224,9 +224,9 @@ def test_a_blocked_recovery_reader_does_not_hold_heartbeat_or_start_another_read
 ) -> None:
     entered, release, started = threading.Event(), threading.Event(), threading.Event()
     launches: list[tuple[threading.Thread | None, float]] = []
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     catalog_reads: list[str] = []
 
     def unavailable_catalog(bao: object, path: str) -> tuple[dict[str, str], int]:

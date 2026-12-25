@@ -19,7 +19,7 @@ def own_slug(slug: str) -> frozenset[str]:
 
 
 def watcher(since: int, everything: bool = False, name: str = BOSS) -> watch_ledger.Watch:
-    return watch_ledger.Watch(SimpleNamespace(all=everything, name=name, slug=SLUG, since_rev=since), None, None)
+    return watch_ledger.Watch(SimpleNamespace(all=everything, name=name, slug=SLUG, since_rev=since), "", None)
 
 
 @pytest.mark.feature("operator-answer-threads-under-his-comment")
@@ -54,9 +54,9 @@ def test_post_answer_keeps_only_the_id_of_his_comment(reply_to: str, kept: dict[
 
 @pytest.mark.feature("watch-owner-falls-back-from-a-gone-claimant")
 def test_live_names_holds_only_the_agents_still_working(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     monkeypatch.setattr(operator_mail, "connect", lambda: store)
     assert operator_mail.live_names(SLUG) is None
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))

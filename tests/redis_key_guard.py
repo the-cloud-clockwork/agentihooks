@@ -39,11 +39,9 @@ def _fake(client):
     return client.connection_pool.connection_class.__module__.startswith("fakeredis.")
 
 
-def _check(client, args):
+def refuse_production(args: tuple[object, ...]) -> None:
+    """Refuse and record a command that writes a production key; the store double asks here too."""
     command = str(args[0]).upper() if args else ""
-    if command in SCRIPTS | WIPES and not _fake(client):
-        written.append(command)
-        raise ProductionKey(f"a test sent {command}, which can reach production keys the guard cannot read")
     if not command or command in READS:
         return
     for arg in args[1:]:
@@ -51,6 +49,14 @@ def _check(client, args):
         if isinstance(text, str) and text.startswith(PRODUCTION):
             written.append(text)
             raise ProductionKey(f"a test wrote the production Redis key {text}")
+
+
+def _check(client: object, args: tuple[object, ...]) -> None:
+    command = str(args[0]).upper() if args else ""
+    if command in SCRIPTS | WIPES and not _fake(client):
+        written.append(command)
+        raise ProductionKey(f"a test sent {command}, which can reach production keys the guard cannot read")
+    refuse_production(args)
 
 
 def _guarded(method):

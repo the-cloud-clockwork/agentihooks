@@ -31,11 +31,10 @@ class Start:
 
 @pytest.fixture
 def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, Any, Start, Path]:
-    import fakeredis
-
     from hooks import config
     from scripts.hive import run_consumer, run_orders
     from scripts.workflows import loader
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "home")
     monkeypatch.setattr(loader.profile_chain, "read_state", lambda: {})
@@ -49,7 +48,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, An
     monkeypatch.setattr(run_consumer.time, "time", lambda: 1000.0)
     start = Start()
     monkeypatch.setattr(run_consumer.scheduled, "start", start)
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     return redis, run_consumer, run_orders, start, project
 
 
@@ -242,9 +241,8 @@ def test_a_daemon_beat_polls_run_orders_only_on_a_hive_neither_fenced_nor_draini
     )
     monkeypatch.setattr(daemon, "fence", lambda redis, local_id, runtime: fenced)
     monkeypatch.setattr(registry, "member_draining", lambda client, hive_id, member: draining)
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polls.append(self.hive) or 0)
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     daemon.beat(redis, "machine")
     assert polls == ["machine"] * polled
 

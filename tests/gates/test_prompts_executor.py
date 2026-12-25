@@ -76,6 +76,80 @@ def test_a_named_file_passes(hook):
     assert "agentihooks scratch rm" not in result.stderr
 
 
+@pytest.fixture
+def alone(tmp_path):
+    """The hook as a session with no swarm, no agent name and no condition shim runs it."""
+    home = tmp_path / "ahome"
+    home.mkdir()
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(ROOT),
+        "AGENTIHOOKS_HOME": str(home),
+        "AGENTIHOOKS_TARGET": "claude",
+        "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
+        "CONDITIONS_ENABLED": "true",
+        "BRAIN_ENABLED": "false",
+        "BROADCAST_ENABLED": "false",
+        "REDIS_URL": "redis://127.0.0.1:1/0",
+    }
+    for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_GATE_PROMPTS"):
+        env.pop(name, None)
+
+    def run(
+        command: str, event: str = "PreToolUse", mode: str = "bypassPermissions"
+    ) -> subprocess.CompletedProcess[str]:
+        payload = {
+            "hook_event_name": event,
+            "session_id": "sid-alone",
+            "tool_name": "Bash",
+            "tool_input": {"command": command.format(cwd=tmp_path), "description": "probe"},
+            "permission_mode": mode,
+            "cwd": str(tmp_path),
+        }
+        return subprocess.run(
+            [sys.executable, "-m", "hooks"],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            cwd=ROOT,
+            env=env,
+            timeout=60,
+        )
+
+    return run
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_session_with_no_swarm_and_no_shim_is_refused_a_removal_after_do(alone):
+    result = alone('for d in a b; do rm -rf "$TMP/$d"; done')
+    assert result.returncode == 2
+    assert "known only when it runs" in result.stderr
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_session_with_no_swarm_and_no_shim_is_refused_removal_text_in_a_string(alone):
+    result = alone('X=\'rm -rf "$DIR/$name"\'; echo checker "$X"')
+    assert result.returncode == 2
+    assert "a quoted string or heredoc in it holds the removal" in result.stderr
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_session_with_no_swarm_and_no_shim_runs_a_named_file(alone):
+    result = alone("rm -f {cwd}/x/notes.txt")
+    assert result.returncode == 0, result.stderr
+    assert "nobody answers" not in result.stderr
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_permission_request_under_skipped_permissions_is_denied_by_the_hook(alone):
+    result = alone("date", event="PermissionRequest")
+    assert result.returncode == 0, result.stderr
+    decision = json.loads(result.stdout)["hookSpecificOutput"]["decision"]
+    assert decision["behavior"] == "deny"
+    assert "nobody answers a question on its screen" in decision["message"]
+    assert alone("date", event="PermissionRequest", mode="default").stdout == ""
+
+
 def test_a_subagent_script_running_a_variable_command_is_denied(hook):
     result = hook("bash -e -c 'replay() {{ shift; if ! \"$@\" > /dev/null; then echo failed; fi; }}; replay bad false'")
     assert result.returncode == 2

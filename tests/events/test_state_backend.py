@@ -233,15 +233,16 @@ def test_an_unknown_state_backend_is_refused():
 
 def test_unavailable_names_the_backend_errors():
     import nats.errors
-    import redis
 
-    assert redis.RedisError in state.unavailable({})
+    from scripts.storage.errors import StoreError
+
+    assert StoreError in state.unavailable({})
     assert StateConflict in state.unavailable({})
     assert OSError in state.unavailable({})
     assert nats.errors.Error in state.unavailable({state.BACKEND_ENV: "bus"})
     assert StateConflict in state.unavailable({state.BACKEND_ENV: "bus"})
     assert RuntimeError in state.unavailable({state.BACKEND_ENV: "bus"})
-    assert redis.RedisError not in state.unavailable({state.BACKEND_ENV: "bus"})
+    assert StoreError not in state.unavailable({state.BACKEND_ENV: "bus"})
 
 
 def test_a_swarm_store_shares_its_own_redis_under_the_redis_backend():

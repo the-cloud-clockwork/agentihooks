@@ -7,9 +7,12 @@ from typing import Any, Unpack, cast
 from scripts.swarm import (
     autoscaler_watch,
     capacity,
+    dev_push_watch,
     dev_red,
     dispatcher,
+    expert_launch,
     fleet_red,
+    launch_lines,
     master_stall,
     phases,
     prerequisite_wait,
@@ -18,6 +21,7 @@ from scripts.swarm import (
     timing,
 )
 from scripts.swarm.ledger_client import LedgerOffline, LedgerRefused
+from scripts.swarm.store import DISPATCH, MASTER, SLAVE
 from scripts.tick import cpu_worker, registry, steps, view
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -143,7 +147,9 @@ def _prerequisite_reopen(tick: Any, get: Get) -> Any:
 
 def _promotion_refresh(tick: Any, get: Get) -> Any:
     keys = ("slug", "config", "store", "ledger", "doc", "now_ms")
-    return tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    actions = tick.skip_refused(promotion_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
+    keys = ("slug", "config", "store", "doc", "now_ms")
+    return actions + tick.skip_refused(dev_push_watch.refresh, *map(get, keys))  # pyright: ignore[reportUnknownMemberType]
 
 
 def _release_alert(tick: Any, get: Get) -> Any:
@@ -349,10 +355,6 @@ def _run_window(tick: Any, get: Get) -> Any:
     )
 
 
-def _verification_notices(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(tick.claim_hold.verification_notices, get("slug"), get("store"), get("doc"), get("now_ms"))
-
-
 def _size_pass(tick: Any, get: Get) -> Any:
     return tick.skip_refused(size_writes, tick, get("doc"))
 
@@ -456,6 +458,8 @@ def appliers(state: dict[str, Any]) -> dict[Domain, Callable[[Write], list[str] 
         found[FLEET_RED_LIFTED] = lifted_writer(store)
         found[fleet_red.LISTINGS] = fleet_red.saver(store)
         found[RANK] = rank_writer(store)
+        for lane in (SLAVE, MASTER, DISPATCH, expert_launch.LANE):
+            found[launch_lines.domain(lane)] = partial(launch_lines.remove, store)
         if (now_ms := state.get("now_ms")) is not None:
             found[STALL] = stall_writer(slug, store, ledger, now_ms)
         if (inbox := state.get("inbox")) is not None and (box := state.get("box")) is not None:
@@ -510,12 +514,6 @@ def _release_group(slug: str, ledger: Any, read: Callable[[str], dict[str, Any] 
         raise RevisionConflict(f"the ledger refused the release of the group under task {write.key}") from exc
 
 
-def _dispatcher_group(tick: Any, get: Get) -> Any:
-    return tick.skip_refused(
-        tick.dispatcher.group, get("slug"), get("config"), get("store"), get("ledger"), get("doc"), get("now_ms")
-    )
-
-
 def _settle(tick: Any, get: Get) -> Any:
     return tick.skip_refused(
         tick._settle, get("slug"), get("config"), get("store"), get("ledger"), get("rows"), get("doc")
@@ -567,12 +565,10 @@ STEPS = (
         lane=SLOW,
     ),
     CallStep("run window", TASK_PASSES, held(_run_window), RESUMED, CONFIG_DOC),
-    CallStep("verification notices", TASK_PASSES, held(_verification_notices), LISTED, DOC),
     WriteStep("size pass", TASK_PASSES, held(_size_pass), writes=frozenset({SIZES}), needs=LISTED, reads=DOC),
     WriteStep(
         "grouping release", TASK_PASSES, held(_grouping_release), writes=frozenset({GROUPS}), needs=LISTED, reads=DOC
     ),
-    CallStep("dispatcher group", TASK_PASSES, held(_dispatcher_group), RESUMED, CONFIG_DOC),
     CallStep(
         "settle",
         CLOSE,

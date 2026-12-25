@@ -1,0 +1,10 @@
+{
+  "id": "tick-ledger-listing-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "The tick step that lists the ledger has up to ten seconds, so one slow listing no longer shuts every seat step of the pass.",
+  "seam": "the ledger state step in scripts.tick.steps.observe with its budget from scripts.tick.steps.budgets",
+  "tests": [
+    "tests/tick/test_late_view.py::test_the_ledger_listing_limit_covers_a_slow_listing_that_would_shut_every_seat_step"
+  ]
+}

@@ -1,4 +1,4 @@
-"""The dispatcher's tick step: the claim queue by critical path and work unblocked, grouping and the priority sweep.
+"""The dispatcher's tick step: the claim queue by critical path and work unblocked, and the priority sweep.
 
 Each tick it orders every claimable task in focus, leaves included, by the longest open dependency chain behind it, then
 the open work it unblocks, the bottleneck lane, focus order, operator order time and ledger position. A follow up no
@@ -10,7 +10,7 @@ At delegate and full the tick claims from this queue, resumed work first within 
 overlapping, and the dispatcher writes no rank: it comments on a task only when the task enters the head of its lane's
 queue, as many tasks as the lane has seats among those that unblock work or carry an operator rank, or leaves it while
 still open; a lane with no seats keeps its head until seats return. When a task on the critical chain of the work no
-freeze or focus holds merges, its claimable successor heads the queue ahead of every band and takes the next free seat
+focus holds merges, its claimable successor heads the queue ahead of every band and takes the next free seat
 in its lane, and the dispatcher reports the seconds from that merge to the claim on the task. Below delegate it proposes
 each raise to the master. Every action is a gate log row, a dispatch metrics row naming its rule and a comment on the
 task.
@@ -33,9 +33,9 @@ from scripts.swarm import (
     capacity,
     claim_order,
     freeze,
-    grouping,
     metrics_outbox,
     orders,
+    plan_cap_floor,
     priority_sweep,
     release_wait,
     timing,
@@ -51,10 +51,9 @@ APPLIES = ("delegate", "full")
 TOP = 3
 HEAD = "dispatch-head"
 LANES = {"engineering": "eng", "ci": "ci"}
-LEVERAGE, QUEUE, GROUPING, PRIORITIES = "leverage-rank", "queue-head", "grouping", "priority-sweep"
+LEVERAGE, QUEUE, PRIORITIES = "leverage-rank", "queue-head", "priority-sweep"
 CHAIN = "chain-guard"
 GUARD = -1
-SKIPPED = "skipped "
 WINDOW = (None, "high", "urgent")
 UNCOMMENTED = "; the ledger did not take its comment"
 TABLE = metrics_outbox.Table("dispatch_actions", (("rule", "String"), ("mode", "String"), ("action", "String")))
@@ -141,10 +140,20 @@ def ordered(doc: dict, named: str, scores: dict, caps: dict | None = None, weigh
     ]
 
 
-def queue(doc: dict, fix: str, caps: dict | None = None, weight: int = 50) -> list[str]:
-    fixed, guard, known = _banded(doc), guarded(doc, fix), {t["id"]: t for t in doc["tasks"]}
+def queue(
+    doc: dict,
+    fix: str,
+    caps: dict | None = None,
+    weight: int = 50,
+    fixed: set[str] | None = None,
+    guard: set[str] | None = None,
+    back: set[str] | None = None,
+) -> list[str]:
+    back = claim_order.deferred(doc) if back is None else back
+    fixed = _banded(doc, back) if fixed is None else fixed
+    guard = guarded(doc, fix, back) if guard is None else guard
+    known = {t["id"]: t for t in doc["tasks"]}
     lined = ordered(doc, None, leverage(doc), caps, weight)
-    back = claim_order.deferred(doc)
     return sorted(lined, key=lambda task_id: _band(known[task_id], fixed, guard, back))
 
 
@@ -164,8 +173,9 @@ def claim_key(config: SwarmConfig, doc: dict[str, Any]) -> Callable[[dict[str, A
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
-    fixed, guard, back = _banded(doc), guarded(doc, fix), claim_order.deferred(doc)
-    lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight)
+    back = claim_order.deferred(doc)
+    fixed, guard = _banded(doc, back), guarded(doc, fix, back)
+    lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight, fixed, guard, back)
     position = {task_id: index for index, task_id in enumerate(lined)}
     return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
 
@@ -174,8 +184,8 @@ def _merged(task, known):
     return [dep for dep in task.get("depends_on") or [] if known.get(dep, {}).get("state") == "done"]
 
 
-def guarded(doc: dict, fix: str) -> set[str]:
-    graph, known, deferred = hierarchy.project(doc)[0], {t["id"]: t for t in doc["tasks"]}, _deferred(doc)
+def guarded(doc: dict, fix: str, back: set[str] | None = None) -> set[str]:
+    graph, known, deferred = hierarchy.project(doc)[0], {t["id"]: t for t in doc["tasks"]}, _deferred(doc, back)
     queue = freeze.admitted(doc, graph)
     depth = chains({**doc, "tasks": [t for t in doc["tasks"] if not freeze.claim_gate(t, doc, graph, fix, queue)]})
     longest = depth and max(depth.values())
@@ -256,8 +266,6 @@ def rank_payload(found: Gathered) -> Gathered:
         "slice",
         "kind",
         "lane",
-        "enhances",
-        "enhancement",
         "pr_url",
         "awaiting",
         "contract",
@@ -268,11 +276,11 @@ def rank_payload(found: Gathered) -> Gathered:
         "applied_at",
         "after_release",
     )
-    doc = {key: found.doc[key] for key in ("watched_focus", "frozen_ids") if key in found.doc}
+    doc = {key: found.doc[key] for key in ("watched_focus",) if key in found.doc}
     for key, fields in (
         ("tasks", task_fields),
         ("plans", ("id", "depends_on")),
-        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "planning", "review", "ordered", "title")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title")),
         ("slices", ("id", "phase", "depends_on")),
         ("freezes", ("target", "verb", "by", "quote")),
     ):
@@ -357,7 +365,8 @@ def _plan(found: Gathered) -> dict[str, Any]:
     graph, fix = timing.timed(hierarchy.project, doc)[0], freeze.fix_phase(config)
     released = release_wait.checker(config) if found.tags is None else partial(_released, found.tags)
     applied = apply_wait.checker(config, known)
-    deferred = _deferred(doc)
+    back = claim_order.deferred(doc)
+    deferred = _deferred(doc, back)
     claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
     if config.autonomy not in APPLIES:
@@ -370,8 +379,8 @@ def _plan(found: Gathered) -> dict[str, Any]:
             if known[t].get("rank") not in WINDOW[1:] and t not in fixed
         ]
         return {"landed": None, "steps": raises}
-    before, banded = timing.timed(_saved_heads, found.head), _banded(doc)
-    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight)
+    before, banded = timing.timed(_saved_heads, found.head), _banded(doc, back)
+    lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight, fixed=banded, back=back)
     leading = [t for t in lined_queue if t in claimable and (scores[t] or t in banded)]
     heads = timing.timed(_heads, found.capacity, config, leading, known, before)
     landed = {
@@ -457,7 +466,7 @@ def _claimable(
 def _heads(
     decision: dict[str, Any], config: SwarmConfig, lined: list[str], known: dict[str, Any], before: dict[str, list[str]]
 ) -> dict[str, list[str]]:
-    seats = capacity.caps(decision, config)
+    seats = capacity.caps(decision, config, plan_cap_floor.open_plans(known[t] for t in lined))
     return {
         lane: [t for t in lined if known[t].get("lane") == lane][:cap] if cap else before.get(lane, [])
         for lane, cap in seats.items()
@@ -526,13 +535,6 @@ def _propose(slug, ledger, mail, task, work):
     return Action(LEVERAGE, "propose", said + _comment(slug, ledger, task, PROPOSED.format(work=work)), task)
 
 
-def group(slug, config, store, ledger, doc, now_ms):
-    mode = "apply" if config.autonomy in grouping.APPLIES else "propose"
-    found = grouping.group_pass(slug, config, store, ledger, doc)
-    landed = [Action(GROUPING, mode, text, {}) for text in found if not text.startswith(SKIPPED)]
-    return found + log(slug, landed, now_ms)
-
-
 def priorities(store, slug, doc, ledger, view, now_ms):
     found = priority_sweep.priority_pass(store, slug, doc, ledger, None, view)
     return found + log(slug, [Action(PRIORITIES, "apply", text, {}) for text in found], now_ms)
@@ -583,15 +585,16 @@ def _fixed(doc):
     return _ranked_by(doc, ledger_rank.OPERATOR) | (_ranked_by(doc, AUTHOR) & urgent)
 
 
-def _banded(doc):
+def _banded(doc: dict[str, Any], back: set[str] | None = None) -> set[str]:
     urgent = {t["id"] for t in doc["tasks"] if t.get("rank") == "urgent"}
-    return _fixed(doc) | _deferred(doc) | urgent
+    return _fixed(doc) | _deferred(doc, back) | urgent
 
 
-def _deferred(doc: dict[str, Any]) -> set[str]:
+def _deferred(doc: dict[str, Any], back: set[str] | None = None) -> set[str]:
     low = {t["id"] for t in doc["tasks"] if t.get("rank") == ledger_rank.RANKS[-1]}
     unranked = {t["id"] for t in doc["tasks"] if t.get("rank") not in ledger_rank.RANKS and ledger_rank.generated(t)}
-    return (_ranked_by(doc, SWARM) & low) | unranked | claim_order.deferred(doc)
+    back = claim_order.deferred(doc) if back is None else back
+    return (_ranked_by(doc, SWARM) & low) | unranked | back
 
 
 def _ranked_by(doc, author):

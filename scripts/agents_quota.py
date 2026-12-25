@@ -449,8 +449,7 @@ def with_master_routes(rows: list[QuotaRow], routes: Mapping[str, str]) -> list[
 
 
 def _master_routes() -> dict[str, str]:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.status import live_agents
     from scripts.swarm.store import RedisStore, redis_client  # pyright: ignore[reportUnknownVariableType]
@@ -459,7 +458,7 @@ def _master_routes() -> dict[str, str]:
     try:
         runtime = HerdrRuntime()
         return front_door.master_routes(RedisStore(redis_client()), lambda agents: live_agents(agents, runtime))
-    except (RedisError, OSError):
+    except (StoreError, OSError):
         return {}
 
 

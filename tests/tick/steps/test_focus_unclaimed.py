@@ -14,11 +14,10 @@ SLUG = "sw"
 
 @pytest.fixture
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return found
 
@@ -103,7 +102,7 @@ def test_each_tick_stores_its_time_and_keeps_the_first_unclaimed_time(store: Any
 
 @pytest.mark.feature("swarm-focus-unclaimed-finding")
 def test_a_freeze_record_before_the_focus_does_not_stop_the_count(store: Any) -> None:
-    ledger = doc(record("phases/p2"), record("tasks/t1", "focus"), tasks=[task("t1")])
+    ledger = doc(record("phases/p2", "freeze"), record("tasks/t1", "focus"), tasks=[task("t1")])
     assert [found.subject for found in ticks(store, ledger, 4)] == ["t1"]
 
 

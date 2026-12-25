@@ -1,0 +1,65 @@
+"""Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
+helper start, a prompt, an accepted plan and twenty tool calls on Claude and Codex, in a new process with an empty home."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+SECONDS = 60
+TARGETS = ("claude", "codex")
+KEPT = "session_id is `removed-hook-text`"
+RULE = "a rule body of the project"
+REMOVED = ("Delivery requirements:", "LEDGER DECISION", "CI MANIFESTO", "RULES IMPORTANT!!", RULE)
+SESSION = """
+import sys
+from unittest.mock import patch
+
+from hooks import hook_manager
+from hooks.targets import emitter
+
+base = {"session_id": "removed-hook-text", "cwd": sys.argv[1]}
+plan = ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"})
+echo = ("Bash", {"command": "echo step"}, {"stdout": "step", "stderr": "", "exitCode": 0})
+
+
+def tell(event, **fields):
+    hook_manager.EVENT_HANDLERS[event]({**base, "hook_event_name": event, **fields})
+
+
+with (
+    patch("hooks._redis.get_redis", return_value=None),
+    patch("hooks.lifecycle.deps_kick.kick"),
+    patch("hooks.lifecycle.start_kicks.kick"),
+):
+    tell("SessionStart", source="startup")
+    tell("SubagentStart", agent_id="helper")
+    tell("UserPromptSubmit", prompt="Implement the plan.")
+    for number in range(20):
+        name, given, result = echo if number else plan
+        call = {"tool_name": name, "tool_input": given, "tool_use_id": f"call-{number}"}
+        tell("PreToolUse", **call)
+        tell("PostToolUse", **call, tool_response=result)
+for _, text in emitter.drain_blocks():
+    print(text)
+"""
+
+
+def told(home: Path, target: str) -> str:
+    """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own."""
+    rules = home / "project" / ".claude" / "rules"
+    rules.mkdir(parents=True, exist_ok=True)
+    (rules / "one.md").write_text(RULE, encoding="utf-8")
+    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "AGENTIHOOKS_TARGET": target}
+    command = [sys.executable, "-c", SESSION, str(home / "project")]
+    done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=SECONDS, check=True)
+    return done.stdout
+
+
+def silent() -> bool:
+    """Whether each session gets the start text that stays and none of the removed text."""
+    with TemporaryDirectory() as folder:
+        texts = [told(Path(folder) / target, target) for target in TARGETS]
+    return all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts)

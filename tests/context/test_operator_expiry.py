@@ -10,11 +10,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def clocked_scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler import Scheduler
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "proof")

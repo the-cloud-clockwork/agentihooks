@@ -152,15 +152,14 @@ def test_each_batch_fetch_observes_the_new_head_and_merge():
 def test_tick_rollups_share_reads_until_expiry_but_merge_reads_stay_fresh(monkeypatch, tmp_path):
     import time
 
-    import fakeredis
-
     from scripts.swarm import github_reads
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     clock = [1_000.0]
     monkeypatch.setattr(time, "time", lambda: clock[0])
     url = "https://github.com/o/r/pull/1"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     current = [resource()]
     calls = []
 
@@ -185,11 +184,11 @@ def test_tick_rollups_share_reads_until_expiry_but_merge_reads_stay_fresh(monkey
 
 
 def test_shared_rollup_snapshots_are_kept_apart_per_query(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     first, second = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     heads = {json.dumps(first): "h1", json.dumps(second): "h2"}
 
     def run(command, **kwargs):
@@ -201,13 +200,13 @@ def test_shared_rollup_snapshots_are_kept_apart_per_query(monkeypatch, tmp_path)
 
 
 def test_unavailable_shared_snapshot_storage_keeps_live_rollups_readable(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     unavailable = tmp_path / "file"
     unavailable.touch()
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(unavailable))
     url = "https://github.com/o/r/pull/1"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     responses = iter([resource(), resource("h2", "MERGED")])
 
     def run(*args, **kwargs):
@@ -222,9 +221,9 @@ def test_empty_batch_never_launches_a_command():
 
 
 def test_workflow_declarations_cache_by_immutable_tree_while_heads_and_checks_refresh(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     url = "https://github.com/o/r/pull/1"
     calls = []
 
@@ -287,7 +286,7 @@ def test_workflow_declarations_cache_by_immutable_tree_while_heads_and_checks_re
 @pytest.mark.parametrize("phase", ["jobs", "suite", "absent"])
 @pytest.mark.parametrize("event", [None, "pull_request"])
 def test_a_status_gate_judges_only_jobs_of_its_declared_workflow(batched, optional, conclusion, phase, event):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     url = "https://github.com/o/r/pull/1"
     required = {"id": "W1", "resourcePath": "/o/r/actions/workflows/test.yml"}
@@ -348,7 +347,7 @@ def test_a_status_gate_judges_only_jobs_of_its_declared_workflow(batched, option
             data = {"p0" if batched else "resource": snapshot}
         return SimpleNamespace(returncode=0, stdout=json.dumps({"data": data}))
 
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     for _ in range(2):
         pull = views([url], read, cache)[url] if batched else single_view(url, read)
         assert pull.head == "h1"
@@ -359,9 +358,9 @@ def test_a_status_gate_judges_only_jobs_of_its_declared_workflow(batched, option
 
 
 def test_unreadable_workflow_declaration_is_unknown_and_is_not_cached():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     url = "https://github.com/o/r/pull/1"
     pr = resource()
     pr["commits"]["nodes"][0]["commit"]["file"] = {"object": {"id": "tree1"}}
@@ -382,13 +381,12 @@ def test_unreadable_workflow_declaration_is_unknown_and_is_not_cached():
     "doc", [{}, {"tasks": [{"state": "claimed", "pr_url": "active"}, {"state": "done", "pr_url": "old"}]}]
 )
 def test_tick_snapshot_batches_claimed_tasks_and_caches_fallbacks(doc, monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     inbox = InboxStore(store.redis)
     item = inbox.send("swarm", "eng-1@sw", "notice")
     inbox.close(item.id, "swarm", "done", "settled")
@@ -410,13 +408,12 @@ def test_tick_snapshot_batches_claimed_tasks_and_caches_fallbacks(doc, monkeypat
 
 @pytest.mark.feature("tick-view-pull-batch-cache-ttl")
 def test_tick_view_batches_claimed_pull_requests_with_the_tick_view_ttl(monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     inbox = InboxStore(store.redis)
     doc = {"tasks": [{"id": "t1", "state": "pr", "pr_url": "a"}]}
     ttls = []
@@ -428,13 +425,12 @@ def test_tick_view_batches_claimed_pull_requests_with_the_tick_view_ttl(monkeypa
 
 
 def test_a_later_tick_snapshot_fetches_only_pull_requests_the_earlier_one_did_not(monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     inbox = InboxStore(store.redis)
     batched, fallback = [], []
     monkeypatch.setattr(
@@ -452,13 +448,12 @@ def test_a_later_tick_snapshot_fetches_only_pull_requests_the_earlier_one_did_no
 
 
 def test_a_later_tick_snapshot_retries_a_pull_request_the_earlier_one_failed_to_read(monkeypatch):
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     inbox = InboxStore(store.redis)
     doc = {"tasks": [{"state": "pr", "pr_url": "a"}]}
     monkeypatch.setattr(ledger_events, "views", lambda urls, cache=None, ttl=None: dict.fromkeys(urls))
@@ -477,11 +472,10 @@ def test_a_later_tick_snapshot_retries_a_pull_request_the_earlier_one_failed_to_
 def test_metrics_completed_and_split_pulls_are_prefetched_without_late_slow_reads(monkeypatch, tmp_path):
     import time
 
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events, metrics_outbox, metrics_swarm
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     urls = [f"https://github.com/o/r/pull/{number}" for number in range(1, 5)]
     doc = {
@@ -492,7 +486,7 @@ def test_metrics_completed_and_split_pulls_are_prefetched_without_late_slow_read
         "_meta": {"events": [{"kind": "task done", "target": "tasks/done", "at": int(time.time() * 1000)}]},
     }
     elapsed = [0.0]
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
 
     def batch(found, cache=None, ttl=None):
         elapsed[0] += 20
@@ -525,11 +519,10 @@ def test_tick_prefetch_skips_recorded_completed_metrics_but_keeps_unrecorded_bac
 ):
     import time
 
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events, metrics_outbox
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     now = int(time.time() * 1000)
     urls = [f"https://github.com/o/r/pull/{number}" for number in range(1, 5)]
@@ -572,7 +565,7 @@ def test_tick_prefetch_skips_recorded_completed_metrics_but_keeps_unrecorded_bac
     monkeypatch.setattr(
         ledger_events, "views", lambda found, cache=None, ttl=None: batches.append(found) or dict.fromkeys(found)
     )
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
 
     ledger_events.tick_view(InboxStore(store.redis), store, "sw", doc)
     ledger_events.tick_view(InboxStore(store.redis), store, "sw", doc)
@@ -589,11 +582,10 @@ def test_tick_prefetch_skips_recorded_completed_metrics_but_keeps_unrecorded_bac
 def test_expired_metric_rows_do_not_hide_recent_completion_backfill(monkeypatch, tmp_path):
     import time
 
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events, metrics_outbox
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     now, url = int(time.time() * 1000), "https://github.com/o/r/pull/1"
     path = tmp_path / "metrics.sqlite"
@@ -627,7 +619,7 @@ def test_expired_metric_rows_do_not_hide_recent_completion_backfill(monkeypatch,
     monkeypatch.setattr(
         ledger_events, "views", lambda found, cache=None, ttl=None: batches.append(found) or dict.fromkeys(found)
     )
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger_events.tick_view(InboxStore(store.redis), store, "sw", doc)
     assert batches == [[url]]
 
@@ -747,10 +739,10 @@ def landed(head: str) -> dict[str, Any]:
 def test_a_new_process_reads_only_the_pull_requests_not_kept_merged(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     opened, merged = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     queries: list[str] = []
     run = answering({opened: resource("h1"), merged: landed("h2")}, queries)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "first"))
@@ -770,10 +762,10 @@ def test_a_new_process_reads_only_the_pull_requests_not_kept_merged(
 def test_open_and_closed_pull_requests_are_read_again_by_a_new_process(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     opened, closed = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/3"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     queries: list[str] = []
     run = answering({opened: resource("h1"), closed: resource("h3", "CLOSED")}, queries)
     for home in ("first", "second"):
@@ -788,11 +780,11 @@ def test_open_and_closed_pull_requests_are_read_again_by_a_new_process(
 def test_a_kept_entry_with_other_fields_is_read_again_and_replaced(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     merged = "https://github.com/o/r/pull/2"
     key = f"{PREFIX}:merged-pull-view:{merged}"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     cache.set(key, json.dumps({"state": "MERGED", "retired": True}))
     queries: list[str] = []
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
@@ -815,11 +807,10 @@ def test_a_fresh_tick_view_logs_that_redis_kept_the_merged_pull_request_and_gith
 ) -> None:
     import time
 
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events, metrics_outbox, stack, timing
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
     from tests.swarm.graph_port import RunPort, read_views
 
     opened, merged = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
@@ -827,7 +818,7 @@ def test_a_fresh_tick_view_logs_that_redis_kept_the_merged_pull_request_and_gith
         "tasks": [{"id": "active", "state": "pr", "pr_url": opened}, {"id": "done", "state": "done", "pr_url": merged}],
         "_meta": {"events": [{"kind": "task done", "target": "tasks/done", "at": int(time.time() * 1000)}]},
     }
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     queries: list[str] = []
     run = answering({opened: resource("h1"), merged: landed("h2")}, queries)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
@@ -855,12 +846,11 @@ def test_a_fresh_tick_view_logs_that_redis_kept_the_merged_pull_request_and_gith
 def test_a_pull_request_read_that_is_no_tick_view_logs_no_counts(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
-
     from scripts.swarm import timing
+    from tests.store_double import StoreDouble
 
     opened, merged = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2"
-    cache = fakeredis.FakeRedis(decode_responses=True)
+    cache = StoreDouble()
     run = answering({opened: resource("h1"), merged: landed("h2")}, [])
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     views([opened, merged], run, cache)
@@ -933,11 +923,11 @@ def gated_pull(head: str, tree: str) -> dict[str, Any]:
 def test_batches_make_the_sequential_github_calls_for_their_workflow_trees(
     shared: bool, cached: bool, tree_reads: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     urls = [f"https://github.com/o/r/pull/{n}" for n in range(25)]
-    cache = fakeredis.FakeRedis(decode_responses=True) if cached else None
+    cache = StoreDouble() if cached else None
     queries: list[str] = []
 
     def run(command: list[str], **kwargs: Any) -> SimpleNamespace:
