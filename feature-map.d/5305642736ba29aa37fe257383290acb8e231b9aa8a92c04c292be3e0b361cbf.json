@@ -2,7 +2,7 @@
   "id": "browser-rules-told-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-browser-rules-as-conditions",
-  "behaviour": "A fresh session check, browser-rules-told-once, reads what a browser call tells this session and asks the loaded bundle's guard of the browser tabs. It passes when the digest of the browser rule is the only entry bound to the browser tools, none of the three retired browser enforcements is listed, and the guard refuses a resize of the browser window while it passes a snapshot and a resize of another server. It fails without the rule's trigger or without the guard.",
+  "behaviour": "A fresh session check, browser-rules-told-once, reads what a browser call tells this session and asks the loaded bundle's guard of the browser tabs. It passes when the digest of the browser rule is the only entry whose tools name a browser, none of the three retired browser enforcements is listed, and the guard refuses a resize of the browser window while it passes a snapshot and a resize of another server. It fails without the rule's trigger or without the guard.",
   "seam": "fresh_proof.CHECKS to hooks.context.enforcement, doctrine_triggers and conditions over the session's home and the loaded bundle",
   "tests": [
     "tests/test_browser_rules_check.py::test_the_check_passes_only_when_the_rule_alone_is_told_and_only_a_resize_is_refused"

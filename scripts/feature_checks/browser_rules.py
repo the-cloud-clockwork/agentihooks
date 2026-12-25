@@ -14,11 +14,10 @@ SECONDS = 30
 
 
 def _rule_alone() -> bool:
-    """Whether the browser rule is the one entry bound to a browser and none of the retired orders is listed."""
+    """Whether the browser rule is the one entry whose tools name a browser and none of the retired orders is listed."""
     from hooks.context import doctrine_triggers, enforcement, tool_matcher
 
-    listed = cast(Any, enforcement).load_all_enforcements()
-    entries = cast(list[dict[str, Any]], [*listed, *doctrine_triggers.entries()])
+    entries = [*enforcement.load_all_enforcements(), *doctrine_triggers.entries()]
     bound = {entry["id"]: entry["matcher"] for entry in entries if "playwright" in (entry.get("matcher") or "")}
     told = list(bound) == [RULE] and tool_matcher.parse(bound[RULE]).matches(LOOK)
     return told and RETIRED.isdisjoint(entry.get("id") for entry in entries)
