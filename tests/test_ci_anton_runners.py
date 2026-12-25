@@ -33,6 +33,9 @@ def pool(label):
 
 
 MOVED = {
+    (EXECUTOR_FILE, "admission"): LIGHT,
+    ("pages.yml", "build"): STANDARD,
+    ("publish-pypi.yml", "verify"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
     ("dev-push.yml", "short-set"): LIGHT,
@@ -185,8 +188,6 @@ PROTECTED = {("runner-trust.yml", "actors")}
 TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
 
 CLASSED = {
-    ("pages.yml", "build"),
-    ("publish-pypi.yml", "verify"),
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
@@ -203,7 +204,6 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
     *(("protected-execution-fixture.yml", "execute_" + carrier) for carrier in CARRIERS),
-    (EXECUTOR_FILE, "admission"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED

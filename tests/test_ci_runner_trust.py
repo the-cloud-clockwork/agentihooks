@@ -160,7 +160,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text in (rendered, rendered.replace(ci_runner_trust.home("light"), "ubuntu-latest"))
+    assert text == rendered
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
