@@ -553,6 +553,9 @@ COUNTED_LOOPS = [
     "cd ~/x && for i in {1..60}; do /bin/sleep 45; gh pr view 7 --json statusCheckRollup; done",
     "bash -lc 'for i in 1 2; do gh pr checks 7; sleep 60; done'",
     "if true; then for i in 1 2; do gh api repos/o/r/commits/abc/check-runs; sleep 60; done; fi",
+    "for i in 1 2 3; do gh pr checks 7; timeout 40 sleep 30; done",
+    "for ((;;)); do gh pr checks 7; nohup sleep 30; done",
+    "for i in 1 2 3; do gh pr checks 7; echo $((i * 30)); sleep 30; done",
 ]
 
 
@@ -574,6 +577,8 @@ def test_a_worker_cannot_repeat_a_check_read_in_a_counted_loop(
         "for r in 7 8; do gh run view $r --json status; done",
         "for r in 7 8; do gh run view $r --json status; sleep 2; done",
         "for r in 7 8; do gh api repos/o/r/actions/runs/${r}; sleep 2; done",
+        "for i in 1 2 3; do gh pr checks $((100 + i)); sleep 5; done",
+        "for ((p=7; p<9; p++)); do gh pr checks $p; sleep 2; done",
         "for i in 1 2 3; do gh run view 7 --log-failed; sleep 5; done",
         "for i in 1 2 3; do gh api repos/o/r/actions/runs/7/logs; sleep 5; done",
         "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
