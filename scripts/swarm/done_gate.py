@@ -28,7 +28,8 @@ READY = (
     "release the seat with swarm ready <handoff doc> so the swarm merges it, or at manual or assist autonomy run "
     "swarm done again once the operator merges it; give --filed when the fix is proposed instead of made"
 )
-UNSEEN = ("tests/", "docs/", "changelog.d/", "feature-map.d/", ".github/")
+CHART_CI = "deploy/helm/agentihooks-swarm/ci/"
+UNSEEN = ("tests/", "docs/", "changelog.d/", "feature-map.d/", ".github/", CHART_CI)
 FEATURES = "feature-map.json"
 PROSE = (".md", ".rst")
 INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
@@ -71,7 +72,7 @@ def names_task(task: dict[str, Any], message: str) -> bool:
 
 def visible(path: str) -> bool:
     """Whether a change to the file can change behaviour an agent or the operator sees: everything but tests, docs,
-    release notes, feature records, GitHub workflows and prose that is no agent instruction."""
+    release notes, feature records, GitHub workflows, the chart's CI scripts and prose that is no agent instruction."""
     folder, _, name = path.rpartition("/")
     if path.startswith(UNSEEN) or path == FEATURES or "/tests/" in path:
         return False
