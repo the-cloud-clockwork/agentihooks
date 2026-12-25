@@ -40,6 +40,10 @@ The summary of the `mutation` job names each survivor by file and mutant, up to 
 
 A run whose only red jobs are mutation jobs still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it. A red `Gate — Required` counts as red there.
 
+## Self plant
+
+The `lint-actions` job of a full gate proves the mutation gate on a small sample: with the real test every mutant must be killed, with a weakened test the gate must fail. The three steps run at the end of the job, only when `scripts/ci_mutation` or another input of the gate changed since the base of the run, and `tests/mutation_self_plant/plant.py` of the protected grader grades them. Until 26 December 2026 22:00 UTC a failed plant is only reported, as an error and a warning on the run; from then on it fails `lint-actions`, and with it `Gate — Required` and `Promotion ready`. The install stops after 90 seconds and each plant after 210, inside the 10 minutes of the job.
+
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are no needs of
