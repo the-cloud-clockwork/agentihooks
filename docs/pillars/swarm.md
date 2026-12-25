@@ -4307,7 +4307,7 @@ check `master-seat-words` passes only on a green run of both kinds on the code t
 The last order wins, and common typing slips such as `keep goin` and `hand off now` count. Only words he typed
 count: a pasted block, a quoted line, a scheduled prompt, an inbox item and the text of another agent never do. A phrase
 inside quotation marks, after an article ("the keep going") or spoken of ("this keep going is") is a mention, and one asked about ("why did you keep
-going"), a denied one ("don't keep going") or a handoff meant for another agent ("tell
+going", "is keep going still on?"), a denied one ("don't keep going") or a handoff meant for another agent ("tell
 inbox6 to do the handoff now") changes nothing.
 
 The state is one file, `~/.agentihooks/keep_going/<session id>.on`. It survives a restart, needs no

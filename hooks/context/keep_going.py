@@ -48,9 +48,18 @@ NAMED = re.compile(
     r"(?<!\bturn on )(?<!\bswitch on )(?<!\bput on )(?<!\bactivate )(?<!\benable )\b(?:the|a|an|your|my)\s+$",
     re.IGNORECASE,
 )
-THIS = re.compile(r"\b(?:this|that)\s+$", re.IGNORECASE)
+THIS = re.compile(r"\b(?:this|that|if|whether)\s+$", re.IGNORECASE)
 SPOKEN_OF = re.compile(
     r"[ \t]+(?:is|was|isn['’]?t|wasn['’]?t|thing|feature|window|mode|words?|phrase|works|ends|closes)\b", re.IGNORECASE
+)
+ASKED_ABOUT = re.compile(
+    r"^\s*(?:(?:so|and|but|or|ok|okay|hey|well)\s+)*(?:(?:what|when|why|where|how(?:\s+long)?)\s+)?"
+    r"(?:is|was|does|did|has)\s+(?:still\s+)?$"
+    r"|\b(?:what|tell\s+me|know|ask(?:ed|ing)?|question)\s+about\s+$",
+    re.IGNORECASE,
+)
+STATED = re.compile(
+    r"[ \t]+(?:is|was)\s+(?:still\s+)?(?:on|off|open|active|reset\w*|ended|closed|lifted|gone)\b", re.IGNORECASE
 )
 MINE = re.compile(r"\b(?:is|was)\s+me\s+$", re.IGNORECASE)
 STATE_ASKED = re.compile(r"[ \t]+(?:still\s+)?(?:reset\w*|ended|closed|lifted|active|gone)\b[^.;!\n]*\?", re.IGNORECASE)
@@ -165,6 +174,16 @@ def _denied(clause: str, phrase: str) -> bool:
     return False
 
 
+def _spoken_of(clause: str, text: str, end: int) -> bool:
+    """Whether keep going is what the clause asks or tells about, with the words before it and after ``end``."""
+    return bool(
+        ASKED_ABOUT.search(clause)
+        or STATED.match(text, end)
+        or (THIS.search(clause) and SPOKEN_OF.match(text, end))
+        or (MINE.search(clause) and STATE_ASKED.match(text, end))
+    )
+
+
 def _ordered(text: str, found: re.Match[str]) -> bool:
     """Whether the phrase is an order: not a mention or a question, not said for later, not another agent's handoff, not denied."""
     before, after = text[: found.start()], text[found.end() :].lstrip(",.!?")
@@ -174,9 +193,7 @@ def _ordered(text: str, found: re.Match[str]) -> bool:
     clause = CLAUSE.split(sentence)[-1]
     if (OTHERS_HANDOFF if found.re is HANDOFF else NAMED).search(clause) or ASKED.search(clause):
         return False
-    if found.re is KEEP and THIS.search(clause) and SPOKEN_OF.match(text, found.end()):
-        return False
-    if found.re is KEEP and MINE.search(clause) and STATE_ASKED.match(text, found.end()):
+    if found.re is KEEP and _spoken_of(clause, text, found.end()):
         return False
     return not REPORTED.search(sentence) and not _denied(clause, found.group())
 
