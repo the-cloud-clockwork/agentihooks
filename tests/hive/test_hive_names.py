@@ -53,6 +53,22 @@ def test_a_login_that_may_not_read_member_labels_still_reads_every_other_name(
 
 
 @pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("refusal", [NotPermitted, StateRefused])
+def test_a_login_that_may_not_read_the_hives_gets_no_name_and_no_error(
+    client: Any, monkeypatch: pytest.MonkeyPatch, refusal: type[Exception]
+) -> None:
+    def refused(*asked: Any) -> None:
+        raise refusal("hives")
+
+    monkeypatch.setenv(state.BUS_BUCKETS_ENV, "hive-credentials")
+    with monkeypatch.context() as patched:
+        patched.setattr(registry, "show", refused)
+        assert hive_names.by_id(client) == {CODED: "unnamed hive", PLAIN: "unnamed hive"}
+    monkeypatch.setattr(hive_state, "index", refused)
+    assert hive_names.by_id(client) == {}
+
+
+@pytest.mark.feature("hive-names-on-page")
 def test_a_hive_whose_record_cannot_be_read_is_unnamed_and_hides_no_other(client: Any) -> None:
     client.hset(registry.key("torn"), mapping={"excluded": "not json"})
     hive_state.indexed(client, "torn", True)

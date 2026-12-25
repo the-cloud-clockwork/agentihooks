@@ -4,7 +4,7 @@
   "operator_words": "all hives everywhere frotnend and heder will now use a 4 digit has -jr63 random everywhere everytime",
   "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-code-names-page",
-  "behaviour": "The page shows a hive by its registered name in every view, tooltip, control label, alert and message: the Agents table, the Hives panel, the resource monitor and HOME, the error of a failed page control, the admission refusals notification and a refused hive setting. A hive with no name of its own, one named by its id included, reads its member label, else unnamed hive, never its id. Each agent row of the swarm status carries the name beside the id, so the page looks nothing up; requests, row ids and data attributes keep the id. The printed scale preview and the printed swarm status name each hive the same way in the host room, hive, binding limit and exit hold lines and the Hive column; their JSON output keeps the id.",
+  "behaviour": "The page shows a hive by its registered name in every view, tooltip, control label, alert and message: the Agents table, the Hives panel, the resource monitor and HOME, the error of a failed page control, the admission refusals notification and a refused hive setting. A hive with no name of its own, one named by its id included, reads its member label, else unnamed hive, never its id. Each agent row of the swarm status carries the name beside the id, so the page looks nothing up; requests, row ids and data attributes keep the id. The printed scale preview and the printed swarm status name each hive the same way in the host room, hive, binding limit, refusal and exit hold lines and the Hive column; their JSON output keeps the id.",
   "seam": "scripts.hive.hive_names called, by_id and worded, scripts.swarm.status.status_report, scripts.swarm.cli cmd_autoscale and cmd_status, scripts.swarm.commands.finish, scripts.swarm.health.spawn_stall.deliver, scripts.swarm_ledger.api.hives.route, scripts.swarm_ledger.api.monitor.view, and the hives and swarm modules of the page",
   "semgrep_rule": "feature-hive-names-on-page",
   "live_check": [
@@ -18,6 +18,7 @@
     "tests/hive/test_hive_names.py::test_every_registered_hive_reads_by_its_name_and_one_named_by_its_id_as_unnamed",
     "tests/hive/test_hive_names.py::test_a_hive_with_no_name_of_its_own_reads_by_its_member_label_unless_that_is_the_id_too",
     "tests/hive/test_hive_names.py::test_a_login_that_may_not_read_member_labels_still_reads_every_other_name",
+    "tests/hive/test_hive_names.py::test_a_login_that_may_not_read_the_hives_gets_no_name_and_no_error",
     "tests/hive/test_hive_names.py::test_a_hive_whose_record_cannot_be_read_is_unnamed_and_hides_no_other",
     "tests/hive/test_hive_names.py::test_a_message_names_each_hive_and_keeps_every_other_word",
     "tests/hive/test_hive_names.py::test_a_message_with_no_hive_registered_is_unchanged",

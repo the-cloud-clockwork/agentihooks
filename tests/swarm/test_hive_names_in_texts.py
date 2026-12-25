@@ -9,7 +9,7 @@ import pytest
 
 from scripts.hive import registry
 from scripts.hub import exit_holds
-from scripts.swarm import capacity, cli, commands, status
+from scripts.swarm import capacity, cli, commands, master_refusals, status, tick
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.swarm.test_tick import FakeLedger
 
@@ -103,9 +103,14 @@ def test_the_status_names_each_hive_in_its_lines_and_its_agent_rows(
 
     monkeypatch.setattr(status.HerdrRuntime, "live_names", live)
     exit_holds.note(store, "sw", agents[2], "open redis outage", int(time.time() * 1000))
+    refusal = f"no hive has room: {CODED} cpu: load high; root ram: low"
+    master_refusals.record(store, "sw", "master@sw", refusal, int(time.time() * 1000))
+    store.redis.set(store.key("sw", tick.SPAWN_HOLD), f"host room 6, 6 spawned since it was granted: {HOST}")
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
     out = capsys.readouterr().out
     lines = out.splitlines()
+    assert [line for line in lines if line.endswith("no hive has room: hive-jr63 cpu: load high; hive-k7m2 ram: low")]
+    assert f"host room 6, 6 spawned since it was granted: {HOST_LINE.removeprefix('host room 6: ')}" in lines
     assert HOST_LINE in lines
     assert [line for line in lines if line in ADMISSION] == ADMISSION
     assert [line for line in lines if line.startswith("exit held") and "  hive-k7m2  open redis outage  " in line]

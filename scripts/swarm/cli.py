@@ -1659,13 +1659,13 @@ def cmd_status(store: Any, args: Any) -> None:
 
     decision = capacity.shown(capacity.read(store, args.slug), config, plan_cap_floor.open_plans(tasks))
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
-    held = spawn_holds(store, args.slug) + failed_panes.status_lines(store, args.slug)
+    held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
     from scripts.hive import admission, placement_waits
     from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
-    held += master_refusals.status_lines(store, args.slug, now_ms())
+    held += hive_names.worded_lines(master_refusals.status_lines(store, args.slug, now_ms()), named)
     held += hive_names.worded_lines(exit_holds.status_lines(store, args.slug, now_ms()) + admission_lines, named)
     for line in ledger_freezes.lines(doc) + hive_names.worded_lines(quota, named) + held + outbox.status_lines():
         print(line)
