@@ -26,7 +26,7 @@ store = quota_store
 @pytest.fixture
 def base_capacity(tmp_path: Path) -> ModuleType:
     root = Path(__file__).resolve().parents[2]
-    base = "origin/dev"
+    base = subprocess.check_output(["git", "merge-base", "origin/dev", "HEAD"], cwd=root, text=True).strip()
     source = subprocess.run(
         ["git", "show", f"{base}:scripts/swarm/capacity.py"], cwd=root, check=True, capture_output=True, text=True
     ).stdout
