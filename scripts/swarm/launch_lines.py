@@ -35,6 +35,21 @@ def reporting(store: Any, slug: str, lane: str, work: Callable[[], list[str]]) -
     return actions
 
 
+def launching(call: Callable[[Any, Callable[[str], Any]], Any]) -> Callable[[Any, Callable[[str], Any]], Any]:
+    """Wrap a tick step's ``call`` to return the removal of the launch lines it reports as a write beside its
+    actions."""
+
+    def run(tick: Any, get: Callable[[str], Any]) -> Any:
+        removals: list[Write] = []
+        token = REMOVALS.set(removals)
+        try:
+            return [*(call(tick, get) or []), *removals]
+        finally:
+            REMOVALS.reset(token)
+
+    return run
+
+
 def remove(store: Any, write: Write) -> None:
     """Remove the oldest lines ``write`` counts, so a line added since the read stays. A removal the store does not
     answer is a conflict, and the next pass may report those lines again."""

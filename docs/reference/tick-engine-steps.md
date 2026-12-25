@@ -1238,7 +1238,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
 | 12 | **`placement acks`** | After `placement notices`, inside the placing lock | codex hook order |
 | 13 | `master seats` | Inside the placing lock, only when the swarm is not sleeping | master down, tick master, master scale, seat alarm |
-| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement. The step reserves the dispatcher seat and starts its launch in a detached child, which takes a free hive slot | dispatch seat, expert seats |
+| 14 | `dispatch seat` | After the master seats, inside the placing lock, ahead of lane placement. Each step reserves its seat, the dispatcher's or that of an expert lineage, and starts the launch in a detached child, which takes a free hive slot | dispatch seat, expert seats |
 | 15 | **`placement`** | Last site inside the placing lock, only when the swarm is not sleeping | rank pass, bottleneck remedy |
 | 16 | `master watch` | After the placing lock | night watch, master alarm |
 | 17 | `close` | Last line of the pass | conversations, session models, handoff transfers, **settle**, **close space** |
@@ -1288,7 +1288,12 @@ nor ends the seat. The next pass prints the child's line, such as `spawned
 dispatcher` or `dispatcher spawn failed`, and starts a failed launch again. The
 child writes its output to `seat-launch.log` in the swarm's folder.
 
-The `slave-seats`, `master scale` and `dispatch seat` steps read the lines of
+The `expert seats` step starts each expert the same way. While a lineage's seat
+is reserved, a pass starts no second expert for it and does not end the one that
+is starting. The child places nothing when the lineage ended, or the swarm was
+paused or fell into panic, after the pass started it.
+
+The `slave-seats`, `master scale`, `dispatch seat` and `expert seats` steps read the lines of
 their launches with `launch_lines.reporting` and return the removal of those
 lines as a write. The engine applies it only when the pass takes the step's
 return, so a step that fails or is given up at its budget leaves the lines for

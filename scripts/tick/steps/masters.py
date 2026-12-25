@@ -32,7 +32,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.contracts import Coordination
 from scripts.tick.ports.tools import Tools
-from scripts.tick.step import Domain, Lane, Write
+from scripts.tick.step import Domain, Lane
 from scripts.tick.steps import CallStep, Left, budgets, hold, pass_domains, tasks
 
 __all__ = [
@@ -78,20 +78,6 @@ def _held(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
         except (Exception, SystemExit) as exc:
             hold(box, exc)
             return []
-
-    return run
-
-
-def _launching(call: Callable[[Any, Get], Any]) -> Callable[[Any, Get], Any]:
-    """Wrap ``call`` to return the removal of the launch lines it reports as a write beside its actions."""
-
-    def run(tick: Any, get: Get) -> Any:
-        removals: list[Write] = []
-        token = launch_lines.REMOVALS.set(removals)
-        try:
-            return [*(call(tick, get) or []), *removals]
-        finally:
-            launch_lines.REMOVALS.reset(token)
 
     return run
 
@@ -344,7 +330,7 @@ STEPS = (
     tasks.WriteStep(
         "master scale",
         SEATS,
-        _held(_launching(_master_scale)),
+        _held(launch_lines.launching(_master_scale)),
         writes=frozenset({launch_lines.domain(MASTER)}),
         needs=RESUMED,
         reads=pass_domains("config", "doc"),
@@ -365,7 +351,7 @@ STEPS = (
     tasks.WriteStep(
         "dispatch seat",
         DISPATCH,
-        _held(_launching(_dispatch_seat)),
+        _held(launch_lines.launching(_dispatch_seat)),
         writes=frozenset({launch_lines.domain(dispatch_seat.LANE)}),
         needs=RESUMED | {"sleeping", "quota notice"},
         reads=pass_domains("config", "doc", "sleeping"),
@@ -406,7 +392,7 @@ def _slave_seats(tick: Any, get: Get) -> Any:
 SLAVE_SEATS = tasks.WriteStep(
     "slave-seats",
     SEATS,
-    _launching(_slave_seats),
+    launch_lines.launching(_slave_seats),
     needs=RESUMED,
     reads=pass_domains("config", "doc") | {Domain("slave-respawn"), Domain("master-revive")},
     writes=frozenset(

@@ -10,6 +10,7 @@ from scripts.swarm import (
     dev_push_watch,
     dev_red,
     dispatcher,
+    expert_launch,
     fleet_red,
     launch_lines,
     master_stall,
@@ -457,7 +458,7 @@ def appliers(state: dict[str, Any]) -> dict[Domain, Callable[[Write], list[str] 
         found[FLEET_RED_LIFTED] = lifted_writer(store)
         found[fleet_red.LISTINGS] = fleet_red.saver(store)
         found[RANK] = rank_writer(store)
-        for lane in (SLAVE, MASTER, DISPATCH):
+        for lane in (SLAVE, MASTER, DISPATCH, expert_launch.LANE):
             found[launch_lines.domain(lane)] = partial(launch_lines.remove, store)
         if (now_ms := state.get("now_ms")) is not None:
             found[STALL] = stall_writer(slug, store, ledger, now_ms)

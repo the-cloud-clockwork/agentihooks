@@ -125,8 +125,8 @@ running lineage and keeps its seat:
 
 | The pass finds | It does |
 |---|---|
-| A running lineage with an empty seat | Launches one expert on it. The expert's opening names its number in the lineage. |
-| A seat that holds an expert, working or not yet retired | Nothing: one seat never holds two experts. |
+| A running lineage with an empty seat | Reserves the seat and starts the launch of one expert in a process of its own, so a slow launch does not hold the pass. The next pass prints how it ended. The expert's opening names its number in the lineage. |
+| A seat that holds an expert, working or not yet retired, or one whose launch still runs | Nothing: one seat never holds two experts. |
 | An accepted handoff waiting on the seat | Launches the next expert with that handoff and the transfer it confirms. |
 | An expert whose session was lost while its lineage runs | Resumes it in its own conversation and seat, up to three times in a row, unless the handoff on its seat is one it never confirmed. Its mail stays with the seat. |
 | An empty seat whose last expert was lost | Leaves the next expert a handoff first. If the lost expert never confirmed the handoff it was given, that handoff is offered again. Otherwise the swarm writes a recovery handoff: every deliverable pending and marked unknown, the mission and the seat recap to read first. |
@@ -152,8 +152,8 @@ its last failed launch until a launch succeeds, and on the binding of the
 transfer when the expert followed a handoff. The kept text is one line of at
 most 300 characters with secrets redacted and the login of any address dropped
 (everything up to the last at sign of the address, so an address that holds a
-later at sign loses the text before it); the line the pass prints carries the
-same text. Nothing launches while the swarm is
+later at sign loses the text before it); the line the next pass prints carries
+the same text. Nothing launches while the swarm is
 paused, stopping, stopped or in panic. A sleeping swarm still keeps its expert
 seats: a lineage waits for no ledger work. The handoff an expert was given stays on
 the seat until that expert confirms it. When a lineage is stopped or completes,
