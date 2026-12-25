@@ -76,7 +76,7 @@ def test_prepush_warns_of_frozen_gate_content_that_main_does_not_accept(
     _commit(repo, {registry: json.dumps({frozen: [accepted]})}, "registry")
     _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     _git(repo, "branch", "-f", "base")
-    warning = f"::warning::{frozen} is a frozen gate file and main does not accept its new content"
+    warning = f"::warning::The head changes the frozen gate file {frozen} to content"
 
     _commit(repo, {frozen: "name: changed\n"}, "change")
     assert ci_prepush.run(repo, "base", execute=_Runner()) == 0

@@ -21,6 +21,7 @@ from scripts.swarm import store as stores
 STAMP = "ci_prepush"
 GRADED = "ci_prepush.graded"
 BASE = "origin/dev"
+MAIN = "origin/main"
 WORKERS = "2"
 LINTED = ("hooks/", "scripts/", "tests/")
 ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
@@ -336,6 +337,17 @@ def _deleted_skill_warning(root: Path, base: str) -> list[str]:
     return [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names] if names else []
 
 
+def _frozen_warnings(root: Path, base: str) -> list[str]:
+    """Return one warning per frozen gate file this push gives content the registry on main does not accept. The
+    promotion to main refuses it and the branch tests do not show it."""
+    from scripts import gate_protected
+
+    if subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "-q", MAIN], capture_output=True).returncode:
+        return []
+    merge_base = _git(root, "merge-base", base, "HEAD")
+    return gate_protected._frozen_problems(root, merge_base, MAIN, "HEAD")  # pyright: ignore[reportPrivateUsage]
+
+
 def _type_proof(root: Path, base: str, branch: str, landing: bool) -> type_proof.Asked | None:
     """Ask GitHub for the type proof of the pushed tree, or nothing when the push changes no Python file or its origin
     is not on GitHub. It only warns, so it is no step of the plan, whose steps are holds."""
@@ -544,6 +556,8 @@ def run(
             elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
             _took(name, started)
+    for problem in _frozen_warnings(root, base):
+        print(f"{WARNED}{problem}")
     if warning := _deleted_skill_warning(root, base):
         print("ci_prepush: deleted skills")
         sys.stdout.flush()
