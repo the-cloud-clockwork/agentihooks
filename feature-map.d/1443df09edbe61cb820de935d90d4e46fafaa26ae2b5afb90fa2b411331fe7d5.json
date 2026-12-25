@@ -15,6 +15,7 @@
     "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_leaves_the_job_green",
     "tests/test_ci_proofs_static_findings.py::test_the_scan_reads_both_folders_of_our_own_rules_from_the_copy_of_dev",
     "tests/swarm/test_run_wait.py::test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs",
+    "tests/swarm/test_run_wait.py::test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate",
     "tests/swarm/test_run_wait.py::test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate"
   ]
 }

@@ -41,7 +41,8 @@ def test_a_static_job_of_the_type_proof_holds_nothing_and_is_waited_on_by_nothin
     jobs = _jobs()
     job = jobs[name]
     assert job["if"] == jobs["branch-type-gate"]["if"] == "inputs.proof == 'type-gate'"
-    assert job["continue-on-error"] is True
+    assert [step.get("continue-on-error") for step in job["steps"]] == [True] * len(job["steps"])
+    assert job["steps"][-1]["timeout-minutes"] == 3
     assert job["timeout-minutes"] == 5
     assert "needs" not in job
     assert "needs" not in jobs["branch-type-gate"]
