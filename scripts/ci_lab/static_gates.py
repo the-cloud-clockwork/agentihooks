@@ -396,7 +396,7 @@ def gate_commit_ids(gate: StaticGate, graded_commit: str, head: str, base: str) 
 
 def within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
     """Return the files under the paths, each a file or a folder; `.` names the whole tree."""
-    if WHOLE_TREE[0] in paths:
+    if "." in paths:
         return dict(files)
     folders = tuple(path.removesuffix("/") + "/" for path in paths)
     return {path: blob for path, blob in files.items() if path in paths or path.startswith(folders)}
