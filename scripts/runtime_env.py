@@ -3,26 +3,25 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from shlex import quote
 
+from scripts.events import config
+
 KEY = "LANGFUSE_MCP_URL"
 START = "# BEGIN agentihooks sampler environment"
 END = "# END agentihooks sampler environment"
-STORE, REDIS = "AGENTIHOOKS_SWARM_STORE", "AGENTIHOOKS_SWARM_REDIS_URL"
-HIVE_REDIS = "AGENTIHOOKS_HIVE_REDIS_URL"
+_, REDIS, HIVE_REDIS = config.REDIS_ENVS
 STORE_NAMES = frozenset(
     {
-        STORE,
-        "AGENTIHOOKS_SWARM_STORE_CREATE",
-        REDIS,
-        HIVE_REDIS,
-        "REDIS_URL",
+        config.STORE_ENV,
+        config.CREATE_ENV,
+        *config.REDIS_ENVS,
+        config.BACKEND_ENV,
+        config.URL_ENV,
+        config.CREDENTIALS_ENV,
+        config.BIND_ENV,
+        config.SCOPED_ENV,
+        config.SWARMS_ENV,
+        config.REPLICAS_ENV,
         "AGENTIHOOKS_STATE_BACKEND",
-        "AGENTIHOOKS_BUS",
-        "AGENTIHOOKS_BUS_URL",
-        "AGENTIHOOKS_BUS_CREDENTIALS",
-        "AGENTIHOOKS_BUS_BIND",
-        "AGENTIHOOKS_BUS_SCOPED",
-        "AGENTIHOOKS_BUS_SWARMS",
-        "AGENTIHOOKS_BUS_REPLICAS",
         "AGENTIHOOKS_STATE_BUS_BUCKETS",
     }
 )
@@ -65,26 +64,25 @@ def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
     names = proof_names(environ)
     if not names:
         return {}
-    from scripts.events.config import CREDENTIALS_ENV, INLINE_CREDENTIALS
     from scripts.swarm_ledger.ledger_link import local_mode
 
+    swarm = environ["AGENTIHOOKS_SWARM"]
     held = {name: environ.get(name, "") for name in sorted(names)}
     redis = ("" if local_mode(environ) else held[HIVE_REDIS]) or held[REDIS]
-    store = held[STORE] or ("redis" if redis else "records")
-    on_nats = held["AGENTIHOOKS_BUS"] == "nats" and held["AGENTIHOOKS_BUS_URL"]
+    store = held[config.STORE_ENV] or ("redis" if redis else "records")
+    on_nats = held[config.BACKEND_ENV] == "nats" and held[config.URL_ENV]
     if not (on_nats if store == "records" else redis):
-        needed = "AGENTIHOOKS_BUS=nats and AGENTIHOOKS_BUS_URL" if store == "records" else REDIS
-        other = f", or {REDIS} for a proof on its own Redis" if store == "records" else ""
+        nats = f"{config.BACKEND_ENV}=nats and {config.URL_ENV}, or {REDIS} for a proof on its own Redis"
         raise ValueError(
-            f"proof swarm {environ['AGENTIHOOKS_SWARM']} names no store of its own, and a proof never opens the live "
-            f"one; set {needed}{other}"
+            f"proof swarm {swarm} names no store of its own, and a proof never opens the live one; set "
+            f"{nats if store == 'records' else REDIS}"
         )
-    if held[CREDENTIALS_ENV].startswith(INLINE_CREDENTIALS):
+    if held[config.CREDENTIALS_ENV].startswith(config.INLINE_CREDENTIALS):
         raise ValueError(
-            f"{CREDENTIALS_ENV} of proof swarm {environ['AGENTIHOOKS_SWARM']} holds the credentials themselves; "
-            "name a file or an OpenBao record"
+            f"{config.CREDENTIALS_ENV} of proof swarm {swarm} holds the credentials themselves; name a file or an "
+            "OpenBao record"
         )
-    return {**held, STORE: store, REDIS: redis, HIVE_REDIS: ""}
+    return {**held, config.STORE_ENV: store, REDIS: redis, HIVE_REDIS: ""}
 
 
 def shell_kept(environ: Mapping[str, str]) -> set[str]:
