@@ -45,17 +45,21 @@ outside that gate.
 
 The protected gate step compares the jobs of a commit with those of its base, not the steps inside them.
 `python -m scripts.kept_steps --base TREE --head TREE` compares the steps of the static check jobs, `lint`,
-`type-gate`, `semgrep` and `test-count`, and of the workflows they call. It names a base step that:
+`type-gate`, `semgrep` and `test-count`, and of the workflows they call. It reads each step that runs a check as the
+CI lab reads one: a lint, format, type or Semgrep tool, a Python module or script file, or the parallel Semgrep
+script. It names such a step of the base that:
 
 - is gone,
-- got `continue-on-error`,
-- has a new condition that skips it in a gate run, or one that cannot be read, or
+- got `continue-on-error`, whatever its value unless that is `false`, on itself or on its job,
+- has a new condition that skips it in a gate run, which is dispatched on `dev`, or one that cannot be read,
+- is in a job whose condition now skips it there, or
 - no longer calls the tool, module or script it called.
 
 Other edits of a step pass. A step that moved to another job or got another name is kept when a step that is new in
 the commit calls the same module or script; one that calls only a tool, such as Semgrep, must keep its title. A step
-that was already there never covers for another. What the called script does, and a command whose failure the shell
-ignores, are not read.
+that was already there never covers for another. Not read: setup steps, inline code, a job condition
+that needs other jobs, a changed argument, env value or matrix entry, a command whose failure the shell ignores, and
+what the called script does.
 
 To retire a check on purpose, add a record to `.github/retired-steps.json` in the same commit:
 

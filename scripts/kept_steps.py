@@ -33,13 +33,15 @@ Key = tuple[str, str]
 @dataclass(frozen=True)
 class Step:
     """A step that runs a command: its job, a called workflow's as caller/job, its id or the words of its title, its
-    condition, whether its failure is ignored, and the tools, modules and scripts its command calls as a check."""
+    condition, whether its failure or its job's is ignored, whether a gate run skips its job, and the tools, modules
+    and scripts its command calls as a check."""
 
     job: str
     name: str
     title: str
     condition: str
     ignored: bool
+    idle: bool
     calls: frozenset[str]
 
     @property
@@ -48,36 +50,48 @@ class Step:
         return self.job, self.name
 
 
+def _condition(body: Mapping[str, Any]) -> str:
+    condition = body.get("if", "")
+    return str(condition).lower() if isinstance(condition, bool) else str(condition).strip()
+
+
+def _ignored(body: Mapping[str, Any]) -> bool:
+    return str(body.get("continue-on-error") or False).lower() != "false"
+
+
 def _calls(run: str) -> frozenset[str]:
     tools, modules = commands(run)
     scripts = (match.group(1) for match in COORDINATOR.finditer(run))
     return frozenset({*(tool for tool in tools if tool != "python"), *modules, *scripts}) or frozenset(tools)
 
 
-def _jobs(workflows: Workflows, jobs: Mapping[str, Any], prefix: str = "") -> Iterator[tuple[str, Mapping[str, Any]]]:
+def _jobs(
+    workflows: Workflows, jobs: Mapping[str, Any], prefix: str = "", skipped: bool = False
+) -> Iterator[tuple[str, Mapping[str, Any], bool]]:
+    """Yield each job that has steps with its name and whether a gate run skips it or the job that calls it."""
     for name, body in jobs.items():
+        idle = skipped or _skipped(_condition(body)) is True
         called = str(body.get("uses") or "")
         if called.startswith(CALLED):
             workflow = workflows.get(called.removeprefix(CALLED)) or {}
-            yield from _jobs(workflows, workflow.get("jobs") or {}, f"{prefix}{name}/")
+            yield from _jobs(workflows, workflow.get("jobs") or {}, f"{prefix}{name}/", idle)
         else:
-            yield f"{prefix}{name}", body
+            yield f"{prefix}{name}", body, idle
 
 
 def steps(workflows: Workflows) -> list[Step]:
     """Return every step that runs a command in the Tests workflow and in the workflows its jobs call."""
     found: list[Step] = []
-    for job, body in _jobs(workflows, (workflows.get(WORKFLOW.name) or {}).get("jobs") or {}):
+    for job, body, idle in _jobs(workflows, (workflows.get(WORKFLOW.name) or {}).get("jobs") or {}):
+        silent = _ignored(body)
         entries = cast("Sequence[Mapping[str, Any]]", body.get("steps") or ())
         for step in entries:
             run = str(step.get("run") or "")
             if not run:
                 continue
             title = "-".join(WORD.findall(str(step.get("name") or run.splitlines()[0]).lower()))
-            ignored = str(step.get("continue-on-error") or False).lower() != "false"
-            condition = step.get("if", "")
-            condition = str(condition).lower() if isinstance(condition, bool) else str(condition).strip()
-            found.append(Step(job, str(step.get("id") or title), title, condition, ignored, _calls(run)))
+            name = str(step.get("id") or title)
+            found.append(Step(job, name, title, _condition(step), silent or _ignored(step), idle, _calls(run)))
     return found
 
 
@@ -95,6 +109,8 @@ def _loss(was: Step, now: Step) -> str:
         return "got continue-on-error, so its failure is ignored"
     if not was.calls <= now.calls:
         return f"no longer calls {', '.join(sorted(was.calls - now.calls))}"
+    if now.idle and not was.idle:
+        return "is in a job a gate run skips"
     if now.condition != was.condition and not _skipped(was.condition):
         skipped = _skipped(now.condition)
         if skipped is None:

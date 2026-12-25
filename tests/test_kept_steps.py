@@ -22,7 +22,8 @@ Workflows = dict[str, dict[str, Any]]
 def _workflows(*lint: dict[str, Any], **jobs: Any) -> Workflows:
     called = {"jobs": {"rules": {"steps": [SCAN]}, "charts": {"steps": [SHELL]}}}
     semgrep = {"uses": "./.github/workflows/semgrep.yml"}
-    return {"test.yml": {"jobs": {"lint": {"steps": list(lint)}, "semgrep": semgrep, **jobs}}, "semgrep.yml": called}
+    held = {"lint": {"steps": list(lint)}, "semgrep": semgrep, **jobs}
+    return {"test.yml": {"jobs": held}, "semgrep.yml": called}
 
 
 def _losses(base: Workflows, head: Workflows, records: str = "[]", base_records: str = "[]") -> list[str]:
@@ -76,10 +77,34 @@ def test_a_step_a_gate_run_no_longer_grades_with_is_named(change: dict[str, Any]
         pytest.param(_workflows({**CHECK, "if": "github.event_name != 'merge_group'"}), id="runs-at-a-gate"),
         pytest.param(_workflows({**CHECK, "continue-on-error": False}), id="failure-counted"),
         pytest.param(_workflows(**{"limits": {"steps": [CHECK]}}), id="moved-to-a-new-job"),
+        pytest.param(_workflows(lint={"if": "needs.pick.result == 'success'", "steps": [CHECK]}), id="job-needs-one"),
     ],
 )
 def test_a_step_that_still_calls_its_check_is_kept(head: Workflows) -> None:
     assert _losses(_workflows(CHECK), head) == []
+
+
+@pytest.mark.feature("check-step-loss-is-named")
+@pytest.mark.parametrize("job", ["lint", "limits"])
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"continue-on-error": True}, "got continue-on-error"),
+        ({"if": False}, "is in a job a gate run skips"),
+        ({"if": "github.event_name == 'pull_request'"}, "is in a job a gate run skips"),
+    ],
+)
+def test_a_step_whose_job_is_silenced_or_skipped_is_named(job: str, change: dict[str, Any], said: str) -> None:
+    [line] = _losses(_workflows(CHECK), _workflows(**{job: {**change, "steps": [CHECK]}}))
+    assert line.startswith(f"lint/hold-the-limits {said}")
+
+
+@pytest.mark.feature("check-step-loss-is-named")
+def test_every_step_of_a_called_workflow_whose_call_is_skipped_is_named() -> None:
+    head = _workflows(CHECK, semgrep={"if": False, "uses": "./.github/workflows/semgrep.yml"})
+    said = [line.partition(". ")[0] for line in _losses(_workflows(CHECK), head)]
+    reason = "is in a job a gate run skips"
+    assert said == [f"semgrep/rules/own-rules {reason}", f"semgrep/charts/charts {reason}"]
 
 
 @pytest.mark.feature("check-step-loss-is-named")
@@ -144,6 +169,7 @@ def _tree(root: Path, workflows: Workflows, records: str) -> Path:
         ("{}", ["--report"], 1, "::error::.github/retired-steps.json must be a list"),
         (json.dumps([RECORD]), [], 0, ""),
     ],
+    ids=["refused", "reported", "malformed", "recorded"],
 )
 def test_the_command_refuses_a_loss_and_a_report_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], records: str, options: list[str], code: int, said: str
