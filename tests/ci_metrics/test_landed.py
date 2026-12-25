@@ -12,7 +12,7 @@ import pytest
 from scripts.ci_metrics import __main__ as entry
 from scripts.swarm import metrics_outbox
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ci-landed-commits")]
+pytestmark = pytest.mark.unit
 
 OWNER = "the-cloud-clockwork"
 UNTIL = datetime(2026, 12, 25, 12, tzinfo=UTC)
@@ -142,6 +142,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Store:
     return fake
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_squash_merge_carries_the_number_that_ends_its_subject(github: Github, store: Store) -> None:
     github.add("antoncore", "dev", [commit("aa1", "Repair the probe of (#7) again (#42)", 1)])
     assert entry.main(ARGS) == 0
@@ -164,6 +165,7 @@ def test_a_squash_merge_carries_the_number_that_ends_its_subject(github: Github,
     ]
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_direct_push_carries_no_pull_request(github: Github, store: Store) -> None:
     github.add("agentihooks", "dev", [commit("bb1", "Repair the probe", 1), commit("bb2", "Say (#5) in the middle", 2)])
     github.pulls["bb1"] = [
@@ -174,6 +176,7 @@ def test_a_direct_push_carries_no_pull_request(github: Github, store: Store) -> 
     assert {row["sha"]: row["pull_request"] for row in store.rows()} == {"bb1": 0, "bb2": 0}
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_commit_without_a_squash_number_takes_the_merged_pull_request_github_names(
     github: Github, store: Store
 ) -> None:
@@ -186,6 +189,7 @@ def test_a_commit_without_a_squash_number_takes_the_merged_pull_request_github_n
     assert [row["pull_request"] for row in store.rows()] == [11]
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_repository_without_dev_counts_its_default_branch(github: Github, store: Store) -> None:
     github.add("site", "trunk", [commit("dd1", "First", 1)], default="trunk")
     github.add("empty", "main", [])
@@ -193,6 +197,7 @@ def test_a_repository_without_dev_counts_its_default_branch(github: Github, stor
     assert [(row["ledger"], row["branch"]) for row in store.rows()] == [(f"{OWNER}/site", "trunk")]
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_repeated_run_reads_from_the_newest_stored_commit_and_builds_the_same_ids(
     github: Github, store: Store
 ) -> None:
@@ -210,6 +215,7 @@ def test_a_repeated_run_reads_from_the_newest_stored_commit_and_builds_the_same_
     assert {row["event_id"] for row in again} < first
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_one_repository_that_fails_loses_no_other_and_ends_the_run_with_its_name(github: Github, store: Store) -> None:
     for name in ("alpha", "broken", "zulu"):
         github.add(name, "dev", [commit(f"f{name[0]}", "Change", 1)])
@@ -222,6 +228,7 @@ def test_one_repository_that_fails_loses_no_other_and_ends_the_run_with_its_name
     assert "alpha" not in str(failed.value.code)
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_start_from_the_argument_needs_no_stored_time(github: Github, store: Store) -> None:
     store.refused = True
     github.add("agentihooks", "dev", [commit("aa2", "New", 3), commit("aa1", "Old", 30)])
@@ -229,6 +236,7 @@ def test_a_start_from_the_argument_needs_no_stored_time(github: Github, store: S
     assert [row["sha"] for row in store.rows()] == ["aa2"]
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_refused_read_of_the_stored_times_refuses_the_run(github: Github, store: Store) -> None:
     store.refused = True
     github.add("agentihooks", "dev", [commit("aa2", "New", 3)])
@@ -238,6 +246,7 @@ def test_a_refused_read_of_the_stored_times_refuses_the_run(github: Github, stor
     assert store.rows() == []
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_history_of_many_pages_ships_every_commit_oldest_first(github: Github, store: Store) -> None:
     listed = [commit(f"a{index:04}", "Change", index / 100) for index in range(1205)]
     github.add("agentihooks", "dev", listed)
@@ -254,12 +263,14 @@ def test_a_history_of_many_pages_ships_every_commit_oldest_first(github: Github,
         (None, "octo@example.com", ""),
     ],
 )
+@pytest.mark.feature("ci-landed-commits")
 def test_no_mail_address_is_stored(github: Github, store: Store, login: str | None, name: str, stored: str) -> None:
     github.add("agentihooks", "dev", [commit("aa1", "Change", 1, login, name)])
     assert entry.main(ARGS) == 0
     assert [row["author"] for row in store.rows()] == [stored]
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_a_sink_that_takes_no_rows_fails_the_repository(
     github: Github, store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -271,6 +282,7 @@ def test_a_sink_that_takes_no_rows_fails_the_repository(
     assert f"{OWNER}/agentihooks: the metrics sink took 0 of 1 rows" in str(failed.value.code)
 
 
+@pytest.mark.feature("ci-landed-commits")
 def test_the_mode_refuses_without_the_metrics_sink_settings(github: Github, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(metrics_outbox.URL_ENV, raising=False)
     monkeypatch.delenv(metrics_outbox.USER_ENV, raising=False)
