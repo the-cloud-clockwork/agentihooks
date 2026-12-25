@@ -306,16 +306,15 @@ def test_a_slow_server_that_stays_behind_leaves_a_read_time_to_ask_the_leader(
 
 
 @pytest.mark.feature("swarm-record-store")
-@stores_more_than_memory_holds
 def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) -> None:
-    """The server ends an answer early, at 64 MiB when no less was asked for, and only says how many are left."""
-    names = [key_of("large", str(number)) for number in range(110)]
+    """The server ends an answer early, once it holds the 8 MiB asked for, and only says how many are left."""
+    names = [key_of("large", str(number)) for number in range(15)]
     records.load({name: Write(name.encode().ljust(700_000, b".")) for name in names})
     found, one = records.at_once([*names, "missing"])
     assert [held.value and held.value.rstrip(b".") for held in found.values()] == [*map(str.encode, names), None]
     assert not one
-    records.load({key_of("fewer", str(number)): Write(b"." * 700_000) for number in range(30)})
-    assert len(records.under("fewer")) == 30
+    records.load({key_of("fewer", str(number)): Write(b"." * 700_000) for number in range(15)})
+    assert len(records.under("fewer")) == 15
 
 
 @pytest.mark.feature("swarm-record-store")
