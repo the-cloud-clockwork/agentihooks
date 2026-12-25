@@ -45,13 +45,11 @@ def test_the_expected_text_of_a_planted_fault_is_text_its_check_prints(
     spec = PLANTS[name]
     text = spec["reason"].partition(":")[0]
     planted = "\n".join(edit["after"] for edit in spec["edits"])
-    if spec["gate"] in UNIT_SOURCES:
-        found = plant_texts.spoken((ROOT / UNIT_SOURCES[spec["gate"]]).read_text())
-        assert plant_texts.printed(text, found, planted)
-        return
     played = [gate for gate in gates if spec["gate"] in (gate.name, gate.job)]
-    assert played
+    assert bool(played) is (spec["gate"] not in UNIT_SOURCES)
     found = [message for gate in played for message in plant_texts.messages(ROOT, gate)]
+    if not played:
+        found = plant_texts.spoken((ROOT / UNIT_SOURCES[spec["gate"]]).read_text())
     tools = [tool for tool in RUFF if any(tool in gate.tools for gate in played)]
     assert plant_texts.printed(text, found, planted) or any(
         text in ruff_output(tool, spec, tmp_path) for tool in tools
