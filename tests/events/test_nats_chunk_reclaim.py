@@ -285,9 +285,29 @@ def test_sweep_purges_only_idle_unreferenced_chunk_groups():
     js.purge_stream.assert_not_awaited()
 
 
+@pytest.mark.parametrize("scoped", [False, True])
+def test_a_store_just_opened_does_not_sweep_on_its_first_write(bus, scoped, monkeypatch):
+    sweep = mock.AsyncMock()
+    monkeypatch.setattr(nats_payload, "sweep", sweep)
+    store, _stream, _pattern = open_store(bus, scoped, monkeypatch)
+    store.create("first", b"small")
+    sweep.assert_not_awaited()
+    assert datetime.datetime.now(datetime.UTC) - store._swept < datetime.timedelta(minutes=1)
+
+
+@pytest.mark.parametrize("scoped", [False, True])
+def test_a_store_open_for_the_idle_time_sweeps_on_its_next_write(bus, scoped, monkeypatch):
+    sweep = mock.AsyncMock()
+    monkeypatch.setattr(nats_payload, "sweep", sweep)
+    store, _stream, _pattern = open_store(bus, scoped, monkeypatch)
+    store._swept -= nats_payload.IDLE
+    store.create("first", b"small")
+    store.create("second", b"small")
+    sweep.assert_awaited_once()
+
+
 def test_sweep_is_due_once_per_idle_period():
     now = datetime.datetime(2026, 10, 25, tzinfo=datetime.UTC)
-    assert nats_payload.due(None, now) == now
     assert nats_payload.due(now - nats_payload.IDLE + datetime.timedelta(microseconds=1), now) is None
     assert nats_payload.due(now - nats_payload.IDLE, now) == now
     assert nats_payload.IDLE == datetime.timedelta(minutes=15)
@@ -296,14 +316,13 @@ def test_sweep_is_due_once_per_idle_period():
 def sweeping_store(scoped):
     js = SimpleNamespace(_nc=SimpleNamespace(max_payload=2048), _prefix="$JS.API")
     common = {"_create_chunk": mock.AsyncMock(), "_reclaim": mock.AsyncMock(), "_history": mock.AsyncMock()}
+    common["_swept"] = datetime.datetime.now(datetime.UTC) - nats_payload.IDLE
     if scoped:
         root = SimpleNamespace(_nc=js._nc, _js=js)
-        store = SimpleNamespace(
-            _root=root, _swarm="crew", _bucket="b", _stream="S", _revision_base=0, _swept=None, **common
-        )
+        store = SimpleNamespace(_root=root, _swarm="crew", _bucket="b", _stream="S", _revision_base=0, **common)
         store._write_raw = mock.AsyncMock(return_value=1)
         return store, lambda: nats_state.ScopedStateStore._write(store, "k", b"small", 0), store._history
-    store = SimpleNamespace(_js=js, _bucket="b", _swept=None, _chunked=True, _key_history=mock.AsyncMock(), **common)
+    store = SimpleNamespace(_js=js, _bucket="b", _chunked=True, _key_history=mock.AsyncMock(), **common)
     store._kv = SimpleNamespace(create=mock.AsyncMock(return_value=1))
     return store, lambda: nats.NatsStateStore._write(store, "k", b"small", 0, "conflict"), store._key_history
 
