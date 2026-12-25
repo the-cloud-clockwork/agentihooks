@@ -453,16 +453,19 @@ def wait_serving(api: Kubernetes, namespace: str, deployments: str, seconds: flo
     """Return every named worker once all of them serve, reading them every PROBE_INTERVAL_SECONDS for at most seconds
     and once more at the end, because Argo CD can start the release while an old worker still drains; raises NeverServed
     when one is missing or not serving at that last reading."""
+    paths = [worker_path(namespace, name) for name in deployments.split(",")]
+
+    def serving_now() -> list[Json]:
+        found = [api.request("GET", path) for path in paths]
+        return [item for item in found if item is not None and serving(item)]
+
     deadline = time.monotonic() + seconds
-    while True:
-        found = [api.request("GET", worker_path(namespace, name)) for name in deployments.split(",")]
-        workers = [item for item in found if item is not None and serving(item)]
-        if len(workers) == len(found):
-            return workers
+    while len(workers := serving_now()) < len(paths):
         left = deadline - time.monotonic()
         if left <= 0:
             raise NeverServed("replacement hive is not serving; rollout ownership retained")
         time.sleep(min(PROBE_INTERVAL_SECONDS, left))
+    return workers
 
 
 def release(
