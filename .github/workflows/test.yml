@@ -891,9 +891,9 @@ jobs:
             if [[ "$kept" == *" durations-merged "* && "$kept" == *" coverage-baseline "* ]]; then
               ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...dev" --jq .status)
               [[ "$ancestry" == ahead || "$ancestry" == identical ]] || continue
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=100" --paginate --jq '.jobs[]')
+              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=30" --paginate --jq '.jobs[]')
               if [[ "$jobs" == *' / admission"'* ]]; then
-                jobs=$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --page-size 100)
+                jobs=$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --page-size 30)
               fi
               if ! jq -s -e '
                 [.[] | select(.name | startswith("unit ("))] as $units |
@@ -4121,9 +4121,9 @@ jobs:
           }
           run_jobs() {
             local listed
-            listed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=100" --paginate --jq '.jobs[]') || return
+            listed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=30" --paginate --jq '.jobs[]') || return
             if [[ "$listed" == *' / admission"'* ]]; then
-              python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 100
+              python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs" --page-size 30
             else
               printf '%s\n' "$listed"
             fi
