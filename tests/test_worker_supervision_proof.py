@@ -84,14 +84,14 @@ def test_delayed_host_observation_accepts_the_container_exit_event(container, tm
 
     assert result["elapsed_shutdown_seconds"] == 20
     assert result["supervision_budget_seconds"] == 8
-    assert result["shutdown_wait_timeout_seconds"] == 12
+    assert result["shutdown_wait_timeout_seconds"] == 20
     assert result["container_process_tree_gone"] is True
-    assert (("wait", "container"), 12) in container.calls
+    assert (("wait", "container"), 20) in container.calls
     assert container.calls[-1][0] == ("rm", "--force", "container")
 
 
 def test_a_wait_that_outlives_the_exit_reads_the_code_from_the_stopped_container(container, tmp_path):
-    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 12)
+    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 20)
     container.code = 75
     container.checkpoint = "incomplete"
 
@@ -103,13 +103,13 @@ def test_a_wait_that_outlives_the_exit_reads_the_code_from_the_stopped_container
 
 
 def test_a_container_that_never_exits_still_fails_and_is_removed(container, tmp_path):
-    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 12)
+    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 20)
     container.running = True
 
     with pytest.raises(subprocess.TimeoutExpired):
         proof.run_case("image", "complete", tmp_path, viewer=False)
 
-    assert (("wait", "container"), 12) in container.calls
+    assert (("wait", "container"), 20) in container.calls
     assert container.calls[-1][0] == ("rm", "--force", "container")
     attempt = "container:/home/worker/attempts/fixture"
     for args in (
@@ -128,7 +128,7 @@ def test_a_container_that_never_exits_still_fails_and_is_removed(container, tmp_
 
 
 def test_unavailable_stall_evidence_is_recorded_and_the_timeout_still_fails(container, tmp_path, monkeypatch):
-    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 12)
+    container.wait_error = subprocess.TimeoutExpired(["docker", "wait", "container"], 20)
     container.running = True
     docker = proof.docker
 
