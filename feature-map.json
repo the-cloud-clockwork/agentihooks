@@ -11107,6 +11107,18 @@
       ]
     },
     {
+      "id": "kind-cluster-second-start",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/phases/p-doc-22-december",
+      "behaviour": "A throwaway kind cluster of the chart proofs that does not start is deleted and started once more; a second failure fails the proof.",
+      "seam": "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh against the kind command, and its callers kind-smoke.sh and kind-published.sh",
+      "semgrep_rule": "kind-cluster-start-without-second-attempt",
+      "tests": [
+        "tests/test_ci_runtime_pulls.py::test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more",
+        "tests/test_ci_runtime_pulls.py::test_kind_smoke_creates_the_cluster_from_the_retried_node_pull"
+      ]
+    },
+    {
       "id": "controller-busy-node-probes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2429",
