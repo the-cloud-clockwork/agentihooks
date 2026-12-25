@@ -52,7 +52,7 @@ def names(
     for gate in gates:
         scripts = {module: path for module in gate.modules if (path := f"{module.replace('.', '/')}.py") in base}
         held = any(path in head or path in text or module in text for module, path in scripts.items())
-        if scripts and not held and labels.isdisjoint((gate.name.rpartition("/")[2], _slug(gate.title))):
+        if scripts and not held and labels.isdisjoint((gate.name.rpartition("/")[2], _slug(gate.step))):
             found.append(gate.name)
     return tuple(found)
 
