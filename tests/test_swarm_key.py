@@ -98,6 +98,7 @@ def test_a_field_of_a_key_without_fields_is_refused(client: Any, capsys: pytest.
         f"{RIG}:apitoken",
         "api_key",
     ],
+    ids=["login root", "other login root", "login bucket", "agent token", "secret", "one word", "no root"],
 )
 def test_a_key_named_for_a_login_is_refused_before_the_store_is_asked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], key: str, asked: list[str]
