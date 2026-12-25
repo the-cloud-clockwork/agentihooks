@@ -44,6 +44,12 @@ A run whose only red jobs are mutation jobs still concludes `failure` in GitHub.
 
 The `lint-actions` job of a full gate proves the mutation gate on a small sample: with the real test every mutant must be killed, with a weakened test the gate must fail. The three steps run at the end of the job, only when `scripts/ci_mutation` or another input of the gate changed since the base of the run, and `tests/mutation_self_plant/plant.py` of the protected grader grades them. Until 26 December 2026 22:00 UTC a failed plant is only reported, as an error and a warning on the run; from then on it fails `lint-actions`, and with it `Gate — Required` and `Promotion ready`. The install stops after 180 seconds and each plant after 120. The install leaves out `basedpyright`, whose Node package was the last and largest download of the plant and which the plant does not use. In the first two gate runs, with that download, the install took 70 seconds and more than 90, the plants 4 seconds, and the job without them took up to 247 of its 600 seconds.
 
+## In a run of its own
+
+`gh workflow run proofs.yml --ref dev -f proof=mutation-gate -f base=<sha> -f head=<sha>` runs the eight mutation jobs of the gate for everything `head` changes since `base`, at most eight shards at a time. The run belongs to its own concurrency group, so it never holds the place of a gate, and it is named `Mutation of <head> since <base>`. The next plan reads its kept results like those of a gate, only when it ran on `dev`.
+
+`python -m scripts.ci_gate_dispatch start-mutation --base <sha> --head <sha>` starts it on `dev`. It starts none while one is unfinished; the next run then also takes the commits no run covered. No gate calls it yet: until `Gate — Required` drops the mutation jobs, the full gate runs them itself.
+
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are no needs of
