@@ -5,6 +5,7 @@
   "behaviour": "Stored context packs and derived lessons of the session memory are kept apart per owner, so no owner replaces or hides another owner's entry of the same name. A read asks for every owner and every project the events of the source sessions name, a revocation reaches each owner's entry, and entries stored before this rule follow it once the store is opened.",
   "seam": "hooks.memory.revocation.Propagator put_pack, pack, put_lesson, lesson, catch_up, exposures",
   "tests": [
+    "tests/test_memory_packs_projects_check.py::test_the_packs_and_lessons_check_needs_entries_apart_and_every_project_asked",
     "tests/test_memory_revocation.py::test_packs_and_lessons_are_kept_per_owner_and_ask_for_every_project_behind_them"
   ]
 }
