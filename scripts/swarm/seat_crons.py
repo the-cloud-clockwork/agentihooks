@@ -18,7 +18,7 @@ from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
 from scripts.scheduler.slots import InboxSlot, swarm_store
-from scripts.swarm import naming, safety_nudge
+from scripts.swarm import email_watch, naming, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -197,12 +197,17 @@ def _served(slug: str, kept: Document) -> None:
     kept.setdefault(SERVED, {})[slug] = True
 
 
+def this_host() -> Scheduler:
+    """This host's own scheduler document, which only this host's runner fires."""
+    return commands.connect()
+
+
 def scheduler(slug: str) -> Scheduler:
     """The swarm's seat cron document, its slug named in this host's scheduler document so this host's runner fires
     it while no tick does."""
-    host = commands.connect()
-    _typed(host).change(partial(_served, slug))
-    return document(swarm_store(host.state), slug)
+    on = this_host()
+    _typed(on).change(partial(_served, slug))
+    return document(swarm_store(on.state), slug)
 
 
 def _ticked(on: Scheduler) -> float:
@@ -437,22 +442,36 @@ def _report(slug: str, kept: list[str]) -> None:
         print(f"warning: the master seat crons of {slug} keep the {line}", file=sys.stderr)
 
 
+def _keep(store: RedisStore, slug: str) -> None:
+    """Ensure the seat crons and, on the host that holds the swarm's progress email state, the watch over that email."""
+    config = store.config(slug)
+    _report(slug, ensure(scheduler(slug), config, Path.home()))
+    state = place(config, Path.home()).email
+    if state.is_file():
+        email_watch.keep(this_host(), slug, None if config.state in ENDED else state)
+
+
+def _drop_all(slug: str) -> None:
+    cancel(scheduler(slug), slug)
+    email_watch.keep(this_host(), slug, None)
+
+
 def on_start(store: RedisStore, slug: str) -> None:
     """Ensure the seat crons as a swarm starts and warn of each kept without what it needs; a scheduler this host
     cannot reach leaves a warning, never a failed start."""
-    _guarded(slug, "ensured", lambda: _report(slug, ensure(scheduler(slug), store.config(slug), Path.home())))
+    _guarded(slug, "ensured", lambda: _keep(store, slug))
 
 
 def on_stop(slug: str) -> None:
-    """Cancel the seat crons as a swarm stops or closes."""
-    _guarded(slug, "cancelled", lambda: cancel(scheduler(slug), slug))
+    """Cancel the seat crons and the email watch as a swarm stops or closes."""
+    _guarded(slug, "cancelled", lambda: _drop_all(slug))
 
 
 def _join(slug: str, name: str) -> None:
     store = swarms()
     seats = SeatRegistry(store.redis)  # pyright: ignore[reportUnknownMemberType]
     if front_door.holds(slug, seats.seat_of(name)):
-        _report(slug, ensure(scheduler(slug), store.config(slug), Path.home()))
+        _keep(store, slug)
 
 
 def on_join(slug: str, name: str) -> None:

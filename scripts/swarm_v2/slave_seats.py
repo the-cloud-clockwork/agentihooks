@@ -518,15 +518,20 @@ def _retire_orphans(
 
 
 def _redirect_to_master(store: RedisStore, slug: str, slave_seat: str, master_bare: str) -> None:
-    from scripts.inbox.store import CLOSED, InboxStore
+    from scripts.inbox import notices
+    from scripts.inbox.store import InboxStore
     from scripts.swarm_v2.masters_channel import SWARM
 
     if not master_bare:
         return
     front, reason = seat_address(slug, master_bare), f"its slave {slave_seat} retired"
     for inbox in InboxStore(store.redis).worlds():  # pyright: ignore[reportUnknownMemberType]
-        for item in inbox.inbox(slave_seat):
-            if item.state not in CLOSED:
+        mail = inbox.open_items(slave_seat)
+        ended = {item.id for item in notices.replaced(mail)} | {item.id for item in mail if notices.repeats(item)}
+        for item in mail:
+            if item.id in ended:
+                inbox.settle(item.id, item.sender, "done", f"{reason}; the next notice of its kind comes by itself")
+            else:
                 inbox.redirect(item.id, SWARM, front, reason, expected_address=slave_seat)
 
 

@@ -20,7 +20,7 @@ from typing import Any
 
 from hooks.context.conditions import INBOX_SEND
 from hooks.filters import check as filters
-from scripts.inbox import links, outbox
+from scripts.inbox import links, notices, outbox
 from scripts.inbox.seats import is_seat
 from scripts.inbox.store import (
     OPERATOR,
@@ -37,10 +37,6 @@ from scripts.swarm import seat_fence
 from scripts.swarm.naming import lane_of
 from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
-
-SWARM = "swarm"
-NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
-
 
 FYI = "--fyi"
 
@@ -183,7 +179,7 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
     args = record["args"]
     item = store.get(args["id"])
     sender = item.sender
-    if sender in NOTICE_SENDERS:
+    if sender in notices.CODE:
         close = {"kind": "done", "detail": args["text"]}
         return _apply_close(store, me, {**record, "item": args["id"], "args": close})
     check_address(store, me, sender)

@@ -76,6 +76,7 @@ class InboxSlot:
         return {"kind": "inbox", **asdict(self)}
 
     def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        from scripts.inbox import notices
         from scripts.inbox.store import DuplicateItem, InboxStore
 
         try:
@@ -87,7 +88,9 @@ class InboxSlot:
                     world=inbox.world,
                     scheduler_cron=True,
                 )
-            inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
+            sent = inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
+            if inbox.scheduler_cron:
+                notices.replace_older(inbox, sent)
         except DuplicateItem:
             pass
 

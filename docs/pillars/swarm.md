@@ -8545,6 +8545,34 @@ A slave holds no task of the ledger, so its mail goes on at its seat whichever w
 receives it, on whatever hive that one runs. The mail is withdrawn only once the seat is closed for good: its swarm is
 gone, stopping or stopped, or its master seat is retired or no longer counted.
 
+Only mail that still needs an answer goes on, which is what agents, masters and the operator sent. What repeats by
+itself ends with the slave that got it, in state `done`:
+
+| Mail at a slave seat | When the slave leaves |
+|---|---|
+| Sent by an agent, a master or the operator | Waits for the next slave |
+| The handoff of a retired master seat, which the swarm forwards | Waits for the next slave |
+| An item of a cron | Only the newest item of each cron waits; older ones end |
+| Sent by `swarm`, `ledger`, `doctor-timer`, the tick or the dispatcher: health counts, loop duties, alerts, dev push rounds, reports | Ends; a dispatcher still at work is told its message was closed, so it can send it again |
+
+`scripts/inbox/notices.py` holds this rule and its one list of senders. The same rule applies when a slave retires with
+its master and its mail goes to the master seat. Lane seats keep their mail as described above, because what the swarm
+sends them is about their task and comes only once.
+
+A seat holds at most one open item of each cron, on any seat of any hive: when the scheduler delivers a new item, the
+older open ones of the same owner and text at that seat close as `replaced by <id>, the newer item of the same cron`,
+whether they were read or not.
+
+### The progress email watch
+
+The front door's slave sends the operator's progress email. So that the email does not hang on one busy slave,
+`swarm start` and the front door master's join put a cron on the scheduler of the host that holds the email's state,
+`~/.swarm-progress-notification-email/<repo>/state.json`. Every five minutes it reads that state. When the email is on
+and a round is more than 30 minutes late, the front door master's seat gets one inbox item that tells it to run the
+skill and send the email. The item stays at that seat, past its slave and the master pool, and comes once per missed
+round. Nothing is sent while the email is off, was sent in time, or the swarm is gone, stopping or stopped. `swarm stop`
+removes the cron. The code is `scripts/swarm/email_watch.py`.
+
 ## Master orders for its Doctor
 
 The operator runs a Doctor crew through the master of the swarm it watches. When the operator tells that master in its pane
