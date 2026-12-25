@@ -1,0 +1,13 @@
+{
+  "id": "gate-jobs-hold-slow-checkout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-jobs-checkout-room",
+  "behaviour": "Every job of the release gate that downloads the commit may run longer than the slowest measured download and its own slowest measured work together. The reuse job and the inputs job of the writer lock follow after the release that lets them change.",
+  "seam": "The time limits of the jobs in test.yml and the workflows it calls",
+  "tests": [
+    "tests/test_ci_gate_checkout_room.py::test_every_gate_job_outlasts_the_slowest_measured_checkout_and_its_work",
+    "tests/test_ci_gate_checkout_room.py::test_every_measured_or_exempt_job_is_still_a_job_of_the_gate",
+    "tests/test_ci_gate_checkout_room.py::test_the_live_check_is_registered",
+    "tests/test_ci_gate_checkout_room.py::test_the_live_check_fails_on_a_limit_the_slow_checkout_uses_up"
+  ]
+}
