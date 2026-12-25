@@ -16,11 +16,17 @@ bash "$here/pull-runtime-image.sh" mirror.gcr.io/library/redis:7
 cd "$stack"
 project=agentihooks-swarm
 docker compose --project-name "$project" up --detach --no-build --wait --wait-timeout 300 2>&1 | tail -5
+python="$(dirname "$cli")/python"
+create="$("$python" -c 'from scripts.swarm.swarm_init import CREATE; print(CREATE)')"
+"$python" -c '
+import json
+from scripts.swarm import swarm_init
+content = swarm_init.seed(swarm_init.parser().parse_args(["older-swarm"]))
+print(json.dumps({"name": "older-swarm", "content": content, "repo": "/tmp", "flags": []}))
+' | docker compose --project-name "$project" exec -T -e LEDGER_HOST=127.0.0.1 swarm python -c "$create"
 docker compose --project-name "$project" exec -T swarm python -c '
-from scripts.swarm.store import SwarmConfig, connect
-store = connect()
-store.create(SwarmConfig("older-swarm", ".", 1, 0, state="paused"))
-print("older stack, swarms on Redis:", store.slugs(), type(store.redis).__module__)
+from scripts.swarm.store import connect
+print("older stack, swarms on Redis:", connect().slugs())
 '
 before="$(sha256sum .env compose.yaml)"
 if "$cli" swarm init smoke-swarm --operator-asked "run the older stack proof" > "$work/refused.log" 2>&1; then
@@ -42,7 +48,10 @@ grep -q '"the keys are in": "records"' "$work/count.log"
 
 docker compose --project-name "$project" down 2>&1 | tail -1
 sed -i '/^SWARM_REDIS_/d' .env
-"$cli" swarm init smoke-swarm --operator-asked "run the older stack proof"
+if ! "$cli" swarm init smoke-swarm --operator-asked "run the older stack proof"; then
+  docker logs --tail 60 "$project-controller-1" 2>&1
+  exit 1
+fi
 after=(docker compose --project-name "$project" --file compose.yaml --file deploy/compose/host.yaml)
 "${after[@]}" exec -T swarm python -c '
 from scripts.swarm.store import connect
