@@ -52,7 +52,7 @@ class OneCodeState(Middleware):
         self._running += 1
         self._idle.clear()
         try:
-            return await call_next(context)
+            return await super().on_call_tool(context, call_next)
         finally:
             self._running -= 1
             if not self._running:
