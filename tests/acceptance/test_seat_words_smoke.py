@@ -330,7 +330,7 @@ def test_the_seeded_login_is_the_longest_valid_one_without_the_part_that_renews_
 ) -> None:
     kept[login.creds(1)] = _stored(2 * HOUR_MS)
     kept[login.creds(2)] = _stored(5 * HOUR_MS, "other")
-    seeded = smoke.seed(HIVE, 0.0)
+    seeded = smoke.seed(HIVE, 0.0, set())
     assert seeded == {
         login.GRANT: {"accessToken": "other", "expiresAt": 5 * HOUR_MS},
         login.ACCOUNT: {"emailAddress": "other@example.com"},
@@ -451,7 +451,7 @@ def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_
     kept[login.creds(1)] = _stored(5 * HOUR_MS)
     before = json.dumps(kept)
     rig = smoke.Rig(tmp_path, smoke._environ(tmp_path, HIVE, "normal"))
-    smoke.sign_in(rig, smoke.seed(HIVE, 0.0))
+    smoke.sign_in(rig, smoke.seed(HIVE, 0.0, set()))
     monkeypatch.setenv("HOME", rig.environ["HOME"])
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", Path(rig.environ["AGENTIHOOKS_HOME"]))
     monkeypatch.setattr(login, "MANAGED", tmp_path / "none.json")

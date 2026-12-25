@@ -26,9 +26,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from hooks.context.account_sessions import TOKEN_PREFIX
+from hooks.context.account_sessions import CODEX_TOKEN_PREFIX, TOKEN_PREFIX
+from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
-from scripts import openbao_kv
 from scripts.quick import member, paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import idle, operator_grace
@@ -73,6 +73,11 @@ DROPPED = (
 )
 LOGIN_S = 3600
 NO_LOGIN = "nothing was played: no stored claude ai login is valid for an hour more; the hive tries again later"
+HELD = (
+    "nothing was played: every stored claude ai login valid for an hour more, {logins}, is held by a live master or "
+    "may be held by one that is starting; the hive tries again later"
+)
+GONE = ("finished", "ended")
 MODEL, MASTER_MODEL = "haiku", "sonnet"
 STORE = """
 import sys
@@ -142,6 +147,10 @@ None
 
 class Red(Exception):
     """A stage of the live run that did not come, or came when it must not."""
+
+
+class Refused(Exception):
+    """Why no live run may start now."""
 
 
 @dataclass
@@ -233,14 +242,28 @@ def listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+def _kept(base: Mapping[str, str], *more: str) -> dict[str, str]:
+    """The settings of ``base`` that a program of the throwaway computer may see."""
+    return {key: value for key, value in base.items() if not key.startswith((*DROPPED, *more))}
+
+
+def serve_store(rig: Rig) -> None:
+    """Start the store of the throwaway computer and wait until it answers. It runs in the home of this host, where uv
+    keeps the packages it needs, with no secret store setting and no quota token."""
+    port = rig.environ["AGENTIHOOKS_SWARM_REDIS_URL"].split(":")[2].split("/")[0]
+    program = rig.folder / "store.py"
+    program.write_text(STORE)
+    served = ("uv", "run", "--no-project", "--with", STORE_PACKAGE, "python", str(program), port)
+    rig.serve("store", *served, environ=_kept(os.environ, TOKEN_PREFIX, CODEX_TOKEN_PREFIX))
+    wait("the throwaway store", START_S, lambda: listening(int(port)))
+
+
 def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str, str]:
     """What programs of the throwaway computer see. With no quota token the quick master starts on the seeded login;
     the ledger master takes that login by its route, which asks for a token to be there for its workers."""
-    dropped = (*DROPPED, TOKEN_PREFIX) if kind == "quick" else DROPPED
-    kept = {key: value for key, value in base.items() if not key.startswith(dropped)}
     home = folder / "home"
     return {
-        **kept,
+        **_kept(base, *((TOKEN_PREFIX,) if kind == "quick" else ())),
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
         "GH_CONFIG_DIR": str(home / ".config" / "gh"),
@@ -278,17 +301,33 @@ def _furnish(rig: Rig) -> None:
     rig.run("git", *author, "commit", "--quiet", "--allow-empty", "-m", "Start")
 
 
-def seed(environ: Mapping[str, str], now: float) -> dict[str, dict[str, Any]]:
-    """The stored claude ai login that stays valid longest, for an hour at least, without the part that renews it, so
-    no session of the run can renew or publish a login a live master may hold; empty when there is none."""
-    bao, found = openbao_kv.from_env(environ), list[dict[str, dict[str, Any]]]()
+def held(store: Any) -> set[str]:
+    """The accounts whose claude ai login a live master holds, by the login slots of this host and by the swarm store
+    for every hive; an empty name stands for a master whose login is not known yet."""
+    here = {login.login_account(number) for number in login.numbers() if login.holders(login.root(number))}
+    agents: list[Any] = [agent for slug in store.slugs() for agent in store.agents(slug)]
+    masters = [agent for agent in agents if agent.lane == login.LANE and agent.state not in GONE]
+    return here | {str(agent.account) for agent in masters if agent.harness in ("", "claude")}
+
+
+def seed(environ: Mapping[str, str], now: float, taken: set[str]) -> dict[str, dict[str, Any]]:
+    """The stored claude ai login that stays valid longest, for an hour at least, and that no account of ``taken``
+    names, without the part that renews it, so no session of the run can renew or publish it; Refused when none is."""
+    bao, valid = openbao_kv.from_env(environ), list[tuple[int, str, dict[str, dict[str, Any]]]]()
     for copy in (login.stored(bao, number) for number in login.numbers()):
         grant: dict[str, Any] = json.loads(copy.get("grant") or "{}")
-        if grant.get("accessToken") and int(grant.get("expiresAt") or 0) >= (now + LOGIN_S) * 1000:
+        account: dict[str, Any] = json.loads(copy.get("account") or "{}")
+        ends = int(grant.get("expiresAt") or 0)
+        if grant.get("accessToken") and account.get("emailAddress") and ends >= (now + LOGIN_S) * 1000:
             short = {key: value for key, value in grant.items() if not key.startswith("refreshToken")}
-            found.append({login.GRANT: short, login.ACCOUNT: json.loads(copy.get("account") or "{}")})
-    found.sort(key=lambda one: int(one[login.GRANT]["expiresAt"]))
-    return found[-1] if found else {}
+            name = aicode_tokens.slug(account["emailAddress"])
+            valid.append((ends, name, {login.GRANT: short, login.ACCOUNT: account}))
+    if not valid:
+        raise Refused(NO_LOGIN)
+    free = [(ends, one) for ends, name, one in valid if not taken & {"", name}]
+    if not free:
+        raise Refused(HELD.format(logins=", ".join(sorted({name for _, name, _ in valid}))))
+    return max(free, key=lambda one: one[0])[1]
 
 
 def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
@@ -387,12 +426,7 @@ class Ledger(Master):
     name = ""
 
     def seat(self) -> None:
-        port = self.rig.environ["AGENTIHOOKS_SWARM_REDIS_URL"].split(":")[2].split("/")[0]
-        program = self.rig.folder / "store.py"
-        program.write_text(STORE)
-        served = ("uv", "run", "--no-project", "--with", STORE_PACKAGE, "python", str(program), port)
-        self.rig.serve("store", *served, environ=os.environ)
-        wait("the throwaway store", START_S, lambda: listening(int(port)))
+        serve_store(self.rig)
         self.rig.cli("ledger", "serve", "--ensure")
         self.rig.run(sys.executable, "-c", FOUND, self.slug, str(self.rig.folder / "project"))
         self.rig.cli(
@@ -664,12 +698,14 @@ def proven() -> bool:
 
 def command(store: Any, args: argparse.Namespace) -> None:
     """agentihooks swarm SLUG seat-words-smoke: play the live run, keep its record in the swarm and tell its front
-    door master when it is red. Without a login for it nothing is played or told, and the image may start one again."""
+    door master when it is red. With no free login nothing is played or told, and the image may start one again."""
     from scripts.swarm.store import SwarmError
 
-    if not (seeded := seed(os.environ, time.time())):
+    try:
+        seeded = seed(os.environ, time.time(), held(store))
+    except Refused as why:
         store.redis.delete(store.key(args.slug, KEY, image()))
-        print(NO_LOGIN)
+        print(why)
         return
     record = played(args.kind or KINDS, seeded)
     print(json.dumps(record, indent=1))

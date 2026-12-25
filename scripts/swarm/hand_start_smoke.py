@@ -92,12 +92,7 @@ class Live(Swarm):
     def ground(self) -> None:
         """Start the store, the ledger server and the hive daemon, and found the swarm."""
         rig = self.rig
-        port = rig.environ["AGENTIHOOKS_SWARM_REDIS_URL"].split(":")[2].split("/")[0]
-        program = rig.folder / "store.py"
-        program.write_text(smoke.STORE)
-        served = ("uv", "run", "--no-project", "--with", smoke.STORE_PACKAGE, "python", str(program), port)
-        rig.serve("store", *served, environ=os.environ)
-        wait("the throwaway store", smoke.START_S, lambda: smoke.listening(int(port)))
+        smoke.serve_store(rig)
         rig.cli("ledger", "serve", "--ensure")
         rig.run(sys.executable, "-c", smoke.FOUND, SLUG, str(rig.folder / "project"))
         self.hooks(Path(rig.environ["HOME"]) / ".codex")
