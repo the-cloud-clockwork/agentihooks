@@ -917,7 +917,7 @@ allows any live master seat to make covered ledger writes on another owner's ite
 | Operation by a master | Ownership check |
 |---|---|
 | `ledger task set`, a task comment, a task answer or a relay onto a task | The owner passes. Another live master also passes; its cross owner write is recorded. A master that is neither the owner nor a live seat is refused with the owner named. Other command permissions still apply. |
-| `swarm say` to a task claimant, `msg send` / `msg reply` to that claimant, or an item closed as a hand over to its seat | The owner passes. Any other live master seat also passes; the message is recorded and the owning seat gets one information line. A slave is judged as its own master. A master without a live seat, one whose seat a successor took and one replaced while it was silent are refused. |
+| `swarm say` to a task claimant, `msg send` / `msg reply` to that claimant, or an item closed as a hand over to its seat | The owner passes. Any other live master seat also passes; the message is recorded and posted on the masters channel. A slave is judged as its own master. A master without a live seat, one whose seat a successor took and one replaced while it was silent are refused. |
 | A message to another master's slave | With at least two live masters, only the paired master passes, and the front door once an item that needs work sat unread at that master past the wake window. |
 | Ledger reads | Open to every master. |
 
@@ -927,9 +927,10 @@ the id of the inbox item. Decision announcements on the masters
 channel identify the writer and end with `for <owner>` when it differs from the owner.
 
 A backend master can therefore send a repair order straight to the engineer of any task, whichever seat owns its phase.
-The owning seat reads one line that names the writer, the task and the message id, and answers nothing. The line and
-the record are written after the message landed: when one of them fails, the message stays sent and the gate log of the
-swarm gets one `fail-open` row.
+The owning seat gets no inbox item for it: each such message is one post on the masters channel that names the writer,
+the task, its owner and the message id, so `masters-channel read` shows a whole run of them at once and none starts a
+turn. The ledger writes the record after the message landed and posts it once; a repeated message adds neither. When the
+record or the post fails, the message stays sent and the gate log of the swarm gets one `fail-open` row.
 
 ```bash
 # Run from any live master seat. Replace t42 and engineer@my-swarm-0012 with the actual task and claimant.

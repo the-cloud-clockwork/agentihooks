@@ -8,7 +8,6 @@ master's. A question or follow up keeps its owning seat until someone other than
 follows its phase owner.
 """
 
-import contextlib
 import functools
 import json
 import os
@@ -101,6 +100,8 @@ def announcement(seat: str, op: dict, owner: str = "") -> str:
         return f"{seat} answered {op['item']}{suffix}: {op['text'].strip()}"
     if op["op"] == "set":
         return f"{seat} set {op['path']} to {json.dumps(op['value'])}{suffix}"
+    if op["op"] == MESSAGE:
+        return f"{seat} messaged the holder of {op['item']}{suffix} in message {op['message']}"
     return f"{seat} set {op['item']}: {', '.join(sorted(op['fields']))}{suffix}"
 
 
@@ -177,29 +178,16 @@ def check_send(inbox: "InboxStore", sender: str, address: str) -> Crossing | Non
 
 
 def crossed(inbox: "InboxStore", crossing: Crossing | None, message: str) -> None:
-    """Tell the owning seat of a crossing message that landed and keep it in the cross write record. A step that fails
-    leaves the message sent and one row in the gate log."""
+    """Keep a crossing message that landed in the cross write record; the ledger's fence posts it on the masters
+    channel, where the owning seat reads it, so no inbox item starts a turn there. A step that fails leaves the message
+    sent and one row in the gate log."""
     if crossing is None:
         return
-    for step in (_tell, _record):
-        try:
-            step(inbox, crossing, message)
-        except Exception as exc:
-            row = log.Row.of(NAME, "fail-open", Who(name=crossing.by), "inbox", f"{type(exc).__name__}: {exc}")
-            log.append(crossing.slug, row)
-
-
-def _tell(inbox: "InboxStore", crossing: Crossing, message: str) -> None:
-    from scripts.inbox.outbox import stable_id
-    from scripts.inbox.store import DuplicateItem, InboxStore
-
-    text = (
-        f"{crossing.writer} messaged the holder of {TASKS}{crossing.task}, a task of yours, in message {message}; "
-        "nothing to answer"
-    )
-    line = stable_id(MESSAGE, crossing.owner, text)
-    with contextlib.suppress(DuplicateItem):
-        InboxStore(inbox.redis, keep_seat=True).send(crossing.by, crossing.owner, text, fyi=True, item_id=line)
+    try:
+        _record(inbox, crossing, message)
+    except Exception as exc:
+        row = log.Row.of(NAME, "fail-open", Who(name=crossing.by), "inbox", f"{type(exc).__name__}: {exc}")
+        log.append(crossing.slug, row)
 
 
 def _record(_inbox: "InboxStore", crossing: Crossing, message: str) -> None:
@@ -312,14 +300,16 @@ class Fence:
             return False
         before = _fields(ctx.stamps, item)
         done = self._inner(doc, op, ctx, apply)
+        messaged = False
         if done and writer != owner:
             rows = ctx.meta.setdefault(CROSS, {}).setdefault(item, [])
             sent = {"message": op["message"]} if op["op"] == MESSAGE else {}
             row = {"owner": owner, "seat": writer, "by": by, **sent}
             if not (sent and any(row.items() <= kept.items() for kept in rows)):
                 rows.append({**row, "rev": ctx.rev})
+                messaged = bool(sent)
             del rows[:-CROSS_KEPT]
-        if done and _fields(ctx.stamps, item) != before:
+        if messaged or done and _fields(ctx.stamps, item) != before:
             self._decided(op, item, (owner, writer, by), seats.count, ctx)
         return done
 
@@ -353,7 +343,8 @@ class Fence:
         return self.inner.apply(doc, op, ctx, apply) if self.inner else apply(doc, op, ctx)
 
     def publish(self, rejected: Collection[str]) -> None:
-        """Post each admitted decision the ledger kept, after its write committed, and pass it to the inner gate."""
+        """Post each admitted decision and each new crossing message the ledger kept, after its write committed, and pass
+        it to the inner gate."""
         if self.inner:
             self.inner.publish(rejected)
         from scripts.swarm_v2.masters_channel import MastersChannel
