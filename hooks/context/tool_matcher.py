@@ -111,7 +111,7 @@ def command_heads(command: str) -> frozenset[str]:
     after_wrapper = False
     skip = 0
     prev = ""
-    for following, tok in enumerate(tokens, 1):
+    for next_index, tok in enumerate(tokens, 1):
         if skip:
             skip -= 1
         elif _is_control(tok, prev):
@@ -129,28 +129,32 @@ def command_heads(command: str) -> frozenset[str]:
         elif after_wrapper and tok.startswith("-"):
             skip = 1 if tok in _WRAPPER_ARG_FLAGS else 0
         else:
-            heads |= _program_names(tok, tokens[following:])
+            heads |= _program_names(tok, tokens[next_index:])
             at_start, after_wrapper = False, False
         prev = tok
     return frozenset(heads)
 
 
-def _program_names(program: str, following: list[str]) -> set[str]:
+def _program_names(program: str, operands: list[str]) -> set[str]:
     name = PurePosixPath(program).name.lower()
-    script = _script_name(following) if name in _SCRIPT_SHELLS else ""
+    script = _script_name(operands) if name in _SCRIPT_SHELLS else ""
     return {name, script} if script else {name}
 
 
-def _script_name(following: list[str]) -> str:
+def _script_name(operands: list[str]) -> str:
     """Lowercased basename of the script file a shell runs, empty when it runs none."""
-    rest = iter(following)
+    rest = iter(operands)
     for tok in rest:
-        if _is_control(tok, "") or _REDIRECT_ATTACHED.match(tok) or _NO_SCRIPT_FLAG.fullmatch(tok):
+        if _is_control(tok, "") or _NO_SCRIPT_FLAG.fullmatch(tok):
             return ""
-        if not tok.startswith(("-", "+")):
+        if _REDIRECT_OP.match(tok) or _SHELL_VALUE_FLAG.fullmatch(tok):
+            value = next(rest, "")
+            if value == "&":
+                next(rest, "")
+            elif _is_control(value, ""):
+                return ""
+        elif not _REDIRECT_ATTACHED.match(tok) and not tok.startswith(("-", "+")):
             return PurePosixPath(tok).name.lower()
-        if _SHELL_VALUE_FLAG.fullmatch(tok):
-            next(rest, "")
     return ""
 
 
@@ -176,6 +180,7 @@ def _fallback_heads(text: str) -> frozenset[str]:
             tokens = tokens_of(stage)
             index = verb_index(tokens)
             if index < len(tokens):
-                heads |= _program_names(tokens[index].lstrip("({"), tokens[index + 1 :])
+                operands = [token.strip("\"'") for token in tokens[index + 1 :]]
+                heads |= _program_names(tokens[index].lstrip("({"), operands)
     heads.discard("")
     return frozenset(heads)

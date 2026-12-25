@@ -97,6 +97,9 @@ class TestCommandHeads:
             ("bash x.sh 2>&1 > out", {"bash", "x.sh"}),
             ("bash a.sh; bash b.sh", {"bash", "a.sh", "b.sh"}),
             ("bash x.sh 'unterminated", {"bash", "x.sh"}),
+            ('bash "scripts/x.sh" \'unterminated', {"bash", "x.sh"}),
+            ("bash 2>/dev/null x.sh", {"bash", "x.sh"}),
+            ("bash 2>&1 > out x.sh", {"bash", "x.sh"}),
         ],
     )
     @pytest.mark.feature("tool-matcher-script-behind-shell")
@@ -116,6 +119,8 @@ class TestCommandHeads:
             "bash <<< 'git push'",
             "bash <<EOF\ngit push\nEOF",
             "bash -x; ",
+            "bash -o; A=1",
+            "bash <(curl x.sh)",
         ],
     )
     @pytest.mark.feature("tool-matcher-script-behind-shell")

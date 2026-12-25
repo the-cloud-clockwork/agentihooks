@@ -203,8 +203,8 @@ Quoted text, heredoc bodies and redirection targets are not programs. Leading
 `VAR=value` assignments and the wrappers `sudo`, `env`, `command`, `time`, `nohup`,
 `exec` and `timeout <n>` are skipped, and the path is reduced to its basename.
 When `bash` or `sh` runs a script file, the file name counts as a program too,
-beside the shell; the script's own arguments, and shells run with `-c`, `-s`, `-n`
-or a redirect before the file, add nothing:
+beside the shell; the script's own arguments, and shells run with `-c`, `-s` or
+`-n`, add nothing:
 
 | Command | Programs |
 |---|---|
