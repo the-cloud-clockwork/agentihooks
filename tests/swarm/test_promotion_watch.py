@@ -657,31 +657,6 @@ def test_a_green_run_closes_open_and_blocked_promotion_tasks_and_the_alert(store
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
 
 
-@pytest.mark.feature("mutation-beside-release")
-@pytest.mark.parametrize(("other", "closes"), [("success", True), ("cancelled", False)])
-def test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes(
-    store: Any, other: str, closes: bool
-) -> None:
-    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
-    jobs = [
-        {"name": "mutation-shard (3)", "conclusion": "failure"},
-        {"name": "mutation", "conclusion": "cancelled"},
-        {"name": "lint", "conclusion": other},
-        *PROMOTED,
-    ]
-    refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
-    assert ledger.added == []
-    assert (ledger.tasks[0]["state"] == "done") is closes
-
-
-@pytest.mark.feature("mutation-beside-release")
-def test_a_mutation_job_no_runner_took_never_counts_as_waiting() -> None:
-    job = {"status": "queued", "created_at": "2026-12-24T10:00:00Z"}
-    now = promotion_watch.iso_ms("2026-12-24T12:00:00Z")
-    assert promotion_watch._job_wait_ms({**job, "name": "mutation-shard (3)"}, now) == 0
-    assert promotion_watch._job_wait_ms({**job, "name": "unit (3.12, 3)"}, now) == 2 * promotion_watch.UNTAKEN_MS
-
-
 @pytest.mark.parametrize(
     "promote",
     [

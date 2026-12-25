@@ -38,7 +38,6 @@ JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
 CALLED_JQ = "{referenced_workflows} | @json"
 ANNOTATIONS_JQ = ".[] | {annotation_level, message} | @json"
 FAILED = ("failure", "timed_out")
-CLEAN = ("success", "skipped", "neutral")
 SUPERSEDED_STEP = "Check dev still points at this commit"
 SUPERSEDED = "Dev advanced before Sonar analysis; this unscanned revision cannot be promoted."
 STEP_EXIT = "Process completed with exit code 1."
@@ -320,9 +319,6 @@ def normal(job: str, why: str) -> str:
 
 def failed_jobs(found: list[dict]) -> list[str]:
     failed = sorted({j["name"] for j in found if j["conclusion"] in FAILED})
-    if dev_red.only_beside(failed):
-        return []
-    failed = [name for name in failed if not dev_red.beside(name)]
     return [name for name in failed if name != GATE] or failed
 
 
@@ -476,7 +472,6 @@ def _refresh(
             return []
         found = jobs(repo, last["id"], run)
         failed = failed_jobs(found)
-        red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
         stale = bool(failed) and all(superseded(repo, j, run) for j in found if j["name"] in failed)
         named = {j["name"]: j for j in found}
         red = bool(failed) and not stale and last["conclusion"] == "failure"
@@ -493,7 +488,7 @@ def _refresh(
         actions = [f"dev gate run {last['id']} was superseded before Sonar analysis"]
     elif held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
-    elif last["conclusion"] == "failure" and not dev_red.only_beside(red_names):
+    elif last["conclusion"] == "failure":
         actions = _red(slug, store, ledger, doc, last, causes, config.repo)
     elif not promoted(found):
         actions = [HELD.format(run_id=last["id"])]
@@ -506,11 +501,7 @@ def _refresh(
 
 
 def _job_wait_ms(job: dict[str, Any], now_ms: int) -> int:
-    if (
-        dev_red.beside(job["name"])
-        or job.get("runner_name")
-        or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled")
-    ):
+    if job.get("runner_name") or not (job.get("status") in WAITING or job.get("conclusion") == "cancelled"):
         return 0
     ended = iso_ms(job["completed_at"]) if job.get("completed_at") else now_ms
     waited = ended - iso_ms(job["created_at"])

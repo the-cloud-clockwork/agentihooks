@@ -24,20 +24,6 @@ When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative
 
 The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.
 
-## Beside the release
-
-Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. The mutation jobs run in every full gate and keep their own colour: a survivor, a killed shard or a file left over is red in the run.
-
-`Gate — Required` still needs `mutation-plan`, `mutation-stats` and `mutation`, so it is red with them, on a pull request and in the full gate. In the full gate it no longer decides the release. `Promotion ready` does: the job runs the same check on every other need of `Gate — Required`, `promote` needs it, and `.github/scripts/promote.cjs` reads it as the grade. The `EXEMPT` list of that script names the mutation jobs and `Gate — Required`; every other job holds a release by its name, a new and unknown one too. `stage-budget` does not wait for mutation, or it would hold the release.
-
-Two releases at most may go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026. The first step of `Promotion ready` after it reads its needs asks GitHub for the number of commits on `main` since the last release before the decision, `47dfe22480`, and each release is one commit there. The job is red at two or more, and red when the number cannot be read. After one release it passes only a head whose `scripts/gate_protected.py` holds the exact bytes announced as blob `4f007b194d`, because the landing that ends the exception needs that grader on `main`; an ordinary head is held until then, and the error line says that it is no fault of the head. The landing that takes the mutation jobs out of `Gate — Required` removes that step and the exception with it.
-
-`Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
-
-The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
-
-A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
-
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
@@ -1913,7 +1899,7 @@ The release gate on dev grades every line changed since the last promoted revisi
 1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
 2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
 3. Every file left over is named in each report as not mutated, `left for the next gate`.
-4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor keeps the mutation job red until a test or a clearance covers it.
+4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor fails the gate until a test or a clearance covers it.
 5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
 
 The mutation jobs stay red while a file is left, a survivor is uncleared, a shard is missing or a mutant has no settled result, and a file left over is never reported as passed. Kept rows stay out of the shard measurements. The plan and the merge each print one line:

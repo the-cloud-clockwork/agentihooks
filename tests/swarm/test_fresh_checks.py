@@ -687,17 +687,6 @@ def test_the_kept_results_check_fails_once_a_kept_file_is_planned_again() -> Non
         assert not check()
 
 
-@pytest.mark.feature("mutation-beside-release")
-def test_the_beside_release_check_fails_once_a_mutation_job_counts_as_red_again() -> None:
-    from scripts.swarm import dev_red
-
-    check = fresh_proof.CHECKS["mutation-beside-release"]
-    assert check()
-    for listed in ((), (*dev_red.BESIDE, "unit")):
-        with patch.object(dev_red, "BESIDE", listed):
-            assert not check()
-
-
 @pytest.mark.feature("lab-stale-test-names")
 def test_the_stale_test_name_check_fails_once_a_changed_module_is_not_run_whole() -> None:
     from scripts.ci_lab import expand_tests
