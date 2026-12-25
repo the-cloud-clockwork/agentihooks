@@ -54,3 +54,7 @@ def worded(text: str, names: Mapping[str, str]) -> str:
         return found[0]
 
     return re.sub(rf"(?<![0-9A-Za-z])(?:hive )?(?P<id>{ids})(?![\w-]|\.\w)", name, text)
+
+
+def worded_lines(lines: list[str], names: Mapping[str, str]) -> list[str]:
+    return [worded(line, names) for line in lines]

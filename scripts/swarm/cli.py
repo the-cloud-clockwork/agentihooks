@@ -1618,10 +1618,6 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     return {"hives": rows, "lines": admission.view_lines(hives, others, refused)}
 
 
-def _hives_named(lines: list[str], names: dict[str, str]) -> list[str]:
-    return [hive_names.worded(line, names) for line in lines]
-
-
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
@@ -1670,8 +1666,8 @@ def cmd_status(store: Any, args: Any) -> None:
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
     held += master_refusals.status_lines(store, args.slug, now_ms())
-    held += _hives_named(exit_holds.status_lines(store, args.slug, now_ms()) + admission_lines, named)
-    for line in ledger_freezes.lines(doc) + _hives_named(quota, named) + held + outbox.status_lines():
+    held += hive_names.worded_lines(exit_holds.status_lines(store, args.slug, now_ms()) + admission_lines, named)
+    for line in ledger_freezes.lines(doc) + hive_names.worded_lines(quota, named) + held + outbox.status_lines():
         print(line)
     print(bottleneck.line(bottleneck.read(store, args.slug), now_ms()))
     print(stages.line(stages.read(store, args.slug), now_ms()))
@@ -1796,7 +1792,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
         return
     local = [f"local slots {slots['local_slots']}, host room guard applies"] if known else []
     named = {} if args.fixture else hive_names.by_id(store.redis)
-    print("\n".join(_hives_named([*autoscale_lines(held, decision), *local, *admitted], named)))
+    print("\n".join(hive_names.worded_lines([*autoscale_lines(held, decision), *local, *admitted], named)))
 
 
 def cmd_names(store, args):
