@@ -28,7 +28,6 @@ from scripts.ci_executor.services import SHAPES, service
 from scripts.ci_executor.steps import NATIVE_ACTIONS
 from scripts.ci_executor.transfer import EXPRESSION
 from scripts.ci_runner_trust import (
-    ADMITTED_RUNNER,
     CLASS_POOLS,
     DOCKER_OUTPUT,
     DOCKER_POOLS,
