@@ -1,0 +1,11 @@
+{
+  "id": "lab-names-a-hung-test",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slow-test-worker-crash",
+  "behaviour": "A test of a lab unit that hangs past its time limit ends at that limit and its log names it, with the stack of every thread, also when it is stuck in native code.",
+  "seam": "Output of a pytest run with the command of the CI lab",
+  "tests": [
+    "tests/ci_lab/test_hung_test_in_the_lab.py::test_a_blocked_test_is_named_with_the_stack_of_every_thread",
+    "tests/ci_lab/test_hung_test_in_the_lab.py::test_a_test_stuck_in_native_code_ends_at_its_limit"
+  ]
+}
