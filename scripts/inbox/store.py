@@ -1660,6 +1660,11 @@ def _parsed(raw: dict[str, str]) -> Item:
     )
 
 
+def last_taker(entries: list[dict[str, Any]]) -> str:
+    """Who last got or read the message of a history, '' for nobody; an entry that notes an event has no state."""
+    return next((entry["by"] for entry in reversed(entries) if entry.get("state") in ("delivered", "read")), "")
+
+
 def _entry(state: str, by: str, reason: str, at: int, session_id: str = "", *, handoff_id: str = "") -> str:
     entry = {"state": state, "by": by, "reason": reason, "at": at}
     if state == "delivered":
