@@ -486,6 +486,7 @@ def test_the_budget_reader_runs_only_on_the_app_token():
         ("python -I -m tests.shard_check", "tests/shard_check.py"),
         ("python -W ignore -m tests.shard_check", "tests/shard_check.py"),
         ('bash "${GITHUB_WORKSPACE}/.github/coverage/combine.sh"', ".github/coverage/combine.sh"),
+        ("bash missing-folder/../.github/coverage/combine.sh", ".github/coverage/combine.sh"),
     ],
     ids=[
         "bash-path",
@@ -498,6 +499,7 @@ def test_the_budget_reader_runs_only_on_the_app_token():
         "python-flag",
         "python-option-value",
         "workspace-path",
+        "through-a-missing-folder",
     ],
 )
 def test_each_way_a_step_runs_a_script_is_read(call, script):
@@ -599,6 +601,12 @@ def test_a_repeated_token_keeps_the_result_and_the_probed_paths(tmp_path: Path) 
 def test_a_repeated_token_probes_no_path_again(tmp_path: Path) -> None:
     _, once_probes, _, repeated_probes = _scanned_with_repeats(tmp_path)
     assert repeated_probes == once_probes
+
+@pytest.mark.feature("workflow-api-scan-probes-each-path-once")
+def test_a_word_that_names_no_file_is_asked_for_once_and_never_resolved(tmp_path: Path) -> None:
+    _, once_probes, _, _ = _scanned_with_repeats(tmp_path)
+    missing = str(ROOT / "missing-token")
+    assert {name: count for (name, path), count in once_probes.items() if path == missing} == {"stat": 1}
 
 
 @pytest.mark.feature("workflow-api-scan-probes-each-path-once")
