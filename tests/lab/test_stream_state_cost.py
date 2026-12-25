@@ -1,7 +1,7 @@
 """Lab measurement: what a stream state question with a subject filter costs a nats-server.
 
 The claims to settle, off the live store: a question that names the whole bucket holds the server for seconds,
-delays other requests and adds memory on top of a server that sits on its memory goal; a question that names one
+delays other requests, each on a connection of its own, and adds memory on top of a server that sits on its memory goal; a question that names one
 key's staged parts, or all staged parts, is cheap. One real nats-server on a file store holds two streams shaped
 like the live ones: the inbox state stream, 248 thousand subjects in 449 thousand messages of 650 bytes, and the
 hub versions bucket, 811 thousand subjects in 1.38 million messages of 190 bytes. Each setting restarts the server
@@ -221,28 +221,30 @@ def _bystanders(shape: Shape, other: Shape) -> dict[str, tuple[str, bytes]]:
         "direct read same stream": (f"$JS.API.DIRECT.GET.{shape.stream}", last),
         "state other stream": (f"$JS.API.STREAM.INFO.{other.stream}", b""),
         "write same stream": (shape.subject(23), b"x"),
+        "write other stream": (other.subject(23), b"x"),
+        "direct read other stream": (f"$JS.API.DIRECT.GET.{other.stream}", elsewhere),
     }
 
 
 def _watch(
     url: str, kinds: dict[str, tuple[str, bytes]], stop: threading.Event, found: dict[str, list[tuple[float, float]]]
 ) -> None:
-    async def one(nc: Client, kind: str, subject: str, body: bytes) -> None:
-        while not stop.is_set():
-            began = time.monotonic()
-            try:
-                await nc.request(subject, body, timeout=ASK_S)
-                found[kind].append((began, time.monotonic() - began))
-            except NatsError:
-                found[kind].append((began, ASK_S))
-            await asyncio.sleep(0.02)
-
-    async def run() -> None:
+    async def one(kind: str, subject: str, body: bytes) -> None:
         nc = await nats_py.connect(url)
         try:
-            await asyncio.gather(*(one(nc, kind, subject, body) for kind, (subject, body) in kinds.items()))
+            while not stop.is_set():
+                began = time.monotonic()
+                try:
+                    await nc.request(subject, body, timeout=ASK_S)
+                    found[kind].append((began, time.monotonic() - began))
+                except NatsError:
+                    found[kind].append((began, ASK_S))
+                await asyncio.sleep(0.02)
         finally:
             await nc.close()
+
+    async def run() -> None:
+        await asyncio.gather(*(one(kind, subject, body) for kind, (subject, body) in kinds.items()))
 
     asyncio.run(run())
 
