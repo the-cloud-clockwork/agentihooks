@@ -445,10 +445,10 @@ def test_tombstones_past_the_keep_window_leave_the_index_on_the_next_write() -> 
 def test_an_hour_of_ended_deadlines_leaves_the_last_ten_minutes_in_the_index() -> None:
     import json
 
-    from scripts.events import deadlines
+    from scripts.events import deadlines, factory
     from scripts.hub import timers
 
-    bus, clock = open_bus(BusConfig()), Clock()
+    bus, clock = factory.open_bus(BusConfig(backend="memory")), Clock()
     timer, minute = timers.Timers(bus, clock), 60_000
     for at in range(60):
         clock.now = 1000 + at * minute
