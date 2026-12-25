@@ -47,7 +47,7 @@ _VARIABLE = re.compile(rf"(?P<text>\\.|{_COMMENT}|'[^']*'|\"(?:\\.|[^\"\\])*\")|
 _PIECE = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _PLAIN = re.compile(r"[\w./~:@%+=,${} \t-]*")
 _ONE_WORD = re.compile(r"(?:(?!\$\()[^'`\\])*")
-_REDIRECTED = re.compile(r"\d*>&\d")
+_REDIRECTED = re.compile(r"\d{0,10}>&\d")
 _JOINTS = re.compile(r"\|\||&&|[;&()\n]")
 _CONVERSION = re.compile(r"%[a-z]")
 
