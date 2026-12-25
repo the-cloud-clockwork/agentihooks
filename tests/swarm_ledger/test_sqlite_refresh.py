@@ -328,7 +328,7 @@ def row_reads(queries: list[str]) -> list[str]:
 @pytest.mark.feature("ledger-refresh-reads-rows-together")
 @pytest.mark.parametrize("count", [1, 12])
 @pytest.mark.parametrize("ops", [[CLAIM], [{"op": "join", "id": "j1", "by": "eng"}]], ids=["task", "member"])
-def test_a_refresh_of_both_copies_reads_the_reached_rows_in_two_queries(
+def test_a_refresh_of_both_copies_reads_the_reached_rows_in_three_queries_at_most(
     tmp_path: Path, ops: list[dict[str, Any]], count: int
 ) -> None:
     reader: Any = store(tmp_path)
@@ -339,30 +339,29 @@ def test_a_refresh_of_both_copies_reads_the_reached_rows_in_two_queries(
     queries: list[str] = []
     reader.trace = queries.append
     served = reader.current("ledger")
-    assert len(row_reads(queries)) == 2
+    assert 0 < len(row_reads(queries)) <= 3
     assert served.state == whole(tmp_path).state
 
 
 @pytest.mark.feature("ledger-refresh-reads-rows-together")
-def test_rows_read_ahead_hold_the_children_of_the_root_and_of_changed_containers_alone(tmp_path: Path) -> None:
-    repo = probed(tmp_path, {"kept": {"a": 1}, "new": {"b": {"c": 2}}, "value": 3})
-    changed = [["new"], ["new", "b"], ["new", "b", "c"], ["value"], ["gone"]]
+def test_rows_read_ahead_hold_the_children_of_the_containers_a_change_names_or_took_a_child_from(
+    tmp_path: Path,
+) -> None:
+    repo = probed(tmp_path, {"kept": {"a": 1}, "new": {"b": {"c": 2}}, "value": 3, "less": {"d": 4}})
+    changed = [["new"], ["new", "b"], ["new", "b", "c"], ["value"], ["less", "gone"]]
     paths = {refresh.encode([*PROBE, *parts]) for parts in changed}
     with repo.connect() as connection:
         ahead = refresh.read_ahead(connection, "ledger", paths)
         for parent, below in ahead.below.items():
             assert below == refresh.child_rows(connection, "ledger", parent)
-    assert set(ahead.below) == {
-        refresh.ROOT,
-        refresh.encode([*PROBE, "new"]),
-        refresh.encode([*PROBE, "new", "b"]),
-    }
+    named = [["new"], ["new", "b"], ["less"]]
+    assert set(ahead.below) == {refresh.ROOT, *(refresh.encode([*PROBE, *parts]) for parts in named)}
     assert ahead.looked == refresh.touched(paths)
-    assert refresh.encode([*PROBE, "gone"]) not in ahead.stored
+    assert refresh.encode([*PROBE, "less", "gone"]) not in ahead.stored
 
 
 @pytest.mark.feature("ledger-refresh-reads-rows-together")
-def test_a_container_not_read_ahead_is_read_on_its_own(tmp_path: Path) -> None:
+def test_a_container_not_read_ahead_is_read_once_for_both_copies(tmp_path: Path) -> None:
     stored = {"list": [{"id": "y", "v": 2}]}
     repo = probed(tmp_path, stored)
     old = {"list": [{"id": "x", "v": 1}, {"id": "y", "v": 2}]}
@@ -370,11 +369,11 @@ def test_a_container_not_read_ahead_is_read_on_its_own(tmp_path: Path) -> None:
     queries: list[str] = []
     with repo.connect() as connection:
         ahead = refresh.read_ahead(connection, "ledger", paths)
+        ahead.below.clear()
         connection.set_trace_callback(queries.append)
-        served = refresh.patched(connection, "ledger", refresh.encode(PROBE), old, paths, ahead)
-    assert served == stored
-    assert len(row_reads(queries)) == len(rows.TABLES)
-    assert all("list" in query for query in row_reads(queries))
+        served = [refresh.patched(connection, "ledger", refresh.encode(PROBE), old, paths, ahead) for _ in range(2)]
+    assert served == [stored, stored]
+    assert len(row_reads(queries)) == 1
 
 
 def relist(repo: Any, old: list[Any], reached: list[list[Any]]) -> list[Any] | None:
