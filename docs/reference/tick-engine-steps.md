@@ -1639,6 +1639,13 @@ actions, as before; only what it lets through reaches the box. The agent steps
 in `close` are not wrapped, so they always run, and an error there is recorded
 by the engine and does not leave the pass.
 
+The steps `master loop`, `focus id push` and `deliver pending scope` keep what
+they have not sent. They are registered through `host.resumed` inside
+`host.held`: a `TimeoutError` raised once the step deadline has expired is not
+stored. The step logs `left <step> unfinished`, the pass stays successful and
+the next pass sends the rest. Any other exception, a `TimeoutError` with time
+left included, is stored and fails the pass.
+
 ## Adding a step
 
 Run the [step scaffold](tick-step-scaffold.md) from the repository root with every field the pattern needs; see

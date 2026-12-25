@@ -9,7 +9,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains, pass_domains
-from scripts.tick.steps.host import held, viewed
+from scripts.tick.steps.host import held, resumed, viewed
 
 NEEDS = frozenset({"tick view"})
 READS = pass_domains("view") | hook_domains("doc")
@@ -90,7 +90,7 @@ registry.register(
     CallStep(
         "deliver pending scope",
         "wrapper events",
-        held(viewed("deliver pending scope", _deliver_pending_scope)),
+        held(resumed("deliver pending scope", viewed("deliver pending scope", _deliver_pending_scope))),
         needs=NEEDS,
         reads=READS,
         writes=frozenset(),

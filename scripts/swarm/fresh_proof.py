@@ -385,6 +385,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
     "how-we-work-open": fresh_checks.how_we_work_open,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
+    "message-step-expiry": fresh_checks.message_step_expiry,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "login-quota-account": fresh_checks.login_quota_account,
