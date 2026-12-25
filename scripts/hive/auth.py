@@ -1,4 +1,5 @@
-"""Hive credentials: a member is minted with a ledger credential in the hive state store."""
+"""Hive credentials: a member is minted with a ledger credential in the hive state store, whose keys stand outside the
+ROOT keyspace so that no member's login can read them."""
 
 import dataclasses
 import hashlib
@@ -23,7 +24,6 @@ from scripts.events.redis_state import RedisStateStore, _entry
 from scripts.hive import both_stores, bus_revocations, hive_state
 from scripts.swarm.keyspace import ROOT
 
-# Outside the ROOT keyspace, so a member's login cannot read the credential store.
 PREFIX = f"{ROOT}-hive"
 NAME_ENV = "AGENTIHOOKS_HIVE_NAME"
 NO_MEMBER = "the ledger credential belongs to no hive member"
@@ -304,7 +304,7 @@ def settle_masters(redis: Any, environ: Mapping[str, str]) -> None:
             raise _refused(exc, "the master capable members") from exc
 
 
-def _forget(redis, member_id: str, digest: str) -> None:
+def _forget(redis: Any, member_id: str, digest: str) -> None:
     store = _store(redis)
     try:
         hive_state.amend(store, f"ledger.{digest}", lambda _: None)

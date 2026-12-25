@@ -183,7 +183,7 @@ agentihooks hive remove <name>
 | Step | What it does |
 |---|---|
 | drain | marks the hive's registry record draining, so placement sends it no new agent, and orders each agent on it, through its inbox, to finish its step and hand off; its successor starts on another hive. Waits up to `--wait` (3600) seconds for them to end. Then every claim an unfinished agent on the hive still holds without a handoff is released; a finished agent closed through ready or done and keeps its task with the swarm, and its task reopens; every unfinished agent left on the hive is then retired, before any later step deletes the hive. A retirement the store refuses stops the remove, and a rerun retries it. It reports how many agents it ordered, how many handed off, which claims it released and which agents it retired |
-| member | revokes the hive's member credential and its Redis user, and its NATS credential when a NATS signer is configured |
+| member | revokes the hive's member credential, and its NATS credential when a NATS signer is configured |
 | herdr | deletes the herdr machine and its `known_hosts` entry |
 | registry | deletes the hive's registry records, keeping its wait history in the swarm, releases the hive name of every node holding that name and deletes the saved create when it names that hive |
 | manifests | opens one pull request into antoncore `dev` deleting the hive's ArgoCD application, manifests and values, and turns on auto merge; where the repository refuses auto merge, it prints that the pull request must be merged once its checks pass |
@@ -206,7 +206,7 @@ It needs `OPENBAO_URL` and `OPENBAO_TOKEN` and reaches the swarm Redis this work
 
 | Key | Value |
 |---|---|
-| `credential` | the member's `hive.env`: `AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, `AGENTIHOOKS_HIVE_REDIS_URL`; `AGENTIHOOKS_SWARM_URL` when a ledger address is known; with a NATS address also `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`, and with a bus grant `AGENTIHOOKS_BUS_CREDENTIALS`, `AGENTIHOOKS_BUS_BIND=1` and `AGENTIHOOKS_BUS_SWARMS` |
+| `credential` | the member's `hive.env`: `AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`; `AGENTIHOOKS_SWARM_URL` when a ledger address is known; with a NATS address also `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`, and with a bus grant `AGENTIHOOKS_BUS_CREDENTIALS`, `AGENTIHOOKS_BUS_BIND=1` and `AGENTIHOOKS_BUS_SWARMS` |
 | `swarm_url` | the ledger address the hive reaches |
 | `ca_pem` | the ledger CA |
 

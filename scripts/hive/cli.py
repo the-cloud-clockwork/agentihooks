@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -45,10 +46,10 @@ if TYPE_CHECKING:
 
 def redis_client() -> "StoreClient":
     """The client of the swarm's records, refused in a process that still keeps the swarm's keys on a Redis."""
-    import hooks.config  # noqa: F401  loads the agentihooks env files into os.environ
     from scripts.events.config import on_records
     from scripts.swarm.store import redis_client as connect
 
+    import_module("hooks.config")
     if not on_records():
         raise auth.HiveError(ON_REDIS)
     return connect()

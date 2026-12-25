@@ -1,11 +1,10 @@
 """The Redis users hive members had, for the move of the keys, the only code left that asks a Redis for them."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from scripts.swarm.keyspace import ROOT
 
-# A Redis started without --aclfile keeps users in memory only; there is nothing to save.
 NO_ACL_FILE = "not configured to use an ACL file"
 LEFT = f"{ROOT}-hive:redis-users-left"
 
@@ -23,7 +22,7 @@ def _call[T](action: Callable[[], T]) -> T:
         raise Refused(str(exc)) from exc
 
 
-def regrant(client, user: str, categories, keys, channels) -> None:
+def regrant(client: Any, user: str, categories: Sequence[str], keys: Sequence[str], channels: Sequence[str]) -> None:
     _call(
         lambda: client.acl_setuser(
             user,

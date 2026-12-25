@@ -56,7 +56,7 @@ See [one tick per machine and leftover tick reaping](swarm.md#one-tick-per-machi
 
 See [hives](hives.md) for joining machines, roles, placement, launches on a hive, failover and fencing, and [deployment modes](../reference/deployment-modes.md) for where the controller, ledger and Redis run.
 
-See [hive endpoint limits](hives.md#hive-endpoint-limits) for the hive endpoint request, handler and Redis time limits, the 503 it answers when Redis does not reply, and what a client does after it.
+See [hive endpoint limits](hives.md#hive-endpoint-limits) for the hive endpoint request and handler limits, the 503 it answers when the store does not reply, and what a client does after it.
 
 See [what an admission reads](hives.md#what-an-admission-reads) for the narrow ledger reads an events hub admission makes instead of the whole export, the order of its local checks and the ledger's claim gate verdict, the tasks selection with its parameters and refusal, the timing marks of its `late:` line, guards and troubleshooting.
 
@@ -70,9 +70,9 @@ See [workstation admission room and the swarm share](hives.md#workstation-admiss
 
 See [automatic hive quota refresh](hives.md#automatic-quota-refresh) for subscription configuration, the first heartbeat, background refresh timing and troubleshooting a slot at cap zero.
 
-See [Redis restarts](hives.md#redis-restarts) for how `agentihooks hive run` reconnects after a swarm Redis restart, its backoff, what resumes and troubleshooting.
+See [Redis restarts](hives.md#redis-restarts) for how `agentihooks hive run` reconnects after a restart of the store, its backoff, what resumes and troubleshooting.
 
-See [worker hive Redis connection](hives.md#worker-hive-redis-connection) for where a Kubernetes worker hive gets its Redis URL and how to move it to a new swarm Redis through OpenBao.
+See [worker hive store connection](hives.md#worker-hive-store-connection) for where a Kubernetes worker hive gets the address and the login of the swarm's records.
 
 See [promotion fixer intake](swarm.md#promotion-fixer-intake) for how one swarm per repository files and closes promotion fixer tasks, hands intake over and shows its owner, and [runner outage runs](swarm.md#runner-outage-runs) for the alert raised without a task when failed jobs failed on CI infrastructure, with the jobs that failed for want of a lost unit shard's output in [jobs that failed for want of shard output](swarm.md#jobs-that-failed-for-want-of-shard-output). See [red dev workflows outside the promotion gate](swarm.md#red-dev-workflows-outside-the-promotion-gate) for the Doctor finding raised when any other workflow fails five dev push runs in a row.
 

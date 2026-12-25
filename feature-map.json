@@ -19168,6 +19168,11 @@
       "id": "delivery-requirements-summary",
       "reason": "Hooks that only put text into a session go by the operator's replies of 14 December 2026, so no session start and no init ends with the delivery line; hook-modules-marked holds that the text is gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release"
+    },
+    {
+      "id": "hive-password-per-pod",
+      "reason": "Hive members have no Redis user or password any more, so no pod keeps one of its own; every pod of a hive signs in to NATS with a login of the one member, covered by hive-members-without-redis and hive-refresh-names-its-pod.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-hive-access-users"
     }
   ]
 }

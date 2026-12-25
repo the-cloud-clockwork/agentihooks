@@ -196,6 +196,8 @@ def test_a_master_capable_member_writes_the_traced_master_keys_only(
         member.set(f"{auth.PREFIX}:state:credentials:current", "[]")
 
 
+@pytest.mark.feature("hive-master-key-grants")
+@pytest.mark.parametrize("capable", [True, False])
 def test_the_master_list_widens_the_member_it_names_and_no_worker(
     clients: tuple[fakeredis.FakeServer, fakeredis.FakeRedis], capable: bool
 ) -> None:

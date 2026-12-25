@@ -182,11 +182,11 @@ For each listed swarm the credential allows publishing to:
 and subscribing to `swarm.<swarm>.>`, except `swarm.*.stop.>`, and its own `_INBOX.<user>.>`.
 [Execution stops](#execution-stops) lists the stop grants and every deny.
 
-Once per credential, whatever its swarms, a member may also read the whole `swarm-records` bucket, which will hold
-the swarm's Redis keys as records, and write there exactly the keys its Redis user may write. A key such as
+Once per credential, whatever its swarms, a member may also read the whole `swarm-records` bucket, which holds
+the swarm's keys as records, and write there exactly the keys a member may write. A key such as
 `agentihooks:hive:m1:quota` is the record `$KV.swarm-records.k.agentihooks.hive.m1.quota`, with the parts of a large
 value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`. `scripts.hive.auth.writable_keys` lists the key
-patterns for both. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
+patterns. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
 Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
 buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.

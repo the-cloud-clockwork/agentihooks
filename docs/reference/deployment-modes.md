@@ -259,8 +259,7 @@ The command loads the operator env files first, so these can live in `~/.agentih
 
 The host must also meet three conditions:
 
-- It is not a joined hive member: `AGENTIHOOKS_HIVE_ID` is unset, or the Redis URL in use differs from
-  `AGENTIHOOKS_HIVE_REDIS_URL`.
+- It is not a joined hive member: `AGENTIHOOKS_HIVE_ID` or `AGENTIHOOKS_HIVE_URL` is unset.
 - Its hive id is `root`. The id is `SWARM_HIVE_ID`, then the seeded hive id, then the host name.
 - Its agentihooks home is `~/.agentihooks`. The hive user unit reads env files only from there, so a run with
   `AGENTIHOOKS_HOME` set to another folder is refused.
@@ -430,7 +429,7 @@ server is back.
 #### End a member's earlier bus logins
 
 `agentihooks hive end-logins <member> --until <unixtime>` ends every bus login of the member that was signed up to that
-second, without retiring it. The member, its Redis user and every login signed later keep working. The time is
+second, without retiring it. The member and every login signed later keep working. The time is
 required, so note it before the member gets its new login:
 
 ```bash

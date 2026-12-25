@@ -16,20 +16,10 @@ tests/events/test_state_copy.py: proves the copy of the Redis state to NATS
 tests/events/test_state_copy_hives.py: proves the copy of the Redis state of hives to NATS
 tests/events/test_state_projection.py: proves the views the Redis state store keeps
 tests/hive/test_admission_step_nats.py: runs the Lua _RESERVE, _RECORD and _ADMITTED of scripts/hive/admission.py
-tests/hive/test_auth.py: proves the Redis logins of hive members and what each may reach
-tests/hive/test_bus_revocations.py: proves that a revoked member loses its Redis login beside its NATS one
-tests/hive/test_create.py: proves that an unfinished create ends the Redis login it made
-tests/hive/test_daemon_write_failures.py: proves a refused write on the Redis clients of the hive daemon
-tests/hive/test_invite.py: proves the Redis login an invited member gets
-tests/hive/test_machine.py: proves that a failed delivery ends the Redis login it made
-tests/hive/test_master_key_grants.py: proves which Redis keys the login of a master hive may reach
-tests/hive/test_member_swarms.py: proves when the Redis login of a member is renewed
-tests/hive/test_nats_grant.py: proves the Redis logins minted beside a NATS grant
-tests/hive/test_refresh.py: proves how a hive member's Redis login is renewed
-tests/hive/test_remove.py: proves that a removed hive loses its Redis login
-tests/hive/test_scheduler_wake_grant.py: proves which wake keys the Redis login of a member may reach
-tests/hive/test_server.py: proves the time bound of the hive endpoint's Redis connections
-tests/hive/test_signer_sync.py: proves that a revoked member loses its Redis login
+tests/hive/test_auth.py: holds the swarm commands of a member to the keys it may write, on a login of a Redis fake
+tests/hive/test_bus_revocations.py: keeps the logins of hives in the Redis state store beside the NATS one
+tests/hive/test_master_key_grants.py: holds the commands of a master hive to the keys it may write, on a login of a Redis fake
+tests/hive/test_scheduler_wake_grant.py: holds the wake keys of a member to the ones it may write, on a login of a Redis fake
 tests/hub/test_claim_count_step_nats.py: runs the Lua _COUNT of scripts/hub/claims.py
 tests/hub/test_lifecycle_step_nats.py: runs the Lua _RELEASE_CLAIM of scripts/hub/lifecycle.py
 tests/inbox/records_backend.py: runs the Lua proofs test_queue.py, test_leases.py and test_snapshot.py again with their keys in NATS records
