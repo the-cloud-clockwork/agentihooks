@@ -160,6 +160,28 @@ def test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry(
     assert f"\n{600 - kept} older entries were left out " in notes
 
 
+@pytest.mark.feature("release-notes-fit-github-limit")
+@pytest.mark.parametrize(
+    "fault", ["", "125_000|900_000", "{left} older|some older", "BODY_LIMIT - GENERATED_ROOM|5_000"]
+)
+def test_the_registered_check_fails_once_large_notes_are_not_cut_or_do_not_count_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import release_notes_cut
+    from scripts.swarm import fresh_proof
+
+    old, _, new = fault.partition("|")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "__init__.py").touch()
+    for name in ("ci_release.sh", "ci_release_notes.py"):
+        source = (ROOT / "scripts" / name).read_text()
+        (scripts / name).write_text(source.replace(old, new) if fault else source)
+    monkeypatch.setattr(release_notes_cut, "SCRIPT", scripts / "ci_release.sh")
+
+    assert fresh_proof.CHECKS["release-notes-cut"]() is not bool(fault)
+
+
 @pytest.mark.feature("promotion-names-unpublished-tag")
 @pytest.mark.parametrize(
     ("releases", "warning"),
