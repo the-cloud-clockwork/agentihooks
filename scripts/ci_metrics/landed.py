@@ -31,7 +31,7 @@ LOOKUPS = 50
 WORKERS = 4
 CLOCK_SKEW = timedelta(minutes=10)
 SQUASH = re.compile(r"\(#(\d+)\)$")
-MAIL = re.compile(r"\S*@\S*")
+SPACE = re.compile(r"(\s)")
 HISTORY = """query($owner:String!,$name:String!,$rev:String!,$since:GitTimestamp!,$until:GitTimestamp!,$after:String){
 repository(owner:$owner,name:$name){object(expression:$rev){... on Commit{oid
 history(first:100,since:$since,until:$until,after:$after){totalCount pageInfo{hasNextPage endCursor}
@@ -174,7 +174,7 @@ def author(commit: Mapping[str, Any]) -> str:
     person = commit["author"]
     if person["user"]:
         return person["user"]["login"]
-    return MAIL.sub("", person["name"] or "").strip()
+    return "".join(part for part in SPACE.split(person["name"] or "") if "@" not in part).strip()
 
 
 def landed_rows(repo: str, branch: str, found: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
