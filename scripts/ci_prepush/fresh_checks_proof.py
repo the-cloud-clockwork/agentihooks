@@ -9,13 +9,14 @@ import json
 import subprocess
 import time
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 from scripts.ci_budget import rate_limit
 from scripts.ci_proof_legs import covers, normalized
+from scripts.ci_proof_outcome import RECORD
 
 CHECKS = ("scripts/swarm/fresh_proof.py", "scripts/feature_checks")
 TEST = "tests/swarm/test_fresh_proof.py"
@@ -48,8 +49,8 @@ def change(root: Path, base: str, commit: str) -> str:
 
 
 def _read(path: str) -> bytes:
-    answer: bytes = rate_limit.gh_api([path], timeout=READ_S).stdout
-    return answer
+    gh_api = cast("Callable[..., subprocess.CompletedProcess[bytes]]", rate_limit.gh_api)
+    return gh_api([path], timeout=READ_S).stdout
 
 
 def _ran_test(repository: str, run: int) -> bool:
@@ -59,9 +60,8 @@ def _ran_test(repository: str, run: int) -> bool:
     if not held:
         return False
     with zipfile.ZipFile(io.BytesIO(_read(f"repos/{repository}/actions/artifacts/{max(held)}/zip"))) as archive:
-        reports: list[dict[str, Any]] = [
-            json.loads(archive.read(name)) for name in archive.namelist() if name.endswith(".json")
-        ]
+        records = [name for name in archive.namelist() if Path(name).match(RECORD.format("*"))]
+        reports: list[dict[str, Any]] = [json.loads(archive.read(name)) for name in records]
     return any(covers(normalized(path), TEST) for report in reports for path in report["paths"])
 
 

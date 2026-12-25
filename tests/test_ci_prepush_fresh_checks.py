@@ -50,7 +50,10 @@ def _head(root: Path) -> str:
 def _archive(paths: list[str]) -> bytes:
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
-        archive.writestr("focused-leg-1.json", json.dumps({"leg": 1, "attempt": 1, "paths": paths}))
+        archive.writestr("nested/report.json", json.dumps({"tests": 3}))
+        archive.writestr(
+            "proof-reports-leg-1-attempt-1/focused-leg-1.json", json.dumps({"leg": 1, "attempt": 1, "paths": paths})
+        )
     return packed.getvalue()
 
 
