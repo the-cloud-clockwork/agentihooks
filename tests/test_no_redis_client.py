@@ -10,6 +10,7 @@ import pytest
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = ("redis", "fakeredis")
+PLANTS_IMPORTS = {ROOT / "tests/test_no_redis_client.py", ROOT / "tests/test_hive_members_without_redis_check.py"}
 IN_A_SCRIPT = re.compile(rf"(?m)(?:^|[;\n]|-c\s*['\"]?)\s*(?:import|from)\s+(?:{'|'.join(CLIENTS)})\b")
 PINNED = re.compile(rf"(?mi)^\W*(?:{'|'.join(CLIENTS)})(?:\[[\w,]+\])?\s*(?:[=<>~!]=|[<>]|\\?$|[\"'],?$)")
 INSTALLS = ("pyproject.toml", "*requirements*.lock", "*requirements*.txt", "*constraints*.txt", "uv.lock")
@@ -46,7 +47,7 @@ def _files(*patterns: str) -> list[Path]:
 
 @pytest.mark.feature("no-redis-client")
 def test_no_python_file_of_the_repository_loads_the_redis_client_or_its_fake() -> None:
-    files = [path for path in _files("*.py") if path != Path(__file__).resolve()]
+    files = [path for path in _files("*.py") if path not in PLANTS_IMPORTS]
     assert ROOT / "scripts/inbox/record_client.py" in files
     loading = [str(path.relative_to(ROOT)) for path in files if loads_a_client(path.read_text(encoding="utf-8"))]
     assert loading == []
