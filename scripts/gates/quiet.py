@@ -32,23 +32,34 @@ def written_at(slug, task_id):
         return 0
 
 
-def last_signal(redis: Any, slug: str, agent: Any) -> int:
-    """Latest progress signal of an agent: its outcome, progress file, start, launch or the end of its last wait."""
+def last_signals(redis: Any, slug: str, agents: list[Any]) -> dict[str, int]:
+    """Latest progress signal of each agent: its outcome, progress file, start, launch or the end of its last wait."""
     from scripts.swarm import idle
 
-    return max(
-        Progress(redis, slug).read(agent.name).outcome_at,
-        written_at(slug, agent.task),
-        agent.started_at,
-        agent.launched_at,
-        idle.waited(redis, slug, agent.name),
-    )
+    names = [agent.name for agent in agents]
+    marks, waited = Progress(redis, slug).read_each(names), idle.waited_each(redis, slug, names)
+    return {
+        agent.name: max(
+            marks[agent.name].outcome_at,
+            written_at(slug, agent.task),
+            agent.started_at,
+            agent.launched_at,
+            waited[agent.name],
+        )
+        for agent in agents
+    }
 
 
 def declared_wait(redis, slug, name, now_ms):
     from scripts.swarm import idle
 
-    held = idle.wait(redis, slug, name)
+    return declared(idle.wait(redis, slug, name), now_ms)
+
+
+def declared(held: dict[str, Any] | None, now_ms: int) -> bool:
+    """Whether a stored wait names what it waits on and has not ended."""
+    from scripts.swarm import idle
+
     return bool(held and held["until"] > now_ms and idle.named(held))
 
 
@@ -65,13 +76,12 @@ def holding(agent, rows):
 def quiet_since(redis: Any, slug: str, agents: Iterable[Any], rows: dict[str, Any], now_ms: int) -> dict[str, int]:
     """Last progress signal of each worker holding its claim; a declared wait is never quiet and its end restarts the
     clock, and an agent with no signal at all, not even a start time, is not measured."""
-    found: dict[str, int] = {}
-    for agent in agents:
-        if not holding(agent, rows) or declared_wait(redis, slug, agent.name, now_ms):
-            continue
-        if signal := last_signal(redis, slug, agent):
-            found[agent.name] = signal
-    return found
+    from scripts.swarm import idle
+
+    holders = [agent for agent in agents if holding(agent, rows)]
+    waits = idle.waits(redis, slug, [agent.name for agent in holders])
+    signals = last_signals(redis, slug, [agent for agent in holders if not declared(waits[agent.name], now_ms)])
+    return {name: signal for name, signal in signals.items() if signal}
 
 
 def quiet_minutes(redis: Any, slug: str, agents: Iterable[Any], rows: dict[str, Any], now_ms: int) -> dict[str, int]:

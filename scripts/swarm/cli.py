@@ -158,7 +158,7 @@ from scripts.swarm.status import (
     task_counts,
     transport,
     verdict_store,
-    wait_label,
+    wait_labels,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -1618,6 +1618,7 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     return {"hives": rows, "lines": admission.view_lines(hives, others, refused)}
 
 
+@scope.one_pass()
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
@@ -1661,7 +1662,7 @@ def cmd_status(store: Any, args: Any) -> None:
     quota = quota_view.lines(decision, now_ms(), quota_view.live(agents), config.scaling)
     held = hive_names.worded_lines(spawn_holds(store, args.slug), named) + failed_panes.status_lines(store, args.slug)
     held += incidents.status_lines(store, args.slug)
-    from scripts.hive import admission, placement_waits
+    from scripts.hive import admission, join_report, placement_waits
     from scripts.hub import exit_holds
 
     held += admission.status_lines(placement_waits.read(store, args.slug))
@@ -1680,17 +1681,15 @@ def cmd_status(store: Any, args: Any) -> None:
     print(
         "Agent\tLane\tHarness\tProfile\tModel\tAccount\tPane\tTask\tState\tConversation\tPush inbox\tNative terminal\tModel source\tConfidence\tHive\tWait"
     )
-    for a in agents:
+    for a, waiting in zip(agents, wait_labels(store, args.slug, agents), strict=True):
         model = " ".join(filter(None, (a.model, a.effort))) if a.model else "unknown"
         can = transport(a)
         push = "yes" if can["push_inbox"] else "no"
         attach = "yes" if can["native_terminal_attach"] else "no"
         print(
             f"{a.name}\t{a.lane}\t{a.harness}\t{a.profile or 'unknown'}\t{model}\t{a.account or '-'}\t{a.pane_id}\t{a.task}\t{agent_status(a)}\t{a.conversation_id or '-'}\t{push}\t{attach}\t{a.model_source or '-'}\t{a.model_confidence if a.model_confidence is not None else '-'}\t{named.get(hive, hive_names.UNNAMED) if (hive := agent_hive(a)) else '-'}"
-            f"\t{wait_label(store, args.slug, a)}"
+            f"\t{waiting}"
         )
-    from scripts.hive import join_report
-
     sys.stdout.write(join_report.text(store.redis, agents))
     for r in store.restored(args.slug):
         print(f"restored  {r['name']}  {r['outcome']}  {r['reason']}")

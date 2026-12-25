@@ -102,7 +102,8 @@ def summary(report: dict) -> str:
 
 
 def text(redis: "StoreClient", agents: list["AgentRecord"]) -> str:
-    return "".join("hive join  " + summary(report) + "\n" for agent in agents if (report := read(redis, agent)))
+    reports = read_each(redis, agents)
+    return "".join("hive join  " + summary(report) + "\n" for agent in agents if (report := reports[agent.name]))
 
 
 def host(agent: "AgentRecord") -> str:
