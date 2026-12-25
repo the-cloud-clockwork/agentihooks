@@ -43,7 +43,8 @@ JSON_FIELDS = {
 DRAINS_KEPT = 20
 STOPPING = "the hive is stopping"
 WANTED, SHORT_SINCE = "members_wanted", "members_short_since"
-INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE)
+KEPT_SLOTS = "kept_slots"
+INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE, KEPT_SLOTS)
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
 UNSET = ("max_agents", "excluded")
@@ -521,6 +522,18 @@ def finished(client: Any, hive_id: str, now_ms: int) -> None:
         return {**stored, "beat_at": now_ms} if stored else hive_state.KEEP
 
     _amend(client, hive_id, stamp)
+
+
+def keep_slots(client: Any, hive_id: str, count: int) -> None:
+    """Records how many slots the hub keeps on the hive for the tasks only it takes. An unchanged count is not written
+    and a hive with no record gets none."""
+
+    def write(stored: dict[str, Any] | None) -> object:
+        if not stored or stored.get(KEPT_SLOTS, 0) == count:
+            return hive_state.KEEP
+        return {**stored, KEPT_SLOTS: count}
+
+    _amend(client, hive_id, write)
 
 
 def member_name() -> str:

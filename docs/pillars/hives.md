@@ -2010,7 +2010,8 @@ hive. Hives pull offers from the hub over NATS JetStream instead, through one sp
 [Running a spoke](#running-a-spoke)). On every pass a spoke:
 
 1. Recovers its own unfinished claims.
-2. Checks the hive's admission room.
+2. Checks the hive's admission room and, for an eng, ci, review or plan lane, the slots its `max-agents` leaves
+   (see [Slots counted before a take](#slots-counted-before-a-take)).
 3. Takes one offer from the lane work queue, has it admitted and launches the agent.
 
 A master spoke rechecks its offer against the ledger itself. An eng, ci or plan spoke asks the hub to admit it,
@@ -2269,6 +2270,22 @@ A task of kind `plan` still reads the whole ledger document through `readiness.S
 seeds carry the steering evidence of the whole ledger. That read is fetched again only when the revision moved, so a
 plan task admission can still take seconds on a large ledger.
 
+#### Slots counted before a take
+
+A refused offer is hidden from every hive for `ack_wait_ms`, 30 seconds, so a hive with no slot left takes none and
+leaves it to a hive that has one. Before each take a lane spoke counts the hive's live workers of every swarm it serves
+against the `max-agents` of its hive record, as the hub does:
+
+| Slots left | What the spoke takes |
+|---|---|
+| None, or `max-agents` is `0` | Nothing; the poll returns `held` |
+| On the root hive, no more than its `kept_slots` | Only tasks no other hive may run |
+| No more than the waiting experts the hub holds a slot for | Nothing, until the hold ends |
+| More, or `max-agents` is `auto` | Any offer that fits |
+
+The lanes of one pass share one agent list per swarm, read again after a launch, so the count can be a few seconds
+old. The hub counts again when it admits, and its answer decides. A `max-agents` of `auto` is not counted by the spoke.
+
 #### The root slot count and the continuation
 
 When the root hive asks for a task any hive could run, the admission keeps one root slot for each claimable task
@@ -2277,6 +2294,9 @@ only the root hive takes, across every `events` swarm. For each swarm it reads o
 workstation task pinned to no other hive. It then reads the rows they name and counts the tasks that pass both the
 local checks and the ledger's claim gate verdict, which one read, `GET focus/ids:<id>,<id>`, gives for all of them.
 A frozen root only task keeps no slot. A swarm with no such task costs one read.
+
+The hub counts these slots every 40 seconds and records a changed number as `kept_slots` on the root hive record, where
+the root hive's spokes read it.
 
 The claim's continuation reads only the tasks on the branches it may continue from, cut to `branch`,
 `branch_repo` and `pr_url` (`GET tasks?branches=<names>&fields=branch,branch_repo,pr_url`). A row the claim already

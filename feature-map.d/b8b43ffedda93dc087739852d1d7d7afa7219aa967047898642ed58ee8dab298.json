@@ -14,6 +14,8 @@
     "tests/hive/test_hive_cap.py::test_root_counts_its_open_sessions_outside_the_swarms",
     "tests/hive/test_hive_cap.py::test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes",
     "tests/hive/test_hive_cap.py::test_a_root_hive_with_no_record_gets_none_from_the_count",
-    "tests/hive/test_hive_cap.py::test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs"
+    "tests/hive/test_hive_cap.py::test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_registered_check_passes_on_the_spoke_as_it_is",
+    "tests/swarm/test_full_hive_offer_check.py::test_the_check_fails_once_every_hive_takes_or_none_does"
   ]
 }

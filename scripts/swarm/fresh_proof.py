@@ -149,6 +149,7 @@ from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     coverage_ruling_check,
     fresh_checks,
+    full_hive_offer_check,
     hash_pages,
     herdr_resume_check,
     lab_backlog_check,
@@ -1101,6 +1102,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "fresh-receipt-rule": _receipt_rule,
     "fresh-wait-overdue": fresh_wait_overdue.raised,
     "front-door-taken-back": front_door_taken_back.counted,
+    "full-hive-takes-no-offer": full_hive_offer_check.left_to_others,
     "google-secret-skipped": google_secret_skipped.skipped,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
     "hand-started-master-record": fresh_checks.hand_started_master_record,

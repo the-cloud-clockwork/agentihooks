@@ -250,11 +250,15 @@ class Admission:
 
     def count_waiting(self) -> None:
         """Counts the root slots kept for the waiting tasks only the root hive takes, so a claim for the root hive waits
-        for no count of its own. A count that fails leaves one line and never raises: the last one is used until it is
-        WAITING_KEPT_MS old."""
+        for no count of its own, and records the count on the root hive, whose spokes leave those slots to such tasks.
+        A count that fails leaves one line and never raises: the last one is used until it is WAITING_KEPT_MS old."""
+        from scripts.hive import registry
+
         begun = self.clock()
         try:
-            self._waiting = self._counted(self.source.slugs()), begun
+            count = self._counted(self.source.slugs())
+            self._waiting = count, begun
+            registry.keep_slots(self.store.redis, readiness.ROOT, count)
         except (Exception, SystemExit) as exc:
             print(f"hub: waiting root tasks not counted: {type(exc).__name__}: {exc}", file=sys.stderr)
 
