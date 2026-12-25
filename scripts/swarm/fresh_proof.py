@@ -92,6 +92,7 @@ from scripts.feature_checks import (
     shell_script_trigger,
     sidecar_guard,
     slave_seat_mail,
+    time_bound,
     type_gate_borders,
     urgent_fresh_wait,
 )
@@ -1202,6 +1203,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
+    "test-time-bound": time_bound.named,
     "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
