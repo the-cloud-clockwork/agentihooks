@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import run_tests
+from scripts.ci_lab import batch_record, run_tests
 from scripts.feature_checks import lab_broken_batch
 from scripts.swarm import fresh_proof
 from tests.ci_lab.test_run_tests import VENV, _lab, _manifest, _tree, bubblewrap
@@ -125,3 +125,18 @@ def test_the_registered_check_fails_once_the_record_of_a_run_is_not_read(monkeyp
     monkeypatch.setattr(run_tests, "_broken", lambda folder: "")
 
     assert not check()
+
+
+@pytest.mark.feature("lab-broken-batch-is-red")
+def test_the_record_names_each_collected_test_that_never_ended_in_order(tmp_path: Path) -> None:
+    path = tmp_path / "record.json"
+    record = batch_record.Record(path)
+    record.pytest_sessionfinish()
+    assert json.loads(path.read_text()) == {"collected": False, "unfinished": []}
+
+    for ids in (["t::a", "t::b", "t::c"], ["t::a", "t::b", "t::c"]):
+        record.pytest_xdist_node_collection_finished(ids)
+    record.pytest_runtest_logfinish("t::b")
+    record.pytest_sessionfinish()
+
+    assert json.loads(path.read_text()) == {"collected": True, "unfinished": ["t::a", "t::c"]}
