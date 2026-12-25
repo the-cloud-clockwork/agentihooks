@@ -19,6 +19,7 @@
     "tests/swarm/test_hand_start_smoke.py::test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting",
     "tests/swarm/test_hand_start_smoke.py::test_the_cut_ends_only_the_command_and_only_once_its_session_runs",
     "tests/swarm/test_hand_start_smoke.py::test_the_codex_home_holds_the_hooks_a_seat_is_checked_for",
-    "tests/swarm/test_hand_start_smoke.py::test_only_a_master_session_of_this_computer_is_waited_for"
+    "tests/swarm/test_hand_start_smoke.py::test_only_a_master_session_of_this_computer_is_waited_for",
+    "tests/swarm/test_hand_start_smoke.py::test_the_store_program_gets_no_secret_store_setting_or_quota_token"
   ]
 }
