@@ -12,6 +12,7 @@
     "tests/ci_lab/test_flake_feed.py::test_a_branch_with_no_artifact_still_counts_the_lab_rows",
     "tests/ci_lab/test_flake_feed.py::test_the_lab_hands_its_flake_rows_only_to_the_control_token_and_a_swarm_without_a_lab_asks_none",
     "tests/ci_lab/test_flake_feed.py::test_the_week_drops_a_row_that_was_not_flaky",
-    "tests/swarm/test_refresh_job_no_checkout.py::test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_host"
+    "tests/swarm/test_refresh_job_no_checkout.py::test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_host",
+    "tests/ci_lab/test_lab_flake_feed_check.py::test_the_lab_flake_check_fails_once_a_flake_is_not_exported_not_counted_or_handed_out_without_the_token"
   ]
 }
