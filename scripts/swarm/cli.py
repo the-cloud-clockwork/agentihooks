@@ -61,8 +61,10 @@ from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.review import gate as review_gate
+from scripts.routing import master_account
 from scripts.swarm import (
     affinity,
+    agent_reads,
     agent_up,
     blockers,
     bottleneck,
@@ -147,6 +149,7 @@ from scripts.swarm.pull_head import PullHead, pull_branch
 from scripts.swarm.runtime import MASTER_LANES, REPO_VARIABLE, HerdrRuntime, deferring
 from scripts.swarm.status import (
     MIN_COMPACT_LIMIT,
+    FirstReads,
     agent_hive,
     at_once,
     auto_snapshot,
@@ -159,6 +162,7 @@ from scripts.swarm.status import (
     transport,
     verdict_store,
     wait_labels,
+    with_view,
 )
 from scripts.swarm.store import (
     APP_SERVER_TRANSPORT,
@@ -1607,11 +1611,13 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     from scripts.hive import admission
     from scripts.swarm import capacity
 
-    hives, refused = readable_hives(store)
-    record: dict[str, Any] = capacity.read(store, slug)
-    host: dict[str, Any] = record.get("host") or {}
     environ = dict(os.environ)
-    observed = capacity.accounts(environ, time.time(), refresh=False)
+    (hives, refused), record, observed = at_once(
+        lambda: readable_hives(store),
+        lambda: capacity.read(store, slug),
+        lambda: capacity.accounts(environ, time.time(), refresh=False),
+    )
+    host: dict[str, Any] = record.get("host") or {}
     seats = capacity.quota_seats(observed, capacity.warned_accounts(observed, environ))
     others: dict[str, int | None] = {"quota seats": seats, "host room": host.get("room")}
     rows = [{"hive": hive["id"], "room": hive["room"], "limit": hive["limit"]} for hive in hives]
@@ -1619,6 +1625,8 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
 
 
 @scope.one_pass()
+@agent_reads.one_listing()
+@master_account.one_reading()
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
@@ -1631,15 +1639,15 @@ def cmd_status(store: Any, args: Any) -> None:
         lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
         lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
         lambda: hive_names.by_id(store.redis),
+        lambda: FirstReads(store.launches(args.slug), launch_check.reports(store, args.slug)),
     ]
-    doc, *rest = at_once(lambda: ledger.state(args.slug), *([] if args.json else plain))
-    view = ledger_events.tick_view(InboxStore(store.redis), store, args.slug, doc)
+    (doc, view), *rest = at_once(lambda: with_view(store, args.slug, ledger), *([] if args.json else plain))
     if args.json:
         print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return
-    events, agents, admission_lines, named = rest
+    events, agents, admission_lines, named, first = rest
     tasks = doc["tasks"]
-    found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
+    found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"), first)
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
     )
@@ -1693,7 +1701,7 @@ def cmd_status(store: Any, args: Any) -> None:
     sys.stdout.write(join_report.text(store.redis, agents))
     for r in store.restored(args.slug):
         print(f"restored  {r['name']}  {r['outcome']}  {r['reason']}")
-    for launch in launch_check.reports(store, args.slug):
+    for launch in first.reports:
         print(f"launch  {launch['agent']}  {launch['state']}  {launch['elapsed_ms']}ms")
         for field, values in launch["misses"].items():
             mode = "report only" if field in launch_check.REPORT_ONLY else "enforced"

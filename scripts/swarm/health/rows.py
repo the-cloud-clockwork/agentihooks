@@ -20,7 +20,17 @@ def attach(
 ) -> list[Finding]:
     """Each finding with the ledger rows behind its subject, newest last, and its agent's last outcome."""
     seats = {agent["seat"]: agent["name"] for agent in agents if agent.get("seat")}
-    return [_with_rows(finding, events, tasks, seats.get(finding.subject, finding.subject)) for finding in found]
+    rows = list(events)
+    about, by = _grouped(rows, "target"), _grouped(rows, "by")
+    return [_with_rows(finding, about, by, tasks, seats.get(finding.subject, finding.subject)) for finding in found]
+
+
+def _grouped(events: list[dict[str, Any]], field: str) -> dict[Any, list[dict[str, Any]]]:
+    """The events by their ``field``, each group in the order given."""
+    groups: dict[Any, list[dict[str, Any]]] = {}
+    for event in events:
+        groups.setdefault(event.get(field), []).append(event)
+    return groups
 
 
 def _at(event: dict[str, Any]) -> int:
@@ -28,20 +38,26 @@ def _at(event: dict[str, Any]) -> int:
 
 
 def _with_rows(
-    finding: Finding, events: list[dict[str, Any]], tasks: dict[str, dict[str, Any]], seated: str
+    finding: Finding,
+    about: dict[Any, list[dict[str, Any]]],
+    by: dict[Any, list[dict[str, Any]]],
+    tasks: dict[str, dict[str, Any]],
+    seated: str,
 ) -> Finding:
     if finding.subject in tasks:
         actor = tasks[finding.subject].get("claimed_by")
-        mine = [e for e in events if e.get("target") == f"tasks/{finding.subject}"]
+        mine = about.get(f"tasks/{finding.subject}", [])
     else:
         actor = seated
-        mine = [e for e in events if e.get("by") == actor]
+        mine = by.get(actor, [])
     if finding.kind == "ceremony":
         mine = [e for e in mine if e.get("kind") not in NOT_TRANSITIONS]
     mine = sorted(mine, key=_at)
     owned = _owned(tasks, actor)
     rows = tuple(_row(e, tasks, owned) for e in mine[-ROW_LIMIT:])
-    return replace(finding, rows=rows, rows_total=len(mine), last_outcome=_last_outcome(events, tasks, actor))
+    return replace(
+        finding, rows=rows, rows_total=len(mine), last_outcome=_last_outcome(by.get(actor, []), tasks, actor)
+    )
 
 
 def _owned(tasks: dict[str, dict[str, Any]], actor: str | None) -> set[tuple[str, str]]:
@@ -78,14 +94,11 @@ def _label(event: dict[str, Any], tasks: dict[str, dict[str, Any]]) -> str:
     return (tasks.get(tid, {}).get("title") or "") if tid else str(event.get("error") or "")
 
 
-def _last_outcome(events: list[dict[str, Any]], tasks: dict[str, dict[str, Any]], actor: str | None) -> str:
+def _last_outcome(mine: list[dict[str, Any]], tasks: dict[str, dict[str, Any]], actor: str | None) -> str:
     done = [
         e
-        for e in events
-        if actor
-        and e.get("by") == actor
-        and e.get("kind") == "task done"
-        and has_outcome(tasks.get(target_task(e.get("target")), {}))
+        for e in mine
+        if actor and e.get("kind") == "task done" and has_outcome(tasks.get(target_task(e.get("target")), {}))
     ]
     if not done:
         return "none recorded"
