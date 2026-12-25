@@ -8,6 +8,14 @@ goals near the peak memory seen without one, each on the SAME stored data.
 
 Not meant to land: this is a throwaway lab instrument run on its own branch through the Proofs workflow,
 never as part of the regular suite.
+
+The live store holds ~530k keys and ~1.33M stored messages (history included) in ~1.35GB of ~1KB values.
+KEYS and TARGET_MESSAGES below hold a tenth of that, so the one load plus seven read passes below fit the
+15 minute focused-tests budget with no local calibration run (none are allowed on this workstation).
+HISTORY, the per key revision cap, sits well above the ~1.5 extra writes/key this scale averages.
+STORE_LIMIT is an accounting ceiling, not a preallocation, the same constant tests/events/nats_server.py uses.
+READERS is the concurrency of the backup's read pass, direct GETs over one connection. WRITE_HZ is the live
+write rate, independent of the data scale.
 """
 
 import asyncio
@@ -25,23 +33,19 @@ import pytest
 
 from tests.events.nats_server import binary
 
-# --- Scale -------------------------------------------------------------------------------------------------------
-# Live cluster: ~530k keys, ~1.33M stored messages (history included), ~1.35GB, values ~1KB.
-# Scaled to 1/10 so the whole lab (one load plus seven read passes) fits the 15 minute focused-tests budget
-# without a local calibration run (none are allowed on this workstation).
 LIVE_KEYS = 530_000
 LIVE_MESSAGES = 1_330_000
 SCALE = 0.1
 KEYS = round(LIVE_KEYS * SCALE)
 TARGET_MESSAGES = round(LIVE_MESSAGES * SCALE)
 VALUE_BYTES = 1024
-HISTORY = 10  # revisions kept per key; comfortably above the ~1.5 extra writes/key this scale averages
+HISTORY = 10
 BUCKET = "lab_records"
-STORE_LIMIT = 1 << 40  # accounting ceiling only, not a preallocation (same constant tests/events/nats_server.py uses)
+STORE_LIMIT = 1 << 40
 
-READERS = 32  # concurrent direct GETs over one connection, matching the backup's read pass
+READERS = 32
 LOAD_CONCURRENCY = 128
-WRITE_HZ = 60  # the live write rate, independent of the data scale
+WRITE_HZ = 60
 
 GOMEMLIMIT = "GOMEMLIMIT"
 GC_LINE = re.compile(r"^gc \d")
@@ -220,7 +224,7 @@ async def _read_pass_with_writer(url: str) -> int:
 def _run_pass(root: Path, store: Path, label: str, env_extra: dict[str, str], with_writer: bool) -> dict[str, Any]:
     server = Server(root, store, label, env_extra)
     try:
-        time.sleep(0.5)  # let the server settle before the baseline read
+        time.sleep(0.5)
         gc_before = _gc_lines(server.log_path)
         cpu_before = _cpu_seconds(server.pid)
         io_before = _io_counters(server.pid)
