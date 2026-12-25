@@ -27,6 +27,7 @@ from hooks.context import profile_chain
 from scripts.feature_checks import (
     backend_master_attach,
     browser_build,
+    browser_rules,
     bundle_digests,
     bundle_rules_guard,
     bundle_skill_words,
@@ -1054,6 +1055,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "browser-build-environment": browser_build.judged,
+    "browser-rules-told-once": browser_rules.told_once,
     "bundle-doctrine-digested": bundle_digests.digested,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
     "bundle-github-rules-guarded": bundle_rules_guard.judged,
