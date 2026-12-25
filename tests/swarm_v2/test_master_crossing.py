@@ -15,7 +15,7 @@ from scripts.swarm_v2 import master_fence, masters
 from tests import sv2_mst04_cases as cases
 from tests.sv2_mst04_cases import ENGINEER, LEAD, LEAD_NAME, SECOND, SECOND_NAME, SLUG
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("live-master-messages-any-holder")]
+pytestmark = pytest.mark.unit
 
 HOLDER = f"eng-1@{SLUG}"
 TASK = "tasks/t1"
@@ -81,6 +81,7 @@ def line(writer: str, message: str) -> str:
     return f"{writer} messaged the holder of {TASK}, a task of yours, in message {message}; nothing to answer"
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_seat_two_reaches_a_holder_of_the_front_doors_phase_and_the_owner_gets_one_line(world: Any) -> None:
     sent = send(world, SECOND_NAME)
 
@@ -93,6 +94,7 @@ def test_seat_two_reaches_a_holder_of_the_front_doors_phase_and_the_owner_gets_o
     assert world.refusals() == 0
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_the_front_door_reaches_a_holder_of_seat_twos_phase(world: Any) -> None:
     other = "engineer@abcdef-0006"
     world.store.put_agent(SLUG, AgentRecord(other, "eng", "t2", pane_id="p-other", seat=f"eng-2@{SLUG}"))
@@ -106,12 +108,14 @@ def test_the_front_door_reaches_a_holder_of_seat_twos_phase(world: Any) -> None:
     assert (sender, fyi) == (LEAD_NAME, True)
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_the_owner_of_a_task_messages_its_holder_with_no_record_and_no_line(world: Any) -> None:
     send(world, LEAD_NAME)
 
     assert (recorded(world), lines(world)) == ([], [])
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_reply_a_say_and_a_replayed_say_reach_the_holder_and_are_recorded(world: Any) -> None:
     asked = inbox(world).send(HOLDER, SECOND, "Which spare port?")
     answer = {"op": "reply", "by": SECOND_NAME, "item": "i-reply", "args": {"id": asked.id, "text": "The spare one"}}
@@ -128,6 +132,7 @@ def test_a_reply_a_say_and_a_replayed_say_reach_the_holder_and_are_recorded(worl
     assert inbox(world).get(asked.id).state == "done"
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_an_item_handed_to_the_holders_seat_is_recorded(world: Any) -> None:
     asked = inbox(world).send("engineer@abcdef-0006", SECOND, "Look at the red round")
 
@@ -138,6 +143,7 @@ def test_an_item_handed_to_the_holders_seat_is_recorded(world: Any) -> None:
     assert lines(world) == [(SECOND_NAME, True, line(SECOND, asked.id))]
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_replayed_send_is_recorded_once(world: Any) -> None:
     send(world, SECOND_NAME)
 
@@ -148,6 +154,7 @@ def test_a_replayed_send_is_recorded_once(world: Any) -> None:
 
 
 @pytest.mark.parametrize("bare", ["slave", "slave-2"])
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_slave_writes_as_its_own_master(world: Any, bare: str) -> None:
     name = slave(world, bare)
 
@@ -159,6 +166,7 @@ def test_a_slave_writes_as_its_own_master(world: Any, bare: str) -> None:
     assert lines(world) == ([(name, True, line(SECOND, sent["id"]))] if crossed else [])
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_slave_whose_master_has_no_live_seat_is_refused_as_that_master(world: Any) -> None:
     third(world)
     name = slave(world, "slave-2")
@@ -171,6 +179,7 @@ def test_a_slave_whose_master_has_no_live_seat_is_refused_as_that_master(world: 
     assert (recorded(world), lines(world)) == ([], [])
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_slave_still_messages_every_master_and_every_other_slave(world: Any) -> None:
     third(world)
     name = slave(world, "slave-2")
@@ -182,6 +191,7 @@ def test_a_slave_still_messages_every_master_and_every_other_slave(world: Any) -
     assert world.refusals() == 0
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_master_without_a_live_seat_is_refused(world: Any) -> None:
     third(world)
     world.down(SECOND_NAME)
@@ -193,6 +203,7 @@ def test_a_master_without_a_live_seat_is_refused(world: Any) -> None:
     assert world.refusals() == 1
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_master_whose_seat_a_successor_took_is_refused(world: Any) -> None:
     third(world)
     world.store.seats.occupy(SECOND, world.store.names.next(SLUG, "master"), 2)
@@ -203,6 +214,7 @@ def test_a_master_whose_seat_a_successor_took_is_refused(world: Any) -> None:
     assert inbox(world).mailbox(ENGINEER) == []
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_master_another_one_replaced_while_it_was_silent_is_refused(world: Any) -> None:
     seat_fence.mark(world.redis, SLUG, SECOND_NAME, 1)
 
@@ -213,6 +225,7 @@ def test_a_master_another_one_replaced_while_it_was_silent_is_refused(world: Any
     assert (recorded(world), lines(world)) == ([], [])
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_live_master_is_still_refused_at_another_masters_slave(world: Any) -> None:
     name = third(world)
     slave(world, "slave-2")
@@ -222,6 +235,7 @@ def test_a_live_master_is_still_refused_at_another_masters_slave(world: Any) -> 
 
 
 @pytest.mark.parametrize("down", ["ledger", "inbox"])
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_record_that_fails_leaves_the_message_sent_and_a_fail_open_row(
     world: Any, monkeypatch: pytest.MonkeyPatch, down: str
 ) -> None:
@@ -250,6 +264,7 @@ def crossing(by: str, item: str = TASK) -> dict[str, str]:
     return {"op": "cross_message", "id": "cross-m1", "by": by, "item": item, "message": "m1"}
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_the_ledger_refuses_the_record_of_a_seat_that_is_not_live_or_no_master(world: Any) -> None:
     for by in (cases.FORMER, ENGINEER):
         assert world.write(crossing(by)) == {
@@ -260,6 +275,7 @@ def test_the_ledger_refuses_the_record_of_a_seat_that_is_not_live_or_no_master(w
     assert world.cross() == {}
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_the_ledger_refuses_the_record_of_a_task_it_does_not_hold(world: Any) -> None:
     assert world.write(crossing(SECOND_NAME, "tasks/none")) == {
         "accepted": False,
@@ -270,6 +286,7 @@ def test_the_ledger_refuses_the_record_of_a_task_it_does_not_hold(world: Any) ->
 @pytest.mark.parametrize(
     "changed", [{"by": "operator"}, {"by": 1}, {"item": "phases/p1"}, {"message": ""}, {"message": 1}, {"text": "x"}]
 )
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_a_malformed_record_is_rejected(changed: dict[str, Any]) -> None:
     core.check_op(crossing(SECOND_NAME))
 
@@ -277,6 +294,7 @@ def test_a_malformed_record_is_rejected(changed: dict[str, Any]) -> None:
         core.check_op(crossing(SECOND_NAME) | changed)
 
 
+@pytest.mark.feature("live-master-messages-any-holder")
 def test_the_client_names_the_record_after_the_message(monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[Any] = []
 
