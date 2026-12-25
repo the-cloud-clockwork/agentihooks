@@ -840,6 +840,32 @@ def test_the_list_of_another_seat_shows_a_passed_on_message_open_and_names_the_s
 
 
 @pytest.mark.feature("inbox-list-names-store")
+def test_a_message_passed_on_while_another_seat_is_listed_is_shown_once_and_open(
+    store: RedisStore, agent: AgentRecord, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import scope
+    from scripts.inbox import cli, relay
+
+    seat_other(store, "")
+    read, passed_on = InboxStore.inbox, list[str]()
+
+    def read_then_relay(self: InboxStore, address: str) -> list[Any]:
+        items = read(self, address)
+        if not passed_on:
+            with monkeypatch.context() as controller:
+                controller.setattr(scope, "member", lambda environ=None: "")
+                passed_on.extend(relay.relay(store.redis))
+        return items
+
+    with on_m1(store, agent.name, monkeypatch):
+        item = InboxStore(store.redis).send(agent.name, OTHER_SEAT, "contract")
+        monkeypatch.setattr(InboxStore, "inbox", read_then_relay)
+        assert cli.main(["inbox", "--of", OTHER_SEAT]) == 0
+    assert passed_on == [item.id]
+    assert capsys.readouterr().out == f"{item.id}\tpending\t{agent.name}\tcontract\n"
+
+
+@pytest.mark.feature("inbox-list-names-store")
 def test_the_list_of_a_hive_seat_reads_the_store_of_its_hive_from_the_workstation(
     store: RedisStore,
     mail: tuple[InboxStore, Any],
