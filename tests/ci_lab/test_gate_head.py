@@ -1,7 +1,7 @@
 import json
 import subprocess
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +13,7 @@ from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import HeadEvent
 from scripts.dep_manifest import _git
+from scripts.events import bus
 from scripts.github_app import GitAuthRefused
 from tests.ci_lab.test_promotion_gate import APP, Engine, Origin
 from tests.ci_lab.test_promotion_gate import engine as engine
@@ -25,7 +26,7 @@ LISTED = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": ["lint"]}})
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def recorded(**changes: Any) -> Delivery:
+def recorded(repo: str = REPO, **changes: Any) -> Delivery:
     """Return the bus delivery the receiver records for a completed check of the gate run."""
     run = {
         "name": "lab-authority",
@@ -37,7 +38,7 @@ def recorded(**changes: Any) -> Delivery:
     }
     payload = {
         "action": "completed",
-        "repository": {"html_url": REPO},
+        "repository": {"html_url": repo},
         "sender": {"login": APP},
         "check_run": run,
     }
@@ -67,10 +68,72 @@ def released(repo: Path) -> tuple[str, str]:
 def test_the_inbox_reads_the_passed_authority_check_as_a_gate_head_and_still_observes_it() -> None:
     delivery = recorded()
     seen: list[Mapping[str, Any]] = []
-    heads = scheduler.BusInbox(Consumer([delivery]), observe=seen.append).heads()
-    assert heads == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), f"gate/{HEAD_A}")]
+    inbox = scheduler.BusInbox(Consumer([delivery]), observe=seen.append)
+    assert inbox.heads() == [scheduler.Head(HeadEvent("gate", REPO, HEAD_A, "", APP, "completed"), f"gate/{HEAD_A}")]
     assert seen == [delivery.event.data]
+    assert not delivery.acked
+    inbox.confirm()
     assert delivery.acked
+
+
+@dataclass
+class Redelivering:
+    """A consumer that hands out every delivery neither acknowledged nor terminated again."""
+
+    deliveries: list[Delivery]
+    created: int | None = None
+
+    def fetch(self, batch: int, timeout_ms: int) -> list[bus.Delivery]:
+        return [delivery for delivery in self.deliveries if not (delivery.acked or delivery.termed)]
+
+
+def reading(engine: Engine, consumer: Redelivering) -> scheduler.Scheduler:
+    """Return a scheduler started on the engine's store that reads its heads from the consumer."""
+    lab, _ = engine.start()
+    lab.ports = replace(lab.ports, inbox=scheduler.BusInbox(consumer))
+    return lab
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_scheduler_that_ends_before_it_stores_a_gate_head_leaves_the_event_to_its_successor(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    delivery = recorded(f"file://{repo}", head_sha=head)
+    consumer = Redelivering([delivery])
+
+    def ended(*_: object) -> str:
+        raise KeyboardInterrupt
+
+    replaced = reading(engine, consumer)
+    monkeypatch.setattr(replaced, "_hold", ended)
+    with pytest.raises(KeyboardInterrupt):
+        replaced.tick(1000)
+    assert not delivery.acked
+    successor = reading(engine, consumer)
+    successor.tick(2000)
+    [run] = engine.runs()
+    grade = successor.grade(run)
+    assert grade is not None
+    assert (grade.head, delivery.acked) == (head, True)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_gate_event_that_comes_twice_makes_one_waiting_entry_and_one_grade(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    engine.quiet_ms = 500
+    consumer = Redelivering([recorded(f"file://{repo}", head_sha=head) for _ in range(2)])
+    lab = reading(engine, consumer)
+    lab.tick(1000)
+    assert engine.client.hlen(scheduler.WAITING) == 1
+    lab.tick(2000)
+    consumer.deliveries.append(recorded(f"file://{repo}", head_sha=head))
+    lab.tick(3000)
+    assert any(line.startswith("already graded ") for line in lab.tick(4000))
+    assert len(engine.runs()) == 1
+    assert all(delivery.acked for delivery in consumer.deliveries)
 
 
 @pytest.mark.feature("lab-gate-head-grade")
