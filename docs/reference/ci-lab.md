@@ -2641,10 +2641,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    its window, and one whose ask still runs is held until it answers, as before. A pass looks at up to
    twenty four heads whose window ended (`LOOKED_AT_PER_PASS`) and starts, retires or drops at most
    eight of them (`STARTS_PER_PASS`): the most urgent class first (hotfix, pull request, queue,
-   promotion, backfill) and, within a class, the head that has waited longest. A head still quiet or
-   held by a pause takes no place among those looked at; a head put back for its manifest fetch,
-   pending or unanswered, takes one of the twenty four but none of the eight, so the pass moves on to
-   the next waiting head instead of stalling on it. The other heads wait for a later pass, so every
+   promotion, backfill) and, within a class, a release gate head first and then the head that has
+   waited longest. A head still quiet or held by a pause takes no place among those looked at; a head
+   put back for its manifest fetch, pending or unanswered, takes one of the twenty four but none of
+   the eight, so the pass moves on to the next waiting head instead of stalling on it. A head whose
+   mutation units are already being prepared beside the pass takes neither. The other heads wait for a later pass, so every
    pass reaches steps 5 to 8 however many heads wait. A head's waiting entry stays in the hash while
    the head is checked and expanded, with the count of starts begun and not finished kept in it: a
    scheduler stopped or killed while it checks or expands the head finds it still waiting on the next
@@ -3780,7 +3781,7 @@ of `feature-map.json`.
 | A merge group runs every batch | A clause of `interaction.full_reason` holds, or the entries' changes invalidate every test | Run the [clause check](#check-which-clause-a-merge-group-took). When it prints `None`, either the `cache` clause held, which the script does not evaluate, or an entry changes a global input `dep_manifest.global_input` names, such as `pyproject.toml`, `.github/test-requirements.lock`, `.test_durations` or a `.py` file outside `hooks/`, `scripts/` and `tests/`, or a `tests/` module whose name does not start with `test_`; `git diff --name-only <base> <head>` names the files. The `cache` clause holds when more than half the manifest's tests sit in batches whose key has no stored verdict, as on a new or emptied store |
 | A merge group's `unit` job holds no test units and passes | No entry changes a file a manifest test reads, as in a group of documentation changes, and no entry adds a test module the manifest does not list | `git diff --name-only <base> <head>`; the result is expected |
 | A merge group runs tests no entry touches | A batch runs whole when it holds one invalidated test, and an entry that changes a global input of the manifest, such as `.github/test-requirements.lock`, invalidates every test | The batch's members in the unit, and each entry's changes |
-| The log repeats `holding <head>: <error>` | A manifest fetch is still running or GitHub did not answer it | The manifest paragraph above describes both holds |
+| The log repeats `holding <head>: <error>` | A manifest fetch is still running or GitHub did not answer it, or the head's mutation units are still prepared | The manifest paragraph above describes the first two holds, [Mutation units](#mutation-units) the third |
 
 ### Mutation units
 
@@ -3790,7 +3791,18 @@ test merge when the grade has one, diffed against that merge's first parent, els
 its base, the commit and base the worker's mutation executor runs them on. `MirrorExpander._mutation` cuts it with `tempfile.mkdtemp` under
 `CI_LAB_MIRROR_STORE` and `git worktree add` from the repository's store, and removes it with
 `shutil.rmtree` and `git worktree prune` when expansion ends, also when it raises; the rest of
-expansion still reads the mirror with `git ls-tree` and `git show`:
+expansion still reads the mirror with `git ls-tree` and `git show`.
+
+The service prepares the units of a hotfix or ordinary pull request head beside its pass, since they
+take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
+a time on its own thread, the most urgent class first, and computes the stats keys in a child process
+(`python -m scripts.ci_lab.mutation_build`), whose memory, about 1.2 GiB at its peak, is given back
+when it ends. Until the units are there the head keeps waiting and each pass prints
+`holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
+merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
+newer head took the lane, never begins, and a build that ends the process counts as an unfinished
+start (`CUT_SHORT_STARTS`). Plant, promotion and backfill heads still build theirs inside the pass.
+The jobs and their units:
 
 | Job | Units |
 |---|---|
