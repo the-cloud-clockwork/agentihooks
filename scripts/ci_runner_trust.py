@@ -451,6 +451,22 @@ def _reached(workflows: dict[str, dict[Any, Any]]) -> dict[str, set[str]]:
     return reached
 
 
+def _stays_hosted(job: dict[Any, Any]) -> bool:
+    uses = job.get("uses", "")
+    return uses == LOADER or uses.startswith("./.github/workflows/") or _trusted_runner(job, None)
+
+
+def _outside_problems(workflows: dict[str, dict[Any, Any]], reached: dict[str, set[str]]) -> list[str]:
+    return [
+        f"{file}/{name}: an outside pull request or account can start it through {unproven}, "
+        "which the choice of runner cannot tell apart, so it stays on a hosted runner"
+        for file, workflow in workflows.items()
+        if (unproven := ", ".join(sorted(reached[file] - PROVEN_EVENTS)))
+        for name, job in workflow.get("jobs", {}).items()
+        if not _stays_hosted(job)
+    ]
+
+
 def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[str]:
     if actors is not None:
         validate_actors(actors)
@@ -464,22 +480,15 @@ def check(workflows: dict[str, dict[Any, Any]], actors: object = None) -> list[s
             problems.append("runner-trust.yml: runner trust loader may not override protected actor data")
     problems.extend(_executor_problems(workflows))
     reached = _reached(workflows)
+    problems.extend(_outside_problems(workflows, reached))
     targeted = {file for file, events in reached.items() if "pull_request_target" in events}
     for file, workflow in workflows.items():
         jobs = workflow.get("jobs", {})
-        unproven = ", ".join(sorted(reached[file] - PROVEN_EVENTS))
         for name, job in jobs.items():
             uses = job.get("uses", "")
-            local = uses.startswith("./.github/workflows/")
-            if unproven and uses != LOADER and not local and not _trusted_runner(job, None):
-                problems.append(
-                    f"{file}/{name}: an outside pull request or account can start it through {unproven}, "
-                    "which the choice of runner cannot tell apart, so it stays on a hosted runner"
-                )
-                continue
             if uses == LOADER or (_executor_job(file, job) and file not in targeted):
                 continue
-            if local:
+            if uses.startswith("./.github/workflows/"):
                 if Path(uses).name not in workflows:
                     problems.append(f"{file}/{name}: runner trust cannot resolve local workflow {uses}")
                 continue
