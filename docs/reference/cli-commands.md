@@ -1992,8 +1992,8 @@ agentihooks swarm-key agentihooks:swarm:<slug>:tick-lock --life   # milliseconds
 | Stream | An array of id and entry pairs, oldest first |
 
 A value that holds JSON as text is printed as that JSON, so `jq` reads it without a second pass. A key named for a
-login, a credential, a secret, a password or a token is refused, and so is one whose content holds a credential. What a field such
-as `token` holds is printed as `[hidden]`.
+login, a credential, a secret, a password or a token is refused, and so is one whose content holds a credential. What
+a field such as `token` holds is printed as `[hidden]`.
 
 It exits 0 with the value, 1 when nothing is kept under the key or the field, and 2 when it refuses or the store does
 not answer. It lists no names: read the guide of the feature for the name of its key.

@@ -10,7 +10,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from hooks import secrets
 from scripts.events.config import CREATE_ENV
@@ -57,9 +57,9 @@ def opened(value: Any, name: str = "") -> Any:
     if value and not isinstance(value, (bool, int, float)) and PRIVATE_FIELD.fullmatch(name):
         return HIDDEN
     if isinstance(value, dict):
-        return {str(field): opened(held, str(field)) for field, held in value.items()}
+        return {str(field): opened(held, str(field)) for field, held in cast(dict[Any, Any], value).items()}
     if isinstance(value, (list, tuple)):
-        return [opened(held) for held in value]
+        return [opened(held) for held in cast(list[Any], value)]
     return value
 
 
