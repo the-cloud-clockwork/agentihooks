@@ -240,6 +240,41 @@ def test_a_cron_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
     assert run(capsys, cli.cron, ["list"])[1] == []
 
 
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_timer_on_a_seat_of_a_swarm_lives_in_its_seat_cron_document(
+    capsys: pytest.CaptureFixture[str], scheduler: Any
+) -> None:
+    from scripts.swarm import seat_crons
+    from scripts.swarm.store import RedisStore
+
+    _, made, _ = run(capsys, cli.timer, ["add", "--in", "5m", "--seat", "slave@sw", "look", "again"])
+    assert made is not None
+    swarm = seat_crons.document(RedisStore(scheduler.state.redis), "sw")
+    assert [view["id"] for view in commands.entries(swarm, "timer")] == [made["id"]]
+    assert commands.entries(scheduler, "timer") == []
+    assert run(capsys, cli.timer, ["list"])[1] == [made]
+    assert run(capsys, cli.timer, ["cancel", made["id"]])[1] == {**made, "state": "cancelled"}
+    assert run(capsys, cli.timer, ["list"])[1] == []
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+def test_a_swarm_store_that_does_not_answer_leaves_the_timers_of_this_computer_in_reach(
+    capsys: pytest.CaptureFixture[str], scheduler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.store import Unreachable
+
+    def down(state: object) -> None:
+        raise Unreachable("the swarm store is down")
+
+    monkeypatch.setattr(commands, "swarm_store", down, raising=False)
+    code, made, err = run(capsys, cli.timer, ["add", "--in", "5m", "--seat", "master@sw", "look", "again"])
+    assert code == 0 and made is not None
+    assert "the swarm store is down" in err
+    assert [view["id"] for view in commands.entries(scheduler, "timer")] == [made["id"]]
+    assert run(capsys, cli.timer, ["list"])[1] == [made]
+    assert run(capsys, cli.timer, ["cancel", made["id"]])[:2] == (0, {**made, "state": "cancelled"})
+
+
 @pytest.mark.parametrize(("command", "prog"), [(cli.timer, "timer"), (cli.stopwatch, "stopwatch"), (cli.cron, "cron")])
 def test_help_names_the_command_and_every_target(capsys, command, prog):
     with pytest.raises(SystemExit):
