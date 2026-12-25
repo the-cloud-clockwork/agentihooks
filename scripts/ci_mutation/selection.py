@@ -23,6 +23,7 @@ from scripts.ci_cpu_quota import quota_cpus
 from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
+from scripts.ci_mutation.links import restore_links
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
@@ -379,15 +380,6 @@ def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> li
         if failed := [process.exitcode for process, _ in processes if process.exitcode != 0]:
             raise SystemExit(failed[0])
         return sorted({test for _, output in processes for test in json.loads(output.read_text())})
-
-
-def restore_links() -> None:
-    """Make each file under mutants/ whose source is a link that link again, since mutmut copies what a link names."""
-    for path in list(Path("mutants").rglob("*")):
-        source = path.relative_to("mutants")
-        if source.is_symlink() and path.is_file() and not path.is_symlink():
-            path.unlink()
-            path.symlink_to(source.readlink())
 
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
