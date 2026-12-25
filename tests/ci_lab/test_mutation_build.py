@@ -250,3 +250,25 @@ def test_heads_whose_units_are_already_being_prepared_take_no_place_among_the_he
         run.push(head, lane=f"lane-{number:02}", event="pull_request")
     run.tick(1000)
     assert [grade.head for grade in run.grades()] == ([heads[-1]] if graded else [])
+
+
+@pytest.mark.feature("lab-mutation-build-off-pass")
+@pytest.mark.parametrize("fault", ["", "in place", "oldest first"])
+def test_the_registered_check_fails_once_a_gate_waits_behind_the_preparation_of_an_agent_branch(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import lab_mutation_beside
+    from scripts.swarm import fresh_proof
+
+    def in_place(
+        builds: mutation_build.Builds, request: GradeRequest, build: Callable[[mutation_build.Stats], object]
+    ) -> object:
+        return build(mutation_build.in_place)
+
+    monkeypatch.setattr(lab_mutation_beside, "WAIT_S", 0.1)
+    if fault == "in place":
+        monkeypatch.setattr(mutation_build.Builds, "prepare", in_place)
+    if fault == "oldest first":
+        monkeypatch.setattr(scheduler, "_urgency", lambda entry: json.loads(entry[1])["since"])
+    assert lab_mutation_beside.kept() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-mutation-beside"] is lab_mutation_beside.kept
