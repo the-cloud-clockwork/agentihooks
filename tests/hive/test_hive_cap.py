@@ -22,7 +22,7 @@ from tests.swarm.test_events_placement import rig as rig
 from tests.swarm.test_expert_mission import GOOD
 from tests.swarm.test_readiness import NOW, SLUG, doc, snapshot, task
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")]
+pytestmark = pytest.mark.unit
 
 PLAIN = [task("plain")]
 
@@ -79,6 +79,7 @@ def hives(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any
         each.bus.close()
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 @pytest.mark.parametrize("cap", [0, 2])
 def test_a_hive_at_its_limit_leaves_the_offer_and_the_hive_with_a_slot_starts_it_at_once(
     hives: Any, capsys: pytest.CaptureFixture[str], cap: int
@@ -96,6 +97,7 @@ def test_a_hive_at_its_limit_leaves_the_offer_and_the_hive_with_a_slot_starts_it
     assert "refused" not in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_hive_one_below_its_limit_takes_the_offer(hives: Any) -> None:
     found = hives(hive_a=2)
     found.works("hive-a")
@@ -106,6 +108,7 @@ def test_a_hive_one_below_its_limit_takes_the_offer(hives: Any) -> None:
     assert found.run("hive-a") == ["held"]
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it(hives: Any) -> None:
     found = hives()
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": 6_000})
@@ -116,6 +119,7 @@ def test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it(hives: 
     found.store.agents.assert_not_called()
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_launch_that_fills_the_hive_stops_the_next_lane_of_the_same_pass(hives: Any) -> None:
     found = hives(hive_a=1)
     found.offer([task("plain"), task("check", lane="ci")])
@@ -127,6 +131,7 @@ def test_a_launch_that_fills_the_hive_stops_the_next_lane_of_the_same_pass(hives
     assert left.take(0).event.key == "check"
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_the_lanes_of_a_pass_share_one_agent_list_per_swarm(hives: Any) -> None:
     found = hives(hive_a=5)
     found.max_agents = 50
@@ -137,6 +142,7 @@ def test_the_lanes_of_a_pass_share_one_agent_list_per_swarm(hives: Any) -> None:
     assert found.store.agents.call_count == 2
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_root_takes_only_the_task_no_other_hive_may_run_once_its_last_slots_are_kept(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -153,6 +159,7 @@ def test_root_takes_only_the_task_no_other_hive_may_run_once_its_last_slots_are_
     assert "refused" not in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_root_counts_its_open_sessions_outside_the_swarms(hives: Any) -> None:
     found = hives(root=1)
     found.reading = {**found.reading, "sessions": {"claude": ["the operator's own"]}}
@@ -163,6 +170,7 @@ def test_root_counts_its_open_sessions_outside_the_swarms(hives: Any) -> None:
     assert found.run(ROOT) == ["started"]
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes(
     hives: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -186,6 +194,7 @@ def test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes(
     assert kept() == 0
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=1)
     found.rig.admitter.count_waiting()
@@ -193,6 +202,7 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs(
     hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
