@@ -313,8 +313,8 @@ class Admission:
             return _Offered(answer={hive_admission.HELD: older})
         admitted = self._held(offer)
         if admitted:
-            live = self._active(slug, admitted)
-            if live and pod_owner.asked(admitted, request):
+            live, own = self._active(slug, admitted), pod_owner.asked(admitted, request)
+            if live and own:
                 return _Offered(answer=admitted)
             if live:
                 refused(slug, request, f"already admitted to hive {admitted['hive']}")
