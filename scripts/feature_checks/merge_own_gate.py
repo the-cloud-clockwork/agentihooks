@@ -14,7 +14,7 @@ def _answer(job: str, conclusion: str | None) -> dict[str, Any]:
     workflow = {"id": "W", "name": "CI", "resourcePath": "/o/r/actions/workflows/ci.yml"}
     suite = {"workflowRun": {"databaseId": 1, "event": "pull_request", "workflow": workflow}}
     check = {"databaseId": 1, "name": job, "conclusion": conclusion, "isRequired": False, "checkSuite": suite}
-    commit = {
+    commit: dict[str, Any] = {
         "id": "commit",
         "oid": HEAD,
         "committedDate": "2026-12-25T01:00:00Z",
