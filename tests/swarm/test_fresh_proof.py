@@ -82,9 +82,11 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.feature_checks import chart_refuses_redis
     from scripts.hive import hive_state, join_report, master_services, registry
+    from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
+    from tests.scheduler.test_holder_check import dispatched
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
     from tests.swarm.test_fresh_checks import (
         RUNNER_TABLE,
@@ -110,6 +112,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
+    dispatched(swarm, "probe", Holder("vm", "master@probe"))
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
     live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
     rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
