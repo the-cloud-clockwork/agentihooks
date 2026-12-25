@@ -3,6 +3,7 @@ installed list command on a made up hive whose own store holds only the copy tha
 
 import io
 from contextlib import redirect_stderr, redirect_stdout
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 SEAT = "ci-1@probe"
@@ -42,7 +43,7 @@ def _listed(refused: str = "") -> tuple[int, str, list[str]]:
         redirect_stdout(out),
         redirect_stderr(err),
     ):
-        code = cli.main(["inbox", "--of", SEAT])
+        code = cast(Any, cli).main(["inbox", "--of", SEAT])
     return code, out.getvalue(), err.getvalue().splitlines()
 
 
