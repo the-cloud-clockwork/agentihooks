@@ -124,6 +124,8 @@ def _completed(payload: Mapping[str, Any]) -> CheckEvent:
         "app": {"slug": run["app"]["slug"]},
         "output": {"summary": run["output"]["summary"]},
     }
+    if run["name"] == GATE_JOB:
+        check["details_url"] = run.get("details_url")
     delivery = {"action": COMPLETED, "repository": {"html_url": repo}, "check_run": check}
     return CheckEvent(repo, run["head_sha"], payload["sender"]["login"], delivery)
 
