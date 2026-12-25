@@ -60,16 +60,16 @@ def test_the_grader_accepts_the_repository_gate_with_the_queue_ratchet_and_refus
     base = _workflows()
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
-    [step, *rest] = gate["steps"]
-    plain = [{**step, "run": step["run"].replace(*reversed(ci_reuse.QUEUE_RATCHET_REQUIRED))}, *rest]
-    base["test.yml"]["jobs"]["gate-required"]["steps"] = plain
-    gate["steps"] = plain
+    [*late, step] = gate["steps"]
+    plain = [{**step, "run": step["run"].replace(*reversed(ci_reuse.QUEUE_RATCHET_REQUIRED))}]
+    base["test.yml"]["jobs"]["gate-required"]["steps"] = [*late, *plain]
+    gate["steps"] = [*late, *plain]
     if rendering == "ratchet":
-        gate["steps"] = ci_reuse.queue_ratchet_required(plain)
+        gate["steps"] = [*late, *ci_reuse.queue_ratchet_required(plain)]
     elif rendering == "pull request list":
         run = plain[0]["run"].replace('["select", "collect",', '["select", "coverage-ratchet", "collect",', 1)
         assert run != plain[0]["run"]
-        gate["steps"] = [{**plain[0], "run": run}, *rest]
+        gate["steps"] = [*late, {**plain[0], "run": run}]
     unchanged = gate_protected.grade(base, {}, copy.deepcopy(base), {})
     problems = gate_protected.grade(base, {}, head, {})
     assert STEPS not in unchanged

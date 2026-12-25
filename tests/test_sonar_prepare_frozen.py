@@ -33,7 +33,7 @@ def _rendering_inputs(preparation_candidates: dict[str, str]) -> tuple[dict[str,
 
     candidate = runpy.run_path(str(ROOT / ci_frozen.CANDIDATES / preparation_candidates["scripts/ci_reuse.py"]))
     gate = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["gate-required"]
-    steps = gate["steps"]
+    steps = gate["steps"][-1:]
     if "sonar-prepare" in gate["needs"]:
         steps = candidate["sonar_preparation"](steps, reverse=True)
         assert steps is not None

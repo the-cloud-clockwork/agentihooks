@@ -1028,8 +1028,8 @@ def test_coverage_ratchet_refuses_a_base_without_its_grader(tmp_path):
 @pytest.mark.parametrize("unit", ["success", "failure", "skipped", "cancelled", "pending"])
 @pytest.mark.parametrize("lint", ["success", "failure", "skipped", "cancelled", "pending"])
 def test_required_gate_rejects_every_non_success_result(unit, lint):
-    step = _workflow()["jobs"]["gate-required"]["steps"][0]
-    assert step["env"]["NEEDS"] == "${{ toJSON(needs) }}"
+    step = _workflow()["jobs"]["gate-required"]["steps"][-1]
+    assert step["env"]["NEEDS"] == "${{ steps.current-lab-verdict.outputs.needs || toJSON(needs) }}"
     env = dict(os.environ, NEEDS=json.dumps({"unit": {"result": unit}, "lint": {"result": lint}}))
     result = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
     assert (result.returncode == 0) == (unit == lint == "success"), result.stdout + result.stderr
@@ -1045,7 +1045,7 @@ def test_required_gate_is_red_when_the_durations_lookup_did_not_succeed(duration
     assert producer in gate["needs"]
     needs = {producer: {"result": durations}, "unit": {"result": "skipped" if durations != "success" else "success"}}
     env = dict(os.environ, NEEDS=json.dumps(needs), MUTATION="false")
-    result = subprocess.run(["bash", "-e", "-c", gate["steps"][0]["run"]], env=env, capture_output=True, text=True)
+    result = subprocess.run(["bash", "-e", "-c", gate["steps"][-1]["run"]], env=env, capture_output=True, text=True)
     assert (result.returncode == 0) == (durations == "success"), result.stdout + result.stderr
 
 
@@ -1055,7 +1055,7 @@ def test_required_gate_is_red_when_the_durations_lookup_did_not_succeed(duration
 def test_required_gate_is_red_unless_mutation_passed_or_was_not_due(job, mutation, expected):
     jobs = _workflow()["jobs"]
     gate = jobs["gate-required"]
-    step = gate["steps"][0]
+    step = gate["steps"][-1]
     assert job in gate["needs"]
     assert jobs[job]["if"].startswith("${{")
     assert step["env"]["MUTATION"] == (
@@ -1077,7 +1077,7 @@ def test_required_gate_is_red_unless_mutation_passed_or_was_not_due(job, mutatio
 def test_required_gate_accepts_a_skipped_chart_proof_only_when_its_path_rule_said_not_due(due_job, kind, due):
     jobs = _workflow()["jobs"]
     gate = jobs["gate-required"]
-    step = gate["steps"][0]
+    step = gate["steps"][-1]
     assert {"kind-due", "helm-kind"} <= set(gate["needs"])
     assert jobs["helm-kind"]["needs"] == "kind-due"
     assert jobs["helm-kind"]["if"] in (
@@ -1187,7 +1187,7 @@ def test_unit_and_lint_run_on_every_event_and_feed_the_required_gate() -> None:
         )
 
         assert all("steps.lookup" not in step.get("if", "") for step in job["steps"])
-    step = jobs["gate-required"]["steps"][0]
+    step = jobs["gate-required"]["steps"][-1]
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env=dict(os.environ, NEEDS=json.dumps({"unit": {"result": "success"}, "lint": {"result": "success"}})),

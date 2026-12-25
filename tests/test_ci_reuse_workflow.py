@@ -30,7 +30,7 @@ def test_queue_suites_use_a_precise_reuse_condition() -> None:
 @pytest.mark.parametrize("source_run", ["12345", ""])
 def test_required_gate_reuses_only_complete_queue_evidence(event, reuse_result, baseline_result, source_run):
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    step = jobs["gate-required"]["steps"][0]
+    step = jobs["gate-required"]["steps"][-1]
     needs = {name: {"result": "skipped"} for name in jobs["gate-required"]["needs"]}
     needs["reuse"] = {"result": reuse_result, "outputs": {"reused": "true", "run": source_run}}
     needs["queue-baseline"] = {"result": baseline_result}
@@ -51,7 +51,7 @@ GATE_NEEDS = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["
 @pytest.mark.parametrize("failed", GATE_NEEDS)
 def test_a_reused_queue_rejects_failed_or_executed_suites(failed, result):
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    step = jobs["gate-required"]["steps"][0]
+    step = jobs["gate-required"]["steps"][-1]
     needs = {name: {"result": "skipped"} for name in jobs["gate-required"]["needs"]}
     needs["reuse"] = {"result": "success", "outputs": {"reused": "true", "run": "12345"}}
     needs["queue-baseline"] = {"result": "success"}

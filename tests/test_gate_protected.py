@@ -1112,7 +1112,7 @@ def test_the_repository_aggregator_rendered_for_the_lab_grades_green() -> None:
     workflows = ci_wiring.load(_ROOT)
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ci_runner_trust.ACTORS).read_text())
-    step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = workflows["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     assert step["run"].count(ci_reuse.GATE_LAB_VERDICT + _QUEUE_TIER_OPENING) == 1
     assert gate_protected.grade(workflows, config, workflows, config, actors) == []
 
@@ -1492,8 +1492,8 @@ def test_the_tests_gate_may_start_requiring_the_postgres_scenario_on_pull_reques
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = ci_reuse.postgres_required(gate["steps"])
-    assert '"sonar", "writer-lock"]' in gate["steps"][0]["run"]
+    gate["steps"][-1:] = ci_reuse.postgres_required(gate["steps"][-1:])
+    assert '"sonar", "writer-lock"]' in gate["steps"][-1]["run"]
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
     assert gate_protected.grade(base, config, head, config, policy) == []
@@ -1505,25 +1505,25 @@ def test_the_tests_gate_may_skip_sonar_when_selection_marks_the_pull_request_tes
 
     head = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = head["test.yml"]["jobs"]["gate-required"]
-    steps = gate["steps"]
+    steps = gate["steps"][-1:]
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
     base = copy.deepcopy(head)
     del base["test.yml"]["jobs"]["select"]["outputs"]["sonar"]
     base_gate = base["test.yml"]["jobs"]["gate-required"]
-    base_gate["steps"] = copy.deepcopy(steps)
-    step = base_gate["steps"][0]
+    base_gate["steps"][-1:] = copy.deepcopy(steps)
+    step = base_gate["steps"][-1]
     for old, new in reversed(ci_reuse.TEST_ONLY_SONAR):
         step["run"] = step["run"].replace(new, old)
-    assert ci_reuse.test_only_sonar(base_gate["steps"]) == steps
-    assert '- (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)' in gate["steps"][0]["run"]
+    assert ci_reuse.test_only_sonar(base_gate["steps"][-1:]) == steps
+    assert '- (if .select.outputs.sonar == "skip" then ["sonar"] else [] end)' in gate["steps"][-1]["run"]
     if "sonar-prepare" in gate["needs"]:
-        prepared = ci_reuse.sonar_preparation(base_gate["steps"])
+        prepared = ci_reuse.sonar_preparation(base_gate["steps"][-1:])
         assert prepared is not None
-        base_gate["steps"] = prepared
+        base_gate["steps"][-1:] = prepared
     if weakened:
-        gate["steps"][0]["run"] = gate["steps"][0]["run"].replace('"skip"', '"skip" or true')
+        gate["steps"][-1]["run"] = gate["steps"][-1]["run"].replace('"skip"', '"skip" or true')
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
     problems = gate_protected.grade(base, config, head, config, policy)
@@ -1538,10 +1538,10 @@ def test_the_tests_gate_may_require_ledger_load_when_selection_marks_a_ledger_se
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["select"]["outputs"]["ledger"] = "${{ steps.select.outputs.ledger }}"
     gate = head["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = ci_reuse.ledger_required(gate["steps"])
-    assert '+ (if .select.outputs.ledger == "run" then ["ledger-load"] else [] end)' in gate["steps"][0]["run"]
+    gate["steps"][-1:] = ci_reuse.ledger_required(gate["steps"][-1:])
+    assert '+ (if .select.outputs.ledger == "run" then ["ledger-load"] else [] end)' in gate["steps"][-1]["run"]
     if weakened:
-        gate["steps"][0]["run"] = gate["steps"][0]["run"].replace('["ledger-load"] else []', "[] else []")
+        gate["steps"][-1]["run"] = gate["steps"][-1]["run"].replace('["ledger-load"] else []', "[] else []")
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
     problems = gate_protected.grade(base, config, head, config, policy)
@@ -1553,14 +1553,14 @@ def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_dr
 
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = base["test.yml"]["jobs"]["gate-required"]
-    steps = gate["steps"]
+    steps = gate["steps"][-1:]
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
     assert ci_reuse.TEST_ONLY_SONAR[0][1] in steps[0]["run"]
-    assert ci_reuse.POSTGRES_REQUIRED[1] in gate["steps"][0]["run"]
+    assert ci_reuse.POSTGRES_REQUIRED[1] in gate["steps"][-1]["run"]
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = step["run"].replace(ci_reuse.POSTGRES_REQUIRED[1], ci_reuse.POSTGRES_REQUIRED[0])
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -1709,11 +1709,11 @@ fi
 @pytest.mark.parametrize("diagnostic", [False, True])
 def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
     base = ci_wiring.load(_ROOT)
-    legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    legacy = base["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     legacy["run"] = _without_forwarded_stats(legacy["run"])
     head = copy.deepcopy(base)
     if diagnostic:
-        step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+        step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
         step["run"] = _SELECTION_DIAGNOSTIC + step["run"]
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -2579,7 +2579,7 @@ def _with_forwarded_stats(run):
 def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
     base = ci_wiring.load(_ROOT)
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_forwarded_stats(step["run"])
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -2617,7 +2617,7 @@ def _with_collected_stats(run: str) -> str:
 def test_the_required_gate_accepts_a_stats_skip_when_the_plan_collected() -> None:
     base = ci_wiring.load(_ROOT)
     head = copy.deepcopy(base)
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_collected_stats(step["run"])
     config = json.loads((_ROOT / ci_wiring.CONFIG).read_text())
     actors = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())

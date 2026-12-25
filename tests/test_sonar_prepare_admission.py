@@ -106,7 +106,7 @@ def test_preparation_does_not_allow_removing_an_existing_producer(protected_stat
 @pytest.mark.parametrize("fault", ["only-required", "only-skip", "wrong-name", "failure", "unrelated"])
 def test_only_the_complete_exact_preparation_body_is_admitted(protected_state: State, fault: str) -> None:
     head = _prepared(protected_state[0])
-    step = head["test.yml"]["jobs"]["gate-required"]["steps"][0]
+    step = head["test.yml"]["jobs"]["gate-required"]["steps"][-1]
     run = step["run"]
     if fault == "only-required":
         run = run.replace(SKIPPED, "", 1)
@@ -153,7 +153,7 @@ def test_preparation_does_not_relax_other_protected_fields(protected_state: Stat
 
 @pytest.mark.feature("sonar-preparation-protected-admission")
 def test_the_active_preparation_transform_keeps_its_inputs_and_round_trip(protected_state: State) -> None:
-    steps = _prepared(protected_state[0])["test.yml"]["jobs"]["gate-required"]["steps"]
+    steps = _prepared(protected_state[0])["test.yml"]["jobs"]["gate-required"]["steps"][-1:]
     original = deepcopy(steps)
     plain = getattr(ci_reuse, "sonar_preparation")(steps, reverse=True)
     assert plain is not None

@@ -85,8 +85,9 @@ def test_required_summary_writes_current_artifact_counts_even_after_gate_failure
 def test_test_summary_never_delays_required_grading():
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     gate = jobs["gate-required"]
-    assert len(gate["steps"]) == 1, "Required grading must not check out or download summary artifacts"
-    assert gate["steps"][0]["name"] == "Require every gate to succeed"
+    downloads = [step for step in gate["steps"] if "download-artifact" in step.get("uses", "")]
+    assert downloads == [], "Required grading must not download summary artifacts"
+    assert gate["steps"][-1]["name"] == "Require every gate to succeed"
     summary = jobs["test-summary"]
     assert summary["if"] == "${{ always() }}"
     assert set(summary["needs"]) == {"unit", "unit-selected"}
