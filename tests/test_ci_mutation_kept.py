@@ -343,6 +343,12 @@ def test_a_red_gate_on_dev_hands_its_rows_on(store: Store, event: str) -> None:
     }
 
 
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_mutation_run_of_its_own_on_dev_hands_its_rows_on(store: Store) -> None:
+    store.add(packed(ENTRY), event="workflow_dispatch", path=".github/workflows/proofs.yml")
+    assert kept.load(REPOSITORY, {"scripts/a.py": "key"}) == {"scripts/a.py": ENTRY["key"]["rows"]}
+
+
 @pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.parametrize(
     "changed",
@@ -351,7 +357,12 @@ def test_a_red_gate_on_dev_hands_its_rows_on(store: Store, event: str) -> None:
         {"event": "pull_request_target"},
         {"head_branch": "feature"},
         {"status": "in_progress"},
-        {"path": ".github/workflows/proofs.yml"},
+        {"path": ".github/workflows/lab-check.yml"},
+        {"path": ".github/workflows/proofs.yml", "event": "push"},
+        {"path": ".github/workflows/proofs.yml", "event": "pull_request"},
+        {"path": ".github/workflows/proofs.yml", "head_branch": "feature"},
+        {"path": ".github/workflows/proofs.yml", "status": "in_progress"},
+        {"path": ".github/workflows/proofs.yml", "repository": {"full_name": "fork/repo"}},
         {"repository": {"full_name": "fork/repo"}},
     ],
 )
