@@ -253,7 +253,9 @@ def test_a_long_field_that_grows_shrinks_and_goes_is_followed(
 ) -> None:
     monkeypatch.setattr(record_layout, "PIECE", 10)
     for value in ("a" * 35, "b" * 95, "c" * 15, "short", "d" * 45, None):
-        change = ("hdel", (f"{KEY}-agents", name), {}) if value is None else ("hset", (f"{KEY}-agents", name, value), {})
+        change = (
+            ("hdel", (f"{KEY}-agents", name), {}) if value is None else ("hset", (f"{KEY}-agents", name, value), {})
+        )
         store.transact([change])
         agents.pop(name, None)
         agents |= {} if value is None else {name: value}
