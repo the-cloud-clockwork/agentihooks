@@ -14,12 +14,13 @@ from tests.swarm.test_ready import GREEN, URL, env, merging, tmp_path
 _fixture = env, merging, tmp_path
 GATE = "Gate — Required"
 NAMED = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Lint"}]}}]
-RUNNING = [("Python tests", None), (GATE, None)]
-MISSING: list[tuple[str, str | None]] = []
-RED = [("Python tests", "FAILURE"), (GATE, "FAILURE")]
-SKIPPED = [("Python tests", "SUCCESS"), (GATE, "SKIPPED")]
-CANCELLED = [("Python tests", "SUCCESS"), (GATE, "CANCELLED")]
-PASSED = [("Python tests", "SUCCESS"), (GATE, "SUCCESS")]
+Jobs = list[tuple[str, str | None]]
+RUNNING: Jobs = [("Python tests", None), (GATE, None)]
+MISSING: Jobs = []
+RED: Jobs = [("Python tests", "FAILURE"), (GATE, "FAILURE")]
+SKIPPED: Jobs = [("Python tests", "SUCCESS"), (GATE, "SKIPPED")]
+CANCELLED: Jobs = [("Python tests", "SUCCESS"), (GATE, "CANCELLED")]
+PASSED: Jobs = [("Python tests", "SUCCESS"), (GATE, "SUCCESS")]
 OWN = f"the repository's own gate {GATE}"
 
 
@@ -34,7 +35,7 @@ class Repository(GitHub):
 
     def __init__(
         self,
-        rounds: list[list[tuple[str, str | None]]],
+        rounds: list[Jobs],
         gate: str = GATE,
         rules: list[dict[str, Any]] | None = None,
         rollup: bool = True,
@@ -108,7 +109,7 @@ HELD = [
 @pytest.mark.parametrize("queue", [None, {"id": "MQ_dev"}], ids=["squash", "queue"])
 @pytest.mark.parametrize("jobs, why", HELD)
 def test_a_declared_gate_that_is_not_green_holds_the_merge_and_says_why(
-    jobs: list[tuple[str, str | None]], why: str, queue: dict[str, str] | None
+    jobs: Jobs, why: str, queue: dict[str, str] | None
 ) -> None:
     github = Repository([jobs], queue=queue)
     with pytest.raises(SwarmError) as caught:
@@ -158,7 +159,7 @@ def test_rules_that_name_a_required_check_are_graded_without_the_declared_gate()
 @pytest.mark.feature("merge-pass-declared-gate")
 @pytest.mark.parametrize("jobs, why", HELD)
 def test_the_merge_pass_keeps_the_task_while_the_declared_gate_holds_the_merge(
-    merging: SimpleNamespace, jobs: list[tuple[str, str | None]], why: str
+    merging: SimpleNamespace, jobs: Jobs, why: str
 ) -> None:
     merging.pulls[URL] = GREEN
     github = Repository([jobs])
