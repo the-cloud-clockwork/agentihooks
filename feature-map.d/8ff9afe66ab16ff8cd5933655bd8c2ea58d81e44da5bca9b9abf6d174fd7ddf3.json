@@ -1,0 +1,12 @@
+{
+  "id": "open-mail-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-mail-flood",
+  "behaviour": "Listing a mailbox and every pass that needs only its open messages read no closed message from the store, however many the seat's list holds; agentihooks msg inbox --all still lists the closed ones that are kept.",
+  "seam": "scripts.inbox.cli.main, scripts.inbox.store.InboxStore.open_mail, scripts.inbox.store.InboxStore.open_items",
+  "tests": [
+    "tests/inbox/test_open_reads.py::test_msg_inbox_lists_the_open_items_and_reads_no_closed_one",
+    "tests/inbox/test_open_reads.py::test_msg_inbox_all_still_lists_the_closed_items_that_are_kept",
+    "tests/inbox/test_open_reads.py::test_code_that_needs_the_open_items_reads_no_closed_one"
+  ]
+}

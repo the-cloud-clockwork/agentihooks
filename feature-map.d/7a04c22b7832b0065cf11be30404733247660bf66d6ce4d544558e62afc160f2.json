@@ -1,0 +1,10 @@
+{
+  "id": "inbox-burst-one-turn",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-mail-flood",
+  "behaviour": "A prompt that the inbox channel pushed confirms no message, so a burst or a hand over reaches a session at most ten messages at a time until its model has had a turn.",
+  "seam": "hooks.hook_manager.on_user_prompt_submit, scripts.inbox.channel._deliver",
+  "tests": [
+    "tests/inbox/test_confirmation.py::test_a_pushed_prompt_confirms_nothing_so_a_burst_stops_at_ten_until_the_model_has_its_turn"
+  ]
+}

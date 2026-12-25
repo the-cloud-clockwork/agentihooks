@@ -462,6 +462,36 @@ def test_stop_and_prompt_confirm_for_their_own_session(event, monkeypatch):
     assert sessions == ["s9"]
 
 
+PUSH = '<channel source="inbox" item_id="{}" sender="alice" sent_at_ms="1">\nMay I?\n</channel>'
+
+
+@pytest.mark.feature("inbox-burst-one-turn")
+def test_a_pushed_prompt_confirms_nothing_so_a_burst_stops_at_ten_until_the_model_has_its_turn(store):
+    import anyio
+
+    asked = [store.send("alice", "bob", f"ask {n}").id for n in range(40)]
+    pushed, shown = channel.Pushed(), []
+
+    class Session:
+        async def send(self, message):
+            shown.append(message.message.params["meta"]["item_id"])
+
+    def passes():
+        for _ in range(3):
+            anyio.run(channel._deliver, store, "bob", Session(), pushed)
+
+    passes()
+    for item_id in shown[:3]:
+        hook_manager.on_user_prompt_submit({"session_id": "s1", "prompt": PUSH.format(item_id)})
+        passes()
+    assert shown == asked[:10]
+    assert {store.get(item_id).state for item_id in shown} == {"delivered"}
+    hook_manager.on_stop({"session_id": "s1"})
+    assert {store.get(item_id).state for item_id in shown} == {"confirmed"}
+    passes()
+    assert shown == asked[:20]
+
+
 def test_a_seat_successor_still_closes_a_ledger_write_its_predecessor_was_shown(store):
     seat = "eng-1@sw"
     store.seats.occupy(seat, "carol", at=1)
