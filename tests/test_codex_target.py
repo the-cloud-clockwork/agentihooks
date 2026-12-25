@@ -1542,6 +1542,119 @@ class TestTeardown:
         adapter.teardown()
 
 
+class TestStartFileLimit:
+    """An install writes the start file limit only where no operator set one, and a removal takes out only its own."""
+
+    LIMIT = "project_doc_max_bytes"
+
+    def _set(self, value: int | None) -> None:
+        """The operator sets the limit in the config by hand, or deletes its line."""
+        config = codex_home() / "config.toml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        doc = CodexAdapter._load_toml(config)
+        doc.pop(self.LIMIT, None)
+        if value is not None:
+            doc[self.LIMIT] = value
+        CodexAdapter._dump_toml(config, doc)
+
+    def _limit(self) -> int | None:
+        return CodexAdapter._load_toml(codex_home() / "config.toml").get(self.LIMIT)
+
+    def _install(self, adapter: CodexAdapter, size: int = 1_000) -> int:
+        """Install a persona of about ``size`` bytes; the size of the start file it left."""
+        header, footer = adapter.markers
+        adapter.write_settings({"approval_policy": "never"})
+        adapter.write_instructions(f"{header}\n{'x' * size}\n{footer}\n", ["p"])
+        return len((codex_home() / "AGENTS.md").read_bytes())
+
+    def _forget(self) -> None:
+        """Leave the record as an install before this rule left it: without the limit."""
+        path = codex_home() / ".agentihooks-managed.json"
+        record = json.loads(path.read_text())
+        record.pop(self.LIMIT, None)
+        path.write_text(json.dumps(record))
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    def test_a_fresh_install_sets_the_limit_raises_it_and_removes_it(self, adapter: CodexAdapter) -> None:
+        self._install(adapter)
+        assert self._limit() == 65_536
+        size = self._install(adapter, 100_000)
+        assert self._limit() == int(size * 1.25)
+        adapter.teardown()
+        assert self._limit() is None
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    @pytest.mark.parametrize("value", [20_000, 65_536, 200_000])
+    def test_a_limit_the_operator_set_before_the_install_stays(self, adapter: CodexAdapter, value: int) -> None:
+        self._set(value)
+        for size in (1_000, 1_000, 100_000):
+            self._install(adapter, size)
+            assert self._limit() == value
+        adapter.teardown()
+        assert self._limit() == value
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    @pytest.mark.parametrize("value", [20_000, 200_000])
+    @pytest.mark.parametrize("again", [False, True])
+    def test_a_limit_the_operator_set_after_an_install_stays(
+        self, adapter: CodexAdapter, value: int, again: bool
+    ) -> None:
+        self._install(adapter)
+        self._set(value)
+        if again:
+            self._install(adapter)
+        adapter.teardown()
+        assert self._limit() == value
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    def test_the_install_sets_the_limit_again_once_the_operator_deleted_his(
+        self, adapter: CodexAdapter, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._set(20_000)
+        self._install(adapter)
+        self._set(None)
+        self._install(adapter)
+        assert self._limit() == 65_536
+        self._set(None)
+        capsys.readouterr()
+        adapter.teardown()
+        assert self.LIMIT not in capsys.readouterr().out
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    @pytest.mark.parametrize("again", [False, True])
+    def test_the_limit_of_an_install_without_a_record_is_its_own(self, adapter: CodexAdapter, again: bool) -> None:
+        self._install(adapter, 100_000)
+        self._forget()
+        if again:
+            size = self._install(adapter, 200_000)
+            assert self._limit() == int(size * 1.25)
+        adapter.teardown()
+        assert self._limit() is None
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    def test_the_limit_alone_on_record_keeps_the_warning_about_the_posture(
+        self, adapter: CodexAdapter, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._set(20_000)
+        config = codex_home() / "config.toml"
+        config.write_text(f'approval_policy = "never"\n{config.read_text()}')
+        adapter.write_instructions("\n".join(adapter.markers), ["p"])
+        adapter.teardown()
+        assert "review them" in capsys.readouterr().out
+        assert self._limit() == 20_000
+
+    @pytest.mark.feature("codex-start-file-limit-owner")
+    def test_the_doctor_accepts_a_limit_below_the_start_file(
+        self, adapter: CodexAdapter, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        size = self._install(adapter, 30_000)
+        self._set(20_000)
+        capsys.readouterr()
+        adapter.doctor()
+        line = next(line for line in capsys.readouterr().out.splitlines() if self.LIMIT in line)
+        assert line.startswith("  [OK]") and str(size) in line and "20000" in line
+
+
 class TestTeardownDestructiveEdges:
     def test_header_without_footer_preserves_whole_file_as_backup(self, adapter):
         """The managed region cannot be separated — deleting would destroy the

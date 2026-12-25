@@ -1,0 +1,20 @@
+{
+  "id": "codex-start-file-limit-owner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-limit-keeps-his-value",
+  "behaviour": "A global Codex install writes the start file limit only when its line is missing or still holds what an install wrote, and an uninstall removes only such a line, so a limit the operator set stays through both. A line an earlier install left without a record counts as the install's when it equals what that install computed. The doctor accepts a limit below the size of the global start file.",
+  "seam": "scripts.targets.codex_target.CodexAdapter.write_instructions, teardown and doctor through scripts.install.install_global and uninstall_global",
+  "tests": [
+    "tests/test_codex_target.py::TestStartFileLimit::test_a_fresh_install_sets_the_limit_raises_it_and_removes_it",
+    "tests/test_codex_target.py::TestStartFileLimit::test_a_limit_the_operator_set_before_the_install_stays",
+    "tests/test_codex_target.py::TestStartFileLimit::test_a_limit_the_operator_set_after_an_install_stays",
+    "tests/test_codex_target.py::TestStartFileLimit::test_the_install_sets_the_limit_again_once_the_operator_deleted_his",
+    "tests/test_codex_target.py::TestStartFileLimit::test_the_limit_of_an_install_without_a_record_is_its_own",
+    "tests/test_codex_target.py::TestStartFileLimit::test_the_limit_alone_on_record_keeps_the_warning_about_the_posture",
+    "tests/test_codex_target.py::TestStartFileLimit::test_the_doctor_accepts_a_limit_below_the_start_file",
+    "tests/profiles/test_native_install.py::test_an_install_and_an_uninstall_keep_the_limit_the_operator_set",
+    "tests/test_codex_limit_owner_check.py::test_the_registered_check_passes_and_leaves_the_real_home_alone",
+    "tests/test_codex_limit_owner_check.py::test_the_check_fails_once_a_step_always_writes_or_always_removes_the_limit",
+    "tests/test_codex_limit_owner_check.py::test_the_check_fails_once_the_record_is_lost"
+  ]
+}
