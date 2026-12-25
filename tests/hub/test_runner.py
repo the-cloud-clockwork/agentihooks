@@ -736,6 +736,47 @@ def test_stop_gives_back_the_lease_of_an_ended_loop_and_a_working_one_gives_its_
     assert lease.read(leases, "reactor.reconciler") == lease.LeaseState("a", 0)
 
 
+@pytest.mark.feature("hub-stop-bounded-beside-working-wait-end")
+@pytest.mark.parametrize("told", ["during the round", "during the wait for the wait ends"])
+def test_a_hub_told_to_stop_never_waits_for_a_wait_end_still_at_work(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, told: str
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.2)
+    held, polling = threading.Event(), threading.Event()
+
+    def poll(_: Callable[[], bool]) -> None:
+        assert polling.wait(10)
+        if told == "during the round":
+            raise Stop
+
+    ends = replace(_waiting(), poll=_held_at(held, polling))
+    pulls = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=poll)
+    hosted = runner.HubRunner(bus, registry.Registry([pulls], own_loop=[ends]), "a", clock=Clock(), lease_ttl_ms=100)
+    leases = bus.state(lease.BUCKET)
+
+    def interrupted(*_: object) -> None:
+        raise Stop
+
+    previous = signal.signal(signal.SIGALRM, interrupted)
+    giving_up = threading.Timer(10, held.set)
+    giving_up.start()
+    try:
+        if told != "during the round":
+            signal.setitimer(signal.ITIMER_REAL, 0.5)
+        with pytest.raises(Stop):
+            hosted.run_once(timeout_ms=0)
+        assert not held.is_set()
+        hosted.stop()
+        assert not held.is_set()
+        assert lease.read(leases, "reactor.pulls") == lease.LeaseState("a", 0)
+        assert lease.read(leases, "reactor.wait-ends-checks") == lease.LeaseState("a", Clock().now + 100)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+        giving_up.cancel()
+        held.set()
+
+
 @pytest.mark.feature("hub-main-reactors-own-loops")
 def test_a_loop_goes_on_after_anything_its_reactor_raises(
     bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
