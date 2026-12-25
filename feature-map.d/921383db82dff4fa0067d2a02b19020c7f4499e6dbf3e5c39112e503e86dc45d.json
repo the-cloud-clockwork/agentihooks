@@ -1,0 +1,12 @@
+{
+  "id": "dev-push-jobs-at-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home",
+  "behaviour": "The fresh session check dev-push-jobs-at-home reads every job of the last green push run of dev from GitHub and passes only when at least one job ran and each job that ran did so on the operator's own machines. One job on a GitHub machine fails it. When GitHub does not answer, lists no green run or gives fewer jobs than it counts, the check says it cannot tell.",
+  "seam": "The registered fresh session check over the jobs of a dev push",
+  "tests": [
+    "tests/test_dev_push_at_home_check.py::test_the_check_is_registered",
+    "tests/test_dev_push_at_home_check.py::test_it_passes_only_when_every_job_that_ran_was_at_home",
+    "tests/test_dev_push_at_home_check.py::test_it_cannot_tell_without_a_whole_reading"
+  ]
+}
