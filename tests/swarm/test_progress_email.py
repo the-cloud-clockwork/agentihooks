@@ -19,7 +19,7 @@ from scripts.scheduler.core import Scheduler
 from scripts.swarm import seat_crons, store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("progress-email-state-in-store")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 FRONT, SLAVE = "master@sw", "slave@sw"
@@ -81,6 +81,7 @@ def folder(home: Path, sent: str, **state: Any) -> Path:
     return found
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 @pytest.mark.parametrize(("hours", "answer"), [(5, "yes"), (3, "no")])
 def test_a_second_computer_with_no_folder_gives_the_same_due_answer(
     move: Callable[[str], Path], email: Command, hours: float, answer: str
@@ -91,6 +92,7 @@ def test_a_second_computer_with_no_folder_gives_the_same_due_answer(
     assert email("due") == (0, answer)
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_a_second_computer_with_no_folder_raises_the_same_alarm_once(
     redis: Any, move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,6 +118,7 @@ def test_a_second_computer_with_no_folder_raises_the_same_alarm_once(
     assert alarms("workstation", "25T00:14") == [text]
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_the_email_cron_follows_the_record_on_a_computer_with_no_folder(
     redis: Any, move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,6 +138,7 @@ def test_the_email_cron_follows_the_record_on_a_computer_with_no_folder(
     assert kept() == []
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_a_lock_taken_on_one_computer_is_refused_on_the_other(move: Callable[[str], Path], email: Command) -> None:
     folder(move("workstation"), stamp(5))
     assert email("lock") == (0, "locked")
@@ -148,6 +152,7 @@ def test_a_lock_taken_on_one_computer_is_refused_on_the_other(move: Callable[[st
     assert email("lock") == (0, "locked")
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +168,7 @@ def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     assert email("lock") == (0, "locked")
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[[str], Path], email: Command) -> None:
     folder(move("workstation"), stamp(5))
     assert email("lock") == (0, "locked")
@@ -175,6 +181,7 @@ def test_an_email_sent_from_one_computer_is_not_due_on_the_other(move: Callable[
     assert datetime.now(UTC) - datetime.fromisoformat(history["last_sent"]) < timedelta(minutes=5)
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_the_folder_comes_over_once(move: Callable[[str], Path], email: Command) -> None:
     home = move("workstation")
     folder(home, stamp(1))
@@ -184,6 +191,7 @@ def test_the_folder_comes_over_once(move: Callable[[str], Path], email: Command)
     assert json.loads(email("read")[1])["state"]["cadence_hours"] == 4
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_a_computer_that_asks_first_leaves_the_folder_to_come_over(move: Callable[[str], Path], email: Command) -> None:
     move("hive")
     assert email("due") == (0, "no")
@@ -195,6 +203,7 @@ def test_a_computer_that_asks_first_leaves_the_folder_to_come_over(move: Callabl
     assert email("due") == (0, "yes")
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_a_first_setup_needs_no_folder_and_its_first_email_is_due_at_once(
     move: Callable[[str], Path], email: Command
 ) -> None:
@@ -206,6 +215,7 @@ def test_a_first_setup_needs_no_folder_and_its_first_email_is_due_at_once(
     assert not list(home.iterdir())
 
 
+@pytest.mark.feature("progress-email-state-in-store")
 def test_the_address_is_shown_only_when_asked_for(move: Callable[[str], Path], email: Command) -> None:
     folder(move("workstation"), stamp(5))
     given = {"settings": {"branch": "dev"}, "sent": {"left": 1, "commits": []}}
