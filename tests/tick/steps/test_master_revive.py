@@ -194,6 +194,16 @@ def _launch_front(swarm: RedisStore, age_ms: int = 5 * MINUTE_MS, **recorded: An
     return agent
 
 
+def _launch_on_hive(swarm: RedisStore) -> AgentRecord:
+    """The front door master a hive launched five minutes before the first pass, as the execution that hive runs."""
+    launched = START_MS - 5 * MINUTE_MS
+    name = swarm.names.next(SLUG, "master")
+    record = AgentRecord(name, "master", "master", seat=FRONT, state="working", pane_id="p1", hive=OTHER_HIVE)
+    swarm.start_execution(SLUG, replace(record, started_at=launched, launched_at=launched))
+    swarm.seats.occupy(FRONT, name, at=1)
+    return next(agent for agent in swarm.agents(SLUG) if agent.name == name)
+
+
 def _report(swarm: RedisStore, names: list[str], observed_at: int = START_MS) -> None:
     whole = {"names": names, "panes": {}, "executions": {}, "observed_at": observed_at, "started_at": 1}
     swarm.redis.set(reports.key(OTHER_HIVE), json.dumps(whole))
@@ -266,7 +276,7 @@ def test_an_unreadable_process_list_makes_no_master_down(swarm: RedisStore, resp
     ("names", "observed_at", "woken"),
     [
         pytest.param(["sw-slave-1"], START_MS, True, id="reported without it"),
-        pytest.param(["sw-slave-1", "sw-master-1"], START_MS, False, id="reported with it"),
+        pytest.param(["sw-slave-1", "master"], START_MS, False, id="reported with it"),
         pytest.param([], START_MS, False, id="reported nobody"),
         pytest.param(["sw-slave-1"], START_MS - 4 * MINUTE_MS, False, id="reported before its start deadline"),
         pytest.param(None, 0, False, id="no report"),
@@ -275,25 +285,25 @@ def test_an_unreadable_process_list_makes_no_master_down(swarm: RedisStore, resp
 def test_a_master_on_another_hive_is_down_only_by_the_word_of_that_hive(
     swarm: RedisStore, respawns: list[tuple[str, int]], names: list[str] | None, observed_at: int, woken: bool
 ) -> None:
-    _launch_front(swarm, hive=OTHER_HIVE)
+    agent = _launch_on_hive(swarm)
     if names is not None:
-        _report(swarm, names, observed_at)
+        _report(swarm, [agent.name if name == "master" else name for name in names], observed_at)
     _pass(swarm, Runtime({"sw-slave-1"}), START_MS)
     assert (FRONT in slave_seats.down_records(swarm, SLUG)) is woken
     assert len(InboxStore(swarm.redis).inbox(SLAVE_FRONT)) == int(woken)
 
 
 @pytest.mark.feature("killed-master-wakes-its-slave")
-@pytest.mark.parametrize(("names", "killed"), [(["sw-slave-1", "sw-master-1"], False), (["sw-slave-1"], True)])
+@pytest.mark.parametrize("killed", [False, True])
 def test_a_master_in_another_pod_of_this_hive_is_judged_by_the_report_of_the_hive(
-    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, names: list[str], killed: bool
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, killed: bool
 ) -> None:
     from scripts.swarm import commands, master_start
 
     monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
     monkeypatch.setattr(commands, "hive_id", lambda: OTHER_HIVE)
-    agent = _launch_front(swarm, hive=OTHER_HIVE)
-    _report(swarm, names)
+    agent = _launch_on_hive(swarm)
+    _report(swarm, ["sw-slave-1"] if killed else ["sw-slave-1", agent.name])
     assert master_start.killed(swarm, agent, {"sw-slave-1"}, START_MS) is killed
 
 
