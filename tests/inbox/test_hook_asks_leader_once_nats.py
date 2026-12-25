@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from nats.errors import TimeoutError as BusTimeout
 
 from scripts.events.request_counts import RequestCounts
 from scripts.inbox import hook_records
@@ -163,6 +164,28 @@ def test_a_server_that_stays_behind_is_not_believed_and_the_leader_is_asked(
 
     assert (found.value, kinds[GET]) == (b"two", 1)
     assert server.stale >= 1
+
+
+@pytest.mark.feature("hooks-ask-the-leader-once")
+def test_a_write_whose_answer_was_lost_is_settled_by_no_server_that_holds_less(
+    bus: Any, bucket: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reader = brief(bus, bucket)
+    server = behind(monkeypatch, reader)
+    assert reader.get("held").value == b"one"
+    publish = reader.records._publish
+
+    async def lost_after(messages: Any, name: str) -> None:
+        needed = reader.records._needed
+        await publish(messages, name)
+        reader.records._needed, server.times = needed, 2
+        raise BusTimeout
+
+    monkeypatch.setattr(reader.records, "_publish", lost_after)
+
+    reader.records.run(lambda step: step.put("held", b"two"))
+
+    assert (reader.get("held").value, server.stale) == (b"two", 2)
 
 
 @pytest.mark.feature("hooks-ask-the-leader-once")
