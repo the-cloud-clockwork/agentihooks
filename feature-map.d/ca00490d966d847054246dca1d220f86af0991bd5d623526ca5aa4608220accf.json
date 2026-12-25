@@ -1,0 +1,10 @@
+{
+  "id": "install-record-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-record-lock-and-blank-line",
+  "behaviour": "An uninstall holds the lock every install takes, from its first read of the install record to its last write, so an install that starts beside it waits: the record then holds the entry of that install and none of what the uninstall removed.",
+  "seam": "scripts.install.uninstall_global beside scripts.install.install_project on one state.json",
+  "tests": [
+    "tests/profiles/test_native_install.py::test_an_uninstall_beside_an_install_loses_no_entry"
+  ]
+}
