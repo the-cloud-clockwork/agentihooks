@@ -15,6 +15,7 @@ __all__ = [
     "CANNOT_RUN",
     "COMPLETED",
     "CRASH",
+    "CRASH_CHARS",
     "DROPPED",
     "FAILED",
     "GATE_FAILED",
@@ -47,6 +48,7 @@ COMPLETED = frozenset({PASSED, FAILED, GATE_FAILED, SURVIVED, CRASH, CANNOT_RUN,
 UNGRADED = frozenset({*LOSSES, CANNOT_RUN, DROPPED})
 UNSTORED = frozenset({*UNGRADED, MISSING_MANIFEST, UNSERVED})
 KEYS_NAMED = 50
+CRASH_CHARS = 2_000
 
 
 def key_list(keys: Sequence[str]) -> str:

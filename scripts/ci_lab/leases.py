@@ -6,13 +6,14 @@ import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
+from hooks.secrets import redact
 from scripts.ci_lab import requirements
-from scripts.ci_lab.outcomes import COMPLETED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS
 from scripts.ci_lab.pods import PodImages, Pods, unmanaged, unread
 from scripts.ci_lab.queue import RETENTION_MS, Queue
 from scripts.ci_lab.units import Unit
 
-__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "release", "solo", "unstored"]
+__all__ = ["REQUEUES", "SOLO", "Grant", "Leases", "Manifests", "crashed", "release", "solo", "unstored"]
 
 REQUEUES = 1
 
@@ -192,6 +193,11 @@ class Leases:
         release(self.queue, self.pods, record.worker)
         return True
 
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Record why the worker holding the job's live lease raised, secret patterns redacted and cut to CRASH_CHARS."""
+        text = redact(reason.encode(errors="replace").decode(), mode="strict")
+        return self.queue.crash(job, token, text[:CRASH_CHARS])
+
     def reap(self, now_ms: int) -> list[tuple[str, str]]:
         """Requeue each expired lease once; a job that expires again is lost."""
         reaped: list[tuple[str, str]] = []
@@ -203,6 +209,13 @@ class Leases:
                     print(f"ci-lab lost {job}: lease_history={json.dumps(ended.lease_history)}")
                 release(self.queue, self.pods, record.worker)
         return reaped
+
+
+def crashed(queue: Queue, job: str) -> list[str]:
+    """Return the line naming why the worker of the job's last reaped lease raised, or none when it recorded nothing."""
+    record = queue.job(job)
+    reason = record.lease_history[-1].get("crash") if record is not None and record.lease_history else None
+    return [] if reason is None else [f"crash of {job}: {json.dumps(reason)}"]
 
 
 def release(queue: Queue, pods: Pods, worker: str) -> None:

@@ -145,6 +145,12 @@ redis.call('HSET', KEYS[1], 'heartbeat_ms', ARGV[4], 'expires_ms', ARGV[3])
 return 1
 """
 
+CRASHED = """
+if ARGV[1] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[1] then return 0 end
+redis.call('HSET', KEYS[1], 'crash', ARGV[2])
+return 1
+"""
+
 FINISH = """
 if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
 if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
@@ -165,8 +171,10 @@ table.insert(history, {
   leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
   heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
   expires_ms = tonumber(expires), reaped_ms = tonumber(ARGV[2]),
-  worker = redis.call('HGET', KEYS[1], 'worker') or ''
+  worker = redis.call('HGET', KEYS[1], 'worker') or '',
+  crash = redis.call('HGET', KEYS[1], 'crash') or nil
 })
+redis.call('HDEL', KEYS[1], 'crash')
 redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history), 'expires_ms', expires)
 local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
 redis.call('ZREM', KEYS[2], ARGV[1])
@@ -301,6 +309,7 @@ class Queue:
         self._claim = Change(client, CLAIM, queue_steps.claim, self.turn)
         self._extend = Change(client, EXTEND, queue_steps.extend, self.turn)
         self._finish = Change(client, FINISH, queue_steps.finish, self.turn)
+        self._crash = Change(client, CRASHED, queue_steps.crash, self.turn)
         self._reap = Change(client, REAP, queue_steps.reap, self.turn)
         self._retry = Change(client, RETRY, queue_steps.retry, self.turn)
         self._prune = Change(client, PRUNE, queue_steps.prune, self.turn)
@@ -530,6 +539,11 @@ class Queue:
         later; only one of finishing and reaping wins it."""
         keys = [_job(job.id), _key("leased"), _head(job.head, "leased"), _head(job.head, "done")]
         return bool(self._finish(keys=keys, args=[job.id, token, outcome, retention_ms]))
+
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Keep why the worker of the lease the token holds raised, until the reap of that lease moves it into the
+        attempt's lease history."""
+        return bool(self._crash(keys=[_job(job)], args=[token, reason]))
 
     def expired(self, now_ms: int) -> list[str]:
         return list(self.client.zrangebyscore(_key("leased"), 0, now_ms))

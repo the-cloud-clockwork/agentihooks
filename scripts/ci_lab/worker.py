@@ -3,8 +3,8 @@ executor its kind names side by side, heartbeat each lease while its unit runs, 
 through presigned URLs and complete the lease.
 
 The worker speaks only HTTP to the scheduler and holds no credentials: its environment refuses every GitHub App and
-Redis variable. A unit whose executor raises stops heartbeating and is never completed, so the scheduler reaps its
-lease and requeues it once.
+Redis variable. A unit whose executor raises records its crash reason under its lease, stops heartbeating and is
+never completed, so the scheduler reaps its lease and requeues it once.
 """
 
 import base64
@@ -27,7 +27,7 @@ from urllib.parse import urlencode
 
 from scripts import ci_cpu_quota
 from scripts.ci_lab import contract, requirements, worktrees
-from scripts.ci_lab.outcomes import COMPLETED, UNSERVED
+from scripts.ci_lab.outcomes import COMPLETED, CRASH_CHARS, UNSERVED
 from scripts.ci_lab.units import Unit
 from scripts.scheduler.process_interval import Interval
 
@@ -43,6 +43,7 @@ __all__ = [
     "Refused",
     "Worker",
     "build",
+    "crash_reason",
     "environment",
     "slots",
 ]
@@ -60,6 +61,7 @@ UNIT_TIMEOUT_SECONDS = 1_800.0
 TIMEOUT_SECONDS = 60.0
 DELIVERY_CALLS = 5
 GRACE_SECONDS = UNIT_TIMEOUT_SECONDS + DELIVERY_CALLS * TIMEOUT_SECONDS
+CRASH_FRAMES = 6
 REFUSED = 403
 NOT_FOUND = 404
 RESTART = 426
@@ -108,6 +110,14 @@ class Refused(RuntimeError):
 
 class Lost(RuntimeError):
     """The scheduler refused a heartbeat's lease token, so the lease is no longer this worker's."""
+
+
+def crash_reason(error: BaseException) -> str:
+    """Return the exception's type and message, then its last frames, in at most CRASH_CHARS characters: a long message
+    is cut at its end and long frames at their start, so the type and the frame that raised stay."""
+    named = "".join(traceback.format_exception_only(error)).strip()[: CRASH_CHARS // 4]
+    frames = "".join(traceback.format_tb(error.__traceback__, limit=-CRASH_FRAMES))
+    return f"{named}\n{frames[-(CRASH_CHARS - len(named) - 1) :]}"
 
 
 def _lease(grant: Mapping[str, Any]) -> Lease:
@@ -200,6 +210,10 @@ class Client:
         """Record the job's outcome; False when the token no longer holds the lease."""
         return self._held("/complete", {"job": job, "token": token, "outcome": outcome}) is not None
 
+    def crash(self, job: str, token: str, reason: str) -> bool:
+        """Record why the job's worker raised; False when the token no longer holds the lease."""
+        return self._held("/crash", {"job": job, "token": token, "reason": reason}) is not None
+
     def put(self, url: str, path: Path) -> None:
         """Upload a file's bytes to a presigned PUT URL."""
         request = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
@@ -280,7 +294,7 @@ class Worker:
             return []
         self.backoff_s = BACKOFF_SECONDS
         for lease in leases:
-            self.running[self.pool.submit(self._unit, lease)] = lease
+            self.running[self.pool.submit(self._reported, lease)] = lease
         return leases
 
     def _back_off(self, error: OSError | http.client.HTTPException) -> None:
@@ -309,6 +323,16 @@ class Worker:
         wait(list(self.running), timeout=self.grace_s)
         self.free()
         return list(self.running.values())
+
+    def _reported(self, lease: Lease) -> None:
+        """Run one unit and, when it raises, record its crash reason under its lease before raising on, so the reason
+        outlives this pod; a scheduler that does not take the reason leaves the crash as it was."""
+        try:
+            self._unit(lease)
+        except Exception as error:
+            with contextlib.suppress(OSError, http.client.HTTPException):
+                self.client.crash(lease.job, lease.token, crash_reason(error))
+            raise
 
     def _unit(self, lease: Lease) -> None:
         """Run one unit in its own fresh folder under runs while its lease heartbeats, then deliver it unless its
