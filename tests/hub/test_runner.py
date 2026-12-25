@@ -1072,6 +1072,57 @@ def test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly(
     assert leases.late == []
 
 
+def _three_leases(bus: Bus, clock: Clock) -> runner.HubRunner:
+    reactors = [
+        registry.Reactor(name, "swarm.*.task.>", lambda _: None, singleton=True)
+        for name in ("first", "second", "third")
+    ]
+    return hub(bus, reactors, "a", clock)
+
+
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_a_failed_renewal_names_its_lease_and_costs_no_other(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = Clock()
+    hosted = _three_leases(bus, clock)
+    hosted.run_once(timeout_ms=0)
+
+    def refuse() -> bool:
+        raise RuntimeError("bus down")
+
+    monkeypatch.setattr(hosted._leases["first"], "acquire", refuse)
+    clock.now += 50
+    hosted.renew()
+    store = bus.state(lease.BUCKET)
+    kept = [cast(lease.LeaseState, lease.read(store, f"reactor.{name}")) for name in ("first", "second", "third")]
+    assert [state.expires_ms - clock.now for state in kept] == [50, 100, 100]
+    assert capsys.readouterr().err.startswith("hub: the renewal of lease first failed\nTraceback")
+
+
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_ends(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "LEASE_RENEW_S", 0.2)
+    leases = _stalled_leases(bus, monkeypatch, "first")
+    clock = Clock()
+    hosted = _three_leases(bus, clock)
+    hosted.run_once(timeout_ms=0)
+    leases.call = "get"
+    try:
+        for _ in range(2):
+            clock.now += 50
+            assert _ended(_started(hosted.renew))
+        kept = [cast(lease.LeaseState, lease.read(leases.store, f"reactor.{name}")) for name in ("second", "third")]
+        assert leases.entered.is_set()
+        assert [state.expires_ms - clock.now for state in kept] == [100, 100]
+    finally:
+        leases.opened.set()
+        hosted.stop()
+    assert "hub: the renewal of lease first took " in capsys.readouterr().err
+
+
 @pytest.mark.feature("hub-lease-lock-bookkeeping")
 def test_a_guard_waits_for_a_renewal_of_its_own_lease_and_loses_nothing(
     bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

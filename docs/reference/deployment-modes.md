@@ -64,6 +64,8 @@ a lease tries it every five seconds. A stopping hub gives each lease back when t
 at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
 handled nothing rests as long as its round took, and at least two seconds. The six wait ends reactors share one loop,
 so while one of them is still at work five seconds after the stop, all six keep their leases.
+Beside the loops, a hub renews all leases it holds side by side, five seconds after the renewals before ended, so a slow
+message server costs the time of one renewal and not of all.
 `agentihooks hub run --once` serves every reactor in turn.
 
 With a remote ledger, `agentihooks hub run` first issues the replica its own service credential, `hub-<hostname>.<token>`, and exports it as `AGENTIHOOKS_CONTROLLER_CREDENTIAL`. The readiness, admission, lifecycle and inbox wake reactors run their ledger writes in process over the shared database, carrying no credential for that call; this credential is what the ledger's own authority check (`dispatch`, `ledger_authority.controller`) accepts for any call these reactors still make as real HTTP, such as a proof ledger's own routes. The ledger accepts it while the digest key `agentihooks-hive:controller:hub-<hostname>` lives. The key expires after five minutes, and a renewal thread renews it every hundred seconds, so a replaced pod's credential lapses on its own. Issuing it never retires the controller's credential or the other replica's. The hub's Redis user needs GET and SET on `~agentihooks-hive:controller:*` beside `~agentihooks-hive:controller`, and every ledger server's Redis user needs GET on it.

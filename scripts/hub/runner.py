@@ -214,17 +214,32 @@ class HubRunner:
         return passes
 
     def renew(self) -> None:
-        """Renew the held leases, passing over one a loop is acquiring: that acquire renews it, and a wait for a
-        stalled one would let the other leases expire. One given back since the names were read stays free."""
+        """Renew the held leases side by side, so a pass lasts as long as its slowest lease and not as long as all of
+        them in one line, and wait for them at most LEASE_RENEW_S, so a stalled one never holds back the next pass."""
         with self._lock:
             held = sorted(self._holding)
-        for name in held:
-            if self._turns[name].acquire(blocking=False):
-                try:
-                    if name in self._holding:
-                        self._acquire(name)
-                finally:
-                    self._turns[name].release()
+        renewals = [threading.Thread(target=self._renew, args=(name,), daemon=True) for name in held]
+        for renewal in renewals:
+            renewal.start()
+        deadline = monotonic() + LEASE_RENEW_S
+        for renewal in renewals:
+            renewal.join(max(0.0, deadline - monotonic()))
+
+    def _renew(self, name: str) -> None:
+        """Renew one held lease, passing over one a loop or an earlier renewal is acquiring: that acquire renews it.
+        One given back since the names were read stays free. A failure and a slow renewal name their lease."""
+        if self._turns[name].acquire(blocking=False):
+            began = monotonic()
+            try:
+                if name in self._holding:
+                    self._acquire(name)
+            except Exception:
+                print(f"hub: the renewal of lease {name} failed", file=sys.stderr)
+                traceback.print_exc()
+            finally:
+                if (took := monotonic() - began) > LEASE_RENEW_S:
+                    print(f"hub: the renewal of lease {name} took {took:.1f} seconds", file=sys.stderr)
+                self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
         with self._turns[name]:

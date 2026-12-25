@@ -2,9 +2,11 @@
   "id": "hub-lease-renewals-side-by-side",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-renewal-one-slow-pass",
-  "behaviour": "A live hub renews its held leases side by side, so on a store that answers slowly a pass costs its slowest lease and not the sum of all, and none of 18 held leases passes its life.",
+  "behaviour": "A live hub renews its held leases side by side, so on a store that answers slowly a pass costs its slowest lease and not the sum of all, and none of 18 held leases passes its life. A renewal that raises names its lease and costs no other lease its renewal. A stalled one holds back a pass for at most one renewal interval, the next pass renews the others, and it is named with its time when it ends.",
   "seam": "scripts.hub.runner.HubRunner.renew",
   "tests": [
-    "tests/hub/test_runner.py::test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly"
+    "tests/hub/test_runner.py::test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly",
+    "tests/hub/test_runner.py::test_a_failed_renewal_names_its_lease_and_costs_no_other",
+    "tests/hub/test_runner.py::test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_ends"
   ]
 }
