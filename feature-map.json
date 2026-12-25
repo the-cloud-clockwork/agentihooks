@@ -19146,6 +19146,11 @@
       "id": "launch-hotfix-promotion",
       "reason": "The route opened only for a pull request with its own green Tests run and a place in the merge queue. The operator ended pull requests and the queue for dev on 22 December 2026, and the front door ordered the dead route deleted on 25 December 2026.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier"
+    },
+    {
+      "id": "counted-check-loop-logged",
+      "reason": "The log only step ended: the counted loop is refused instead of written down; counted-check-loop-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-poll-loops-still-run"
     }
   ]
 }
