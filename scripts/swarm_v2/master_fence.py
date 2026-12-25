@@ -309,7 +309,7 @@ class Fence:
                 rows.append({**row, "rev": ctx.rev})
                 messaged = bool(sent)
             del rows[:-CROSS_KEPT]
-        if messaged or done and _fields(ctx.stamps, item) != before:
+        if messaged or (done and _fields(ctx.stamps, item) != before):
             self._decided(op, item, (owner, writer, by), seats.count, ctx)
         return done
 
