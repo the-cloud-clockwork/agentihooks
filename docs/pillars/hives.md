@@ -2358,9 +2358,7 @@ mark raises and the ledger cannot take the release either, the admission is kept
 by one.
 
 Until 24 December a claim made about 150 requests one after another, 40 before its first write, so a store that took
-50 ms for one made the claim late by itself. Until 25 December the account check inside `full` still made 42 more, on a
-thread of its own that the `in a row` figure does not count: 4.3 seconds on the live store against 1.4 with the 11 it
-makes now (`admission_keys.accounts`).
+50 ms for one made the claim late by itself.
 
 #### Checking admission reads on a live swarm
 

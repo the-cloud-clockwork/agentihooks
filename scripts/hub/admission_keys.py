@@ -6,18 +6,15 @@ from typing import Any
 
 from scripts.codex_session.binding import PUBLISHING
 from scripts.events.redis_state import RedisStateStore
-from scripts.hive import hive_state, registry
+from scripts.hive import registry
 from scripts.inbox import seats
 from scripts.swarm import expert_lineage, fencing, preempt
-from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
-from scripts.swarm_v2 import masters
 from scripts.tick.adapters.records_redis import META, fence_key
 
 CLAIM_REFUSED = "claim-refused"
 REFUSAL_HOLD = "spawn-refusal-hold"
 INDEX = f"{PREFIX}:index"
-LAUNCHES = f"{ROOT}:launch-slots"
 AGENTS = ("config", "agents", "desired-routes")
 CLAIMED = ("hosts", "state-since", "launch-assignments", "launch-checks", fencing.LEASE_CACHE, PUBLISHING)
 PRIMED = ("history", "launch-assignments", "launch-failure-harness")
@@ -55,24 +52,6 @@ def counted(store: Any, slugs: Iterable[str], request: dict[str, Any], offer: st
     """What the count of a hive's agents over every swarm reads."""
     swarms = [key for slug in slugs for key in (*_agents(store, slug), *expert_lineage.running_keys(store, slug))]
     return [offer, claiming(offer), INDEX, *hive(store, request["hive"]), *_state(store, fencing.BUCKET), *swarms]
-
-
-def accounts(store: Any, slugs: Iterable[str]) -> list[str]:
-    """What the account rows with the live masters of the swarms are read from. The lists of hives and of started
-    launches, which name most of it, are read here."""
-    hives, launches = hive_state.index(store.redis), store.redis.smembers(LAUNCHES)
-    reports = [f"{registry.key(each)}:{part}" for each in hives for part in ("sessions", "quota")]
-    recorded = [key for each in hives for key in hive(store, each)]
-    started = [f"{ROOT}:launch-slot:{execution}" for execution in launches]
-    listed = [INDEX, LAUNCHES, *_state(store, f"hive-{hive_state.INDEX}"), *_state(store, fencing.BUCKET)]
-    swarms = [key for slug in slugs for key in (*_agents(store, slug), *_masters(store, slug))]
-    return [*listed, *reports, *recorded, *started, *swarms]
-
-
-def _masters(store: Any, slug: str) -> list[str]:
-    """What the names in a swarm's first master seats are read from."""
-    seated = [store.seats.key(address) for address in masters.seats(slug, masters.DEFAULT_COUNT)]
-    return [masters.MasterSeats(store.redis).key(slug), store.key(slug, "master-retire-requests"), *seated]
 
 
 def claimed(store: Any, slug: str, task: str, offer: str) -> list[str]:
