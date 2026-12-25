@@ -18,8 +18,7 @@ from scripts.swarm.resume import RECOVERY_ATTEMPTS
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 if TYPE_CHECKING:
-    from redis.client import Pipeline
-
+    from scripts.inbox.record_client import StorePipeline
     from scripts.inbox.record_store import Commands
 
 _RELEASE_CLAIM = """
@@ -216,7 +215,7 @@ class Lifecycle:
         rows = {dep: self.ledger.task(slug, dep) or {} for dep in row.get("parked_on") or []}
         tick._refund_parked(slug, self.store, {**rows, agent.task: row}, agent)
 
-    def _return(self, pipe: "Pipeline", event: Envelope, agent: AgentRecord) -> None:
+    def _return(self, pipe: "StorePipeline", event: Envelope, agent: AgentRecord) -> None:
         store = copy(cast(RedisStore, self.store))
         store.redis = pipe
         deliberate_exit.take(store, event.swarm, agent.name)

@@ -4,7 +4,7 @@ import pytest
 
 from scripts.events import nkey
 from scripts.hive import auth, nats_grant
-from tests.hive.test_nats_grant import PUBLIC, _opens, _refresh, _violations
+from tests.hive.test_nats_grant import _opens, _refresh, _violations
 from tests.hive.test_nats_grant import admin as admin
 from tests.hive.test_nats_grant import signer as signer
 
@@ -28,7 +28,7 @@ pytestmark = pytest.mark.unit
     ],
 )
 def test_scoped_join_credentials_cannot_publish_foreign_resources(admin, signer, subject):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     scoped = replace(signer, member_swarms={member["id"]: ("rig",)})
     credentials = _refresh(admin, scoped, member["ledger_credential"])["nats_credentials"]
 
@@ -42,7 +42,7 @@ def test_scoped_join_credentials_cannot_publish_foreign_resources(admin, signer,
 
 @pytest.mark.parametrize("suffix", ["queue.eng", "dead.event", "state.spoke-work.key", "execution.started"])
 def test_scoped_join_credentials_cannot_subscribe_to_foreign_resources(admin, signer, suffix):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     scoped = replace(signer, member_swarms={member["id"]: ("rig",)})
     credentials = _refresh(admin, scoped, member["ledger_credential"])["nats_credentials"]
     subject = f"swarm.other.{suffix}"
@@ -57,7 +57,7 @@ def test_scoped_join_credentials_cannot_subscribe_to_foreign_resources(admin, si
 
 @pytest.mark.parametrize("swarm", ["rig", "second"])
 def test_scoped_join_credentials_allow_each_hub_configured_swarm(admin, signer, swarm):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     scoped = replace(signer, member_swarms={member["id"]: ("rig", "second")})
     credentials = _refresh(admin, scoped, member["ledger_credential"])["nats_credentials"]
     assert _opens(scoped, credentials)
@@ -73,7 +73,7 @@ def test_scoped_join_credentials_allow_each_hub_configured_swarm(admin, signer, 
 
 
 def test_the_hive_endpoint_refuses_to_mint_for_a_member_the_hub_record_does_not_list(admin, signer):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     scoped = replace(signer, member_swarms={"another-member": ("rig",)})
     grant = _refresh(admin, scoped, member["ledger_credential"])
     assert grant == {

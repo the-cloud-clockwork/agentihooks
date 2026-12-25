@@ -189,7 +189,7 @@ def test_a_silent_nats_holds_a_join_a_login_and_a_beat_once_and_briefly_while_re
         monkeypatch.setitem(copies, bucket, copy)
     since = time.monotonic()
 
-    grant = auth.mint(redis, "box", PUBLIC)
+    grant = auth.mint(redis, "box")
     member = grant["id"]
     token = auth.issue_agent(redis, member, "rig", "ci")
     for beat in (1000, 2000):
@@ -231,7 +231,7 @@ def test_a_nats_that_answers_slowly_is_left_out_after_one_slow_write_that_landed
     monkeypatch.setattr(both_stores, "SLOW_S", 0.1, raising=False)
     monkeypatch.setitem(copies, LOGINS, Slow())
 
-    grant = auth.mint(redis, "box", PUBLIC)
+    grant = auth.mint(redis, "box")
 
     first = f"member.{grant['id']}"
     assert asked == {first}
@@ -305,7 +305,7 @@ def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_
     readers: str,
     accessor: str,
 ) -> None:
-    grant = auth.mint(redis, "box", PUBLIC, accessor)
+    grant = auth.mint(redis, "box", accessor)
     member, credential = grant["id"], grant["ledger_credential"]
     working, ended = copies[LOGINS], list[str]()
     users: list[list[str]] = []
@@ -344,7 +344,7 @@ def test_a_revocation_nats_missed_ends_the_redis_user_says_it_is_incomplete_and_
 def test_a_revocation_that_only_missed_the_member_record_is_incomplete_until_a_second_run(
     redis: Any, copies: dict[str, Any], target: state_copy.NatsTarget, monkeypatch: pytest.MonkeyPatch, readers: str
 ) -> None:
-    member = auth.mint(redis, "box", PUBLIC)["id"]
+    member = auth.mint(redis, "box")["id"]
     working = copies[LOGINS]
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, readers)
     monkeypatch.setitem(copies, LOGINS, DownFor(working, "member"))

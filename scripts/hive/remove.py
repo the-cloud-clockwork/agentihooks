@@ -1,4 +1,4 @@
-"""agentihooks hive remove: drain a hive, stop its host services, then delete it from Redis, herdr, OpenBao and
+"""agentihooks hive remove: drain a hive, stop its host services, then delete it from the store, herdr, OpenBao and
 antoncore."""
 
 import json
@@ -33,8 +33,7 @@ from scripts.hive.purge import recorded as _recorded
 from scripts.swarm import operator_grace
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
 
@@ -160,7 +159,7 @@ class Leaving:
     started_ms: int
 
 
-def resolve(redis: "Redis", given: str) -> tuple[str, str]:
+def resolve(redis: "StoreClient", given: str) -> tuple[str, str]:
     if name := (auth.member(redis, given) or {}).get("name"):
         return _sole(redis, given, name), name
     if member := machine.named_member(redis, given):
@@ -173,7 +172,7 @@ def resolve(redis: "Redis", given: str) -> tuple[str, str]:
     return given, given
 
 
-def _sole(redis: "Redis", hive: str, name: str) -> str:
+def _sole(redis: "StoreClient", hive: str, name: str) -> str:
     for other, found in auth.members(redis).items():
         if other != hive and found["name"] == name:
             raise auth.HiveError(
@@ -422,7 +421,7 @@ def _rescued(path: Path, host: Host) -> str:
         return f"left in worktree {path} because its push failed ({error})"
 
 
-def stop_services(redis: "Redis", plan: Plan, host: Host) -> list[str]:
+def stop_services(redis: "StoreClient", plan: Plan, host: Host) -> list[str]:
     """Stop and disable the hive and scheduler user services over the herdr SSH route of every terminal of the plan's
     hive, one per pod, so a removed hive's host stops reaching the swarm; an unreachable host is named and the later
     steps still run."""
@@ -458,7 +457,7 @@ def _stop_services_on(target: str, plan: Plan, host: Host) -> str:
 
 
 def revoke(
-    redis: "Redis",
+    redis: "StoreClient",
     hive: str,
     signer: "nats_grant.Signer | None" = None,
     dry_run: bool = False,
@@ -469,13 +468,12 @@ def revoke(
         held = auth.member(redis, hive) is not None
         ending = (held and signer is not None) or bus_revocations.unsent(redis, hive)
         bus = [f"would revoke the NATS credential of {hive}"] if ending else []
-        return [*bus, f"would revoke member {hive} and its Redis user" if held else gone]
+        return [*bus, f"would revoke member {hive}" if held else gone]
     try:
         done, found = nats_grant.retire(redis, signer, hive, lambda: auth.revoke(redis, hive, bao))
     except auth.NoMember:
         return [gone]
-    left = auth.user_left(redis, hive) or " and its Redis user"
-    return [*done, f"revoked member {hive}{left}" if found else gone]
+    return [*done, f"revoked member {hive}" if found else gone]
 
 
 def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Plan, host: Host) -> list[str]:
@@ -494,7 +492,7 @@ def unlist(store: "RedisStore | None", bao: openbao_kv.OpenBao | None, plan: Pla
     return [f"the hub signer record {plan.signer_path} lists no member swarms for {plan.hive}"]
 
 
-def unregister(redis: "Redis", plan: Plan, home: Path) -> list[str]:
+def unregister(redis: "StoreClient", plan: Plan, home: Path) -> list[str]:
     nodes = sorted(node for node, name in redis.hgetall(machine.MACHINES).items() if name == plan.label)
     state = home / create.STATE_FILE
     created = _created(state) == plan.release

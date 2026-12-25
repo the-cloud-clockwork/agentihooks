@@ -19,6 +19,7 @@ from scripts.hive import auth, cli, server
 from scripts.swarm import expert_lineage, store
 from scripts.swarm.keyspace import ROOT
 from tests.codex_fakes import BAO_TOKEN, BAO_URL
+from tests.hive import member_login
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
 if TYPE_CHECKING:
@@ -45,37 +46,22 @@ def admin():
     return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
 
 
-def test_a_minted_member_has_a_ledger_credential_and_a_redis_acl_user(admin, redis_lib):
-    grant = auth.mint(admin, "laptop", PUBLIC)
+def test_a_minted_member_has_a_ledger_credential_and_no_redis_user(admin):
+    grant = auth.mint(admin, "laptop")
 
     assert grant["name"] == "laptop"
-    assert grant["redis_url"].startswith(f"redis://hive-{grant['id']}:")
-    assert grant["redis_url"].endswith("@hive.example:6380/2")
     assert auth.ledger_member(admin, grant["ledger_credential"]) == grant["id"]
     assert grant["ledger_credential"] not in str({key: admin.dump(key) for key in admin.keys("*")})
-    user = admin.acl_getuser(f"hive-{grant['id']}")
-    assert f"~{ROOT}:hive:{grant['id']}" in user["keys"]
     assert admin.smembers(f"{ROOT}:hives") == {grant["id"]}
-    assert user["channels"] == [f"&{ROOT}:*"]
-    assert user["categories"] == ["+@all", "-@admin", "-@dangerous"]
-    assert user["commands"] == []
-    password = redis_lib.connection.parse_url(grant["redis_url"])["password"]
-    assert user["passwords"] == [hashlib.sha256(password.encode()).hexdigest()]
     assert not auth.PREFIX.startswith(f"{ROOT}:")
 
 
-def test_a_member_can_drop_task_lifts_from_either_worker_version(redis_lib):
+def test_a_member_can_drop_task_lifts_from_either_worker_version():
     import fakeredis
 
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    grant = auth.mint(admin, "mixed-worker", PUBLIC)
-    member = fakeredis.FakeRedis(
-        server=server,
-        decode_responses=True,
-        username=f"hive-{grant['id']}",
-        password=redis_lib.connection.parse_url(grant["redis_url"])["password"],
-    )
+    member = fakeredis.FakeRedis(server=server, decode_responses=True, **member_login.login(admin, "mixed-worker"))
     task_lifts = f"{ROOT}:swarm:proof:gate-lifts:tasks:t1"
     drops = f"{ROOT}:swarm:proof:gate-lift-drops"
     admin.hset(task_lifts, "subagents", "{}")
@@ -192,10 +178,10 @@ def test_a_member_writes_its_own_inbox_and_readings_and_no_other_members(suffix,
 
     key = f"{ROOT}:{suffix}"
 
-    patterns = [pattern[1:] for pattern in auth._acl_keys("m1") if pattern.startswith("~")]
+    patterns = auth.writable_keys("m1")
 
     assert any(fnmatchcase(key, pattern) for pattern in patterns) is writable
-    assert any(fnmatchcase(key, pattern[3:]) for pattern in auth._acl_keys("m1") if pattern.startswith("%R~"))
+    assert any(fnmatchcase(key, pattern[3:]) for pattern in member_login.keys("m1") if pattern.startswith("%R~"))
 
 
 @pytest.mark.parametrize(
@@ -255,7 +241,7 @@ def test_a_member_writes_the_keys_a_worker_uses_for_done_ready_park_wait_and_sta
     from fnmatch import fnmatchcase
 
     key = f"{ROOT}:{suffix}"
-    patterns = [pattern[1:] for pattern in auth._acl_keys("m1") if pattern.startswith("~")]
+    patterns = auth.writable_keys("m1")
 
     assert any(fnmatchcase(key, pattern) for pattern in patterns) is writable
 
@@ -266,7 +252,7 @@ def test_a_member_writes_the_keys_swarm_block_and_swarm_learned_write():
     from scripts.inbox.seats import SeatMemory
     from scripts.swarm import dev_red
 
-    patterns = [pattern[1:] for pattern in auth._acl_keys("m1") if pattern.startswith("~")]
+    patterns = auth.writable_keys("m1")
 
     memory = SeatMemory(None)
     for key in (
@@ -289,9 +275,14 @@ def test_a_member_reviewer_posts_findings_only_with_the_review_keys(granted: boo
 
     fake_server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
-    patterns = [pattern for pattern in auth._acl_keys("m1") if granted or ":review" not in pattern]
+    patterns = [pattern for pattern in member_login.keys("m1") if granted or ":review" not in pattern]
     admin.acl_setuser(
-        "hive-m1", enabled=True, nopass=True, categories=auth.ACL_CATEGORIES, keys=patterns, channels=auth.ACL_PATTERNS
+        "hive-m1",
+        enabled=True,
+        nopass=True,
+        categories=member_login.CATEGORIES,
+        keys=patterns,
+        channels=member_login.CHANNELS,
     )
     member = fakeredis.FakeRedis(server=fake_server, decode_responses=True, username="hive-m1")
     member.auth("", username="hive-m1")
@@ -308,7 +299,7 @@ def test_a_member_reviewer_posts_findings_only_with_the_review_keys(granted: boo
 
 
 def test_the_grant_sizes_and_member_record(admin, redis_lib):
-    grant = auth.mint(admin, "laptop", PUBLIC)
+    grant = auth.mint(admin, "laptop")
     password = redis_lib.connection.parse_url(grant["redis_url"])["password"]
 
     assert len(grant["id"]) == 16
@@ -324,7 +315,7 @@ def test_the_grant_sizes_and_member_record(admin, redis_lib):
 
 
 def test_the_member_url_replaces_credentials_already_in_the_hive_url(admin):
-    grant = auth.mint(admin, "laptop", "redis://admin:secret@hive.example:6380/2")
+    grant = auth.mint(admin, "laptop")
 
     assert "admin" not in grant["redis_url"]
     assert "secret" not in grant["redis_url"]
@@ -338,12 +329,11 @@ def test_a_refused_acl_user_leaves_no_member_records(admin, redis_lib, monkeypat
     monkeypatch.setattr(admin, "acl_setuser", refuse)
 
     with pytest.raises(auth.HiveError) as refused:
-        auth.mint(admin, "laptop", PUBLIC)
+        auth.mint(admin, "laptop")
 
-    assert str(refused.value) == "Redis refused the new member (ERR Error in ACL SETUSER modifier)"
+    assert str(refused.value) == "the hive state store refused the new member (ERR Error in ACL SETUSER modifier)"
     assert auth.members(admin) == {}
     assert admin.smembers(auth.INDEX) == set()
-    assert admin.acl_users() == ["default"]
 
 
 def _narrowed(admin, member_id):
@@ -357,7 +347,7 @@ def _narrowed(admin, member_id):
 
 
 def test_regrant_gives_every_existing_member_the_current_rules_and_keeps_its_password(admin):
-    narrowed = [_narrowed(admin, auth.mint(admin, name, PUBLIC)["id"]) for name in ("laptop", "desk")]
+    narrowed = [_narrowed(admin, auth.mint(admin, name)["id"]) for name in ("laptop", "desk")]
 
     auth.regrant(admin)
 
@@ -369,7 +359,7 @@ def test_regrant_gives_every_existing_member_the_current_rules_and_keeps_its_pas
 
 
 def test_serve_regrants_every_member_before_it_serves(admin, monkeypatch, capsys):
-    user, minted = _narrowed(admin, auth.mint(admin, "laptop", PUBLIC)["id"])
+    user, minted = _narrowed(admin, auth.mint(admin, "laptop")["id"])
     served = []
 
     class Endpoint:
@@ -387,14 +377,13 @@ def test_serve_regrants_every_member_before_it_serves(admin, monkeypatch, capsys
 
 
 def test_revoke_cuts_both_credentials(admin):
-    grant = auth.mint(admin, "laptop", PUBLIC)
-    other = auth.mint(admin, "desk", PUBLIC)
+    grant = auth.mint(admin, "laptop")
+    other = auth.mint(admin, "desk")
 
     auth.revoke(admin, grant["id"])
 
     assert auth.ledger_member(admin, grant["ledger_credential"]) is None
     assert sorted(auth.members(admin)) == [other["id"]]
-    assert sorted(admin.acl_users()) == ["default", f"hive-{other['id']}"]
     assert auth.ledger_member(admin, other["ledger_credential"]) == other["id"]
     assert admin.smembers(auth.INDEX) == {other["id"]}
 
@@ -405,7 +394,7 @@ def test_revoking_an_unknown_member_is_refused(admin):
 
 
 def test_a_rediss_url_keeps_tls_and_its_query(admin):
-    grant = auth.mint(admin, "laptop", "rediss://hive.example:6380/0?ssl_ca_certs=/ca.pem")
+    grant = auth.mint(admin, "laptop")
 
     assert grant["redis_url"].startswith(f"rediss://hive-{grant['id']}:")
     assert grant["redis_url"].endswith("@hive.example:6380/0?ssl_ca_certs=/ca.pem")
@@ -479,7 +468,7 @@ def test_a_new_env_file_is_created_private_in_a_new_home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def hive(admin):
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -518,7 +507,7 @@ def test_the_hive_endpoint_refuses_join_and_other_paths_and_bad_bodies(hive, pat
 def test_cli_revoke(admin, monkeypatch, capsys):
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
 
-    grant = auth.mint(admin, "laptop", PUBLIC)
+    grant = auth.mint(admin, "laptop")
     assert cli.main(["revoke", grant["id"]]) == 0
     assert capsys.readouterr().out == f"revoked {grant['id']}\n"
     assert cli.main(["revoke", grant["id"]]) == 1
@@ -541,8 +530,8 @@ def _client(fake: "TokenBao") -> openbao_kv.OpenBao:
 @pytest.mark.feature("hive-member-openbao-token")
 def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(admin: "Redis") -> None:
     fake = _token_bao()
-    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
-    other = auth.mint(admin, "desk", PUBLIC, "accessor-desk")
+    grant = auth.mint(admin, "laptop", "accessor-laptop")
+    other = auth.mint(admin, "desk", "accessor-desk")
 
     auth.revoke(admin, grant["id"], _client(fake))
 
@@ -550,12 +539,11 @@ def test_revoke_ends_the_member_openbao_token_while_other_members_keep_theirs(ad
     assert fake.tokens == {"accessor-desk": "token-desk"}
     assert sorted(auth.members(admin)) == [other["id"]]
     assert (auth.member(admin, other["id"]) or {}).get("openbao_accessor") == "accessor-desk"
-    assert sorted(admin.acl_users()) == ["default", f"hive-{other['id']}"]
 
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin: "Redis") -> None:
-    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    grant = auth.mint(admin, "laptop", "accessor-laptop")
 
     with pytest.raises(
         auth.HiveError, match=f"^{grant['id']} holds an OpenBao token; set OPENBAO_URL and OPENBAO_TOKEN"
@@ -564,20 +552,18 @@ def test_a_member_holding_a_token_is_not_revoked_without_an_openbao_client(admin
 
     assert sorted(auth.members(admin)) == [grant["id"]]
     assert auth.ledger_member(admin, grant["ledger_credential"]) == grant["id"]
-    assert f"hive-{grant['id']}" in admin.acl_users()
 
 
 @pytest.mark.feature("hive-member-openbao-token")
 def test_a_refused_token_revoke_keeps_the_member_whole(admin: "Redis") -> None:
     from tests.hive.test_invite import TokenBao
 
-    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-gone")
+    grant = auth.mint(admin, "laptop", "accessor-gone")
 
     with pytest.raises(auth.HiveError, match=f"the OpenBao token of {grant['id']} was not revoked .*invalid accessor"):
         auth.revoke(admin, grant["id"], _client(TokenBao()))
 
     assert (auth.member(admin, grant["id"]) or {}).get("openbao_accessor") == "accessor-gone"
-    assert f"hive-{grant['id']}" in admin.acl_users()
 
 
 @pytest.mark.feature("hive-member-openbao-token")
@@ -587,7 +573,7 @@ def test_a_revoke_retried_after_its_token_ended_does_not_revoke_the_token_again(
     from scripts.hive import redis_acl
 
     fake = _token_bao()
-    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    grant = auth.mint(admin, "laptop", "accessor-laptop")
     saves = redis_acl.save
 
     def refused_once(client: "Redis") -> None:
@@ -608,7 +594,7 @@ def test_cli_revoke_ends_the_member_openbao_token(
     admin: "Redis", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake = _token_bao()
-    grant = auth.mint(admin, "laptop", PUBLIC, "accessor-laptop")
+    grant = auth.mint(admin, "laptop", "accessor-laptop")
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
@@ -626,7 +612,7 @@ def test_a_hive_endpoint_off_loopback_needs_tls(admin):
         auth.HiveError,
         match="^a hive endpoint off loopback hands out credentials, so it needs --tls-cert and --tls-key$",
     ):
-        server.make_server(admin, PUBLIC, "0.0.0.0", 0)
+        server.make_server(admin, "0.0.0.0", 0)
 
 
 @pytest.mark.parametrize(
@@ -664,7 +650,7 @@ def cert(tmp_path):
 
 
 def test_a_stalled_tls_client_does_not_block_an_https_refresh(admin, cert, tmp_path, monkeypatch, capsys):
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     stalled = socket.create_connection(("localhost", httpd.server_address[1]))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
@@ -674,7 +660,7 @@ def test_a_stalled_tls_client_does_not_block_an_https_refresh(admin, cert, tmp_p
         urllib.request, "urlopen", lambda request, timeout: real(request, timeout=timeout, context=trusting)
     )
     monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", f"https://localhost:{httpd.server_address[1]}")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop", PUBLIC)["ledger_credential"])
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop")["ledger_credential"])
     try:
         assert cli.main(["refresh"]) == 0
     finally:
@@ -682,13 +668,13 @@ def test_a_stalled_tls_client_does_not_block_an_https_refresh(admin, cert, tmp_p
         httpd.shutdown()
         httpd.server_close()
 
-    assert capsys.readouterr().out.startswith("refreshed the Redis credential of hive member ")
+    assert capsys.readouterr().out.startswith("refreshed the credential of hive member ")
     assert (tmp_path / "home" / "hive.env").exists()
 
 
 def test_an_unreadable_tls_certificate_is_refused(admin):
     with pytest.raises(auth.HiveError, match=r"^the TLS certificate or key cannot be loaded \("):
-        server.make_server(admin, PUBLIC, "127.0.0.1", 0, ("/missing.pem", "/missing.pem"))
+        server.make_server(admin, "127.0.0.1", 0, ("/missing.pem", "/missing.pem"))
 
 
 def test_refresh_reports_a_body_that_is_not_json(tmp_path, monkeypatch, capsys):
@@ -756,9 +742,9 @@ def test_a_member_credential_runs_a_checked_wait_and_a_cover_and_no_other_writes
         "hive-m1",
         enabled=True,
         nopass=True,
-        categories=auth.ACL_CATEGORIES,
-        keys=auth._acl_keys("m1"),
-        channels=auth.ACL_PATTERNS,
+        categories=member_login.CATEGORIES,
+        keys=member_login.keys("m1"),
+        channels=member_login.CHANNELS,
     )
     reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "TTL", "PTTL"}
 
@@ -772,7 +758,7 @@ def test_a_member_credential_runs_a_checked_wait_and_a_cover_and_no_other_writes
     member = Member(server=server, decode_responses=True, username="hive-m1")
     member.auth("", username="hive-m1")
     assert member.acl_whoami() == "hive-m1"
-    assert f"%R~{ROOT}:*" in auth._acl_keys("m1")
+    assert f"%R~{ROOT}:*" in member_login.keys("m1")
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "m1")
     monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://hive.example:6380/2")
@@ -808,9 +794,9 @@ def test_a_member_credential_records_its_pull_request_and_voids_older_task_lifts
         "hive-m1",
         enabled=True,
         nopass=True,
-        categories=auth.ACL_CATEGORIES,
-        keys=auth._acl_keys("m1"),
-        channels=auth.ACL_PATTERNS,
+        categories=member_login.CATEGORIES,
+        keys=member_login.keys("m1"),
+        channels=member_login.CHANNELS,
     )
     reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
 
@@ -876,9 +862,14 @@ def test_a_member_credential_records_its_pull_request_before_a_lift_cleanup_refu
 
     server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    starved = [pattern for pattern in auth._acl_keys("m1") if "gate-lift-drops" not in pattern]
+    starved = [pattern for pattern in member_login.keys("m1") if "gate-lift-drops" not in pattern]
     admin.acl_setuser(
-        "hive-m1", enabled=True, nopass=True, categories=auth.ACL_CATEGORIES, keys=starved, channels=auth.ACL_PATTERNS
+        "hive-m1",
+        enabled=True,
+        nopass=True,
+        categories=member_login.CATEGORIES,
+        keys=starved,
+        channels=member_login.CHANNELS,
     )
     reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
 
@@ -942,7 +933,7 @@ def test_the_member_acl_writes_every_key_the_fenced_record_batch_touches() -> No
 
     import fakeredis
 
-    patterns = [pattern[1:] for pattern in auth._acl_keys("m1") if pattern.startswith("~")]
+    patterns = auth.writable_keys("m1")
     keys = _fenced_record_keys(fakeredis.FakeRedis(decode_responses=True))
 
     assert [key for key in keys if not any(fnmatchcase(key, pattern) for pattern in patterns)] == []
@@ -963,9 +954,14 @@ def test_a_member_queue_applies_priority_or_reports_a_permission_refusal(
 
     fake_server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
-    patterns = [pattern for pattern in auth._acl_keys("m1") if not denied or not pattern.endswith(f":{denied}")]
+    patterns = [pattern for pattern in member_login.keys("m1") if not denied or not pattern.endswith(f":{denied}")]
     admin.acl_setuser(
-        "hive-m1", enabled=True, nopass=True, categories=auth.ACL_CATEGORIES, keys=patterns, channels=auth.ACL_PATTERNS
+        "hive-m1",
+        enabled=True,
+        nopass=True,
+        categories=member_login.CATEGORIES,
+        keys=patterns,
+        channels=member_login.CHANNELS,
     )
     reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
     writes: list[tuple[str, str]] = []
@@ -1024,7 +1020,7 @@ def test_a_member_queue_applies_priority_or_reports_a_permission_refusal(
 def test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert_key() -> None:
     from fnmatch import fnmatchcase
 
-    patterns = [pattern[1:] for pattern in auth._acl_keys("m1") if pattern.startswith("~")]
+    patterns = auth.writable_keys("m1")
 
     def writable(slug: str, part: str) -> bool:
         return any(fnmatchcase(f"{store.PREFIX}:{slug}:{part}", pattern) for pattern in patterns)
@@ -1053,9 +1049,14 @@ def test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_
     fake_server = fakeredis.FakeServer()
     admin = fakeredis.FakeRedis(server=fake_server, decode_responses=True)
     taken = tuple(f":{key}" for key in denied)
-    patterns = [pattern for pattern in auth._acl_keys("m1") if not pattern.endswith(taken)]
+    patterns = [pattern for pattern in member_login.keys("m1") if not pattern.endswith(taken)]
     admin.acl_setuser(
-        "hive-m1", enabled=True, nopass=True, categories=auth.ACL_CATEGORIES, keys=patterns, channels=auth.ACL_PATTERNS
+        "hive-m1",
+        enabled=True,
+        nopass=True,
+        categories=member_login.CATEGORIES,
+        keys=patterns,
+        channels=member_login.CHANNELS,
     )
     reads = {"GET", "HGET", "HGETALL", "HEXISTS", "EXISTS", "SMEMBERS", "SISMEMBER", "MGET", "HKEYS", "HVALS", "HMGET"}
 

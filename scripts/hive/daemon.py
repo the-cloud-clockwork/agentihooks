@@ -34,8 +34,7 @@ from scripts.swarm import seat_words_smoke, typed_time
 from scripts.swarm.commands import hive_id
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import AgentRecord
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
@@ -52,8 +51,6 @@ HEADROOM_SECONDS = 10
 RECONNECT_ENV = "AGENTIHOOKS_HIVE_RECONNECT_SECONDS"
 RECONNECT_SECONDS = 120
 RETRY_SECONDS = (1, 2, 4, 8, 16, 30)
-CONNECT_TIMEOUT_S = 3
-READ_TIMEOUT_S = 5
 # The wait client times out at BEAT_SECONDS, so a scheduled wake must land before it.
 WAKE_SLACK_S = 2
 UNIT = "agentihooks-hive.service"
@@ -63,7 +60,7 @@ REMOTE = re.compile(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?/?")
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def beat(redis: "Redis", local_id: str) -> None:
+def beat(redis: "StoreClient", local_id: str) -> None:
     from scripts.hive import parts, reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
@@ -172,7 +169,7 @@ def _master_login_inventory() -> list[dict[str, Any]]:
     ]
 
 
-def _pod_logins(redis: "Redis", local_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _pod_logins(redis: "StoreClient", local_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The master logins of every live pod, each row naming its pod: the best of each pod first, then the second ones, so
     both pods write the same order. Only this pod's own rows while the switch is off."""
     from scripts.hive import pod_owner
@@ -221,7 +218,7 @@ def fill_operator_env() -> None:
         operator_env.fill(os.environ)
 
 
-def _index_hive(redis: "Redis", local_id: str) -> None:
+def _index_hive(redis: "StoreClient", local_id: str) -> None:
     """Index the hive as the controller. A member taken for one may not write the index or the launch slots, and that is
     never fatal, since the hub indexes a member at join, refresh and revoke."""
     from scripts.events.bus import StateRefused
@@ -234,7 +231,7 @@ def _index_hive(redis: "Redis", local_id: str) -> None:
         pass
 
 
-def _name_hive(redis: "Redis", local_id: str) -> None:
+def _name_hive(redis: "StoreClient", local_id: str) -> None:
     """Names a hive without a name; a member taken for the controller may not read who holds one and keeps its id."""
     from scripts.events.bus import StateRefused
     from scripts.storage.errors import NotPermitted
@@ -243,7 +240,7 @@ def _name_hive(redis: "Redis", local_id: str) -> None:
         registry.name_once(redis, local_id)
 
 
-def _rejoin(redis: "Redis", local_id: str) -> None:
+def _rejoin(redis: "StoreClient", local_id: str) -> None:
     from scripts.hive import auth, cli, hive_state
     from scripts.storage.errors import StoreGone
 
@@ -260,7 +257,7 @@ def _rejoin(redis: "Redis", local_id: str) -> None:
     raise StoreGone(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
 
 
-def _refresh_launch_slots(redis: "Redis", executions: dict) -> None:
+def _refresh_launch_slots(redis: "StoreClient", executions: dict) -> None:
     from scripts.routing.reservation import LaunchSlots
     from scripts.storage.errors import NotPermitted
 
@@ -279,7 +276,7 @@ def _slot_errors() -> tuple[type[Exception], ...]:
     return NatsError, TimeoutError, account_slots.Unavailable
 
 
-def adopt_capabilities(redis: "Redis", local_id: str) -> None:
+def adopt_capabilities(redis: "StoreClient", local_id: str) -> None:
     """Launches inherit the daemon environment, so a render sees the capabilities this hive's record declares."""
     os.environ.pop(profile_chain.HIVE_CAPABILITIES, None)
     try:
@@ -289,7 +286,7 @@ def adopt_capabilities(redis: "Redis", local_id: str) -> None:
     os.environ[profile_chain.HIVE_CAPABILITIES] = ",".join(declared)
 
 
-def adopt_caps(redis: "Redis", report: dict) -> None:
+def adopt_caps(redis: "StoreClient", report: dict) -> None:
     """A subscription slot takes the cap of a newer reading another live hive published, since quota is per account."""
     now = int(time.time() * 1000)
     for hive in registry.hives(redis):
@@ -311,7 +308,7 @@ def _newer(reading: dict | None, mine: dict) -> bool:
     return mine["observed_at"] is None or reading["observed_at"] > mine["observed_at"]
 
 
-def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
+def publish_config(redis: "StoreClient", local_id: str, repos: list[str]) -> None:
     from scripts import openbao_kv
     from scripts.hive import config
 
@@ -323,7 +320,7 @@ def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
         print(f"hive config snapshot unpublished ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
 
 
-def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
+def fence(redis: "StoreClient", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
     """Terminate the superseded executions the controller fenced on this hive, leaving those a live sibling pod owns to
     that pod; True while any other may still run."""
     from scripts.hive import pod_owner
@@ -346,7 +343,7 @@ def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
     return bool(set(redis.hgetall(key)) - left)
 
 
-def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
+def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str, stop: threading.Event) -> None:
     from scripts.hive import headroom, orders
     from scripts.hive.daemon_failures import lost
     from scripts.storage.errors import StoreError
@@ -374,7 +371,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             print(f"hive presence emit failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
-def emit_presence(redis: "Redis", local_id: str, now_ms: int) -> None:
+def emit_presence(redis: "StoreClient", local_id: str, now_ms: int) -> None:
     """Marks this hive seen over OpenTelemetry with its name, headed flag, release and agent processes by harness, then
     exports the agent sessions seen on this home and their last token fill and burn rate."""
     from hooks.observability import presence, token_monitor
@@ -400,7 +397,7 @@ def _headroom_wait_failed(exc: Exception, stop: threading.Event) -> None:
     stop.wait(HEADROOM_SECONDS)
 
 
-def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
+def publish_herdr_stats(redis: "StoreClient", waiter: "StoreClient", local_id: str, stop: threading.Event) -> None:
     """Only the hive that hosts the operator's interface runs the master herdr client, so only it publishes."""
     from scripts.hive import herdr_stats
     from scripts.storage.errors import StoreError
@@ -434,7 +431,9 @@ def _reconnect_seconds() -> int:
         return RECONNECT_SECONDS
 
 
-def _check_deadline(deadline: float, now: float, redis: "Redis", waiter: "Redis", stop: threading.Event) -> None:
+def _check_deadline(
+    deadline: float, now: float, redis: "StoreClient", waiter: "StoreClient", stop: threading.Event
+) -> None:
     from scripts.storage.errors import StoreSilent
 
     if now >= deadline:
@@ -456,7 +455,7 @@ def _persist_deployment() -> None:
         print(f"hive could not save the member deployment ({exc.strerror})", file=sys.stderr)
 
 
-def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
+def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     from scripts.hive import starts
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
@@ -549,41 +548,15 @@ def _keep_helpers(helpers: dict, args: tuple) -> None:
 
 def _back_off(exc: Exception, failures: int) -> None:
     delay = min(_reconnect_seconds(), RETRY_SECONDS[min(failures, len(RETRY_SECONDS) - 1)])
-    print(f"hive Redis connection lost ({type(exc).__name__}: {exc}); reconnecting in {delay}s", file=sys.stderr)
+    print(f"hive store connection lost ({type(exc).__name__}: {exc}); reconnecting in {delay}s", file=sys.stderr)
     time.sleep(delay)
 
 
-def clients(source: "Redis") -> tuple["Redis", "Redis"]:
-    from redis import ConnectionPool, Redis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
+def clients(source: "StoreClient") -> tuple["StoreClient", "StoreClient"]:
+    """Two clients of the swarm's records that share nothing already read, so a loop that starts again opens them anew."""
+    from scripts.inbox.record_client import StoreClient, open_records
 
-    from scripts.hive.redis_context import contextual
-    from scripts.storage import redis_backend
-    from scripts.swarm.store import following
-
-    redis_backend.adopt()
-    pool = source.connection_pool
-    options = {
-        **pool.connection_kwargs,
-        "socket_connect_timeout": CONNECT_TIMEOUT_S,
-        "socket_keepalive": True,
-        "health_check_interval": BEAT_SECONDS,
-        "retry": Retry(NoBackoff(), 0),
-    }
-    source.close()
-    return tuple(
-        following(
-            contextual(
-                Redis(
-                    connection_pool=ConnectionPool(
-                        connection_class=pool.connection_class, **options | {"socket_timeout": timeout}
-                    )
-                )
-            )
-        )
-        for timeout in (READ_TIMEOUT_S, BEAT_SECONDS)
-    )
+    return StoreClient(source.base, open_records), StoreClient(source.base, open_records)
 
 
 def unit(binary: str) -> str:
@@ -870,7 +843,7 @@ def _process_account(processes: dict[str, dict[int, str]], harness: str, pid: in
     return running if running is not None and account_key(running) == account_key(account) else None
 
 
-def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, str]]) -> dict[str, list[str]]:
+def _executions(redis: "StoreClient", local_id: str, processes: dict[str, dict[int, str]]) -> dict[str, list[str]]:
     from scripts.hive import pod_owner
     from scripts.swarm import live_binding
     from scripts.swarm.store import RedisStore
@@ -936,7 +909,7 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
         return None
 
 
-def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> dict:
+def execution_report(redis: "StoreClient", local_id: str, herdr: "HerdrRuntime") -> dict:
     from dataclasses import asdict
 
     from scripts.swarm import live_binding, master_start

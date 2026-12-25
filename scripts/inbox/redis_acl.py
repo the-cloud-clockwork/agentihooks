@@ -1,6 +1,6 @@
-"""Redis ACL users for hive members, kept while members still talk Redis."""
+"""The Redis users hive members had, for the move of the keys, the only code left that asks a Redis for them."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from typing import Any
 
 from scripts.swarm.keyspace import ROOT
@@ -21,34 +21,6 @@ def _call[T](action: Callable[[], T]) -> T:
         return action()
     except StoreError as exc:
         raise Refused(str(exc)) from exc
-
-
-def set_user(
-    client: Any,
-    user: str,
-    password_digest: str,
-    categories: Iterable[str],
-    keys: Iterable[str],
-    channels: Iterable[str],
-    kept: Iterable[str] = (),
-) -> None:
-    """Reset user to the password with this digest and those with the kept digests."""
-    _call(
-        lambda: client.acl_setuser(
-            user,
-            enabled=True,
-            reset=True,
-            hashed_passwords=[f"+{digest}" for digest in dict.fromkeys((password_digest, *kept))],
-            categories=categories,
-            keys=keys,
-            channels=channels,
-        )
-    )
-
-
-def password_digests(client: Any, user: str) -> list[str]:
-    held: dict[str, Any] | None = _call(lambda: client.acl_getuser(user))
-    return [*held["passwords"]] if held else []
 
 
 def regrant(client, user: str, categories, keys, channels) -> None:
@@ -88,10 +60,6 @@ def end(client: Any, *users: str) -> None:
             _call(lambda: client.srem(LEFT, *held))
     else:
         _call(lambda: client.sadd(LEFT, *ended))
-
-
-def left(client: Any, user: str) -> bool:
-    return bool(_call(lambda: client.sismember(LEFT, user)))
 
 
 def save(client: Any) -> bool:

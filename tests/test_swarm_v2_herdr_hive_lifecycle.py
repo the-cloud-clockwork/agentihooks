@@ -250,7 +250,7 @@ def test_an_outage_after_a_stale_heartbeat_still_gets_the_full_restart_grace(tmp
 @pytest.mark.feature("herdr-hive-lifecycle")
 def test_startup_failure_expires_even_when_the_member_has_no_hive_record(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, None)
-    auth.mint(store.redis, LABEL, "redis://localhost")
+    auth.mint(store.redis, LABEL)
     service.run_pass()
     assert disabled(client) == []
 
@@ -376,7 +376,7 @@ def test_an_unregistered_custom_label_drops_its_outage_state(tmp_path: Path) -> 
 def test_adding_a_member_name_again_clears_its_removal_record(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _, _, store = setup(tmp_path, NOW)
     remove.unregister(store.redis, remove.Plan("hive-three", LABEL, ""), tmp_path)
-    auth.mint(store.redis, LABEL, "redis://localhost")
+    auth.mint(store.redis, LABEL)
 
     def ui(*args: Any) -> None:
         return None
@@ -437,7 +437,7 @@ def test_a_live_hive_keeps_its_machine_through_a_long_outage(tmp_path: Path) -> 
 @pytest.mark.feature("herdr-hive-lifecycle")
 def test_a_hive_known_by_its_member_name_keeps_and_regains_its_machine(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, None)
-    member = auth.mint(store.redis, LABEL, "redis://localhost")["id"]
+    member = auth.mint(store.redis, LABEL)["id"]
     registry.update(store.redis, member, ["max-agents=2"])
     registry.beat(store.redis, member, {"heartbeat_at": NOW})
     service.run_pass()
@@ -776,7 +776,7 @@ def test_removing_a_hive_removes_both_pod_terminals_and_restores_neither(tmp_pat
 @pytest.mark.feature("herdr-hive-pod-terminals")
 def test_a_hive_named_like_a_pod_outlives_the_removal_of_the_hive_it_resembles(tmp_path: Path) -> None:
     service, client, store = setup(tmp_path, None)
-    auth.mint(store.redis, "swarm-hive-003-1", "redis://hive.example:6380/2")
+    auth.mint(store.redis, "swarm-hive-003-1")
     client.machines[0]["label"] = "swarm-hive-003-1"
     machine.removal(store.redis, "swarm-hive-003", "hive removed")
 

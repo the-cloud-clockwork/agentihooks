@@ -30,8 +30,8 @@ def client(environ: MutableMapping[str, str] | None = None) -> Any:
 
 
 def _connect(url: str, environ: MutableMapping[str, str]) -> Any:
-    """Build and ping a short timeout client; a refused password takes the swarm store's hive recovery path."""
-    from scripts.storage.errors import LoginRefused, StoreError
+    """Build and ping a short timeout client, or return the error it raised."""
+    from scripts.storage.errors import StoreError
     from scripts.storage.redis_backend import redis
 
     factory: Any = redis.Redis
@@ -43,18 +43,5 @@ def _connect(url: str, environ: MutableMapping[str, str]) -> Any:
             found = hook_process.follow(found)
         found.ping()
         return found
-    except LoginRefused:
-        return _recovered(environ)
-    except StoreError as exc:
-        return exc
-
-
-def _recovered(environ: MutableMapping[str, str]) -> Any:
-    """Return the swarm store's client after its hive password refresh, or the error it raised."""
-    from scripts.storage.errors import StoreError
-
-    store: Any = importlib.import_module("scripts.swarm.store")
-    try:
-        return store.redis_client(environ)
     except StoreError as exc:
         return exc

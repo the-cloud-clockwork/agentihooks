@@ -1,4 +1,3 @@
-import hashlib
 import io
 import json
 import urllib.parse
@@ -28,9 +27,9 @@ PUBLIC = "rediss://hive.example:6380/2"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _bao(fake):
@@ -40,10 +39,6 @@ def _bao(fake):
 def _signer(listed):
     operator, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT)
     return nats_grant.Signer(operator, account, "system", "nats://127.0.0.1:1", operator.public, listed)
-
-
-def _password(admin, member_id):
-    return admin.acl_getuser(f"hive-{member_id}")["passwords"]
 
 
 def test_the_signer_path_is_the_hub_openbao_record_or_nothing():
@@ -250,7 +245,7 @@ def test_assign_rereads_the_record_after_a_concurrent_write():
 
 
 def test_backfill_lists_every_joined_member_from_the_hive_list(admin):
-    first, second = (auth.mint(admin, name, PUBLIC)["id"] for name in ("h1", "h2"))
+    first, second = (auth.mint(admin, name)["id"] for name in ("h1", "h2"))
     fake = Bao({SIGNER: {"member_swarms": {first: ["rig"]}}})
     outcome = member_swarms.backfill(admin, _bao(fake), SIGNER, ["rig"])
     assert outcome == f"OpenBao secret/{SIGNER}: wrote member_swarms for {second}"
@@ -263,11 +258,10 @@ def test_backfill_lists_every_joined_member_from_the_hive_list(admin):
 
 
 def test_backfill_with_no_member_still_turns_scoping_on():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     fake = Bao({SIGNER: {"account_seed": "kept"}})
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    member_swarms.backfill(redis, _bao(fake), SIGNER, ["rig"])
+    member_swarms.backfill(StoreDouble(), _bao(fake), SIGNER, ["rig"])
     assert fake.records[SIGNER] == {"account_seed": "kept", "member_swarms": {}}
 
 
@@ -286,8 +280,8 @@ def _scoped_line(fake):
 
 def test_invite_lists_the_new_member_in_a_backfilled_signer_record_and_marks_the_invite_scoped(admin):
     fake = Bao({SIGNER: {"account_seed": "kept", "member_swarms": {"m0": ["old"]}}})
-    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
-    invite.invite(admin, _bao(fake), request, PUBLIC)
+    request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",))
+    invite.invite(admin, _bao(fake), request)
     (member,) = auth_members(admin)
     assert fake.records[SIGNER] == {"account_seed": "kept", "member_swarms": {"m0": ["old"], member: ["rig"]}}
     assert _scoped_line(fake) == ["AGENTIHOOKS_BUS_SCOPED=1"]
@@ -300,17 +294,15 @@ def _bus_lines(fake: Bao) -> list[str]:
 
 def test_invite_carries_the_published_bus_address_of_the_signer_record_when_no_address_is_given(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
-    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
-    invite.invite(admin, _bao(fake), request, PUBLIC)
+    request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",))
+    invite.invite(admin, _bao(fake), request)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=tls://bus.example.test:4222"]
 
 
 def test_an_explicit_bus_address_wins_over_the_signer_record(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
-    request = invite.Request(
-        "hive-ab23", RECORD, url=URL, redis_url=PUBLIC, bus_url="nats://flag.example.test:4222", signer_path=SIGNER
-    )
-    invite.invite(admin, _bao(fake), request, PUBLIC)
+    request = invite.Request("hive-ab23", RECORD, url=URL, bus_url="nats://flag.example.test:4222", signer_path=SIGNER)
+    invite.invite(admin, _bao(fake), request)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=nats://flag.example.test:4222"]
 
 
@@ -322,9 +314,9 @@ def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_min
             raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
         return fake(request, timeout)
 
-    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER)
+    request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER)
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed_signer), request, PUBLIC)
+        invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed_signer), request)
     assert str(refused.value) == "OpenBao HTTP 503: sealed"
     assert auth_members(admin) == []
     assert RECORD not in fake.records
@@ -333,9 +325,9 @@ def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_min
 @pytest.mark.feature("hive-mint-refuses-unscoped-signer")
 def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_minting(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"account_seed": "kept"}})
-    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",))
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(fake), request, PUBLIC)
+        invite.invite(admin, _bao(fake), request)
     assert str(refused.value) == (
         f"the hub signer record {SIGNER} has no member_swarms field, so the hub scopes no member and mints no bus "
         "credential; run agentihooks hive scope on the hub first"
@@ -347,16 +339,16 @@ def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_
 
 def test_invite_without_a_signer_record_leaves_member_swarms_alone(admin):
     fake = Bao({SIGNER: {"account_seed": "kept", "member_swarms": {}}})
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC), PUBLIC)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, url=URL))
     assert fake.records[SIGNER] == {"account_seed": "kept", "member_swarms": {}}
     assert _scoped_line(fake) == []
 
 
 def test_an_invite_whose_member_swarms_write_fails_revokes_the_new_member(admin):
     fake = Bao({SIGNER: {"member_swarms": {}}})
-    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("bad.name",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("bad.name",))
     with pytest.raises(auth.HiveError) as error:
-        invite.invite(admin, _bao(fake), request, PUBLIC)
+        invite.invite(admin, _bao(fake), request)
     assert str(error.value).startswith("member_swarms contains an invalid swarm name")
     assert auth_members(admin) == []
     assert fake.records[SIGNER] == {"member_swarms": {}}
@@ -366,31 +358,25 @@ def auth_members(admin):
     return sorted(auth.members(admin))
 
 
-def test_the_hive_endpoint_checks_membership_before_rotating_the_redis_password(admin):
-    member = auth.mint(admin, "h1", PUBLIC)
-    before = _password(admin, member["id"])
+def test_the_hive_endpoint_refuses_a_member_the_hub_record_does_not_list(admin):
+    member = auth.mint(admin, "h1")
     with pytest.raises(auth.HiveError) as error:
-        server._grant("refresh", admin, member["ledger_credential"], PUBLIC, _signer({"other": ("rig",)}))
+        server._grant(admin, member["ledger_credential"], _signer({"other": ("rig",)}))
     assert str(error.value) == (
         f"the hub record lists no member swarms for hive member {member['id']}; it mints no unscoped bus credential"
     )
-    assert _password(admin, member["id"]) == before
 
 
-def test_a_listed_member_still_rotates_and_gets_a_scoped_credential(admin):
-    member = auth.mint(admin, "h1", PUBLIC)
-    before = _password(admin, member["id"])
-    grant = server._grant("refresh", admin, member["ledger_credential"], PUBLIC, _signer({member["id"]: ("rig",)}))
+def test_a_listed_member_gets_a_scoped_credential(admin):
+    member = auth.mint(admin, "h1")
+    grant = server._grant(admin, member["ledger_credential"], _signer({member["id"]: ("rig",)}))
     assert grant["bus_scoped"] is True
     assert grant["id"] == member["id"]
-    assert _password(admin, member["id"]) != before
-    password = urllib.parse.urlsplit(grant["redis_url"]).password
-    assert [hashlib.sha256(password.encode()).hexdigest()] == _password(admin, member["id"])
 
 
 def test_an_unknown_credential_is_left_to_the_refresh_refusal(admin):
     with pytest.raises(auth.HiveError) as error:
-        server._grant("refresh", admin, "unknown", PUBLIC, _signer({}))
+        server._grant(admin, "unknown", _signer({}))
     assert str(error.value) == "the ledger credential belongs to no hive member"
 
 
@@ -403,12 +389,12 @@ def test_the_member_lookup_reports_a_redis_failure(admin, monkeypatch):
     monkeypatch.setattr(admin, "get", refuse)
     with pytest.raises(auth.HiveError) as error:
         auth.member_of(admin, "credential")
-    assert str(error.value) == "Redis refused the member lookup (down)"
+    assert str(error.value) == "the hive state store refused the member lookup (down)"
     assert isinstance(error.value.__cause__, Unreachable)
 
 
 def test_the_hive_endpoint_reloads_its_signer_on_each_request(admin):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     loads = []
 
     def load():
@@ -454,7 +440,6 @@ def test_the_cli_invite_names_the_signer_record_and_its_swarms(monkeypatch, admi
     monkeypatch.setenv(nats_grant.SIGNER_ENV, SIGNER)
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: PUBLIC)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
     assert cli.main(["invite", "hive-ab23", "--url", URL]) == 0
     assert cli.main(["invite", "hive-ab23", "--url", URL, "--swarm", "named"]) == 0
@@ -468,7 +453,6 @@ def test_the_cli_invite_with_a_file_signer_stays_unscoped(admin, monkeypatch):
     monkeypatch.setenv(nats_grant.SIGNER_ENV, "file:/run/signer")
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: PUBLIC)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
     assert cli.main(["invite", "hive-ab23", "--url", URL]) == 0
     assert [(args[2].signer_path, args[2].swarms) for args in seen] == [(None, ())]
@@ -487,7 +471,7 @@ def test_the_scope_parser_names_its_command_and_swarm_flag():
 
 def test_backfill_without_named_swarms_lists_every_swarm_for_each_member(admin):
     admin.sadd(f"{SWARMS}:index", "rig", "alpha")
-    first, second = sorted(auth.mint(admin, name, PUBLIC)["id"] for name in ("h1", "h2"))
+    first, second = sorted(auth.mint(admin, name)["id"] for name in ("h1", "h2"))
     fake = Bao({SIGNER: {}})
     outcome = member_swarms.backfill(admin, _bao(fake), SIGNER, [])
     assert outcome == f"OpenBao secret/{SIGNER}: wrote member_swarms for {first}, {second}"

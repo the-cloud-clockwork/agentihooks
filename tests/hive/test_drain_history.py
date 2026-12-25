@@ -207,7 +207,7 @@ def test_hive_set_refuses_the_name_another_hive_holds_and_still_sets_member_ids_
     from scripts.hive import auth, cli, hive_state, machine, scope
 
     monkeypatch.setattr(cli, "redis_client", lambda: client)
-    member = auth.mint(client, "swarm-hive-003", "redis://hive.example:6380/2")["id"]
+    member = auth.mint(client, "swarm-hive-003")["id"]
 
     assert cli.main(["set", "--reason", "release roll", "swarm-hive-003", "draining=yes"]) == 1
 
@@ -228,7 +228,7 @@ def test_a_hive_setting_its_own_record_without_the_hive_redis_url_never_reads_th
     from scripts.hive import auth, cli, machine, scope
 
     monkeypatch.setattr(cli, "redis_client", lambda: client)
-    member = auth.mint(client, "swarm-hive-004", "redis://hive.example:6380/2")["id"]
+    member = auth.mint(client, "swarm-hive-004")["id"]
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", member)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_REDIS_URL", raising=False)
     monkeypatch.setattr(machine, "named_member", lambda redis, label: pytest.fail("a member read the member records"))

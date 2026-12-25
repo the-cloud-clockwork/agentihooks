@@ -49,7 +49,7 @@ def client(monkeypatch: pytest.MonkeyPatch, placed: set[str]) -> Any:
 
 @pytest.fixture
 def member(client: Any, placed: set[str]) -> str:
-    grant = auth.mint(client, "member", "redis://localhost:6379/0")
+    grant = auth.mint(client, "member")
     placed.add(grant["id"])
     return grant["id"]
 

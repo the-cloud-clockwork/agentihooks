@@ -180,7 +180,7 @@ class BothStores:
 
     def _missed(self, key: str, why: str) -> None:
         kind = key.partition(".")[0] if self.bucket == LOGINS else "record"
-        reached, missed = ("NATS", "Redis") if self._nats_leads else ("Redis", "NATS")
+        reached, missed = ("NATS", "StoreClient") if self._nats_leads else ("StoreClient", "NATS")
         print(f"{self.bucket}: a {kind} write reached {reached} but not {missed} ({why})", file=sys.stderr)
 
 
@@ -196,7 +196,7 @@ def fill(redis: Any, bucket: str, held: Mapping[str, bytes], copy: Any, apply: b
     kept = state_copy.read_redis(redis, bucket).values
     lead, follower = (held, kept) if nats_leads else (kept, held)
     if follower and not lead:
-        first, second = ("NATS", "Redis") if nats_leads else ("Redis", "NATS")
+        first, second = ("NATS", "StoreClient") if nats_leads else ("StoreClient", "NATS")
         raise ValueError(f"{bucket}: its {first} store is empty, so {second} is not emptied after it")
     behind = sorted(key for key in {*lead, *follower} if lead.get(key) != follower.get(key))
     if apply:

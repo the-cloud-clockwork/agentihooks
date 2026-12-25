@@ -11,7 +11,6 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -32,18 +31,26 @@ RETIRES = (
     "settle-stores",
 )
 START_PAUSE_CAP_S = 10.0
-LEFT_USERS_S = 60.0
+ON_REDIS = (
+    "this process names a Redis for the swarm's keys, and hives work on NATS records only. Move the keys with release "
+    "2.17.1581, the last one that carries the move command (python -m scripts.inbox.records_move), then set "
+    "AGENTIHOOKS_SWARM_STORE=records"
+)
 
 if TYPE_CHECKING:
-    from redis import Redis
-
     from scripts.hive.nats_grant import Signer
+    from scripts.inbox.record_client import StoreClient
     from scripts.openbao_kv import OpenBao
 
 
-def redis_client() -> "Redis":
+def redis_client() -> "StoreClient":
+    """The client of the swarm's records, refused in a process that still keeps the swarm's keys on a Redis."""
+    import hooks.config  # noqa: F401  loads the agentihooks env files into os.environ
+    from scripts.events.config import on_records
     from scripts.swarm.store import redis_client as connect
 
+    if not on_records():
+        raise auth.HiveError(ON_REDIS)
     return connect()
 
 
@@ -67,18 +74,15 @@ def refresh_env(environ: MutableMapping[str, str]) -> str:
 
     join.save(registry.home(environ), url, {**grant, "ledger_credential": credential}, saved)
     ledger_ca.place(registry.home(environ), grant.get("ledger_ca"), environ)
-    environ["AGENTIHOOKS_HIVE_REDIS_URL"] = grant["redis_url"]
     environ["AGENTIHOOKS_HIVE_ID"] = grant["id"]
     return grant["id"]
 
 
-def saved_redis_url(environ: Mapping[str, str]) -> str | None:
-    return _saved_env(environ).get("AGENTIHOOKS_HIVE_REDIS_URL") or None
-
-
 def saved_member(environ: Mapping[str, str]) -> dict[str, str]:
+    """The id and the ledger credential of the member hive.env holds."""
     saved = _saved_env(environ)
-    return {name: saved[name] for name in ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_REDIS_URL") if saved.get(name)}
+    names = ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL")
+    return {name: saved[name] for name in names if saved.get(name)}
 
 
 def _saved_env(environ: Mapping[str, str]) -> dict[str, str]:
@@ -125,18 +129,11 @@ def _post(url: str, path: str, body: dict, action: str, environ: Mapping[str, st
         raise auth.HiveError(f"the hive at {url} answered with a body that is not JSON") from exc
 
 
-def _add(args: argparse.Namespace, redis: "Redis", label: str) -> dict:
+def _add(args: argparse.Namespace, redis: "StoreClient", label: str) -> dict:
     from scripts.hive import machine
     from scripts.swarm.commands import hive_id
-    from scripts.swarm.store import redis_url
 
-    return machine.add(
-        redis,
-        hive_id(),
-        args.target,
-        label,
-        machine.Delivery(args.url, args.redis_url or redis_url(os.environ), ledger_ca.served()),
-    )
+    return machine.add(redis, hive_id(), args.target, label, machine.Delivery(args.url, ledger_ca.served()))
 
 
 def _invite(args: argparse.Namespace) -> str:
@@ -144,7 +141,6 @@ def _invite(args: argparse.Namespace) -> str:
 
     from scripts import openbao_kv
     from scripts.hive import invite, machine, member_swarms, names
-    from scripts.swarm.store import redis_url
 
     bao = openbao_kv.from_env(os.environ)
     if bao is None:
@@ -156,7 +152,6 @@ def _invite(args: argparse.Namespace) -> str:
         args.path or invite.default_path(made_as),
         args.like,
         args.url,
-        args.redis_url,
         args.swarm_url,
         ledger_ca.served(),
         bus_url=args.bus_url,
@@ -168,7 +163,7 @@ def _invite(args: argparse.Namespace) -> str:
             swarms=member_swarms.swarms(redis, args.swarm),
             sync=member_swarms.sync_target(os.environ),
         )
-    return invite.invite(redis, bao, request, redis_url(os.environ))
+    return invite.invite(redis, bao, request)
 
 
 def _signer_record() -> "tuple[OpenBao, str]":
@@ -209,14 +204,11 @@ def _create(args: argparse.Namespace) -> str:
     from scripts import openbao_kv
     from scripts.hive import create
     from scripts.swarm.commands import hive_id
-    from scripts.swarm.store import redis_url
 
     bao = openbao_kv.from_env(os.environ)
     if bao is None:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
-    tools = create.Tools(
-        redis_client(), bao, os.environ, hive_id(), redis_url(os.environ), ledger_ca.served(), signer=_signer
-    )
+    tools = create.Tools(redis_client(), bao, os.environ, hive_id(), ledger_ca.served(), signer=_signer)
     given: dict[str, Any] = {
         "repo": args.repo,
         "base": args.base,
@@ -274,7 +266,7 @@ def _unlist(member: str) -> list[str]:
     return remove.unlist(None, bao, plan, remove.Host())
 
 
-def _revoke_member(redis: "Redis", member_id: str) -> None:
+def _revoke_member(redis: "StoreClient", member_id: str) -> None:
     from scripts import openbao_kv
     from scripts.hive import root_bus
     from scripts.swarm.probe import ROOT
@@ -285,7 +277,7 @@ def _revoke_member(redis: "Redis", member_id: str) -> None:
     auth.revoke(redis, member_id, openbao_kv.from_env(os.environ))
 
 
-def _ending(redis: "Redis", given: str) -> str:
+def _ending(redis: "StoreClient", given: str) -> str:
     """The member id a hive revoke means: an id, or the name of one member, or the one it was made under before it got
     its code, or of one NATS has yet to end."""
     from scripts.hive import bus_revocations
@@ -308,7 +300,7 @@ def _retire(args: argparse.Namespace) -> str:
         member = _ending(redis, args.id)
         unlisted = _unlist(member)
         bus, _ = nats_grant.retire(redis, _signer(), member, lambda: _revoke_member(redis, member))
-        return "\n".join([*unlisted, *bus, f"revoked {member}{auth.user_left(redis, member)}"])
+        return "\n".join([*unlisted, *bus, f"revoked {member}"])
     if args.command == "end-logins":
         from scripts.hive import nats_grant
 
@@ -426,7 +418,6 @@ def _root_bus(args: argparse.Namespace) -> str:
 
 def _serve(args: argparse.Namespace) -> int:
     from scripts.hive import bus_revocations
-    from scripts.swarm.store import redis_url
 
     if bool(args.tls_cert) != bool(args.tls_key):
         raise auth.HiveError("--tls-cert and --tls-key go together")
@@ -440,7 +431,6 @@ def _serve(args: argparse.Namespace) -> int:
         bus_revocations.issued(redis)
     httpd = server.make_server(
         redis,
-        args.redis_url or redis_url(os.environ),
         args.host,
         args.port,
         tls,
@@ -449,16 +439,9 @@ def _serve(args: argparse.Namespace) -> int:
     )
     scheme = "https" if tls else "http"
     print(f"hive endpoint on {scheme}://{args.host}:{httpd.server_address[1]}{server.REFRESH_PATH}", flush=True)
-    _end_left_users(redis)
     _sweep_logins()
     httpd.serve_forever()
     return 0
-
-
-def _end_left_users(redis: "Redis") -> None:
-    from scripts.scheduler import process_interval
-
-    process_interval.Interval(partial(auth.end_left, redis), every=LEFT_USERS_S).start()
 
 
 def _sweep_logins() -> None:
@@ -493,7 +476,7 @@ def _open_hive_buckets(signer: "Signer | None") -> None:
         os.environ.update(nats_grant.hive_join_env(signer))
 
 
-def _reached_redis() -> "Redis":
+def _reached_redis() -> "StoreClient":
     """Reach Redis at start, retrying with a capped backoff while it refuses inside the controller's Redis grace
     window, so a Redis restart ends the hive endpoint no sooner than it would end the controller."""
     from scripts.storage.errors import LoginRefused, StoreGone, StoreSilent
@@ -536,7 +519,6 @@ def _parser() -> argparse.ArgumentParser:
     add = sub.add_parser("add", help="Save an SSH machine in herdr and deliver its member credential to it")
     add.add_argument("target", help="SSH target herdr machine add dials, such as ssh://worker@host:2222")
     add.add_argument("--url", required=True, help="this hive's endpoint as the machine reaches it, for hive refresh")
-    add.add_argument("--redis-url", help="Redis URL the machine connects to; defaults to this host's")
     invited = sub.add_parser("invite", help="Mint a hive member and write its credential into an OpenBao record")
     invited.add_argument(
         "label", nargs="?", help="hive name, hive- and four random characters; one is made when omitted"
@@ -544,7 +526,6 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--path", help="OpenBao record under the secret mount; defaults to k8s/agentihooks-hive-LABEL")
     invited.add_argument("--like", help="OpenBao record of another hive to copy addresses and the ledger CA from")
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
-    invited.add_argument("--redis-url", help="Redis URL the new hive connects to")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
     invited.add_argument(
         "--bus-url",
@@ -573,8 +554,8 @@ def _parser() -> argparse.ArgumentParser:
     created.add_argument("--dry-run", action="store_true", help="Print every step and file, and write nothing")
     joined = sub.add_parser("join", help="Join this host with one invite file from hive invite")
     joined.add_argument("invite", type=Path, help="private member invite file shared with Kubernetes workers")
-    sub.add_parser("refresh", help="Mint a new Redis credential for this hive through its hive endpoint")
-    sub.add_parser("revoke", help="Delete a member's ledger credential and Redis user").add_argument("id")
+    sub.add_parser("refresh", help="Mint a new bus credential for this hive through its hive endpoint")
+    sub.add_parser("revoke", help="End a member's ledger credential and bus credential").add_argument("id")
     ended = sub.add_parser("end-logins", help="End a member's earlier bus logins without retiring it")
     ended.add_argument("id", help="member id or name")
     ended.add_argument(
@@ -587,7 +568,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     coded.add_argument("--dry-run", action="store_true", help="Print every change, and write nothing")
     pruned = sub.add_parser(
-        "prune-credentials", help="Count, and with --apply remove, the dead records of the Redis hive credential store"
+        "prune-credentials", help="Count, and with --apply remove, the dead records of the hive credential store"
     ).add_mutually_exclusive_group()
     pruned.add_argument("--dry-run", dest="apply", action="store_false", default=False, help="count only (the default)")
     pruned.add_argument("--apply", dest="apply", action="store_true", help="remove the records counted")
@@ -596,7 +577,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     settled.add_argument("--apply", action="store_true", help="bring NATS to what Redis holds, deletes included")
     removed = sub.add_parser(
-        "remove", help="Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore"
+        "remove", help="Drain a hive, then delete it from the store, herdr, known hosts, OpenBao and antoncore"
     )
     removed.add_argument("id", metavar="NAME", help="hive name or member id")
     removed.add_argument("--label", help="herdr label and manifest name; defaults to the member's name")
@@ -617,7 +598,6 @@ def _parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="Run the hive refresh endpoint")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8770)
-    serve.add_argument("--redis-url", help="Redis URL members connect to; defaults to this host's")
     serve.add_argument("--tls-cert", help="PEM certificate; required off loopback")
     serve.add_argument("--tls-key", help="PEM private key for --tls-cert")
     settings = sub.add_parser("set", help=f"Set {', '.join(registry.SETTINGS)} as key=value")
@@ -726,7 +706,7 @@ def _list() -> None:
         print(line)
 
 
-def _local_agents(redis: "Redis", reported: set[tuple[str, str]]) -> dict[str, list[str]]:
+def _local_agents(redis: "StoreClient", reported: set[tuple[str, str]]) -> dict[str, list[str]]:
     from scripts.hive import reports
     from scripts.swarm import runtime, status
     from scripts.swarm.store import RedisStore
@@ -933,7 +913,7 @@ def _run(args: argparse.Namespace) -> int:
 
             with refresh_lock(os.environ):
                 member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
-            action = "joined" if args.command == "join" else "refreshed the Redis credential of"
+            action = "joined" if args.command == "join" else "refreshed the credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
         elif args.command in RETIRES:
             print(_retire(args))

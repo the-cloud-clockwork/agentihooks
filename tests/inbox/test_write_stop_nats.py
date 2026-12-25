@@ -224,7 +224,7 @@ def test_a_redis_that_refuses_the_caller_is_not_taken_for_one_that_is_gone(
     admin = server.user("swarm")
     client = StoreClient(admin, lambda: records)
     records_move.move(admin, records, ON_RECORDS, settle_s=0)
-    hive = auth.mint(client, "laptop", store.DEFAULT_URL)["id"]
+    hive = auth.mint(client, "laptop")["id"]
     if refusal == "too many connections":
         admin.config_set("maxclients", 1)
     refused = redis_py.Redis(port=server.port, username="swarm", password=PW if "many" in refusal else "wrong")
@@ -247,7 +247,7 @@ def test_a_hive_revoked_while_redis_is_down_is_named_and_loses_its_user_once_red
 ) -> None:
     client = StoreClient(server.user("swarm"), lambda: records)
     records_move.move(server.user("swarm"), records, ON_RECORDS, settle_s=0)
-    hive = auth.mint(client, "laptop", store.DEFAULT_URL)["id"]
+    hive = auth.mint(client, "laptop")["id"]
     client.delete(f"{HIVE}:nats-revoked")
     monkeypatch.setattr(cli, "redis_client", lambda: client)
     server.stop()
@@ -273,7 +273,7 @@ def test_a_hive_revoked_while_redis_is_down_is_named_and_loses_its_user_once_red
 @pytest.mark.feature("swarm-record-store")
 def test_a_move_back_drops_the_user_of_a_hive_that_is_not_in_the_index(server: RealRedis, records: Answering) -> None:
     admin = server.user("swarm")
-    hive = auth.mint(admin, "laptop", store.DEFAULT_URL)["id"]
+    hive = auth.mint(admin, "laptop")["id"]
     records_move.move(admin, records, ON_RECORDS, settle_s=0)
     client = StoreClient(admin, lambda: records)
     server.stop()

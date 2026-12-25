@@ -14,7 +14,7 @@ from scripts.events.config import CREDENTIALS_FIELD
 from scripts.hive import auth, nats_grant, nats_layout
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 SIGNER_PATH = f"{nats_grant.HUB_PATH}nats-signer"
 SYSTEM_ACCOUNT_NAME = "SYS"
@@ -127,7 +127,7 @@ def _keys(bao: openbao_kv.OpenBao, url: str) -> dict[str, nkey.KeyPair]:
 
 
 def retire(
-    bao: openbao_kv.OpenBao, redis: "Redis", account: nkey.KeyPair, retired: Sequence[Mapping]
+    bao: openbao_kv.OpenBao, redis: "StoreClient", account: nkey.KeyPair, retired: Sequence[Mapping]
 ) -> tuple[dict[str, int], list[str]]:
     now = int(time.time())
     lines = []
@@ -142,7 +142,7 @@ def retire(
     return nats_grant.revoked(redis), lines
 
 
-def end_moved(redis: "Redis", swarm: nkey.KeyPair, moved: Sequence[str]) -> list[str]:
+def end_moved(redis: "StoreClient", swarm: nkey.KeyPair, moved: Sequence[str]) -> list[str]:
     """Revoke the login each moved user had in the swarm account; its record holds the new one and stays."""
     lines = list[str]()
     for name in moved:
@@ -191,7 +191,7 @@ def trust_values(
 
 def bootstrap(
     bao: openbao_kv.OpenBao,
-    redis: "Redis",
+    redis: "StoreClient",
     users: list[dict[str, Any]],
     url: str,
     retired: Sequence[Mapping[str, Any]] = (),

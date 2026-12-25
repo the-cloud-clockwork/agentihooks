@@ -900,11 +900,11 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     from redis.exceptions import NoPermissionError
 
     from scripts.hive import auth
+    from tests.hive import member_login
     from tests.redis_key_guard import READS
 
-    grant = auth._acl_keys("m1")
-    readable = [pattern[3:] for pattern in grant if pattern.startswith("%R~")]
-    writable = [pattern[1:] for pattern in grant if pattern.startswith("~")]
+    readable = [pattern[3:] for pattern in member_login.keys("m1") if pattern.startswith("%R~")]
+    writable = auth.writable_keys("m1")
 
     def validate(name: str, *args: Any) -> None:
         if name in ("SCAN", "KEYS", "PUBLISH"):

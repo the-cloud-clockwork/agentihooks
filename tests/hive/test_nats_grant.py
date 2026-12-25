@@ -22,9 +22,9 @@ SYSTEM_LIMITS = {"subs": -1, "data": -1, "payload": -1, "imports": -1, "exports"
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _user_creds(account: nkey.KeyPair, name: str) -> str:
@@ -78,7 +78,7 @@ def _opens(signer: nats_grant.Signer, credentials: str | None) -> bool:
 
 
 def _refresh(admin, signer, ledger_credential: str) -> dict:
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0, signer=signer)
+    httpd = server.make_server(admin, "127.0.0.1", 0, signer=signer)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     payload = json.dumps({"ledger_credential": ledger_credential}).encode()
     try:
@@ -98,7 +98,7 @@ def test_the_server_refuses_a_bus_with_no_signed_credential(signer):
 
 
 def test_hive_serve_mints_a_member_credential_the_bus_opens_with(admin, signer):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     grant = _refresh(admin, replace(signer, member_swarms={member["id"]: ("rig",)}), member["ledger_credential"])
     jwt, user = nkey.parse_creds(grant["nats_credentials"])
     assert user == nats_grant.member_user(signer, member["id"])
@@ -388,27 +388,27 @@ def test_a_member_credential_cannot_read_the_hub_owned_account_buckets(signer, b
 
 
 def test_a_hive_endpoint_without_a_signer_mints_no_bus_credential(admin):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     grant = _refresh(admin, None, member["ledger_credential"])
     assert grant["id"] == member["id"]
     assert "nats_credentials" not in grant
 
 
 def test_removing_a_member_revokes_its_bus_credential(admin, signer):
-    member = auth.mint(admin, "h1", PUBLIC)
-    other = auth.mint(admin, "h2", PUBLIC)
+    member = auth.mint(admin, "h1")
+    other = auth.mint(admin, "h2")
     listed = replace(signer, member_swarms={member["id"]: ("rig",), other["id"]: ("rig",)})
     creds = _refresh(admin, listed, member["ledger_credential"])["nats_credentials"]
     kept = _refresh(admin, listed, other["ledger_credential"])["nats_credentials"]
     assert remove.revoke(admin, member["id"], signer, dry_run=True) == [
         f"would revoke the NATS credential of {member['id']}",
-        f"would revoke member {member['id']} and its Redis user",
+        f"would revoke member {member['id']}",
     ]
     assert admin.hgetall(nats_grant.REVOKED) == {}
     lines = remove.revoke(admin, member["id"], signer)
     assert lines == [
         f"revoked the NATS credential of {member['id']}",
-        f"revoked member {member['id']} and its Redis user",
+        f"revoked member {member['id']}",
     ]
     assert not _opens(signer, creds)
     assert _opens(signer, kept)
@@ -441,7 +441,7 @@ def test_a_failed_push_keeps_the_revocation_for_the_next_push(admin, signer, mon
 def test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that_one(
     admin: Any, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     sent = nats_grant.push
 
     def down(*_: object) -> None:
@@ -452,7 +452,6 @@ def test_a_second_hive_remove_sends_the_bus_revocation_nats_missed_and_only_that
     for _ in range(2):
         with pytest.raises(auth.HiveError, match=f"{still} \\(TimeoutError\\)"):
             remove.revoke(admin, member, signer)
-    assert admin.acl_users() == ["default"]
     gone = f"{member} holds no member credential"
     planned = f"would revoke the NATS credential of {member}"
     assert remove.revoke(admin, member, signer, dry_run=True) == [planned, gone]
@@ -483,7 +482,7 @@ def test_a_role_credential_named_in_openbao_opens_the_bus(signer, monkeypatch):
 
 
 def test_revoke_refuses_an_account_update_from_an_untrusted_operator(admin, signer):
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     listed = replace(signer, member_swarms={member["id"]: ("rig",)})
     creds = _refresh(admin, listed, member["ledger_credential"])["nats_credentials"]
     stranger = nkey.create(nkey.OPERATOR)
@@ -763,7 +762,7 @@ def wired(admin, monkeypatch):
 
 def test_hive_revoke_revokes_the_bus_credential_then_the_member(admin, wired, capsys):
     cli, signed, revoked = wired
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     assert cli.main(["revoke", member["id"]]) == 0
     assert capsys.readouterr().out == f"bus\nrevoked {member['id']}\n"
     assert revoked == [(admin, signed, member["id"])]
@@ -772,11 +771,11 @@ def test_hive_revoke_revokes_the_bus_credential_then_the_member(admin, wired, ca
 
 @pytest.mark.feature("hive-both-stores")
 @pytest.mark.parametrize("command", ["revoke", "remove"])
-def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
+def test_a_nats_outage_never_keeps_the_record_of_a_revoked_member(
     admin: Any, wired: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
     cli, signed, revoked = wired
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     missed = (
         f"the NATS credential of {member['id']} may still work (TimeoutError); "
         f"agentihooks hive revoke {member['id']} ends it"
@@ -794,9 +793,8 @@ def test_a_nats_outage_never_keeps_the_redis_user_of_a_revoked_member(
             with pytest.raises(auth.HiveError) as refused:
                 remove.revoke(admin, member["id"], signed)
             first = f"hive revoke refused: {refused.value}\n"
-        ended = f"the member {member['id']} and its Redis user are revoked"
+        ended = f"the member {member['id']} is revoked"
         assert first == f"hive revoke refused: {missed}; {ended}\n"
-        assert admin.acl_users() == ["default"]
         assert auth.ledger_member(admin, member["ledger_credential"]) is None
         assert cli.main(["revoke", member["id"]]) == 1
         assert capsys.readouterr().err == f"hive revoke refused: {missed}\n"
@@ -811,7 +809,7 @@ def test_hive_remove_and_serve_carry_the_signer(admin, wired, monkeypatch):
     monkeypatch.setenv(openbao_kv.URL_ENV, "https://bao.example")
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, "t")
     monkeypatch.setattr(remove, "remove", lambda store, bao, plan, host: (plans.append(plan), [])[1])
-    assert cli.main(["remove", auth.mint(admin, "h1", PUBLIC)["id"]]) == 0
+    assert cli.main(["remove", auth.mint(admin, "h1")["id"]]) == 0
     assert [plan.signer for plan in plans] == [signed]
 
     def make_server(*args, **kwargs):
@@ -872,14 +870,12 @@ def test_a_mint_against_a_signer_record_with_member_swarms_is_unchanged() -> Non
 
 @pytest.mark.feature("hive-mint-refuses-unscoped-signer")
 def test_a_refresh_against_a_signer_record_without_member_swarms_is_refused_before_rotating(admin: Any) -> None:
-    member = auth.mint(admin, "h1", PUBLIC)
-    before = admin.acl_getuser(f"hive-{member['id']}")["passwords"]
+    member = auth.mint(admin, "h1")
     with pytest.raises(auth.HiveError) as refused:
-        server._grant("refresh", admin, member["ledger_credential"], PUBLIC, _offline_signer())
+        server._grant(admin, member["ledger_credential"], _offline_signer())
     assert str(refused.value) == (
         "the hub signer record has no member_swarms field, so it scopes no member; it mints no unscoped bus credential"
     )
-    assert admin.acl_getuser(f"hive-{member['id']}")["passwords"] == before
     assert _refresh(admin, _offline_signer(), member["ledger_credential"]) == {"error": str(refused.value)}
 
 

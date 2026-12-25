@@ -19,8 +19,7 @@ from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Statu
 from scripts.swarm_v2.runtime.process import launch_target
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 RECEIPT_SECONDS = 86400
@@ -128,7 +127,7 @@ def carried(slug: str, task: dict, text: str) -> dict:
 
 
 class Orders:
-    def __init__(self, redis: "Redis") -> None:
+    def __init__(self, redis: "StoreClient") -> None:
         self.store = RedisStore(redis)
         self.redis = redis
 
@@ -205,14 +204,14 @@ def resolved_master_login(order: Start, account: str, placement: str, decision: 
 
 
 class Consumer:
-    def __init__(self, redis: "Redis", hive: str, runtime: "LocalHerdrRuntime", pod: str = POD) -> None:
+    def __init__(self, redis: "StoreClient", hive: str, runtime: "LocalHerdrRuntime", pod: str = POD) -> None:
         self.store = RedisStore(redis)
         self.orders = Orders(redis)
         self.hive, self.runtime, self.pod = hive, runtime, pod
         self.offbeat: Callable[[CommandOrder], None] = self._spawn_resume
 
     @classmethod
-    def local(cls, redis: "Redis", hive: str) -> "Consumer":
+    def local(cls, redis: "StoreClient", hive: str) -> "Consumer":
         from scripts.swarm.runtime import worker_runtime
         from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
@@ -731,7 +730,7 @@ class Consumer:
         return Ack("failed", agent.runtime_target, failure if outcome.ok else "ambiguous")
 
 
-def alive(redis: "Redis", hive: str, pod: str = POD) -> None:
+def alive(redis: "StoreClient", hive: str, pod: str = POD) -> None:
     redis.set(Orders(redis).pod(hive, pod), "1", ex=POD_SECONDS)
 
 

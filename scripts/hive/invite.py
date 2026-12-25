@@ -11,13 +11,12 @@ from scripts import openbao_kv
 from scripts.hive import auth, bus_revocations, machine, member_swarms, names
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 CREDENTIAL = "credential"
 SWARM_URL = "swarm_url"
 CA_PEM = "ca_pem"
 HIVE_URL = "AGENTIHOOKS_HIVE_URL"
-REDIS_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
 HIVE_ID = "AGENTIHOOKS_HIVE_ID"
 SIGNER_URL = "url"
 HIVE_TOKEN_PATH = "k8s/agentihooks-hive-openbao"
@@ -36,7 +35,6 @@ class Request:
     path: str
     like: str | None = None
     url: str | None = None
-    redis_url: str | None = None
     swarm_url: str | None = None
     ledger_ca: str | None = None
     bus_url: str | None = None
@@ -50,7 +48,7 @@ def default_path(label: str) -> str:
     return f"k8s/agentihooks-hive-{label}"
 
 
-def identity(redis: "Redis", label: str) -> tuple[str, str]:
+def identity(redis: "StoreClient", label: str) -> tuple[str, str]:
     """The name a label means and the name its record carries: an existing hive's own two, found by its code or its old
     name, else the label itself, refused outside the hive name rule."""
     member = machine.named_member(redis, label)
@@ -61,10 +59,9 @@ def identity(redis: "Redis", label: str) -> tuple[str, str]:
 
 
 def invite(
-    redis: "Redis",
+    redis: "StoreClient",
     bao: openbao_kv.OpenBao,
     request: Request,
-    local_redis_url: str,
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> str:
     label, made_as = identity(redis, request.label)
@@ -83,7 +80,7 @@ def invite(
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
     access, accessor = _openbao_access(bao, label, run)
-    grant = _mint(redis, bao, label, request.redis_url or sample.get(REDIS_URL) or local_redis_url, accessor)
+    grant = _mint(redis, bao, label, accessor)
     if made_as != label:
         auth.rename(redis, grant["id"], label, made_as)
     if request.minted is not None:
@@ -118,24 +115,24 @@ def invite(
     return done
 
 
-def _replaced(redis: "Redis", bao: openbao_kv.OpenBao, previous: str) -> str:
+def _replaced(redis: "StoreClient", bao: openbao_kv.OpenBao, previous: str) -> str:
     """Revoke the member the record named before, and say how far that got."""
     try:
         auth.revoke(redis, previous, bao)
     except auth.HiveError as exc:
         return f"the previous member was not revoked ({exc})"
     if not bus_revocations.unsent(redis, previous):
-        return f"revoked the previous member {previous}{auth.user_left(redis, previous)}"
+        return f"revoked the previous member {previous}"
     return (
         f"revoked the previous member {previous}, whose NATS credential works until "
         f"agentihooks hive revoke {previous} ends it"
     )
 
 
-def _mint(redis: "Redis", bao: openbao_kv.OpenBao, label: str, redis_url: str, accessor: str) -> dict[str, str]:
+def _mint(redis: "StoreClient", bao: openbao_kv.OpenBao, label: str, accessor: str) -> dict[str, str]:
     """Mint the member, revoking its new OpenBao token when the mint is refused so no token outlives the invite."""
     try:
-        return auth.mint(redis, label, redis_url, accessor)
+        return auth.mint(redis, label, accessor)
     except auth.HiveError as exc:
         if not accessor:
             raise

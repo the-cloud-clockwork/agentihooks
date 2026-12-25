@@ -13,7 +13,7 @@ from scripts.hive import auth, hive_state, names, registry
 from scripts.hive.placement import YES
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 REMOTE_SESSION = "default"
 MACHINES = f"{auth.PREFIX}:machines"
@@ -35,11 +35,10 @@ DELIVER_CA = (
 @dataclass(frozen=True)
 class Delivery:
     url: str
-    redis_url: str
     ledger_ca: str | None = None
 
 
-def name(redis: "Redis", machine: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> str:
+def name(redis: "StoreClient", machine: str, run: Callable[..., subprocess.CompletedProcess[str]]) -> str:
     """The name hive add gives a machine's hive: the one it was given before, else a fresh code. A counted name no
     hive holds any more is replaced, since only a hive made before the rule keeps one."""
     from scripts.storage.errors import Changed
@@ -63,23 +62,23 @@ def name(redis: "Redis", machine: str, run: Callable[..., subprocess.CompletedPr
                 continue
 
 
-def _owned(redis: "Redis") -> set[str]:
+def _owned(redis: "StoreClient") -> set[str]:
     """The name of every hive member and the name and id of every hive record."""
     records = {str(record[field]) for record in registry.hives(redis) for field in ("name", "id")}
     return records | {str(found["name"]) for found in auth.members(redis).values()}
 
 
-def recorded(redis: "Redis") -> set[str]:
+def recorded(redis: "StoreClient") -> set[str]:
     """Every name a store holds: hives, members, machines hive add named and hives already removed."""
     client: Any = redis
     return _owned(redis) | set(client.hvals(MACHINES)) | set(removed(redis))
 
 
-def held_names(redis: "Redis", run: Callable[..., subprocess.CompletedProcess[str]]) -> set[str]:
+def held_names(redis: "StoreClient", run: Callable[..., subprocess.CompletedProcess[str]]) -> set[str]:
     return recorded(redis) | {str(saved["label"]) for saved in _listed(run) if saved.get("label")}
 
 
-def made_as(redis: "Redis", hive_id: str, name: str) -> str:
+def made_as(redis: "StoreClient", hive_id: str, name: str) -> str:
     """The name a hive's release, namespace, folder and OpenBao record carry: the one its worker last started under,
     else the one its member was renamed from, else its name."""
     member, record = auth.member(redis, hive_id) or {}, registry.show(redis, hive_id) or {}
@@ -106,7 +105,7 @@ def endpoint(target: str) -> str | None:
 
 
 def add(
-    redis: "Redis",
+    redis: "StoreClient",
     local_id: str,
     target: str,
     label: str,
@@ -123,7 +122,7 @@ def add(
     removal(redis, label, None)
     if member:
         return {"id": member, "name": label}
-    grant = auth.mint(redis, label, delivery.redis_url)
+    grant = auth.mint(redis, label)
     try:
         run_checked(
             run, ["ssh", "-o", "BatchMode=yes", target, DELIVER], auth.env_text(delivery.url, grant), SSH_TIMEOUT_S
@@ -146,7 +145,7 @@ def _one_per_machine(listed: list[dict], target: str, label: str) -> None:
             )
 
 
-def named_member(redis: "Redis", label: str) -> str | None:
+def named_member(redis: "StoreClient", label: str) -> str | None:
     """The member a name means: the one that carries it, else the one made under it before it got its code."""
     found = auth.members(redis)
     named = [member_id for member_id, member in found.items() if member["name"] == label]
@@ -174,21 +173,21 @@ def terminal_hive(label: str, own: Collection[str]) -> str:
     return label if label in own else pod_hive(label) or label
 
 
-def label_member(redis: "Redis", label: str) -> str | None:
+def label_member(redis: "StoreClient", label: str) -> str | None:
     """The member a herdr label belongs to: the one it names, else the one whose pod it names."""
     hive = pod_hive(label)
     return named_member(redis, label) or (named_member(redis, hive) if hive else None)
 
 
 def save(
-    redis: "Redis", local_id: str, target: str, label: str, run: Callable[..., subprocess.CompletedProcess]
+    redis: "StoreClient", local_id: str, target: str, label: str, run: Callable[..., subprocess.CompletedProcess]
 ) -> None:
     check_ui(redis, local_id)
     _keep(_listed(run), target, label, run)
     removal(redis, label, None)
 
 
-def check_ui(redis: "Redis", local_id: str) -> None:
+def check_ui(redis: "StoreClient", local_id: str) -> None:
     local = registry.show(redis, local_id)
     if local is None or local["ui"] != YES:
         raise auth.HiveError(f"hive {local_id} is headless; only a UI hive adds machines")
@@ -220,11 +219,11 @@ def targets(run: Callable[..., subprocess.CompletedProcess[str]]) -> dict[str, s
     return {saved["label"]: saved["target"] for saved in _listed(run)}
 
 
-def removed(redis: "Redis") -> dict[str, str]:
+def removed(redis: "StoreClient") -> dict[str, str]:
     return hive_state.read(hive_state.records(redis, "machines"), "removed-machines") or {}
 
 
-def removal(redis: "Redis", label: str, reason: str | None) -> None:
+def removal(redis: "StoreClient", label: str, reason: str | None) -> None:
     def change(current: dict[str, str] | None) -> dict[str, str]:
         changed = dict(current or {})
         if reason is None:

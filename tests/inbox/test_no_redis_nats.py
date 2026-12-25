@@ -219,7 +219,7 @@ def endpoint(
     swarm: StoreClient, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[str, dict[str, str]]]:
     """hive serve as its workload runs it, with a signer and no NATS login of its own, and one member's grant."""
-    member = auth.mint(swarm, "laptop", store.DEFAULT_URL)
+    member = auth.mint(swarm, "laptop")
     listed = replace(signer, member_swarms={member["id"]: (SLUG,)})
     monkeypatch.setattr(cli, "_signer", lambda: listed)
     monkeypatch.setattr(cli, "_sweep_logins", lambda: None)
@@ -341,7 +341,7 @@ def vault(
 def test_hive_scope_lists_the_members_it_reads_from_nats(
     swarm: StoreClient, vault: dict[str, dict[str, Any]], tmp_path: Path
 ) -> None:
-    member = auth.mint(swarm, "laptop", store.DEFAULT_URL)["id"]
+    member = auth.mint(swarm, "laptop")["id"]
     told = run(tmp_path, "-c", HIVE, "scope", "--swarm", SLUG, **vault["environ"])
     assert f"wrote member_swarms for {member}" in told
     assert vault["records"][nats_trust.SIGNER_PATH]["member_swarms"] == {member: [SLUG]}
@@ -367,7 +367,7 @@ def test_nats_trust_reads_and_writes_the_revocations_in_nats(
 
 @pytest.mark.feature("swarm-without-redis")
 def test_redis_users_are_skipped_once_no_redis_answers(swarm: StoreClient, asked: list[str]) -> None:
-    grant = auth.mint(swarm, "laptop", store.DEFAULT_URL)
+    grant = auth.mint(swarm, "laptop")
     tried = len(asked)
     assert auth.refresh(swarm, grant["ledger_credential"], store.DEFAULT_URL)["id"] == grant["id"]
     auth.regrant(swarm)

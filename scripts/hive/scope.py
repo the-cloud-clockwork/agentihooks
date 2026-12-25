@@ -8,34 +8,30 @@ from contextvars import ContextVar
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-from scripts.events.config import on_records
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 PASS = ContextVar("hive_members_pass", default=None)
 
 
 def member(environ: Mapping[str, str] | None = None) -> str:
-    """This process's hive member id while it talks to the store as that member, '' otherwise."""
-    from scripts.swarm.store import redis_url
-
+    """This process's hive member id while it talks to the store as that member, '' otherwise. A hive.env saved before
+    members lost their Redis login still names one."""
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
-    if on_records(env):
-        ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
-        joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
-        return own if own and joined_as and not ledger_link.local_mode(env) else ""
-    return own if own and redis_url(env) == env.get("AGENTIHOOKS_HIVE_REDIS_URL") else ""
+    ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
+    joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
+    return own if own and joined_as and not ledger_link.local_mode(env) else ""
 
 
 def root(world: str) -> str:
     return registry.key(world) if world else ROOT
 
 
-def host(redis: "Redis", slug: str, name: str) -> str:
+def host(redis: "StoreClient", slug: str, name: str) -> str:
     """The joined member that runs name; a missing host projection uses the legacy registry."""
     from scripts.swarm.store import RedisStore
 
@@ -49,7 +45,7 @@ def host(redis: "Redis", slug: str, name: str) -> str:
     return placed if placed in hosts else ""
 
 
-def hosts(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+def hosts(redis: "StoreClient", slug: str, names: list[str]) -> dict[str, str]:
     """``host`` of each of ``names``, with the host projection read in one call."""
     from scripts.swarm import hash_pages
     from scripts.swarm.store import RedisStore
@@ -69,13 +65,13 @@ def _projected() -> bool:
     return os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
 
 
-def joined(redis: "Redis") -> list[str]:
+def joined(redis: "StoreClient") -> list[str]:
     """The members whose keys this process may find agents below: itself for a member, every joined one otherwise."""
     own = member()
     return [own] if own else members(redis)
 
 
-def members(redis: "Redis") -> list[str]:
+def members(redis: "StoreClient") -> list[str]:
     """The hives in the index that joined as members; a member's own Redis user cannot read the member records."""
     from scripts.hive import auth
 
@@ -97,12 +93,12 @@ def one_pass() -> Iterator[None]:
         PASS.reset(token)
 
 
-def readings(redis: "Redis", slug: str, name: str) -> str:
+def readings(redis: "StoreClient", slug: str, name: str) -> str:
     """The key prefix of name's session readings in slug."""
     return f"{root(member() or host(redis, slug, name))}:swarm"
 
 
-def all_readings(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+def all_readings(redis: "StoreClient", slug: str, names: list[str]) -> dict[str, str]:
     """``readings`` of each of ``names``, with their hosts read in one call."""
     own = member()
     placed = dict.fromkeys(names, own) if own else hosts(redis, slug, names)

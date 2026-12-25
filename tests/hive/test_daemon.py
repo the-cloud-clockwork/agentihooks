@@ -1489,8 +1489,8 @@ def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
     report.assert_called_once_with(connections[8], "local", {"daemon_write_failures": []})
     assert sleeps == [1, 2, 4, 8, 16, 30, 30, 30, 1]
     lines = capsys.readouterr().err.splitlines()
-    assert lines[0] == "hive Redis connection lost (ConnectionError: refused); reconnecting in 1s"
-    assert lines[2] == "hive Redis connection lost (ConnectionError: lost); reconnecting in 4s"
+    assert lines[0] == "hive store connection lost (ConnectionError: refused); reconnecting in 1s"
+    assert lines[2] == "hive store connection lost (ConnectionError: lost); reconnecting in 4s"
     assert len(connections) == 10
 
 
@@ -1546,8 +1546,8 @@ def test_back_off_logs_the_cause_and_sleeps_the_capped_delay(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == (
-        "hive Redis connection lost (TimeoutError: lost); reconnecting in 4s\n"
-        "hive Redis connection lost (TimeoutError: lost); reconnecting in 30s\n"
+        "hive store connection lost (TimeoutError: lost); reconnecting in 4s\n"
+        "hive store connection lost (TimeoutError: lost); reconnecting in 30s\n"
     )
     assert sleep.call_args_list == [((4,),), ((30,),)]
 
@@ -1611,7 +1611,7 @@ def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
     assert beaten_at[0] - started < daemon.BEAT_SECONDS
     assert healthy.get("beat") == "local"
     err = capsys.readouterr().err
-    assert err.startswith("hive Redis connection lost (")
+    assert err.startswith("hive store connection lost (")
     assert "TimeoutError" in err
     assert err.endswith("); reconnecting in 1s\n")
     sleep.assert_called_once_with(1)

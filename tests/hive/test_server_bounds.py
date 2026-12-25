@@ -26,7 +26,7 @@ def bounded(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 2)
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 30)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield httpd.server_address[1]
     httpd.shutdown()
@@ -54,7 +54,7 @@ def _trickle(port, dropped):
 
 
 def _credential(admin):
-    return auth.mint(admin, "laptop", PUBLIC)["ledger_credential"]
+    return auth.mint(admin, "laptop")["ledger_credential"]
 
 
 def _refresh(port, credential):
@@ -128,7 +128,7 @@ class _Saturated:
 def test_a_saturated_accept_loop_reaps_well_inside_the_deadline(admin, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(socketserver.ThreadingMixIn, "process_request", lambda *_: None)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     try:
         httpd._slots = _Saturated()
         reaps = []
@@ -174,7 +174,7 @@ def test_silent_tls_handshakes_are_dropped_and_a_real_https_refresh_is_served(ad
     monkeypatch.setattr(server, "MAX_HANDLERS", 2)
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 30)
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     port = httpd.server_address[1]
     try:
@@ -220,7 +220,7 @@ def _refuse(thread):
 
 def test_a_thread_that_cannot_start_gives_its_slot_back(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 1)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     try:
         monkeypatch.setattr(threading.Thread, "start", _refuse)
         with socket.socket() as request, pytest.raises(RuntimeError):
@@ -235,7 +235,7 @@ def test_a_thread_that_cannot_start_gives_its_slot_back(admin, monkeypatch):
 
 def test_a_served_refresh_gives_its_slot_back(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 1)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         assert _refresh(httpd.server_address[1], _credential(admin)) == 200
@@ -257,7 +257,7 @@ class _Undupable(socket.socket):
 
 
 def test_a_request_whose_socket_cannot_be_duplicated_is_closed(admin):
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     try:
         request = _Undupable()
         with pytest.raises(OSError, match="descriptor table full"):
@@ -275,7 +275,7 @@ def test_reaping_continues_when_an_expired_socket_shutdown_raises(admin, monkeyp
     failed.shutdown.side_effect = OSError("socket already closed")
     expired = Mock(spec=socket.socket)
     unexpired = Mock(spec=socket.socket)
-    with server.make_server(admin, PUBLIC, "127.0.0.1", 0) as httpd:
+    with server.make_server(admin, "127.0.0.1", 0) as httpd:
         httpd._open = {1: (9, failed), 2: (10, expired), 3: (11, unexpired)}
 
         httpd.reap()
@@ -329,7 +329,7 @@ def test_a_request_stalled_inside_redis_answers_and_frees_its_slot_within_the_bo
 
         assert time.monotonic() - started < server.REDIS_TIMEOUT_S * 2
         assert int(reply.split()[1]) == 503
-        assert json.loads(reply.partition(b"\r\n\r\n")[2]) == {"error": server.REDIS_STALLED}
+        assert json.loads(reply.partition(b"\r\n\r\n")[2]) == {"error": server.STORE_STALLED}
         assert not httpd._admitted
     finally:
         httpd.shutdown()
