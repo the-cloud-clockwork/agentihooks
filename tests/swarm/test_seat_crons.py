@@ -11,7 +11,7 @@ import pytest
 
 from scripts.inbox.seats import SeatRegistry
 from scripts.scheduler import commands
-from scripts.scheduler.lease import LEASE_SECONDS, Busy, acquire, held, renew
+from scripts.scheduler.lease import LEASE_SECONDS, Busy, Holder, acquire, held, renew
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import cli, safety_nudge, seat_crons
 from scripts.swarm.store import SwarmError
@@ -153,8 +153,6 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
 
 @pytest.mark.feature("scheduler-lease-names-its-holder")
 def test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat() -> None:
-    from scripts.scheduler.lease import Holder
-
     on = seat_crons.document(seat_crons.swarms(), SLUG)
     assert on.holder == Holder(on.machine, SEAT)
 
@@ -711,9 +709,9 @@ def test_the_slave_seat_steps_take_the_seat_crons_lock(env: Env, monkeypatch: py
     real_held = seat_crons.held
     captured: list[str] = []
 
-    def spying_held(state: StateStore, name: str, wait_s: float) -> object:
+    def spying_held(state: StateStore, name: str, wait_s: float, holder: Holder) -> object:
         captured.append(name)
-        return real_held(state, name, wait_s)
+        return real_held(state, name, wait_s, holder)
 
     monkeypatch.setattr(seat_crons, "held", spying_held)
     getattr(seat_crons, step)(on, SLAVE_SEAT)
