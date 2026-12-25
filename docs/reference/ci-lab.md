@@ -3374,6 +3374,9 @@ A failed static or test unit with no log to show is named in the summary with th
 stored, because the worker uploaded none or it expired, the stored log is empty, or GitHub no longer
 served its commit. A passing unit adds no log, and the required check shows only unit keys.
 
+A static unit that ends red with a blank log writes the step that ended and its exit code or time limit to
+its log, so its check run shows that line. A log with any output is kept as written.
+
 A unit the lab lost, one that ended `lost` or `crash` once its lost retry was spent, shows a
 log too, after those of the failed units and within the same limits. It says that the lab reached no
 verdict on the unit, names the worker of each attempt and how the attempt ended, with the first line

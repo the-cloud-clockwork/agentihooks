@@ -128,6 +128,19 @@ def _produce(
     return {f"{step}outcome": SUCCESS, f"{step}conclusion": SUCCESS, **outputs}, None
 
 
+def _ended(gate: StaticGate, step: str, outcome: Outcome, folder: Path, timeout: float) -> Result:
+    """The gate's result from its last step's outcome; a red step whose log is blank writes its exit code, or the time
+    limit that killed it, to that log."""
+    if outcome.code != 0 and not outcome.log.read_bytes().strip():
+        end = (
+            f"was killed at its time limit of {timeout:g} s"
+            if outcome.code is None
+            else f"ended with exit code {outcome.code}"
+        )
+        outcome.log.write_text(f"Step {step} {end} and wrote no output.\n")
+    return Result(gate=gate.name, code=outcome.code, log=outcome.log, report=folder / SUMMARY)
+
+
 def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, settings: Settings) -> Result:
     """Run the gate's step in the sandbox from the head tree, as the workflow runs it, with no network and with the
     grader and base trees bound read only, so the step cannot rewrite the grader that grades it.
@@ -152,7 +165,7 @@ def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, s
     for producer in gate.producers:
         given, failed = _produce(producer, trees, folder, settings, context)
         if failed is not None:
-            return Result(gate=gate.name, code=failed.code, log=failed.log, report=folder / SUMMARY)
+            return _ended(gate, producer.id, failed, folder, settings.timeout)
         unwritten = f"steps.{producer.id}.outputs."
         context |= {name: "" for name in gate.reads if name.startswith(unwritten)} | given
     if not expressions.holds(gate.condition, context):
@@ -161,4 +174,4 @@ def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, s
         return Result(gate=gate.name, code=None, log=log, report=folder / SUMMARY, skipped=True)
     env = {name: expressions.interpolate(value, context) for name, value in gate.env}
     outcome = _sandbox(settings, trees, folder, env).run([*SHELL, gate.run], settings.timeout)
-    return Result(gate=gate.name, code=outcome.code, log=outcome.log, report=folder / SUMMARY)
+    return _ended(gate, gate.step, outcome, folder, settings.timeout)
