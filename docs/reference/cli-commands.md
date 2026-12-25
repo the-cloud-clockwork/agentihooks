@@ -1208,7 +1208,7 @@ agentihooks duty-state claim rig-grade-swarm "resource check"
 | `write` | Replaces the `report` with standard input |
 | `append` | Adds standard input to the `log` or the `readings` under its time, agent and computer, and keeps their newest 128 KiB; adds to the `list` the lines it does not hold yet |
 | `remove` | Takes the lines on standard input out of the `list` |
-| `claim` | Takes a name for 30 minutes and prints `claimed`. It exits 1 with `refused` while another agent or computer holds it |
+| `claim` | Takes a name for 30 minutes and prints `claimed`. It exits 1 with `refused` while another agent or computer holds it. Its holder claims it again to keep it longer |
 | `release` | Ends the caller's own claim |
 
 It exits 2 when nothing was read or saved, so a state that cannot be read never looks like an empty one.
