@@ -51,6 +51,7 @@ def _file_lock(path):
             f.close()
 
 
+from hooks.common import log
 from hooks.config import (
     BASE_CHANNELS,
     BROADCAST_CRITICAL_ON_PRETOOL,
@@ -207,10 +208,13 @@ def record_told(session_id: str, context: str, agent_id: str = "") -> None:
     if not context or not BROADCAST_ENABLED or worker_mode.active():
         return
     now_ts = time.time()
-    for msg in get_pending_broadcasts(session_id):
-        line = f"(id:{msg.get('id', '')}) {msg.get('message', '')}"
-        if _stands(msg) and (line in context or format_broadcast_banner(msg) in context):
-            _record_delivery(agent_id or session_id, msg, now_ts)
+    try:
+        for msg in get_pending_broadcasts(session_id):
+            line = f"(id:{msg.get('id', '')}) {msg.get('message', '')}"
+            if _stands(msg) and (line in context or format_broadcast_banner(msg) in context):
+                _record_delivery(agent_id or session_id, msg, now_ts)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log("broadcast delivery record failed", {"error": str(e)})
 
 
 def forget_told(session_id: str) -> None:
@@ -1234,6 +1238,11 @@ def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id:
         return format_critical_context(msgs, session_id if claim_unseen else "")
     except Exception:
         return None
+
+
+def pretool_blocks(payload: dict[str, Any], session_id: str, can_inject: bool) -> list[tuple[str, str]]:
+    context = get_pretool_context(session_id, claim_unseen=can_inject, agent_id=payload.get("agent_id", ""))
+    return [(context_kind(context), context)] if context else []
 
 
 def get_posttool_context(session_id: str) -> str | None:
