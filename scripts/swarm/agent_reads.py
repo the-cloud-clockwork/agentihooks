@@ -31,6 +31,7 @@ class _Pass:
     names: dict[str, tuple[str, str]] = field(default_factory=dict)
 
 
+@dataclass
 class _Listing:
     """Rows one status run read; ``lock`` holds a second reader until the first is done."""
 
