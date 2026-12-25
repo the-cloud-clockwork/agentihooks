@@ -2423,7 +2423,7 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: th
 
 A `late:` line with a large `row`, `rows` or `parts` points at the ledger database. A large `parts` on a `plan` task
 is its whole document read. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
-pod reads that count every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
+pod reads that count at its start and every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
 seconds; until 25 December every root claim waited 4 to 7 seconds for a count of its own, 1.2 to 1.5 of them for the
 release tags of GitHub. A `hub: waiting root tasks not counted:` line names why a count is missing.
 

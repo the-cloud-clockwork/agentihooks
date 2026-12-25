@@ -6,10 +6,10 @@ STOP_SECONDS = 15
 
 
 class Interval:
-    def __init__(self, callback: Callable[[], None], *, every: float) -> None:
+    def __init__(self, callback: Callable[[], None], *, every: float, at_once: bool = False) -> None:
         if not math.isfinite(every) or every <= 0:
             raise ValueError("an interval must be positive and finite")
-        self.callback, self.every = callback, every
+        self.callback, self.every, self.at_once = callback, every, at_once
         self._stop = threading.Event()
         self._error = None
         self._worker = threading.Thread(target=self._run, daemon=True)
@@ -18,9 +18,11 @@ class Interval:
         self._worker.start()
 
     def _run(self) -> None:
+        pause = 0.0 if self.at_once else self.every
         try:
-            while not self._stop.wait(self.every):
+            while not self._stop.wait(pause):
                 self.callback()
+                pause = self.every
         except Exception as error:
             self._error = error
 

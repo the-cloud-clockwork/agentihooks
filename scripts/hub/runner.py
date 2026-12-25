@@ -403,7 +403,7 @@ def main(argv: list[str]) -> int:
     if source is not None:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
-        counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S)
+        counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
     slots.serve(bus, admitter=admission)
     exits.serve(bus)
     master_grants.serve(bus)
