@@ -9,7 +9,7 @@ import pytest
 from hooks.context import profile_chain
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("google-secret-skipped-check")]
+pytestmark = pytest.mark.unit
 
 CHECK = "google-secret-skipped"
 ENTRY = "google-mcp-client-secret"
@@ -46,6 +46,7 @@ def bundle(root: Path, script: str, entry: str = ENTRY) -> dict[str, Any]:
     return {"bundle": {"path": str(root)}}
 
 
+@pytest.mark.feature("google-secret-skipped-check")
 @pytest.mark.parametrize(
     ("script", "expected"),
     [(SKIPS, True), (fails_on("check"), False), (fails_on("install"), False), (SILENT, False)],
@@ -61,6 +62,7 @@ def test_the_check_passes_only_when_check_and_install_skip_and_say_so(
     assert fresh_proof.CHECKS[CHECK]() is expected
 
 
+@pytest.mark.feature("google-secret-skipped-check")
 def test_the_check_fails_without_a_bundle_its_list_or_its_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
