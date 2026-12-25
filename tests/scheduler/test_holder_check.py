@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import scheduler_holder
 from scripts.scheduler.lease import Holder, acquire, release
 from scripts.swarm import fresh_proof, seat_crons
 from scripts.swarm import store as stores
@@ -46,6 +47,7 @@ def rewrite(store: RedisStore, change: Any) -> None:
 @pytest.mark.feature("scheduler-lease-names-its-holder")
 @pytest.mark.parametrize("ended", [True, False])
 def test_the_check_passes_on_a_lease_that_names_its_machine_and_front_door_seat(store: RedisStore, ended: bool) -> None:
+    assert fresh_proof.CHECKS[CHECK] is scheduler_holder.named
     assert fresh_proof.CHECKS[CHECK]() is False
     dispatched(store, "probe", Holder("vm", SEAT), ended)
     assert fresh_proof.CHECKS[CHECK]() is True
