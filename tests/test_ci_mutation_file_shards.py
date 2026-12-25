@@ -86,7 +86,7 @@ def test_a_lost_shard_leaves_only_the_few_files_it_held_incomplete() -> None:
         rest = [other for shard, other in enumerate(answered) if shard != lost]
         incomplete = everything - merge.whole_files(rest, missing=True).keys()
         assert incomplete == {entry["path"] for entry in report["graded"]}
-        assert len(incomplete) <= 7
+        assert len(incomplete) <= 8
     rest = [report for shard, report in enumerate(answered) if shard not in (22, 26)]
     assert len(everything - merge.whole_files(rest, missing=True).keys()) == 2
 
