@@ -38,16 +38,13 @@ class Record:
 
     @pytest.hookimpl(optionalhook=True)
     def collect(self, ids: Iterable[str]) -> None:
-        """Note that a worker finished collecting these tests."""
         self.reported = True
         self.collected.update(dict.fromkeys(ids))
 
     def end(self, nodeid: str) -> None:
-        """Note that a test ended."""
         self.ended.add(nodeid)
 
     def write(self) -> None:
-        """Write whether a worker finished collecting and the collected tests that never ended."""
         unfinished = [test for test in self.collected if test not in self.ended]
         self.path.write_text(json.dumps({"collected": self.reported, "unfinished": unfinished}))
 
