@@ -61,7 +61,7 @@ def _sound(record: Mapping[str, Any], parts: Mapping[str, Any], key: str) -> boo
     return (
         record.keys() >= FIELDS
         and (record["key"], record["status"]) == (key, 0)
-        and _parts(record) == parts.keys()
+        and _parts(record) == set(parts)
         and all(digest(value) == name for name, value in parts.items())
         and isinstance(parts[record["inputs"]], dict)
         and all(isinstance(seconds, int | float) for seconds in durations.values())
