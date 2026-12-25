@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from scripts.profiles import brain_server
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.test_profile_render import _commit, _write
@@ -192,7 +193,7 @@ def test_a_proxy_that_serves_nothing_leaves_the_direct_brain(brain: dict[str, Pa
 
     assert _servers("claude", out)["agentibrain"] == DIRECT
     assert _servers("codex")["agentibrain"]["env_http_headers"] == {"X-API-Key": "BRAIN_TEST_KEY"}
-    assert "proxied_brain" not in json.loads((out / render.STAMP).read_text())
+    assert brain_server.KEY not in json.loads((out / render.STAMP).read_text())
 
 
 @pytest.mark.feature("brain-server-once-per-home")
@@ -205,7 +206,7 @@ def test_a_home_that_does_not_name_the_brain_keeps_the_direct_one(brain: dict[st
     out = _home("claude")
 
     assert _servers("claude", out)["agentibrain"] == DIRECT
-    assert "proxied_brain" not in json.loads((out / render.STAMP).read_text())
+    assert brain_server.KEY not in json.loads((out / render.STAMP).read_text())
 
 
 @pytest.mark.feature("brain-server-once-per-home")
