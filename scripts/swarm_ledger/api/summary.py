@@ -17,7 +17,7 @@ class Closing(Protocol):
 GRAPH = cast(Graph, hierarchy)
 CLOSING = cast(Closing, ledger_closed)
 ORDERS_KEPT = 4
-ORDERS: dict[tuple[int, frozenset[str]], tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {}
+ORDERS: dict[int, tuple[list[Any], list[tuple[int, dict[str, Any]]]]] = {}
 ORDERS_LOCK = threading.Lock()
 
 PAGED = ("tasks", "phases", "followups", "alerts", "notifications", "slices", "freezes", "artifacts", "plans")
@@ -133,17 +133,17 @@ def is_row(value: object) -> TypeGuard[dict[str, Any]]:
     return isinstance(value, dict)
 
 
-def view_rows(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
-    """The page rows of one collection in page order; the task order is held per stored task rows object and frozen
-    set, so open first page reads at one generation order the tasks once."""
+def view_rows(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
+    """The page rows of one collection in page order; the task order is held per stored task rows object,
+    so open first page reads at one generation order the tasks once."""
     if name != "tasks":
         return kept_rows(name, rows)
-    key = (id(rows), frozenset(frozen))
+    key = id(rows)
     with ORDERS_LOCK:
         held = ORDERS.get(key)
     if held is not None and held[0] is rows:
         return held[1]
-    built = ordered_view(name, rows, frozen)
+    built = ordered_view(name, rows)
     with ORDERS_LOCK:
         ORDERS.pop(key, None)
         ORDERS[key] = (rows, built)
@@ -159,16 +159,16 @@ def kept_rows(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
     return [(at, row) for at, row in shown if at not in dropped]
 
 
-def ordered_view(name: str, rows: list[Any], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
+def ordered_view(name: str, rows: list[Any]) -> list[tuple[int, dict[str, Any]]]:
     kept = kept_rows(name, rows)
     ending = [(at, row) for at, row in kept if closed(name, row)]
-    return ending + page_order([(at, row) for at, row in kept if not closed(name, row)], frozen)
+    return ending + page_order([(at, row) for at, row in kept if not closed(name, row)])
 
 
 def live_marks(marks: dict[str, Any], tasks: list[Any]) -> dict[str, Any]:
-    """``marks`` with every frozen or held node dropped once its task is closed beyond the page's own
+    """``marks`` with every held node dropped once its task is closed beyond the page's own
     ``view_rows`` window, so the reply drops nothing the page still shows."""
-    visible = {f"tasks/{row.get('id')}" for _, row in view_rows("tasks", tasks, set())}
+    visible = {f"tasks/{row.get('id')}" for _, row in view_rows("tasks", tasks)}
     every = {f"tasks/{row.get('id')}" for row in tasks if is_row(row)}
     gone = every - visible
     return {key: [node for node in nodes if node not in gone] for key, nodes in marks.items()}
@@ -193,11 +193,10 @@ def section(name: str, rows: list[Any]) -> dict[str, Any]:
     return {"open": len(found), "states": states}
 
 
-def page_order(rows: list[tuple[int, dict[str, Any]]], frozen: set[str]) -> list[tuple[int, dict[str, Any]]]:
-    def key(pair: tuple[int, dict[str, Any]]) -> tuple[bool, int, int, int]:
+def page_order(rows: list[tuple[int, dict[str, Any]]]) -> list[tuple[int, dict[str, Any]]]:
+    def key(pair: tuple[int, dict[str, Any]]) -> tuple[int, int, int]:
         at, row = pair
         rank = row.get("rank") if row.get("rank") in RANKS else "normal"
-        held = f"tasks/{row.get('id')}" in frozen
-        return held, TASK_STATES.get(row.get("state") or "open", len(TASK_STATES)), RANKS.index(rank), at
+        return TASK_STATES.get(row.get("state") or "open", len(TASK_STATES)), RANKS.index(rank), at
 
     return sorted(rows, key=key)

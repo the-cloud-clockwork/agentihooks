@@ -22,6 +22,9 @@ ACTIVE = "expert-running"
 PROOFS = "expert-proofs"
 LAUNCHES = "expert-launches"
 FAILURES = "expert-launch-failures"
+WAITS = "expert-launch-waits"
+ROOM_HOLDS = "expert-room-holds"
+HOLD_MS = OPEN_MS = 15 * 60_000
 CLOSING = "expert-closing"
 RUNNING = "running"
 STOPPED = "stopped"
@@ -99,18 +102,31 @@ def goes_on(store: Any, slug: str, agent: Any) -> bool:
     return agent.lane == expert_launch.LANE and runs(store, slug, agent.task)
 
 
+def running_keys(store: Any, slug: str) -> list[str]:
+    """The keys running reads."""
+    return [store.key(slug, part) for part in (ACTIVE, LINEAGES)]
+
+
 def running(store: Any, slug: str) -> list[Lineage]:
     """The lineages of the swarm that have not ended, in the order started. The set of their ids bounds the read, so
     code that runs every pass never reads the lineages that ended."""
     return sorted(_indexed(store, slug, ACTIVE), key=lambda row: (row.started_at, len(row.id), row.id))
 
 
-def waiting(store: Any, slug: str, agents: Iterable[Any]) -> int:
-    """How many running lineages of the swarm have no live expert among the agents: none of the expert lane holds the
+def waiting(store: Any, slug: str, agents: Iterable[Any]) -> list[Lineage]:
+    """The running lineages of the swarm that have no live expert among the agents: none of the expert lane holds the
     lineage in a state that has not ended. A lineage never seated, or whose expert finished on a handoff or ended and
     waits on the reap, waits for the successor the expert seats step places."""
     live = {agent.task for agent in agents if agent.lane == expert_launch.LANE and agent.state not in TERMINAL_STATES}
-    return sum(1 for lineage in running(store, slug) if lineage.id not in live)
+    return [lineage for lineage in running(store, slug) if lineage.id not in live]
+
+
+def room_held(store: Any, slug: str, name: str, hive: str, now: int) -> bool:
+    """Whether the hive still keeps room for the next expert of the lineage. The first call starts the hold, which
+    ends after HOLD_MS; OPEN_MS later the hive may hold again. Each expert of the lineage has its own hold."""
+    key = store.key(slug, ROOM_HOLDS, name, str(launches(store, slug, name)), hive)
+    store.redis.set(key, now, nx=True, px=HOLD_MS + OPEN_MS)
+    return now - int(store.redis.get(key) or now) < HOLD_MS
 
 
 def _indexed(store: Any, slug: str, index: str) -> list[Lineage]:
@@ -172,8 +188,8 @@ def unlaunched(store: Any, slug: str, name: str) -> int:
 
 def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at: int) -> None:
     """Keep the last failed launch of a running lineage beside its record: why it failed, the expert that did not
-    start and when. The record itself keeps its shape, so a member on an older release still reads it. A lineage
-    that ended, or that the swarm does not hold, gets none."""
+    start and when, in place of the reason it waited. The record itself keeps its shape, so a member on an older
+    release still reads it. A lineage that ended, or that the swarm does not hold, gets none."""
     key = store.key(slug, LINEAGES)
 
     def write(pipe: Any) -> None:
@@ -181,20 +197,37 @@ def launch_failed(store: Any, slug: str, name: str, agent: str, reason: str, at:
         pipe.multi()
         if raw and Lineage(**json.loads(raw)).state == RUNNING:
             pipe.hset(store.key(slug, FAILURES), name, json.dumps({"at": at, "agent": agent, "reason": reason}))
+            pipe.hdel(store.key(slug, WAITS), name)
 
     store.redis.transaction(write, key)
 
 
+def launch_waited(store: Any, slug: str, name: str, reason: str, at: int) -> None:
+    """Keep why the launch of a running lineage waits and when a pass last said so."""
+    store.redis.hset(store.key(slug, WAITS), name, json.dumps({"at": at, "reason": reason}))
+
+
 def launch_recovered(store: Any, slug: str, name: str) -> None:
-    """Drop the failed launch kept for the lineage: an expert of it launched since."""
+    """Drop the failed launch and the wait kept for the lineage: an expert of it launched since."""
     store.redis.hdel(store.key(slug, FAILURES), name)
+    store.redis.hdel(store.key(slug, WAITS), name)
 
 
 def launch_failures(store: Any, slug: str) -> dict[str, dict[str, Any]]:
-    """The last failed launch of each running lineage that has had none succeed since, by lineage id. The set of
-    the running ids bounds the read, so one kept before its lineage ended is no longer read."""
+    """The last failed launch of each running lineage that has had none succeed since, by lineage id."""
+    return _beside(store, slug, FAILURES)
+
+
+def launch_waits(store: Any, slug: str) -> dict[str, dict[str, Any]]:
+    """Why the launch of each running lineage waits, by lineage id."""
+    return _beside(store, slug, WAITS)
+
+
+def _beside(store: Any, slug: str, kept: str) -> dict[str, dict[str, Any]]:
+    """What a hash keeps beside the running lineages, by lineage id. The set of the running ids bounds the read, so
+    a row kept before its lineage ended is no longer read."""
     names: list[str] = sorted(store.redis.smembers(store.key(slug, ACTIVE)))
-    raws: list[str | None] = store.redis.hmget(store.key(slug, FAILURES), names) if names else []
+    raws: list[str | None] = store.redis.hmget(store.key(slug, kept), names) if names else []
     return {name: json.loads(raw) for name, raw in zip(names, raws) if raw}
 
 

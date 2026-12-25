@@ -1,7 +1,10 @@
 import json
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
+from scripts.swarm_ledger.repository import fragments
 from scripts.swarm_ledger.repository.fragments import Fragment, document, encoded, leaf
 from scripts.swarm_ledger.repository.rows import encode
 
@@ -163,3 +166,17 @@ def test_a_document_sharing_unchanged_rows_with_the_previous_one_reuses_them_wit
     assert updated.parts["title"] is previous.parts["title"]
     assert dumped == [{"id": "t2", "done": True}]
     assert encoded(updated) == encode(updated.value)
+
+
+@pytest.mark.feature("ledger-refresh-reads-reached-rows")
+def test_an_event_log_that_dropped_its_oldest_keeps_the_parts_of_the_rest(monkeypatch: pytest.MonkeyPatch) -> None:
+    first: Any = document({"_meta": {"events": [{"rev": 1}, {"rev": 2}, {"rev": 3}]}})
+    held = first.value["_meta"]["events"]
+    state = {"_meta": {"events": [*held[1:], {"rev": 4}]}}
+    dumped: list[object] = []
+    dumps = fragments.orjson.dumps
+    monkeypatch.setattr(fragments, "orjson", SimpleNamespace(dumps=lambda value: dumped.append(value) or dumps(value)))
+    second: Any = document(state, first)
+    assert dumped == [{"rev": 4}]
+    assert encoded(second) == encode(state)
+    assert second.value["_meta"]["events"][0] is held[1]

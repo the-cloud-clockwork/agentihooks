@@ -4,17 +4,17 @@ on:
   workflow_dispatch:
     inputs:
       proof:
-        description: Focused proof to run; gate plant proofs must use the full Tests dispatch
+        description: Focused proof to run; gate plant proofs must use the full Tests dispatch, except lab-plants, which grades the static plants on the CI lab
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes]
+        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox]
       base:
-        description: Base revision for mutation or Semgrep scope
+        description: Base revision for mutation or Semgrep scope, or the dev commit the lab plants are cut from
         required: true
         default: origin/dev
       tests:
-        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs
+        description: Space separated test paths or node ids under tests for the tests and tests-docker proofs, or the files, directories or modules the mutation proof mutates
         required: false
         default: ''
       browser:
@@ -54,6 +54,17 @@ permissions:
   actions: read
 
 jobs:
+  mutation:
+    if: inputs.proof == 'mutation'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/mutation", "minutes": 26, "base": ${{ toJSON(inputs.base) }}, "paths": ${{ toJSON(inputs.tests) }}, "browser": ${{ toJSON(inputs.browser) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   mutation-stats:
     if: inputs.proof == 'mutation-stats'
     name: mutation-stats (${{ matrix.mode }}, ${{ matrix.repeat }})
@@ -69,6 +80,47 @@ jobs:
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  lab-plants:
+    if: inputs.proof == 'lab-plants' && github.ref == 'refs/heads/dev'
+    strategy:
+      fail-fast: false
+      matrix:
+        plant: [lint, gate-script]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 58
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the grade command dependencies
+        run: python -m pip install --quiet --constraint .github/test-requirements.lock jsonschema==4.26.0 PyYAML==6.0.3 orjson==3.13.0
+      - name: Mint a token that pushes plant branches and reads lab checks
+        id: app-token
+        uses: actions/create-github-app-token@v3.2.0
+        with:
+          client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
+          private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+          permission-checks: read
+      - name: Grade the clean twin, then the plant, on the deployed lab
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PLANT: ${{ matrix.plant }}
+          LAB_BASE: ${{ inputs.base }}
+          LAB_REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          printf '| Plant | Gate | Named reason | Green | Red |\n|---|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          python -m scripts.ci_lab grade --plant "$PLANT" --base "$LAB_BASE" --repository "$LAB_REPOSITORY" --timeout 1500
 
   queue-evidence:
     if: inputs.proof == 'queue-evidence'
@@ -179,6 +231,61 @@ jobs:
     with:
       base: ${{ inputs.base }}
 
+  planner-sandbox:
+    if: inputs.proof == 'planner-sandbox'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: '0.12.23'
+          checksum: '9167d72b3319674b6303c4cbe071854bba13ebdf3d76b1a7cbdc175471fb66d6'
+          enable-cache: false
+
+      - name: Install dependencies
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+        run: bash .github/scripts/pypi-retry.sh "Install dependencies" -- uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+
+      - name: Install the pinned nats server
+        timeout-minutes: 3
+        uses: ./.github/actions/nats-server
+
+      - name: Install the Codex and bubblewrap pair the worker image pins
+        shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/codex"
+          python - "$RUNNER_TEMP/codex" <<'PY'
+          import sys
+          from pathlib import Path
+
+          from scripts.swarm_v2 import worker_image
+
+          lock = worker_image.load_lock(Path("docker/swarm-node/versions.lock"), "amd64")
+          tools = {name: lock["tools"][name] for name in ("codex", "bwrap")}
+          worker_image.install_tools({**lock, "tools": tools}, Path(sys.argv[1]))
+          PY
+          echo "$RUNNER_TEMP/codex" >> "$GITHUB_PATH"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Queue and replay under the planner's own profile in the Codex sandbox
+        shell: bash
+        run: |
+          python -m pytest tests/swarm/test_codex_planner_sandbox.py tests/swarm/test_codex_planner_outbox.py tests/inbox/test_outbox_folder.py -n 0 -v -rs --tb=short | tee "$RUNNER_TEMP/planner-sandbox.log"
+          if grep -q SKIPPED "$RUNNER_TEMP/planner-sandbox.log"; then
+            echo '::error::The planner sandbox test skipped, so the Codex sandbox did not start on this runner.'
+            exit 1
+          fi
+
   branch-type-gate:
     if: inputs.proof == 'type-gate'
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
@@ -193,6 +300,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Refuse a head that is already on dev
+        run: |
+          if git merge-base --is-ancestor HEAD origin/dev; then
+            echo "::error::This commit is already on dev, so the proof would compare it with itself and always pass. Run it on the task branch before it lands: gh workflow run proofs.yml --ref <branch> -f proof=type-gate"
+            exit 1
+          fi
       - name: Set up Python
         id: python
         uses: actions/setup-python@v5
@@ -258,7 +371,7 @@ jobs:
       matrix: ${{ fromJSON(needs.tests-plan.outputs.matrix) }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
-      pool: standard
+      pool: batch
       recipe: job
       command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
     secrets:

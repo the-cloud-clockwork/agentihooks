@@ -7,8 +7,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-import fakeredis
-
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import operator_auth
 from scripts.swarm_v2.api import health
@@ -16,6 +14,7 @@ from scripts.swarm_v2.api.executions import ExecutionsAPI
 from scripts.swarm_v2.auth_context import LaunchAuthority, LaunchKey
 from scripts.swarm_v2.authority import TaskAuthority
 from scripts.swarm_v2.controller import Controller
+from tests.store_double import StoreDouble, StoreServer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "swarm_v2"
 INPUTS = ("health-diagnostics.json",)
@@ -79,8 +78,8 @@ class Brain:
 
 class World:
     def __init__(self) -> None:
-        self.server = fakeredis.FakeServer()
-        self.store = RedisStore(fakeredis.FakeRedis(server=self.server, decode_responses=True))
+        self.server = StoreServer()
+        self.store = RedisStore(StoreDouble(self.server))
         self.clock = [FX["clock_ms"]]
         self.brain = Brain()
 

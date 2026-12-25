@@ -44,7 +44,7 @@ def test_ready_in_order_reads_the_same_tasks_from_a_prebuilt_claim_view(store):
 def test_claim_view_waits_for_a_focused_followup_with_a_missing_dependency(store: RedisStore) -> None:
     rows = FakeLedger([{"id": "follow", "lane": "eng", "rank": "urgent", "follow_up": True, "depends_on": ["ghost"]}])
     doc = rows.state("sw")
-    doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "master"}]
+    doc["freezes"] = [{"verb": "focus", "target": "tasks/follow", "by": "operator"}]
     claims = tick_module.claim_view("sw", store, rows.rows, doc)
     assert claims.view.admitted == frozenset({"follow", "ghost"})
     assert tick_module.ready_in_order("sw", store, rows.rows, doc, "eng", claims=claims) == []
@@ -110,3 +110,29 @@ def test_a_preempt_pass_builds_one_claim_view_for_every_full_lane(store: Any, mo
     monkeypatch.setattr(tick_module, "_owned_tasks", owned)
     assert [ids(tick_module.ready_in_order(*args)) for args, _, _ in read] == [found for _, _, found in read]
     assert all(found for _, _, found in read)
+
+
+def test_claim_view_asks_the_store_only_for_tasks_the_cheap_checks_do_not_already_hold(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held_ids = [f"held{i}" for i in range(5)]
+    rows = FakeLedger(
+        [{"id": "ready1", "lane": "eng"}, {"id": "blocker", "lane": "eng"}]
+        + [{"id": task_id, "lane": "eng", "depends_on": ["blocker"]} for task_id in held_ids]
+    )
+    doc = rows.state("sw")
+    assert store.claim("sw", "held0", "someone", 60_000)
+
+    asked: list[set[str]] = []
+    real_claimed = store.claimed
+
+    def spy(slug: str, task_ids: list[str]) -> set[str]:
+        asked.append(set(task_ids))
+        return real_claimed(slug, task_ids)
+
+    monkeypatch.setattr(store, "claimed", spy)
+    found = claims.claim_view("sw", store, rows.rows, doc)
+
+    assert asked == [{"ready1", "blocker"}]
+    assert found.view.claimed("held0") is True
+    assert found.view.claimed("ready1") is False

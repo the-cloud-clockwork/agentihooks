@@ -7,7 +7,7 @@ Redis keys or deployment. This page is the contract every later Swarm v2 package
 
 - The interpreter is the shared workspace venv, `~/dev/tcc-ecosystem/.venv`. Call its binaries directly.
   Never `uv run --active` or `uv sync --active` against it: it is shared with the other editable repositories.
-- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python -e ".[all]"`.
+- Install or update: `uv pip install --python ~/dev/tcc-ecosystem/.venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"`.
 - Lint and format fail independently and CI runs both:
   `~/dev/tcc-ecosystem/.venv/bin/ruff check .` and `~/dev/tcc-ecosystem/.venv/bin/ruff format --check .`.
 - Locally, run only the test files a change touches, with at most two workers:
@@ -25,7 +25,7 @@ and `tests/installer_isolation.py`, gives every test:
 | Brain and vault | `AGENTIBRAIN_HOME` points into the temporary home; `VAULT_ROOT` is unset |
 | Kubernetes | `KUBECONFIG` points at a path inside the test directory |
 | Swarm session | every inherited `AGENTIHOOKS_*` variable is removed, so a run from an agent's shell matches CI |
-| Redis | connections to port 6379 are refused and the swarm Redis URL is a missing socket; keys built by the `hooks` package (`hooks._redis`, the memory store, the event relay) carry the run prefix `agentihooks-test-<run id>`. The swarm, inbox and gate stores under `scripts/` keep their production `agentihooks:*` names and are tested against a per-test fakeredis |
+| Redis | connections to port 6379 are refused and the swarm Redis URL is a missing socket; keys built by the `hooks` package (`hooks._redis`, the event relay) carry the run prefix `agentihooks-test-<run id>`. The swarm, inbox and gate stores under `scripts/` keep their production `agentihooks:*` names and are tested against a per-test fakeredis |
 | herdr | `herdr_host.binary()` and `herdr_setup.binary()` report no herdr, as in CI |
 | Live writes | any write into a live root, from any code, aborts the test |
 | Live programs | spawning a real `kubectl`, `helm`, `argocd` or `herdr`, one that resolves outside the test directory, aborts the test. The guard checks the program of a direct spawn; every argument after a leading `env`, `timeout`, `nohup`, `nice`, `sudo`, `exec`, `command`, `xargs`, `stdbuf` or `setsid`; and every word of a shell `-c` command, including commands run through `os.system`, after quotes and backslash escapes are removed and with `$`, `=` and `:-` treated as separators, so `${VAR:-kubectl}` and `ku""bectl` are caught. A live program named as a shell argument (`echo kubectl`) is therefore refused too where one is installed. A program started by `os.spawn*`, or whose name the shell builds at run time from a variable's value, is not seen: `os.spawn*` raises no audit event, and a variable's value is not known before the shell runs |

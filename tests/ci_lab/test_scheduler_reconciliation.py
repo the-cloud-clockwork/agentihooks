@@ -11,7 +11,8 @@ from scripts.ci_lab import evidence, open_pulls, reconciliation, scheduler, stal
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Priority
-from scripts.ci_lab.webhooks import HeadEvent
+from scripts.ci_lab.webhooks import PLANT_PREFIX, HeadEvent
+from tests.ci_lab.test_plant_intake import Bases
 from tests.ci_lab.test_scheduler import (
     ACTOR,
     BASE,
@@ -31,6 +32,7 @@ from tests.ci_lab.test_scheduler import (
     unit,
 )
 
+GITHUB = f"https://github.com/{SLUG}"
 NOW = 100_000_000
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 MERGE = "f" * 40
@@ -58,6 +60,27 @@ class FakeReader:
     commit_failing: dict[str, Exception] = field(default_factory=dict)
     listed: list[str] = field(default_factory=list)
     read: list[str] = field(default_factory=list)
+    tips: dict[str, str] = field(default_factory=dict[str, str])
+    pushes: dict[str, tuple[int, str]] = field(default_factory=dict[str, tuple[int, str]])
+    plants_failing: list[OSError] = field(default_factory=list[OSError])
+    asked: list[str] = field(default_factory=list[str])
+
+    def plant(self, sha: str, at_ms: int, actor: str = ACTOR) -> None:
+        self.tips[f"{PLANT_PREFIX}{sha}"] = sha
+        self.pushes[sha] = (at_ms, actor)
+
+    def plants(self, repo: str) -> dict[str, str]:
+        if self.plants_failing:
+            raise self.plants_failing.pop()
+        return dict(self.tips)
+
+    def pushed(self, repo: str, ref: str, sha: str) -> tuple[datetime, str]:
+        assert self.tips[ref] == sha
+        self.asked.append(sha)
+        if sha not in self.pushes:
+            raise OSError("github is down")
+        at_ms, actor = self.pushes[sha]
+        return EPOCH + timedelta(milliseconds=at_ms), actor
 
     def __call__(self, repo: str) -> list[Mapping[str, Any]]:
         self.listed.append(repo)
@@ -329,6 +352,20 @@ def test_a_reconciled_head_the_scheduler_refuses_is_reconciled_once(lab: Callabl
     assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "failure")]
 
 
+@pytest.mark.feature("lab-grade-ref-unexpanded-grade")
+def test_a_pull_request_head_known_only_by_a_failed_expansion_on_a_grade_ref_is_still_reconciled(
+    lab: Callable[..., Run],
+) -> None:
+    reader = FakeReader({SLUG: []}, {HEAD_A: NOW})
+    run = _merging(lab({}, reader, quiet_ms=0))
+    run.push(HEAD_A, lane="engineer-1", event="notice", ref="refs/grade/t1")
+    run.tick(NOW)
+    reader.pulls[SLUG] = [_pull(HEAD_A, NOW)]
+    actions = run.tick(NOW + reconciliation.CADENCE_MS)
+    assert actions[0] == f"reconciled {HEAD_A} of {REPO}#7: no head event reached the lab"
+    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "failure")]
+
+
 @pytest.mark.feature("lab-reconciles-open-heads-it-never-received")
 def test_a_rebuilt_scheduler_leaves_alone_a_head_an_earlier_one_reconciled(lab: Callable[..., Run]) -> None:
     reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
@@ -464,6 +501,7 @@ def test_the_service_scheduler_lists_its_open_pull_requests_through_the_lab_app(
     monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: Policy())
     monkeypatch.setattr(scheduler, "worker_pods", lambda environ: FakeKube())
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", none_open)
+    monkeypatch.setattr(open_pulls.OpenPulls, "plants", lambda self, repo: {})
     environ = {
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),
@@ -509,3 +547,138 @@ def test_recent_orders_most_recently_updated_first_and_drops_the_rest() -> None:
 def test_fresh_is_true_at_the_boundary_and_false_just_past_it() -> None:
     assert reconciliation.fresh(1000, 1000 + reconciliation.FRESH_MS) is True
     assert reconciliation.fresh(1000, 1000 + reconciliation.FRESH_MS + 1) is False
+
+
+def _lost(head: str) -> list[str]:
+    return [f"reconciled {head} of {GITHUB}: no head event reached the lab", f"received {head} on {head}"]
+
+
+def _taken(actions: list[str]) -> list[str]:
+    return [line.split(" ")[1] for line in actions if line.startswith("reconciled")]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_plant_push_whose_delivery_never_arrived_is_graded_once(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, reader)
+    run.cache(unit(1))
+    assert run.tick(NOW)[:2] == _lost(HEAD_A)
+    grade = run.grade(HEAD_A)
+    assert (grade.repo, grade.base, grade.lane, grade.conclusion) == (GITHUB, BASE, HEAD_A, "success")
+    for key in run.lab.client.keys(f"{scheduler.RECONCILED}*"):
+        run.lab.client.delete(key)
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == []
+    late = HeadEvent("plant", GITHUB, HEAD_A, "", ACTOR, "pushed")
+    run.lab.inbox.pending.append(scheduler.Head(late, HEAD_A))
+    assert f"already graded {grade.run}" in run.tick(NOW + reconciliation.CADENCE_MS + 1000)
+    assert run.lab.poster.moves(HEAD_A, scheduler.REQUIRED) == [("completed", "success")]
+    assert reader.read == []
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_waiting_plant_is_left_alone_and_its_late_delivery_keeps_the_one_entry(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=1_000_000)
+    assert run.tick(NOW) == _lost(HEAD_A)
+    run.lab.inbox.pending.append(scheduler.Head(HeadEvent("plant", GITHUB, HEAD_A, "", ACTOR, "pushed"), HEAD_A))
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == [f"holding {HEAD_A}"]
+    assert len(run.lab.client.hgetall(scheduler.WAITING)) == 1
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_an_untrusted_plant_push_is_refused_and_one_older_than_a_day_is_left_alone(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - reconciliation.FRESH_MS, actor="stranger")
+    reader.plant(HEAD_B, NOW - reconciliation.FRESH_MS - 1)
+    run = lab({}, reader)
+    assert run.tick(NOW) == [_lost(HEAD_A)[0], f"untrusted stranger head {HEAD_A}"]
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == []
+    assert reader.asked == [HEAD_A, HEAD_B]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_pass_reads_a_bounded_number_of_pushes_and_the_next_pass_reads_the_rest(lab: Callable[..., Run]) -> None:
+    heads = [f"{number:040x}" for number in range(reconciliation.PLANT_READS + 1)]
+    reader = FakeReader()
+    for head in heads:
+        reader.plant(head, NOW - reconciliation.FRESH_MS - 1)
+    reader.plant(heads[-1], NOW - 1000)
+    run = lab({heads[-1]: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
+    assert run.tick(NOW) == []
+    assert reader.asked == heads[:-1]
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == _lost(heads[-1])
+    assert reader.asked == heads
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_push_read_that_fails_ends_the_reads_of_its_pass_and_is_read_last_next(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    reader.plant(HEAD_B, NOW - 1000)
+    del reader.pushes[HEAD_A]
+    run = lab({HEAD_B: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
+    refused = f"cannot read the push of {HEAD_A} to {PLANT_PREFIX}{HEAD_A} of {SLUG}: github is down"
+    assert run.tick(NOW) == [refused]
+    assert reader.asked == [HEAD_A]
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == [refused, *_lost(HEAD_B)]
+    assert reader.asked == [HEAD_A, HEAD_B, HEAD_A]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_plant_listing_that_fails_is_named_and_keeps_the_pushes_already_read(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - reconciliation.FRESH_MS - 1)
+    run = lab({}, reader)
+    run.tick(NOW)
+    reader.plants_failing.append(OSError("github is down"))
+    named = f"cannot list the plant branches of {SLUG}: github is down"
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == [named]
+    assert run.tick(NOW + 2 * reconciliation.CADENCE_MS) == []
+    assert reader.asked == [HEAD_A]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_plants_are_taken_in_newest_first_beside_a_full_set_of_pull_requests(lab: Callable[..., Run]) -> None:
+    pulls = [f"{number:040x}" for number in range(reconciliation.PER_PASS)]
+    plants = [f"{number:040x}" for number in range(100, 100 + reconciliation.PER_PASS + 1)]
+    listed = [_pull(head, NOW - 1000, number=at + 1, lane=f"feature-{at}") for at, head in enumerate(pulls)]
+    reader = FakeReader({SLUG: listed}, {head: NOW - 1000 for head in pulls})
+    for at, head in enumerate(plants):
+        reader.plant(head, NOW - 1000 + at)
+    run = lab({head: pull_plan({"lint": (unit(1),)}) for head in plants}, reader, quiet_ms=1_000_000)
+    assert _taken(run.tick(NOW)) == [*pulls, *reversed(plants[1:])]
+    assert _taken(run.tick(NOW + reconciliation.CADENCE_MS)) == [plants[0]]
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_plant_head_a_pull_request_carries_is_taken_in_once(lab: Callable[..., Run]) -> None:
+    reader = FakeReader({SLUG: [_pull(HEAD_A, NOW - 1000)]}, {HEAD_A: NOW - 1000})
+    reader.plant(HEAD_A, NOW - 1000)
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
+    assert _taken(run.tick(NOW)) == [HEAD_A]
+    assert len(run.lab.client.hgetall(scheduler.WAITING)) == 1
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_head_two_plant_branches_carry_is_taken_in_once(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    reader.tips[f"{PLANT_PREFIX}twin"] = HEAD_A
+    run = lab({HEAD_A: pull_plan({"lint": (unit(1),)})}, reader, quiet_ms=10_000)
+    assert run.tick(NOW) == _lost(HEAD_A)
+
+
+@pytest.mark.feature("lab-reconciles-plant-heads-it-never-received")
+def test_a_plant_whose_base_cannot_be_resolved_is_tried_again(lab: Callable[..., Run]) -> None:
+    reader = FakeReader()
+    reader.plant(HEAD_A, NOW - 1000)
+    run = lab({}, reader, quiet_ms=10_000)
+    bases = Bases({})
+    run.engine.ports = replace(run.engine.ports, expander=bases)
+    first = run.tick(NOW)
+    assert first[0] == _lost(HEAD_A)[0]
+    assert first[1].startswith(f"cannot resolve the dev merge base of plant head {HEAD_A}")
+    bases.plans[HEAD_A] = pull_plan({"lint": (unit(1),)})
+    assert run.tick(NOW + reconciliation.CADENCE_MS) == _lost(HEAD_A)

@@ -9,10 +9,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 # (~/.agentihooks/.venv must NEVER exist — the installer no longer looks there).
 # Call the venv's binaries directly. It is shared with the other editable repos,
 # so never `uv run --active` / `uv sync --active` against it (venv_guard blocks it):
-# that syncs it to this repo's lock and moves the other repos' packages.
+# that syncs it to this repo's lock and moves the other repos' packages. The install
+# below leaves out the MCP server packages, which run from the agentihooks command.
 V=~/dev/tcc-ecosystem/.venv/bin
 
-uv pip install --python $V/python -e ".[all]"                  # install/update deps
+uv pip install --python $V/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"                  # install/update deps
 $V/ruff check .                                                # lint
 $V/ruff format .                                               # format
 $V/python -m scripts.ci_prepush                                # before every push: lint, format, size
@@ -62,8 +63,8 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 | Pillar | Core files | What it does |
 |--------|-----------|-------------|
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
-| **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/dep_banner.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, dep install banner, shared command stripping, version guard, CLAUDE.md bloat guard |
-| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/tool_memory.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, brain injection, one-shot rule refresh to running sessions, tool memory, bundle conditions and the tool matcher they share with enforcements |
+| **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
+| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, brain injection, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
 | **Fleet Command** | `hooks/context/broadcast.py`, `hooks/mcp/channels.py`, broadcast sections in `hook_manager.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | Real-time messaging with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
@@ -93,7 +94,7 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 
 ### Entry points
 
-- **`agentihooks` CLI** → `scripts/install.py:main()` — installs hooks/settings/MCPs, manages profiles/bundles, broadcast CLI
+- **`agentihooks` CLI** → `scripts/entry.py:main()` — runs `ledger` and `api` on their own code and hands the rest to `scripts/install.py:main()`, which installs hooks/settings/MCPs, manages profiles/bundles, broadcast CLI
 - **Lifecycle hooks** → all 10 hook events point to `python -m hooks` → `hooks/hook_manager.py:main()` (codex wires 10, copilot 12 — the extras fold onto the same handlers)
 - **StatusLine** → `hooks/statusline.py` — 2-3 line status bar (not a hook event)
 - **MCP tools** → `hooks/mcp/` — separate process registered as `agentihooks`
@@ -162,6 +163,6 @@ Tests mock Redis via `patch("hooks._redis.get_redis", return_value=None)`. Run t
 any target's config home still resolves under the real `$HOME` — add a new
 target's resolver there or its tests will write into the operator's live
 install. Live-CLI smoke tests (`scripts/codex_smoke.sh`,
-`scripts/copilot_smoke.sh`) are not part of the pytest suite; they need the
+`scripts/copilot_smoke.sh`, `scripts/claude_slot_smoke.sh`) are not part of the pytest suite; they need the
 respective CLI installed and authenticated, and assert only hook-attributable,
 session-scoped evidence.

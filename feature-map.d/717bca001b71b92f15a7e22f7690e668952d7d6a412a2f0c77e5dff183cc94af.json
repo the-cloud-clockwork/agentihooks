@@ -1,0 +1,12 @@
+{
+  "id": "stall-watch-reads-every-inbox-world",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-watch-every-world",
+  "behaviour": "The controller stall watch keeps an alert unanswered while its inbox item is open on any hive, escalates it once at its deadline, and clears it once that item closes or is gone from every hive. An alert whose stall ended is settled on the hive that holds it.",
+  "seam": "scripts.swarm.stall_watch.stall_pass over the inbox of the controller and of every joined hive",
+  "tests": [
+    "tests/swarm/test_stall_watch_worlds.py::test_an_alert_open_on_any_hive_stays_unanswered_and_escalates_once_until_it_closes",
+    "tests/swarm/test_stall_watch_worlds.py::test_an_alert_closed_or_gone_on_another_hive_clears_without_escalating",
+    "tests/swarm/test_stall_watch_worlds.py::test_a_moot_unclaimed_alert_is_settled_on_the_hive_that_holds_it"
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "id": "lab-durable-names-one-source",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-durable-name-one-source",
+  "behaviour": "The events bus provisioning of every lab durable consumer and the lab scheduler main bind of the scheduler and relay consumers read the lab stream, durable and subject names from the one lab names leaf; none of the events bus, the lab scheduler or the lab relay declares its own durable or subject literal, so the provisioned and bound names cannot drift apart.",
+  "seam": "scripts.events.nats NatsBus provisioning of LAB_DURABLES on LAB_STREAM and scripts.ci_lab.scheduler main binding scheduler DURABLE and SUBJECT and relay DURABLE and SUBJECT, all bound to scripts.events.lab_names",
+  "tests": [
+    "tests/events/test_lab_names.py::test_the_events_bus_scheduler_and_relay_declare_no_lab_durable_or_subject_of_their_own"
+  ]
+}

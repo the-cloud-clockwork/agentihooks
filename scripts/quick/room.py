@@ -2,6 +2,7 @@
 
 import fcntl
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +51,12 @@ def waiting(folder: Path, seat: str) -> int:
     return len(_mine(folder, seat)[0])
 
 
+def places(folder: Path, seat: str) -> list[int]:
+    """Where the lines sent to ``seat`` it has not read yet stand in the room, counted from one."""
+    read = _read_at(folder, seat)
+    return [place for place, line in enumerate(_lines(folder), 1) if place > read and line.get("to") == seat]
+
+
 def unread(folder: Path, seat: str) -> list[Line]:
     """The lines sent to ``seat`` since it last read, marking them read."""
     mine, total = _mine(folder, seat)
@@ -57,3 +64,10 @@ def unread(folder: Path, seat: str) -> list[Line]:
     cursor.parent.mkdir(parents=True, exist_ok=True)
     cursor.write_text(str(total))
     return mine
+
+
+def close(folder: Path) -> None:
+    """Remove the room with every seat's place in it, the line read and the line told last."""
+    shutil.rmtree(paths.room(folder).parent, ignore_errors=True)
+    for place in folder.glob("seats/*/room.*"):
+        place.unlink(missing_ok=True)

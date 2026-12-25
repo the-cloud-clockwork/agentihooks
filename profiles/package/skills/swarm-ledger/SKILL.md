@@ -1,15 +1,6 @@
 ---
 name: swarm-ledger
-description: >
-  Turn a plan file (plus any documents written for the work) into one ledger page
-  the operator keeps open in a browser: title, overview, sources, phase
-  checkboxes, open questions with answer boxes, operator notes, follow-ups, and a
-  comments dropdown under every item. A local server stores it as one record in
-  ~/development-ledger/ledgers.sqlite3. Every agent working that
-  plan follows the ledger: operator writes reach it through the inbox in a swarm
-  or a ledger watch outside one, it acts on the operator's checks, answers and notes, and records phase states and follow-ups on
-  the ledger as work lands. Use when the user says "swarm ledger", "make a ledger for
-  this plan", "ledger this plan", or when you work a plan that already has a ledger.
+description: "Turns a plan and its documents into one ledger page in a browser. Use when the operator says \"swarm ledger\" or \"make a ledger for this plan\"."
 argument-hint: "<plan-file> [other development documents ...]"
 ---
 

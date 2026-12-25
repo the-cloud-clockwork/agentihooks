@@ -57,6 +57,7 @@ def test_first_difference_reports_reordered_object_keys(
 
 @pytest.mark.feature("page-equivalence-scroll-settling")
 @pytest.mark.parametrize("offsets", [(2556, 2557), (2557, 2556)])
+@pytest.mark.browser
 def test_capture_equates_adjacent_scroll_offsets(scrolling_page: Page, offsets: tuple[int, int]) -> None:
     captures = []
     for offset in offsets:
@@ -67,6 +68,7 @@ def test_capture_equates_adjacent_scroll_offsets(scrolling_page: Page, offsets: 
 
 
 @pytest.mark.feature("page-equivalence-scroll-settling")
+@pytest.mark.browser
 def test_capture_rejects_a_one_pixel_document_shift(scrolling_page: Page) -> None:
     scrolling_page.locator("#main-content").evaluate("el => el.scrollTop = 2556")
     before = scrolling_page.evaluate(page_replay.CAPTURE)
@@ -144,6 +146,7 @@ class StalledOutline:
         raise TimeoutError("observer delivery did not complete")
 
 
+@pytest.mark.browser
 def test_quiet_drains_a_real_observer_delivery_under_the_paused_clock(browser):
     page = browser.new_page()
     try:
@@ -165,6 +168,7 @@ def test_quiet_drains_a_real_observer_delivery_under_the_paused_clock(browser):
     assert '<a id="link" class="on">' in json.loads(now[1])["html"]
 
 
+@pytest.mark.browser
 def test_capture_ignores_empty_outline_class_but_preserves_real_page_changes(browser):
     page = browser.new_page()
     try:

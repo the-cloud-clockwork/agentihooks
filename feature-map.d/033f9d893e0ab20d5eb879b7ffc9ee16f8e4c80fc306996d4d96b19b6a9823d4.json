@@ -1,0 +1,11 @@
+{
+  "id": "google-secret-skipped-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-google-client-secret-no-file",
+  "behaviour": "A fresh session check, google-secret-skipped, runs the check and the install command of the loaded bundle's google-mcp-client-secret dependency in a throwaway home that has a Google server with no stored secret and no shared Google sign in file. It passes when both exit 0 and print a line that starts with skipped, and fails without a bundle, a dependency list or that entry. The commands get no variable of the session but PATH.",
+  "seam": "fresh_proof.CHECKS over the deps.json of the bundle named by the state file or the environment",
+  "tests": [
+    "tests/test_google_secret_skipped_check.py::test_the_check_passes_only_when_check_and_install_skip_and_say_so",
+    "tests/test_google_secret_skipped_check.py::test_the_check_fails_without_a_bundle_its_list_or_its_entry"
+  ]
+}

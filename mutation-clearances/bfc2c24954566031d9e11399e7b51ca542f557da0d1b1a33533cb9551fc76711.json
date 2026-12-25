@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__superseded_groups:21c83bb5df645b2c1b2c9e60d0f10e544328eb556a3cdbf7c9cbc1b5144b26e9": {
+    "reader": "standards-reader (/root/standards_reader)",
+    "reason": "Independent Standards ruling on Tests 47102108563 at 14051dbb11: A non-None group_of callback is mandatory at this call site. _pull_of uses that callback instead of record.group_of(store, slug, head), so slug is not read. Replacing the unused slug argument by None changes neither result nor callback calls."
+  }
+}

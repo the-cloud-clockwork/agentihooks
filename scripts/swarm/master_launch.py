@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from datetime import datetime, timezone
@@ -15,7 +16,9 @@ from scripts.swarm import (
     capacity,
     effort_range,
     launch_check,
+    master_fallback,
     master_lock,
+    master_move,
     master_start,
     model_pick,
     operator_grace,
@@ -24,6 +27,7 @@ from scripts.swarm import (
     spawn_counts,
     take_master,
 )
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.resume import blocker
 from scripts.swarm.snapshot import ledger_source
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
@@ -58,6 +62,8 @@ STARTING = (
     "other master starts; "
     "raise the count with set masters=N, or run master up --replace to retire it first"
 )
+
+KEPT = "the start of master {name} failed while its session may be running, so its record stays starting: {error}"
 
 
 @dataclass(frozen=True)
@@ -158,15 +164,16 @@ def _resume(store: RedisStore, slug: str, runtime: Any, at: int, previous: Previ
             profile=placed.profile or agent.profile,
             model=placed.model or agent.model,
             effort=placed.effort or agent.effort,
-            launched_at=placed.launched_at or at,
+            launched_at=relaunched_at(agent, placed.launched_at or at),
             idle_ticks=0,
         )
         spawn_counts.record(store, slug, record.harness, record.name, record.launched_at)
         store.revive_agent(slug, record)
     except Exception:
         runtime.retire(replace(agent, pane_id=placed.pane_id))
-        store.seats.record_exit(agent.name, seat, "its resumed record was refused")
-        store.drop_agent(slug, agent.name)
+        if not seat_spawn.may_live(runtime, agent.name):
+            store.seats.record_exit(agent.name, seat, "its resumed record was refused")
+            store.drop_agent(slug, agent.name)
         raise
     return Launched(record.name, record.pane_id, seat, LAST)
 
@@ -204,6 +211,7 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
     record = AgentRecord(name, MASTER, MASTER, started_at=at, state="starting", seat=seat_address(slug, MASTER))
     pending = master_start.read(store, slug)
     store.put_agent(slug, record)
+    spawning = False
     try:
         store.seats.occupy(record.seat, name, at)
         transfer = transfers.attach(store, slug, record)
@@ -214,9 +222,13 @@ def _new(store: RedisStore, slug: str, runtime: Any, at: int, forced: bool) -> L
         affinity.handed_off(store, slug)
         capacity.feed_spent(runtime, store, at)
         if reader := getattr(runtime, "quota_capacity", None):
-            reader(config, store.agents(slug), at / 1000, store=store)
+            reader(config, store.agents(slug), at / 1000)
+        spawning = True
         placed = runtime.spawn(config, MASTER, name, task)
     except Exception as exc:
+        if spawning and seat_spawn.may_live(runtime, name):
+            store.redis.hdel(store.key(slug, "launch-assignments"), MASTER)
+            raise SwarmError(KEPT.format(name=name, error=exc)) from exc
         transfers.failed(store, slug, record)
         store.drop_agent(slug, name)
         affinity.failed(store, slug, str(exc))
@@ -248,6 +260,15 @@ def _front_doors(store: RedisStore, slug: str, live: set[str]) -> list[AgentReco
 
 def _starting_leads(store, slug):
     return [a for a in store.agents(slug) if master_seats.is_lead(slug, a) and a.state in LEAD_STARTING]
+
+
+def _long_silent(store: RedisStore, slug: str, agent: AgentRecord, live: set[str], at: int) -> bool:
+    """Whether a suspect front door master is not live and its own hooks last beat before the master fallback's window,
+    so it no longer holds its seat against a new master."""
+    if agent.state != SUSPECT or agent.name in live:
+        return False
+    beat = master_start.beat_at(store, slug, agent)
+    return 0 < beat <= at - master_fallback.minutes(os.environ) * 60_000
 
 
 def _free_seat(store, slug, live):
@@ -298,18 +319,22 @@ def _start_fresh(
 
     tick_master.finish_dead_starting(store, slug, runtime, at)
     front = _front_doors(store, slug, live)
-    starting = _starting_leads(store, slug)
+    starting = [a for a in _starting_leads(store, slug) if not _long_silent(store, slug, a, live, at)]
     leads = front or starting
     if leads and not replace_live:
         count = master_seats.MasterSeats(store.redis).count(slug)
         if _free_seat(store, slug, live) > count:
             raise SwarmError(STARTING.format(name=leads[0].name, state=leads[0].state, count=count))
+        _on_master_hive(store, slug, at, False)
         return _beside(store, slug, runtime, at, live)
+    _on_master_hive(store, slug, at, True)
     operator_grace.refuse(store, slug, front, live, at)
     take_master.retired(store, slug, runtime, front + [a for a in starting if a.name not in live])
     seat = seat_address(slug, MASTER)
     if (occupant := _seat_occupant(store, seat)) in runtime.live_names():
         raise SwarmError(OCCUPIED.format(seat=seat, name=occupant))
+    for name in master_move.supersede(store, slug, live, at):
+        print(f"took the front door seat from silent master {name}", file=sys.stderr)
     return _new(store, slug, runtime, at, forced)
 
 
@@ -318,8 +343,8 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
-def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
-    """Refuse to start a master on this host unless it is the first live hive of the swarm's master hive list."""
+def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
+    """Refuse to start a master on this host unless the swarm's master hive list gives it to that master's seat."""
     listed = store.config(slug).master_hives
     if not listed:
         return
@@ -327,7 +352,7 @@ def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
     from scripts.hive.launch import loaded_hives
     from scripts.swarm.commands import hive_id
 
-    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at):
+    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at, front):
         raise SwarmError(refused)
 
 
@@ -343,7 +368,6 @@ def up(
     """Launch the chosen master; ask last or new when no choice is given. Refuses beside a live master only when
     every counted master seat is held: a new master takes a free counted seat beside a live front door, and a
     replacing one retires the front door first. A forced one replaces and launches where no quota floor refuses it."""
-    _on_master_hive(store, slug, at)
     replace_live = choice in (REPLACE, FORCED)
     forced = choice == FORCED
     choice = NEW if replace_live else choice
@@ -359,8 +383,10 @@ def up(
     front = _front_doors(store, slug, live)
     why = _why(previous, store.config(slug), live) or (front and f"the front door master {front[0].name} is live")
     if not why:
+        _on_master_hive(store, slug, at, front_door.holds(slug, previous.agent.seat))
         try:
-            return _resume(store, slug, runtime, at, previous)
+            with master_move.restored(store, slug, previous.agent, at):
+                return _resume(store, slug, runtime, at, previous)
         except Exception as exc:
             why = f"resume did not start: {exc}"
     if not asked:

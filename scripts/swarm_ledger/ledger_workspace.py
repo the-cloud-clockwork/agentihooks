@@ -9,9 +9,11 @@ from typing import TYPE_CHECKING, Any
 from scripts.swarm_ledger import plan_read, ports
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping
 
     from redis import Redis
+
+type Copy = dict[str, dict[str, dict[str, str]]]
 
 PART_RE = re.compile(r"[A-Za-z0-9][\w.-]{0,127}")
 CONTRACT_LABELS = (("must", "Must be true"), ("check", "Checked by"), ("judge", "Judged by"))
@@ -60,29 +62,11 @@ def steering(task: dict[str, Any], doc: dict[str, Any] | None = None) -> str:
     rows = [f"- {label}: {contract[key]}" for key, label in CONTRACT_LABELS if contract.get(key)]
     if rows:
         lines += ["Proof contract", *rows, ""]
-    if task.get("enhances") and doc is not None:
-        lines += target_lines(task, doc["tasks"])
     if task.get("kind") == "plan" and doc is not None:
         from scripts.swarm_ledger.plan_evidence import evidence
 
         lines.append(evidence(task, doc))
     return "\n".join(lines)
-
-
-def target_lines(task: dict[str, Any], tasks: list[dict[str, Any]]) -> list[str]:
-    """Return the steering block of an enhancement plan task: its target's id, title, phase, territory, description."""
-    rows = {row.get("id"): row for row in tasks}
-    if task["enhances"] not in rows:
-        return ["Enhancement target", f"- Task: {task['enhances']} is not in the ledger: block this task.", ""]
-    row = rows[task["enhances"]]
-    return [
-        "Enhancement target",
-        f"- Task: {task['enhances']}: {row.get('title', '')}",
-        f"- Phase: {row.get('phase', '')}",
-        f"- Territory: {', '.join(row.get('territory') or []) or 'none'}",
-        f"- Description: {row.get('description', '')}",
-        "",
-    ]
 
 
 def rewrite(task: dict) -> None:
@@ -208,17 +192,32 @@ def task_files_key(hive: str, slug: str, task_id: str) -> str:
     return f"{files_key(hive)}:{slug}:{task_id}"
 
 
-def sync(redis: "Redis", hive: str, hosted: list[tuple[str, str]], ttl: int) -> None:
-    """Publishes the hosted tasks' latest lines, and keeps each task's files under its own key with no expiry, so the
-    copy seeds the task's next agent however long after this hive stops hosting the task; a task holding no files
-    leaves its copy as it was."""
-    copy: dict[str, dict[str, dict[str, str]]] = {}
+def lines(found: "Mapping[str, Copy | None]") -> "Copy":
+    """The task lines of every pod of a hive as one copy; each task is published by the one pod that runs its agent."""
+    whole: Copy = {}
+    for copy in found.values():
+        for slug, tasks in (copy or {}).items():
+            whole.setdefault(slug, {}).update(tasks)
+    return whole
+
+
+def sync(
+    redis: "Redis",
+    hive: str,
+    hosted: list[tuple[str, str]],
+    ttl: int,
+    shared: "Callable[[str, Copy], Copy]" = lambda key, copy: copy,
+) -> None:
+    """Publishes the hosted tasks' latest lines, joined by ``shared`` with those of the hive's other pods, and keeps each
+    task's files under its own key with no expiry, so the copy seeds the task's next agent however long after this hive
+    stops hosting the task; a task holding no files leaves its copy as it was."""
+    copy: Copy = {}
     for slug, task_id in hosted:
         copy.setdefault(slug, {})[task_id] = tails(slug, task_id)
         found = contents(slug, task_id)
         if found:
             redis.set(task_files_key(hive, slug, task_id), json.dumps(found))
-    redis.set(synced_key(hive), json.dumps(copy), ex=ttl)
+    redis.set(synced_key(hive), json.dumps(shared(synced_key(hive), copy)), ex=ttl)
 
 
 def launched_on(store: Any, slug: str, task_id: str, hive: str) -> None:

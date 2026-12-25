@@ -8,11 +8,31 @@ from typing import Any
 from scripts.ci_lab.expand_tests import KIND
 from scripts.ci_lab.objects import FILES, ROOT
 
-__all__ = ["NAMES", "NOTE", "UNIT_FIELD", "closed_fields", "grade_fields", "nameless"]
+__all__ = [
+    "NAMES",
+    "NOTE",
+    "UNIT_FIELD",
+    "StoredGrade",
+    "closed_fields",
+    "grade_document",
+    "grade_fields",
+    "nameless",
+]
 
 UNIT_FIELD = "unit:"
 NOTE = f"{UNIT_FIELD}names left out"
 NAMES = f"{ROOT}{KIND}/<the 64 hex digits that end the unit's key>/{FILES['manifest']}"
+StoredGrade = str | bytes | Mapping[str, str]
+
+
+def grade_document(stored: StoredGrade) -> dict[str, Any]:
+    """Return the state document a stored grade holds: a JSON string written whole, or the hash fields of grade_fields
+    with the units in the order the `units` field names, whatever order the hash returns its fields in."""
+    if isinstance(stored, str | bytes):
+        return json.loads(stored)
+    document = {key: json.loads(value) for key, value in stored.items() if not key.startswith(UNIT_FIELD)}
+    document["units"] = {ref: json.loads(stored[UNIT_FIELD + ref]) for ref in document["units"]}
+    return document
 
 
 def grade_fields(document: Mapping[str, Any]) -> dict[str, str]:

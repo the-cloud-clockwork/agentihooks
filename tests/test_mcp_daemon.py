@@ -280,17 +280,30 @@ class TestStatusDivergence:
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
         assert mcp_daemon.status().exit_code() == 1
 
-    def test_stdio_config_with_a_running_daemon_is_divergence(self, state_dir, monkeypatch):
-        """Reverting to stdio leaves a daemon nothing points at — say so."""
+    def test_a_transport_the_server_does_not_speak_is_the_one_divergence_named(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._pidfile_backend(monkeypatch)
+        monkeypatch.setenv("MCP_TRANSPORT", "websocket")
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        assert mcp_daemon.status().divergences == [
+            "transport 'websocket' is not one the server speaks: sse, streamable-http"
+        ]
+
+    def test_a_stored_stdio_reads_as_the_default_and_matches_its_daemon(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         self._pidfile_backend(monkeypatch)
         monkeypatch.setenv("MCP_TRANSPORT", "stdio")
-        mcp_daemon._write_pidfile({"pid": 4242, "transport": "sse", "host": "localhost", "port": 8642})
+        (Path.home() / ".claude.json").write_text(
+            json.dumps({"mcpServers": {"agentihooks": {"type": "http", "url": "http://localhost:8642/mcp"}}}),
+            encoding="utf-8",
+        )
+        mcp_daemon._write_pidfile({"pid": 4242, "transport": "streamable-http", "host": "localhost", "port": 8642})
         monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: True)
         monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
 
-        st = mcp_daemon.status()
-
-        assert any("nothing points at it" in d for d in st.divergences), st.divergences
+        assert mcp_daemon.status().divergences == []
 
     def test_client_entry_type_mismatch_is_reported(self, state_dir, monkeypatch):
         """Claude Code names streamable-http "http"; an "sse" daemon behind an
@@ -309,15 +322,43 @@ class TestStatusDivergence:
 
 
 class TestEnsureRunning:
-    def test_stdio_stops_rather_than_starts(self, state_dir, monkeypatch):
-        stopped = []
-        monkeypatch.setattr(mcp_daemon, "stop", lambda: stopped.append(True) or True)
+    @pytest.mark.parametrize(
+        ("supervisor", "transport", "detail"),
+        [("pidfile", "stdio", "unknown transport 'stdio'"), ("none", "sse", "supervised elsewhere, not started")],
+    )
+    def test_an_unknown_transport_or_another_supervisor_touches_no_daemon(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, supervisor: str, transport: str, detail: str
+    ) -> None:
+        def _explode(*_a: object, **_k: object) -> None:
+            raise AssertionError("must neither stop nor start a daemon")
 
-        state = mcp_daemon.ensure_running("stdio", "/venv/bin/python", "/repo")
+        monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", supervisor)
+        monkeypatch.setattr(mcp_daemon, "_stop_unlocked", _explode)
+        monkeypatch.setattr(mcp_daemon, "_spawn_detached", _explode)
 
-        assert state.running is False
-        assert state.backend == "none"
-        assert stopped
+        state = mcp_daemon.ensure_running(transport, "/venv/bin/python", "/repo")
+
+        assert (state.running, state.backend, state.detail) == (False, "none", detail)
+
+    @pytest.mark.parametrize("running", [True, False])
+    def test_a_launch_starts_the_server_only_when_nothing_answers(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], running: bool
+    ) -> None:
+        started = []
+
+        def ensure_running(transport: str, python: str, cwd: str, restart: bool) -> mcp_daemon.DaemonState:
+            started.append((transport, restart))
+            return mcp_daemon.DaemonState(running=running, backend="pidfile", detail="port taken")
+
+        monkeypatch.setattr(mcp_daemon, "ensure_running", ensure_running)
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: True)
+        assert mcp_daemon.ensure() is True
+        assert started == []
+
+        monkeypatch.setattr(mcp_daemon, "port_open", lambda *a, **k: False)
+        assert mcp_daemon.ensure() is running
+        assert started == [("streamable-http", False)]
+        assert ("port taken" in capsys.readouterr().err) is not running
 
     def test_start_on_a_live_daemon_does_not_spawn_a_second(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
@@ -398,6 +439,12 @@ class TestEnsureRunning:
         env = mcp_daemon._child_env("sse")
         assert env["MCP_TRANSPORT"] == "sse"
 
+    @pytest.mark.feature("mcp-http-caller-identity")
+    def test_the_child_gets_no_token_or_session_grant_of_the_shell(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        for name in mcp_daemon.SHELL_ONLY:
+            monkeypatch.setenv(name, "of-the-shell")
+        assert not set(mcp_daemon.SHELL_ONLY) & set(mcp_daemon._child_env("sse"))
+
     def test_daemon_that_exits_immediately_is_reported_as_failed(self, state_dir, monkeypatch):
         """A live pid is not evidence of a working daemon; the open port is."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
@@ -430,7 +477,7 @@ class TestConfigResolution:
         assert mcp_daemon.configured_transport() == "streamable-http"
 
     def test_defaults_when_nothing_is_configured(self, state_dir):
-        assert mcp_daemon.configured_transport() == "stdio"
+        assert mcp_daemon.configured_transport() == "streamable-http"
         assert mcp_daemon.configured_host() == "localhost"
         assert mcp_daemon.configured_port() == 8642
 
@@ -449,8 +496,8 @@ class TestEnvParserParity:
         """hooks/config.py loads .env AND every other *.env in the directory.
 
         Reading only .env was the bug: a transport set in a companion file
-        reached the daemon but not `agentihooks mcp start`, which then said
-        "stdio — no daemon to run" about a network-mode server.
+        reached the daemon but not `agentihooks mcp start`, which then managed
+        the daemon by another transport than it serves.
         """
         (state_dir / "custom.env").write_text("MCP_TRANSPORT=sse\n", encoding="utf-8")
 
@@ -544,10 +591,12 @@ class TestStatusFormatting:
 
 
 class TestCliMain:
-    def test_start_refuses_under_stdio(self, state_dir, monkeypatch, capsys):
-        monkeypatch.setenv("MCP_TRANSPORT", "stdio")
+    def test_start_says_that_another_supervisor_runs_the_server(
+        self, state_dir: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "none")
         assert mcp_daemon.main("start", "/venv/bin/python", "/repo") == 1
-        assert "no daemon to run" in capsys.readouterr().err
+        assert "supervised elsewhere, not started" in capsys.readouterr().err
 
     def test_status_returns_the_status_exit_code(self, state_dir, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")

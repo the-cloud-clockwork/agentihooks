@@ -1,7 +1,10 @@
 import re
 from pathlib import Path
 
+import pytest
+
 from scripts.swarm.cli import SETTABLE, build_parser
+from scripts.swarm.store import SCALING
 
 PAGE = Path(__file__).resolve().parents[2] / "docs" / "pillars" / "swarm.md"
 
@@ -48,3 +51,26 @@ def test_the_one_push_gate_has_a_setting_row_beside_the_other_gates() -> None:
         "lift the one-push gate",
     ):
         assert fact in rows[0], fact
+
+
+@pytest.mark.feature("swarm-pace-docs")
+def test_the_agent_cap_and_quota_scaling_are_documented() -> None:
+    text = _text()
+    rows = {
+        key: next((line for line in text.splitlines() if line.startswith(f"| `agentihooks swarm <id> set {key}=")), "")
+        for key in ("max-agents", "scaling")
+    }
+    for fact in ("Default 50", "masters and slaves not counted", "Automatic scaling", "launch", "hive", "`0`"):
+        assert fact in rows["max-agents"], fact
+    for mode in SCALING:
+        assert f"`{mode}`" in rows["scaling"], mode
+    assert "(#quota-paced-scaling)" in rows["scaling"]
+    section = text.partition("\n## Quota paced scaling\n")[2].partition("\n## ")[0]
+    for fact in (
+        "load-balancing.md#master-accounts-and-reserved-headroom",
+        "two hours",
+        "paced budget",
+        "plus one seat for each lane",
+        "`AGENTIHOOKS_HIVE_SESSION_CEILING`",
+    ):
+        assert fact in section, fact

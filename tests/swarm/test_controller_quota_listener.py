@@ -13,9 +13,9 @@ from tests.swarm.test_quota_refresh import SIX, answered, decide, fake_quota, le
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", ".", 0, 0, state="paused"))
     return saved
 

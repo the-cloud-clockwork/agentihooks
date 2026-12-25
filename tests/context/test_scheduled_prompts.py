@@ -21,9 +21,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 @pytest.fixture(autouse=True)
 def ledgers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     path = tmp_path / "ledgers"

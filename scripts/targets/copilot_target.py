@@ -26,6 +26,7 @@ import os
 import shlex
 import shutil
 import sys
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -190,6 +191,7 @@ class CopilotAdapter:
     """
 
     name = "copilot"
+    markers: tuple[str, str] = (_MANAGED_HEADER, _MANAGED_FOOTER)
 
     def __init__(self) -> None:
         """
@@ -507,7 +509,7 @@ class CopilotAdapter:
             "wrapper invalidates the hash and the hook needs re-approving."
         )
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """
         A name that used to be a command and is now a real skill still has our translated directory sitting on it. The
         symlinker refuses to replace a non-symlink, so without this the real skill would never install — and nothing
@@ -683,17 +685,23 @@ class CopilotAdapter:
         user_dir: Path | None = None,
         shared_dir: Path | None = None,
     ) -> None:
-        _i = _install_module()
         managed_text = build_persona(
             profile_dirs,
             profile_chain,
             bundle_dir,
             self._pending_rules,
-            (_MANAGED_HEADER, _MANAGED_FOOTER),
+            self.markers,
             {"shared bundle": shared_dir, "user bundle": user_dir},
         )
+        self.write_instructions(managed_text, profile_chain)
+
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        return self._pending_rules
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
+        _i = _install_module()
         dst = self.home() / "copilot-instructions.md"
-        text = write_persona(dst, managed_text, _MANAGED_HEADER, _MANAGED_FOOTER)
+        text = write_persona(dst, text, *self.markers)
         _i._cprint(
             f"[OK] Wrote {dst} ({len(text.encode())} bytes; {len(profile_chain)} profile(s), "
             f"{len(self._pending_rules)} rule(s))"
@@ -706,16 +714,7 @@ class CopilotAdapter:
 
         Reuse the claude-side builder rather than re-deriving the URL: it validates MCP_PORT and honours MCP_SCHEME.
         """
-        _i = _install_module()
-        python_bin = str(_i._detect_venv() or sys.executable)
-        transport = _i._resolve_installer_mcp_transport()
-        if transport == "stdio":
-            entry: dict = {"command": python_bin, "args": ["-m", "hooks.mcp"]}
-        else:
-            entry = {
-                "type": "http",
-                "url": _i._build_mcp_config("")["mcpServers"][MCP_SERVER_NAME]["url"],
-            }
+        entry = _install_module()._build_mcp_config(self.name)["mcpServers"][MCP_SERVER_NAME]
         self._migrate_legacy_mcp(entry.get("url"))
         self.register_mcp({MCP_SERVER_NAME: entry})
 

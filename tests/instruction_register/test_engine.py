@@ -233,9 +233,9 @@ def test_retry_after_a_selection_error_asks_the_judge_again(ports: Mock, port: s
 @pytest.mark.parametrize("backend", ["memory", "redis"])
 @pytest.mark.feature("instruction-register-engine")
 def test_superseded_instruction_registered_again_stores_its_vector(backend: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     first = Instruction("a", "use port 8765")
     second = Instruction("b", "use port 9000")
@@ -565,9 +565,9 @@ def test_retry_reads_the_checkpoint_before_embedding_and_finishes_while_the_embe
 @pytest.mark.parametrize("backend", ["memory", "redis"])
 @pytest.mark.feature("instruction-register-engine")
 def test_reindex_drops_vectors_whose_source_entry_is_gone(backend: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     current = Instruction("kept", "kept instruction")
     store.put("seat", Instruction("gone", "gone instruction"), (1.0, 0.0, 0.0))
@@ -586,9 +586,9 @@ def test_reindex_drops_vectors_whose_source_entry_is_gone(backend: str) -> None:
 def test_restored_text_after_a_failed_update_stores_its_own_vector(
     backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     first = Instruction("rule", "use port 8765")
     update = Instruction("rule", "use port 9000")
@@ -629,9 +629,9 @@ class InterleavedSource(MemorySource):
 @pytest.mark.parametrize("backend", ["memory", "redis"])
 @pytest.mark.feature("instruction-register-engine")
 def test_reindex_drops_a_checkpoint_whose_text_it_replaces(backend: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     first = Instruction("rule", "use port 8765")
     update = Instruction("rule", "use port 9000")
@@ -675,9 +675,9 @@ def test_reindex_reports_a_checkpoint_failure_and_keeps_the_old_vector(ports: Mo
 @pytest.mark.parametrize("backend", ["memory", "redis"])
 @pytest.mark.feature("instruction-register-engine")
 def test_reindex_keeps_an_instruction_registered_between_its_reads(backend: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     kept = Instruction("kept", "kept instruction")
     added = Instruction("added", "added instruction")
@@ -703,9 +703,9 @@ def test_reindex_keeps_an_instruction_registered_between_its_reads(backend: str)
 @pytest.mark.parametrize("backend", ["memory", "redis"])
 @pytest.mark.feature("instruction-register-reindex-pending-vectors")
 def test_reindex_keeps_a_completed_same_text_checkpoint_as_it_was(backend: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     rule = Instruction("rule", "use port 8765")
     completed = Registration(rule, (1.0, 0.0, 0.0), (Instruction("old", "use port 80"),), completed=True)
@@ -724,9 +724,9 @@ def test_reindex_keeps_a_completed_same_text_checkpoint_as_it_was(backend: str) 
 def test_retry_after_a_dimension_change_reindex_stores_the_reindexed_vector(
     backend: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    client = fakeredis.FakeRedis(decode_responses=True)
+    client = StoreDouble()
     store: VectorStore = MemoryVectorStore() if backend == "memory" else RedisVectorStore(cast(HashClient, client))
     old = Instruction("old", "use port 8765")
     new = Instruction("new", "use port 9000")

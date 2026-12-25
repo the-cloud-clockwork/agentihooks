@@ -1,3 +1,4 @@
+import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
@@ -73,6 +74,7 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.launch_checks import LaunchChecks
     from scripts.hub.lifecycle import Lifecycle
+    from scripts.hub.master_grants import MasterGrants, minter
     from scripts.hub.preemption import Preemption
     from scripts.hub.pulls import Pulls
     from scripts.hub.readiness import Readiness
@@ -82,9 +84,11 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     from scripts.hub.wait_ends import WaitEnds
 
     inbox = InboxWake(bus, clock=clock)
+    grants = MasterGrants(bus, minter(os.environ), clock=clock)
     return Registry(
-        [
-            *REACTORS,
+        REACTORS,
+        own_loop=WaitEnds(clock=clock).reactors(),
+        detached=[
             Timers(bus, clock).reactor(),
             inbox.reactor(),
             inbox.expiry_reactor(),
@@ -95,7 +99,8 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             Preemption(clock=clock, source=source).reactor(),
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),
+            *([grants.reactor()] if grants.configured else []),
+            Reconciler(bus, clock=clock, grants=grants).reactor(),
+            RecordSweep(clock).reactor(),
         ],
-        own_loop=WaitEnds(clock=clock).reactors(),
-        detached=[Reconciler(bus, clock=clock).reactor(), RecordSweep(clock).reactor()],
     )

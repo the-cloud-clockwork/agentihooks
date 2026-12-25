@@ -7,9 +7,9 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 @pytest.mark.parametrize("slug", ["demo", "demo@partition"])
 def test_unread_or_taken_items_on_an_empty_successor_seat_are_not_past_window_until_a_live_agent_binds(slug):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, "/r", max_eng=1, max_ci=2))
     box = InboxStore(store.redis)
     row = {
@@ -37,9 +37,9 @@ def test_unread_or_taken_items_on_an_empty_successor_seat_are_not_past_window_un
 
 
 def test_a_departed_occupant_is_empty_even_when_its_agent_record_still_says_working():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/r", 1, 1))
     box = InboxStore(store.redis)
     store.seats.occupy("ci-1@demo", "demo-ci-1", 1)
@@ -61,9 +61,9 @@ def test_a_departed_occupant_is_empty_even_when_its_agent_record_still_says_work
     ],
 )
 def test_a_seat_with_no_possible_successor_keeps_unread_delivery(state, cap, address):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     slug = address.partition("@")[2]
     store.create(SwarmConfig(slug, "/r", 1, cap, state=state))
     box = InboxStore(store.redis)
@@ -85,9 +85,9 @@ def test_a_seat_with_no_possible_successor_keeps_unread_delivery(state, cap, add
 @pytest.mark.feature("swarm-review-seat-mail")
 @pytest.mark.parametrize(("address", "waits"), [("review-2@demo", False), ("review-1@demo", True)])
 def test_a_review_seat_above_the_review_lane_cap_has_no_seat_wait(address: str, waits: bool) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/r", 1, 1, max_review=1))
     item = {"address": address, "history": []}
     receiver = read.inbox_receivers(store, InboxStore(store.redis), "demo", [item])[address]
@@ -96,9 +96,9 @@ def test_a_review_seat_above_the_review_lane_cap_has_no_seat_wait(address: str, 
 
 @pytest.mark.feature("swarm-review-seat-mail")
 def test_a_review_seat_on_a_config_stored_without_a_review_cap_has_no_seat_wait() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/r", 1, 1, max_review=1))
     store.redis.hdel(store.key("demo", "config"), "max_review")
     item = {"address": "review-1@demo", "history": []}

@@ -3,8 +3,10 @@
 The fixture is the candidate with only its admission decision replaced by a hosted one that admits ubuntu-latest and
 the run's own commit, so every recipe job runs its generated native steps on a hosted runner. The proof calls it in
 sequence as a producer, a failing producer, a two leg matrix with one failing leg, a skipped caller, a carried job
-that moves an artifact and a cache, a stray job no composite carries and an overdue job, then compares
-every returned output and result with the expected ones. Regenerate the executor, the fixture and the proof with --write .github/workflows.
+that moves an artifact and a cache, a stray job no composite carries, an overdue job, a job that reaches its three
+service containers, a job that reads one file back through artifacts and a cache and a job with secrets, whose body
+does not run on the hosted runner, then compares every returned output and result with the expected ones. Regenerate
+the executor, the fixture and the proof with --write .github/workflows.
 """
 
 import json
@@ -40,6 +42,15 @@ CARRIED = "admitted context"
 CARRIER = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 10, "forwarded": CARRIED})
 STRAY = json.dumps({"job": "protected-execution-proof/stray", "minutes": 10})
 OVERDUE = json.dumps({"job": "protected-execution-proof/carrier", "minutes": 121, "forwarded": CARRIED})
+REACHED = (
+    "exec 3<>/dev/tcp/127.0.0.1/6381 4<>/dev/tcp/127.0.0.1/5433 5<>/dev/tcp/127.0.0.1/4318\n"
+    "printf 'PING\\r\\n' >&3\n"
+    "read -r -t 10 pong <&3\n"
+    "printf 'scope=%s\\n' \"${pong%$'\\r'}\" >> \"$GITHUB_OUTPUT\"\n"
+)
+MOVED = 'read -r first second _ < cache/payload\nprintf \'restored=%s\\n\' "$first $second" >> "$GITHUB_OUTPUT"\n'
+LEAKED = "printf 'legs=leaked\\n' >> \"$GITHUB_OUTPUT\""
+CALLS = ("state", "failed", "matrix", "skipped", "carrier", "stray", "overdue", "services", "transfers", "credentials")
 LEGS = {
     "pass": "printf 'legs=pass\\n' >> \"$GITHUB_OUTPUT\"",
     "fail": "exit 1",
@@ -68,6 +79,12 @@ EXPECTED = {
     ("carrier", "hit"): "true",
     ("stray", "result"): "failure",
     ("overdue", "result"): "failure",
+    ("services", "result"): "success",
+    ("services", "scope"): "+PONG",
+    ("transfers", "result"): "success",
+    ("transfers", "restored"): "executor transfer",
+    ("credentials", "result"): "success",
+    ("credentials", "legs"): "",
 }
 
 
@@ -78,6 +95,7 @@ def fixture_contract() -> dict[str, Any]:
 
     contract = candidate_contract()
     admission = contract["jobs"]["admission"]
+    admission["runs-on"] = HOSTED
     admission["steps"] = [*admission["steps"][:2], deepcopy(ADMIT)]
     for job in contract["jobs"].values():
         if job["runs-on"] == ADMITTED_RUNNER:
@@ -106,6 +124,7 @@ def _call(recipe: str, command: str) -> dict[str, Any]:
 def proof_workflow() -> dict[str, Any]:
     """The dispatch and diffcheck push proof that calls the fixture in sequence and verifies what callers receive."""
     from scripts.ci_branch_lanes import GROUP
+    from scripts.ci_runner_trust import home
 
     observed = {
         variable(job, key): "${{ needs." + job + "." + ("result" if key == "result" else "outputs." + key) + " }}"
@@ -140,10 +159,13 @@ def proof_workflow() -> dict[str, Any]:
             },
             "stray": {"needs": "carrier", "if": "${{ !cancelled() }}", **_call("job", STRAY)},
             "overdue": {"needs": "stray", "if": "${{ !cancelled() }}", **_call("job", OVERDUE)},
+            "services": {"needs": "overdue", "if": "${{ !cancelled() }}", **_call("services", REACHED)},
+            "transfers": {"needs": "services", "if": "${{ !cancelled() }}", **_call("transfers", MOVED)},
+            "credentials": {"needs": "transfers", "if": "${{ !cancelled() }}", **_call("credentials", LEAKED)},
             "verify": {
-                "needs": ["state", "failed", "matrix", "skipped", "carrier", "stray", "overdue"],
+                "needs": list(CALLS),
                 "if": "${{ !cancelled() }}",
-                "runs-on": HOSTED,
+                "runs-on": home("light"),
                 "timeout-minutes": 5,
                 "steps": [
                     {"uses": "actions/checkout@v4", "with": checkout},

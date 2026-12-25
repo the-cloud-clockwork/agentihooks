@@ -90,7 +90,8 @@ class World:
 
     def new_write(self, uid: str, generation: str, sequences) -> dict:
         events = [event(uid, sequence, self.projects[uid]) for sequence in sequences]
-        batch = BatchCommit(self.domain, f"batch-{uid}-{sequences[0]}", "digest", uid, generation, events, [], "1.0")
+        batch_id, projects = f"batch-{uid}-{sequences[0]}", frozenset(filter(None, [self.projects[uid]]))
+        batch = BatchCommit(self.domain, batch_id, "digest", uid, generation, events, [], "1.0", projects)
         return self.catalog.commit(batch)
 
     def save_vector(self, vector: dict) -> None:

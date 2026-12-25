@@ -1,7 +1,9 @@
 import copy
 import hashlib
 import json
+import os
 import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
@@ -114,6 +116,13 @@ def test_lockfile_removal_rekeys_every_test(repository: Path) -> None:
     assert _plant(repository, ".github/test-requirements.lock", None) == EVERY_TEST
 
 
+@pytest.mark.feature("test-install-inputs-cache-keys")
+@pytest.mark.parametrize("path", [".github/test-excludes.txt", ".github/test-constraints.txt"])
+def test_a_test_excludes_or_constraints_change_rekeys_every_test(repository: Path, path: str) -> None:
+    assert _plant(repository, path, b"old\n") == EVERY_TEST
+    assert _plant(repository, path, b"new\n") == EVERY_TEST
+
+
 @pytest.mark.parametrize(
     ("path", "content", "expected"),
     [
@@ -172,6 +181,16 @@ def test_workflow_change_rekeys_nothing_while_the_invocation_rekeys_every_test(r
     assert {test for test in default if default[test] != other[test]} == EVERY_TEST
 
 
+@pytest.mark.feature("lab-test-key-follows-workflow-reads")
+@pytest.mark.parametrize("reader", [FIRST, SPAWN])
+def test_a_workflow_file_a_test_read_rekeys_only_that_test(repository: Path, reader: str) -> None:
+    path = ".github/workflows/smoke.yml"
+    (repository / path).write_text("on: push\n")
+    manifest = copy.deepcopy(MANIFEST)
+    manifest["tests"][reader]["files"].append(path)
+    assert _plant(repository, path, b"on: push\n\n", manifest) == {reader}
+
+
 def test_a_test_that_opened_files_outside_the_manifest_is_keyed_on_the_measured_tree(repository: Path) -> None:
     manifest = copy.deepcopy(MANIFEST)
     manifest["tests"]["tests/test_alpha.py::test_second"]["outside"] = ["/var/cache/sample"]
@@ -220,8 +239,8 @@ def test_fingerprints_are_golden() -> None:
         },
     }
     assert expand_tests.fingerprints(manifest, tree) == {
-        "tests/test_alpha.py::test_first": "6a4998e184ee1e04dcea0786ef40de9dfd75ef0b21e10258a3ea1713f85d86fa",
-        "tests/test_alpha.py::test_second": "f0b37256e2d223dbdeb48a0dc09112641b9ceeebe91963ffcc955a652f3131ee",
+        "tests/test_alpha.py::test_first": "26be5a21d92f4a271db030480fc95588713afd1322aaa54c075d78c68b43497b",
+        "tests/test_alpha.py::test_second": "953aef6e9261c6b4607a23f5330170d3469ac1cfb5680acfa5b510599ec4090a",
     }
 
 
@@ -469,6 +488,92 @@ def test_unlisted_units_key_each_changed_test_module_the_manifest_lacks_as_a_bro
         return Unit("test", digests.test_key(inputs), (path,))
 
     assert _unlisted(repository) == tuple(unit(path) for path in sorted(UNLISTED))
+
+
+MIXED = """import pytest
+
+
+@pytest.mark.docker
+@pytest.mark.parametrize("wide", [True, False])
+def test_stack(wide):
+    pass
+
+
+def test_plain():
+    pass
+
+
+class TestRows:
+    @pytest.mark.docker
+    def test_row(self):
+        pass
+
+    def test_plain(self):
+        pass
+"""
+STACKS = "import pytest\n\n\n@pytest.mark.docker\ndef test_stack():\n    pass\n"
+
+
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
+def test_docker_marked_tests_leave_the_units_and_plain_tests_of_the_same_module_stay() -> None:
+    tree = {name: text.encode() for name, text in FILES.items()}
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_stacks.py": STACKS.encode()})
+    manifest = {
+        "units": [],
+        **_manifest(
+            "tests/test_mixed.py::test_stack[True]",
+            "tests/test_mixed.py::test_stack[False]@group",
+            "tests/test_mixed.py::test_plain",
+            "tests/test_mixed.py::TestRows::test_row",
+            "tests/test_mixed.py::TestRows::test_plain",
+            "tests/test_stacks.py::test_stack",
+            "tests/test_gone.py::test_stack",
+        ),
+    }
+    found = expand_tests.units(manifest, tree, {}, {}, TOOLCHAIN)
+    assert [unit.members for unit in found] == [
+        ("tests/test_gone.py::test_stack",),
+        ("tests/test_mixed.py::TestRows::test_plain", "tests/test_mixed.py::test_plain"),
+    ]
+
+
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
+def test_an_unlisted_module_makes_a_unit_only_when_it_holds_a_plain_test() -> None:
+    tree = {name: text.encode() for name, text in FILES.items()}
+    tree.update({"tests/test_mixed.py": MIXED.encode(), "tests/test_stacks.py": STACKS.encode()})
+    found = expand_tests.unlisted_units(MANIFEST, tree, ["tests/test_mixed.py", "tests/test_stacks.py"], TOOLCHAIN)
+    assert [unit.members for unit in found] == [("tests/test_mixed.py",)]
+
+
+@pytest.mark.feature("lab-runs-browser-tests")
+def test_a_module_of_browser_tests_alone_makes_a_unit_listed_or_not() -> None:
+    path = "tests/test_pages.py"
+    source = "import pytest\n\n\n@pytest.mark.browser\ndef test_page(browser):\n    pass\n"
+    tree = {**{name: text.encode() for name, text in FILES.items()}, path: source.encode()}
+    (listed,) = expand_tests.units({"units": [], **_manifest(f"{path}::test_page")}, tree, {}, {}, TOOLCHAIN)
+    (unlisted,) = expand_tests.unlisted_units(MANIFEST, tree, [path], TOOLCHAIN)
+    assert (listed.members, unlisted.members) == ((f"{path}::test_page",), (path,))
+
+
+@pytest.mark.feature("lab-leaves-docker-and-network-tests-out")
+def test_the_lab_units_name_the_tests_the_lab_pytest_run_selects(tmp_path: Path) -> None:
+    called = "if True:\n    @pytest.mark.docker()\n    def test_called():\n        pass\n"
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pytest.ini").write_text("[pytest]\nmarkers =\n    docker: needs a Docker daemon\n")
+    (tmp_path / "tests/test_mixed.py").write_text(f"{MIXED}\n\n{called}")
+    lab = expand_tests.PYTEST_INVOCATION
+    command = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"]
+
+    def collected(*options: str) -> set[str]:
+        environment = {name: value for name, value in os.environ.items() if not name.startswith("PYTEST_")}
+        ran = subprocess.run([*command, *options], cwd=tmp_path, env=environment, capture_output=True, text=True)
+        return {line for line in ran.stdout.splitlines() if "::" in line}
+
+    every = collected()
+    tree = {"tests/test_mixed.py": (tmp_path / "tests/test_mixed.py").read_bytes()}
+    units = expand_tests.units({"units": [], **_manifest(*every)}, tree, {}, {}, TOOLCHAIN)
+    assert "tests/test_mixed.py::test_called" in every
+    assert {test for unit in units for test in unit.members} == collected(*lab[lab.index("-m") :][:2])
 
 
 @pytest.mark.feature("lab-scheduler-test-units")

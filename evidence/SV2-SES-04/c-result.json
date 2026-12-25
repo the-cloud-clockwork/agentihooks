@@ -8,7 +8,7 @@
     "advanced": {
       "accepted": {
         "event_ids": [
-          "d505e906f67fcf6de3fda0ccef380196ec205a4eb98dcd36c5f6d56dc347e291"
+          "2f9bd2851549f3d94060bede3e4f82789959b74c49938d9ecb2ce34071c2d70b"
         ],
         "first_sequence": 4,
         "last_sequence": 4
@@ -19,7 +19,8 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "committed"
+      "state": "committed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "canonical_copies": 4,
     "metrics": {
@@ -29,9 +30,9 @@
     "retried_after_restart": {
       "accepted": {
         "event_ids": [
-          "e6ef12af919ecb3c5bc059d5d0003d47442c569bd19a1eb4dff05e537b7f1b08",
-          "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-          "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293"
+          "538d8f9783859c0338194f52cece02db2e53c87c9866faf8c3cce8a23add4b12",
+          "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+          "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236"
         ],
         "first_sequence": 1,
         "last_sequence": 3
@@ -42,14 +43,15 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "replayed"
+      "state": "replayed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "stale_retry": {
       "accepted": {
         "event_ids": [
-          "e6ef12af919ecb3c5bc059d5d0003d47442c569bd19a1eb4dff05e537b7f1b08",
-          "704ac3e8b9f91413a459e31d2b80a331bfe1207b3204fef95d9a7b05bcb716fd",
-          "576b69a584020d94a47dc4954787e6c902227320ee9d40b64c171e1981fac293"
+          "538d8f9783859c0338194f52cece02db2e53c87c9866faf8c3cce8a23add4b12",
+          "e92480eb5821e6f7bc5693cbb2d592a9fcbf580a3d39efffe96454873dd6e3dd",
+          "6c070a0b46148433b502683bc03eefb5044d4d1e7ce3a2905e4e01ac21330236"
         ],
         "first_sequence": 1,
         "last_sequence": 3
@@ -60,7 +62,8 @@
       "indexed": false,
       "rejected": [],
       "source_generation": "device-1:inode-7:anchor-0",
-      "state": "replayed"
+      "state": "replayed",
+      "stored_session_uid": "agentihooks:swarm-fixture:claude:collector-a:session-1"
     },
     "stored_sequences": [
       1,

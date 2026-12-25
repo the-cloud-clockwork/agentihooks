@@ -6,12 +6,10 @@ import queue
 from collections.abc import Iterator
 from typing import Any
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
-
 from scripts.events.record_names import BELL
 from scripts.inbox.record_store import as_redis
 from scripts.inbox.records import key_of, parts_of
+from scripts.storage.errors import StoreError, StoreGone
 
 
 def publish(bus: Any, channel: str, message: str | bytes) -> None:
@@ -24,6 +22,12 @@ def publish(bus: Any, channel: str, message: str | bytes) -> None:
         bus._loop.run(ring())
 
 
+def cuts(bus: Any) -> int:
+    """How often the connection was lost, one it has not got back included."""
+    nc = bus._nc
+    return nc.stats["reconnects"] + (not nc.is_connected)
+
+
 class Bell:
     """The part of a redis-py PubSub the listeners use."""
 
@@ -32,11 +36,6 @@ class Bell:
         self._held: dict[str, Any] = {}
         self._heard: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
         self._since = 0
-
-    def _cuts(self) -> int:
-        """How often the connection was lost, one it has not got back included."""
-        nc = self._bus._nc
-        return nc.stats["reconnects"] + (not nc.is_connected)
 
     @property
     def subscribed(self) -> bool:
@@ -53,7 +52,7 @@ class Bell:
             return held
 
         if not self._held:
-            self._since = self._cuts()
+            self._since = cuts(self._bus)
         for channel in channels:
             with as_redis():
                 self._held[channel] = self._bus._loop.run(listen(channel))
@@ -64,8 +63,8 @@ class Bell:
         try:
             found = self._heard.get(block=timeout != 0, timeout=timeout or None)
         except queue.Empty:
-            if self._held and self._cuts() != self._since:
-                raise RedisConnectionError("nats dropped the connection; subscribe again") from None
+            if self._held and cuts(self._bus) != self._since:
+                raise StoreGone("nats dropped the connection; subscribe again") from None
             return None
         return None if ignore_subscribe_messages and found["type"] == "subscribe" else found
 
@@ -84,5 +83,5 @@ class Bell:
             self._bus._loop.run(leave())
 
     def close(self) -> None:
-        with contextlib.suppress(RedisError):
+        with contextlib.suppress(StoreError):
             self.unsubscribe()

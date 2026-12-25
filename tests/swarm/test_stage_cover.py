@@ -213,9 +213,9 @@ def test_a_share_cover_covers_its_stages_and_a_stage_cover_frees_only_its_share_
 
 @pytest.fixture
 def remedy_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=2, scaling=MANUAL_SCALING, autonomy=ASSIST))
     return saved
 

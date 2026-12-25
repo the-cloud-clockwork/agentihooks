@@ -47,6 +47,7 @@ def test_the_master_row_carries_the_route_its_status_names() -> None:
         ("", ["claude ai login", "root"]),
     ],
 )
+@pytest.mark.browser
 def test_the_master_row_shows_its_route_on_its_own_line_at_1920(account: str, lines: list[str]) -> None:
     master = {
         "name": "master@a1b2c3-0001",
@@ -55,6 +56,7 @@ def test_the_master_row_shows_its_route_on_its_own_line_at_1920(account: str, li
         "account": account,
         "route": "claude ai login",
         "hive": "root",
+        "hive_name": "root",
     }
     swarm = {
         "config": {"slug": "sw", "state": "running", "max_eng": 1, "max_ci": 1},

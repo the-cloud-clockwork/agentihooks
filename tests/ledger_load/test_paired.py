@@ -418,7 +418,7 @@ def test_a_head_without_a_read_window_is_named_and_the_write_keys_stay_ungraded(
 def test_the_load_job_runs_one_pair_together_and_only_the_head_gate_fails_it(tmp_path: Path, failed_side: str) -> None:
     load = yaml.safe_load((ROOT / ".github/workflows/ledger-load.yml").read_text())["jobs"]["load"]
     names = [step.get("name") for step in load["steps"]]
-    command = next(step["run"] for step in load["steps"] if "tests.ledger_load.gate" in step.get("run", ""))
+    command = next(step["run"] for step in load["steps"] if "tests.ledger_load.memory" in step.get("run", ""))
     grade = next(step["run"] for step in load["steps"] if "tests.ledger_load.paired" in step.get("run", ""))
     assert names.index("Prepare the same load harness for the base implementation") < names.index(
         "Write and read a full size ledger from ten clients within the server budget"

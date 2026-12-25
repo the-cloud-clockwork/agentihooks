@@ -886,9 +886,7 @@ class TestMcpMerge:
 
 
 class TestMcpTransportModes:
-    """_build_mcp_config emits a stdio entry by default and a url entry in
-    network mode, for clients that filter stdio MCP servers out at load time.
-    """
+    """_build_mcp_config emits the url of this machine's server, and the headers that say who calls."""
 
     @pytest.fixture(autouse=True)
     def _clean_transport_env(self, monkeypatch):
@@ -902,38 +900,47 @@ class TestMcpTransportModes:
         ):
             monkeypatch.delenv(var, raising=False)
 
-    def test_stdio_is_the_default_and_unchanged(self, monkeypatch):
-        monkeypatch.setattr(install, "_resolve_hooks_python", lambda: Path("/venv/bin/python"))
+    @pytest.mark.parametrize("transport", [None, "stdio", "streamable-http"])
+    def test_streamable_http_registers_as_type_http(
+        self, monkeypatch: pytest.MonkeyPatch, transport: str | None
+    ) -> None:
+        """Claude Code's config schema calls it "http" — the SDK's own
+        "streamable-http" literal is rejected and silently never connects."""
+        if transport:
+            monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert entry["command"] == "/venv/bin/python"
-        assert entry["args"] == ["-m", "hooks.mcp"]
-        assert entry["env"] == {"MCP_CATEGORIES": "all"}
-        assert "url" not in entry
+        assert (entry["type"], entry["url"]) == ("http", "http://localhost:8642/mcp")
+        assert not {"command", "args", "env"} & set(entry)
 
     def test_sse_mode_emits_url_entry(self, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
-        assert entry == {"type": "sse", "url": "http://localhost:8642/sse"}
+        assert (entry["type"], entry["url"]) == ("sse", "http://localhost:8642/sse")
 
-    def test_streamable_http_registers_as_type_http(self, monkeypatch):
-        """Claude Code's config schema calls it "http" — the SDK's own
-        "streamable-http" literal is rejected and silently never connects."""
-        monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "streamable-http")
+    @pytest.mark.feature("mcp-http-registration")
+    @pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
+    def test_the_entry_names_its_harness_and_carries_the_caller_as_references(self, target: str) -> None:
+        """The value of the installing shell in a header would name the installer as every caller."""
+        headers = install._build_mcp_config(target)["mcpServers"]["agentihooks"]["headers"]
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
-
-        assert entry == {"type": "http", "url": "http://localhost:8642/mcp"}
+        assert headers.pop("x-agentihooks-target") == target
+        if target == "copilot":
+            assert headers == {}
+        else:
+            assert headers["x-agentihooks-agent-name"] == "${AGENTIHOOKS_AGENT_NAME:-}"
+            assert headers["x-agentihooks-swarm-task"] == "${AGENTIHOOKS_SWARM_TASK:-}"
+            assert all(value.startswith("${") and value.endswith(":-}") for value in headers.values())
 
     def test_url_mode_honours_host_and_port(self, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
         monkeypatch.setenv("MCP_HOST", "10.0.0.5")
         monkeypatch.setenv("MCP_PORT", "9100")
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
         assert entry["url"] == "http://10.0.0.5:9100/sse"
 
@@ -942,7 +949,7 @@ class TestMcpTransportModes:
         TLS to loopback buys nothing."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "sse")
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
         assert entry["url"].startswith("http://localhost:")
 
@@ -960,7 +967,7 @@ class TestMcpTransportModes:
             monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
             monkeypatch.delenv("MCP_HOST", raising=False)
 
-            entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+            entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
             assert entry["url"] == f"http://localhost:8642{path}"
             assert "127.0.0.1" not in entry["url"]
@@ -970,7 +977,7 @@ class TestMcpTransportModes:
         monkeypatch.setenv("MCP_SCHEME", "https")
         monkeypatch.setenv("MCP_HOST", "mcp.internal")
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
         assert entry["url"] == "https://mcp.internal:8642/mcp"
 
@@ -979,7 +986,7 @@ class TestMcpTransportModes:
         monkeypatch.setenv("MCP_SCHEME", "ftp")
 
         with pytest.raises(SystemExit):
-            install._build_mcp_config("all")
+            install._build_mcp_config()
 
     def test_config_build_never_probes_the_port(self, monkeypatch):
         """_build_mcp_config runs before the daemon is started, so a closed port
@@ -989,7 +996,7 @@ class TestMcpTransportModes:
         which actually knows the outcome."""
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "streamable-http")
 
-        entry = install._build_mcp_config("all")["mcpServers"]["agentihooks"]
+        entry = install._build_mcp_config()["mcpServers"]["agentihooks"]
 
         assert entry["type"] == "http"
         assert not hasattr(install, "_probe_mcp_url_reachable")
@@ -1002,13 +1009,13 @@ class TestMcpTransportModes:
             raise AssertionError("_resolve_hooks_python must not run in url mode")
 
         monkeypatch.setattr(install, "_resolve_hooks_python", _explode)
-        install._build_mcp_config("all")
+        install._build_mcp_config()
 
     def test_unknown_transport_exits(self, monkeypatch):
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", "carrier-pigeon")
 
         with pytest.raises(SystemExit):
-            install._build_mcp_config("all")
+            install._build_mcp_config()
 
     def test_transport_read_from_agentihooks_env_file(self, monkeypatch, tmp_path):
         """One operator edit in ~/.agentihooks/.env drives installer and daemon."""
@@ -1028,10 +1035,16 @@ class TestMcpTransportModes:
 
         assert install._resolve_installer_mcp_transport() == "streamable-http"
 
-    def test_defaults_to_stdio_with_no_signal(self, monkeypatch, tmp_path):
-        monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "empty-home"))
+    @pytest.mark.parametrize("stored", ["", "MCP_TRANSPORT=stdio\n"])
+    def test_defaults_to_streamable_http_with_no_signal_or_a_stored_stdio(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored: str
+    ) -> None:
+        home = tmp_path / "home"
+        (home / ".agentihooks").mkdir(parents=True)
+        (home / ".agentihooks" / ".env").write_text(stored)
+        monkeypatch.setattr(Path, "home", classmethod(lambda cls: home))
 
-        assert install._resolve_installer_mcp_transport() == "stdio"
+        assert install._resolve_installer_mcp_transport() == "streamable-http"
 
 
 class TestEnvScanParity:
@@ -1123,11 +1136,16 @@ class TestEnvScanParity:
         with pytest.raises(SystemExit):
             install._validate_mcp_transport_or_exit()
 
-    @pytest.mark.parametrize("transport", ["stdio", "sse", "streamable-http"])
-    def test_valid_transports_pass_validation(self, monkeypatch, transport):
+    @pytest.mark.parametrize(
+        ("transport", "served"),
+        [("stdio", "streamable-http"), ("sse", "sse"), ("streamable-http", "streamable-http")],
+    )
+    def test_valid_transports_pass_validation(
+        self, monkeypatch: pytest.MonkeyPatch, transport: str, served: str
+    ) -> None:
         monkeypatch.setenv("AGENTIHOOKS_MCP_TRANSPORT", transport)
 
-        assert install._validate_mcp_transport_or_exit() == transport
+        assert install._validate_mcp_transport_or_exit() == served
 
 
 class TestSystemdUnit:
@@ -1455,6 +1473,9 @@ class TestInitDaemonLifecycle:
             def __init__(self):
                 self.calls = []
 
+            def serves_current(self, transport, python, cwd):
+                return False
+
             def ensure_running(self, transport, python, cwd, *, restart=True):
                 self.calls.append(("ensure_running", transport, restart))
                 return SimpleNamespace(running=True, backend="pidfile", pid=4242, transport=transport, detail="ok")
@@ -1480,13 +1501,10 @@ class TestInitDaemonLifecycle:
 
         assert ("ensure_running", "sse", True) in self.daemon.calls
 
-    def test_restart_is_unconditional(self):
-        """No change-detection: after init the running process must serve the
-        config just written, and every input that could have changed is more
-        failure surface than a sub-second restart costs."""
+    def test_a_server_that_is_not_current_is_restarted(self):
         install._ensure_mcp_daemon("streamable-http")
 
-        assert all(call[2] is True for call in self.daemon.calls if call[0] == "ensure_running")
+        assert self.daemon.calls == [("ensure_running", "streamable-http", True)]
 
     def test_failure_to_start_warns_and_names_the_recovery_command(self, capsys):
         self.daemon.ensure_running = lambda t, p, c, restart=True: SimpleNamespace(
@@ -1545,8 +1563,6 @@ class TestInitDaemonLifecycle:
         # Ordered after the unit render: the systemd backend starts the unit that
         # call writes, so starting first would enable a stale or absent one.
         assert src.index("_install_systemd_user_unit(_mcp_transport)") < src.index("_ensure_mcp_daemon(_mcp_transport)")
-        # The stdio branch must stop a daemon left over from a network install.
-        assert "stop()" in src
 
 
 class TestAgentienvUnderZsh:

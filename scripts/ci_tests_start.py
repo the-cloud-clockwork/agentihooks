@@ -3,7 +3,10 @@ import json
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
+
+from scripts import ci_wiring
 
 WORKFLOW = ".github/workflows/test.yml"
 PAGE = 100
@@ -78,6 +81,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--event", default="pull_request")
     parser.add_argument("--waits", type=int, default=36)
     args = parser.parse_args(argv)
+    if args.event == "pull_request" and not ci_wiring.pull_requests_start_tests(Path.cwd()):
+        print("The Tests workflow does not start on pull requests; there is no run to wait for.")
+        return 0
     problem = verify(args.repository, args.head, attempts=args.waits, event=args.event, waits=args.waits)
     if problem:
         print(f"::error::{problem}")

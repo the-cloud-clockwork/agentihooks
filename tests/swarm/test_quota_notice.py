@@ -1,8 +1,10 @@
 import json
 from dataclasses import replace
+from typing import Any
 
 import pytest
 
+from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
 from scripts.swarm import quota_notice
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -12,9 +14,9 @@ HURRY = "Your account has fifteen percent or less quota left. Finish the current
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1, code="a1b2c3"))
     return result
 
@@ -26,7 +28,7 @@ def agent(store, **fields):
     return row
 
 
-def decision(five=90, week=90, **fields):
+def decision(five: float | None = 90, week: float | None = 90, **fields: Any) -> dict[str, Any]:
     return {
         "accounts": [
             {
@@ -86,17 +88,128 @@ def test_just_above_handoff_threshold_still_only_hurries(store, five, week):
     assert [item.text for item in messages(store, row)] == [HURRY]
 
 
-def test_hurry_is_once_per_life_even_after_reset_or_window_switch(store):
+def test_hurry_is_once_per_life_even_after_a_window_switch(store):
     row = agent(store)
     quota_notice.apply("sw", store, decision(15, 90))
     inbox = InboxStore(store.redis)
     inbox.close(messages(store, row)[0].id, row.name, "done", "pushed")
-    for reading in (decision(15, 90), decision(), decision(90, 15)):
+    for reading in (decision(15, 90), decision(90, 15)):
         assert quota_notice.apply("sw", store, reading) == []
     assert len(messages(store, row)) == 1
     next_life = agent(store, started_at=200)
     assert quota_notice.apply("sw", store, decision(15, 90)) == [f"sent {next_life.name} the quota hurry"]
     assert len(messages(store, row)) == 2
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+@pytest.mark.parametrize("five,week,kind", [(15, 90, "hurry"), (5, 90, "handoff")])
+def test_a_known_healthy_reading_clears_the_mark_so_the_same_life_is_told_again(store, five, week, kind):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    assert quota_notice.apply("sw", store, decision(five, week)) == [f"sent {row.name} the quota {kind}"]
+    assert store.redis.hget(key, life) == kind
+    assert quota_notice.apply("sw", store, decision(90, 90)) == []
+    assert store.redis.hget(key, life) is None
+    assert quota_notice.apply("sw", store, decision(five, week)) == [f"sent {row.name} the quota {kind}"]
+    assert len(messages(store, row)) == 2
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_unknown_reading_in_between_clears_no_mark(store):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    quota_notice.apply("sw", store, decision(15, 90))
+    assert quota_notice.apply("sw", store, decision(0, 0, state="UNKNOWN")) == []
+    assert store.redis.hget(key, life) == "hurry"
+    assert quota_notice.apply("sw", store, decision(15, 90)) == []
+    assert len(messages(store, row)) == 1
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_a_reading_with_no_window_values_clears_no_mark(store):
+    row = agent(store)
+    life = f"{row.name}:{row.started_at}"
+    key = store.key("sw", "quota-notices")
+    quota_notice.apply("sw", store, decision(15, 90))
+    assert quota_notice.apply("sw", store, decision(None, None)) == []
+    assert store.redis.hget(key, life) == "hurry"
+
+
+def states(store: RedisStore, row: AgentRecord) -> list[str]:
+    return [item.state for item in InboxStore(store.redis).inbox(row.name)]
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+@pytest.mark.parametrize("taken", [False, True])
+@pytest.mark.parametrize("week", [15, 2])
+def test_a_refresh_withdraws_the_open_notice_and_leaves_other_mail(store: RedisStore, week: float, taken: bool) -> None:
+    row, inbox = agent(store), InboxStore(store.redis, session_id="s1")
+    other = inbox.send("swarm", row.name, "Rebase your branch")
+    quota_notice.apply("sw", store, decision(90, week))
+    order = messages(store, row)[-1]
+    if taken:
+        inbox.deliver(order.id, row.name)
+        inbox.confirm(order.id, row.name)
+    quota_notice.apply("sw", store, decision(0, 0, state="UNKNOWN"))
+    assert inbox.get(order.id).state == ("confirmed" if taken else "pending")
+    quota_notice.apply("sw", store, decision(90, 90))
+    assert (inbox.get(order.id).state, inbox.get(other.id).state) == ("cancelled", "pending")
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_notice_just_delivered_keeps_its_mark_until_its_session_confirmed_it(store: RedisStore) -> None:
+    row, inbox = agent(store), InboxStore(store.redis, session_id="s1")
+    quota_notice.apply("sw", store, decision(90, 15))
+    order = messages(store, row)[0]
+    inbox.deliver(order.id, row.name)
+    key, life = store.key("sw", "quota-notices"), f"{row.name}:{row.started_at}"
+    quota_notice.apply("sw", store, decision(90, 90))
+    assert (inbox.get(order.id).state, store.redis.hget(key, life)) == ("delivered", "hurry")
+    inbox.confirm(order.id, row.name)
+    quota_notice.apply("sw", store, decision(90, 90))
+    assert (inbox.get(order.id).state, store.redis.hget(key, life)) == ("cancelled", None)
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_handoff_order_falls_back_to_hurry_and_is_given_again_at_the_next_crossing(store: RedisStore) -> None:
+    row = agent(store)
+    quota_notice.apply("sw", store, decision(90, 2))
+    assert quota_notice.apply("sw", store, decision(90, 10)) == []
+    assert states(store, row) == ["cancelled"]
+    assert quota_notice.apply("sw", store, decision(90, 10)) == []
+    assert quota_notice.apply("sw", store, decision(90, 2)) == [f"sent {row.name} the quota handoff"]
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_two_notices_with_the_same_numbers_both_arrive(store: RedisStore) -> None:
+    from scripts.inbox.seen import claim
+
+    row, inbox = agent(store), InboxStore(store.redis, session_id="s1")
+    for _ in range(2):
+        quota_notice.apply("sw", store, decision(90, 15))
+        shown = claim(inbox, row.name)
+        assert [item.text for item in shown] == [HURRY]
+        inbox.confirm(shown[0].id, row.name)
+        quota_notice.apply("sw", store, decision(90, 90))
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+@pytest.mark.parametrize(
+    ("five", "week", "harness", "windows"),
+    [
+        (90, 14, "claude", {"seven_day": (86, 85)}),
+        (4, 2, "claude", {"five_hour": (96, 95), "seven_day": (98, 98)}),
+        (4, 10, "codex", {"seven_day": (90, 85)}),
+    ],
+)
+def test_a_notice_carries_the_windows_it_is_about(
+    store: RedisStore, five: float, week: float, harness: str, windows: dict[str, tuple[float, float]]
+) -> None:
+    row = agent(store, harness=harness)
+    quota_notice.apply("sw", store, decision(five, week, harness=harness))
+    assert quota_refresh.order_windows(messages(store, row)[0].ref) == windows
 
 
 def test_hurry_can_escalate_once_to_handoff_and_never_hurry_after_it(store):

@@ -36,6 +36,7 @@ DELEGATED_CLIS = {
     "quick": "scripts.quick.cli",
     "seat": "scripts.seat_brief",
     "progress-data": "scripts.swarm.progress_data",
+    "progress-email": "scripts.swarm.progress_email",
     "ci-lab-scheduler": "scripts.ci_lab.contract:scheduler",
     "ci-lab-worker": "scripts.ci_lab.contract:worker",
     "ci": "scripts.ci_lab.evidence:ci",
@@ -47,7 +48,9 @@ DELEGATED_CLIS = {
 
 def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
-    add_parser("doctrine", help="Read a rendered profile's doctrine: index | read ID [--home HOME]")
+    add_parser(
+        "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
+    )
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:

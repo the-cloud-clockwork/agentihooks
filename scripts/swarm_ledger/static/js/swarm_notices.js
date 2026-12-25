@@ -2,7 +2,7 @@ import { $ } from "./dom.js";
 import { readFailed, readNames, readNotice } from "./read_state.js";
 
 const PART_TARGETS = {
-  config: "capacity-box", tasks: "swarm-head", quota_capacity: "capacity-box", quota: "swarm-quota",
+  config: "capacity-box", tasks: "swarm-head", quota: "swarm-quota",
   agents: "swarm-agents", terminals: "swarm-agents", executions: "swarm-agents", lifecycle: "swarm-agents",
   handoffs: "swarm-handoffs", recovery: "swarm-handoffs", context: "swarm-context",
   doctor: "doctor-state", overlays_available: "swarm-overlays", last_tick: "swarm-head", last_tick_activity: "swarm-head",

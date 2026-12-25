@@ -5,7 +5,8 @@ containing the current rule content and a snapshot of session IDs that were
 alive at the time. On each session's next UserPromptSubmit, the hook checks
 the marker; if that session is in the pending list and runs from the profile
 home the marker was rendered from, it receives the rules collected from its
-own config home as additionalContext. Either way it is removed from the list.
+own config home as additionalContext, or a short reload notice when that home
+keeps its doctrine on demand. Either way it is removed from the list.
 
 Properties:
 - Running sessions get the one-shot on their next prompt
@@ -17,6 +18,7 @@ Properties:
 
 import hashlib
 import json
+import shlex
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -49,7 +51,31 @@ def current_home(home: Path) -> Path:
     return latest if latest.is_dir() else home
 
 
+def disclosed(home: Path) -> bool:
+    """Whether the home keeps its doctrine on demand, so a session needs only to hear that it changed."""
+    from hooks.context.doctrine_triggers import INDEX
+
+    return (home / INDEX).is_file()
+
+
+def reload_notice(home: Path) -> str:
+    where = shlex.quote(str(home))
+    return "\n".join(
+        [
+            "=== PROFILE RELOADED ===",
+            f"Refreshed at: {_iso_now()}",
+            f"The rules and skills of this profile changed on disk. The newest are in {home}.",
+            f"Read {home / 'CLAUDE.md'} again before the next change: it supersedes the instructions loaded at the start.",
+            f"Read one document again when a step needs it: agentihooks doctrine read <id> --home {where}",
+            f"List them: agentihooks doctrine index --home {where}",
+            "=== END PROFILE RELOADED ===",
+        ]
+    )
+
+
 def home_rules(home: Path) -> str:
+    if disclosed(home):
+        return reload_notice(home)
     return collect_profile_rules(home / "rules", home / "CLAUDE.md", home / "CLAUDE.local.md")
 
 

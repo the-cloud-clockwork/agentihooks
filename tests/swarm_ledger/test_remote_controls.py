@@ -8,9 +8,9 @@ from scripts.swarm_ledger import ledger_server as server
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", ".", 0, 0, state="paused"))
     monkeypatch.setattr(server, "swarm_store", lambda: saved)
     monkeypatch.setenv("PATH", "")

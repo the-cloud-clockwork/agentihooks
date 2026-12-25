@@ -82,6 +82,7 @@ def _store(
         hexists=lambda key, field: False,
         exists=lambda key: False,
         hget=lambda key, field: None,
+        get=lambda key: None,
         pexpire=calls.fn("pexpire"),
     )
     seats = SimpleNamespace(occupant=lambda seat: SimpleNamespace(occupant=occupant), occupy=calls.fn("occupy"))
@@ -95,7 +96,7 @@ def _store(
         clear_handoff=calls.fn("clear_handoff"),
         handoff=_given(lambda slug, task: "handoff text"),
         peer=_given(lambda slug: "peer"),
-        key=lambda slug, kind: f"{slug}/{kind}",
+        key=lambda *parts: "/".join(parts),
         names=SimpleNamespace(note=lambda name, **fields: None),
     )
 
@@ -270,8 +271,10 @@ def test_a_master_starts_only_once_the_old_lead_ended(
 ) -> None:
     calls = Calls()
     _starts(monkeypatch, {}, blocked)
+    monkeypatch.setattr(masters.operator_grace, "held", lambda *args: False)
     config = SimpleNamespace(state="running")
     assert masters._master("sw", config, _store(calls, agents), _runtime(calls, live), NOW) == said
+    assert ("retire" in calls.names()) == bool(live)
 
 
 @pytest.mark.feature("swarm-tick-master-placement")

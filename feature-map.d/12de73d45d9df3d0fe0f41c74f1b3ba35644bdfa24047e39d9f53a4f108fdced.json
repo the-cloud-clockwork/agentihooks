@@ -1,0 +1,11 @@
+{
+  "id": "lab-reference-example-output",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-docs-example-output",
+  "behaviour": "Every bash example of the CI lab reference pages that starts with python and is directly followed by a text or json block prints exactly that block when run at the repository root, the lab series, static gate label and Actions only job examples stay among the checked pairs, and an example that prints anything else or fails is named with what it printed.",
+  "seam": "docs/reference/ci-lab.md, ci-lab-node-cache.md and lab-shadow.md: each bash block that starts with python and the text or json block right after it, run in a shell at the repository root",
+  "tests": [
+    "tests/ci_lab/test_reference_examples.py::test_every_quoted_example_output_is_what_the_code_prints",
+    "tests/ci_lab/test_reference_examples.py::test_a_quoted_output_the_command_does_not_print_is_named"
+  ]
+}

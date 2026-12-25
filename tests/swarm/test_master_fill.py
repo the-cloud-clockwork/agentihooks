@@ -3,7 +3,7 @@ from dataclasses import replace
 import pytest
 
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, SpawnError, tick
+from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, Placed, SpawnError, tick
 from scripts.swarm_v2 import master_fill, master_seat_alarm
 from scripts.swarm_v2.masters import MasterSeats
 from tests.swarm.test_tick import FakeRuntime, masters, tasks
@@ -11,9 +11,9 @@ from tests.swarm.test_tick import FakeRuntime, masters, tasks
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -144,6 +144,28 @@ def test_a_failed_seat_two_launch_leaves_no_record_and_says_why(store):
     assert not [a for a in masters(store) if a.seat == "master-2@sw" and a.state != "finished"]
 
 
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_seat_two_launch_that_raises_after_its_session_opened_keeps_its_record_and_is_not_filled_twice(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    MasterSeats(store.redis).set_count("sw", 2)
+    runtime = FakeRuntime()
+    spawn = runtime.spawn
+
+    def opened(config: SwarmConfig, lane: str, name: str, task: dict[str, object]) -> Placed:
+        spawn(config, lane, name, task)
+        raise SpawnError("the message store timed out")
+
+    monkeypatch.setattr(runtime, "spawn", opened)
+    config = store.config("sw")
+    actions = master_fill.run("sw", config, store, runtime, {}, 1)
+    assert "master spawn failed in seat master-2@sw: the message store timed out" in actions
+    [record] = masters(store)
+    assert (record.state, record.seat, {record.name}) == ("starting", "master-2@sw", runtime.live)
+    master_fill.run("sw", config, store, runtime, {}, 2)
+    assert [name for name, _ in runtime.masters] == [record.name]
+
+
 def test_a_stopping_swarm_launches_no_seat_two_master(store):
     MasterSeats(store.redis).set_count("sw", 2)
     runtime = FakeRuntime()
@@ -181,17 +203,30 @@ class Recording(FakeRuntime):
         return super().spawn(config, lane, name, task)
 
 
+@pytest.mark.feature("finished-seat-session-ended-before-start")
 @pytest.mark.parametrize(
-    ("state", "live", "launched"), [("finished", False, 1), ("finished", True, 0), ("working", False, 0)]
+    ("state", "live", "stuck", "launched"),
+    [
+        ("finished", False, False, 1),
+        ("finished", True, False, 1),
+        ("finished", True, True, 0),
+        ("working", False, False, 0),
+        ("working", True, False, 0),
+    ],
 )
-def test_a_seat_is_free_only_once_its_master_finished_and_left(store, state, live, launched):
+def test_a_seat_is_free_only_once_its_master_finished_and_left(
+    store: RedisStore, state: str, live: bool, stuck: bool, launched: int
+) -> None:
     MasterSeats(store.redis).set_count("sw", 2)
     store.put_agent("sw", AgentRecord("old", MASTER, "master-2", state=state, seat="master-2@sw"))
     runtime = Recording()
     if live:
         runtime.live.add("old")
+    if stuck:
+        runtime.duplicates.add("old")
     master_fill.run("sw", store.config("sw"), store, runtime, {}, 1)
     assert len(runtime.masters) == launched
+    assert runtime.killed == (["old"] if live and state == "finished" else [])
 
 
 def test_a_seat_launch_gets_the_swarm_config_and_the_phases_and_hives_its_seat_owns(store):
@@ -453,3 +488,28 @@ def test_a_stuck_seat_master_its_runtime_cannot_retire_keeps_its_record_and_item
     ]
     assert {a.name for a in store.agents("sw")} == {first.name, second.name}
     assert inbox.get(item_id).address == "master-2@sw"
+
+
+@pytest.mark.feature("master-retire-moves-mail-of-every-inbox")
+def test_a_stuck_seat_master_placed_on_a_hive_leaves_its_message_with_the_front_door_once(store: RedisStore) -> None:
+    from scripts.hive import auth
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm import master_start
+
+    store.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    store.redis.sadd(auth.INDEX, "m1")
+    stuck = replace(_seat_record(store.names.next("sw", "master"), "master-2@sw", 1), hive="m1")
+    store.start_execution("sw", stuck)
+    store.seats.occupy("master-2@sw", stuck.name, 1)
+    item = InboxStore(store.redis).send("engineer@a1b2c3-0001", "master-2@sw", "a question for seat two")
+    assert [row.id for row in InboxStore(store.redis, world="m1").pending_items("master-2@sw")] == [item.id]
+
+    master_fill.retire_stuck("sw", store, FakeRuntime(), 1 + master_start.deadline_ms(stuck))
+
+    held = [
+        (world.world, row.id, row.address, row.state)
+        for world in InboxStore(store.redis).worlds()
+        for address in ("master@sw", "master-2@sw")
+        for row in world.inbox(address)
+    ]
+    assert held == [("", item.id, "master@sw", "pending")]

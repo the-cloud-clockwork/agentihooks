@@ -1,28 +1,33 @@
-"""Caller-session resolution for the session-scoped agentihooks MCP tools.
+"""Who is calling an agentihooks MCP tool.
 
-Under stdio, Claude Code spawns one MCP subprocess per session, so the process
-environment *is* the identity boundary and an env lookup answers "who is
-calling". Under a network transport the server is one long-lived process shared
-by every session, and no environment read can distinguish callers — the answer
-has to arrive with the call.
-
-Hence the precedence below: an explicit argument is the only mechanism correct
-under both transports, so the tool bodies never branch on transport.
+The server is one long lived process shared by every session on the machine, so its own environment names whichever
+shell started it and never the caller. The answer arrives with the request: as an argument, as a header the harness
+fills from the session's own variables, or as the process at the other end of the connection. Code that runs a tool
+inside the session's own process, the agentihooks CLI among it, keeps reading its environment.
 """
 
 import os
+from collections.abc import Mapping
 
-# Whether an environment lookup is allowed to answer "who is calling".
-#
-# True only under stdio, where the process *is* one session. A daemon inherits
-# whatever CLAUDE_CODE_SESSION_ID its launching shell happened to carry, so an
-# env read there does not return "no idea" — it returns a real, wrong session id
-# and silently writes another agent's state. Observed in testing: a daemon
-# started from a live Claude Code shell attributed every caller's ack to that
-# shell's session.
-#
-# Set once at startup by ``hooks.mcp.build_server``; the tool bodies never
-# branch on transport themselves.
+WORKER_RUN = "AGENTIHOOKS_WORKER_RUN"
+LEDGER_TOKEN = "AGENTIHOOKS_LEDGER_AGENT_TOKEN"
+GRANT_VARIABLES = ("AGENTIHOOKS_SESSION_PRINCIPAL", "AGENTIHOOKS_SESSION_CORPUS", "AGENTIHOOKS_SESSION_PROJECTS")
+CALLER_VARIABLES = (
+    "AGENTIHOOKS_AGENT_NAME",
+    "AGENTIHOOKS_SWARM",
+    "AGENTIHOOKS_SWARM_LANE",
+    "AGENTIHOOKS_SWARM_TASK",
+    "AGENTIHOOKS_PROFILE",
+    WORKER_RUN,
+    "CLAUDE_CONFIG_DIR",
+    "CODEX_HOME",
+    "COPILOT_HOME",
+    "PWD",
+)
+TARGET = "AGENTIHOOKS_TARGET"
+SESSION_VARIABLES = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID")
+UNKNOWN_FOLDER = "this server cannot tell which folder the caller works in: pass an absolute path"
+
 _ENV_FALLBACK_ALLOWED = True
 
 
@@ -36,27 +41,77 @@ def env_fallback_allowed() -> bool:
     return _ENV_FALLBACK_ALLOWED
 
 
+def header(variable: str) -> str:
+    """The request header that carries a caller variable."""
+    return "x-agentihooks-" + variable.removeprefix("AGENTIHOOKS_").lower().replace("_", "-")
+
+
+def registration_headers(target: str) -> dict[str, str]:
+    """The headers a harness registration sends: its name, and each caller variable as a reference it expands itself.
+
+    Copilot sends a reference as it stands, and a value baked in at install would name the installer, so it sends none.
+    """
+    references = {} if target == "copilot" else {header(name): f"${{{name}:-}}" for name in CALLER_VARIABLES}
+    return {header(TARGET): target, **references}
+
+
+def caller_environ() -> Mapping[str, str]:
+    """This machine's settings with the caller's own identity in them, and no identity the request does not carry.
+
+    What a header must not decide comes from the calling process itself: whether it is a worker run, its session grant
+    and its ledger token.
+    """
+    if _ENV_FALLBACK_ALLOWED:
+        return os.environ
+    from fastmcp.server.dependencies import get_http_headers
+
+    from hooks.mcp._peer import caller_pid, environment
+
+    dropped = {*CALLER_VARIABLES, *SESSION_VARIABLES, TARGET, LEDGER_TOKEN, "AGENTIHOOKS_SWARM_LAUNCHER"}
+    sent = get_http_headers()
+    carried = {name: sent.get(header(name), "") for name in (*CALLER_VARIABLES, TARGET)}
+    return {
+        **{name: value for name, value in os.environ.items() if name not in dropped},
+        **{name: value for name, value in carried.items() if value and not value.startswith("${")},
+        **environment(caller_pid(), (WORKER_RUN, LEDGER_TOKEN, *GRANT_VARIABLES)),
+    }
+
+
+def caller_value(name: str) -> str:
+    """One caller variable as the request states it, "" when it names none. A claim: it may choose what a read shows."""
+    if _ENV_FALLBACK_ALLOWED:
+        return os.environ.get(name, "")
+    from fastmcp.server.dependencies import get_http_headers
+
+    value = get_http_headers().get(header(name), "")
+    return "" if value.startswith("${") else value
+
+
+def caller_folder() -> str:
+    """The folder the caller works in."""
+    folder = os.getcwd() if _ENV_FALLBACK_ALLOWED else caller_environ().get("PWD", "")
+    if not folder:
+        raise ValueError(UNKNOWN_FOLDER)
+    return folder
+
+
+def caller_path(path: str) -> str:
+    """The path as the caller means it: a relative one starts at the caller's folder, not at the server's."""
+    return path if _ENV_FALLBACK_ALLOWED or os.path.isabs(path) else os.path.join(caller_folder(), path)
+
+
 def resolve_session_id(explicit: str = "") -> str:
-    """Resolve the calling session's id.
+    """The calling session's id: the argument, else the one session of the calling process, else "".
 
-    Precedence:
-        1. ``explicit`` — the ``session_id`` argument the agent passed. Correct
-           under every transport; the only thing that works under a shared
-           network daemon.
-        2. ``CLAUDE_CODE_SESSION_ID`` — what Claude Code actually injects into a
-           stdio MCP subprocess. Consulted only when the env fallback is
-           allowed, i.e. one process serves one session.
-        3. ``CLAUDE_SESSION_ID`` — legacy name this code read for a long time.
-           Claude Code never sets it; kept only for anything setting it
-           out-of-band.
-
-    Returns:
-        The resolved session id, or ``""`` when nothing resolves. Callers decide
-        whether that is fatal. Under a network transport an omitted argument
-        always yields ``""`` — refusing to act beats acting as the wrong agent.
+    Callers decide whether an empty answer is fatal. Refusing to act beats acting as the wrong agent.
     """
     if explicit:
         return explicit
-    if not _ENV_FALLBACK_ALLOWED:
-        return ""
-    return os.getenv("CLAUDE_CODE_SESSION_ID", "") or os.getenv("CLAUDE_SESSION_ID", "")
+    if _ENV_FALLBACK_ALLOWED:
+        return os.getenv("CLAUDE_CODE_SESSION_ID", "") or os.getenv("CLAUDE_SESSION_ID", "")
+    from hooks.context.broadcast import live_session_ids
+    from hooks.mcp._peer import caller_pid
+
+    pid = caller_pid()
+    sessions = live_session_ids(pid) if pid else []
+    return sessions[0] if len(sessions) == 1 else ""

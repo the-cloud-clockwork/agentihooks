@@ -190,12 +190,11 @@ def test_explicit_priority_commands_pass_the_question_hook_without_automatic_que
 
 
 def test_a_master_whose_operator_typed_in_the_last_ten_minutes_may_ask(master):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     typed_at(NOW - master_question.WINDOW_SEC + 1)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     assert master_question.move(ask(FOCUS), master, now=NOW, store=store) == ""
     assert master.questions == []
 
@@ -229,12 +228,11 @@ def _row(kind, reason):
 
 
 def test_an_open_question_tool_writes_the_last_typed_turn_to_the_gate_log(master):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     typed_at(NOW - master_question.WINDOW_SEC + 1)
-    master_question.move(ask(FOCUS), master, now=NOW, store=RedisStore(fakeredis.FakeRedis(decode_responses=True)))
+    master_question.move(ask(FOCUS), master, now=NOW, store=RedisStore(StoreDouble()))
     assert _gate_rows() == [_row("count", "opened: the operator typed at 1970-01-12T13:36:41Z, 599 seconds ago")]
 
 
@@ -421,6 +419,6 @@ def test_a_master_blocked_on_a_prompt_raises_a_finding():
 def test_the_master_role_rule_keeps_approved_decisions_off_the_question_tool():
     rule = " ".join(ROLE_RULE.read_text().split())
     assert (
-        "The question tool is only for a decision you cannot make yourself, never for focus, freeze, rank, scope "
-        "or caps the operator already approved." in rule
+        "The question tool is only for a decision you cannot make yourself, never for focus, rank, scope or caps the "
+        "operator already approved." in rule
     )

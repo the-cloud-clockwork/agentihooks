@@ -10,6 +10,7 @@ import tempfile
 import traceback
 from collections import Counter
 from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
@@ -20,13 +21,15 @@ from mutmut.utils.format_utils import get_mutant_name
 
 from scripts.ci_cpu_quota import quota_cpus
 from scripts.ci_cpu_quota import worker_count as quota_workers
+from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
+from scripts.ci_mutation.links import restore_links
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
 from scripts.ci_mutation.scope import selects, test_file
 from scripts.ci_mutation.stats import read_shared, split_key, write_part
-from scripts.ci_mutation.stats_cache import phase
+from scripts.ci_mutation.stats_cache import PHASE, phase, report
 from scripts.ci_mutation.stats_dependencies import records_within
 from scripts.ci_mutation.timeouts import retry_timeouts
 
@@ -41,6 +44,8 @@ if TYPE_CHECKING:
 GROUP = re.compile(r"xdist_group\(\s*(?:name\s*=\s*)?[\"']([^\"']+)[\"']")
 # This group only loads fakeredis once per xdist worker; it guards no shared resource.
 IMPORT_GROUPS = {"fakeredis"}
+TEST_FUNCTION = re.compile(r"^\s*(?:async )?def test_", re.MULTILINE)
+SPLIT_SECONDS = 30.0
 STARTED = monotonic()
 
 
@@ -244,11 +249,15 @@ def mutation_counts(filename: str, source: str, changed: set[int]) -> tuple[int,
 
 
 def selected_mutants(
-    filename: str, source: str, changed: set[int], patterns: Sequence[str] | None = None
+    filename: str, source: str, changed: set[int], patterns: Sequence[str] | None = None, single: bool = False
 ) -> tuple[str, list[str]]:
+    """Return the mutated source and its mutant names, with ``single`` one mutant for each function: enough to record
+    which test reaches it, while a full copy per mutant fills every process that loads the module."""
     from mutmut.mutation.file_mutation import combine_mutations_to_source
 
     module, selected = changed_mutations(filename, source, changed, patterns)
+    if single:
+        selected = list({mutation.contained_by_top_level_function: mutation for mutation in selected}.values())
     code, names = combine_mutations_to_source(module, selected)
     if any(getattr(mutation.contained_by_top_level_function, "decorators", None) for mutation in selected):
         code = plain_copies(code)
@@ -311,7 +320,7 @@ def recorded_seconds(records: list[dict[str, float]]) -> dict[str, float]:
 
 def file_seconds(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
     durations = recorded_seconds([*unit_records(root), *traced_records(root)])
-    return entry_seconds(durations, files, split=split)
+    return entry_seconds(durations, files, split=True) if split else estimated_seconds(root, durations, files)
 
 
 def entry_seconds(durations: dict[str, float], files: list[str], *, split: bool = False) -> dict[str, float]:
@@ -332,21 +341,21 @@ def entry_seconds(durations: dict[str, float], files: list[str], *, split: bool 
     return seconds
 
 
-def collect_test_ids(test_runner, files: list[str]) -> list[str]:
-    handle, name = tempfile.mkstemp()
-    os.close(handle)
-    output = Path(name)
+def collect_test_ids(test_runner: Any, files: list[str], workers: int = 1) -> list[str]:
+    """Return every test id the entries select, sorted, collecting whole test files on up to ``workers`` processes."""
+    names = sorted({test_file(entry) for entry in files})
+    context = multiprocessing.get_context("fork")
 
-    def collect():
+    def collect(chosen: list[str], output: Path) -> None:
         import pytest
 
-        def finish(session):
-            output.write_text(json.dumps(sorted({item.nodeid for item in session.items})))
+        def finish(session: pytest.Session) -> None:
+            output.write_text(json.dumps([item.nodeid for item in session.items]))
 
         os.environ["MUTANT_UNDER_TEST"] = "stats"
         try:
             status = pytest.main(
-                [*test_runner._pytest_add_cli_args, "--collect-only", "-q", "-m", "not wall_clock", *files],
+                [*test_runner._pytest_add_cli_args, "--collect-only", "-q", "-m", "not wall_clock", *chosen],
                 plugins=[SimpleNamespace(pytest_collection_finish=finish)],
             )
             code = int(status not in (0, 5))
@@ -357,20 +366,50 @@ def collect_test_ids(test_runner, files: list[str]) -> list[str]:
         sys.stderr.flush()
         os._exit(code)
 
-    try:
-        process = multiprocessing.get_context("fork").Process(target=collect)
-        process.start()
-        process.join()
-        if process.exitcode != 0:
-            raise SystemExit(process.exitcode)
-        return json.loads(output.read_text())
-    finally:
-        output.unlink()
+    with tempfile.TemporaryDirectory() as folder:
+        processes = []
+        for index in range(min(workers, len(names))):
+            owned = set(names[index::workers])
+            chosen = [entry for entry in files if test_file(entry) in owned]
+            output = Path(folder) / f"{index}.json"
+            process = context.Process(target=partial(collect, chosen, output))
+            process.start()
+            processes.append((process, output))
+        for process, _ in processes:
+            process.join()
+        if failed := [process.exitcode for process, _ in processes if process.exitcode != 0]:
+            raise SystemExit(failed[0])
+        return sorted({test for _, output in processes for test in json.loads(output.read_text())})
 
 
 def split_files(root: Path, files: list[str], total: int) -> list[list[str]]:
     # Every part must split identically, and each restores its own traced cache.
-    return partition(files, entry_seconds(recorded_seconds(unit_records(root)), files), total)
+    return partition(files, estimated_seconds(root, recorded_seconds(unit_records(root)), files), total)
+
+
+def estimated_seconds(root: Path, durations: dict[str, float], files: list[str]) -> dict[str, float]:
+    """Return entry_seconds, weighing a test id or a whole file without a recorded time at the recorded mean per test."""
+    seconds = entry_seconds(durations, files)
+    recorded = {test_file(node) for node in durations}
+    functions = {node.partition("[")[0] for node in durations}
+    total = sum(durations.values())
+    for path in files:
+        if "::" in path:
+            if path not in durations and path not in functions:
+                seconds[path] = max(seconds[path], total / max(1, len(durations)))
+        elif path not in recorded and (root / path).is_file():
+            count = len(TEST_FUNCTION.findall((root / path).read_text()))
+            seconds[path] = max(seconds[path], count * total / max(1, len(functions)))
+    return seconds
+
+
+def split_entries(root: Path, test_runner: Any, files: list[str], workers: int) -> list[str]:
+    """Return what the parts divide: each light test file whole, and the collected test ids of the heavy ones, since
+    collecting every id costs each part minutes."""
+    seconds = estimated_seconds(root, recorded_seconds(unit_records(root)), files)
+    light = {path for path in files if "::" not in path and seconds[path] <= SPLIT_SECONDS}
+    heavy = [entry for entry in files if test_file(entry) not in light]
+    return sorted([*light, *(collect_test_ids(test_runner, heavy, workers) if heavy else [])])
 
 
 def partition(files: list[str], seconds: dict[str, float], total: int) -> list[list[str]]:
@@ -632,6 +671,8 @@ def collect_stats_with_flake_ledger(
 def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode: str, stats: tuple[str, ...]) -> None:
     if mode not in ("", "collect", "reuse"):
         raise ValueError(f"unknown mutation stats mode {mode!r}")
+    if mode == "collect":
+        report(f"{PHASE} collector startup {STARTED - PROCESS_STARTED:.2f} s")
     for path in paths:
         data = runner.SourceFileMutationData(path=Path(path))
         data.load()
@@ -657,7 +698,9 @@ def load_or_collect_stats(runner: Any, test_runner: Any, paths: list[str], mode:
             output, key, index, total = Path(stats[0]), stats[1], int(stats[2]), int(stats[3])
             files = config.pytest_add_cli_args_test_selection
             if total > 1:
-                files = collect_test_ids(test_runner, files)
+                started = monotonic()
+                files = split_entries(Path.cwd(), test_runner, files, workers)
+                phase("test collection", started)
             split = split_files(Path.cwd(), files, total)
             results = collect_stats_with_flake_ledger(
                 runner, test_runner, split[index], workers, Path.cwd(), output, index
@@ -779,12 +822,17 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
     if not os.environ.get("CI"):
         print("Local mutation worker cap: 2 (mutation and stats)")
     changes = json.loads(selection.read_text())
+    config = runner.Config.get()
+    config.pytest_add_cli_args_test_selection = config.pytest_add_cli_args_test_selection or sorted(
+        {test for change in changes.values() for test in change["tests"]}
+    )
     tests_by_prefix = {get_mutant_name(Path(path), ""): set(change["tests"]) for path, change in changes.items()}
     related = set()
     early, _ = read_probe_results(Path(SHARD_PLAN))
 
     def write_selected(*, out: TextIO, source: str, filename: Path) -> list[str]:
-        code, names = selected_mutants(str(filename), source, set(changes[str(filename)]["lines"]))
+        lines = set(changes[str(filename)]["lines"])
+        code, names = selected_mutants(str(filename), source, lines, single=mode == "collect")
         bootstrap = (
             "import os as _mutmut_os\n"
             "import sys as _mutmut_sys\n"
@@ -827,7 +875,8 @@ def run_selected(selection: Path, shard: tuple[int, int], mode: str = "", *stats
         out.write("".join(source_lines[:index]) + bootstrap + "".join(source_lines[index:]))
         return names
 
-    def collect_selected_stats(test_runner):
+    def collect_selected_stats(test_runner: Any) -> None:
+        restore_links()
         load_or_collect_stats(runner, test_runner, list(changes), mode, stats)
         related.update(keep_selected_tests(runner.mutmut.tests_by_mangled_function_name, tests_by_prefix))
 

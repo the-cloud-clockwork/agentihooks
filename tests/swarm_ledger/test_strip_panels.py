@@ -65,6 +65,7 @@ def tab(browser, request):
 
 
 @pytest.mark.parametrize("icon, panel, rows", PANELS)
+@pytest.mark.browser
 def test_a_strip_panel_opens_beside_its_icon_and_scrolls_inside(tab, icon, panel, rows):
     tab.locator(f"#{icon}").click()
     assert tab.locator(f"#{panel}").is_visible()
@@ -89,6 +90,7 @@ def test_a_strip_panel_opens_beside_its_icon_and_scrolls_inside(tab, icon, panel
     assert tab.evaluate("window.scrollY") == 0
 
 
+@pytest.mark.browser
 def test_an_open_panel_follows_its_icon_when_the_page_resizes_or_the_strip_scrolls(tab):
     beside = """() => {
       const panel = document.getElementById("notif").getBoundingClientRect();
@@ -117,6 +119,7 @@ def test_an_open_panel_follows_its_icon_when_the_page_resizes_or_the_strip_scrol
     assert bell.bounding_box()["y"] == pytest.approx(moved - 40, abs=0.5)
 
 
+@pytest.mark.browser
 def test_a_window_resize_keeps_the_strip_scroll_and_the_focused_icon(tab):
     strip = tab.locator("#icon-strip")
     desktop = tab.viewport_size["width"] >= 1024
@@ -132,6 +135,7 @@ def test_a_window_resize_keeps_the_strip_scroll_and_the_focused_icon(tab):
 
 
 @pytest.mark.parametrize("icon, panel, rows", PANELS)
+@pytest.mark.browser
 def test_a_strip_panel_closes_on_its_icon_escape_and_a_press_outside(tab, icon, panel, rows):
     button, box = tab.locator(f"#{icon}"), tab.locator(f"#{panel}")
     button.click()
@@ -154,6 +158,7 @@ def test_a_strip_panel_closes_on_its_icon_escape_and_a_press_outside(tab, icon, 
     assert tab.locator(f"#{other_panel}").is_visible()
 
 
+@pytest.mark.browser
 def test_the_artifacts_panel_stays_open_while_its_viewer_is_used(tab):
     tab.locator("#art-fab").click()
     tab.locator("#art-list .art-title").first.click()

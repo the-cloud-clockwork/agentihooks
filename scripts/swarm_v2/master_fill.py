@@ -1,13 +1,14 @@
 """Master seats two and up: the tick launches a master in each seat of the count that no unfinished or live master
 holds, so a raised count fills its seats and a seat whose master ended is filled again."""
 
+from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.swarm import launch_check, master_refusals, master_start, reaper, seat_spawn
+from scripts.swarm import launch_check, launch_lines, master_refusals, master_start, reaper, seat_spawn
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import master_seat_alarm, masters
+from scripts.swarm_v2 import finished_seats, master_seat_alarm, masters
 from scripts.swarm_v2.masters_channel import SWARM
 
 ENDED = "stopping"
@@ -28,8 +29,6 @@ def run(
     limit: int | None = None,
 ) -> list[str]:
     """limit caps the seats filled below the count, so a seat the scaling pass is retiring stays empty."""
-    from scripts.swarm import seat_launch
-
     if config.state == ENDED:
         return []
     seats = masters.MasterSeats(store.redis)
@@ -39,7 +38,17 @@ def run(
         store.redis.hset(seats.key(slug), FILL, count)
     else:
         store.redis.hdel(seats.key(slug), FILL)
-    actions = seat_launch.results(store, slug, MASTER) + retire_stuck(slug, store, runtime, now_ms)
+    return launch_lines.reporting(store, slug, MASTER, lambda: _fill(slug, config, store, runtime, doc, now_ms, count))
+
+
+def _fill(
+    slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, count: int
+) -> list[str]:
+    from scripts.swarm import seat_launch
+
+    actions = retire_stuck(slug, store, runtime, now_ms)
+    numbered = [a for a in store.agents(slug) if a.lane == MASTER and not masters.is_lead(slug, a)]
+    finished_seats.end(store, slug, runtime, numbered, now_ms)
     taken = taken_seats(store, slug, runtime.live_names())
     empty = [masters.seat(i) for i in range(2, count + 1) if seat_address(slug, masters.seat(i)) not in taken]
     for seat_name in empty:
@@ -77,15 +86,17 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
         return []
     live: set[str] = runtime.live_names()
     actions: list[str] = []
-    inbox = InboxStore(store.redis)
+    worlds = InboxStore(store.redis).worlds()
     front = seat_address(slug, MASTER)
     for agent in found:
         if agent.name in live and not runtime.retire(agent, homes=reaper.scratch_homes(slug, agent.task)):
             actions.append(f"could not retire stuck master {agent.name}, retrying next tick")
             continue
-        for item in inbox.inbox(agent.seat):
-            if item.state not in CLOSED:
-                inbox.redirect(item.id, SWARM, front, f"master {agent.name} never started")
+        reason = f"master {agent.name} never started"
+        for inbox in worlds:
+            for item in inbox.inbox(agent.seat):
+                if item.state not in CLOSED:
+                    inbox.redirect(item.id, SWARM, front, reason, expected_address=agent.seat)
         store.drop_agent(slug, agent.name)
         actions.append(f"retired stuck master {agent.name} in seat {agent.seat}")
     return actions
@@ -98,8 +109,17 @@ def taken_seats(store: RedisStore, slug: str, live: set[str]) -> set[str]:
     return held | seat_launch.reserved(store, slug)
 
 
-def place(slug, config, store, runtime, seat_name, now_ms, prepare):
-    """The master launched in seat_name; a failed launch drops its record and raises seat_spawn.SeatFailed."""
+def place(
+    slug: str,
+    config: SwarmConfig,
+    store: RedisStore,
+    runtime: Any,
+    seat_name: str,
+    now_ms: int,
+    prepare: Callable[[AgentRecord], dict[str, Any]],
+) -> AgentRecord:
+    """The master launched in seat_name; a failed launch raises seat_spawn.SeatFailed and drops its record unless its
+    session may be alive, so retire_stuck ends that session with its record."""
     from scripts.swarm import tick
 
     try:
@@ -107,7 +127,8 @@ def place(slug, config, store, runtime, seat_name, now_ms, prepare):
             slug, config, store, runtime, seat_spawn.Seat(MASTER, seat_name), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        store.drop_agent(slug, failed.record.name)
+        if not seat_spawn.may_live(runtime, failed.record.name):
+            store.drop_agent(slug, failed.record.name)
         raise
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
     store.put_agent(slug, record)

@@ -1,0 +1,20 @@
+rules:
+  - id: hub-wait-ends-read-members-once
+    languages: [python]
+    severity: ERROR
+    message: Handle a wait end event inside scope.one_pass, or the hub reads every hive member record again for each agent it looks at and falls seconds behind per event.
+    patterns:
+      - pattern: |
+          def $HANDLER(self, event: Envelope) -> None:
+              ...
+      - pattern-not: |
+          @scope.one_pass()
+          def $HANDLER(self, event: Envelope) -> None:
+              ...
+      - metavariable-regex:
+          metavariable: $HANDLER
+          regex: ^(handle|task_changed|replied)$
+    paths:
+      include:
+        - /scripts/hub/wait_ends.py
+        - '*.test.py'

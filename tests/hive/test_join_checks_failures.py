@@ -1,14 +1,16 @@
+import time
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 
 @pytest.mark.parametrize("failed", [None, "join", "ack"])
 def test_startup_observes_ledger_join_and_write_independently(monkeypatch, failed, tmp_path):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
     from scripts.swarm import ledger_client
+    from tests.store_double import StoreDouble
 
     ledger = ledger_client._ledger()
     calls = []
@@ -29,7 +31,7 @@ def test_startup_observes_ledger_join_and_write_independently(monkeypatch, faile
         "transcript_dir": "",
     }
     report = {"agent": "engineer", "slug": "sw", "execution_id": "execution", "started_at": 1000, "context": context}
-    checks = join_checks.startup(FakeRedis(decode_responses=True), report)
+    checks = join_checks.startup(StoreDouble(), report)
     assert checks["ledger_join"] is (failed != "join")
     assert checks["ledger_write"] is (failed != "ack")
     assert checks["github"] is True
@@ -41,9 +43,8 @@ def test_startup_observes_ledger_join_and_write_independently(monkeypatch, faile
 
 
 def test_cheap_checks_record_missing_local_capabilities(tmp_path):
-    from fakeredis import FakeRedis
-
     from scripts.hive import join_checks
+    from tests.store_double import StoreDouble
 
     context = {
         "home": str(tmp_path / "missing"),
@@ -53,7 +54,7 @@ def test_cheap_checks_record_missing_local_capabilities(tmp_path):
         "transcript_dir": "",
     }
     checks = join_checks.cheap(
-        FakeRedis(decode_responses=True),
+        StoreDouble(),
         {"slug": "sw", "execution_id": "execution", "started_at": 0, "context": context},
     )
     assert checks == {
@@ -197,3 +198,93 @@ def test_a_falsy_probe_is_a_miss_without_an_exception():
 
     assert join_checks.failure(lambda: False) == {"error": "falsy result", "status": None, "message": ""}
     assert join_checks.failure(lambda: 1) is None
+
+
+def failing_store(error: Exception, after_s: float = 0.0) -> Any:
+    """A store whose read of the swarm's last tick activity fails with error."""
+    from tests.store_double import StoreDouble
+
+    store: Any = StoreDouble()
+    read = store.get
+
+    def get(name: str) -> Any:
+        if not name.endswith(":last-tick-activity"):
+            return read(name)
+        time.sleep(after_s)
+        raise error
+
+    store.get = get
+    return store
+
+
+def slow_store(message: str) -> Any:
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    return failing_store(RedisTimeout(message), after_s=0.02)
+
+
+@pytest.mark.feature("join-check-small-read")
+@pytest.mark.parametrize("error", ["TimeoutError", "ConnectionError", "NoPermissionError"])
+def test_a_store_that_does_not_answer_and_a_login_that_may_not_read_fail_the_status_check(error: str) -> None:
+    from redis import exceptions
+
+    from scripts.hive import join_checks
+
+    checks = join_checks.redis_checks(failing_store(getattr(exceptions, error)("refused")), "sw", "execution")
+
+    assert checks["redis_status"] is False
+    assert set(checks["errors"]) == {"redis_status"}
+    assert {**checks["errors"]["redis_status"], "duration_ms": 0} == {
+        "error": error,
+        "status": None,
+        "message": "refused",
+        "duration_ms": 0,
+    }
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_a_store_read_that_times_out_names_the_timeout_and_its_duration(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import join_checks
+
+    planted = "-".join(("store", "probe", "value"))
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", planted)
+    checks = join_checks.redis_checks(slow_store(f"Timeout reading from socket {planted}"), "sw", "execution")
+
+    assert {name: passed for name, passed in checks.items() if name != "errors"} == {
+        "redis_claim": True,
+        "redis_release": True,
+        "redis_status": False,
+        "redis_verdict": True,
+    }
+    assert set(checks["errors"]) == {"redis_status"}
+    reason = checks["errors"]["redis_status"]
+    assert reason["duration_ms"] >= 20
+    assert {**reason, "duration_ms": 0} == {
+        "error": "TimeoutError",
+        "status": None,
+        "message": "Timeout reading from socket [REDACTED:AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL]",
+        "duration_ms": 0,
+    }
+
+
+@pytest.mark.feature("launch-check-store-error")
+def test_startup_keeps_store_and_ledger_errors_together(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.hive import join_checks
+
+    refused = {"error": "LedgerRefused", "status": 403, "message": "refused"}
+    ledger = {"ledger_join": True, "ledger_write": False, "errors": {"ledger_write": refused}}
+    monkeypatch.setattr(join_checks, "ledger_checks", lambda report: ledger)
+    monkeypatch.setattr(join_checks, "github_ready", lambda: True)
+    context = {
+        "home": str(tmp_path / "missing"),
+        "profile": "engineer",
+        "harness": "claude",
+        "pane": "",
+        "transcript_dir": "",
+    }
+    report = {"agent": "engineer", "slug": "sw", "execution_id": "execution", "started_at": 1000, "context": context}
+    checks = join_checks.startup(slow_store("Timeout reading from socket"), report)
+
+    assert set(checks["errors"]) == {"redis_status", "ledger_write"}
+    assert checks["errors"]["redis_status"]["error"] == "TimeoutError"
+    assert checks["errors"]["ledger_write"] == refused

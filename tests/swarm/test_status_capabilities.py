@@ -9,9 +9,9 @@ from tests.swarm.test_tick import FakeLedger
 
 @pytest.fixture
 def saved(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/r", 4, 0))
     names = {}
     for slot, (key, harness, transport) in enumerate(

@@ -17,9 +17,9 @@ HEADED = {"id": "browse", "seat": "eng-1@fixture", "needs": ["headed"]}
 
 
 def test_a_hive_declares_its_capabilities_and_starts_with_none():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert registry._default("desk")["capabilities"] == []
     record = registry.update(redis, "desk", ["capabilities=headed, gpu,headed"])
     assert record["capabilities"] == ["headed", "gpu"]
@@ -93,9 +93,9 @@ def test_runtime_placement_keeps_a_task_with_needs_off_backends_without_capabili
 
 
 def test_swarm_status_prints_each_agents_hive(monkeypatch, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/r", 4, 0))
     names = {
         hive: store.start_execution(

@@ -1,6 +1,7 @@
 import argparse
 import ast
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 from scripts.ci_mutation.scope import discover_changes, select_tests
@@ -30,7 +31,7 @@ def imported_paths(root: Path, path: Path, nodes: list[ast.AST]) -> list[Path]:
     return paths
 
 
-def needs_browser(root: Path, tests: list[str]) -> bool:
+def reached_nodes(root: Path, tests: list[str]) -> Iterator[ast.AST]:
     pending = [root / test for test in tests]
     for test in tests:
         parent = (root / test).parent
@@ -44,16 +45,35 @@ def needs_browser(root: Path, tests: list[str]) -> bool:
             continue
         seen.add(path)
         nodes = list(ast.walk(ast.parse(path.read_text())))
-        for node in nodes:
-            if isinstance(node, ast.Import) and any(alias.name.split(".")[0] == "playwright" for alias in node.names):
-                return True
-            if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "playwright":
-                return True
-            if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
-                if isinstance(node.args[0].value, str) and node.args[0].value.split(".")[0] == "playwright":
-                    return True
+        yield from nodes
         pending.extend(imported_paths(root, path, nodes))
+
+
+def drives_browser(node: ast.AST) -> bool:
+    if isinstance(node, ast.Import):
+        return any(alias.name.split(".")[0] == "playwright" for alias in node.names)
+    if isinstance(node, ast.ImportFrom):
+        return (node.module or "").split(".")[0] == "playwright"
+    if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+        return isinstance(node.args[0].value, str) and node.args[0].value.split(".")[0] == "playwright"
     return False
+
+
+def runs_docker(node: ast.AST) -> bool:
+    return (
+        isinstance(node, (ast.List, ast.Tuple))
+        and bool(node.elts)
+        and isinstance(node.elts[0], ast.Constant)
+        and node.elts[0].value == "docker"
+    )
+
+
+def needs_browser(root: Path, tests: list[str]) -> bool:
+    return any(drives_browser(node) for node in reached_nodes(root, tests))
+
+
+def needs_docker(root: Path, tests: list[str]) -> bool:
+    return any(runs_docker(node) for node in reached_nodes(root, tests))
 
 
 def main() -> int:

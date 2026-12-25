@@ -60,7 +60,7 @@ def test_full_account_offers_keep_their_owner_generation_and_delivery_until_a_se
     hub = Hub(admitted)
     slots.serve(cast(Any, bus), admitter=cast(Any, hub))
     config = SwarmConfig("rig", "/repo", 1, 1, scaling="manual", lanes={"eng": {"agent": lane_agent}})
-    store = SimpleNamespace(slugs=lambda: ["rig"], config=lambda _slug: config)
+    store = SimpleNamespace(slugs=lambda: ["rig"], config=lambda _slug: config, agents=lambda _slug: [])
     local = Mock()
     harness = requires_harness or ("codex" if lane_agent == "auto" else lane_agent)
     local.spawn.return_value = Outcome(

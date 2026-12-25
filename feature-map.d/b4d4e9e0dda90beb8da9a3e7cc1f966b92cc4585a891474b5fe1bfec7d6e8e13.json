@@ -1,0 +1,18 @@
+{
+  "id": "lab-authority-gradeable-jobs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2763",
+  "behaviour": "A job that delivery.yaml lists under lab.authoritative or lab.queue.authoritative is refused when any static gate discovered for it, a gate of a workflow it calls included, reads a context name the lab cannot supply. The refusal names the list, the job and every such gate with its missing names in a stable order, an exclusion never hides it, and unlisted jobs, fully gradeable jobs, jobs with no static gate and a switched off lab are accepted.",
+  "seam": "scripts.ci_lab.delivery lab, authoritative, queue_cutover and the cutover command, and scripts.ci_wiring.main, over scripts.ci_lab.static_gates.ungradable",
+  "tests": [
+    "tests/ci_lab/test_delivery.py::test_a_listed_job_with_gates_the_lab_cannot_grade_is_refused_by_name",
+    "tests/ci_lab/test_delivery.py::test_the_refusal_names_every_list_and_job_in_a_stable_order",
+    "tests/ci_lab/test_delivery.py::test_a_gradeable_listed_job_is_accepted_beside_an_unlisted_ungradable_one",
+    "tests/ci_lab/test_delivery.py::test_a_gate_of_a_called_workflow_refuses_the_calling_job",
+    "tests/ci_lab/test_delivery.py::test_an_excluded_step_does_not_hide_the_ungradable_gate_of_its_job",
+    "tests/ci_lab/test_delivery.py::test_the_cutover_command_refuses_an_ungradable_job_unless_the_lab_is_off",
+    "tests/ci_lab/test_delivery.py::test_a_listed_static_job_outside_the_tests_workflow_is_accepted",
+    "tests/test_ci_wiring.py::test_a_listed_job_with_a_gate_the_lab_cannot_grade_is_red",
+    "tests/test_lab_authority_check.py::test_a_listed_gate_reading_a_name_the_lab_lacks_fails_on_the_delivery_file"
+  ]
+}

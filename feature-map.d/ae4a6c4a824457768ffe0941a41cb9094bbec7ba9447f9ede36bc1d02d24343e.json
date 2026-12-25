@@ -1,0 +1,11 @@
+{
+  "id": "adopted-controller-start-keeps-unattended-failures",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-start-no-dep-wait",
+  "behaviour": "A successful watchdog ensure or reload retains an auxiliary controller startup failure or timeout in the ledger folder server log, preserving prior records even when the child stderr is discarded. A log write failure never turns the auxiliary startup warning into a failed ledger start.",
+  "seam": "ledger_watchdog.relaunch through server_compose.start and its real server log append",
+  "tests": [
+    "tests/swarm_ledger/test_controller_start.py::test_watchdog_relaunch_keeps_auxiliary_failure_in_the_server_log",
+    "tests/swarm_ledger/test_controller_start.py::test_a_warning_log_failure_does_not_fail_the_adopted_ledger_start"
+  ]
+}

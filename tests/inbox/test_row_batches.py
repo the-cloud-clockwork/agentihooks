@@ -8,9 +8,9 @@ from scripts.inbox.store import InboxStore
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return InboxStore(StoreDouble())
 
 
 def closing_pipelines(store, monkeypatch, closes):
@@ -139,6 +139,8 @@ def seeded_history(store: InboxStore, address: str, count: int) -> list[str]:
             item = Item(item_id, "alice", address, item_id, "done", index, index, sequence=index)
             pipe.hset(store.key("item", item_id), mapping=_fields(item))
             pipe.zadd(store.key("address", address), {item_id: index})
+            if index % 500 == 499:
+                pipe.execute()
         pipe.execute()
     return ids
 

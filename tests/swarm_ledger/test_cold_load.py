@@ -166,6 +166,7 @@ def cold_load(browser: Any, base: str, live: dict) -> tuple[float, int, str]:
 
 @pytest.mark.wall_clock
 @pytest.mark.feature("ledger-cold-load")
+@pytest.mark.browser
 def test_a_cold_browser_shows_the_first_task_rows_within_a_megabyte(
     live: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -13,9 +13,9 @@ HOUR = 3_600_000
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def transfer(seat, at, **fields):
@@ -198,7 +198,9 @@ def test_status_report_carries_the_page_rows_without_handoff_text(store):
 
 
 @pytest.mark.feature("ledger-quota-panel-accounts")
-def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache(store, monkeypatch):
+def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cache(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The published quota table reads the live capacity decision alone: even where the process has no account
     token and no local quota cache, as on a cluster controller, every account the decision holds still lists, with
     its week left and reset, under balance's own account spelling."""
@@ -207,6 +209,7 @@ def test_status_quota_lists_every_capacity_account_with_no_account_token_or_cach
     monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     decision = {
+        "autoscale": {},
         "accounts": [
             {
                 "harness": "claude",

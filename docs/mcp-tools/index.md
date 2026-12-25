@@ -8,10 +8,8 @@ has_children: true
 
 The AgentiHooks MCP server (`agentihooks`) serves Claude Code and Codex. The server runs `python -m hooks.mcp` and is registered automatically during `agentihooks init`.
 
-See [Server Startup](startup.md) for deferred stdio loading, first call behavior,
-configuration examples and troubleshooting.
-Its [measured idle memory](startup.md#measured-idle-memory) section records the
-before and after cohorts, read only inspection and limits of the comparison.
+See [Server Startup](startup.md) for who starts the server, configuration
+examples, memory and troubleshooting.
 
 ## Categories
 
@@ -23,6 +21,7 @@ before and after cohorts, read only inspection and limits of the comparison.
 | **Scheduler** | `timer_add`, `timer_list`, `timer_cancel`, `stopwatch_start`, `stopwatch_stop`, `stopwatch_show`, `cron_add`, `cron_list`, `cron_remove` — deliver a message once, when a stopwatch crosses its limit, or on a cron expression; `target` is `fleet` (a broadcast), `swarm` (one inbox item per live agent of the swarm in `name`), `seat` or `session` (an inbox item to `name`). On a shared network server a caller passes `agent_name` or `session_id` so its schedule has an owner and a swarm firing skips it. The same commands run as `agentihooks timer`, `agentihooks stopwatch` and `agentihooks cron` |
 | **Recall** | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
 | **Doctrine** | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](../reference/progressive-disclosure.md). Pass the rendered home explicitly on network transports. |
+| **Disclosure** | `doctrine_lookup`, `resource_list`, `resource_read`, `prompt_get`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
 
 > Earlier releases shipped generic cloud-utility categories (aws, email, storage, database, compute, observability, utilities). These were removed; only the agentihooks-native categories above ship now. Releases before 2.14 registered the server as `hooks-utils`; `agentihooks init` replaces that entry.
 
@@ -49,6 +48,70 @@ The same calls run in a shell as `agentihooks recall search|get|timeline|sources
 
 ---
 
+## Disclosure
+
+The server serves the profile home that the caller's request names, and nothing of any other home. A caller whose
+harness sends no home, such as Copilot, sees no document, skill or prompt here; it passes `home` to
+`doctrine_read`, `doctrine_index` and `doctrine_lookup`.
+
+The home a request names is a claim that any local process can make, in a header or as `home`. It chooses which
+doctrine is shown and protects no secret.
+
+| Address | Content |
+|---------|---------|
+| `doctrine://docs/{id*}{?offset,limit,etag}` | One document, a group such as a manifesto, or a citation. `offset` and `limit` count characters. With the `etag` you hold, an unchanged document comes back empty and marked `agentihooks/not-modified` |
+| `doctrine://assets/<document id>/<asset>` | A template the document's [sidecar](../reference/progressive-disclosure.md#describing-sections-in-a-sidecar) names |
+| `skill://<name>/<file>` | Every file of every skill of the home; `skill://<name>/_manifest` lists them with their digests |
+
+- A `#` in an id is written `%23` in an address: `doctrine://docs/CI-MANIFESTO%232.1`.
+- Each listed document carries its etag, size, place, group, digest and triggers in its metadata, and the `id` of the
+  address completes as you type.
+- A document or template longer than 80,000 characters comes in parts, each naming the next offset. A skill file always
+  comes whole, so that it matches its digest.
+- A skill whose `SKILL.md` breaks the Agent Skills specification is left out and named in the hooks log.
+
+| Tool | Returns |
+|------|---------|
+| `doctrine_lookup(words, limit, home)` | `matches`: the closest documents with id and description, ranked as `agentihooks doctrine lookup` ranks them. Claude Code always loads it and `doctrine_read` |
+| `resource_list(prefix, page)` | `resources`: addresses and descriptions, fifty to a page |
+| `resource_read(uri, offset)` | `text`: at most 40,000 characters, with `next_offset` when there is more |
+| `prompt_get(name, arguments)` | `text`: one prompt filled in; without a name, `prompts` lists them |
+| `doctrine_brief(words)` | `brief`: at most 400 characters on the three closest documents, and their ids as `sources` |
+
+The prompts `release`, `audit`, `handoff` and `swarm` carry one document of the home each, name the related ones and
+link their templates. A prompt whose document the home does not hold is not listed and not answered. Each takes an
+optional `request`.
+
+The server greets a caller with the `instructions` of its home's sidecar, else with those of the package.
+
+### Changes on disk
+
+One watcher in the server looks at the homes last asked for every 15 seconds. When one changed, the server reads it
+again and reports changed lists to clients that listen for them. Other clients see a `notice` with the time of the
+change in later answers of the doctrine tools.
+
+### A brief from a model
+
+`doctrine_brief` is not served unless `AGENTIHOOKS_DOCTRINE_SAMPLER` names a model; see
+[Configuration](../reference/configuration.md). `borrow_caller_model` asks the calling client for its model and is
+refused by a client that lends none. The shared server keeps no session by default, so it refuses every caller there
+until `MCP_STATELESS_HTTP` is `false`.
+
+## Limits and visibility
+
+- An answer of a tool is cut at 80,000 characters and says so. Lists come in pages of 50.
+- Each caller may send 20 requests a second, with a burst of 200.
+- A failed request leaves its method, component, kind of failure and duration in the hooks log, never an argument or
+  a message.
+- A component tagged `role:<name>` or `connector:<name>` is listed, read and called only by callers whose home was
+  rendered for that role or has that connector. This chooses what is shown; it authorizes nothing.
+  Nothing the package serves carries a tag today; the rule is there for connectors.
+- `condition_set` and `condition_clear` are marked destructive. With `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION=true` they
+  also carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the
+  call where no user can answer.
+
+---
+
 ## Filtering categories
 
 By default, all categories load. Use `MCP_CATEGORIES` to restrict:
@@ -60,7 +123,7 @@ MCP_CATEGORIES=channels python -m hooks.mcp
 Valid values (comma-separated):
 
 ```
-channels, enforcement, conditions, scheduler, recall, doctrine
+channels, enforcement, conditions, scheduler, recall, sessions, culture, agents, plans, doctrine, disclosure, workflows
 ```
 
 Setting `MCP_CATEGORIES=all` (the default) loads every category.
@@ -69,14 +132,12 @@ An unknown category is skipped with a warning on stderr; if every requested cate
 
 ## Transport
 
-stdio by default: Claude Code spawns one server process per session. Where a
-policy filters stdio MCP servers out of the client, `MCP_TRANSPORT` switches
-`agentihooks` to `sse` or `streamable-http` and `agentihooks init` runs it as a
-daemon instead. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
+One server per machine answers every session over HTTP; `agentihooks init` starts
+it and registers its url in each harness. See [MCP Transport]({{ site.baseurl }}/hooks/mcp-transport/).
 
 Two consequences of one process serving every session:
 
-- `channel_acknowledge` needs an explicit `session_id`, because no environment
-  lookup can identify the caller. SessionStart names it for each session.
-- `MCP_CATEGORIES` becomes machine-wide. Per-profile tool subsetting is
-  stdio-only, since a url entry in `~/.claude.json` carries no `env` block.
+- The server reads who calls from the request, not from its environment. Pass
+  `session_id` to `channel_acknowledge`; SessionStart names it for each session.
+- `MCP_CATEGORIES` is machine-wide, since a url entry in `~/.claude.json` carries
+  no `env` block.

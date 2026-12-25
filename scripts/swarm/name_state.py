@@ -34,6 +34,10 @@ def shared_store(client: Any) -> StateStore:
     return _OPENED[BUCKET]
 
 
+def forget() -> None:
+    _OPENED.clear()
+
+
 def value(entry: StateEntry | None) -> Any:
     if entry is None:
         return MISSING
@@ -57,8 +61,9 @@ class NameState:
         self.legacy = redis if state.backend(bucket=BUCKET) == "redis" else None
 
     def watched(self, legacy_key: str) -> list[str]:
-        """The Redis keys a transaction watches to see a registry key change, its legacy key and the store."""
-        return [legacy_key, *([self.shared.watch_key] if self.legacy is not None else [])]
+        """The Redis keys a transaction watches to see a registry key change, its legacy key and the store; none on the
+        bus, where revisions covers them."""
+        return [legacy_key, self.shared.watch_key] if self.legacy is not None else []
 
     def revisions(self, *pairs: tuple[str, str]) -> tuple[int, ...]:
         """The store revisions of registry keys a Redis watch cannot see, 0 for a missing key; empty on the Redis
@@ -76,11 +81,19 @@ class NameState:
         return RedisStateStore(reader, BUCKET), reader
 
     def get(self, kind: str, part: str, legacy: Callable[[Any], Any], reader: Any = None) -> Any:
+        return self.read(kind, part, legacy, reader)[0]
+
+    def read(
+        self, kind: str, part: str, legacy: Callable[[Any], Any], reader: Any = None
+    ) -> tuple[Any, tuple[int, ...]]:
+        """The value of a registry key and, from the same read, what revisions gives for it."""
         shared, client = self.views(reader)
-        found = value(shared.get(state_key(kind, part)))
+        entry = shared.get(state_key(kind, part))
+        revisions = () if self.legacy is not None else (0 if entry is None else entry.revision,)
+        found = value(entry)
         if found is MISSING:
-            return legacy(client) if client is not None else None
-        return found
+            found = legacy(client) if client is not None else None
+        return found, revisions
 
     def get_many(self, kind: str, parts: list[str], legacy: Callable[[Any, list[str]], list[Any]]) -> list[Any]:
         """legacy takes the client and the parts the store lacks, and answers their values in that order."""

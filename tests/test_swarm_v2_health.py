@@ -44,18 +44,18 @@ class Controller:
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
 def store(server, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     clock = Clock()
     monkeypatch.setattr("time.time", clock)
-    found = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    found = RedisStore(StoreDouble(server))
     found.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
     found.clock = clock
     return found
@@ -129,7 +129,7 @@ def test_a_dependency_reports_its_last_successful_check(store, server):
     store.clock.ms += 50
     redis = checker.diagnose()["dependencies"]["redis"]
     assert (redis["state"], redis["checked_at_ms"], redis["last_ok_at_ms"]) == ("unavailable", NOW + 50, NOW)
-    assert redis["reason"].startswith("ConnectionError: ")
+    assert redis["reason"].startswith("StoreGone: ")
 
 
 def test_the_brain_is_probed_at_most_once_per_interval(store):

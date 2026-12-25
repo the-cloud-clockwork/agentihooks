@@ -1,0 +1,20 @@
+{
+  "id": "hive-two-pods",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-08-chart",
+  "behaviour": "A hive with workers.members 2 runs as a StatefulSet of two pods with fixed names that update one after the other, each with its own home and tmp folder and half of the hive's CPU and memory, behind a PodDisruptionBudget that keeps one pod; members 1, the default, renders the one pod Deployment unchanged. The rollout gate reads a statefulsets/NAME worker by its update revision, wants every pod of it on that revision, tells a new pod under an old name by its uid, never restamps or unpauses it, and holds the shared lease 5400 seconds with an acquire wait of 7200 for two pods.",
+  "seam": "deploy/helm/agentihooks-swarm/templates/worker-hive.yaml workers.members, deploy/helm/agentihooks-swarm/templates/hive-rollout.yaml, scripts.hive.rollout.probe_reading, scripts.hive.rollout.acquire, scripts.hive.rollout.keep, scripts.hive.rollout.unpause_restamped, scripts.feature_checks.rollout_two_pods.waits_for_both",
+  "tests": [
+    "tests/hive/test_rollout.py::test_a_two_pod_hive_frees_the_lease_only_once_both_pods_serve",
+    "tests/hive/test_rollout.py::test_a_pod_of_two_that_changes_in_the_start_probe_keeps_the_lease",
+    "tests/hive/test_rollout.py::test_the_first_reading_of_two_pods_wants_both_on_the_new_revision",
+    "tests/hive/test_rollout.py::test_an_update_of_two_pods_starts_a_cool_off_although_the_names_stay",
+    "tests/hive/test_rollout.py::test_a_two_pod_hive_is_never_restamped_or_unpaused",
+    "tests/hive/test_rollout.py::test_a_two_pod_hive_holds_the_lease_for_both_pods_and_waits_as_much_longer",
+    "tests/hive/test_rollout.py::test_the_acquire_hook_reads_its_lease_length_from_its_arguments",
+    "tests/hive/test_rollout_two_pods.py::test_the_registered_two_pod_check_passes_on_the_gate_as_it_is",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_a_pod_of_the_old_release_frees_the_lease",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_the_lease_is_as_short_as_for_one_pod",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_the_gate_never_frees_the_lease"
+  ]
+}

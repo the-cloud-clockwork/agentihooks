@@ -8,6 +8,7 @@ from contextvars import ContextVar
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
+from scripts.events.config import on_records
 from scripts.hive import registry
 from scripts.swarm.keyspace import ROOT
 
@@ -23,7 +24,7 @@ def member(environ: Mapping[str, str] | None = None) -> str:
 
     env = os.environ if environ is None else environ
     own = env.get("AGENTIHOOKS_HIVE_ID")
-    if env.get("AGENTIHOOKS_SWARM_STORE") == "records":
+    if on_records(env):
         ledger_link: Any = import_module("scripts.swarm_ledger.ledger_link")
         joined_as = env.get("AGENTIHOOKS_HIVE_URL") or env.get("AGENTIHOOKS_HIVE_REDIS_URL")
         return own if own and joined_as and not ledger_link.local_mode(env) else ""
@@ -42,14 +43,30 @@ def host(redis: "Redis", slug: str, name: str) -> str:
     if not hosts:
         return ""
     store = RedisStore(redis)
-    placed = (
-        redis.hget(store.key(slug, "hosts"), name)
-        if os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
-        else None
-    )
+    placed = redis.hget(store.key(slug, "hosts"), name) if _projected() else None
     if placed is None:
         placed = store.execution_registry.hive(slug, name)
     return placed if placed in hosts else ""
+
+
+def hosts(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+    """``host`` of each of ``names``, with the host projection read in one call."""
+    from scripts.swarm import hash_pages
+    from scripts.swarm.store import RedisStore
+
+    found = joined(redis)
+    if not found:
+        return dict.fromkeys(names, "")
+    store = RedisStore(redis)
+    placed = hash_pages.picked(redis, store.key(slug, "hosts"), names) if _projected() else {}
+    for name in names:
+        if name not in placed:
+            placed[name] = store.execution_registry.hive(slug, name)
+    return {name: placed[name] if placed[name] in found else "" for name in names}
+
+
+def _projected() -> bool:
+    return os.getenv("SWARM_HOST_PROJECTION_ENABLED", "true").strip().lower() not in {"false", "0", "no", "off"}
 
 
 def joined(redis: "Redis") -> list[str]:
@@ -83,3 +100,10 @@ def one_pass() -> Iterator[None]:
 def readings(redis: "Redis", slug: str, name: str) -> str:
     """The key prefix of name's session readings in slug."""
     return f"{root(member() or host(redis, slug, name))}:swarm"
+
+
+def all_readings(redis: "Redis", slug: str, names: list[str]) -> dict[str, str]:
+    """``readings`` of each of ``names``, with their hosts read in one call."""
+    own = member()
+    placed = dict.fromkeys(names, own) if own else hosts(redis, slug, names)
+    return {name: f"{root(placed[name])}:swarm" for name in names}

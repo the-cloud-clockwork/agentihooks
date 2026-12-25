@@ -1,4 +1,4 @@
-"""Project bridge — repo discovery, the repo skills root, and the rules banner."""
+"""Project bridge — repo discovery and the repo skills root it links for Codex."""
 
 import os
 import subprocess
@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from hooks.context import project_bridge
+from hooks.targets import emitter
 
 
 def _git(*args, cwd):
@@ -98,112 +99,23 @@ class TestSkillsRoot:
         assert "/.agents/" in (repo / ".git" / "info" / "exclude").read_text()
 
 
-class TestBanner:
-    def test_rules_in_sorted_order_under_the_hard_floor_header(self, repo, monkeypatch):
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        banner = project_bridge.build_banner(repo)
-        assert banner.startswith("RULES IMPORTANT!! (HARD FLOOR) !!")
-        assert banner.index("a-first.md") < banner.index("b-second.md")
-        assert "first body" in banner and "second body" in banner
-
-    def test_project_memory_appended_last(self, repo, tmp_path, monkeypatch):
-        mem = tmp_path / "MEMORY.md"
-        mem.write_text("remembered fact")
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: mem)
-        banner = project_bridge.build_banner(repo)
-        assert banner.index("--- project memory ---") > banner.index("b-second.md")
-        assert "remembered fact" in banner
-
-    def test_empty_repo_yields_no_banner(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        root = tmp_path / "empty"
-        (root / ".claude").mkdir(parents=True)
-        assert project_bridge.build_banner(root) == ""
-
-    def test_readme_is_not_a_rule(self, repo, monkeypatch):
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        (repo / ".claude" / "rules" / "README.md").write_text("not a rule")
-        assert "not a rule" not in project_bridge.build_banner(repo)
-
-    def test_budget_truncates_with_a_trailer(self, repo, monkeypatch):
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        full = project_bridge.build_banner(repo)
-        budget = len(full.encode()) - 20
-        banner = project_bridge.build_banner(repo, budget=budget)
-        assert "second body" not in banner
-        assert banner.startswith("RULES IMPORTANT!! (HARD FLOOR) !!")
-        assert "TRUNCATED" in banner
+@pytest.mark.feature("codex-repo-skills-link")
+@pytest.mark.parametrize(("target", "linked"), [("claude", False), ("codex", True), ("copilot", False)])
+def test_only_codex_gets_the_skills_link_and_no_target_gets_text(
+    target: str, linked: bool, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+    emitter.drain()
+    project_bridge.link_repo_skills(str(repo))
+    assert (repo / ".agents" / "skills").is_symlink() is linked
+    assert capsys.readouterr().out == ""
+    assert emitter.drain_blocks() == []
 
 
-class TestInjection:
-    def test_injects_once_and_skips_compression(self, repo, monkeypatch):
-        monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        calls = []
-        monkeypatch.setattr(
-            project_bridge,
-            "inject_context",
-            lambda content, also_log=True, skip_compression=False: calls.append((content, skip_compression)),
-        )
-        project_bridge.inject_project_context(str(repo))
-        assert len(calls) == 1
-        content, skip_compression = calls[0]
-        assert skip_compression is True
-        assert "first body" in content
-
-    def test_silent_outside_a_claude_repo(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
-        calls = []
-        monkeypatch.setattr(
-            project_bridge,
-            "inject_context",
-            lambda *a, **k: calls.append(a),
-        )
-        bare = tmp_path / "bare"
-        bare.mkdir()
-        project_bridge.inject_project_context(str(bare))
-        assert calls == []
-
-
-class TestTargetGates:
-    def test_claude_is_a_noop_it_loads_the_tree_itself(self, repo, monkeypatch):
-        monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-        calls = []
-        monkeypatch.setattr(project_bridge, "inject_context", lambda *a, **k: calls.append(a))
-        project_bridge.inject_project_context(str(repo))
-        assert calls == []
-        assert not (repo / ".agents").exists()
-
-    def test_copilot_injects_without_the_skills_link(self, repo, monkeypatch):
-        monkeypatch.setenv("AGENTIHOOKS_TARGET", "copilot")
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        calls = []
-        monkeypatch.setattr(
-            project_bridge,
-            "inject_context",
-            lambda content, also_log=True, skip_compression=False: calls.append(content),
-        )
-        project_bridge.inject_project_context(str(repo))
-        assert len(calls) == 1 and "first body" in calls[0]
-        # copilot scans .claude/skills itself — a second root would be noise.
-        assert not (repo / ".agents").exists()
-
-    def test_codex_injects_and_links(self, repo, monkeypatch):
-        monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
-        monkeypatch.setattr(project_bridge, "_memory_file", lambda _root: None)
-        monkeypatch.setattr(project_bridge, "inject_context", lambda *a, **k: None)
-        project_bridge.inject_project_context(str(repo))
-        assert (repo / ".agents" / "skills").is_symlink()
-
-
-class TestMemoryResolution:
-    def test_memory_path_follows_the_claude_project_encoding(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(Path, "home", classmethod(lambda _cls: tmp_path))
-        from hooks.context.broadcast import encode_cwd
-
-        root = tmp_path / "dev" / "thing"
-        root.mkdir(parents=True)
-        mem = tmp_path / ".claude" / "projects" / encode_cwd(str(root)) / "memory"
-        mem.mkdir(parents=True)
-        (mem / "MEMORY.md").write_text("x")
-        assert project_bridge._memory_file(root) == mem / "MEMORY.md"
+@pytest.mark.feature("codex-repo-skills-link")
+def test_a_folder_outside_a_claude_repo_gets_no_link(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    project_bridge.link_repo_skills(str(bare))
+    assert list(bare.iterdir()) == []

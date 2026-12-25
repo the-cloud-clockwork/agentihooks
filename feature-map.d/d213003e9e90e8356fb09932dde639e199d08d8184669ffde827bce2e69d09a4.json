@@ -1,0 +1,14 @@
+{
+  "id": "release-tags-once-per-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "A tick pass reads the release tags of a repository from GitHub once for all its steps; a failed read is asked again in the same pass, the direct lookup behind the release notice and alert always asks, and outside a pass every read asks.",
+  "seam": "scripts.swarm.release_wait.tags, scripts.hive.scope.one_pass, scripts.swarm.cli.run_tick",
+  "tests": [
+    "tests/swarm/test_release_wait.py::test_the_checkers_of_one_pass_read_the_tags_of_a_repository_once",
+    "tests/swarm/test_release_wait.py::test_the_tags_of_two_repositories_are_kept_apart_in_one_pass",
+    "tests/swarm/test_release_wait.py::test_a_failed_tag_read_is_asked_again_in_the_same_pass",
+    "tests/swarm/test_release_wait.py::test_outside_a_pass_every_tag_read_asks_again",
+    "tests/swarm/test_release_wait.py::test_the_tick_pass_opens_the_shared_tag_read"
+  ]
+}

@@ -1,0 +1,161 @@
+"""The quota banner goes out when a quota window enters another band, and stays silent inside one."""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hooks import hook_manager
+from hooks.context import quota_refresh, quota_usage
+
+pytestmark = pytest.mark.unit
+
+SID = "band-session"
+
+
+@pytest.fixture(autouse=True)
+def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(quota_usage, "_router_reading", lambda: None)
+    return tmp_path / "quota_policy"
+
+
+def _read(week_left: float, five_left: float | None = None, session: str = SID) -> None:
+    now = time.time()
+    windows: dict[str, Any] = {"seven_day": {"used_percentage": 100 - week_left, "resets_at": now + 86_400}}
+    if five_left is not None:
+        windows["five_hour"] = {"used_percentage": 100 - five_left, "resets_at": now + 3_600}
+    quota_usage.record_rate_limits(session, windows, {})
+
+
+def _told(week_left: float, five_left: float | None = None, session: str = SID) -> bool:
+    _read(week_left, five_left, session)
+    return quota_usage.banner_on_change(session) is not None
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_the_same_band_stays_silent_after_the_first_banner() -> None:
+    assert _told(75)
+    assert [_told(left) for left in (75, 70, 61, 60)] == [False] * 4
+
+
+@pytest.mark.parametrize(("above", "below"), [(60, 59), (40, 39), (10, 9), (5, 4)])
+@pytest.mark.feature("quota-banner-by-band")
+def test_each_level_starts_a_band_in_both_directions(above: float, below: float) -> None:
+    assert _told(above) and _told(below)
+    assert not _told(below)
+    assert _told(above)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_either_window_can_change_the_band() -> None:
+    assert _told(80, 80)
+    assert _told(80, 30)
+    assert _told(30, 30)
+    assert not _told(30, 30)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_reading_without_a_window_keeps_what_was_told_of_it() -> None:
+    assert _told(80, 30)
+    assert not _told(80)
+    assert not _told(80, 30)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_the_banner_names_no_cadence() -> None:
+    _read(75)
+    banner = quota_usage.banner_on_change(SID)
+    assert banner is not None and "7D REMAINING: 75%" in banner and "Shown every" not in banner
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_no_reading_tells_nothing_and_uses_up_nothing() -> None:
+    assert quota_usage.banner_on_change(SID) is None
+    assert _told(75)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_each_session_is_told_on_its_own() -> None:
+    assert _told(75) and _told(75, session="other")
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_compaction_tells_the_band_once_more() -> None:
+    assert _told(75)
+    hook_manager.on_pre_compact({"session_id": SID})
+    assert _told(75) and not _told(75)
+
+
+@pytest.mark.feature("quota-banner-by-band")
+def test_the_record_leaves_with_the_session_and_with_age(folder: Path) -> None:
+    assert _told(75) and _told(75, session="old")
+    quota_usage.clear_session_state(SID)
+    assert [path.stem for path in folder.glob("*.band")] == ["old"]
+    quota_refresh.sweep(time.time() + quota_refresh.KEEP_S + 60)
+    assert list(folder.glob("*.band")) == []
+
+
+@pytest.fixture
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks import config
+    from hooks.targets import emitter
+
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    monkeypatch.setattr(emitter, "_forced", True)
+    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
+        monkeypatch.setattr(config, flag, False)
+    monkeypatch.setattr(config, "SECRETS_MODE", "off")
+    monkeypatch.setattr(config, "QUOTA_USAGE_INJECTION_ENABLED", True)
+
+
+def _tool_call(capsys: pytest.CaptureFixture[str], **fields: str) -> str:
+    hook_manager.on_pre_tool_use({"session_id": SID, "tool_name": "Unknown", "tool_input": {}, **fields})
+    out = capsys.readouterr().out
+    return json.loads(out)["hookSpecificOutput"].get("additionalContext", "") if out.strip() else ""
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_tool_call_tells_only_a_new_band(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, None))
+    _read(75)
+    assert ["REMAINING" in _tool_call(capsys) for _ in range(6)] == [True, *[False] * 5]
+    _read(39)
+    assert "7D REMAINING: 39%" in _tool_call(capsys)
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_sub_agent_call_does_not_use_up_the_banner_of_its_parent(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, None))
+    _read(75)
+    assert "REMAINING" not in _tool_call(capsys, agent_id="helper")
+    assert "REMAINING" in _tool_call(capsys)
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_policy_directive_goes_out_in_the_same_band(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, "HAND OFF NOW"))
+    _read(75)
+    assert all("HAND OFF NOW" in _tool_call(capsys) for _ in range(2))
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_prompt_in_the_same_band_is_silent(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr("hooks.common.inject_context", lambda text, **_options: seen.append(text))
+    _read(75)
+    hook_manager._prompt_quota_usage(SID)
+    hook_manager._prompt_quota_usage(SID)
+    assert len(seen) == 1 and "7D REMAINING: 75%" in seen[0]

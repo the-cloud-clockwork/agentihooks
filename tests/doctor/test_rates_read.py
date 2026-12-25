@@ -33,9 +33,9 @@ class Run:
 
 
 def fake_redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 def test_pull_reads_state_merge_time_lines_and_files():

@@ -1,0 +1,10 @@
+{
+  "id": "inbox-redirect-carries-unsent-wake",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-master-retire-inbox",
+  "behaviour": "A message redirected from one inbox world to another, between the controller's and a hive's, wakes its new receiver once, also when the hub had not sent its wake yet at the move.",
+  "seam": "scripts.inbox.store.InboxStore.redirect, scripts.hub.inbox_wake.InboxWake.flush",
+  "tests": [
+    "tests/hub/test_inbox_wake.py::test_a_redirect_into_another_world_wakes_its_new_receiver_once"
+  ]
+}

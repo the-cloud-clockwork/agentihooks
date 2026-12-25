@@ -54,6 +54,7 @@ class _Agent:
     pane_id: str
     conversation_id: str
     profile_decision: dict[str, Any]
+    launched_at: int = 0
 
 
 class _Ledger:
@@ -137,6 +138,8 @@ def test_an_agent_of_this_hive_keeps_an_emptied_claim(monkeypatch: pytest.Monkey
         ("eng", "working", {"state": "claimed"}, False),
         ("eng", "working", {"awaiting": "verify"}, True),
         ("eng", "working", {"awaiting": "verify", "claimed_by": "a"}, False),
+        ("eng", "working", {"awaiting": "fresh"}, True),
+        ("eng", "working", {"awaiting": "fresh", "claimed_by": "a"}, False),
         ("eng", "working", {"awaiting": "review"}, False),
         ("master", "working", {"state": "done"}, False),
         ("master", "finished", {"state": "done"}, True),

@@ -71,7 +71,7 @@ CONTROLS = {
 DOCTOR = {"doctor_start": ["start"], "doctor_stop": ["stop"]}
 DOCTOR_PHRASE = "rig doctor stop"
 AUTONOMY = ("manual", "assist", "delegate", "full")
-SCALING = ("auto", "manual")
+SCALING = ("auto", "manual", "quota")
 MAX_LOAD = 10.0
 MASTER_AGENTS = ("claude", "codex")
 MAX_NOTE = 500
@@ -156,12 +156,12 @@ def effort_refusal(slug: str, body: dict[str, Any]) -> str | None:
     """Why a set control's effort range is broken, or None; lane efforts outside it are lowered by the store."""
     if body.get("action") != "set" or not {"effort_min", "effort_max"} & set(body):
         return None
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
     try:
         config = server.swarm_store().config(slug)
-    except (swarm.store.SwarmError, RedisError):
+    except (swarm.store.SwarmError, StoreError):
         return None
     bounds = (body.get("effort_min", config.effort_min), body.get("effort_max", config.effort_max))
     return swarm.effort_range.refusal(bounds, {})

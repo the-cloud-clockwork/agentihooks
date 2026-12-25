@@ -19,7 +19,7 @@ from scripts.ci_lab.manifests import Actions, Fetcher, FetchRefused, FetchUnansw
 
 COMMIT = "c" * 40
 OTHER = "d" * 40
-COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?event=push&branch=dev&head_sha={COMMIT}"
+COMMIT_RUNS_PATH = f"actions/workflows/test.yml/runs?branch=dev&head_sha={COMMIT}"
 URL = "https://api.github.com/repos/example/repo/"
 HEADERS = {
     "Authorization": "Bearer fixture",
@@ -82,7 +82,7 @@ def github(
 ) -> FakeGitHub:
     """Return a fake API whose commit has the dev push runs, each with its artifacts and their archives."""
     fake = FakeGitHub()
-    fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{"id": run} for run in runs]}
+    fake.listings[COMMIT_RUNS_PATH] = {"workflow_runs": [{"id": run, "event": "workflow_dispatch"} for run in runs]}
     for run, found in artifacts.items():
         fake.listings[listed(run)] = {"artifacts": found}
     for number, data in archives.items():
@@ -120,6 +120,18 @@ def test_fetch_answers_the_packed_manifest_the_dev_push_tests_run_of_the_commit_
     fake = github([7], {7: [artifact(9)]}, {9: archive({"packed.json": packed(COMMIT)})})
     assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
     assert fake.asked == [COMMIT_RUNS_PATH, listed(7), zipped(9)]
+
+
+@pytest.mark.feature("lab-dev-manifest-fetch")
+def test_fetch_never_reads_a_fork_pull_request_run_from_a_branch_named_dev() -> None:
+    fake = github([7], {7: [artifact(9)]}, {9: archive({"packed.json": packed(COMMIT)})})
+    fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][0]["event"] = "pull_request"
+    assert manifests.fetch(fake, COMMIT) is None
+    assert fake.asked == [COMMIT_RUNS_PATH]
+    fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][:0] = [{"id": 6, "event": "pull_request"}]
+    fake.listings[COMMIT_RUNS_PATH]["workflow_runs"][1]["event"] = "push"
+    assert manifests.fetch(fake, COMMIT) == packed(COMMIT)
+    assert fake.asked == [COMMIT_RUNS_PATH, COMMIT_RUNS_PATH, listed(7), zipped(9)]
 
 
 @pytest.mark.feature("lab-dev-manifest-fetch")

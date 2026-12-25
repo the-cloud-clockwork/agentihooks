@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes, ci_runner_classes, ci_runner_trust
+from scripts.ci_lab import executors
 from tests.carried_jobs import carried
 
 pytestmark = pytest.mark.unit
@@ -19,6 +20,7 @@ DOCKERFILE = ROOT / "docker/ci-lab/Dockerfile"
 SMOKE = ROOT / "docker/ci-lab/smoke.sh"
 WORKFLOW = ROOT / ".github/workflows/ci-lab-image.yml"
 IMAGE = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
+VENV_DIGEST = "cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1"
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "$DOCKER_LOG"
 case " $* " in *" -i "*) cat >> "$DOCKER_STDIN" ;; esac
@@ -28,10 +30,11 @@ START_RUN = (
     "run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges "
     "--memory 8g --tmpfs /work:mode=0777 --tmpfs /tmp:mode=1777 "
     "-e CI_LAB_SCHEDULER_URL=http://127.0.0.1:9 -e CI_LAB_SLOTS=1 -e CI_LAB_GIT_MIRROR=/cache/git/agentihooks.git "
-    "-e UV_CACHE_DIR=/cache/uv -e CI_LAB_WORK_ROOT=/work -e CI_LAB_MANIFEST=/work/manifest.json "
+    "-e UV_CACHE_DIR=/cache/uv -e CI_LAB_WORK_ROOT=/work "
     "-e CI_LAB_FLAKES=/work/flakes.jsonl -e CI_LAB_MUTATION_CACHE=/work/mutation-cache -e CI_LAB_KILLERS=/work/killers "
     "-e CI_LAB_MUTATION_BUDGET=1800 -e CI_LAB_MUTATION_CAP=1 --entrypoint bash worker:candidate -s"
 )
+UNIT_PATH = "PATH=/opt/agentihooks-venv/bin:/usr/local/bin:/bin:/usr/bin"
 LEASE_LINE = 'echo "ci-lab worker: lease call failed, retrying in 1s: URLError()" >&2\n'
 EMPTIES = (
     'chmod -R u+rwx "$CI_LAB_WORK_ROOT"\n'
@@ -103,9 +106,15 @@ def test_the_venv_installs_against_the_lock_whose_digest_it_records() -> None:
     (install,) = _runs_as("runner")
     assert "--constraint .github/test-requirements.lock --excludes .github/test-excludes.txt" in install
     assert '"agentihooks[dev,all] @ file://$(ls /tmp/agentihooks-wheel/agentihooks-*.whl)"' in install
-    recorded = "sha256sum .github/test-requirements.lock | cut -d ' ' -f 1 > /opt/agentihooks-venv/lockfile.sha256"
+    recorded = f"{VENV_DIGEST} > /opt/agentihooks-venv/lockfile.sha256"
     assert recorded in install
     assert install.index("--constraint .github/test-requirements.lock") < install.index(recorded)
+
+
+@pytest.mark.feature("test-install-inputs-cache-keys")
+def test_the_baked_marker_and_the_smoke_digest_are_the_digest_a_unit_selects_its_venv_by() -> None:
+    printed = subprocess.run(["bash", "-c", VENV_DIGEST], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert printed.strip() == executors.lockfile_digest(ROOT)
 
 
 def test_the_build_context_carries_the_lock_the_digest_names() -> None:
@@ -155,6 +164,47 @@ def test_the_image_checks_refuse_an_image_that_still_has_sudo(tmp_path: Path) ->
     result = subprocess.run(["bash", "-s"], input=checks, env=env, capture_output=True, text=True, check=False)
     assert result.returncode == 1
     assert result.stderr == "sudo is still installed\n"
+
+
+def _tool_checks(tmp_path: Path, installed: tuple[str, ...]) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    assert _smoke(tmp_path, "worker:candidate", "ab12").returncode == 0
+    checks = (tmp_path / "docker.stdin").read_text().split("/usr/bin/tini --version\n")[1]
+    script = checks.split('if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)"')[0]
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for name in ("bash", "touch"):
+        (tools / name).symlink_to(f"/usr/bin/{name}")
+    log = tmp_path / "tools.log"
+    for name in installed:
+        tool = tools / name
+        tool.write_text(f'#!/usr/bin/env bash\nset -e\ntouch "$HOME/written"\necho "{name} $* $HOME" >> "{log}"\n')
+        tool.chmod(0o755)
+    assert script.count(UNIT_PATH) == 1
+    script = script.replace(UNIT_PATH, f"PATH={tools}")
+    env = {**os.environ, "HOME": "/proc", "TMPDIR": str(tmp_path)}
+    result = subprocess.run(
+        ["bash", "-s"], input=f"set -euo pipefail\n{script}", env=env, capture_output=True, text=True, check=False
+    )
+    return result, log.read_text().splitlines() if log.exists() else []
+
+
+@pytest.mark.feature("lab-worker-image-holds-the-static-tools")
+def test_the_image_checks_run_semgrep_and_helm_with_a_writable_temporary_home(tmp_path: Path) -> None:
+    result, calls = _tool_checks(tmp_path, ("semgrep", "helm"))
+    assert result.returncode == 0, result.stderr
+    ran = [call.rsplit(" ", 1) for call in calls]
+    assert [command for command, _ in ran] == ["semgrep --version", "helm version"]
+    assert {Path(home).parent for _, home in ran} == {tmp_path}
+
+
+@pytest.mark.feature("lab-worker-image-holds-the-static-tools")
+@pytest.mark.parametrize(("installed", "missing"), [(("helm",), "semgrep"), (("semgrep",), "helm")])
+def test_the_image_checks_refuse_an_image_without_semgrep_or_helm(
+    tmp_path: Path, installed: tuple[str, ...], missing: str
+) -> None:
+    result, _ = _tool_checks(tmp_path, installed)
+    assert result.returncode == 127
+    assert missing in result.stderr
 
 
 def test_the_smoke_stops_when_the_self_test_fails(tmp_path: Path) -> None:
@@ -317,8 +367,7 @@ def test_the_image_job_smokes_the_candidate_before_it_publishes_dev_and_the_shor
     assert guard["if"] == release["if"] == "github.event_name == 'release'"
     assert login["uses"] == "docker/login-action@v3"
     assert '--file docker/ci-lab/Dockerfile --tag "$CANDIDATE" .' in build["run"]
-    digest = "$(sha256sum .github/test-requirements.lock | cut -d ' ' -f 1)"
-    assert smoke["run"] == f'bash docker/ci-lab/smoke.sh "$CANDIDATE" "{digest}"'
+    assert smoke["run"] == f'bash docker/ci-lab/smoke.sh "$CANDIDATE" "$({VENV_DIGEST})"'
     assert "if" not in smoke
     assert publish["if"] == "github.ref == 'refs/heads/dev'"
     env = {**_fake_docker(tmp_path), "IMAGE": IMAGE, "CANDIDATE": "candidate", "GITHUB_SHA": "123456789abcdef"}

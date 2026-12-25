@@ -1,17 +1,19 @@
 import hashlib
 import json
+import logging
 import os
 import threading
 import uuid
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import Callable, Generator, Iterable, Mapping
+from concurrent.futures import Executor, Future
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Protocol
 
 from .entry import Entry
 from .fragments import document  # pyright: ignore[reportUnknownVariableType]
 
-BEHIND = 8
+behind = 8
 
 
 class Kept(Protocol):
@@ -21,7 +23,7 @@ class Kept(Protocol):
     def generation(self) -> int: ...
 
     @property
-    def text(self) -> str: ...
+    def pieces(self) -> Iterable[str]: ...
 
 
 def folder(environ: Mapping[str, str]) -> Path:
@@ -49,17 +51,36 @@ def read(file: Path, generation: int) -> tuple[int, Entry] | None:
     return held, Entry(held, None, fragments.value, fragments)
 
 
-def write(file: Path, generation: int, text: str) -> None:
+def write(file: Path, generation: int, text: Iterable[str]) -> None:
+    """Replace file with generation and the pieces of text once every piece is stored; a cut write changes nothing."""
     staged = file.with_name(file.name + uuid.uuid4().hex)
+    with suppress(OSError):
+        try:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(str(generation).encode() + b"\n")
+                stream.writelines(piece.encode() for piece in text)
+            os.replace(staged, file)
+        finally:
+            with suppress(OSError):
+                staged.unlink()
+
+
+@contextmanager
+def saved_every(generations: int) -> Generator[None]:
+    """Within it this process saves a copy once it is this many generations old."""
+    global behind
+    before, behind = behind, generations
     try:
-        file.parent.mkdir(parents=True, exist_ok=True)
-        with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
-            stream.write(str(generation).encode() + b"\n")
-            stream.write(text.encode())
-        os.replace(staged, file)
-    except OSError:
-        with suppress(OSError):
-            staged.unlink()
+        yield
+    finally:
+        behind = before
+
+
+def failed(saved: Future[None]) -> None:
+    """Log the error a host copy operation behind a reply ended with."""
+    if error := saved.exception():
+        logging.getLogger(__name__).error("ledger host copy failed: %s", error, exc_info=error)
 
 
 class Copies:
@@ -69,8 +90,16 @@ class Copies:
         self.held = held
         self.database = database
         self.generations: dict[str, int] = {}
+        self.worker: Executor | None = None
         self._writes = threading.Lock()
         self._guard = threading.Lock()
+
+    def run(self, operation: Callable[..., None], *args: object) -> None:
+        """Run a save or drop now, or behind the earlier ones on the worker while this process has one."""
+        if self.worker is None:
+            operation(*args)
+        else:
+            self.worker.submit(operation, *args).add_done_callback(failed)
 
     def adopt(self, slug: str, generation: int) -> Entry | None:
         """The copy of the ledger when it is no newer than generation."""
@@ -82,16 +111,27 @@ class Copies:
         return copy[1]
 
     def keep(self, slug: str, entry: Kept, whole: bool) -> None:
-        """Store entry as the copy after a whole load, or once the copy is BEHIND generations old."""
+        """Store entry as the copy after a whole load, or once the copy is behind generations old. One with nothing to
+        store waits for no save of another thread."""
+        with self._guard:
+            saved = self.generations.get(slug, entry.generation)
+        if not whole and entry.generation - saved < behind:
+            return
         with self._writes:
             with self._guard:
                 previous = self.generations.get(slug, entry.generation)
             if entry.generation < previous:
                 return
-            if whole or entry.generation - previous >= BEHIND:
-                write(path(self.held, (self.database, slug)), entry.generation, entry.text)
+            if whole or entry.generation - previous >= behind:
+                write(path(self.held, (self.database, slug)), entry.generation, entry.pieces)
                 with self._guard:
                     self.generations[slug] = max(entry.generation, self.generations.get(slug, entry.generation))
 
     def drop(self, slug: str) -> None:
         path(self.held, (self.database, slug)).unlink(missing_ok=True)
+
+    def purge(self, slug: str) -> None:
+        """Drop the copy now, and again behind the queued saves, one of which could write it back."""
+        self.drop(slug)
+        if self.worker is not None:
+            self.run(self.drop, slug)

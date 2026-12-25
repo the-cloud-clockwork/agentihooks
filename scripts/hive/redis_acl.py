@@ -1,6 +1,6 @@
 """Redis ACL users for hive members, kept while members still talk Redis."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from scripts.swarm.keyspace import ROOT
@@ -15,26 +15,40 @@ class Refused(Exception):
 
 
 def _call[T](action: Callable[[], T]) -> T:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     try:
         return action()
-    except RedisError as exc:
+    except StoreError as exc:
         raise Refused(str(exc)) from exc
 
 
-def set_user(client, user: str, password_digest: str, categories, keys, channels) -> None:
+def set_user(
+    client: Any,
+    user: str,
+    password_digest: str,
+    categories: Iterable[str],
+    keys: Iterable[str],
+    channels: Iterable[str],
+    kept: Iterable[str] = (),
+) -> None:
+    """Reset user to the password with this digest and those with the kept digests."""
     _call(
         lambda: client.acl_setuser(
             user,
             enabled=True,
             reset=True,
-            hashed_passwords=[f"+{password_digest}"],
+            hashed_passwords=[f"+{digest}" for digest in dict.fromkeys((password_digest, *kept))],
             categories=categories,
             keys=keys,
             channels=channels,
         )
     )
+
+
+def password_digests(client: Any, user: str) -> list[str]:
+    held: dict[str, Any] | None = _call(lambda: client.acl_getuser(user))
+    return [*held["passwords"]] if held else []
 
 
 def regrant(client, user: str, categories, keys, channels) -> None:
@@ -82,11 +96,11 @@ def left(client: Any, user: str) -> bool:
 
 def save(client: Any) -> bool:
     """Whether a Redis answered; one without an ACL file has nothing to save."""
-    from redis.exceptions import ResponseError
+    from scripts.storage.errors import StoreRefused
 
     try:
         return _call(client.acl_save) is not None
     except Refused as exc:
-        if not isinstance(exc.__cause__, ResponseError) or NO_ACL_FILE not in str(exc):
+        if not isinstance(exc.__cause__, StoreRefused) or NO_ACL_FILE not in str(exc):
             raise
         return True

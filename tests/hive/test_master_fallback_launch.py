@@ -4,8 +4,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.hive.test_controller_launch import begin_placed, write_hive
 from tests.hive.test_controller_launch import setup as setup
-from tests.hive.test_controller_launch import write_hive
 
 
 def master(setup):
@@ -68,7 +68,7 @@ def test_master_admission_records_fallback_auth_and_ui_placement(setup):
 def order_on_a_slot(
     setup: Any, monkeypatch: pytest.MonkeyPatch, cap: int, held: int, forced: bool
 ) -> tuple[Any, list[Any]]:
-    """Send a front door master's launch order on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
+    """Place a front door master's start on a hive token slot with ``cap`` seats, ``held`` of them reserved."""
     from scripts.hive.launch import Selection
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
@@ -81,8 +81,8 @@ def order_on_a_slot(
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
     sent: list[Any] = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: sent.append(order))
-    return setup.launcher.send_order(request, selected, task), sent
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: sent.append(order))
+    return setup.launcher.start(request, selected, task), sent
 
 
 @pytest.mark.feature("forced-master-slot-reservation")
@@ -123,7 +123,7 @@ def test_an_acknowledged_and_ended_execution_keeps_its_placement_fallback(setup,
     request = SpawnRequest(setup.config, "eng", name, task)
     selected = replace(setup.launcher.select(setup.config, "eng", task), fallback=fallback)
     admitted = setup.launcher.admit(request, selected)
-    order = orders.LaunchOrder(
+    order = orders.Start(
         setup.config.slug,
         admitted.execution_id,
         admitted.generation,
@@ -281,7 +281,7 @@ def test_master_order_preserves_placement_health_through_the_consumer(setup, rou
     consumer = orders.Consumer(setup.store.redis, "remote", runtime)
 
     def consume(_):
-        assert consumer.poll() == 1
+        assert begin_placed(consumer) == 1
 
     setup.launcher.sleep = consume
     assert isinstance(setup.launcher, launch.HiveLaunch)
@@ -316,7 +316,7 @@ def test_a_master_fallback_order_hands_its_route_to_the_runtime_unchanged(
     selected = setup.launcher.select(request.config, lane, task)
     admitted = setup.launcher.admit(request, selected)
     assert admitted.desired_route_kind == ""
-    order = orders.LaunchOrder(
+    order = orders.Start(
         setup.config.slug,
         admitted.execution_id,
         admitted.generation,
@@ -544,7 +544,7 @@ def test_a_forced_master_order_hands_forced_to_the_hive_runtime(setup: Any, monk
     name = setup.store.next_name(setup.config.slug, "master")
     request = SpawnRequest(setup.store.config(setup.config.slug), "master", name, task)
     admitted = setup.launcher.admit(request, setup.launcher.select(request.config, "master", task))
-    order = orders.LaunchOrder(
+    order = orders.Start(
         setup.config.slug,
         admitted.execution_id,
         admitted.generation,
@@ -633,7 +633,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
 ) -> None:
     from scripts import session_bands
     from scripts.hive.launch import Selection
-    from scripts.hive.orders import LaunchOrder
+    from scripts.hive.orders import Start
     from scripts.swarm.capacity import Account
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
@@ -645,9 +645,9 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
-    sent: list[LaunchOrder] = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: sent.append(order))
-    setup.launcher.send_order(request, selected, task)
+    sent: list[Start] = []
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: sent.append(order))
+    setup.launcher.start(request, selected, task)
     assert [(order.slot, order.route_kind, order.hive) for order in sent] == [("account", "subscription", "remote")]
 
 
@@ -969,7 +969,7 @@ def test_a_front_door_successor_on_a_master_login_hive_starts_on_its_first_order
     consumer = orders.Consumer(setup.store.redis, "remote", runtime)
 
     def consume(_):
-        assert consumer.poll() == 1
+        assert begin_placed(consumer) == 1
 
     setup.launcher.sleep = consume
     outcome = setup.launcher.spawn(SpawnRequest(setup.config, "master", name, task))
@@ -977,8 +977,8 @@ def test_a_front_door_successor_on_a_master_login_hive_starts_on_its_first_order
     assert (outcome.value.account, outcome.value.route_kind) == ("login", "master-login")
     runtime.terminate.assert_not_called()
     assert LaunchSlots(setup.store.redis).counts() == {}
-    raw = setup.store.redis.hget(setup.store.key(setup.config.slug, "controller-launch-orders"), "master")
-    order = orders.LaunchOrder(**json.loads(raw))
+    raw = setup.store.redis.hget(setup.store.key(setup.config.slug, "controller-starts"), "master")
+    order = orders.Start(**json.loads(raw))
     assert (order.slot, order.route_kind) == ("login", "master-login")
 
 
@@ -992,7 +992,7 @@ def headless_front_door_order(setup, route=""):
     write_hive(setup, ui="no", excluded=[], master_login={"claude": "login"})
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     admitted = setup.launcher.admit(request, setup.launcher.select(setup.config, "master", task))
-    order = orders.LaunchOrder(
+    order = orders.Start(
         setup.config.slug,
         admitted.execution_id,
         admitted.generation,
@@ -1157,8 +1157,8 @@ def test_master_browser_wait_fits_the_launch_order_lifetime(setup, monkeypatch):
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     selected = setup.launcher.select(setup.config, "master", task)
     captured = []
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: captured.append(order))
-    setup.launcher.send_order(request, selected, task)
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: captured.append(order))
+    setup.launcher.start(request, selected, task)
     order = captured[0]
     assert order.expires_at - lease.now_ms(setup.store) >= chain.BUDGET.order_ttl_ms - 1000
     assert setup.store.redis.pttl(order.prompt_ref) >= chain.BUDGET.order_ttl_ms - 1000
@@ -1230,11 +1230,11 @@ def test_a_front_door_master_retry_leaves_a_full_native_login_for_a_subscription
         return reselect(request, accounts)
 
     monkeypatch.setattr(setup.launcher, "_reselect", bounded)
-    monkeypatch.setattr(setup.launcher, "answer", lambda request, order: "pending")
+    monkeypatch.setattr(setup.launcher, "wait", lambda order: "pending")
     request = SpawnRequest(setup.config, "master", setup.store.next_name(setup.config.slug, "master"), task)
     assert setup.launcher.spawn(request) == "pending"
     assert tries == [frozenset({"claude:native"})]
-    order = setup.launcher.orders_for("master")
+    order = setup.launcher.start_for("master")
     assert (order.slot, order.route_kind) == ("account", "subscription")
     records = sorted(setup.store.execution_registry.records("fixture"), key=lambda record: record.generation)
     assert [(record.account, record.state) for record in records] == [("native", "ended"), ("account", "launching")]

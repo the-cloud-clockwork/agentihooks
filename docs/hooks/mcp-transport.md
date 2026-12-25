@@ -5,69 +5,57 @@ parent: Hooks
 nav_order: 5
 ---
 
-# MCP Transport — stdio and network modes
+# MCP Transport
 {: .no_toc }
 
-AgentiHooks supports Claude Code and Codex. These configuration examples use Claude Code; Codex supports stdio and streamable HTTP, and skips SSE servers with a warning. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
+One `agentihooks` MCP server runs per machine and every Claude Code, Codex and Copilot session connects to it over HTTP. The examples here use Claude Code; Codex skips SSE servers with a warning. See [Codex MCP registration](../reference/CODEX-COMPAT.md#7-mcp-registration).
 
 1. TOC
 {:toc}
 
 ---
 
-## Why this exists
+## How it works
 
-Some Claude Code deployments filter **every stdio-transport MCP server** out of
-the client at load time. The server is never spawned, its tools never appear,
-and `claude mcp add` refuses new registrations regardless of transport. On such
-a machine `agentihooks` is simply absent, taking Fleet Command, enforcement and
-the brain tools with it.
+| | |
+|---|---|
+| Who starts the server | `agentihooks init`, a hive or a worker container; the harness only **connects** |
+| Processes | one, shared by every session |
+| Which Python | the one of the installed `agentihooks` command, never the environment the hooks run from |
+| Caller identity | read from each request, never from the server's own environment |
+| If nothing is running | no tools; run `agentihooks mcp start` |
 
-Network transports (`sse`, `streamable-http`) are not filtered, so `agentihooks`
-can run as a persistent server the client connects to instead of spawns.
+`agentihooks init` reads the same `~/.agentihooks/.env` the server does, so one
+edit drives the `~/.claude.json` entry, the systemd unit, and the running process
+together.
 
-**stdio remains the default.** Nothing below applies unless you opt in.
+**A machine that stored `MCP_TRANSPORT=stdio`** needs no edit: the value reads as
+`streamable-http`, and the next `agentihooks init` rewrites the entry. A session
+opened before that keeps the process it spawned until it ends.
 
-## The difference in one table
+**Init restarts the server only when something it runs changed.** Every session
+shares the process, so a restart cuts each call in flight. The server answers
+`GET /agentihooks/state` with its Python, transport and folder, and with the
+project modules it loaded, the package versions and the settings files that
+changed since it started. Init keeps a server whose answer matches the disk and
+restarts any other, one that does not answer included. A daemon that exits on
+startup is reported as `[WARN] Daemon did not start`, with the reason and
+`agentihooks mcp start` to retry. `agentihooks mcp restart` always restarts.
 
-| | stdio (default) | sse / streamable-http |
-|---|---|---|
-| Who starts the server | Claude Code **spawns** one per session | you run it; Claude Code **connects** |
-| Processes | one per session | one, shared by every session |
-| Caller identity | the process env — one process *is* one session | must be passed explicitly |
-| If nothing is running | Claude Code starts it | no tools |
+The server keeps no protocol session by default, so a session's next call after
+a restart simply works.
 
-That last row is the whole reason a network mode needs a persistent server:
-there is no "connect and it starts for you."
+### Which Python
 
-## Turning it on
-
-```bash
-echo 'MCP_TRANSPORT=streamable-http' >> ~/.agentihooks/.env
-agentihooks init
-```
-
-That is the whole procedure. `agentihooks init` reads the same
-`~/.agentihooks/.env` the daemon does, so one edit drives the `~/.claude.json`
-entry, the systemd unit, and the running process together.
-
-**Init always attempts a restart**, and reports the outcome. It has just
-rewritten the unit, the url and possibly the port, and a running process carries
-none of that, so the restart is unconditional — but success is not guaranteed. A
-daemon that exits on startup is reported as `[WARN] Daemon did not start`, with
-the reason and `agentihooks mcp start` to retry.
-
-Two costs worth knowing:
-
-- Every `agentihooks init` drops each live agentihooks connection for about a
-  second, including a re-run that changed nothing.
-- **This is machine-wide.** The install is global, so it interrupts every Claude
-  Code session on the box, not only the project you ran it from.
-
-Reverting is symmetric: remove the line (or set `MCP_TRANSPORT=stdio`) and
-re-run `agentihooks init`. The stdio entry is restored, the daemon is stopped and
-the unit removed, so a downgrade cannot leave a process serving a port nothing
-points at.
+The server, the Serena router, the inbox channel and the browser proxy need
+FastMCP 4 and MCP SDK 2. They run from the environment of the installed
+`agentihooks` command, which `agentihooks init` and `agentihooks deps sync` keep
+at the declared versions. The environment the hooks run from may be shared with
+other programs, so no hook loads an MCP package and that environment may keep an
+older one. The documented install into it therefore passes
+`--excludes scripts/packaging/hooks-env-excludes.txt`, and the venv guard refuses
+an install of agentihooks without it. Without an installed command, the server runs from the Python of the
+hooks.
 
 ### Which transport
 
@@ -81,8 +69,8 @@ installer emits the right one.
 
 | `MCP_TRANSPORT` | `~/.claude.json` entry |
 |---|---|
-| `sse` | `{"type": "sse", "url": "http://localhost:8642/sse"}` |
-| `streamable-http` | `{"type": "http", "url": "http://localhost:8642/mcp"}` |
+| `streamable-http` (default) | `{"type": "http", "url": "http://localhost:8642/mcp", "headers": {…}}` |
+| `sse` | `{"type": "sse", "url": "http://localhost:8642/sse", "headers": {…}}` |
 
 ### Spell the host `localhost`
 
@@ -101,33 +89,40 @@ all, and the failure is silent — it reads as "the server was never installed"
 rather than as a policy denial. `MCP_HOST` still overrides the default; setting
 it to the dotted quad on such a machine reintroduces the fault.
 
-## Caller identity — the part that changes how you use the tools
+## Caller identity
 
-Under stdio, Claude Code spawns one server process per session, so the process
-environment identifies the caller. Under a network transport one process serves
-every session and no environment lookup can tell callers apart.
+One process serves every session, so its own environment names whichever shell
+started it and never the caller. The server drops that identity at start and
+reads the caller from each request:
 
-One tool therefore takes an explicit `session_id`:
+| Source | Used for |
+|---|---|
+| A tool argument, such as `session_id` or `home` | always wins |
+| Request headers `x-agentihooks-*` | agent name, swarm, lane, task, profile, profile home, working folder, worker run and harness |
+| The process that opened the connection | the session id when no argument names it, the right to write a condition, the worker run flag, the session grant and the ledger token |
 
-- `channel_acknowledge`
+`agentihooks init` writes the headers as references, such as
+`${AGENTIHOOKS_SWARM:-}`. Claude Code expands them from the session's own
+variables, and Codex sends them through `env_http_headers`. Copilot expands no
+variable in a header, so its entry names only the harness and its tools ask for
+the argument.
 
-SessionStart injects a banner naming the session's own id so the agent can pass
-it. Under stdio the argument is optional and the environment is used as a
-fallback; under a network transport **the fallback is disabled entirely** and an
-omitted argument makes the call fail.
+A call that needs an identity and carries none is refused. An empty header or an
+unexpanded reference counts as none. Failing beats acting as the wrong agent.
 
-That refusal is deliberate. A daemon inherits `CLAUDE_CODE_SESSION_ID` from
-whatever shell started it, so consulting the environment there does not return
-"no idea" — it returns a real, unrelated session id and writes another agent's
-state. Failing beats acting as the wrong agent.
+**A header is a claim any local process can make**, so `condition_set` and
+`condition_clear` do not read one. The server finds the process at the other end
+of the loopback connection and asks whether it is a master session. When it finds
+none, for example on a machine without `/proc`, it refuses.
 
-Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress the banner.
+SessionStart injects a banner naming the session's own id for
+`channel_acknowledge`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
 
 ## What a shared server costs
 
 - **One category set for everyone.** A url entry carries no per-client `env`
   block, so `MCP_CATEGORIES` in the daemon's `.env` applies to every session
-  pointing at it. Per-profile tool subsetting is stdio-only.
+  pointing at it.
 - **Shared fate.** A crash takes the tools out for all sessions at once, which
   is why the unit restarts on any exit.
 - **No authentication.** Both transports are plain HTTP with no token. The
@@ -147,7 +142,7 @@ agentihooks mcp stop
 ```
 
 `status` is the one worth knowing. It prints the configured transport and
-endpoint, what `~/.claude.json` declares, which supervisor is in play, whether
+endpoint, what the client file declares and which file that is, which supervisor is in play, whether
 the process is up, whether the port answers — and names every mismatch between
 them. Exit codes make it scriptable: **0** running and matching, **1** stopped,
 **2** diverged.
@@ -192,8 +187,9 @@ It runs the daemon as a detached child and records the pid in
 of the fallback.
 
 Set `AGENTIHOOKS_MCP_SUPERVISOR=systemd|pidfile` to force one, which is mainly
-useful for exercising both paths on a machine that has systemd. An unrecognised
-value warns on stderr and falls back to detection.
+useful for exercising both paths on a machine that has systemd. `none` leaves the
+server to whoever runs the container. An unrecognised value warns on stderr and
+falls back to detection.
 
 The log is appended to across restarts and rolled to `mcp-daemon.log.1` once it
 passes 5 MB, keeping one previous generation. Nothing else prunes it —
@@ -253,12 +249,6 @@ That third row is the quiet one. `claude mcp get agentihooks` confirms it by
 answering *no MCP server named "agentihooks"* even though the entry is sitting
 in `~/.claude.json`.
 
-Do not reach for a bare `curl … -d '{"…","method":"tools/list"}'` here. Stateful
-streamable-http requires an `initialize` handshake first and hands back an
-`mcp-session-id` header, so a lone `tools/list` returns *Bad Request: Missing
-session ID*. That error means the server is speaking MCP correctly — it is not
-evidence of a fault, and reading it as one sends you debugging the wrong layer.
-
 ```bash
 journalctl --user -u agentihooks-mcp.service -f   # or: tail -f the nohup log
 ```
@@ -271,13 +261,13 @@ should return success, and a call with the argument omitted should return
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCP_TRANSPORT` | `stdio` | `stdio`, `sse`, or `streamable-http`. An unrecognised value warns and falls back to stdio. |
+| `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `sse`. A stored `stdio` reads as the default; an unrecognised value warns and falls back to it. |
 | `MCP_HOST` | `localhost` | Bind address, and the host written into the url. Keep the two identical. Widening this off loopback removes the only access boundary. |
 | `MCP_SCHEME` | `http` | Scheme written into the `~/.claude.json` url. The daemon serves plaintext — correct for loopback, where TLS buys nothing. Set `https` only when a TLS reverse proxy fronts it. |
 | `MCP_PORT` | `8642` | Bind port. |
 | `MCP_SSE_PATH` | `/sse` | SSE event-stream path. |
 | `MCP_STREAMABLE_HTTP_PATH` | `/mcp` | streamable-http endpoint path. |
-| `MCP_STATELESS_HTTP` | `false` | Stateless mode. Only relevant behind a non-sticky reverse proxy. |
+| `MCP_STATELESS_HTTP` | `true` | Serve without protocol sessions, so a restart costs a client nothing. `false` opens one per client. |
 | `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Tell the agent its own session id at SessionStart. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Installer-only override of `MCP_TRANSPORT`, for a one-off `agentihooks init` without editing `.env`. |
-| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | `systemd`, `pidfile`, or `auto`. Forces a backend instead of probing for a user bus. |
+| `AGENTIHOOKS_MCP_SUPERVISOR` | `auto` | `systemd`, `pidfile`, `none` or `auto`. Forces a backend instead of probing for a user bus; `none` starts nothing. |

@@ -285,6 +285,9 @@ def _load_sessions() -> dict[str, dict[str, Any]]:
         return {}
 
 
+ALERT_CHANNEL = "amygdala"
+
+
 def _get_session_channels(session_id: str) -> list[str]:
     """Resolve channel subscriptions for a session.
 
@@ -294,11 +297,14 @@ def _get_session_channels(session_id: str) -> list[str]:
     container launch env.
     """
     from hooks.config import BRAIN_CHANNEL
+    from hooks.context.amygdala_hook import alert_channel
     from hooks.context.brain_adapter import feed_channel
 
     channels = list(BASE_CHANNELS)
     if BRAIN_CHANNEL in channels or "*" in channels:
         channels.append(feed_channel())
+    if ALERT_CHANNEL in channels or "*" in channels:
+        channels.append(alert_channel())
     return channels
 
 
@@ -316,7 +322,7 @@ def _message_matches_channel(msg: dict, session_channels: list[str]) -> bool:
         return True
     from hooks.config import BRAIN_CHANNEL
 
-    if msg_channel.startswith(f"{BRAIN_CHANNEL}@"):
+    if msg_channel.startswith((f"{BRAIN_CHANNEL}@", f"{ALERT_CHANNEL}@")):
         return msg_channel in session_channels
     if "*" in session_channels:
         return True

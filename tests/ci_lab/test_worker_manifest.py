@@ -80,13 +80,11 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
             assert job.unit.manifest == ""
         else:
             pod = support.pod_of(tmp_path / lease.head, support.FakeWorktrees(trees))
-            suite = executors.Suite(pod.root / "manifest.json", pod.root / "flakes.jsonl")
-            assert not suite.manifest.exists()
+            suite = executors.Suite(pod.root / "flakes.jsonl")
             finished = executors.tests(pod, suite, lease, pod.runs)
             assert finished.outcome == PASSED
             assert ran.calls[-1][0] == lease.unit.members
             assert cast("run_tests.Lab", ran.calls[-1][-1]).manifest == expected[lease.head]
-            assert not suite.manifest.exists()
 
 
 def store_old_schema(run: Run, manifests: dict[str, dict[str, Any]], carried: bool) -> None:

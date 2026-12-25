@@ -1,7 +1,7 @@
 import importlib.util
 import subprocess
 import sys
-import time
+import threading
 from pathlib import Path
 
 import pytest
@@ -373,25 +373,28 @@ def test_windows_runs_neither_swarm_gate_at_the_call(monkeypatch: pytest.MonkeyP
     assert calls == []
 
 
-@pytest.mark.wall_clock
-def test_a_ledger_answering_after_five_seconds_does_not_slow_a_tool_call(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("claim-watch-never-waits-for-ledger")
+def test_a_tool_call_returns_while_the_ledger_still_holds_its_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import context_recycle, swarm_gates
 
-    def slow(*args: object, **kwargs: object) -> dict:
-        time.sleep(5)
+    returned = threading.Event()
+    answered_after_the_call: list[bool] = []
+
+    def held(*args: object, **kwargs: object) -> dict:
+        answered_after_the_call.append(returned.wait(10))
         return {"id": "t1", "state": "claimed", "claimed_by": NAME}
 
     for key, value in ENV.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("AGENTIHOOKS_WORKER_RUN", raising=False)
-    monkeypatch.setattr(ledger_client.LedgerClient, "task", slow)
-    monkeypatch.setattr(ledger_client.LedgerClient, "item", slow)
+    monkeypatch.setattr(ledger_client.LedgerClient, "task", held)
+    monkeypatch.setattr(ledger_client.LedgerClient, "item", held)
     monkeypatch.setattr(context_recycle, "gate", lambda *args: None)
     monkeypatch.setattr(claim_watch, "_client", lambda environ: Pushed(NAME))
-    started = time.monotonic()
 
     assert swarm_gates.pretool("Bash", {"command": "ls"}, "s1") is None
-    assert time.monotonic() - started < 0.1
+    returned.set()
+    assert False not in answered_after_the_call
 
 
 def test_a_lost_pushed_claim_still_exits_through_the_swarm_gates(monkeypatch: pytest.MonkeyPatch) -> None:

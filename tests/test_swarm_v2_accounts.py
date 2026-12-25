@@ -496,16 +496,10 @@ class Ambiguous(Racing):
         return pipe
 
 
-def _counting_scans(store: Any, monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
-    """Record every SCAN round trip the store's Redis client makes from now on."""
+def _counting_scans(store: Any) -> list[tuple[Any, ...]]:
+    """Record every walk of the keys the store's client makes from now on."""
     calls: list[tuple[Any, ...]] = []
-    real = store.redis.scan
-
-    def scan(*args: Any, **kwargs: Any) -> Any:
-        calls.append(args)
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(store.redis, "scan", scan)
+    store.redis.server.on_command = lambda *command: calls.append(command) if command[0] in ("SCAN", "KEYS") else None
     return calls
 
 
@@ -517,12 +511,12 @@ def _without_account_keys(store: Any) -> None:
 
 @pytest.mark.feature("account-keys-indexed-not-scanned")
 def test_listing_and_counting_accounts_never_walk_the_keyspace_once_its_index_exists(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World,
 ) -> None:
     _without_account_keys(world.store)
     world.store.redis.mset({f"{ROOT}:unrelated:{n}": "x" for n in range(INPUTS["unrelated_keys"])})
     assert accounts.stored_accounts(world.store) == []
-    scans = _counting_scans(world.store, monkeypatch)
+    scans = _counting_scans(world.store)
     world.running(HELD)
 
     assert accounts.stored_accounts(world.store) == [ACCOUNT]
@@ -532,12 +526,12 @@ def test_listing_and_counting_accounts_never_walk_the_keyspace_once_its_index_ex
 
 @pytest.mark.feature("account-keys-indexed-not-scanned")
 def test_an_account_stored_before_the_index_existed_is_listed_by_one_backfill(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    world: World,
 ) -> None:
     _without_account_keys(world.store)
     legacy = Slot("legacy", f"{SLUG}/{HELD}", "exec-legacy", 1, RESERVED, world.clock[0] + TTL)
     world.store.redis.hset(accounts.account_key("legacy"), legacy.holder, accounts.encode(legacy))
-    scans = _counting_scans(world.store, monkeypatch)
+    scans = _counting_scans(world.store)
 
     assert accounts.stored_accounts(world.store) == ["legacy"]
     walked = len(scans)

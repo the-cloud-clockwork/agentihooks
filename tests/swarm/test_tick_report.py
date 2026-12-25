@@ -132,11 +132,10 @@ def step(pass_id: str, name: str, wall: float, own: float, child: float) -> dict
 
 
 def test_report_reads_only_the_requested_latest_passes() -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for number in range(3):
         record = {"pass_id": str(number), "start_ms": number * 10000, "end_ms": number * 10000 + 1000, "wall_s": 1.0}
         store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps(record)})
@@ -191,11 +190,10 @@ def test_report_rejects_out_of_range_history(value: str) -> None:
 
 
 def test_report_history_crosses_page_boundaries() -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for number in range(300):
         store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps({"n": number})})
     rows = tick_report.history(store, "sw", "tick:steps", 257)
@@ -208,11 +206,10 @@ def test_report_history_crosses_page_boundaries() -> None:
 def test_report_command_prints_all_requested_metrics(capsys: pytest.CaptureFixture[str]) -> None:
     import argparse
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     row = {"pass_id": "a", "start_ms": 1000, "end_ms": 2000, "wall_s": 1.0, "critical_end_s": 1.25}
     store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps(row)})
     store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps(step("a", "launch", 1, 1, 0))})
@@ -271,11 +268,10 @@ def test_report_keeps_subsecond_gaps_and_clamps_overlaps() -> None:
 def test_report_command_prints_measured_gaps(capsys: pytest.CaptureFixture[str]) -> None:
     import argparse
 
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     for number in range(2):
         row = {"pass_id": str(number), "start_ms": number * 10000, "end_ms": number * 10000 + 1000, "wall_s": 1.0}
         store.redis.xadd(store.key("sw", "tick:passes"), {"record": json.dumps(row)})

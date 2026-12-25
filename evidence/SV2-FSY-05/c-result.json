@@ -1,6 +1,6 @@
 {
-  "tested_commit": "92907cf4a5cbf45ec902c8e4a89febd0b9968d8e",
-  "evidence_class": "mocked: rendered Pod manifests checked without a cluster, a cache store whose read only mount is simulated by the store's mount probe, and a local artifact directory replaced by a file to model lost shared storage; no NFS, no Pod and no live rollout proof",
+  "tested_commit": "62553a4e353cdb07786fde23811147ab94b95f02",
+  "evidence_class": "mocked: rendered Pod manifests checked without a cluster, and a local artifact directory replaced by a file to model lost shared storage; no NFS, no Pod and no live rollout proof",
   "then": "loss of shared artifact storage degrades checkpoint publication without corrupting local worktrees",
   "passed": true,
   "dimensions": {

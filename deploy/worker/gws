@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ -n "${AGENTIHOOKS_MASTER_GOOGLE_SOCKET:-}" ]]; then
+  exec /opt/venv/bin/python3 -P -m scripts.hive.master_google gws -- "$@"
+fi
+exec /usr/local/libexec/gws "$@"

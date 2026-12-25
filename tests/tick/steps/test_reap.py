@@ -27,6 +27,7 @@ def test_reap(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime.answers["live_names"] = set()
     agent = AgentRecord("starting-master", "master", "", state="starting")
     monkeypatch.setattr(reconciler, "legacy_agents", lambda store, slug: [agent])
+    monkeypatch.setattr(agents.operator_grace, "due", lambda *_arguments: agent)
     state = {"slug": "sw", "store": object(), "rows": {}, "now_ms": 7}
     step = next(step for step in agents.STEPS if step.name == "reap")
     deadline = Deadline.after(10)
@@ -41,13 +42,12 @@ def test_reap_renews_the_claim_lease_of_a_hub_owned_agent(monkeypatch: pytest.Mo
     from dataclasses import asdict
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.events.config import BusConfig
     from scripts.swarm import tick
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     owned = AgentRecord("ci@a-1", "ci", "promo", execution_id="exe-1", generation=1, hive="hive-one")
     store.redis.hset(store.key("sw", "executions"), owned.execution_id, json.dumps(asdict(owned)))
     store.redis.hset(store.key("sw", "agents"), owned.name, json.dumps(asdict(owned)))
@@ -80,13 +80,13 @@ def test_reap_refuses_a_guarded_ownership_write_without_watching_the_agent(monke
     )
     tools = replace(tools, ledger=ledger)
     monkeypatch.setattr(reconciler, "legacy_agents", lambda store, slug: [agent])
-    monkeypatch.setattr(tick, "_acknowledging", lambda *args: False)
     monkeypatch.setattr(tick, "_remote_gone_reason", lambda *args: "")
     monkeypatch.setattr(tick, "_ended", lambda *args: False)
     monkeypatch.setattr(tick, "_current_owner", lambda *args: True)
     watched: list[bool] = []
     monkeypatch.setattr(tick, "_watch_agent", lambda *args: watched.append(True) or [])
-    store = SimpleNamespace(ensure_claim=lambda *args: True)
+    monkeypatch.setattr(agents.agent_reads, "load", lambda store, slug: None)
+    store = SimpleNamespace(ensure_claim=lambda *args: True, agents=lambda slug: [agent])
     state = {"slug": "sw", "store": store, "rows": {"task": row}, "now_ms": 7}
     step = next(step for step in agents.STEPS if step.name == "reap")
     result = step.run(Context(_View(state), Deadline.after(10), tools))

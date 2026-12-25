@@ -40,7 +40,8 @@ def test_api_deployment_mirrors_the_ledgers_env_and_settings() -> None:
     template = (CHART / "templates/api.yaml").read_text()
 
     assert "command: [python, -m, scripts.swarm_ledger.api_service, --serve]" in template
-    assert 'include "swarm.env" (dict "root" . "role" "ledger")' in template
+    own = "(list .Values.ledger.env .Values.ledger.secretEnv .Values.api.env .Values.api.secretEnv)"
+    assert f'include "swarm.env" (dict "root" . "role" "ledger" "sets" {own})' in template
     assert 'include "swarm.secretKeyEnv" .Values.ledger.secretEnv' in template
     assert 'include "swarm.extraEnv" .Values.ledger.env' in template
     assert 'include "swarm.secretKeyEnv" .Values.api.secretEnv' in template
@@ -106,6 +107,21 @@ def test_hub_and_controller_get_the_ledgers_database_url() -> None:
         'include "swarm.databaseEnv" (dict "root" . "env" .Values.controller.env '
         '"secretEnv" .Values.controller.secretEnv)'
     ) in controller
+
+
+@pytest.mark.feature("hive-admission-cpu-reservation-floor")
+def test_worker_hive_publishes_its_own_cpu_request_through_the_downward_api() -> None:
+    from scripts.hive import headroom
+
+    worker_hive = (CHART / "templates/worker-hive.yaml").read_text()
+    assert (
+        f"            - name: {headroom.CPU_REQUEST_ENV}\n"
+        "              valueFrom:\n"
+        "                resourceFieldRef:\n"
+        "                  containerName: worker-hive\n"
+        "                  resource: requests.cpu\n"
+        "                  divisor: 1m\n"
+    ) in worker_hive
 
 
 def test_worker_gets_the_database_url_and_worker_hive_skips_it_with_a_settings_secret() -> None:

@@ -207,8 +207,25 @@ def _held_port() -> socket.socket:
     return hold
 
 
+class Servers(list[str]):
+    """The client urls of the running servers of a cluster, in the order they were started."""
+
+    def __init__(self, urls: list[str], processes: list[subprocess.Popen]) -> None:
+        super().__init__(urls)
+        self._processes = dict(zip(urls, processes, strict=True))
+
+    def stop(self, url: str) -> list[str]:
+        """Stop the server at `url` and return the urls of the others once a stream can hold a replica on each."""
+        process = self._processes.pop(url)
+        process.terminate()
+        process.wait(10)
+        self.remove(url)
+        _replicated(self[0], len(self))
+        return list(self)
+
+
 @contextmanager
-def cluster(root: Path, size: int = 3) -> Iterator[list[str]]:
+def cluster(root: Path, size: int = 3) -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
@@ -244,7 +261,7 @@ def cluster(root: Path, size: int = 3) -> Iterator[list[str]]:
                 for index, process in enumerate(processes)
             ]
             _replicated(urls[0], size)
-            yield urls
+            yield Servers(urls, processes)
         finally:
             for hold in holds:
                 hold.close()

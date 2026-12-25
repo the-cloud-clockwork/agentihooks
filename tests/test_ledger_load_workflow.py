@@ -24,7 +24,7 @@ def test_the_ledger_load_gate_runs_beside_the_shards_with_redis_inside_the_budge
     assert job["if"] in (
         "${{ !cancelled() && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
         "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && (github.event_name != 'merge_group' || needs.reuse.outputs.reused != 'true') }}",
-        "${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}",
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch' && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') }}",
     )
     load = yaml.safe_load((WORKFLOWS / "ledger-load.yml").read_text())["jobs"]["load"]
     assert any(step.get("name") == "Start Redis from a retried pull" for step in load["steps"])
@@ -34,8 +34,20 @@ def test_the_ledger_load_gate_runs_beside_the_shards_with_redis_inside_the_budge
         for step in load["steps"]
         if step.get("name") == "Write and read a full size ledger from ten clients within the server budget"
     )
-    assert "-m tests.ledger_load.gate --folder" in gate["run"]
     assert gate["if"] == "${{ !inputs.streams && !inputs.compare && steps.key.outputs.hit != 'true' }}"
+
+
+@pytest.mark.feature("ledger-load-memory-store")
+def test_the_ledger_load_job_keeps_both_test_ledgers_off_the_disk_of_its_runner() -> None:
+    steps = yaml.safe_load((WORKFLOWS / "ledger-load.yml").read_text())["jobs"]["load"]["steps"]
+    runs = {step.get("name"): step.get("run", "") for step in steps}
+    gate = runs["Write and read a full size ledger from ten clients within the server budget"]
+    assert "for side in base head; do" in gate
+    assert "-m tests.ledger_load.memory --folder" in gate
+    assert "tests.ledger_load.gate" not in gate
+    prepared = runs["Prepare the same load harness for the base implementation"]
+    for module in ("gate", "memory"):
+        assert f"cp tests/ledger_load/{module}.py load-base/tests/ledger_load/{module}.py" in prepared
 
 
 def test_every_ledger_load_job_starts_redis_from_a_retried_pull():

@@ -21,6 +21,12 @@ added the reserved review share in autoscale and verified review harness affinit
 For fleet review rules, platform connections and both target configurations,
 see [Reviewer bundle overlay](reviewer-bundle-overlay.md).
 
+Work that lands straight on the development branch has no pull request and no
+reviewer task. One sub agent of the author reads it; see
+[The reader of a direct landing](#the-reader-of-a-direct-landing). What live
+runs proved, and what they did not, is under
+[Evidence from live runs](#evidence-from-live-runs).
+
 ## Names and seats
 
 An agent on this lane has type `reviewer`, for example
@@ -108,8 +114,9 @@ before review was added.
 Set the review cap of a running swarm with
 `agentihooks swarm <slug> set max-review-agents=N` (or the bare pair
 `agentihooks swarm <slug> max-review-agents=N`), a whole number stored as
-`max_review` beside the other lane caps; it applies at the next tick and does
-not pin the autoscaled caps. `swarm <slug> status` shows it as `review N`.
+`max_review` beside the other lane caps; it applies at the next tick and holds
+the review lane alone: autoscale keeps review at or under it and still sizes the
+other lanes. `swarm <slug> status` shows it as `review N`.
 No `--max-review-agents` creation flag exists: a new swarm takes its review cap
 from the template, and changing a template file does not change a running swarm.
 
@@ -324,8 +331,12 @@ release is superseded.
 
 A hub `pull.merged` or `pull.closed` event scopes out the matching open,
 unclaimed pull request and merge group review tasks. A merge group review's
-commit link must resolve to a stored group record for that repository and pull
-request. An unresolved group or a link to another repository is left unchanged.
+commit link resolves to the pull request of its stored group record when that
+record names the same repository. A group with no stored record resolves to the
+pull request number its generated title names, when the title also names the
+commit link's repository. A group recorded for another repository, or an
+unrecorded group whose title names no pull request of that repository, is left
+unchanged.
 
 A newer merge group of the same repository and pull request scopes out its older
 open, unclaimed merge group reviews, newer meaning later in ledger order.
@@ -354,9 +365,23 @@ Each pass also reconciles existing review tasks. Pull and merge group reviews
 are checked against retained hub pull tracking state for `merged` or `closed`
 pulls. Merge group reviews also reconcile against newer persisted reviews of the
 same pull. Release reviews are compared with versions known from
-persisted release review tasks. This recovery path makes no GitHub API polling
-loop and leaves a review unchanged when its pull cannot be resolved or tracking
-state is missing.
+persisted release review tasks. For merge group pulls without hub tracking state,
+one GraphQL request checks at most ten pull requests per pass, within twenty
+seconds and under its own reader name. It is skipped while the fleet GitHub
+backoff holds, and a rate limited answer holds that backoff for every reader
+until the GraphQL quota resets, or one minute when that quota is not spent. The
+reset read stays within the step deadline, and a hold that fails leaves the
+pass and its other closes running.
+One `review-github` mark keeps a read cursor for each candidate window position,
+so open pulls cannot hold later reviews when a window's first review closes;
+positions past the current window count are dropped. A position follows the
+open review count, so closing earlier reviews can move a window onto a
+neighbouring cursor and delay some pulls by one rotation. Refused and rate
+limited reads leave the affected reviews open while other cleanup continues;
+the cursor still moves past them, so their pulls are checked again on the next
+rotation of that window. When a group record has
+expired, the pull number in the generated review title resolves its subject; the
+repository must match the commit link. Reviews without a resolved pull stay open.
 
 Reconciliation handles at most **50 candidates per pass**, shared across pull,
 merge group and superseded release reviews. A saved cursor advances past pulls
@@ -378,8 +403,9 @@ take several passes because the batch and the tick deadline bound the work.
 ### Configuration and inspection
 
 Automatic cleanup uses the existing review pass. It runs while the swarm is
-`running` or `drained`, the stored review cap is above zero, and the tick has a
-shared event bus. There is no separate cleanup switch. The default
+`running` or `drained` and the tick has a shared event bus, whatever the stored
+review cap; with a cap of zero the pass closes stale reviews and queues no new
+ones. There is no separate cleanup switch. The default
 `AGENTIHOOKS_BUS=memory` disables this pass.
 
 For an existing NATS deployment, the tick process needs its bus connection and
@@ -513,6 +539,36 @@ be a live agent record of `<slug>`, or the command fails with
 origin remote of the current folder, so run them from a checkout of the
 change's repository.
 
+### A review from start to finish
+
+This is the whole path of a pull request review. The sections it links hold
+the rules.
+
+1. **The task appears.** The tick's review pass reads `pull.opened`,
+   `merge_group.requested` and `release.published` events from the shared bus
+   and adds one review task for each change. The task id comes from the change,
+   so a repeated event adds nothing. The pass needs a running or drained
+   swarm, a review cap above zero and a shared event bus; the default memory
+   bus creates no task. The description links the change and names the
+   author's task when one records that pull request.
+2. **A reviewer takes it.** The swarm launches a reviewer on the task when the
+   review lane has room; see [Where reviewers launch](#where-reviewers-launch).
+3. **The reviewer posts.** `agentihooks review post` stores each finding on the
+   head commit the change has at that moment; see [Post findings](#post-findings).
+4. **The author reads or answers.** `agentihooks review read` marks the findings
+   of the current head only; see
+   [Read or answer findings](#read-or-answer-findings).
+5. **A push moves the head.** The new head starts with no findings. The pull
+   request keeps its one review task, so nothing asks for a second review by
+   itself: the reviewer has to post again on the new head. A merge queue group
+   gets a review task of its own.
+6. **The author queues the change.** Findings play no part in admission; see
+   [What the queue checks](#what-the-queue-checks).
+7. **The review task closes.** `agentihooks swarm <slug> done` accepts it after
+   at least one posted finding. A review nobody claimed is scoped out when the
+   pull request merges or closes; see
+   [Automatic review cleanup](#automatic-review-cleanup).
+
 ### Post findings
 
 ```bash
@@ -597,10 +653,140 @@ read. `scripts/swarm/merge_queue.py` never imports `scripts.review` itself;
 so a future change that imports the record store into it has to update this
 page. (The intent check the queue admits through is wired separately from
 `scripts/swarm/cli.py` into `scripts.review.gate`, a different module that
-only repeats the intent check and never reads the record store either.) The
-reviewer's own `swarm done` is the only step that reads the record, through
-the post count of its task; `scripts/tick/steps/review.py` also reads and
-writes a merge group's own record, separately from a reviewer's findings.
+runs the intent check and the fresh last group run and never reads the record
+store either.) No close reads the findings: the reviewer's own `swarm done`
+reads only the post count of its task; `scripts/tick/steps/review.py` also
+reads and writes a merge group's own record, separately from a reviewer's
+findings.
+
+### The review check the queue used to run
+
+Older proof can mention a check named `review` on the first queue admission.
+Commit
+[`c9b7e397c`](https://github.com/the-cloud-clockwork/agentihooks/commit/c9b7e397c98e1214c06ddf2a0622af9670d0f228)
+of 24 November 2026 added it, and commit
+[`ce8e67c3b`](https://github.com/the-cloud-clockwork/agentihooks/commit/ce8e67c3bdee13ce7fe1fb5ad874e7307b60bb25)
+of 15 December 2026 removed it. A mode still stored for it is ignored. Read
+that proof with these rules:
+
+| What the record shows | What it proves |
+|---|---|
+| A row in `observe`, the default mode | The check refused the head, logged the refusal and let the pull request into the queue. The head had no recorded author, no independent review, or findings its author had not read. |
+| A refusal in `enforce` | The check refused the head and kept the pull request out of the queue. |
+| No row | Nothing by itself. A satisfied check wrote no row, and neither did a check that never ran. Look for the finding and the author read on the queued head. |
+| An author read on an earlier head | A read of that earlier head only. |
+
+## The reader of a direct landing
+
+A repository that lands work straight on its development branch opens no pull
+request, so no reviewer task is created and `agentihooks review` holds no
+record for the landing. The author starts one reader instead. The reader reads
+the landed diff once, and the landing never waits for it.
+
+1. The author pushes the commit, then spends a review round on its own task:
+
+   ```bash
+   agentihooks swarm <slug> review
+   ```
+
+   ```json
+   {"task": "<task>", "round": 1}
+   ```
+
+   The command counts the round and starts no reader. The third round adds a
+   closing notice and a fourth is refused.
+2. The author launches one sub agent named `standards-reader` or
+   `spec-reader` and gives it the landed commit, for example
+   `git show <commit>`.
+3. The reader answers in the author's session. Its instructions are to report
+   and change nothing; no gate enforces that on a sub agent, so say it in the
+   brief.
+4. The author fixes a finding in a new commit that names the same task, or
+   keeps the code and writes the reason in the task's proof. Nobody reads the
+   fix a second time.
+
+Read what the ledger recorded from the task:
+
+```bash
+agentihooks ledger --slug <slug> get tasks/<task>
+```
+
+| Field | Meaning |
+|---|---|
+| `review_readers` | Names of the readers launched for the task. Each name appears once, however many times it was launched. |
+| `review_rounds` | One stamp per round. A task with no pull request counts them under `rounds-before-pr`. |
+
+The launch is recorded when the session is pinned to a task and the gate lets
+the launch through. Besides the two names above, the gate records
+`code-reviewer` and any name or type that contains `reader` or `critic`, one
+for each launch. Any other name leaves no
+reader on the task, and a failed ledger write is reported on stderr while the
+launch goes on.
+
+`review_readers` proves that a reader was launched. It holds no commit, finding
+or answer. To prove a landing was read, match the reader's launch and
+answer in the author's session to the commit, then find the commit or the
+written reason that answers each finding. The launch limits are
+`AGENTIHOOKS_REVIEW_READERS` and `AGENTIHOOKS_SUBAGENT_LAUNCHES`; see
+[Configuration](configuration.md).
+
+`agentihooks review post` refuses the link of a landed commit with
+`no merge queue group <sha> is recorded in swarm <slug>`, unless that commit is
+a recorded merge queue group. Pull requests, merge groups and releases keep the
+record described in
+[Review records, author reads and the queue](#review-records-author-reads-and-the-queue).
+
+## Evidence from live runs
+
+### Reviewers on a pull request, a merge group and a release
+
+In November 2026 three reviewers on the review lane each posted a finding of
+their own, and the swarm's master
+[accepted the proof](https://github.com/the-cloud-clockwork/agentihooks/issues/14037#issuecomment-7223188629):
+
+| Subject | Finding |
+|---|---|
+| Pull request #14021 | [comment](https://github.com/the-cloud-clockwork/agentihooks/pull/14021#issuecomment-7217315438) |
+| Merge queue group of #14021 | [comment](https://github.com/the-cloud-clockwork/agentihooks/pull/14021#issuecomment-7219023379) |
+| Release v2.17.1268 | [comment](https://github.com/the-cloud-clockwork/agentihooks/pull/14042#issuecomment-7218156052) |
+
+The author then queued pull request #14027 on head
+`f103544fe4f2ab64a997e63dbbd7d27de223462c`. That head had no independent
+review, so the check of that time logged an `observe` refusal and the pull
+request entered the queue. This proves the check ran. It proves no author read
+on that head. Pull requests #15050, #15072 and #15121 were checked later for a
+finding, its author's read and the queue admission on one head. None had all
+three, so that chain stays unproved.
+
+### Direct landings
+
+Three landings of 23 December 2026 were traced from the commit to the answer,
+through the author and reader sessions:
+
+| Landed commit | What the reader found | Answer |
+|---|---|---|
+| [`ec4b93683`](https://github.com/the-cloud-clockwork/agentihooks/commit/ec4b936838aa3710204a0f26c4ae3c6f306f94b2) | A drill marked as failing although a workflow runs it, with more notes | [`75e197187`](https://github.com/the-cloud-clockwork/agentihooks/commit/75e19718783969807b18a6fd6dffb9559556e38c) corrects the marks |
+| [`2ab23fd77`](https://github.com/the-cloud-clockwork/agentihooks/commit/2ab23fd77c8005d66ba5708eca04c429f60b7a99) | A count that is not a number escapes as an error, with three more findings | [`810cb5490`](https://github.com/the-cloud-clockwork/agentihooks/commit/810cb549036aec3ff1a79c8d673a2df8bf592405) records that week as incomplete; two findings were kept with a written reason |
+| [`1ee69d5ff`](https://github.com/the-cloud-clockwork/agentihooks/commit/1ee69d5ffe9d50d76a5e912c8d3edd47bb71fffd) | A sentence in the docs reads badly, and a test bypasses the command | [`c17cd0137`](https://github.com/the-cloud-clockwork/agentihooks/commit/c17cd0137b3fec85dc9a6ba744f9b1bfd09bf668) rewrites the sentence; the test was kept with a written reason |
+
+The third reader read the branch diff two minutes before the push, and the
+other two read after it.
+
+The trace also found a landing whose reader was missing from its task, because
+the gate recorded only the two names listed above and this one ran as
+`code-reviewer`. Commit
+[`c486b4e32`](https://github.com/the-cloud-clockwork/agentihooks/commit/c486b4e32d81dea86e0d84ccdc5ef500bc5e4888)
+records the other names. On the task's branch its test
+[failed before the repair](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51484850711)
+and [passed with it](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51503889587),
+at branch commit `4282285fd`.
+
+A landing after the repair,
+[`49fb5ba9d`](https://github.com/the-cloud-clockwork/agentihooks/commit/49fb5ba9d2bf1fe432aedb5f472fd362e295b518),
+has `code-reviewer` on its task. Its author reported five findings:
+[`bb0172257`](https://github.com/the-cloud-clockwork/agentihooks/commit/bb01722574dc993f0a35bfc5a924b3d03f4ebba5)
+answers one and four were kept with reasons. That session was not reread by a
+second agent.
 
 ## Limits
 
@@ -622,7 +808,7 @@ or a reviewer is live, and only under auto scaling.
 | Stderr says `review pass: the ledger refused` | Read the named task and refusal. Restore the refused write's prerequisite and allow later reconciliation to retry; a new release event is unnecessary when the newer release review is persisted. |
 | A template has no visible review entry | Check the installed version and the configuration home used by `swarm templates`. Parsed templates include review even when the JSON omits it. |
 | An older swarm has zero reviewer capacity | Configurations missing `max_review` default to zero. Editing a template or repeating `init` does not migrate that stored cap; raise it with `agentihooks swarm <slug> set max-review-agents=N`. |
-| Autoscale changes the other ceilings but leaves review unchanged | Autoscale holds review seats only while a review task waits or a reviewer is live, and only with `scaling=auto`. List open review tasks with the ledger read above and check the scaling mode in `agentihooks swarm <id> status`; otherwise review keeps its configured cap. |
+| Autoscale changes the other ceilings but leaves review unchanged | Autoscale holds review seats only while a review task waits or a reviewer is live, and only with `scaling=auto` or `scaling=quota`. List open review tasks with the ledger read above and check the scaling mode in `agentihooks swarm <id> status`; otherwise review keeps its configured cap. |
 | The reason says the review share holds 0 seats | Check the total ceiling and the free seats of the review lane's harnesses. A zero total ceiling holds nothing. A lane pinned to Codex counts Codex seats only; wait for a Codex seat, or set `review-agent=auto` to let the share count Claude seats too. |
 | Review takes more seats than its share | The wanted count is at least the live reviewers plus one while a task waits; the hold remains bounded by the total ceiling and the review limit. Remaining room can increase the final ceiling up to that limit. Lower `review-share` to shrink the initial hold. |
 | A Codex pinned reviewer waits while Claude has free seats | Expected: a pinned lane never moves harness, and the bottleneck remedy moves only `eng` and `ci` pins. Free a Codex seat, add Codex quota, or set `review-agent=auto`. |

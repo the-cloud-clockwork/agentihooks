@@ -1,12 +1,15 @@
 """A worker hive roll: the replacement pod joins the same hive and takes agents while the old pod drains its own."""
 
+import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
-from scripts.hive import lanes, placement, registry, remove
+from scripts.hive import handoff_order, join_report, lanes, placement, pod_identity, registry, remove, reports
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm_v2.runtime import process
 from tests.hive.test_controller_launch import setup  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -18,12 +21,12 @@ OLD, NEW = "worker-hive-old", "worker-hive-new"
 
 @pytest.fixture
 def client(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", OLD)
     monkeypatch.setattr(registry, "wall_ms", lambda: NOW)
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     registry.beat(redis, HIVE, {"heartbeat_at": NOW - 1_000})
     return redis
 
@@ -150,6 +153,7 @@ def _agent(name: str, namespace: str, task: str = "t1") -> AgentRecord:
 def test_the_old_pod_drain_orders_only_its_own_agents_to_hand_off(client, monkeypatch):
     registry.join(client, HIVE, OLD, NOW - 5_000)
     registry.join(client, HIVE, NEW, NOW - 1_000)
+    client.set(reports.key(HIVE), json.dumps({"names": ["launching@1", "new@1"], "started_at": NOW - 60_000}))
     agents = [_agent("old@1", "boot/old"), _agent("new@1", "boot/new"), _agent("launching@1", "")]
     store = cast(
         RedisStore,
@@ -170,6 +174,105 @@ def test_the_old_pod_drain_orders_only_its_own_agents_to_hand_off(client, monkey
     )
     assert ordered == [["old@1"]]
     assert _shown(client).get("draining") != "yes"
+
+
+POD_STARTED = NOW - 86_400_000
+
+
+def _hub_admitted(client: Any, name: str, member: str) -> AgentRecord:
+    report = {"agent": name, "execution_id": f"exec-{name}", "generation": 1, "status": "running", "member": member}
+    client.hset(join_report.key(HIVE), f"exec-{name}", json.dumps(report))
+    return AgentRecord(name, "eng", "t1", hive=HIVE, state="working", execution_id=f"exec-{name}", generation=1)
+
+
+def _ordered_by_the_old_pod(client: Any, monkeypatch: pytest.MonkeyPatch, agents: list[AgentRecord]) -> list[str]:
+    registry.join(client, HIVE, OLD, NOW - 5_000)
+    registry.join(client, HIVE, NEW, NOW - 1_000)
+    store = cast(
+        RedisStore,
+        SimpleNamespace(
+            redis=client,
+            slugs=lambda: ["fixture"],
+            agents=lambda slug: agents,
+            handoff_envelope=lambda slug, task: None,
+        ),
+    )
+    ordered: list[list[str]] = []
+    recovered: list[list[str]] = []
+    monkeypatch.setattr(remove, "_order", lambda inbox, sent, remaining, text, hive: ordered.append(_names(remaining)))
+    monkeypatch.setattr(
+        remove,
+        "_recover",
+        lambda store, hive, wait, remaining, host: recovered.append(_names(remaining)) or "recovered",
+    )
+    monkeypatch.setattr(process, "started_ms", lambda: POD_STARTED)
+    host = remove.Host(wall=lambda: NOW / 1000, clock=lambda: 0.0, sleep=lambda s: None, namespace=lambda: "boot/old")
+
+    remove.settle(store, HIVE, 0, host, OLD)
+
+    assert recovered == ordered
+    return ordered[0] if ordered else []
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_a_leaving_member_with_a_live_sibling_orders_its_own_hub_admitted_agent_and_not_the_siblings(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = [_hub_admitted(client, "old@1", OLD), _hub_admitted(client, "new@1", NEW)]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == ["old@1"]
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_an_agent_that_records_a_namespace_is_picked_by_it_before_its_report(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agents = [
+        replace(_hub_admitted(client, "old@1", NEW), runtime_target={"process_namespace": "boot/old"}),
+        replace(_hub_admitted(client, "new@1", OLD), runtime_target={"process_namespace": "boot/new"}),
+    ]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == ["old@1"]
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+@pytest.mark.parametrize(
+    ("report", "launched_at", "expected"),
+    [
+        (None, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": NOW - 60_000}, 0, []),
+        ({"names": ["another@1"], "started_at": NOW - 60_000}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED + 5_000}, 0, ["unmarked@1"]),
+        ({"names": ["unmarked@1"], "started_at": POD_STARTED + 5_001}, 0, []),
+        (None, NOW - 1, ["unmarked@1"]),
+        (None, NOW, []),
+    ],
+)
+def test_an_agent_with_neither_mark_is_the_leaving_pods_unless_a_sibling_lists_it_or_it_launched_after_the_drain(
+    client: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    report: dict[str, Any] | None,
+    launched_at: int,
+    expected: list[str],
+) -> None:
+    if report is not None:
+        client.set(reports.key(HIVE), json.dumps(report))
+    agents = [replace(_agent("unmarked@1", ""), launched_at=launched_at)]
+
+    assert _ordered_by_the_old_pod(client, monkeypatch, agents) == expected
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+def test_the_roll_order_names_the_other_pod_and_an_order_sent_with_the_old_text_is_still_an_order() -> None:
+    sent = handoff_order.ROLL.format(hive=HIVE, slug="fixture")
+    old = sent.replace("on this hive's other pod or on another hive.", "on another hive.")
+
+    assert sent.endswith("The runtime starts your successor on this hive's other pod or on another hive.")
+    assert old != sent
+    for text in (sent, old):
+        assert handoff_order.is_order(cast(Any, SimpleNamespace(sender=handoff_order.SENDER, text=text)))
+        assert not handoff_order.is_order(cast(Any, SimpleNamespace(sender=handoff_order.SENDER, text=f"{text} More.")))
 
 
 @pytest.mark.feature("hive-roll-member-drain")
@@ -252,6 +355,123 @@ def test_a_member_leaving_a_hive_that_never_recorded_members_drains_the_whole_hi
     assert record["members"] == {OLD: {"heartbeat_at": NOW, "draining": "yes"}}
 
 
+STOPPING, REMOVING = "the hive is stopping", "hive remove"
+
+
+def _reasons(client: Any) -> list[str]:
+    return [entry["reason"] for entry in _shown(client)["drains"]]
+
+
+def _drain(client: Any, reason: str) -> None:
+    registry.update(client, HIVE, ["draining=yes"], drain=registry.Drain("someone", reason))
+
+
+def _start(client: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    from scripts.hive import cli
+
+    monkeypatch.setattr(cli, "redis_client", lambda: client)
+    arguments = ["set", "--keep", "--started", "--reason", "the worker started", HIVE, "ui=no", "ephemeral=yes"]
+    assert cli.main(arguments) == 0
+    return _shown(client)
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_start_after_the_pods_own_stop_opens_the_hive_again(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.join(client, HIVE, OLD, NOW - 5_000)
+    assert registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING)) is False
+
+    record = _start(client, monkeypatch)
+
+    assert (record["draining"], record["ephemeral"]) == ("no", "yes")
+    assert _reasons(client) == [STOPPING, "the worker started"]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_start_opens_a_hive_the_sweep_drained_while_it_was_quiet(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import sweep
+
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, sweep.REASON)
+
+    assert _start(client, monkeypatch)["draining"] == "no"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+@pytest.mark.parametrize("reason", [REMOVING, "hive set", "release roll"])
+def test_a_start_keeps_a_drain_set_by_hive_remove_or_a_person(
+    client: Any, monkeypatch: pytest.MonkeyPatch, reason: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, reason)
+
+    record = _start(client, monkeypatch)
+
+    assert (record["draining"], record["ephemeral"]) == ("yes", "yes")
+    assert _reasons(client) == [reason]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_drain_set_while_a_pod_was_stopping_is_recorded_and_kept_by_the_next_start(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+    _drain(client, REMOVING)
+    _drain(client, REMOVING)
+
+    assert _reasons(client) == [STOPPING, REMOVING]
+    assert _start(client, monkeypatch)["draining"] == "yes"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_pod_that_stops_during_a_set_drain_leaves_its_reason_in_place(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    _drain(client, REMOVING)
+    store = cast(RedisStore, SimpleNamespace(redis=client, slugs=lambda: []))
+    host = remove.Host(wall=lambda: NOW / 1000, clock=lambda: 0.0, sleep=lambda s: None, namespace=lambda: "boot/old")
+
+    remove.settle(store, HIVE, 0, host, OLD)
+
+    assert _reasons(client) == [REMOVING]
+    assert _start(client, monkeypatch)["draining"] == "yes"
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_setting_other_than_the_drain_records_nothing_on_a_draining_hive(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    registry.update(client, HIVE, ["max-agents=4"], drain=registry.Drain(OLD, "the chart sets the agent cap"))
+
+    assert _reasons(client) == [STOPPING]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_second_drain_adds_no_entry_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    _drain(client, REMOVING)
+
+    assert _reasons(client) == [STOPPING]
+
+
+@pytest.mark.feature("hive-start-keeps-drain")
+def test_a_started_flag_lifts_no_drain_while_the_switch_is_off(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_POD_IDENTITY", raising=False)
+    registry.leave(client, HIVE, OLD, registry.Drain(OLD, STOPPING))
+
+    assert _start(client, monkeypatch)["draining"] == "yes"
+    assert _reasons(client) == [STOPPING]
+
+
 def _names(remaining: list[tuple[str, AgentRecord]]) -> list[str]:
     return [agent.name for _, agent in remaining]
 
@@ -315,8 +535,8 @@ def test_the_lane_drain_gate_reads_this_pods_member_and_a_store_without_redis_is
 
 
 @pytest.mark.feature("hive-roll-member-drain")
-def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_launch_order(client, monkeypatch):
-    from scripts.hive import daemon
+def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_run_order(client, monkeypatch):
+    from scripts.hive import daemon, run_consumer
 
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
@@ -324,7 +544,7 @@ def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_l
     monkeypatch.setattr(daemon, "JOINED", set())
     monkeypatch.setattr(registry, "member_name", lambda: OLD)
     polled: list[str] = []
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: polled.append(consumer.hive))
+    monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polled.append(self.hive))
     registry.join(client, HIVE, NEW, NOW)
     registry.join(client, HIVE, OLD, NOW)
     registry.leave(client, HIVE, OLD, registry.Drain(OLD, "the hive is stopping"))
@@ -343,8 +563,8 @@ def test_the_daemon_first_beat_clears_its_drain_and_a_draining_member_polls_no_l
 
 
 @pytest.mark.feature("hive-roll-member-drain")
-def test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order(client, monkeypatch):
-    from scripts.hive import daemon
+def test_a_fenced_member_that_is_not_draining_still_polls_no_run_order(client, monkeypatch):
+    from scripts.hive import daemon, run_consumer
 
     report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
@@ -352,12 +572,83 @@ def test_a_fenced_member_that_is_not_draining_still_polls_no_launch_order(client
     monkeypatch.setattr(daemon, "fence", lambda redis, hive, runtime: True)
     monkeypatch.setattr(registry, "member_name", lambda: NEW)
     polled: list[str] = []
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: polled.append(consumer.hive))
+    monkeypatch.setattr(run_consumer.RunConsumer, "poll", lambda self: polled.append(self.hive))
 
     daemon.beat(client, HIVE)
 
     assert polled == []
     assert _shown(client)["members"][NEW]["draining"] == "no"
+
+
+def _held_beat(client: Any, monkeypatch: pytest.MonkeyPatch, until: int) -> set[str]:
+    """The pods of the hive ``until`` ms after the old pod's last whole beat, while its ten second thread runs and the
+    new pod beats."""
+    own = [OLD]
+    monkeypatch.setattr(registry, "member_name", lambda: own[0])
+    registry.join(client, HIVE, OLD, NOW)
+    for later in range(10_000, until + 1, 10_000):
+        own[0] = OLD
+        registry.touch(client, HIVE, NOW + later)
+        own[0] = NEW
+        registry.join(client, HIVE, NEW, NOW + later)
+    return set(_shown(client)["members"])
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_a_pod_whose_beat_is_held_for_two_minutes_stays_in_the_hive_while_its_thread_runs(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+
+    assert _held_beat(client, monkeypatch, 120_000) == {OLD, NEW}
+    assert _shown(client)["members"][OLD] == {"heartbeat_at": NOW + 120_000, "draining": "no"}
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_the_thread_leaves_the_pod_heartbeat_alone_while_the_switch_is_off(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _held_beat(client, monkeypatch, 120_000) == {NEW}
+
+
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize(("past", "kept"), [(0, {OLD, NEW}), (10_000, {NEW})])
+def test_a_pod_whose_beat_never_ends_leaves_the_hive_after_the_beat_window(
+    client: Any, monkeypatch: pytest.MonkeyPatch, past: int, kept: set[str]
+) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+
+    assert _held_beat(client, monkeypatch, registry.BEAT_WINDOW_MS + registry.LIVE_MS + past) == kept
+
+
+@pytest.mark.feature("hive-pod-identity")
+def test_the_thread_never_adds_a_pod_the_hive_does_not_list(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, "true")
+    monkeypatch.setattr(registry, "member_name", lambda: "never-joined")
+
+    registry.touch(client, HIVE, NOW)
+
+    assert "members" not in _shown(client)
+
+
+@pytest.mark.feature("hive-pod-identity")
+@pytest.mark.parametrize("on", [True, False])
+def test_the_daemon_beat_keeps_the_release_of_its_own_pod_only_while_the_switch_is_on(
+    client: Any, monkeypatch: pytest.MonkeyPatch, on: bool
+) -> None:
+    from scripts.hive import daemon
+
+    report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    monkeypatch.setenv(pod_identity.SETTING, str(on))
+    monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
+    monkeypatch.setattr(daemon.time, "time", lambda: NOW / 1000)
+    monkeypatch.setattr(daemon.updater, "installed_version", lambda: "2.17.843")
+    monkeypatch.setattr(registry, "member_name", lambda: NEW)
+
+    daemon.beat(client, HIVE)
+
+    release = {"version": "2.17.843"} if on else {}
+    assert _shown(client)["members"][NEW] == {"heartbeat_at": NOW, "draining": "no", **release}
 
 
 @pytest.mark.feature("hive-roll-member-drain")

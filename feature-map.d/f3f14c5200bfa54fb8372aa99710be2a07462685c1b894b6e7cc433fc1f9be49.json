@@ -1,0 +1,16 @@
+{
+  "id": "lab-heavy-unit-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-type-check-room",
+  "behaviour": "One lab worker at a time keeps room for the oldest waiting unit that its whole memory could hold but its free memory cannot, such as a type check: it takes no unit queued behind that unit, still takes the units queued ahead, and the other workers go on taking small units. The room ends when the unit is leased or dropped and passes to another worker fifteen seconds after its keeper last polled. No worker keeps room for a unit it could never take or a second type check beside the one it runs.",
+  "seam": "scripts.ci_lab.leases.Leases.lease over fakeredis",
+  "tests": [
+    "tests/ci_lab/test_leases.py::test_a_worker_keeping_room_still_takes_the_small_units_queued_ahead",
+    "tests/ci_lab/test_leases.py::test_a_worker_keeps_no_room_for_a_unit_its_whole_memory_cannot_hold",
+    "tests/ci_lab/test_leases.py::test_a_worker_running_small_units_keeps_room_for_the_waiting_type_gate_unit",
+    "tests/ci_lab/test_leases.py::test_a_worker_takes_small_units_again_once_the_type_gate_unit_is_leased_or_dropped",
+    "tests/ci_lab/test_leases.py::test_a_worker_that_runs_a_type_gate_unit_keeps_no_room_for_the_next_one",
+    "tests/ci_lab/test_leases.py::test_another_worker_keeps_room_once_the_first_stops_polling",
+    "tests/ci_lab/test_leases.py::test_one_worker_keeps_room_while_the_others_take_the_small_units"
+  ]
+}

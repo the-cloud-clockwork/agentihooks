@@ -2,7 +2,7 @@
   "id": "conditions-only-masters-set",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-regressions-untasked",
-  "behaviour": "Only a master session, front door or backend, and its own sub agents create, change and remove conditions, through the condition tools, the file tools and the shell, with no words from the operator. Every other session is refused each way, whatever its profile and in a worktree too, and no prompt phrase, ledger comment or relay opens it; reading condition files, git add, commit and push stay open. A condition server on a network transport cannot tell who calls and refuses.",
+  "behaviour": "Only a master session, front door or backend, and its own sub agents create, change and remove conditions, through the condition tools, the file tools and the shell, with no words from the operator. Every other session is refused each way, whatever its profile and in a worktree too, and no prompt phrase, ledger comment or relay opens it; reading condition files, git add, commit and push stay open. A condition server on a network transport asks which process opened the connection, and refuses when it finds no master behind it.",
   "seam": "hooks.hook_manager.on_pre_tool_use and the condition_set and condition_clear MCP tools",
   "tests": [
     "tests/hooks/test_conditions_masters_only.py::test_a_session_without_the_master_seat_is_refused_every_way",
@@ -16,6 +16,8 @@
     "tests/hooks/test_conditions_masters_only.py::test_a_master_and_its_sub_agent_write_conditions_with_no_operator_words",
     "tests/hooks/test_conditions_masters_only.py::test_a_master_creates_changes_and_removes_a_condition_through_the_tools",
     "tests/hooks/test_conditions_masters_only.py::test_the_tools_refuse_a_caller_without_the_master_seat",
-    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_because_it_cannot_tell_who_calls"
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_refuses_because_it_cannot_tell_who_calls",
+    "tests/hooks/test_conditions_masters_only.py::test_a_quick_swarm_master_sets_conditions_and_its_members_do_not",
+    "tests/hooks/test_conditions_masters_only.py::test_a_network_server_knows_a_quick_swarm_master_by_the_process_that_calls"
   ]
 }

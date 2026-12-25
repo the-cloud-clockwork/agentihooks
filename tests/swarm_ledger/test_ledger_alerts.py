@@ -50,9 +50,9 @@ def refuse_a_plan():
 
 @pytest.fixture
 def inbox(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    box = InboxStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    box = InboxStore(StoreDouble())
     RedisStore(box.redis).create(SwarmConfig(SLUG, "/repo", 1, 0))
     monkeypatch.setattr("scripts.inbox.store.connect", lambda environ=None: box)
     return box

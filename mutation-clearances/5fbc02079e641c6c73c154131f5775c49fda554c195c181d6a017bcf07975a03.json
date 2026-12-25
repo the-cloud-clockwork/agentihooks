@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_week.py:scripts.swarm.delivery_week.x_recovered:3f2d47d5d89be505e1ff6154f5547b37f7708d6e21b7ac6ed35c6d67afc4d836": {
+    "reader": "standards_reader",
+    "reason": "the or fallback only replaces a falsy landings value, None or 0, with 0 or 1; this is equivalent only because FLOOR is 300 today, so both 0 > FLOOR and 1 > FLOOR are False and the chosen fallback never changes the recovered verdict. A FLOOR of 0 or 1 would make this mutant observable; revisit this clearance if FLOOR ever changes."
+  }
+}

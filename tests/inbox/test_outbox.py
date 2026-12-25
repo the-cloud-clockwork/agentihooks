@@ -15,12 +15,12 @@ def lost(text):
 
 
 class Outage:
-    """Redis as the CLI sees it: refused while down, else one fakeredis whose sends can fail mid pipeline."""
+    """Redis as the CLI sees it: refused while down, else one store whose sends can fail mid pipeline."""
 
     def __init__(self, monkeypatch):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.redis = fakeredis.FakeRedis(decode_responses=True)
+        self.redis = StoreDouble()
         self.down = False
         self.failures = []
         self.environs = []
@@ -301,8 +301,8 @@ def test_bounds_default_and_read_the_environment():
 
 
 def test_the_outbox_lives_under_the_agentihooks_home():
-    assert outbox.path().parent == config.AGENTIHOOKS_HOME
-    assert outbox.skipped_path().parent == config.AGENTIHOOKS_HOME
+    assert outbox.path().parent == config.AGENTIHOOKS_HOME / "inbox-outbox"
+    assert outbox.skipped_path().parent == config.AGENTIHOOKS_HOME / "inbox-outbox"
     assert outbox.path() != outbox.skipped_path()
 
 
@@ -564,7 +564,7 @@ def test_the_attempt_cap_defaults_and_reads_the_environment(monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_INBOX_OUTBOX_MAX_ATTEMPTS", "1")
     assert outbox.max_attempts() == 1
     assert (outbox.attempts_path().parent, outbox.attempts_path().name) == (
-        config.AGENTIHOOKS_HOME,
+        config.AGENTIHOOKS_HOME / "inbox-outbox",
         "inbox-outbox.attempts.json",
     )
 

@@ -30,7 +30,8 @@ CONFIG = {
 _BASEDPYRIGHT = (sys.executable, "-I", "-m", "basedpyright")
 _HEAP_MB = 5120
 _NODE_OPTIONS = f"--max-old-space-size={_HEAP_MB}"
-_RUN = 100
+_RUN = 200
+_SECOND_COUNTS = 40
 _WORKERS = 4
 _WORKER_MB = 1280
 _UNLIMITED = 1 << 60
@@ -74,11 +75,16 @@ def sources(head: Path) -> list[str]:
 
 
 def runs(files: list[str]) -> list[list[str]]:
-    """Split sorted sources into contiguous runs of at most a hundred files, balanced in size."""
-    if not files:
-        return []
-    size = math.ceil(len(files) / math.ceil(len(files) / _RUN))
-    return [files[start : start + size] for start in range(0, len(files), size)]
+    """Split sorted sources into contiguous runs of at most two hundred files at borders their own paths decide.
+
+    A longer list is cut before the source whose path hashes lowest, its first one aside, and each part again. A
+    border follows a name and never the number of files, so an added or deleted source leaves the files before every
+    other source as they were, unless its own path is such a border or its run grows past the limit.
+    """
+    if len(files) <= _RUN:
+        return [files] if files else []
+    cut = min(range(1, len(files)), key=lambda index: hashlib.sha256(files[index].encode()).digest())
+    return [*runs(files[:cut]), *runs(files[cut:])]
 
 
 def worker_count() -> int:
@@ -147,8 +153,11 @@ def _cgroup_number(path: Path) -> int | None:
     return int(text) if text.isdigit() else None
 
 
-def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
-    """Count the type errors of the given sources, every source when None, each in its run of the head's sources.
+def measure(
+    head: Path, files: list[str] | None = None, found: dict[str, list[dict[str, Any]]] | None = None
+) -> dict[str, int]:
+    """Count the type errors of the given sources, every source when None, each in its run of the head's sources, and
+    keep each file's errors in `found` when it is given.
 
     basedpyright keeps the types it infers across the files of one process, so the files it checks before a source
     can change what it counts there, while the files after it cannot. A source is therefore counted in its run of the
@@ -182,6 +191,8 @@ def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
                 path = Path(diagnostic["file"]).resolve().relative_to(root).as_posix()
                 if path in wanted:
                     counts[path] = counts.get(path, 0) + 1
+                    if found is not None:
+                        found.setdefault(path, []).append(diagnostic)
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     if peak >= _PEAK_KIB:
         raise GradeError(
@@ -190,6 +201,38 @@ def measure(head: Path, files: list[str] | None = None) -> dict[str, int]:
             "lower the type gate's sources per run"
         )
     return dict(sorted(counts.items()))
+
+
+def settled(
+    head: Path,
+    counts: dict[str, int],
+    allowed: dict[str, int],
+    found: dict[str, list[dict[str, Any]]] | None = None,
+) -> dict[str, int]:
+    """Count every source above its allowed errors once more, alone in its own process, and keep the lower count.
+
+    A source read before another can make the checker count errors there that it does not count in the file alone. An
+    error of the file itself shows in both counts, so it is still refused. With more than forty such sources none is
+    counted again, so a tree broken in many files costs no second pass.
+    """
+    above = [path for path, count in counts.items() if count > allowed.get(path, 0)]
+    if not above or len(above) > _SECOND_COUNTS:
+        return counts
+    root = head.resolve()
+    with ThreadPoolExecutor(worker_count()) as pool:
+        reports = list(pool.map(partial(_check, head), [[path] for path in above]))
+    lower: dict[str, int] = {}
+    for path, report in zip(above, reports, strict=True):
+        errors = [
+            item
+            for item in report
+            if item["severity"] == "error" and Path(item["file"]).resolve().relative_to(root).as_posix() == path
+        ]
+        if len(errors) < counts[path]:
+            lower[path] = len(errors)
+            if found is not None:
+                found[path] = errors
+    return {path: count for path, count in {**counts, **lower}.items() if count}
 
 
 def _check(head: Path, files: list[str]) -> list[dict[str, Any]]:
@@ -402,7 +445,7 @@ def write_scoped(base: Path, head: Path) -> list[str]:
     every = sources(head)
     scope = graded(base, head, transitive=False)
     scope |= edited(allowed, recorded)
-    counts = measure(head, [path for path in every if path in scope])
+    counts = settled(head, measure(head, [path for path in every if path in scope]), allowed)
     floors = {path: min(count, allowed.get(path, 0)) for path, count in counts.items()}
     kept = {path: count for path, count in recorded.items() if path not in scope}
     write(head, dict(sorted({**kept, **{path: count for path, count in floors.items() if count}}.items())))
@@ -481,14 +524,20 @@ def _report(head: dict[str, int], base: dict[str, int], errors: list[str]) -> in
 
 
 def _grade_tree(head: Path) -> int:
-    """Measure every graded source of the whole tree and grade it against its own committed baseline.
+    """Measure every graded source of the whole tree, grade it against its own committed baseline and print each error
+    of a file above it.
 
     A tree with no committed baseline allows no error in any file: every path defaults to zero allowed, so any
     measured error is growth.
     """
     base = load(head) or {}
     _validate_baseline(head, base)
-    counts = measure(head)
+    found: dict[str, list[dict[str, Any]]] = {}
+    counts = settled(head, measure(head, found=found), base, found)
+    for path, errors in sorted(found.items()):
+        if counts.get(path, 0) > base.get(path, 0):
+            for error in errors:
+                print(f"{path}:{error['range']['start']['line'] + 1}: {error['message']}")
     return _report(counts, base, _growth(base, counts, None))
 
 
@@ -520,6 +569,9 @@ def main(argv: list[str] | None = None) -> int:
             touched = graded(args.base, args.head, os.environ.get(DIRECT_IMPORTERS) != "1")
             checked = touched | edited(base, recorded or {})
         head = measure(args.head, None if checked is None else [path for path in sources(args.head) if path in checked])
+        held = recorded or {}
+        allowed = held if base is None else {path: min(count, held.get(path, 0)) for path, count in base.items()}
+        head = settled(args.head, head, allowed)
     except (GradeError, ValueError, KeyError, OSError) as exc:
         print(f"::error::{exc}")
         return 1

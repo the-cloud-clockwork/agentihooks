@@ -1,0 +1,10 @@
+{
+  "id": "lane-grader-admits-the-graded-head-input",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-grades-green-head",
+  "behaviour": "The branch lane grader keeps trusting the Tests workflow when its only event change is a new optional dispatch input head with an empty default, which names the commit the gate grades. A required head, another default, another input name, a changed or removed input, another event, another workflow or an untrusted baseline is refused.",
+  "seam": "ci_branch_lanes.problems",
+  "tests": [
+    "tests/test_ci_branch_lanes.py::test_the_tests_workflow_may_take_the_head_the_gate_grades"
+  ]
+}

@@ -2,6 +2,7 @@
 
 import ast
 import importlib.metadata
+import os
 import re
 import shlex
 import sys
@@ -81,12 +82,14 @@ def _targets(node: ast.Import | ast.ImportFrom, module: str, package: bool) -> l
 
 
 def third_party_imports(root: Path, entry: str, local: frozenset[str]) -> dict[str, str]:
-    """Map each third party top level module that importing entry runs to a local module importing it."""
-    if _source(root, entry)[0] is None:
+    """Map each third party top level module that running entry with python -m imports to a local module importing it;
+    a package runs its __main__ module."""
+    started = f"{entry}.__main__" if _source(root, entry)[1] else entry
+    if _source(root, started)[0] is None:
         raise LookupError(f"{entry} has no source under {root}")
     seen: set[str] = set()
     found: dict[str, str] = {}
-    pending = [entry]
+    pending = [started]
     while pending:
         name = pending.pop()
         if name in seen:
@@ -114,6 +117,8 @@ def missing_installs(workflow: Path, root: Path, local: frozenset[str]) -> dict[
     for installed, entries in _jobs(workflow):
         for entry in entries:
             for module, importer in third_party_imports(root, entry, local).items():
+                if module == "mutmut" and "MUTANT_UNDER_TEST" in os.environ:
+                    continue
                 if module not in owners:
                     raise LookupError(f"no installed distribution provides {module}, imported by {importer}")
                 if not installed.intersection(_normal(owner) for owner in owners[module]):

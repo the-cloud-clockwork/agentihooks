@@ -36,7 +36,7 @@ from hooks.config import (
     ENFORCEMENT_FILE,
     ENFORCEMENT_INJECTION_ENABLED,
 )
-from hooks.context import injection_trace, quarantine, tool_matcher
+from hooks.context import doctrine_triggers, injection_trace, quarantine, tool_matcher
 from hooks.targets import codex_home, copilot_home, current_target
 from scripts import ttl
 from scripts.claude_config import claude_home
@@ -46,6 +46,7 @@ def _store_path() -> Path:
     return Path(ENFORCEMENT_FILE).expanduser()
 
 
+TYPES = {"message": "message", "rule": "path", doctrine_triggers.SECTION: "section"}
 HIVE_REFUSAL = (
     "a hive is configured and hives load enforcements only from the bundle and profiles in git, never from the "
     "runtime store: link the root bundle with 'agentihooks init --bundle <bundle path>', set the enforcement "
@@ -322,9 +323,11 @@ def add_enforcement(
     enforcement_type: str = "message",
     path: str | Path | None = None,
 ) -> str | None:
-    if enforcement_type not in {"message", "rule"}:
+    if enforcement_type not in TYPES:
         return None
     if enforcement_type == "message" and (not message or not message.strip()):
+        return None
+    if enforcement_type == doctrine_triggers.SECTION and not path:
         return None
     if enforcement_type == "rule":
         path = resolve_rule_path(path)
@@ -345,8 +348,8 @@ def add_enforcement(
         "created_at": ttl.iso(now),
         "ends_at": ttl.iso(ttl.ends_at(now)),
     }
-    if enforcement_type == "rule":
-        entry["path"] = str(path)
+    if enforcement_type != "message":
+        entry[TYPES[enforcement_type]] = str(path)
     else:
         entry["message"] = message.strip()
     if matcher:
@@ -498,11 +501,18 @@ def _enforcement_message(msg: dict) -> str:
 
             log("rule enforcement file unavailable", {"id": msg.get("id"), "error": str(e)})
             message = f"RULE FILE UNAVAILABLE: {e}"
+    if msg.get("type") == doctrine_triggers.SECTION:
+        try:
+            message = doctrine_triggers.section_message(str(msg.get("section", "")))
+        except ValueError as e:
+            message = f"SECTION UNAVAILABLE: {e}"
     return message
 
 
 def format_enforcement_banner(msg: dict) -> str:
     message = _enforcement_message(msg)
+    if msg.get("type") == doctrine_triggers.TYPE:
+        return message
     tag = msg.get("tag") or ""
     enforcement_id = msg.get("id", "")
 
@@ -514,6 +524,8 @@ def format_enforcement_banner(msg: dict) -> str:
         lines.append(f"Matcher: {msg['matcher']}")
     if msg.get("type") == "rule":
         lines.extend(["Type: rule", f"Path: {msg.get('path', '')}"])
+    if msg.get("type") == doctrine_triggers.SECTION:
+        lines.append("Type: section")
     if tag:
         lines.append(f"Tag: {tag}")
     lines.extend([message, "=" * 30])
@@ -531,6 +543,8 @@ def format_enforcement_digest(msgs: list[dict[str, Any]]) -> str:
     for m in msgs:
         if m.get("type") == "rule":
             lines.append(f"{m.get('id')} (rule {m.get('path')}):\n{_enforcement_message(m)}")
+        elif m.get("type") == doctrine_triggers.SECTION:
+            lines.append(f"{m.get('id')} (section):\n{_enforcement_message(m)}")
         else:
             lines.append(f"{m.get('id')}: {_enforcement_message(m)}")
     return "\n".join(lines)
@@ -544,7 +558,7 @@ def _deliver(
     render: Callable[[list[dict[str, Any]]], str] = format_enforcement_context,
 ) -> str | None:
     entries = quarantine.keep(
-        session_id, "enforcement", entries, lambda e: [e.get("id")], lambda e: e.get("message") or e.get("path")
+        session_id, "enforcement", entries, lambda e: [e.get("id")], injection_trace.enforcement_text
     )
     if not entries:
         return None
@@ -591,6 +605,11 @@ def get_user_prompt_enforcements(session_id: str, cwd: str | Path | None = None)
         return None
 
 
+def _tool_entries(cwd: str | Path | None) -> list[dict[str, Any]]:
+    """What a tool call can be told: the enforcements, and the digests of the home's doctrine."""
+    return [*load_all_enforcements(cwd), *doctrine_triggers.entries()]
+
+
 def get_pretool_enforcements(
     session_id: str,
     cwd: str | Path | None = None,
@@ -604,7 +623,7 @@ def get_pretool_enforcements(
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
+        plain, matched = _split_by_matcher(_tool_entries(cwd), tool_name, tool_input)
         unseen = _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched, claim=claim_unseen)
         return _deliver(session_id, unseen, record=claim_unseen)
     except Exception:
@@ -622,7 +641,7 @@ def get_posttool_enforcements(
     if not ENFORCEMENT_INJECTION_ENABLED:
         return None
     try:
-        plain, matched = _split_by_matcher(load_all_enforcements(cwd), tool_name, tool_input)
+        plain, matched = _split_by_matcher(_tool_entries(cwd), tool_name, tool_input)
         return _deliver(session_id, _claim_unseen_enforcements(_state_key(session_id, agent_id), plain + matched))
     except Exception:
         return None
@@ -634,7 +653,7 @@ def claim_told(payload: dict[str, Any], session_id: str, tool_name: str, context
         return
     try:
         plain, matched = _split_by_matcher(
-            load_all_enforcements(payload.get("cwd", "")), tool_name, payload.get("tool_input") or {}
+            _tool_entries(payload.get("cwd", "")), tool_name, payload.get("tool_input") or {}
         )
         key = _state_key(session_id, payload.get("agent_id", ""))
         unseen = _claim_unseen_enforcements(key, plain + matched, claim=False)

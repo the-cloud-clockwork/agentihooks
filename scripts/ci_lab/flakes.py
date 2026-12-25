@@ -2,19 +2,23 @@
 
 agentihooks ci lab flakes --out FOLDER [--hours N] [--objects ROOT] reads a local objects folder, or the lab object
 store named by the CI_LAB_MINIO_* settings, and writes FOLDER/lab-flakes.jsonl for tests.flake_budget.
+The scheduler answers the same week of rows to the swarm tick on its control port.
 """
 
 import argparse
+import json
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
-from scripts.ci_lab.objects import ROOT, LocalObjects, S3Objects
+from scripts.ci_lab.objects import ROOT, LocalObjects, Objects, S3Objects
 from scripts.swarm_v2.artifacts.base import ArtifactError
 from scripts.swarm_v2.artifacts.object_store import PAGES
 from scripts.swarm_v2.filesystem import contain
 
-__all__ = ["NAME", "PREFIX", "command", "declare", "export", "modified"]
+__all__ = ["NAME", "PREFIX", "command", "declare", "export", "modified", "week"]
 
 NAME = "lab-flakes.jsonl"
 PREFIX = f"{ROOT}flakes/"
@@ -22,17 +26,32 @@ HOUR_S = 3600
 WINDOW_HOURS = 168
 
 
-def modified(objects: LocalObjects | S3Objects, prefix: str) -> dict[str, float]:
+def modified(objects: Objects, prefix: str) -> dict[str, float]:
     """Return every object path under a prefix with the epoch second it was written."""
     if isinstance(objects, LocalObjects):
         return {path: contain(objects.root, path).stat().st_mtime for path in objects.keys(prefix)}
-    return _listed(objects, prefix)
+    return _listed(cast(S3Objects, objects), prefix)
+
+
+def _written(objects: Objects, since_s: float) -> list[tuple[float, bytes]]:
+    written = modified(objects, PREFIX)
+    return [(written[path], objects.read(path)) for path in sorted(written) if written[path] >= since_s]
+
+
+def week(objects: Objects, clock_ms: Callable[[], int]) -> list[dict[str, str]]:
+    """Return the test, unit key and UTC write time of every flaky row the export of the last 168 hours holds, in its
+    order."""
+    return [
+        {"test": row["test"], "run": row["run"], "at": datetime.fromtimestamp(at, UTC).isoformat()}
+        for at, body in _written(objects, clock_ms() / 1000 - WINDOW_HOURS * HOUR_S)
+        for row in map(json.loads, filter(bytes.strip, body.splitlines()))
+        if row["outcome"] == "flaky"
+    ]
 
 
 def export(objects: LocalObjects | S3Objects, since_s: float, out: Path) -> Path:
     """Write the rows of every flakes object written at or after a time to out/lab-flakes.jsonl, in path order."""
-    written = modified(objects, PREFIX)
-    rows = b"".join(objects.read(path) for path in sorted(written) if written[path] >= since_s)
+    rows = b"".join(body for _, body in _written(objects, since_s))
     out.mkdir(parents=True, exist_ok=True)
     target = out / NAME
     target.write_bytes(rows)

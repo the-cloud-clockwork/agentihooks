@@ -4,7 +4,6 @@ when that launch fails, promote one live engineer whose only purpose is restorin
 import json
 import os
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Any
 
 from scripts.inbox.seats import seat_address
@@ -169,7 +168,7 @@ def _finish(store: RedisStore, slug: str, runtime: Any, now_ms: int, states: tup
     actions, live = [], runtime.live_names()
     for lead in _masters(store, slug):
         if lead.state in states and (lead.state == SUSPECT or master_start.dead(lead, live, now_ms)):
-            store.put_agent(slug, replace(lead, state="finished"))
+            operator_grace.end(store, slug, lead)
             actions.append(f"finished dead lead {lead.name} ({lead.state})")
     return actions
 
@@ -193,7 +192,7 @@ def _bound(store: RedisStore, slug: str, runtime: Any, doc: dict, now_ms: int) -
     found = [a for a in store.agents(slug) if a.lane == MASTER]
     seated = next((a for a in found if master_start.seated(a, live, doc)), None)
     ended = (a for a in found if a.state == "finished")
-    return seated or next((a for a in ended if operator_grace.keeps(store, slug, a, a.name in live, now_ms)), None)
+    return seated or next((a for a in ended if operator_grace.sits(store, slug, a, a.name in live, now_ms)), None)
 
 
 def _engineer(store, slug, name):

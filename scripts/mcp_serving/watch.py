@@ -1,0 +1,84 @@
+"""The content watcher of the serving process, and the server instructions each caller's home carries."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
+from typing import Any, TypeVar
+
+import mcp.types as mt
+from fastmcp import FastMCP
+from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
+
+from hooks.mcp._library import LIBRARY, UNREADABLE, caller_home
+from scripts.profiles import sidecar
+from scripts.scheduler.process_timer import async_wait as scheduled_wait
+
+SECONDS = 15.0
+INSTRUCTIONS_LIMIT = 2_000
+Greeting = TypeVar("Greeting", mt.InitializeResult, mt.DiscoverResult)
+
+
+async def refresh(mcp: FastMCP[Any]) -> bool:
+    """Reload what changed on disk and tell every listening client; whether anything changed."""
+    changed = await asyncio.to_thread(LIBRARY.refresh)
+    if changed:
+        await mcp.notify_resources_changed()
+        await mcp.notify_prompts_changed()
+        await mcp.notify_tools_changed()
+    return changed
+
+
+async def _watch(mcp: FastMCP[Any]) -> None:
+    while True:
+        await scheduled_wait(SECONDS)
+        await refresh(mcp)
+
+
+@asynccontextmanager
+async def content_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[dict[str, Any]]:
+    """One watcher for as long as the server serves; a server that is only built has none."""
+    watcher = asyncio.create_task(_watch(mcp))
+    try:
+        yield {}
+    finally:
+        watcher.cancel()
+        with suppress(asyncio.CancelledError):
+            await watcher
+
+
+def package_instructions() -> str:
+    """What the server says to a caller that names no home."""
+    found = sidecar.load(sidecar.PACKAGE, sidecar.registered([sidecar.PACKAGE]))
+    return found.instructions[:INSTRUCTIONS_LIMIT] if found else ""
+
+
+async def _instructed(result: Greeting) -> Greeting:
+    try:
+        home = await caller_home()
+    except UNREADABLE:
+        return result
+    if home is None or not home.instructions:
+        return result
+    return result.model_copy(update={"instructions": home.instructions[:INSTRUCTIONS_LIMIT]})
+
+
+class CallerInstructions(Middleware):
+    """Greets each caller with the instructions its own home was rendered with, on either protocol revision."""
+
+    async def on_initialize(
+        self,
+        context: MiddlewareContext[mt.InitializeRequest],
+        call_next: CallNext[mt.InitializeRequest, mt.InitializeResult | None],
+    ) -> mt.InitializeResult | None:
+        result = await super().on_initialize(context, call_next)
+        return None if result is None else await _instructed(result)
+
+    async def on_discover(
+        self,
+        context: MiddlewareContext[mt.DiscoverRequest],
+        call_next: CallNext[mt.DiscoverRequest, mt.DiscoverResult | dict[str, Any]],
+    ) -> mt.DiscoverResult | dict[str, Any]:
+        result = await super().on_discover(context, call_next)
+        return await _instructed(result) if isinstance(result, mt.DiscoverResult) else result

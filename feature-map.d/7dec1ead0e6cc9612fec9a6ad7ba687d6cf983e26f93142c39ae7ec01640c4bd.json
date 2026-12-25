@@ -1,0 +1,14 @@
+{
+  "id": "mutation-run-over-named-paths",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-mutation-job",
+  "behaviour": "A mutation run given names selects every line of the files, directories or modules named and refuses a name outside the code the gate covers. It passes with survivors, which it reports, and fails on an ungraded file or an incomplete mutant. A run with no names keeps the changed line verdict.",
+  "seam": "scripts.ci_mutation --paths through scope.named_files",
+  "tests": [
+    "tests/test_ci_mutation_scope.py::test_a_named_file_directory_or_module_selects_every_line",
+    "tests/test_ci_mutation_scope.py::test_a_name_outside_the_mutated_code_is_refused",
+    "tests/test_ci_mutation_main.py::test_a_named_run_fails_only_when_it_is_incomplete",
+    "tests/test_ci_mutation_main.py::test_an_unknown_name_ends_the_command_before_any_mutation",
+    "tests/test_ci_mutation_main.py::test_the_help_says_what_a_named_path_does"
+  ]
+}

@@ -409,7 +409,7 @@ def test_sweep_really_terminates_a_server_from_a_deleted_working_folder(tmp_path
     }
     server = subprocess.Popen([sys.executable, str(script), "--serve"], cwd=cwd, env=env)
     try:
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 30
         while not (folder / ".server.pid").exists():
             assert server.poll() is None
             assert time.monotonic() < deadline

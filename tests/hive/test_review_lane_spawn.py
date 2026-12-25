@@ -156,9 +156,9 @@ def test_a_review_opening_prompt_names_the_agent_a_reviewer() -> None:
 
 @pytest.mark.feature("review-lane-spawn")
 def test_seat_spawn_places_a_review_seat() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     runtime = FakeRuntime()
     record, placed = seat_spawn.place("sw", store.config("sw"), store, runtime, "review", NOW, lambda r: {"id": r.task})

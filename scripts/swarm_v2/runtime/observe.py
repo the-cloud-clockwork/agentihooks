@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass, replace
 from enum import StrEnum
 from typing import Any
 
+from scripts.swarm import hash_pages
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_v2.runtime.operations import WRITE_ATTEMPTS
 
@@ -318,10 +319,16 @@ def stored(store: Any, slug: str, execution_id: str) -> Classification | None:
     return _decode(store.redis.hget(_key(store, slug), execution_id))
 
 
+def stored_each(store: Any, slug: str, execution_ids: Iterable[str]) -> dict[str, Classification]:
+    """``stored`` of each of ``execution_ids`` that has one, read in one call."""
+    raws = hash_pages.picked(store.redis, _key(store, slug), execution_ids)
+    return {execution_id: found for execution_id, raw in raws.items() if (found := _decode(raw))}
+
+
 def _write(
     store: Any, slug: str, execution_id: str, decide: Callable[[Classification | None], Classification]
 ) -> Classification:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     key = _key(store, slug)
     for _ in range(WRITE_ATTEMPTS):
@@ -338,7 +345,7 @@ def _write(
                     pipe.rpush(_key(store, slug, "observation-audit"), json.dumps(asdict(seen)))
                 pipe.execute()
                 return seen
-            except WatchError:
+            except Changed:
                 continue
     raise ObservationRefused("observation record kept changing; nothing recorded", "revision_conflict", True)
 

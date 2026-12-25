@@ -31,10 +31,10 @@ LEAD, SECOND, THIRD, FOURTH = masters.seats(SLUG, 4)
 
 class World:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble, StoreServer
 
-        self.server = fakeredis.FakeServer()
-        self.store = RedisStore(fakeredis.FakeRedis(server=self.server, decode_responses=True))
+        self.server = StoreServer()
+        self.store = RedisStore(StoreDouble(self.server))
         self.store.create(SwarmConfig(SLUG, "/repo", 20, 0))
         self.store.update(SLUG, state="running")
         master_scale.set_rule(self.store.redis, SLUG, master_scale.rule_of(INPUTS["rule"]))
@@ -128,7 +128,7 @@ def _negative(world):
 
 
 def _recovery(world):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     world.grow()
     world.staffed(5)
@@ -139,7 +139,7 @@ def _recovery(world):
     for agent in world.extras():
         world.hand_off(agent)
     retired = world.tick(start + master_scale.HOLD_MS + MINUTE)
-    restarted = masters.MasterSeats(fakeredis.FakeRedis(server=world.server, decode_responses=True))
+    restarted = masters.MasterSeats(StoreDouble(world.server))
     lead_items = world.inbox.pending_items(LEAD)
     return {
         "actions": retired,

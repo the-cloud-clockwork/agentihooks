@@ -1,6 +1,7 @@
 """Tests for scripts.mcp_reporter."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -58,26 +59,6 @@ class TestMcpReporter:
         assert "MCP Surface Area Report" in result
         assert "test-server" in result
 
-    def test_generate_warning_below_threshold(self):
-        from scripts.mcp_reporter import generate_warning
-
-        servers = {
-            "small": {"source": "user", "config": {"args": ["test"]}},
-        }
-        # Default heuristic = 10 tools, threshold 40 → no warning
-        result = generate_warning(servers, threshold=40)
-        assert result is None
-
-    def test_generate_warning_above_threshold(self):
-        from scripts.mcp_reporter import generate_warning
-
-        # Create enough servers to exceed threshold
-        servers = {f"server-{i}": {"source": "user", "config": {"args": ["test"]}} for i in range(5)}
-        # 5 servers * 10 tools = 50, threshold 40 → warning
-        result = generate_warning(servers, threshold=40)
-        assert result is not None
-        assert "MCP overhead" in result
-
     def test_load_mcp_from_project(self, tmp_path):
         from scripts.mcp_reporter import load_all_mcp_configs
 
@@ -111,6 +92,15 @@ class TestMcpReporterTargets:
 
         result = load_all_mcp_configs(str(tmp_path))
         assert list(result) == ["copilot-only"]
+
+    def test_a_copilot_home_without_a_server_file_lists_no_servers(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from scripts.mcp_reporter import load_all_mcp_configs
+
+        monkeypatch.setenv("COPILOT_HOME", str(tmp_path))
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "copilot")
+        assert load_all_mcp_configs(str(tmp_path)) == {}
 
     def test_off_target_ignores_project_mcp_json(self, tmp_path, monkeypatch):
         from scripts.mcp_reporter import load_all_mcp_configs

@@ -1,0 +1,11 @@
+{
+  "id": "workflow-inventory-names-every-starter",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-unused-workflows",
+  "behaviour": "The CI timing page lists every workflow file once with its trigger, its caller or starter, a verdict and a run, and a workflow that only others call has a caller the page names, except the runner trust loader.",
+  "seam": "the Workflow inventory table of docs/ci-timing.md against .github/workflows",
+  "tests": [
+    "tests/contracts/ci_tiers/test_side_workflows.py::test_the_inventory_lists_every_workflow_once_with_its_trigger_caller_verdict_and_run",
+    "tests/contracts/ci_tiers/test_side_workflows.py::test_a_workflow_that_only_others_call_has_a_caller_the_inventory_names"
+  ]
+}

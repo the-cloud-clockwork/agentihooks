@@ -1,0 +1,10 @@
+{
+  "id": "claim-gate-read-asks-no-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "The ledger service reads a swarm's settings from the message store once to learn its doctor fix phase and answers every later claim gate read of that swarm without asking the store, so a stall of the store holds no claim there. A read the store failed or that found no swarm is not kept, and the next gate read asks again.",
+  "seam": "scripts.swarm_ledger.api.routes.fix_phase over the services of ledger_server.api_services",
+  "tests": [
+    "tests/swarm/test_focus_check.py::test_the_claim_gate_reads_of_a_swarm_ask_the_message_store_for_its_settings_once"
+  ]
+}

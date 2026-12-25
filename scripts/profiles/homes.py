@@ -17,6 +17,15 @@ GRACE_SECONDS = 600
 PROC = Path("/proc")
 
 
+def _linked(home: Path) -> list[Path]:
+    """The home a claude ai slot folder links to: it stays while a session runs in the slot."""
+    try:
+        source = json.loads((home / binding.FILE).read_text()).get(binding.SOURCE)
+    except (OSError, ValueError):
+        return []
+    return [Path(source).resolve()] if isinstance(source, str) else []
+
+
 def live_homes(proc: Path = PROC) -> list[Path]:
     found: list[Path] = []
     for entry in proc.iterdir():
@@ -29,7 +38,8 @@ def live_homes(proc: Path = PROC) -> list[Path]:
         for item in raw.split(b"\0"):
             key, _, value = item.partition(b"=")
             if key.decode(errors="replace") in binding.HOMES.values() and value:
-                found.append(Path(value.decode(errors="replace")).resolve())
+                home = Path(value.decode(errors="replace")).resolve()
+                found += [home, *_linked(home)]
     return found
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from scripts.codex_session.binding import TransportRecord
-from scripts.swarm import session_model
+from scripts.swarm import hash_pages, session_model
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -369,11 +369,9 @@ def witnesses(values: dict[str, Any]) -> tuple[str, ...]:
 
 def findings(store: RedisStore, slug: str) -> list[Finding]:
     result = []
-    seated = _seated(store.agents(slug))
-    for raw in store.redis.hgetall(store.key(slug, "live-bindings")).values():
+    seated = sorted(_seated(store.agents(slug)))
+    for raw in hash_pages.picked(store.redis, store.key(slug, "live-bindings"), seated).values():
         report = json.loads(raw)
-        if report["agent"] not in seated:
-            continue
         for field, values in report["differences"].items():
             result.append(
                 Finding(

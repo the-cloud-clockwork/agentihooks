@@ -29,7 +29,7 @@ def announce(root: Path, gate_file: str, candidate: Path) -> str:
     stored = root / CANDIDATES / blob
     stored.parent.mkdir(exist_ok=True)
     stored.write_bytes(content)
-    if blob not in registry[gate_file]:
+    if registry[gate_file][-1:] != [blob]:
         registry[gate_file].append(blob)
     registry_path.write_text(json.dumps(registry, indent=2) + "\n")
     return blob

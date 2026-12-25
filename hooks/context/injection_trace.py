@@ -9,6 +9,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 _TEXT_MAX = 300
 _ENFORCEMENT_LAYER = {
@@ -44,10 +45,10 @@ def _append(path: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
-def _read(path: Path) -> list[dict]:
+def _read(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
-    rows = []
+    rows: list[dict[str, Any]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             rows.append(json.loads(line))
@@ -56,7 +57,7 @@ def _read(path: Path) -> list[dict]:
     return rows
 
 
-def record(session_id: str, layer: str, source: str, text: str, locator: dict | None = None) -> None:
+def record(session_id: str, layer: str, source: str, text: str, locator: dict[str, Any] | None = None) -> None:
     if not session_id:
         return
     try:
@@ -77,11 +78,16 @@ def record(session_id: str, layer: str, source: str, text: str, locator: dict | 
         log("injection trace record failed", {"error": str(e)})
 
 
-def record_enforcements(session_id: str, entries: list[dict]) -> None:
+def enforcement_text(entry: dict[str, Any]) -> str:
+    """What a stored enforcement says: its message, else the rule file or the doctrine section it names."""
+    return str(entry.get("message") or entry.get("path") or entry.get("section") or "")
+
+
+def record_enforcements(session_id: str, entries: list[dict[str, Any]]) -> None:
     for entry in entries:
         layer = _ENFORCEMENT_LAYER.get(entry.get("source", ""), "enforcement")
         locator = {"store": entry.get("store", ""), "id": entry.get("id", "")}
-        record(session_id, layer, entry.get("id", ""), entry.get("message") or entry.get("path", ""), locator)
+        record(session_id, layer, entry.get("id", ""), enforcement_text(entry), locator)
 
 
 def record_broadcast(session_id: str, msg: dict) -> None:
@@ -127,7 +133,7 @@ def format_locator(locator: dict | None) -> str:
     return " ".join(f"{key}={value}" for key, value in (locator or {}).items())
 
 
-def trace(session_id: str) -> list[dict]:
+def trace(session_id: str) -> list[dict[str, Any]]:
     return _read(_session_path(session_id))
 
 

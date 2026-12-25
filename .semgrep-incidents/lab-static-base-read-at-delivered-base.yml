@@ -18,4 +18,4 @@ rules:
           - pattern-inside: |
               $HEAD, $BASE = $READ, self._files($MIRROR, $REQUEST.base)
               ...
-      - pattern: _within($BASE, $GATE.base_paths)
+      - pattern: within($BASE, $GATE.base_paths)

@@ -10,15 +10,15 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
 from urllib.parse import urlsplit
 
-from scripts.ci_lab import audit, contract, scheduler, verdict_bus
+from scripts.ci_lab import audit, contract, lab_records, scheduler, verdict_bus
 from scripts.ci_lab.audit_runtime import Execution, Lab
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.units import Priority, Unit
+from scripts.ci_lab.worker_image import WorkerImage
 from scripts.github_app import GitHubAppAuth
 from scripts.swarm.ledger_client import LedgerClient
 
@@ -40,10 +40,7 @@ class Runtime:
 
 
 def build(options: Options, environ: Mapping[str, str]) -> Runtime:
-    import redis
-
-    factory: Any = redis.Redis
-    client = factory.from_url(environ["CI_LAB_REDIS_URL"], decode_responses=True)
+    client = lab_records.opened(environ)
     objects = scheduler.storage(environ)
     raw = scheduler.stored_grade(client, scheduler.GRADES + options.run)
     if raw is None:
@@ -59,7 +56,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
             permissions={"contents": "read"},
         )
 
-    toolchain = Toolchain(sys.version.split()[0], {}, "", "", environ.get(scheduler.IMAGE, ""), {})
+    toolchain = Toolchain(sys.version.split()[0], {}, "", "", WorkerImage(environ)(), {})
     expander = scheduler.MirrorExpander(
         Path(environ[contract.GIT_MIRROR]),
         Path(environ[scheduler.MIRROR_STORE]),

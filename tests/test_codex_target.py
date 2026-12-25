@@ -1051,6 +1051,13 @@ class TestMcp:
         adapter.register_mcp({"local": {"command": "/py", "env": {"UPSTREAM_KEY": "${MY_TOKEN}"}}})
         assert "${MY_TOKEN}" in (codex_home() / "config.toml").read_text()
 
+    def test_a_plain_env_value_is_kept_with_no_shell_around_the_server(self, adapter: CodexAdapter) -> None:
+        import tomllib
+
+        adapter.register_mcp({"loc": {"command": "/py", "env": {"MODE": "prod"}}})
+        entry = tomllib.loads((codex_home() / "config.toml").read_text())["mcp_servers"]["loc"]
+        assert entry == {"command": "/py", "env": {"MODE": "prod"}}
+
     def test_env_reference_resolved_by_bash_wrapper(self, adapter):
         import tomllib
 
@@ -1424,11 +1431,18 @@ class TestHooksUtilsTransport:
         adapter.register_hooks_utils("default")
         return captured["agentihooks"]
 
-    def test_stdio_is_a_command_entry(self, monkeypatch):
-        entry = self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="stdio")
-        assert entry["args"] == ["-m", "hooks.mcp"]
-        assert entry["env_vars"] == ["AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK"]
-        assert "url" not in entry
+    @pytest.mark.feature("mcp-http-registration")
+    def test_the_caller_headers_reach_codex_as_variables_it_reads_itself(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from scripts.targets.codex_target import codex_mcp_entry
+
+        entry, reason = codex_mcp_entry("agentihooks", self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="stdio"))
+        assert reason == ""
+        assert entry is not None
+        assert entry["url"] == "http://localhost:8642/mcp"
+        assert entry["http_headers"] == {"x-agentihooks-target": "codex"}
+        assert entry["env_http_headers"]["x-agentihooks-swarm"] == "AGENTIHOOKS_SWARM"
+        assert entry["env_http_headers"]["x-agentihooks-swarm-task"] == "AGENTIHOOKS_SWARM_TASK"
+        assert "command" not in entry
 
     def test_url_mode_defaults_to_http_on_loopback(self, monkeypatch):
         entry = self._entry(monkeypatch, AGENTIHOOKS_MCP_TRANSPORT="streamable-http")

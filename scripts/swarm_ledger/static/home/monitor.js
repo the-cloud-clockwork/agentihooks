@@ -1,6 +1,8 @@
 import { readMonitor } from "../js/api.js";
 
 const EVERY_MS = 10000;
+const SOON_MS = 3000;
+const OLD_MS = 30000;
 const GIB = 1024;
 const ROWS = [
   ["swarms", "Swarms"], ["master", "Master Quota", "stack"],
@@ -44,7 +46,7 @@ function paint(box, d) {
   set("master", only || (masters.length ? `${masters.length} swarms` : "none"));
   cell("master").querySelector("dd").title = only;
   subRows(cell("master"), "master", masters.length > 1 ? masters.map((row) => [row.swarm, row.quota]) : [], "stack");
-  cell("agents").title = `Swarm seats on ${d.agents.of} hive${d.agents.of === 1 ? "" : "s"}`;
+  cell("agents").title = `Sessions running on ${d.agents.of} hive${d.agents.of === 1 ? "" : "s"}`;
   set("swarms", `${d.swarms.running} running`);
   cell("swarms").dataset.on = d.swarms.running ? "yes" : "no";
   gauge(cell("cpu"), `${d.cpu.used.toFixed(1)} of ${d.cpu.cores} cores`, share(d.cpu.used, d.cpu.cores));
@@ -58,11 +60,9 @@ function paint(box, d) {
 
 function subRows(head, key, rows, kind) {
   for (const old of head.parentElement.querySelectorAll(`.fm[data-${key}]`)) old.remove();
-  const made = rows.map(([name, value], i) => {
-    const el = h("div", { class: `fm sub${kind ? ` ${kind}` : ""}${i === rows.length - 1 ? " end" : ""}`, [`data-${key}`]: name },
-      h("dt", {}, name), h("dd", kind ? { title: value } : {}, value));
-    return el;
-  });
+  const made = rows.map(([name, value], i) =>
+    h("div", { class: `fm sub${kind ? ` ${kind}` : ""}${i === rows.length - 1 ? " end" : ""}`, [`data-${key}`]: name },
+      h("dt", {}, name), h("dd", kind ? { title: value } : {}, value)));
   head.after(...made);
 }
 
@@ -75,19 +75,23 @@ export function monitor() {
   }
   const box = h("aside", { class: "monitor", "aria-labelledby": "monitor-title" },
     h("div", { class: "monitor-head" }, h("h2", { id: "monitor-title" }, "Resource Monitor")), list);
+  let next;
+  const again = (ms) => { clearTimeout(next); next = setTimeout(read, ms); };
   const read = async () => {
+    again(EVERY_MS);
     try {
       const resp = await readMonitor();
       if (!resp.ok) throw new Error(String(resp.status));
-      paint(box, (await resp.json()).data);
-      box.dataset.stale = "no";
-      box.removeAttribute("title");
+      const { data, age_ms: age } = await resp.json();
+      paint(box, data);
+      box.dataset.stale = age > OLD_MS ? "yes" : "no";
+      box.dataset.tip = age > OLD_MS ? `These figures were read ${Math.round(age / 1000)} seconds ago` : "";
     } catch (error) {
       box.dataset.stale = "yes";
-      box.title = `The resources could not be read (${error.message}); the figures are the last ones read`;
+      box.dataset.tip = `The resources could not be read (${error.message}); the figures are the last ones read`;
     }
+    if (box.dataset.stale === "yes") again(SOON_MS);
   };
   read();
-  setInterval(read, EVERY_MS);
   return box;
 }

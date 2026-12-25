@@ -861,6 +861,76 @@ def test_the_files_option_checks_one_repository_test_file_in_under_a_second() ->
     assert elapsed < 1.0
 
 
+def _check_changed(root: Path, base: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["feature_map", "--root", str(root), "--changed", str(base)])
+    feature_map.main()
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_check_refuses_a_broken_entry_only_once_the_branch_changes_it(
+    mapped_repo: tuple[Path, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, path, entry = mapped_repo
+    del entry["operator_words"]
+    _rewrite(path, entry)
+    base = tmp_path / "base"
+    base.mkdir()
+    _rewrite(base / "feature-map.json", entry)
+
+    _check_changed(root, base, monkeypatch)
+
+    _rewrite(path, {**entry, "behaviour": "All front doors share one login."})
+    with pytest.raises(ValueError, match="^login: requires operator_words$"):
+        _check_changed(root, base, monkeypatch)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"semgrep_rule": "feature-missing"},
+        {"rules": ["incident-missing"]},
+        {"live_check": ["bash", "scripts/gone.sh"]},
+        {"behaviour_test": "tests/test_login.py::test_gone"},
+        {"behaviour_test": "tests/test_gone.py::test_shared"},
+        {"behaviour_test": "scripts/tool.py::test_shared"},
+    ],
+    ids=["feature rule", "incident rule", "live check", "test", "test file", "no test file"],
+)
+def test_the_changed_check_refuses_an_added_entry_with_the_verdict_of_the_full_validator(
+    mapped_repo: tuple[Path, Path, dict], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fields: dict[str, object]
+) -> None:
+    root, path, entry = mapped_repo
+    (root / "scripts/tool.py").write_text((root / "tests/test_login.py").read_text())
+    _rewrite(path, {**entry, **fields})
+    with pytest.raises(ValueError) as full:
+        feature_map.validate(root, path)
+
+    with pytest.raises(ValueError) as changed:
+        _check_changed(root, tmp_path / "absent", monkeypatch)
+
+    assert str(changed.value) == str(full.value)
+
+
+@pytest.mark.feature("prepush-changed-map-entries")
+def test_the_changed_check_passes_a_sound_entry_and_reads_only_the_test_files_it_names(
+    mapped_repo: tuple[Path, Path, dict],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    root, path, entry = mapped_repo
+    incidents = root / ".semgrep-incidents"
+    incidents.mkdir()
+    (incidents / "login.yml").write_text("rules:\n  - id: incident-login\n")
+    _rewrite(path, {**entry, "rules": ["incident-login"]})
+    (root / "tests/test_other.py").write_text("def broken(:\n")
+
+    _check_changed(root, tmp_path / "absent", monkeypatch)
+
+    assert capsys.readouterr().out == "Changed feature entries: 1 entries pass the entry checks\n"
+
+
 def _base(tmp_path: Path, features: list[dict], retired: list[dict] | tuple[()] = ()) -> Path:
     base = tmp_path / "base-map.json"
     base.write_text(json.dumps({"features": features, "retired": list(retired)}))

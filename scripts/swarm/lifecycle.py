@@ -10,6 +10,7 @@ import re
 import traceback
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
+from typing import Any
 
 from scripts.swarm import commands, lease, live_binding
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -236,7 +237,7 @@ def request(
     environ: Mapping[str, str] = os.environ,
     task_revisions: Mapping[str, int] | None = None,
 ) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     parsed = _parse(body)
     control = BY_ACTION[parsed[0]]
@@ -258,7 +259,7 @@ def request(
                 commands.enqueue(pipe, store, slug, row)
                 pipe.execute()
                 return record
-            except WatchError:
+            except Changed:
                 continue
     raise Refused(503, "lifecycle controls kept changing; nothing was queued")
 
@@ -285,7 +286,9 @@ def _retire_managed(agent: AgentRecord) -> str:
     return "" if herdr.retire(agent) else herdr.refusal(agent)["refusal"]
 
 
-def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: Callable[[list[str]], str]):
+def _apply(
+    store: RedisStore, slug: str, agent: AgentRecord, record: dict[str, Any], run: Callable[[list[str]], str]
+) -> tuple[str, dict[str, Any]]:
     from scripts.swarm_v2.api.commands import CommandQueue
     from scripts.swarm_v2.auth_context import GrantRefused
 
@@ -302,12 +305,12 @@ def _apply(store: RedisStore, slug: str, agent: AgentRecord, record: dict, run: 
         return "", {"worker_command": issued["command_id"]}
     if live_binding.managed(agent):
         return _retire_managed(agent), {}
-    target = ["terminate-agent", agent.name, "--type", "any"]
+    target = ["terminate-agent", agent.name, "--type", "any", "--now"]
     return run([*target, "--dry-run"]) or run(target), {}
 
 
 def _settle(store: RedisStore, slug: str, record: dict, error: str, result: dict) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     state = "failed" if error else ISSUED if "worker_command" in result else "applied"
     settled = {**record, "state": state, "error": error, "result": result}
@@ -323,7 +326,7 @@ def _settle(store: RedisStore, slug: str, record: dict, error: str, result: dict
                     pipe.hdel(pending, record["agent"])
                 pipe.execute()
                 return
-            except WatchError:
+            except Changed:
                 continue
     store.redis.hset(_key(store, slug, "ops"), record["op"], json.dumps(settled))
     raise SwarmError("lifecycle controls kept changing; the outcome was recorded without its watch")

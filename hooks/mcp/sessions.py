@@ -12,9 +12,11 @@ import sqlite3
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hooks.common import log
+from hooks.mcp._session import caller_environ
+from hooks.mcp._tools import tool
 
 if TYPE_CHECKING:
     from hooks.memory.api.ingest import Grant
@@ -47,8 +49,9 @@ def _session_tools():
 def grant() -> "Grant":
     from hooks.memory.api.ingest import Grant
 
-    projects = frozenset(item.strip() for item in os.getenv(PROJECTS_ENV, "").split(",") if item.strip())
-    return Grant(os.getenv(PRINCIPAL_ENV, ""), os.getenv(CORPUS_ENV, ""), projects)
+    environ = caller_environ()
+    projects = frozenset(item.strip() for item in environ.get(PROJECTS_ENV, "").split(",") if item.strip())
+    return Grant(environ.get(PRINCIPAL_ENV, ""), environ.get(CORPUS_ENV, ""), projects)
 
 
 def _failed(name: str, error_class: str, retry: str, detail: str) -> str:
@@ -86,19 +89,19 @@ def _cursor(cursor: str) -> dict:
     return {"cursor": cursor} if cursor else {}
 
 
-def _alias(mcp, name: str, target: str) -> None:
+def _alias(mcp: Any, name: str, target: str) -> None:
     def alias(request: str = "{}") -> str:
         return respond(name, lambda: json.loads(request))
 
     alias.__doc__ = f"Compatibility alias for {target}; takes the {target} request as a JSON object and expires."
-    mcp.tool(name=name)(alias)
+    tool(mcp, reads=True, name=name)(alias)
 
 
-def register(mcp):
+def register(mcp: Any) -> None:
     if not os.getenv(CATALOG_ENV):
         return
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def session_list(projects: str = "", limit: int = 20, cursor: str = "") -> str:
         """List retained sessions inside your grant with harness, projects, tasks, source timestamps and sources.
 
@@ -109,7 +112,7 @@ def register(mcp):
         """
         return respond("session_list", lambda: {**_projects(projects), "limit": limit, **_cursor(cursor)})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def session_search(query: str, projects: str = "", limit: int = 10, context: int = 1) -> str:
         """Search session evidence inside your grant. Each hit carries a citation for session_records.
 
@@ -123,7 +126,7 @@ def register(mcp):
             "session_search", lambda: {"query": query, **_projects(projects), "limit": limit, "context": context}
         )
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def session_get(session_uid: str) -> str:
         """Return one session's harness, projects, tasks, source timestamps and sources.
 
@@ -132,7 +135,7 @@ def register(mcp):
         """
         return respond("session_get", lambda: {"session_uid": session_uid})
 
-    @mcp.tool()
+    @tool(mcp, reads=True)
     def session_records(citation: str, before: int = 0, after: int = 0, limit: int = 50, cursor: str = "") -> str:
         """Expand a search hit's citation to the exact records and archived source text it was built from.
 

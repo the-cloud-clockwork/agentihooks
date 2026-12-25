@@ -35,11 +35,10 @@ def _origin_and_clone(tmp_path: Path, name: str = "clone") -> tuple[Path, Path]:
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import reinstall
+    from tests.store_double import StoreDouble
 
-    live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    live = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(reinstall, "_scheduler", lambda: live)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
     return live
@@ -491,11 +490,10 @@ def test_send_notice_runs_the_msg_send_command_as_the_sweep_identity(monkeypatch
 
 @pytest.mark.feature("fleet-reinstall-sweep")
 def test_the_sweep_slot_detaches_one_subprocess_per_delivery(monkeypatch):
-    import fakeredis
-
     from hooks.lifecycle import reinstall
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     started = Mock()
     monkeypatch.setattr(reinstall.subprocess, "Popen", started)
     payload = {
@@ -532,9 +530,9 @@ def test_a_sweep_that_cannot_start_never_crashes_the_runner(monkeypatch):
     monkeypatch.setattr("hooks.common.log", logged)
     monkeypatch.setattr(reinstall.subprocess, "Popen", Mock(side_effect=FileNotFoundError("nice")))
     payload = {"python": "/gone/python", "root": "/opt/agentihooks", "notify": "", "home": "/home/u/.agentihooks"}
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     assert reinstall.sweep({"payload": json.dumps(payload)}, "delivery-1", RedisStateStore(redis, "scheduler")) is None
     logged.assert_called_once_with("fleet reinstall sweep failed to start", {"error": "nice"})
 
@@ -549,7 +547,10 @@ def test_the_detached_cli_sweeps_the_compiled_repo_set_with_the_notify_env(tmp_p
     own = Path(reinstall_cli.__file__).resolve().parents[1]
     _manifest(tmp_path / "profiles", "engineer", "current", [tmp_path / "bundle"])
     monkeypatch.setenv(reinstall_cli.NOTIFY_ENV, "master@rig-grade-swarm")
+    watched = Mock()
+    monkeypatch.setattr(reinstall_cli.claude_slot_smoke, "watch", watched)
     assert reinstall_cli.main() == 0
+    watched.assert_called_once_with(own, home / "slot-smoke.json")
     ran.assert_called_once_with(sys.executable, own, [own, (tmp_path / "bundle").resolve()], "master@rig-grade-swarm")
 
 

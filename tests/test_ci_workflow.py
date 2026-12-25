@@ -21,6 +21,7 @@ from tests.carried_jobs import carried
 from tests.helpers.workflow_yaml import load_yaml
 from tests.records_limit import on_records
 from tests.refresh_durations import ci_run_ids, ci_samples, median_durations
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = pytest.mark.unit
 
@@ -128,8 +129,7 @@ def test_unit_shards_measure_no_coverage() -> None:
     include = _workflow()["jobs"]["unit"]["strategy"]["matrix"].get("include", [])
     assert include in (
         [],
-        "${{ fromJSON(github.event_name == 'merge_group' && format('[{0}]', needs.split.outputs.queue_312)"
-        ' || needs.split.outputs.source != \'\' && \'[{"python-version":"3.12","shard":"copy"}]\' || \'[]\') }}',
+        "${{ fromJSON(github.event_name == 'merge_group' && format('[{0}]', needs.split.outputs.queue_312) || '[]') }}",
     )
     _, step = _unit_step_index(lambda s: s.get("name") == "Run tests")
     assert "COVERAGE_CORE" not in step.get("env", {})
@@ -470,15 +470,15 @@ def test_only_the_first_shard_installs_the_pinned_codex_cli_and_requires_its_liv
     install_index, install = _unit_step_index(lambda s: s.get("name") == "Install the Codex CLI")
     use_index, use = _unit_step_index(lambda s: s.get("name") == "Use the Codex CLI")
     run_index, _ = _unit_step_index(lambda s: s.get("name") == "Run tests")
-    assert restore["if"] in (only, f"needs.split.outputs.source == '' && {only}")
+    assert restore["if"] == only
     assert restore["uses"] == "actions/cache/restore@v4"
     assert restore["with"] == {"path": "~/codex", "key": "codex-${{ runner.os }}-${{ env.CODEX_RELEASE }}"}
     install_if = "steps.codex.outcome == 'success' && steps.codex.outputs.cache-hit != 'true'"
-    assert install["if"] in (install_if, f"needs.split.outputs.source == '' && {install_if}")
+    assert install["if"] == install_if
     assert install["run"].startswith("set -o pipefail\n")
     assert "releases/download/${CODEX_RELEASE}/codex-x86_64-unknown-linux-musl.tar.gz" in install["run"]
     use_if = "steps.codex.outcome == 'success'"
-    assert use["if"] in (use_if, f"needs.split.outputs.source == '' && {use_if}")
+    assert use["if"] == use_if
     assert use["run"].strip().splitlines() == [
         'echo "$HOME/codex" >> "$GITHUB_PATH"',
         'echo "CODEX_CLI_REQUIRED=1" >> "$GITHUB_ENV"',
@@ -537,6 +537,9 @@ def test_queue_environment_matches_the_baked_browser_and_invalidates_old_venvs()
     )
     for job in ("collect", "test-count", "split", "unit"):
         assert workflow["jobs"][job]["env"]["UV_CONSTRAINT"] == "${{ github.workspace }}/.github/test-constraints.txt"
+        if job == "split":
+            assert not any(step.get("id") == "venv" for step in workflow["jobs"][job]["steps"])
+            continue
         cache = next(step for step in workflow["jobs"][job]["steps"] if step.get("id") == "venv")
         day = next(step for step in workflow["jobs"][job]["steps"] if step.get("id") == "day")
         assert cache["with"]["key"] == "${{ steps.day.outputs.key }}"
@@ -585,15 +588,12 @@ def test_every_test_environment_key_comes_from_the_shared_action() -> None:
     assert stray == []
 
 
-def test_queue_browser_setup_cannot_enter_the_downloading_action():
+def test_queue_browser_setup_cannot_enter_the_downloading_action() -> None:
     steps = _workflow()["jobs"]["unit"]["steps"]
     install = next(step for step in steps if step.get("uses") == "./.github/actions/browser-cache")
     assert "github.event_name != 'merge_group'" in install["if"]
     offline = next(step for step in steps if "use-image.sh" in step.get("run", ""))
-    assert (
-        offline["if"]
-        == "needs.split.outputs.source == '' && matrix.python-version == '3.12' && github.event_name == 'merge_group'"
-    )
+    assert offline["if"] == "matrix.python-version == '3.12' && github.event_name == 'merge_group'"
     assert steps.index(offline) < steps.index(next(step for step in steps if step.get("name") == "Run tests"))
     assert offline["env"]["PLAYWRIGHT_BROWSERS_PATH"] == "${{ github.workspace }}/.playwright"
 
@@ -612,9 +612,7 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
     expected = {
         "collect",
         "count-record",
-        "split",
         "test-count",
-        "type-gate-tree",
         "unit",
         "unit-rerun",
         "unit-selected",
@@ -626,14 +624,7 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         saves = [
             step for step in steps if step.get("uses") == "actions/cache/save@v4" and step["with"]["path"] == "~/venv"
         ]
-        guards = {
-            "unit-selected": "github.event_name == 'pull_request'",
-            "collect": "github.event_name != 'push'",
-            "test-count": "github.event_name != 'push'",
-            "type-gate": "github.event_name != 'push'",
-        }
-        if name in guards:
-            assert guards[name] in jobs[name]["if"]
+        if name in {"unit-selected", "collect", "test-count", "type-gate"}:
             assert saves == []
             continue
         [save] = saves
@@ -641,9 +632,11 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         assert save["name"] == "Save the test environment from dev"
         assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.venv.outputs.cache-primary-key }}"}
         installed = "steps.install.outcome == 'success' && " if name == "count-record" else ""
+        event = "push" if name == "count-record" else "workflow_dispatch"
+        prefix = "env.UNIT_SOURCE == '' && " if name == "count-record" else ""
         assert save["if"] == (
-            f"{installed}env.UNIT_SOURCE == '' && steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true'"
-            " && github.event_name == 'push' && github.ref == 'refs/heads/dev'"
+            f"{installed}{prefix}steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true'"
+            f" && github.event_name == '{event}' && github.ref == 'refs/heads/dev'"
         )
         assert steps.index(restore) < steps.index(install) < steps.index(save)
     assert not any(
@@ -685,14 +678,13 @@ def test_a_hung_unit_shard_fails_near_twice_the_slowest_shard():
     assert unit["timeout-minutes"] >= browser + timeout + 2
 
 
-def test_a_hung_unit_test_dumps_every_thread_stack_within_a_minute():
+def test_a_hung_unit_test_ends_within_a_minute() -> None:
     command = _pytest_command()
-    slowest_test = _slowest_committed_test()
-    timeout = int(re.search(r"-o faulthandler_timeout=(\d+)", command).group(1))
-    assert slowest_test < timeout <= 60
-    assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) < int(
-        re.search(r"--timeout=(\d+)", command).group(1)
-    )
+    limit = re.search(r"--timeout=(\d+)", command)
+    assert limit is not None
+    assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) < int(limit.group(1)) <= 60
+    assert "--timeout-method=thread" in command
+    assert "faulthandler_timeout" not in command
     assert "no:faulthandler" not in command
     assert "faulthandler_exit_on_timeout" not in command
 
@@ -753,13 +745,15 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
 def test_tests_keep_dev_pull_request_and_integration_triggers():
     triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
     assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
-    assert triggers["push"]["branches"] == ["dev"]
+    assert "push" not in triggers
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
 
 
-def test_ruff_runs_in_the_tests_workflow_only():
+def test_ruff_runs_in_the_gate_and_the_short_run_only() -> None:
     workflows = sorted((_ROOT / ".github/workflows").glob("*.yml"))
     assert [w.name for w in workflows if "ruff" in w.read_text()] == ["test.yml"]
+    composites = sorted((_ROOT / ".github/jobs").glob("*/*/action.yml"))
+    assert [c.parent.name for c in composites if "ruff" in c.read_text()] == ["lint"]
 
 
 def _browser_install(steps):
@@ -899,7 +893,7 @@ def test_equivalence_plants_each_fault_in_a_file_that_exists():
     planted = [(ast.literal_eval(entry.elts[0].args[0]), ast.literal_eval(entry.elts[1])) for entry in loop.iter.elts]
     assert [path.split("/", 1)[0] for path, _ in planted] == ["fault-store", "fault-chat"]
     for path, needle in planted:
-        assert (_ROOT / path.split("/", 1)[1]).read_text().count(needle) == 1
+        assert tracked(_ROOT / path.split("/", 1)[1], _ROOT).read_text().count(needle) == 1
 
 
 def test_equivalence_grades_with_the_base_copy():
@@ -1020,7 +1014,7 @@ def test_shards_wait_only_on_the_durations_lookup() -> None:
         ["test-count", "select", "reuse", "admission", "queue-order"],
     )
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
-    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])
 
 
 def test_full_suite_collection_starts_beside_selection_and_feeds_split():
@@ -1148,7 +1142,7 @@ def _await_steps():
     return load_yaml(_ROOT / ".github/actions/await-download/action.yml")["runs"]["steps"]
 
 
-def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token():
+def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_token() -> None:
     jobs = _workflow()["jobs"]
     steps = jobs["split"]["steps"]
     guard = next(step for step in steps if step.get("name") == "Require successful early collection")
@@ -1156,12 +1150,10 @@ def test_a_fork_split_waits_for_the_collection_instead_of_polling_without_a_toke
     fork = next(step for step in steps if step.get("name") == "Wait for the early collection on a fork")
     upload = next(step for step in jobs["collect"]["steps"] if step.get("name") == "Upload the early collection")
     mint = next(step for step in steps if step.get("id") == "app-token")
-    same = " && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
-    assert mint["if"] in (guard["if"], f"({guard['if']}) || needs.select.outputs.source != ''")
-    assert guard["if"].endswith(same)
-    assert fork["if"] == guard["if"].replace(
-        same,
-        " && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository",
+    same = "(github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)"
+    assert mint["if"] == guard["if"] == same
+    assert fork["if"] == (
+        "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
     )
     assert fork["uses"] == "./.github/actions/await-download"
     assert fork["with"] == {"name": upload["with"]["name"]}
@@ -1267,15 +1259,17 @@ def test_promotion_shard_reports_use_the_pushed_grader_and_prs_keep_the_base():
     steps = _workflow()["jobs"]["shard-check"]["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
     ref = checkout["with"]["ref"]
-    assert "github.event_name == 'push' && github.sha" in ref
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha" in ref
     assert "github.event_name == 'pull_request' && github.base_ref" in ref
-    assert ref.index("github.event_name == 'push' && github.sha") < ref.index("github.event.before")
+    assert ref.index(
+        "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.sha"
+    ) < ref.index("github.event.before")
 
 
 def test_shard_verification_starts_from_the_plan_and_prefetches_complete_reports():
     jobs = _workflow()["jobs"]
     job = jobs["shard-check"]
-    needs = {"split", "select", "admission", "unit", "unit-lost", "unit-rerun", "lab-verdict"}
+    needs = {"split", "select", "admission", "unit", "unit-lost", "unit-rerun", "lab-authority"}
     assert set(job["needs"]) == needs
     stream = next(step for step in job["steps"] if "python -m scripts.ci_gate_shards" in step.get("run", ""))
     assert stream["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
@@ -1339,11 +1333,18 @@ def test_unit_shards_check_out_full_history_without_old_file_contents():
 def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_once_in_place() -> None:
     jobs = _workflow()["jobs"]
     checkouts = {
-        name: [s for s in job.get("steps", []) if s.get("uses", "").startswith("actions/checkout")]
+        name: [
+            s
+            for s in job.get("steps", [])
+            if s.get("uses", "").startswith("actions/checkout") and "repository" not in s.get("with", {})
+        ]
         for name, job in jobs.items()
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
-    assert {"unit", "mutation-refine"} <= set(partial)
+    assert {
+        *("unit", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
+        *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions"),
+    } <= set(partial)
     for name, found in partial.items():
         assert len(found) == 2, name
         first, second = found
@@ -1408,7 +1409,7 @@ def test_stored_durations_cover_the_collected_suite(request):
     )
 
 
-def test_unit_shards_read_the_suite_the_split_job_collected():
+def test_unit_shards_read_the_suite_the_split_job_collected() -> None:
     jobs = _workflow()["jobs"]
     upload = next(step for step in jobs["split"]["steps"] if step.get("name") == "Upload collected tests")
     _, download = _unit_step_index(lambda s: s.get("name") == "Download the suite the split job collected")
@@ -1419,7 +1420,7 @@ def test_unit_shards_read_the_suite_the_split_job_collected():
         "private-key": "${{ secrets.TCC_CI_APP_PRIVATE_KEY }}",
     }
     assert "if" not in upload
-    assert download["if"] == "needs.split.outputs.source == ''"
+    assert "if" not in download
 
 
 @pytest.mark.parametrize("missing", [0, 5, 10, 11, 100])
@@ -1521,7 +1522,9 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
     assert job["needs"] == ["unit"]
-    assert job["if"] == "${{ !cancelled() && github.event_name == 'push' }}"
+    assert (
+        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    )
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
@@ -1651,25 +1654,10 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
         for step in job["steps"][run_index + 1 : upload_index]
         if not step["name"].endswith((", wait before attempt 2", ", attempt 2"))
     ]
-    assert [step["name"] for step in between] == [
-        "Cancel an obsolete queue run after the execution check",
-        "Mint the token that restores queue unit artifacts",
-        "Restore every queue leg",
-        "Restore torn queue legs again",
-        "Check the queue legs restored again",
-        "Lay out every push leg from its queue leg",
-        "Check and summarize every push leg's coverage",
-        "Upload every push leg",
-    ]
-    torn = ("Restore torn queue legs again", "Check the queue legs restored again")
-    conditions = {
-        "Cancel an obsolete queue run after the execution check": (
-            "failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'"
-        ),
-        **dict.fromkeys(torn, _UNFINISHED_QUEUE_LEGS),
-    }
-    for step in between:
-        assert step["if"] == conditions.get(step["name"], "needs.split.outputs.source != ''")
+    assert [step["name"] for step in between] == ["Cancel an obsolete queue run after the execution check"]
+    assert between[0]["if"] == (
+        "failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'"
+    )
     assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
@@ -1683,79 +1671,10 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
     ]
 
 
-_UNFINISHED_QUEUE_LEGS = (
-    "needs.split.outputs.source != ''"
-    " && steps.restore-queue-legs.outputs.download-path == ''"
-    " && steps.restore-queue-legs-attempt-2.outputs.download-path == ''"
-)
-
-
-@pytest.mark.parametrize(
-    ("restored", "code", "said"),
-    [("", 1, "::error::"), ("/home/runner/_work/agentihooks/agentihooks", 0, "::warning::")],
-    ids=["unfinished-again", "restored-again"],
-)
-def test_a_queue_restore_that_stopped_before_it_finished_is_restored_again(restored: str, code: int, said: str) -> None:
-    steps = _workflow()["jobs"]["unit"]["steps"]
-    names = [step["name"] for step in steps]
-    first = steps[names.index("Restore every queue leg")]
-    retried = steps[names.index("Restore every queue leg, attempt 2")]
-    again = steps[names.index("Restore torn queue legs again")]
-    again_retried = steps[names.index("Restore torn queue legs again, attempt 2")]
-    check = steps[names.index("Check the queue legs restored again")]
-    assert (
-        names.index(retried["name"])
-        < names.index(again["name"])
-        < names.index(again_retried["name"])
-        < names.index(check["name"])
-        < names.index("Lay out every push leg from its queue leg")
-    )
-    assert (first["id"], retried["id"]) == ("restore-queue-legs", "restore-queue-legs-attempt-2")
-    assert first["if"] == "needs.split.outputs.source != ''"
-    assert again["if"] == check["if"] == _UNFINISHED_QUEUE_LEGS
-    assert again["continue-on-error"] is True
-    assert again["with"] == again_retried["with"] == first["with"]
-    assert (again["id"], again_retried["id"]) == ("restore-torn-queue-legs", "restore-torn-queue-legs-attempt-2")
-    assert "continue-on-error" not in check
-    assert check["env"] == {
-        "RESTORED": "${{ steps.restore-torn-queue-legs.outputs.download-path }}"
-        "${{ steps.restore-torn-queue-legs-attempt-2.outputs.download-path }}"
-    }
-    result = subprocess.run(
-        ["bash", "-e", "-c", check["run"]],
-        capture_output=True,
-        text=True,
-        check=False,
-        env={**os.environ, "RESTORED": restored},
-    )
-    assert result.returncode == code
-    assert result.stdout.startswith(said)
-    assert "queue leg" in result.stdout
-
-
-@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
-def test_the_copy_job_restores_every_queue_leg_in_one_download() -> None:
-    steps = _workflow()["jobs"]["unit"]["steps"]
-    restores = [step for step in steps if step.get("with", {}).get("run-id") == "${{ needs.split.outputs.source }}"]
-    assert [step["name"] for step in restores] == [
-        "Restore every queue leg",
-        "Restore every queue leg, attempt 2",
-        "Restore torn queue legs again",
-        "Restore torn queue legs again, attempt 2",
-    ]
-    assert all(step["uses"] == "actions/download-artifact@v8.0.2" for step in restores)
-    assert restores[0]["with"] == {
-        "pattern": "{durations,flakes,coverage}-${{ matrix.python-version }}-*",
-        "path": "${{ runner.temp }}/queue-legs",
-        "run-id": "${{ needs.split.outputs.source }}",
-        "github-token": "${{ steps.unit-token.outputs.token }}",
-    }
-
-
 def test_unit_shards_retry_coverage_upload_without_changing_the_artifact() -> None:
     _, upload = _unit_step_index(lambda s: s.get("name") == "Upload coverage")
     assert upload["uses"] == "./.github/actions/retry-upload"
-    assert upload["if"] == "needs.split.outputs.source == '' && matrix.python-version == '3.12'"
+    assert upload["if"] == "matrix.python-version == '3.12'"
     assert upload["with"] == {
         "name": "coverage-${{ matrix.python-version }}-${{ matrix.shard }}",
         "path": ".coverage\njs-coverage/\ndep-inputs/\nreused-coverage/\n",
@@ -1842,7 +1761,7 @@ def test_selected_legs_size_workers_by_the_container_cpu_quota():
 def test_selected_legs_check_out_only_the_graded_commit_and_fetch_dev_on_every_leg() -> None:
     steps = _workflow()["jobs"]["unit-selected"]["steps"]
     checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout")]
-    assert [checkout["with"] for checkout in checkouts] == [{"ref": "${{ github.sha }}", "fetch-depth": 1}]
+    assert [checkout["with"] for checkout in checkouts] == [{"ref": "${{ github.sha }}", "fetch-depth": 2}]
     fetch = _selected_step("Fetch the protected grader's dev head")
     assert "if" not in fetch
     names = [step.get("name") for step in steps]
@@ -2188,7 +2107,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
         "mutation-replan",
         "mutation-shard",
         "admission",
-        "lab-verdict",
+        "lab-authority",
     ]
     assert "strategy" not in merged
     steps = {step.get("name"): step for step in merged["steps"]}
@@ -2300,9 +2219,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     assert artifact["if"] == "always() && needs.mutation-plan.outputs.forwarded != 'true'"
     assert artifact["with"]["include-hidden-files"] is True
     assert artifact["with"]["name"] == "mutation-report-${{ matrix.shard }}"
-    assert artifact["with"]["path"] == (
-        "${{ job.status == 'success' && '.mutation-gate/report.json' || '.mutation-gate/' }}"
-    )
+    assert artifact["with"]["path"] == ".mutation-gate/report.json"
 
 
 GRADER_FALLBACK = (
@@ -2403,6 +2320,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     assert step["env"] == {
         "BASE": "${{ inputs.base || 'origin/dev' }}",
         "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "MUTATION_KEPT": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}",
         "MUTATION_SHARD_CPU_QUOTA": "3",
         "PYTHONUNBUFFERED": "1",
     }
@@ -2463,6 +2381,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     )
     assert stats["strategy"] == {
         "fail-fast": False,
+        "max-parallel": 12,
         "matrix": {"part": "${{ fromJSON(needs.mutation-plan.outputs.stats_parts) }}"},
     }
     setup = [step for step in mutation["steps"] if not str(step.get("name", "")).startswith(("Mutate", "Upload"))]
@@ -2764,12 +2683,16 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
     install = plan["steps"][names.index("Install dependencies")]
     assert "if" not in install
     skipped = "needs.mutation-plan.outputs.forwarded != 'true'"
+    gate = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+    measured = f"(github.event_name == 'pull_request' || {gate})"
     unguarded = (
         "needs.mutation-plan.outputs.browser == 'true'",
         "failure() && steps.browser.outcome == 'failure'",
         "failure()",
+        "failure() || cancelled()",
         f"github.event_name == 'pull_request' && {skipped}",
-        f"github.event_name == 'pull_request' && {skipped} && needs.mutation-plan.outputs.durations != ''",
+        f"{measured} && {skipped}",
+        f"{measured} && {skipped} && needs.mutation-plan.outputs.durations != ''",
         f"github.event_name == 'workflow_dispatch' && {skipped}",
         f"always() && {skipped}",
         f"{skipped} && needs.mutation-plan.outputs.selection == 'true'",

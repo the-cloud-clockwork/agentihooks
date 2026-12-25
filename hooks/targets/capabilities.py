@@ -40,12 +40,6 @@ _ARG_MUTATION_FIELD = {"claude": "updatedInput", "copilot": "modifiedArgs"}
 # event, so a guardrail must also state its denial in the stdout envelope.
 _ENVELOPE_BLOCK_TARGETS = frozenset({"copilot"})
 
-# Targets that load a Claude-shaped repo's own .claude tree themselves. Claude
-# Code loads every <repo>/.claude/rules body and the project memory at
-# SessionStart (measured: 37 files, 252,291 bytes), so the project bridge would
-# only duplicate it there.
-_CLAUDE_PROJECT_TREE_TARGETS = frozenset({"claude"})
-
 # Targets whose repo-scope skill root is NOT .claude/skills, so the bridge has
 # to expose it under the name they do scan. Copilot scans .claude/skills
 # directly (`copilot skill --help`, 1.0.83); codex scans <repo>/.agents/skills.
@@ -101,19 +95,12 @@ def reports_shell_cwd(target: str | None = None) -> bool:
     return (target or current_target()) in _SHELL_CWD_TARGETS
 
 
-# How each host says the operator accepted a plan. Claude and Copilot run their
-# plan-exit tool only once the operator approves; Codex 0.160 has no such tool,
-# and its "Yes, implement this plan" choice submits this prompt (captured live).
 _PLAN_ACCEPT_TOOLS = {"claude": frozenset({"ExitPlanMode"}), "copilot": frozenset({"exit_plan_mode"})}
-_PLAN_ACCEPT_PROMPTS = {"codex": frozenset({"Implement the plan."})}
 
 
 def plan_accept_tools(target: str | None = None) -> frozenset[str]:
+    """Name the tools a host runs only once the operator accepted a plan; Codex has none."""
     return _PLAN_ACCEPT_TOOLS.get(target or current_target(), frozenset())
-
-
-def plan_accept_prompts(target: str | None = None) -> frozenset[str]:
-    return _PLAN_ACCEPT_PROMPTS.get(target or current_target(), frozenset())
 
 
 # Events where a stdout decision envelope is meaningful. Emitting one on,
@@ -137,11 +124,6 @@ _CONTEXT_CAPS = {("copilot", "PostToolUse"): 10 * 1024}
 
 def context_cap_bytes(event: str, target: str | None = None) -> int | None:
     return _CONTEXT_CAPS.get(((target or current_target()), event))
-
-
-def loads_claude_project_tree(target: str | None = None) -> bool:
-    """Whether the host already loads <repo>/.claude itself."""
-    return (target or current_target()) in _CLAUDE_PROJECT_TREE_TARGETS
 
 
 def needs_repo_skills_link(target: str | None = None) -> bool:

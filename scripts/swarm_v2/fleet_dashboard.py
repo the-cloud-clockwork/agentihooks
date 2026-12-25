@@ -263,12 +263,12 @@ class IncidentStore:
         return self._retrying(self._record, seq, evaluated["alerts"], set(evaluated["held"]))
 
     def _retrying(self, write: Callable[..., dict | None], *args: object) -> dict | None:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         for _ in range(WRITE_ATTEMPTS):
             try:
                 return write(*args)
-            except WatchError:
+            except Changed:
                 continue
         raise SwarmError("incident store kept changing; the write was not recorded")
 

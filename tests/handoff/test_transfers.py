@@ -1,5 +1,7 @@
 import json
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
+from itertools import repeat
 from typing import Any
 
 import pytest
@@ -17,9 +19,9 @@ DOC = "# Handoff v2\n## Next\nCheck the saved proof and verify it passed.\n## Re
 
 @pytest.fixture
 def setup():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     old = AgentRecord("sw-eng-1", "eng", "t1", seat="eng-1@sw", state="finished")
     store.put_agent("sw", old)
@@ -338,3 +340,116 @@ def test_a_handoff_without_a_next_action_has_an_empty_confirmation(text):
 
 def test_next_action_keeps_leading_letters_and_removes_only_bullet_spacing():
     assert transfers.first_next("## Next\n- Xray the saved proof.\n## Read first\nNone\n") == "Xray the saved proof."
+
+
+@pytest.fixture
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The waits asked for between two tries, none of them slept."""
+    asked: list[float] = []
+    monkeypatch.setattr(transfers.time, "sleep", asked.append)
+    return asked
+
+
+def write_between(monkeypatch: pytest.MonkeyPatch, writes: Iterable[Callable[[], object]]) -> list[str]:
+    """Runs the next of writes after each read of a row and before its write; returns the rows read."""
+    read, left, seen = transfers.get, iter(writes), []
+
+    def get(store: RedisStore, slug: str, transfer: str) -> dict[str, Any]:
+        row = read(store, slug, transfer)
+        seen.append(transfer)
+        next(left, lambda: None)()
+        return row
+
+    monkeypatch.setattr(transfers, "get", get)
+    return seen
+
+
+def stored(store: RedisStore, transfer: dict[str, Any]) -> dict[str, Any]:
+    redis: Any = store.redis
+    return json.loads(redis.hget(store.key("sw", "transfers"), transfer["id"]))
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_an_attach_is_written_when_another_transfer_was_written_between(
+    setup: tuple[RedisStore, AgentRecord], monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+) -> None:
+    store, old = setup
+    transfer = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    other = replace(old, name="sw-eng-9", task="t9", seat="eng-9@sw")
+    reads = write_between(monkeypatch, [lambda: transfers.record(store, "sw", other, "recycle", DOC, 3)])
+
+    attached = transfers.attach(store, "sw", replace(old, name="sw-eng-2"))
+
+    assert attached is not None and attached["successor"] == "sw-eng-2"
+    assert reads == [transfer["id"]] * 2
+    assert len(pauses) == 1 and 0 <= pauses[0] <= 0.05
+    rows = {row["id"]: row["successor"] for row in transfers.list_transfers(store, "sw")}
+    assert rows.pop(transfer["id"]) == "sw-eng-2"
+    assert list(rows.values()) == [""]
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_a_change_is_made_on_the_row_as_the_write_between_left_it(
+    setup: tuple[RedisStore, AgentRecord], monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+) -> None:
+    store, old = setup
+    transfer = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    key = store.key("sw", "transfers")
+    newer = json.dumps({**transfer, "continuity": {"state": "confirmed"}})
+    write_between(monkeypatch, [lambda: store.redis.hset(key, transfer["id"], newer)])
+
+    transfers.fresh(store, "sw", transfer["id"], 5)
+
+    row = stored(store, transfer)
+    assert row["continuity"] == {"state": "confirmed"}
+    assert row["decision"] == {"choice": "fresh", "at": 5}
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_a_transfer_write_that_always_conflicts_is_refused_after_the_last_try(
+    setup: tuple[RedisStore, AgentRecord], monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+) -> None:
+    store, old = setup
+    transfer = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    key = store.key("sw", "transfers")
+    reads = write_between(monkeypatch, repeat(lambda: store.redis.hincrby(key, "writes", 1)))
+
+    with pytest.raises(SwarmError, match="^The transfer changed; retry the command$"):
+        transfers.fresh(store, "sw", transfer["id"], 5)
+
+    assert len(reads) == 5
+    assert len(pauses) == 4
+    assert stored(store, transfer) == transfer
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_a_change_that_refuses_the_row_is_not_tried_again(
+    setup: tuple[RedisStore, AgentRecord], monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+) -> None:
+    store, old = setup
+    transfer = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    key = store.key("sw", "transfers")
+    reads = write_between(monkeypatch, repeat(lambda: store.redis.hincrby(key, "writes", 1)))
+
+    with pytest.raises(SwarmError, match="^Only the current successor occupant"):
+        transfers.confirm(store, "sw", transfer["id"], old, "Check the saved proof and verify it passed.", 5)
+
+    assert len(reads) == 1
+    assert pauses == []
+
+
+@pytest.mark.feature("handoff-transfer-write-retries")
+def test_a_row_another_successor_took_between_is_not_written_over(
+    setup: tuple[RedisStore, AgentRecord], monkeypatch: pytest.MonkeyPatch, pauses: list[float]
+) -> None:
+    store, old = setup
+    transfer = transfers.record(store, "sw", old, "recycle", DOC, 2)
+    key = store.key("sw", "transfers")
+    taken = json.dumps({**transfer, "successor": "sw-eng-3"})
+    reads = write_between(monkeypatch, [lambda: store.redis.hset(key, transfer["id"], taken)])
+
+    with pytest.raises(SwarmError, match="^The transfer changed; retry the command$"):
+        transfers.attach(store, "sw", replace(old, name="sw-eng-2"))
+
+    assert len(reads) == 2
+    assert stored(store, transfer)["successor"] == "sw-eng-3"

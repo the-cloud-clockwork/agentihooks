@@ -4,6 +4,7 @@ The private HOME, TMPDIR and XDG folders are environment variables; the host fil
 read only trees, such as the grader and base trees, which bubblewrap binds read only.
 """
 
+import contextlib
 import hashlib
 import json
 import shutil
@@ -13,6 +14,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from scripts.ci_lab.worktrees import empty
 from scripts.ci_mutation.runner import measure_process
 
 __all__ = [
@@ -44,7 +46,10 @@ def take_peak() -> int:
 
 
 class CannotRun(RuntimeError):
-    """The unit cannot run on this worker, so its verdict is red."""
+    """The unit cannot run on this worker, so its verdict is red. missing names the packages the lab's cache lacks when
+    that is why, which holds for every unit of the head on every worker."""
+
+    missing: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -86,13 +91,14 @@ def whitelist_key(whitelist: Mapping[str, str]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def environment(directory: Path, ports: PortRange, whitelist: Mapping[str, str]) -> dict[str, str]:
-    """The whole environment of a unit run in directory: the whitelist under the private variables."""
+def environment(directory: Path, ports: PortRange, whitelist: Mapping[str, str], temporary: Path) -> dict[str, str]:
+    """The whole environment of a unit run in directory with its temporary folder: the whitelist under the private
+    variables."""
     home = directory / "home"
     return {
         **whitelist,
         "HOME": str(home),
-        "TMPDIR": str(directory / "tmp"),
+        "TMPDIR": str(temporary),
         "XDG_CONFIG_HOME": str(home / ".config"),
         "XDG_CACHE_HOME": str(home / ".cache"),
         "XDG_DATA_HOME": str(home / ".local" / "share"),
@@ -152,18 +158,26 @@ class Sandbox:
     def run(self, argv: Sequence[str], timeout: float, net: bool = False) -> Outcome:
         """Run argv in its own session and kill its process group when it exits; the code is None when timeout ended it.
 
-        The run directory, the log's parent, keeps the private folders for the caller to remove.
+        The run directory, the log's parent, keeps the private folders for the caller to remove. TMPDIR sits outside
+        it, in the worker's own temporary folder, so a unix socket under pytest's temp folders fits the 107 byte limit
+        of its path; it is removed when the run ends, and one that resists removal is left behind.
         """
         bwrap = _bwrap(net, self.readonly)
         ports = self.ports.take()
         try:
             directory = Path(tempfile.mkdtemp(dir=self.root))
-            env = environment(directory, ports, self.whitelist)
-            for name in ("HOME", "TMPDIR", "XDG_RUNTIME_DIR"):
-                Path(env[name]).mkdir(mode=0o700)
-            log = directory / "log.txt"
-            command = argv_for(argv, env, bwrap, self.readonly, net)
-            code, peak = measure_process(command, self.cwd, timeout, log)
+            temporary = Path(tempfile.mkdtemp())
+            try:
+                env = environment(directory, ports, self.whitelist, temporary)
+                for name in ("HOME", "XDG_RUNTIME_DIR"):
+                    Path(env[name]).mkdir(mode=0o700)
+                log = directory / "log.txt"
+                command = argv_for(argv, env, bwrap, self.readonly, net)
+                code, peak = measure_process(command, self.cwd, timeout, log)
+            finally:
+                with contextlib.suppress(OSError):
+                    empty(temporary)
+                    temporary.rmdir()
             _PEAK.bytes = max(_PEAK.bytes, peak)
             return Outcome(code=code, log=log)
         finally:

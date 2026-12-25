@@ -12,13 +12,14 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from functools import lru_cache
 from os import environ
-from typing import Any
-
-import jwt
+from typing import TYPE_CHECKING, Any
 
 from scripts.auth import switch, tokens
 from scripts.swarm_ledger import hive_work, ports
 from scripts.swarm_ledger.ledger_link import remote
+
+if TYPE_CHECKING:
+    import jwt
 
 
 def resolve_name(name):
@@ -160,6 +161,8 @@ def access_operator(assertion: str | None) -> bool:
     audience = environ.get("SWARM_ACCESS_AUD")
     if not assertion or not team or not audience:
         return False
+    import jwt
+
     issuer = f"https://{team if '.' in team else team + '.cloudflareaccess.com'}"
     try:
         key = access_keys(f"{issuer}/cdn-cgi/access/certs").get_signing_key_from_jwt(assertion)
@@ -177,7 +180,9 @@ def access_operator(assertion: str | None) -> bool:
 
 
 @lru_cache(maxsize=4)
-def access_keys(url: str) -> jwt.PyJWKClient:
+def access_keys(url: str) -> "jwt.PyJWKClient":
+    import jwt
+
     return jwt.PyJWKClient(url, cache_keys=True, timeout=10)
 
 
@@ -186,11 +191,13 @@ def hive_member(credential):
 
 
 def hive_agent(member: str, slug: str, name: str) -> bool:
+    """Whether the agent runs on the member's hive: its record names the member, which may write that record itself, and
+    the placement in the hive credential store does not name another hive."""
     from scripts.doctor.priming import doctor_slug
 
-    store = ports.swarm().store.connect()
+    store, placements = ports.swarm().store.connect(), ports.hive().launch.agent_hives
     return any(
-        agent.name == name and agent.hive == member
+        agent.name == name and agent.hive == member and placements.holds(store, member, ledger, name)
         for ledger in (slug, doctor_slug(slug))
         for agent in store.agents(ledger)
     )
@@ -198,7 +205,9 @@ def hive_agent(member: str, slug: str, name: str) -> bool:
 
 def hive_agent_token(member: str, slug: str, name: str) -> str:
     with hive_work.bounded():
-        return ports.hive().auth.issue_agent(ports.swarm().store.redis_client(), member, slug, name)
+        redis = ports.swarm().store.redis_client()
+        ports.hive().launch.agent_hives.settle(redis, member, slug, name)
+        return ports.hive().auth.issue_agent(redis, member, slug, name)
 
 
 def controller(credential: str | None) -> bool:
@@ -232,14 +241,14 @@ def refusal(name: str, op: dict[str, Any]) -> str:
     return ""
 
 
-def claim_refusal(by):
-    from redis import RedisError
+def claim_refusal(by: str) -> str:
+    from scripts.storage.errors import StoreError
 
     NameRegistry = ports.swarm().naming.NameRegistry
 
     try:
         launched = NameRegistry(ports.swarm().store.redis_client()).entry(by).get("operator")
-    except RedisError:
+    except StoreError:
         return ""
     return f"{by} was launched with swarm profile up and claims no item" if launched else ""
 

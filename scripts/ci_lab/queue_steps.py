@@ -19,11 +19,13 @@ if TYPE_CHECKING:
 
 __all__ = [
     "BAND",
+    "FRONT",
     "LAG",
     "QUEUE",
     "RANKS",
     "Change",
     "claim",
+    "crash",
     "demote",
     "drop",
     "enqueue",
@@ -41,6 +43,7 @@ __all__ = [
 RANKS = len(CLASSES)
 BAND = 2**40
 LAG = BAND // 2
+FRONT = BAND // 4
 QUEUE = CLASSES.index("queue")
 
 
@@ -53,7 +56,8 @@ def on_records(client: Any) -> bool:
 @contextmanager
 def in_turn(client: Any, turn: Lock) -> Generator[None, None, None]:
     """One write of the queue at a time while its keys are records, where two at once refuse each other. The scheduler
-    is the queue's only writer. Redis takes them in turn by itself."""
+    is the queue's only writer. Redis takes them in turn by itself. The count of a finished job stays out of the
+    turn: it changes one record, which no worker writes once the job finished."""
     if not on_records(client):
         yield
         return
@@ -91,10 +95,10 @@ def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
         redis.sadd(target, job)
 
 
-def _again(redis: "Commands", key: str, pending: str, seq: str, job: str) -> None:
+def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
     placed = _score(redis.incr(seq), RANKS if rank is None else int(rank))
-    redis.zadd(pending, {job: placed + int(lag or 0)})
+    redis.zadd(pending, {job: placed + int(lag or 0) - ahead})
 
 
 def _ended(redis: "Commands", key: str, done: str, retention_ms: int) -> None:
@@ -174,6 +178,15 @@ def extend(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     return 1
 
 
+def crash(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, leased = keys
+    job, token, reason = args
+    if not token or redis.hget(key, "token") != token or redis.zscore(leased, job) is None:
+        return 0
+    redis.hset(key, "crash", reason)
+    return 1
+
+
 def finish(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, leased, running, done = keys
     job, token, outcome, retention_ms = args
@@ -194,13 +207,17 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     held = redis.hgetall(key)
     history = json.loads(held.get("lease_history", "[]"))
     times = {name: int(held.get(name, 0)) for name in ("leased_ms", "heartbeat_ms")}
-    history.append({**times, "expires_ms": int(expires), "reaped_ms": now_ms, "worker": held.get("worker", "")})
+    crashed = {"crash": held["crash"]} if "crash" in held else {}
+    ended = {"expires_ms": int(expires), "reaped_ms": now_ms, "worker": held.get("worker", "")}
+    history.append({**times, **ended, **crashed})
     redis.hset(key, mapping={"lease_history": json.dumps(history), "expires_ms": int(expires)})
+    if crashed:
+        redis.hdel(key, "crash")
     redis.zrem(leased, job)
     if int(held.get("attempts", 0)) < requeues and held.get("retired") != "1":
         redis.hincrby(key, "attempts", 1)
         redis.hset(key, mapping={"state": "pending", "worker": "", "token": ""})
-        _again(redis, key, pending, seq, job)
+        _again(redis, key, pending, seq, job, ahead=FRONT)
         _moved(redis, running, waiting, job)
         redis.persist(key)
         return "pending"

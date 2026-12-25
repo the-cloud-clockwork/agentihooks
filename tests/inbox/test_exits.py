@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -5,7 +6,7 @@ import pytest
 import scripts.tick.steps.report  # noqa: F401
 from scripts.inbox import exits, wake
 from scripts.inbox.store import CLOSED, SETTLED_EXITS, InboxStore
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
 from tests.helpers import store_seed
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
@@ -15,9 +16,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.parametrize("seat", ["", "eng-1@sw"])
@@ -664,7 +665,6 @@ def test_a_sweep_of_settled_agents_reads_the_open_index_once_per_settle_step(red
         ["sw-eng-1", "sw-eng-2", "sw-eng-3"],
         ["sw-eng-1", "sw-eng-2", "sw-eng-3"],
         ["eng-1@sw", "eng-2@sw", "eng-3@sw"],
-        ["eng-1@sw", "eng-2@sw", "eng-3@sw"],
     ]
 
 
@@ -1130,7 +1130,7 @@ def test_a_later_sweep_runs_no_quiet_check_or_exit_read_for_an_agent_found_settl
     exits.sweep(inbox, "sw", store, dict)
     assert inbox.settled_exits() == {"sw-eng-1", "sw-eng-2", "sw-eng-3"}
     assert exited == [[]]
-    assert reads == [["eng-1@sw", "eng-2@sw", "eng-3@sw"], ["eng-1@sw", "eng-2@sw", "eng-3@sw"]]
+    assert reads == [["eng-1@sw", "eng-2@sw", "eng-3@sw"]]
 
 
 def test_an_agent_the_sweep_had_to_settle_stays_unmarked_until_a_sweep_finds_it_quiet(redis: Any) -> None:
@@ -1186,3 +1186,331 @@ def test_mail_reopened_at_a_settled_agent_clears_its_mark(redis: Any) -> None:
     inbox.redis.sadd(inbox.key(SETTLED_EXITS), "sw-eng-1", "sw-eng-3")
     inbox.reopen(answer, "swarm", "reopened")
     assert inbox.settled_exits() == {"sw-eng-3"}
+
+
+SLAVE_SEAT = "slave@sw"
+
+
+def slave_seated(store: RedisStore, seat: str = SLAVE_SEAT, hive: str = "") -> AgentRecord:
+    name: str = store.next_name("sw", "slave")
+    record = AgentRecord(name, "slave", seat.partition("@")[0], seat=seat, state="working", hive=hive)
+    store.put_agent("sw", record)
+    store.seats.occupy(seat, name, 1)
+    return record
+
+
+def slave_leaves(store: RedisStore, inbox: InboxStore, slave: AgentRecord, way: str = "settle") -> None:
+    """The slave ends the way a tick drops it, the way a tick retires a finished one, or by its own exit command."""
+    from scripts.tick.steps import agents, common
+
+    if way == "drop":
+        common._drop("sw", store, FakeLedger([]), {}, slave)
+    elif way == "retire":
+        ended = replace(slave, state="finished")
+        store.put_agent("sw", ended)
+        retired = agents._retire_ended("sw", store, FakeLedger([]), FakeRuntime(), {}, ended, 10)
+        assert retired == [f"retired {slave.name}"]
+    else:
+        store.drop_agent("sw", slave.name)
+        exits.settle(inbox, slave.name, "", "stopped")
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+@pytest.mark.parametrize("way", ["settle", "drop", "retire"])
+def test_seat_mail_a_stopped_slave_took_waits_for_the_next_slave(redis: Any, way: str) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    first, second = (inbox.send("sender", SLAVE_SEAT, text) for text in ("close my task", "read the live figures"))
+    inbox.deliver(first.id, slave.name)
+    inbox.deliver(second.id, slave.name)
+    inbox.confirm(second.id, slave.name)
+    slave_leaves(store, inbox, slave, way)
+    exits.sweep(inbox, "sw", store, dict)
+    following = slave_seated(store)
+    assert following.name != slave.name
+    assert [(mail.id, mail.address) for mail in inbox.pending_mail(following.name)] == [
+        (first.id, SLAVE_SEAT),
+        (second.id, SLAVE_SEAT),
+    ]
+    assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+def test_mail_sent_to_a_stopped_slaves_own_name_moves_to_its_seat(redis: Any) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    item = inbox.send("sender", slave.name, "close my task")
+    assert item.address == slave.name
+    slave_leaves(store, inbox, slave)
+    assert [mail.id for mail in inbox.pending_mail(slave_seated(store).name)] == [item.id]
+    assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+def test_seat_mail_stamped_with_the_masters_task_stays_with_the_next_slave(redis: Any) -> None:
+    inbox, store, slave = second_slave(redis)
+    item = inbox.send("sender", slave.seat, "close my task", task="master-2")
+    inbox.deliver(item.id, slave.name)
+    slave_leaves(store, inbox, slave)
+    following = slave_seated(store, slave.seat)
+    exits.sweep(inbox, "sw", store, dict)
+    assert [mail.id for mail in inbox.pending_mail(following.name)] == [item.id]
+    assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+def test_a_quota_notice_a_slave_took_from_its_seat_ends_with_that_slave(redis: Any) -> None:
+    from scripts.swarm.quota_notice import HURRY
+
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    item = inbox.send("swarm", SLAVE_SEAT, HURRY)
+    inbox.deliver(item.id, slave.name)
+    slave_leaves(store, inbox, slave)
+    assert (inbox.get(item.id).state, inbox.pending_mail(slave_seated(store).name)) == ("done", [])
+
+
+def close_slave_seat(store: RedisStore, how: str, master: str = "master-2@sw") -> str:
+    """Close the slave seat of a master seat for good and return why it gets no next slave."""
+    from scripts.swarm.store import PREFIX
+    from scripts.swarm_v2.masters import MasterSeats
+
+    seats = MasterSeats(store.redis)
+    if how == "retired":
+        seats.retire("sw", master, 1)
+    elif how == "count":
+        seats.set_count("sw", 1)
+    elif how == "gone":
+        store.redis.srem(f"{PREFIX}:index", "sw")
+        return "the swarm is gone"
+    else:
+        store.update("sw", state=how)
+        return f"the swarm is {how}"
+    return f"its master seat {master} is retired or no longer counted"
+
+
+def second_slave(redis: Any) -> tuple[InboxStore, RedisStore, AgentRecord]:
+    from scripts.swarm_v2.masters import MasterSeats
+
+    store = RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    MasterSeats(redis).set_count("sw", 2)
+    return InboxStore(redis), store, slave_seated(store, "slave-2@sw")
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+@pytest.mark.parametrize("how", ["retired", "count", "stopping", "stopped", "gone"])
+def test_seat_mail_a_slave_took_is_withdrawn_when_its_seat_is_closed_for_good(redis: Any, how: str) -> None:
+    inbox, store, slave = second_slave(redis)
+    item = inbox.send("sender", slave.seat, "close my task")
+    inbox.deliver(item.id, slave.name)
+    close_slave_seat(store, how)
+    slave_leaves(store, inbox, slave)
+    closed = inbox.get(item.id)
+    assert (closed.state, closed.reason) == ("cancelled", f"cancelled: {slave.name} stopped before closing it")
+    [notice] = inbox.pending_items("sender")
+    assert notice.text.startswith(f"{slave.name} stopped before closing your message {item.id}: close my task. ")
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+@pytest.mark.parametrize("how", ["retired", "count", "stopping", "stopped"])
+def test_mail_waiting_at_a_slave_seat_is_withdrawn_once_the_seat_closes_for_good(redis: Any, how: str) -> None:
+    inbox, store, slave = second_slave(redis)
+    item = inbox.send("sender", slave.seat, "close my task")
+    inbox.deliver(item.id, slave.name)
+    slave_leaves(store, inbox, slave)
+    exits.sweep(inbox, "sw", store, dict)
+    assert (inbox.get(item.id).address, inbox.get(item.id).state) == ("slave-2@sw", "pending")
+    why = close_slave_seat(store, how)
+    exits.sweep(inbox, "sw", store, dict)
+    assert inbox.get(item.id).reason == f"cancelled: slave-2@sw can get no successor: {why}"
+    [notice] = inbox.pending_items("sender")
+    assert notice.text.startswith(f"slave-2@sw can get no successor: {why}, so your message {item.id}: close my task ")
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+@pytest.mark.parametrize(("before", "after"), [("", "m1"), ("m1", ""), ("m1", "m1")])
+def test_mail_waiting_at_a_slave_seat_follows_the_next_slave_to_its_hive(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, before: str, after: str
+) -> None:
+    from scripts.hive import auth, scope
+
+    def started(hive: str, previous: str = "") -> AgentRecord:
+        name: str = store.next_name("sw", "slave")
+        record = AgentRecord(name, "slave", "slave", seat=SLAVE_SEAT, hive=hive)
+        admitted = store.start_execution("sw", record, previous)
+        store.seats.occupy(SLAVE_SEAT, name, 1)
+        return admitted
+
+    monkeypatch.setattr(scope, "member", lambda: "")
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    redis.sadd(auth.INDEX, "m1")
+    slave = started(before)
+    item = inbox.send("sender", SLAVE_SEAT, "close my task")
+    InboxStore(redis, world=before).deliver(item.id, slave.name)
+    slave_leaves(store, inbox, slave)
+    following = started(after, slave.execution_id)
+    exits.sweep(inbox, "sw", store, dict)
+    assert [mail.id for mail in InboxStore(redis, world=after).pending_mail(following.name)] == [item.id]
+    assert inbox.pending_items("sender") == []
+
+
+@pytest.mark.feature("slave-seat-mail-kept")
+def test_the_registered_check_fails_once_a_slave_stop_withdraws_its_seat_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import slave_seat_mail
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof._observe("slave-seat-mail-kept") is True
+    assert slave_seat_mail._settled("running") == (["slave@probe"], 0)
+    assert slave_seat_mail._settled("stopped") == ([], 1)
+    monkeypatch.setattr(exits, "_next_slave_seat", lambda inbox, name: "")
+    assert fresh_proof._observe("slave-seat-mail-kept") is False
+
+
+WORK = (
+    ("engineer@323133-28063", ""),
+    ("ci@323133-15991", ""),
+    ("master@323133-1692", ""),
+    ("operator", ""),
+    ("swarm", "sw:event:tasks/t1:4"),
+)
+
+
+def pile_up(redis: Any, rounds: int) -> tuple[list[str], list[str]]:
+    """The ids of the work mail and of the repeating notices one slave seat holds after some rounds."""
+    from scripts.swarm import ledger_events, master_loop, seat_crons
+
+    inbox, crons = InboxStore(redis), InboxStore(redis, scheduler_cron=True)
+    work = [inbox.send(sender, SLAVE_SEAT, f"please answer {sender}", ref=ref).id for sender, ref in WORK]
+    doc: dict[str, Any] = {"tasks": [], "_meta": {"rev": 1, "events": []}}
+    for turn in range(rounds):
+        crons.send(seat_crons.OWNER, SLAVE_SEAT, f"Resource check (seat cron) {turn}")
+        inbox.send("tick@sw", SLAVE_SEAT, "the duties of the master loop", ref=master_loop.ref("sw", str(turn)))
+        inbox.send("swarm", SLAVE_SEAT, "an agent finished its task", fyi=True)
+        shown = [{"id": f"stall/{n}", "kind": "stale claim", "subject": "t1", "summary": ""} for n in range(turn + 1)]
+        assert ledger_events.findings_pass(inbox, RedisStore(redis), "sw", shown, doc)
+    notices = [item.id for item in inbox.open_items(SLAVE_SEAT) if item.id not in work]
+    assert len(notices) == 4 * rounds
+    return work, notices
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("way", ["settle", "drop", "retire"])
+@pytest.mark.parametrize("taken", [False, True])
+def test_the_next_slave_gets_the_mail_that_needs_an_answer_and_none_of_the_pile(
+    redis: Any, way: str, taken: bool
+) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    work, notices = pile_up(redis, 5)
+    if taken:
+        for item in work + [notice for notice in notices if not inbox.get(notice).fyi]:
+            inbox.deliver(item, slave.name)
+    slave_leaves(store, inbox, slave, way)
+    assert sorted(item.id for item in inbox.open_items(SLAVE_SEAT)) == sorted(work)
+    following = slave_seated(store)
+    exits.sweep(inbox, "sw", store, dict)
+    assert sorted(item.id for item in inbox.pending_mail(following.name)) == sorted(work)
+    assert {inbox.get(notice).state for notice in notices} == {"done"}
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("late", [False, True])
+def test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live_one(
+    redis: Any, monkeypatch: pytest.MonkeyPatch, late: bool
+) -> None:
+    from scripts.inbox import store as inbox_store
+
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    crons = InboxStore(redis, scheduler_cron=True, keep_seat=True)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    gone = slave_seated(store)
+    store.drop_agent("sw", gone.name)
+    if late:
+        exits.settle(inbox, gone.name, "", "stopped")
+        exits.sweep(inbox, "sw", store, dict)
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: 5)
+    old = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    live = store.next_name("sw", "slave")
+    store.put_agent("sw", AgentRecord(live, "slave", "slave", seat=SLAVE_SEAT, state="working"))
+    store.seats.occupy(SLAVE_SEAT, live, 10)
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: 20)
+    fresh = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    exits.sweep(inbox, "sw", store, dict)
+    assert (inbox.get(old.id).state, inbox.get(fresh.id).state) == ("done", "pending")
+    assert [item.id for item in inbox.pending_mail(live)] == [fresh.id]
+
+
+def told_on(inbox: InboxStore) -> list[str]:
+    """The ids of the messages whose sender was told that they are closed, one entry for each time it was told."""
+    prefix = inbox.key("item", "")
+    texts = [inbox.get(key[len(prefix) :]).text for key in inbox.redis.scan_iter(match=prefix + "*")]
+    return sorted(text.split("your message ", 1)[1].split(":", 1)[0] for text in texts if "your message " in text)
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("how", ["retired", "stopping", "stopped"])
+@pytest.mark.parametrize("way", ["settle", "lost"])
+@pytest.mark.parametrize("taken", [False, True])
+def test_a_slave_seat_closed_for_good_ends_its_notices_and_answers_its_work_mail_once(
+    redis: Any, how: str, way: str, taken: bool
+) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    work, notices = pile_up(redis, 5)
+    if taken:
+        for item in work + [notice for notice in notices if not inbox.get(notice).fyi]:
+            inbox.deliver(item, slave.name)
+    close_slave_seat(store, how, "master@sw")
+    if way == "lost":
+        store.drop_agent("sw", slave.name)
+    else:
+        slave_leaves(store, inbox, slave, way)
+    exits.sweep(inbox, "sw", store, dict)
+    exits.sweep(inbox, "sw", store, dict)
+    assert {inbox.get(notice).state for notice in notices} == {"done"}
+    assert {inbox.get(item).state for item in work} == {"cancelled"}
+    assert told_on(inbox) == sorted(item for item in work if inbox.get(item).sender != "swarm")
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("how", ["retired", "stopping", "stopped"])
+def test_a_notice_left_at_an_empty_slave_seat_ends_with_the_seat(redis: Any, how: str) -> None:
+    inbox, store = InboxStore(redis, keep_seat=True), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave_leaves(store, inbox, slave_seated(store))
+    exits.sweep(inbox, "sw", store, dict)
+    crons = InboxStore(redis, scheduler_cron=True, keep_seat=True)
+    notice = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    work = inbox.send("engineer@323133-28063", SLAVE_SEAT, "please answer")
+    close_slave_seat(store, how, "master@sw")
+    exits.sweep(inbox, "sw", store, dict)
+    assert (inbox.get(notice.id).state, inbox.get(work.id).state) == ("done", "cancelled")
+    assert told_on(inbox) == [work.id]
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_a_cron_item_at_a_lane_seat_still_waits_for_its_next_occupant(redis: Any) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    item = InboxStore(redis, scheduler_cron=True).send("sender", "eng-1@sw", "check the run")
+    inbox.deliver(item.id, "sw-eng-1")
+    exits.settle(inbox, "sw-eng-1", "eng-1@sw", "handed off")
+    assert (inbox.get(item.id).state, inbox.get(item.id).address) == ("pending", "eng-1@sw")
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_the_registered_check_fails_once_a_slave_stop_keeps_its_cron_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof._observe("slave-mail-flood") is True
+    monkeypatch.setattr(exits, "_repeats", lambda item: False)
+    assert fresh_proof._observe("slave-mail-flood") is False

@@ -22,9 +22,9 @@ def finding(kind: str, subject: str) -> dict[str, Any]:
 
 @pytest.fixture
 def swarm() -> tuple[RedisStore, InboxStore]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 1, 1))
     store.put_agent(SLUG, AgentRecord("sw-master-1", MASTER, MASTER, pane_id="pm", seat=LEAD))
     store.seats.occupy(LEAD, "sw-master-1", at=1)

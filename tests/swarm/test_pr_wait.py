@@ -29,9 +29,9 @@ GRADE = f"{LAB}/grades/{SHA}"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     return store
 
@@ -311,10 +311,10 @@ SKIPS = {
 
 @pytest.mark.parametrize("skip", sorted(SKIPS))
 def test_an_agent_the_pass_skips_never_stops_it_for_the_next(skip):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     prepare, state, url = SKIPS[skip]
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=OTHER, lane="eng", task="t2", state=state))
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1"))
     prepare(store)

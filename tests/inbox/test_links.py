@@ -12,9 +12,9 @@ LINKS = [
 
 @pytest.fixture
 def inbox():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     swarm = RedisStore(redis)
     swarm.create(SwarmConfig("rig", "/repo", 2, 1, links=LINKS))
     swarm.create(SwarmConfig("open", "/repo", 2, 1))

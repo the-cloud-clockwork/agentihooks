@@ -48,6 +48,7 @@ def keys(page):
     return page.tab.eval_on_selector_all("#stats > .stat", "rows => rows.map(r => r.dataset.stat)")
 
 
+@pytest.mark.browser
 def test_a_stat_row_moves_by_its_grip_and_the_order_is_saved_to_the_shared_layout(open_page):
     page = open_page(width=1920)
     saved = []
@@ -83,6 +84,7 @@ def drag(page, key, to_key, fraction):
     page.tab.mouse.up()
 
 
+@pytest.mark.browser
 def test_a_mouse_drag_moves_a_stat_row_down_and_back_up(open_page):
     page = open_page(width=1920)
     page.context.route("**/api/v1/layout", lambda route: route.fulfill(json={"data": {}}))
@@ -93,6 +95,7 @@ def test_a_mouse_drag_moves_a_stat_row_down_and_back_up(open_page):
     assert keys(page) == ["elapsed", "started", *before[2:]]
 
 
+@pytest.mark.browser
 def test_the_grip_keeps_the_same_margin_on_the_left_as_the_values_on_the_right(open_page):
     page = open_page(width=1920)
     margins = page.tab.evaluate(

@@ -1,13 +1,6 @@
 ---
 name: init-swarm
-description: >
-  Turn an accepted plan into a running swarm: a name the operator picks, ledger content with phases, phase
-  dependencies and manual or automatic planning, one swarm init command that creates the swarm and its ledger,
-  PR sized tasks in the eng and ci lanes, then start. Takes
-  code plans and plans for ops, troubleshooting, tuning or research work, whose
-  tasks carry a kind and a proof contract. Use when the operator says
-  "init swarm", "init-swarm", "start a swarm for this plan", or asks for an
-  accepted plan to be run by agents.
+description: "Turns an accepted plan into a running swarm with phases and tasks. Use when the operator says \"init swarm\", \"init-swarm\", or \"start a swarm for this plan\"."
 argument-hint: "<plan-file> --repo DIR [--template NAME]"
 ---
 
@@ -56,20 +49,16 @@ Write `content.json` under `~/scratchpad/<repo>/<task>/`
 (`agentihooks scratch new`, which prints the folder it built):
 
 ```json
-{"title": "Delivery", "overview": "", "sources": [], "phases": [{"title": "Prepare", "description": "", "planning": "manual"}, {"title": "Build", "description": "", "depends_on": [1], "planning": "auto"}], "questions": [], "followups": []}
+{"title": "Delivery", "overview": "", "sources": [], "phases": [{"title": "Prepare", "description": ""}, {"title": "Build", "description": "", "depends_on": [1]}], "questions": [], "followups": []}
 ```
 
 Phases follow the plan's own order. Write `depends_on` as one based phase
 positions: `[1]` waits for the first phase; the ledger resolves it to `p1`.
 Existing phase ids such as `p1` are also accepted. Record only dependencies the
-plan names; independent phases have no dependencies. Set `planning` to `auto`
-for phases the planner will slice when they open, or `manual` for phases whose
-tasks the accepted plan already specifies. In this content file omitted
-`planning` means manual; a phase added later defaults to auto.
-Leave automatic phases without tasks.
+plan names; independent phases have no dependencies.
 
-Done when every plan phase, dependency and planning mode is present and every
-source path exists.
+Done when every plan phase and dependency is present and every source path
+exists.
 
 ### A plan that continues an existing ledger
 
@@ -89,14 +78,11 @@ and append it instead of building a ledger:
 agentihooks ledger --slug <slug> --as <name> plan phases <phases.json>
 ```
 
-An appended phase without `planning` is planned automatically; set `manual`
-for phases whose tasks the plan already specifies, and each manual phase lands
-in review. Every phase passes the same checks as `phase add`; a phase without
+Every phase passes the same checks as `phase add`; a phase without
 `id` takes the next free `p<n>`. A phase id already taken refuses the whole plan
-and the ledger is unchanged. Done when it prints the appended ids and their
-planning; then add tasks to the manual phases (step 4) and skip steps 1, 3 and 5.
-A manual phase left without tasks gets one notice to the master from the swarm
-tick.
+and the ledger is unchanged. Done when it prints the appended ids; then
+add their tasks (step 4) and skip steps 1, 3 and 5. A phase left without tasks
+gets one notice to the master from the swarm tick.
 
 ## 3. Create the swarm and its ledger
 
@@ -131,9 +117,9 @@ swarm name is the slug below.
 
 ## 4. Add the tasks
 
-Add tasks only to manual phases. Automatic phases stay empty: when their
-dependencies finish, the tick queues one plan task in the plan lane. Its planner
-slices that phase, and review approval releases its build tasks.
+Give every phase its tasks. A phase the plan leaves unspecified gets one plan
+task, `--lane plan --kind plan`, whose planner slices it; the swarm queues no
+planner on its own, and the planner's tasks are claimed without a review.
 
 One task is sized for one agent in one worktree. A code task is one
 landing on dev in the lane that owns it: `eng` for code, `ci` for workflows and
@@ -141,11 +127,11 @@ pipelines. A plan item that is not a code change (ops, troubleshooting, tuning,
 research) is an `eng` task with a kind and a proof contract: read
 [work-beyond-code.md](work-beyond-code.md) for the kind and the contract.
 
-Each task gets its own chunk of the plan. In the plan file, put each manual
+Each task gets its own chunk of the plan. In the plan file, put each
 phase under a heading with its exact title, each task section under a heading
 one level deeper, and one unique `<!-- slice: <id> -->` anchor naming the task
 immediately before each task heading; the section ends at the next anchor or heading of the same or higher
-level. Publish it for the manual phases before adding their tasks:
+level. Publish it for those phases before adding their tasks:
 
 ```bash
 agentihooks api --slug <slug> --as <name> publish-plan <plan-file> --phase <phase-ids>
@@ -179,8 +165,8 @@ from the parked branch, runs `swarm restack` and finishes it. Territory only
 orders claims: tasks clear of running work go first. Add the tasks a task waits
 on first; an unknown id is refused.
 
-Done when every manual phase shows its published plan and has at least one
-task, every automatic phase has no tasks, every task carries its plan slice and
+Done when every phase shows its published plan and has at least one
+task, every task carries its plan slice and
 names its done condition, and every task beyond code
 carries its kind with `--must`, `--check` and `--judge`.
 
@@ -192,8 +178,8 @@ agentihooks swarm <slug> start
 agentihooks swarm <slug> status
 ```
 
-Before start, show the status report: automatic phases show
-Needs a plan, or Waits for phase while dependencies remain open. Show the longest dependency chain,
+Before start, show the status report: a phase shows Building, or Waits for
+phase while dependencies remain open. Show the longest dependency chain,
 parallel width and engineer width. These are dependency limits for the whole
 plan; territories and agent caps may reduce concurrency. Start warns when
 engineer width is below the configured engineer cap.

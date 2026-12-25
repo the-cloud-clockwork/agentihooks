@@ -95,7 +95,7 @@ def _task_line(task):
     return None
 
 
-def wanted(doc):
+def wanted(doc: dict[str, Any]) -> dict[str, str]:
     """Item path -> line, for everything that waits on the operator now."""
     found = {}
     for q in doc.get("questions", []):
@@ -105,11 +105,6 @@ def wanted(doc):
         line = None if task.get("out_of_scope") else _task_line(task)
         if line:
             found[f"tasks/{task['id']}"] = line
-    for phase in doc["phases"]:
-        review = phase.get("review") or {}
-        if review.get("escalated") and review.get("state") == "sent_back" and not phase.get("out_of_scope"):
-            notes = "; ".join(review["notes"])
-            found[f"phases/{phase['id']}"] = f"Decide the plan, sent back {review['rounds']} times: " + _short(notes)
     for f in doc.get("followups", []):
         if f.get("needs_operator") and not f.get("done") and not f.get("out_of_scope"):
             found[f"followups/{f['id']}"] = "Decide: " + _short(f.get("text", ""))

@@ -19,63 +19,31 @@ BYPASS_ACTORS = {
 
 
 @pytest.mark.parametrize("name", ["dev-no-delete", "main-prod-lockdown"])
-def test_rulesets_enforce_branch_protection(name):
+def test_rulesets_enforce_branch_protection(name: str) -> None:
     ruleset = json.loads((ROOT / ".github" / "rulesets" / f"{name}.json").read_text())
 
     assert ruleset["name"] == name
     assert ruleset["target"] == "branch"
     assert ruleset["enforcement"] == "active"
     assert ruleset["bypass_actors"] == BYPASS_ACTORS[name]
-    rules = {rule["type"]: rule for rule in ruleset["rules"]}
-    assert {"deletion", "non_fast_forward", "required_linear_history", "pull_request"} <= rules.keys()
-    assert rules["pull_request"]["parameters"]["required_approving_review_count"] == 0
-    assert rules["pull_request"]["parameters"]["require_code_owner_review"] is False
+    assert {"deletion", "non_fast_forward", "required_linear_history"} <= {rule["type"] for rule in ruleset["rules"]}
 
 
-def test_dev_history_keeps_deletion_force_push_linear_history_and_gate_recovery() -> None:
+def test_dev_history_lists_only_the_admin_role_as_bypass_actor() -> None:
     history = json.loads((ROOT / ".github" / "rulesets" / "dev-history.json").read_text())
-    queue = json.loads((ROOT / ".github" / "rulesets" / "dev-no-delete.json").read_text())
 
     assert history["name"] == "dev-history"
     assert history["target"] == "branch"
     assert history["enforcement"] == "active"
-    assert history["conditions"] == queue["conditions"]
     assert history["bypass_actors"] == [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]
-    gate = next(rule for rule in queue["rules"] if rule["type"] == "required_status_checks")
-    assert history["rules"] == [
-        {"type": "deletion"},
-        {"type": "non_fast_forward"},
-        {"type": "required_linear_history"},
-        gate,
-    ]
 
 
-def test_dev_merges_through_a_queue_that_runs_the_workflow_gate():
-    ruleset = json.loads((ROOT / ".github" / "rulesets" / "dev-no-delete.json").read_text())
+def test_the_tests_workflow_keeps_its_gate_names_and_merge_group_trigger() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "test.yml").read_text())
 
-    assert ruleset["conditions"] == {"ref_name": {"include": ["refs/heads/dev"], "exclude": []}}
-    rules = {rule["type"]: rule for rule in ruleset["rules"]}
-    params = rules["required_status_checks"]["parameters"]
-    assert params["strict_required_status_checks_policy"] is False
-    assert params["do_not_enforce_on_create"] is False
-    checks = params["required_status_checks"]
-    assert len(checks) == 1
     jobs = ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]["jobs"]
-    assert checks[0]["context"] == jobs["gate-required"]["name"] == "Gate — Required"
+    assert jobs["gate-required"]["name"] == "Gate — Required"
     assert workflow["jobs"]["queue-fail-fast"]["name"] == ci_gate_queue.GATE_NAME
-    assert checks[0]["integration_id"] == 15368
-    queue = rules["merge_queue"]["parameters"]
-    assert queue == {
-        "check_response_timeout_minutes": 45,
-        "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 5,
-        "max_entries_to_merge": 5,
-        "merge_method": "SQUASH",
-        "min_entries_to_merge": 1,
-        "min_entries_to_merge_wait_minutes": 1,
-    }
-    assert rules["pull_request"]["parameters"]["allowed_merge_methods"] == ["squash"]
     assert workflow[True]["merge_group"] == {"types": ["checks_requested"]}
 
 
@@ -121,7 +89,7 @@ def _workflow_environments(name):
 @pytest.mark.parametrize(
     ("name", "workflow", "policies"),
     [
-        ("release", "release.yml", [{"name": "dev", "type": "branch"}]),
+        ("release", "promote.yml", [{"name": "dev", "type": "branch"}]),
         ("pypi", "publish-pypi.yml", [{"name": "main", "type": "branch"}, {"name": "v*", "type": "tag"}]),
     ],
 )

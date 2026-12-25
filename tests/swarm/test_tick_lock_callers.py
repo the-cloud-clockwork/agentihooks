@@ -90,9 +90,9 @@ def test_the_pass_names_itself_on_take_step_keep_release_and_stop_release(
 
 @pytest.fixture
 def renaming() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    renamed = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    renamed = RedisStore(StoreDouble())
     renamed.create(SwarmConfig("sw", "/repo", 1, 0))
     renamed.put_agent("sw", AgentRecord("sw-eng-1", "eng", "t1", pane_id="w1:p1"))
     return renamed
@@ -134,3 +134,35 @@ def test_place_master_names_itself_on_take_and_release(
         ("sw", "place master", "taken"),
         ("sw", "place master", "released"),
     ]
+
+
+@pytest.mark.feature("hub-claim-lease-pass-timer")
+@pytest.mark.wall_clock
+def test_release_tick_lock_returns_at_once_despite_a_stuck_renewal(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import time
+    from threading import Event
+
+    from scripts.hub import owned_leases
+
+    monkeypatch.setattr(owned_leases.BusConfig, "from_environ", lambda: SimpleNamespace(backend="nats"))
+    gate = Event()
+    real_agents = store.agents
+
+    def slow_agents(slug: str) -> list[AgentRecord]:
+        gate.wait(10)
+        return real_agents(slug)
+
+    monkeypatch.setattr(store, "agents", slow_agents)
+    begun = controller.begin_pass(store, "sw", 60_000)
+    assert not isinstance(begun, str)
+    held, token = begun
+    began = time.monotonic()
+    controller.release_tick_lock(store, "sw", token, "pass")
+    try:
+        assert time.monotonic() - began < 1.0
+        assert store.redis.get(store.key("sw", "tick-lock")) is None
+        assert controller.take_tick_lock(store, "sw", held, 60_000, "pass") is not None
+    finally:
+        gate.set()

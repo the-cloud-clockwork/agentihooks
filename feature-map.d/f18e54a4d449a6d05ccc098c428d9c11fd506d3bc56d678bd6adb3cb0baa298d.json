@@ -1,0 +1,10 @@
+{
+  "id": "profile-native-install-inline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A global install of a chain that declares no disclosure writes the whole persona with every manifesto, links each skill to its source and, on Claude, copies the rules into the home, on Claude, Codex and Copilot.",
+  "seam": "scripts.install.install_global on a chain without disclosure",
+  "tests": [
+    "tests/profiles/test_native_install.py::test_an_inline_chain_installs_links_and_whole_manifestos"
+  ]
+}

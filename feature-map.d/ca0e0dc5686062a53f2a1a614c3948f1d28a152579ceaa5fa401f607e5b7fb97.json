@@ -2,8 +2,8 @@
   "id": "hook-state-without-redis",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2065",
-  "behaviour": "On a host with no Redis address, what one hook process records the next one reads from a file: the retry breaker counts failures of separate hook processes and blocks at its limit, a success or the session end clears its count, the token monitor finds the last token count and warns once per level, and the context audit adds up tool output until the session ends. A state ends a set time after its last write, a damaged one reads as empty and a disk that refuses it never fails the hook. Under hooks only the shared client of the caches and the event relay script import the Redis client.",
-  "seam": "hooks.context.retry_breaker, hooks.observability.token_monitor and hooks.observability.context_audit in separate processes with REDIS_URL unset, and the source of hooks",
+  "behaviour": "What one hook process records the next one of its session reads from a file, and no Redis is asked, whatever address the host names. The retry breaker counts failures of separate hook processes and blocks at its limit, a success or the session end clears its count, the token monitor finds the last token count and warns once per level, the status check shows both, and the context audit adds up tool output until the session ends. A read of lines a session already holds is refused in its next hook process, for the session and for each sub agent apart, until the file changes, the session ends or a compaction drops the text: a PreCompact clears the reads of the session and of its sub agents. A branch, pull request, bypass, release or hotfix signal and a raised line limit end after their lifetime. A state ends a set time after its last write, a damaged one reads as empty and a disk that refuses it never fails the hook. Under hooks only the client the swarm's shared_client takes imports the Redis client, no hook takes it, and the host guard and the instruction register import none.",
+  "seam": "hooks.context.retry_breaker, hooks.context.file_read_cache, hooks.observability.token_monitor and hooks.observability.context_audit in separate processes, hooks.hook_manager.on_pre_compact, the signal functions of hooks.context.branch_guard, prod_lockdown and claude_md_sanity, scripts.status_checker.check_session, and the source of hooks, scripts/host_guard and scripts/instruction_register",
   "tests": [
     "tests/context/test_hook_state_without_redis.py::test_the_retry_breaker_counts_failures_of_separate_hook_processes",
     "tests/context/test_hook_state_without_redis.py::test_a_success_or_the_session_end_clears_the_kept_count",
@@ -14,6 +14,13 @@
     "tests/context/test_state_file.py::test_a_state_ends_its_lifetime_after_the_last_write",
     "tests/context/test_state_file.py::test_a_write_removes_the_states_that_ended",
     "tests/context/test_state_file.py::test_a_damaged_state_reads_as_empty_and_is_written_again",
-    "tests/context/test_state_file.py::test_a_disk_that_refuses_the_state_never_fails_the_hook"
+    "tests/context/test_state_file.py::test_a_disk_that_refuses_the_state_never_fails_the_hook",
+    "tests/context/test_hook_caches_without_redis.py::test_a_read_is_refused_in_the_next_hook_process_until_the_file_changes",
+    "tests/context/test_hook_caches_without_redis.py::test_a_compaction_and_the_session_end_let_the_session_and_its_sub_agents_read_again",
+    "tests/context/test_hook_caches_without_redis.py::test_a_compaction_of_another_session_keeps_the_reads",
+    "tests/context/test_hook_caches_without_redis.py::test_a_signal_ends_after_its_lifetime",
+    "tests/swarm/test_redis_free.py::test_no_hook_and_no_register_or_host_guard_module_takes_a_redis_client",
+    "tests/swarm/test_fresh_checks.py::test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_are_gone",
+    "tests/test_status_checker.py::test_a_session_shows_the_token_counts_and_level_its_hooks_kept"
   ]
 }

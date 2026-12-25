@@ -1,0 +1,18 @@
+{
+  "id": "lab-test-unit-private-venv-view",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-writable-venv",
+  "behaviour": "Each lab test unit attempt runs on its own writable view of the venv it is given, built inside the attempt folder and removed when the attempt's sandbox run ends: real folders only on the way to bin and every site packages folder, every other entry a link that keeps its link text. A batch test that writes a new file directly into the sysconfig purelib folder passes and the venv gets no new file, a retry never sees a file the first attempt created there, and a child pytest started with the dep inputs plugin exits zero on a venv whose purelib is read only, while the batch still imports a package only the venv holds.",
+  "seam": "scripts.ci_lab.run_tests run over a fixture venv, and scripts.ci_lab.venvs view",
+  "tests": [
+    "tests/ci_lab/test_run_tests.py::test_a_batch_runs_on_the_packages_of_the_venv_it_is_given",
+    "tests/ci_lab/test_run_tests.py::test_a_purelib_write_passes_and_leaves_the_shared_venv_unchanged",
+    "tests/ci_lab/test_run_tests.py::test_a_retry_does_not_see_the_purelib_write_of_the_first_attempt",
+    "tests/ci_lab/test_run_tests.py::test_a_child_pytest_with_the_dep_inputs_plugin_starts_on_a_read_only_venv",
+    "tests/ci_lab/test_venvs.py::test_a_view_links_every_venv_entry_and_keeps_relative_link_text",
+    "tests/ci_lab/test_venvs.py::test_a_file_written_into_a_view_stays_out_of_the_venv",
+    "tests/ci_lab/test_venvs.py::test_a_view_leaves_the_marker_check_reading_the_shared_venv",
+    "tests/ci_lab/test_venvs.py::test_a_view_is_the_folder_named_venv_in_the_attempt_folder",
+    "tests/ci_lab/test_venvs.py::test_a_linked_site_packages_folder_leaves_lib_a_link_in_the_view"
+  ]
+}

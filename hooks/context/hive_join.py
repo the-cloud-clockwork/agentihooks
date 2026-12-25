@@ -18,20 +18,22 @@ def run(payload: dict, event: str) -> None:
     store = connect()
     session = payload.get("session_id", "")
     at = int(time.time() * 1000)
-    if event == "end":
-        for report in join_report.listing(store.redis, hive):
-            if report["session_id"] == session:
-                join_report.end(
-                    store.redis,
-                    hive,
-                    report["execution_id"],
-                    session,
-                    payload.get("reason", "unknown"),
-                    payload.get("exit_status", "ended"),
-                    at,
-                )
-        return
     agent = next((a for a in store.agents(slug) if a.name == name and join_report.host(a) == hive), None)
+    if event == "end":
+        executions = {r["execution_id"] for r in join_report.listing(store.redis, hive) if r["session_id"] == session}
+        if agent and agent.execution_id:
+            executions.add(agent.execution_id)
+        for execution in executions:
+            join_report.end(
+                store.redis,
+                hive,
+                execution,
+                session,
+                payload.get("reason", "unknown"),
+                payload.get("exit_status", "ended"),
+                at,
+            )
+        return
     if agent is None:
         return
     current = join_report.read(store.redis, agent)

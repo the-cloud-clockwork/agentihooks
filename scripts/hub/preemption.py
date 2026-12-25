@@ -10,9 +10,18 @@ from typing import Any
 from scripts.events import factory
 from scripts.events.config import BusConfig
 from scripts.hive import placement, registry
-from scripts.hub import admission_seats, lease
+from scripts.hub import admission, admission_seats, lease
 from scripts.hub.registry import Reactor
-from scripts.swarm import capacity, offer_quota, preempt, readiness
+from scripts.swarm import (
+    capacity,
+    dependency_branches,
+    engine_migration,
+    naming,
+    offer_quota,
+    preempt,
+    readiness,
+    stack,
+)
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
 
@@ -74,15 +83,36 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return bool(offer_quota.available(config, lane, task, rows, environ))
 
         credited = [
-            {**slot, "cap": slot["cap"] + int(_holds(holder, slot["harness"], slot["account"]))}
+            {**slot, "credit": int(_holds(holder, slot["harness"], slot["account"]))}
             for slot in seats
             if slot["cap"] is not None and slot["cap"] > 0 and account_fits(slot)
         ]
         return bool(credited) and admission_seats.available(
-            hive, credited, tuple(slot["harness"] for slot in credited), now, slots
+            credited, tuple(slot["harness"] for slot in credited), now, slots
         )
 
-    return preempt.Placement(eligible=eligible)
+    admitter = admission.Admission(store)
+    live: list[dict[str, Any]] | None = None
+    origin: str | None = None
+
+    def probe(lane: str, task: dict[str, Any]) -> str:
+        nonlocal live
+        if live is None:
+            live = [record for record in registry.hives(store.redis) if registry.live(record, now)]
+        refusals = [admitter.refusal(config.slug, task, record["id"]) for record in live]
+        return "" if "" in refusals else f"no live hive takes {lane}"
+
+    def pushed(task: dict[str, Any], holder: AgentRecord) -> int | None:
+        nonlocal origin
+        if origin is None:
+            origin = stack.repo_key(engine_migration.repo_origin(store, config.slug))
+        repository, branch = dependency_branches.delivery(task, origin, naming.plain(holder.name))
+        written = dependency_branches.commits_ahead(repository, branch, now)
+        if written is None:
+            return now
+        return min((at for at in written if at >= holder.started_at), default=None)
+
+    return preempt.Placement(probe, eligible, pushed)
 
 
 class Preemption:

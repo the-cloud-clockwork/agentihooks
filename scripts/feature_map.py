@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -362,15 +363,20 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     return len(entries)
 
 
+def _marked_in(root: Path, names: Iterable[str]) -> dict[str, str | None]:
+    tests: dict[str, str | None] = {}
+    for name in names:
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
+    return tests
+
+
 def check_files(root: Path, map_path: Path, names: list[str]) -> int:
     """Give the verdicts ``validate`` gives on the tests of the named test files, reading only those files and the map.
 
     A named file that no longer exists holds no tests. Return the number of tests the files hold.
     """
-    tests: dict[str, str | None] = {}
-    for name in names:
-        if (root / name).is_file():
-            tests.update(_marked(root, name))
+    tests = _marked_in(root, names)
     owned: set[str] = set()
     for entry in load(map_path)["features"]:
         feature = _require(entry, "id")
@@ -384,12 +390,40 @@ def check_files(root: Path, map_path: Path, names: list[str]) -> int:
     return len(tests)
 
 
+def check_released(map_path: Path, released: Path) -> int:
+    """Give the verdicts ``validate`` gives against the released map, reading the two maps and no test file.
+
+    Return the number of features the map holds.
+    """
+    data = load(map_path)
+    ids = {_require(entry, "id") for entry in data["features"]}
+    _against_base(released, ids, _retired(data, ids))
+    _serialization_churn(map_path, released)
+    return len(ids)
+
+
+def check_changed(root: Path, map_path: Path, base: Path) -> int:
+    """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
+    files those entries name. Return the number of entries checked."""
+    held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
+    entries = [entry for entry in load(map_path)["features"] if held.get(_require(entry, "id")) != entry]
+    named = {node_id.partition("::")[0] for entry in entries for node_id in _nodes(entry, entry["id"])}
+    tests = _marked_in(root, sorted(filter(is_test_file, named)))
+    rules = _rules(root)
+    incidents = _rule_ids(root / ".semgrep-incidents") if any("rules" in entry for entry in entries) else []
+    for entry in entries:
+        _entry(entry, root, rules, rules.union(incidents), tests)
+    return len(entries)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--base", type=Path)
     parser.add_argument("--record")
     parser.add_argument("--files", nargs="+")
+    parser.add_argument("--released", type=Path)
+    parser.add_argument("--changed", type=Path)
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
@@ -397,6 +431,14 @@ def main() -> None:
     if args.files:
         count = check_files(args.root, args.root / "feature-map.json", args.files)
         print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
+        return
+    if args.released:
+        count = check_released(args.root / "feature-map.json", args.released / "feature-map.json")
+        print(f"Released feature map: {count} features keep what the release holds")
+        return
+    if args.changed:
+        count = check_changed(args.root, args.root / "feature-map.json", args.changed / "feature-map.json")
+        print(f"Changed feature entries: {count} entries pass the entry checks")
         return
     base = args.base / "feature-map.json" if args.base else None
     count = validate(args.root, args.root / "feature-map.json", base)

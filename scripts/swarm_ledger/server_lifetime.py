@@ -40,7 +40,7 @@ def owner(environ: dict, proc: Path = Path("/proc")) -> tuple[int, int] | None:
         helper = any(
             Path(arg).name in {"agentihooks", "ledger.py", "ledger_hook.py", "ledger_server.py"} for arg in argv[:2]
         )
-        if not helper and argv[1:3] not in [["-m", "hooks"], ["-m", "scripts.install"]]:
+        if not helper and argv[1:3] not in [["-m", "hooks"], ["-m", "scripts.install"], ["-m", "scripts.entry"]]:
             return parent["pid"], parent["start"]
         parent = process(parent["ppid"], proc)
     return None

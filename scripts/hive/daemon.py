@@ -1,3 +1,4 @@
+import contextlib
 import json
 import os
 import re
@@ -17,17 +18,26 @@ from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
 from scripts.events.bus import StateConflict
-from scripts.hive import bundle_refresh, dispatch, master_login_recovery, quota_refresh, registry
+from scripts.hive import (
+    bundle_refresh,
+    dispatch,
+    master_login_recovery,
+    master_services,
+    pod_identity,
+    quota_refresh,
+    registry,
+)
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
+from scripts.swarm import seat_words_smoke, typed_time
 from scripts.swarm.commands import hive_id
 
 if TYPE_CHECKING:
     from redis import Redis
 
-    from scripts.hive.orders import Consumer
     from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.store import AgentRecord
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 BEAT_SECONDS = registry.BEAT_SECONDS
@@ -47,13 +57,14 @@ READ_TIMEOUT_S = 5
 # The wait client times out at BEAT_SECONDS, so a scheduled wake must land before it.
 WAKE_SLACK_S = 2
 UNIT = "agentihooks-hive.service"
+MEMBERS_ENV = "HIVE_MEMBERS"
 ORIGIN = re.compile(r'\[remote "origin"\][^\[]*?\burl\s*=\s*(\S+)')
 REMOTE = re.compile(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?/?")
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def beat(redis: "Redis", local_id: str) -> None:
-    from scripts.hive import reports
+    from scripts.hive import parts, reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
 
@@ -67,35 +78,39 @@ def beat(redis: "Redis", local_id: str) -> None:
     if executions:
         report["sessions"]["_executions"] = executions
     key = registry.key(local_id)
-    # The member Redis user cannot write the hive index or launch slots; join, revoke and the controller maintain
-    # them. A member misdetected as the controller gets ACL's NoPermissionError on that write; it is never fatal,
-    # since the hub already indexes the member at join, refresh and revoke.
     member = local_id == os.environ.get("AGENTIHOOKS_HIVE_ID")
     if not member:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
     master_claude_login.prune_all()
-    logins = _master_login_inventory()
+    logins = _pod_logins(redis, local_id, _master_login_inventory())
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
-    fields["master_login_enabled"] = "no" if master_claude_login.unusable() else "yes"
+    held = pod_identity.enabled() and bool(logins)
+    fields["master_login_enabled"] = "yes" if held or not master_claude_login.unusable() else "no"
+    fields.update(wanted_pods())
     fields["version"] = updater.installed_version()
     ping_started = perf_counter_ns()
     redis.ping()
     fields["link_rtt_ms"] = (perf_counter_ns() - ping_started) / 1_000_000
     beat_ms = int(time.time() * 1000)
     fields["heartbeat_at"] = beat_ms
+    fields.update(starts.reported())
     if local_id not in JOINED:
         fields["daemon_write_failures"] = []
     RESTORE[local_id] = registry.settings(registry.beat(redis, local_id, fields, RESTORE.get(local_id)))
     HEARTBEAT_WRITTEN.set(True)
     if member:
         _rejoin(redis, local_id)
-    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED)
+    elif RESTORE[local_id]["name"] == local_id:
+        _name_hive(redis, local_id)
+    release = fields["version"] if pod_identity.enabled() else ""
+    registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED, version=release)
     JOINED.add(local_id)
+    sessions = parts.joined(redis, local_id, f"{key}:sessions", report["sessions"], parts.summed)
     with redis.pipeline() as pipe:
-        for field in ("sessions", "quota"):
-            pipe.set(f"{key}:{field}", json.dumps(report[field]), ex=TTL_SECONDS)
+        for field, counted in (("sessions", sessions), ("quota", report["quota"])):
+            pipe.set(f"{key}:{field}", json.dumps(counted), ex=TTL_SECONDS)
         pipe.execute()
     from scripts.hive import headroom, join_report
 
@@ -104,20 +119,20 @@ def beat(redis: "Redis", local_id: str) -> None:
         _refresh_launch_slots(redis, executions)
     adopt_capabilities(redis, local_id)
     if not fenced and not registry.member_draining(redis, local_id, registry.member_name()):
-        dispatch.poll(consumer)
         RunConsumer(redis, local_id).poll()
     consumer.poll_commands()
     consumer.sync_workspaces(TTL_SECONDS)
     join_report.heartbeat(redis, local_id, int(time.time() * 1000))
     hosted = execution_report(redis, local_id, consumer.runtime.herdr)
-    redis.set(reports.key(local_id), json.dumps(hosted), ex=TTL_SECONDS)
+    whole = parts.joined(redis, local_id, reports.key(local_id), hosted, reports.joined)
+    redis.set(reports.key(local_id), json.dumps(whole), ex=TTL_SECONDS)
     from scripts.hive.execution_events import observe as publish_executions
 
     publish_executions(local_id, hosted)
     from scripts.hive import account_slots
 
     try:
-        account_slots.publish(local_id, report, hosted)
+        session_bands.adopt_ceiling(os.environ, account_slots.publish(local_id, report, hosted))
     except _slot_errors() as exc:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])
@@ -157,13 +172,36 @@ def _master_login_inventory() -> list[dict[str, Any]]:
     ]
 
 
-def poll_orders(consumer: "Consumer", apply: Callable[[], None] | None = None) -> None:
+def _pod_logins(redis: "Redis", local_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The master logins of every live pod, each row naming its pod: the best of each pod first, then the second ones, so
+    both pods write the same order. Only this pod's own rows while the switch is off."""
+    from scripts.hive import pod_owner
+
+    pod = pod_identity.name()
+    if not pod:
+        return own
+    record: dict[str, Any] = registry.show(redis, local_id) or {}
+    rows = {pod: [{**row, pod_identity.FIELD: pod} for row in own]}
+    for sibling in pod_owner.siblings(redis, local_id):
+        rows[sibling] = [row for row in record.get("master_logins", []) if row.get(pod_identity.FIELD) == sibling]
+    ranked = [(place, name, row) for name, held in rows.items() for place, row in enumerate(held)]
+    return [row for _, _, row in sorted(ranked, key=lambda entry: entry[:2])]
+
+
+def wanted_pods() -> dict[str, int]:
+    """The record field for the pods the chart gives this hive, one when it names none; no field while the switch is
+    off."""
+    if not pod_identity.enabled():
+        return {}
+    named = os.environ.get(MEMBERS_ENV, "")
+    return {registry.WANTED: int(named) if named.isascii() and named.isdigit() else 1}
+
+
+def with_hosted_secret(hive: str, apply: Callable[[], None]) -> None:
+    """Runs apply under the hosted ledger's secret where there is one; a joined hive never reads it."""
     from scripts.swarm_ledger import authority_context
 
-    apply = consumer.poll if apply is None else apply
-    member = consumer.hive == os.environ.get("AGENTIHOOKS_HIVE_ID")
-    pending = not member and consumer.store.redis.xlen(consumer.orders.stream(consumer.hive))
-    secret = authority_context.hosted() if pending else None
+    secret = None if hive == os.environ.get("AGENTIHOOKS_HIVE_ID") else authority_context.hosted()
     if not secret:
         apply()
         return
@@ -184,21 +222,30 @@ def fill_operator_env() -> None:
 
 
 def _index_hive(redis: "Redis", local_id: str) -> None:
-    from redis.exceptions import NoPermissionError
-
+    """Index the hive as the controller. A member taken for one may not write the index or the launch slots, and that is
+    never fatal, since the hub indexes a member at join, refresh and revoke."""
     from scripts.events.bus import StateRefused
     from scripts.hive import hive_state
+    from scripts.storage.errors import NotPermitted
 
     try:
         hive_state.indexed(redis, local_id, True)
-    except (NoPermissionError, StateRefused):
+    except (NotPermitted, StateRefused):
         pass
 
 
-def _rejoin(redis: "Redis", local_id: str) -> None:
-    from redis.exceptions import ConnectionError
+def _name_hive(redis: "Redis", local_id: str) -> None:
+    """Names a hive without a name; a member taken for the controller may not read who holds one and keeps its id."""
+    from scripts.events.bus import StateRefused
+    from scripts.storage.errors import NotPermitted
 
+    with contextlib.suppress(NotPermitted, StateRefused):
+        registry.name_once(redis, local_id)
+
+
+def _rejoin(redis: "Redis", local_id: str) -> None:
     from scripts.hive import auth, cli, hive_state
+    from scripts.storage.errors import StoreGone
 
     try:
         if local_id in hive_state.index(redis):
@@ -210,17 +257,16 @@ def _rejoin(redis: "Redis", local_id: str) -> None:
     except (auth.HiveError, OSError, LookupError, ValueError, TypeError) as exc:
         print(f"hive {local_id} is missing from the hive index and its refresh failed ({exc})", file=sys.stderr)
         return
-    raise ConnectionError(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
+    raise StoreGone(f"hive {local_id} rejoined the hive index; reconnecting with its refreshed credential")
 
 
 def _refresh_launch_slots(redis: "Redis", executions: dict) -> None:
-    from redis.exceptions import NoPermissionError
-
     from scripts.routing.reservation import LaunchSlots
+    from scripts.storage.errors import NotPermitted
 
     try:
         LaunchSlots(redis).refresh([execution for ids in executions.values() for execution in ids])
-    except NoPermissionError:
+    except NotPermitted:
         pass
 
 
@@ -278,31 +324,37 @@ def publish_config(redis: "Redis", local_id: str, repos: list[str]) -> None:
 
 
 def fence(redis: "Redis", local_id: str, runtime: "LocalHerdrRuntime") -> bool:
-    """Terminate the superseded executions the controller fenced on this hive; True while any still runs."""
+    """Terminate the superseded executions the controller fenced on this hive, leaving those a live sibling pod owns to
+    that pod; True while any other may still run."""
+    from scripts.hive import pod_owner
     from scripts.swarm import master_move
     from scripts.swarm.store import RedisStore, SwarmError
 
     store, key = RedisStore(redis), master_move.fenced(local_id)
+    left: set[str] = set()
     for execution_id, raw in redis.hgetall(key).items():
+        slug = json.loads(raw)["slug"]
         try:
-            agent = store.execution(json.loads(raw)["slug"], execution_id)
+            agent = store.execution(slug, execution_id)
         except SwarmError:
             redis.hdel(key, execution_id)
             continue
-        if runtime.terminate(agent).ok:
+        if pod_owner.elsewhere(redis, local_id, agent.member, runtime, agent.name):
+            left.add(execution_id)
+        elif pod_owner.nowhere(redis, local_id, slug, agent, runtime):
             redis.hdel(key, execution_id)
-    return redis.hlen(key) > 0
+    return bool(set(redis.hgetall(key)) - left)
 
 
 def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
-    from redis.exceptions import RedisError
-
     from scripts.hive import headroom, orders
+    from scripts.hive.daemon_failures import lost
+    from scripts.storage.errors import StoreError
 
     while not stop.is_set():
         try:
             scheduled_wait(HEADROOM_SECONDS, timeout=HEADROOM_SECONDS + WAKE_SLACK_S)
-        except (RedisError, OSError, StateConflict) as exc:
+        except (StoreError, OSError, StateConflict) as exc:
             _headroom_wait_failed(exc, stop)
             continue
         if stop.is_set():
@@ -313,7 +365,7 @@ def publish_headroom(redis: "Redis", waiter: "Redis", local_id: str, stop: threa
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
-        except (RedisError, ValueError, KeyError, StateConflict) as exc:
+        except (StoreError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
         try:
@@ -336,6 +388,7 @@ def emit_presence(redis: "Redis", local_id: str, now_ms: int) -> None:
         updater.installed_version(),
         agents,
         now_ms / 1000,
+        **pod_identity.own(),
     )
     presence.export_agents(now_ms / 1000)
     token_monitor.export_tokens(now_ms / 1000)
@@ -349,14 +402,13 @@ def _headroom_wait_failed(exc: Exception, stop: threading.Event) -> None:
 
 def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: threading.Event) -> None:
     """Only the hive that hosts the operator's interface runs the master herdr client, so only it publishes."""
-    from redis.exceptions import RedisError
-
     from scripts.hive import herdr_stats
+    from scripts.storage.errors import StoreError
 
     while not stop.is_set():
         try:
             scheduled_wait(herdr_stats.EVERY_S, timeout=herdr_stats.EVERY_S + WAKE_SLACK_S)
-        except (RedisError, OSError, StateConflict) as exc:
+        except (StoreError, OSError, StateConflict) as exc:
             print(f"hive herdr stats wait failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             stop.wait(herdr_stats.EVERY_S)
             continue
@@ -365,7 +417,7 @@ def publish_herdr_stats(redis: "Redis", waiter: "Redis", local_id: str, stop: th
         try:
             if (registry.show(redis, local_id) or {}).get("ui") == "yes":
                 herdr_stats.publish(redis, local_id, int(time.time() * 1000))
-        except (RedisError, ValueError, KeyError, StateConflict) as exc:
+        except (StoreError, ValueError, KeyError, StateConflict) as exc:
             print(f"hive herdr stats publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
 
 
@@ -383,13 +435,13 @@ def _reconnect_seconds() -> int:
 
 
 def _check_deadline(deadline: float, now: float, redis: "Redis", waiter: "Redis", stop: threading.Event) -> None:
-    from redis.exceptions import TimeoutError
+    from scripts.storage.errors import StoreSilent
 
     if now >= deadline:
         stop.set()
         redis.close()
         waiter.close()
-        raise TimeoutError("hive heartbeat deadline expired")
+        raise StoreSilent("hive heartbeat deadline expired")
 
 
 def _persist_deployment() -> None:
@@ -405,13 +457,11 @@ def _persist_deployment() -> None:
 
 
 def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
-    from redis.exceptions import ConnectionError, TimeoutError
-
-    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures
+    from scripts.hive import starts
+    from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
     _persist_deployment()
     writes = WriteFailures()
-    lost = (ConnectionError, TimeoutError)
     loaded = revision(ROOT)
     fill_operator_env()
     reconnect = _reconnect_seconds()
@@ -439,14 +489,17 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 HEARTBEAT_WRITTEN.set(False)
+                writes.step("typed time", lambda: typed_time.resend(redis))
+                writes.step("seat words smoke", lambda: seat_words_smoke.after_update(redis, time.time()))
                 beaten = writes.step("beat", lambda: beat(redis, local_id))
                 if writes.transport is not None:
                     raise writes.transport
-                if beaten and (marker := os.environ.get("HIVE_READY_FILE")):
+                marker = os.environ.get("HIVE_READY_FILE")
+                if beaten and marker and not master_services.pending(os.environ):
                     Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))
-                if not dispatch.busy() and _moved(loaded):
+                if not dispatch.busy() and not starts.busy() and _moved(loaded):
                     return
                 now = time.monotonic()
                 if beaten or HEARTBEAT_WRITTEN.get():
@@ -466,8 +519,9 @@ def run(connect: Callable[[], tuple["Redis", "Redis"]]) -> None:
                 writes.publish(redis, local_id)
                 if beaten:
                     failures = 0
-        except lost as exc:
+        except lost() as exc:
             stop.set()
+            reopen(exc)
             _back_off(exc, failures)
             failures += 1
         finally:
@@ -505,8 +559,10 @@ def clients(source: "Redis") -> tuple["Redis", "Redis"]:
     from redis.retry import Retry
 
     from scripts.hive.redis_context import contextual
+    from scripts.storage import redis_backend
     from scripts.swarm.store import following
 
+    redis_backend.adopt()
     pool = source.connection_pool
     options = {
         **pool.connection_kwargs,
@@ -815,6 +871,7 @@ def _process_account(processes: dict[str, dict[int, str]], harness: str, pid: in
 
 
 def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, str]]) -> dict[str, list[str]]:
+    from scripts.hive import pod_owner
     from scripts.swarm import live_binding
     from scripts.swarm.store import RedisStore
     from scripts.swarm_v2.registry import CLOSED, decode
@@ -825,7 +882,7 @@ def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, st
     found: dict[str, list[str]] = {}
     counted: set[tuple[str, int]] = set()
     for swarm in store.slugs():
-        agents = {agent.execution_id: agent for agent in store.agents(swarm)}
+        agents = {agent.execution_id: agent for agent in store.agents(swarm) if not pod_owner.named_other(agent.member)}
         for raw in redis.hvals(store.key(swarm, "fleet-sessions")):
             record = decode(raw)
             agent = agents.get(record.execution_id)
@@ -882,19 +939,29 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
 def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> dict:
     from dataclasses import asdict
 
-    from scripts.swarm import live_binding
+    from scripts.swarm import live_binding, master_start
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
     slugs: list[str] = store.slugs()
-    records = [(slug, agent) for slug in slugs for agent in store.agents(slug) if agent.execution_id]
-    hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
+    listed = {slug: store.agents(slug) for slug in slugs}
+    for slug in slugs:
+        if master_start.complete(store, slug, listed[slug], herdr, local_id):
+            listed[slug] = store.agents(slug)
+    records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
+    from scripts.hive import pod_owner
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
     report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
     report["observed_at"] = int(time.time() * 1000)
     report["started_at"] = started_ms()
-    admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id]
+
+    def runs(agent: "AgentRecord") -> bool:
+        return pod_owner.runs(redis, local_id, agent.member, lambda: agent.name in report["names"])
+
+    placed = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
+    hosted = [(slug, agent) for slug, agent in placed if runs(agent)]
+    admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id and runs(agent)]
     if admitted:
         bound = live_binding.observed(herdr.bindings(admitted))
         report["admitted"] = {

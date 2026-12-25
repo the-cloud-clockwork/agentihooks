@@ -1,0 +1,13 @@
+{
+  "id": "sonar-takes-small-unit-coverage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-uploads-smaller",
+  "behaviour": "Each unit leg uploads, beside its full coverage, a small copy for Sonar: its databases without test contexts and its page captures, without the dependency inputs. The Sonar job downloads only that copy in the full scope, and the merged coverage.xml and lcov.info are the same as from the full upload.",
+  "seam": "The copy and upload steps of a unit leg in the Tests workflow, .github/coverage/flatten.py and .github/coverage/combine.sh over the folders each upload unpacks into",
+  "tests": [
+    "tests/test_sonar_small_coverage.py::test_the_small_copy_merges_into_the_same_reports_as_the_full_upload",
+    "tests/test_sonar_small_coverage.py::test_the_small_copy_leaves_out_test_contexts_and_dependency_inputs",
+    "tests/test_sonar_small_coverage.py::test_a_leg_uploads_the_small_copy_between_its_full_upload_and_its_flake_report",
+    "tests/test_sonar_arrivals.py::test_a_leg_with_only_its_full_upload_is_named_as_missing_within_a_minute"
+  ]
+}

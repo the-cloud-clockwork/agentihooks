@@ -18,7 +18,6 @@ from scripts.gates.verdicts import Verdicts
 from scripts.inbox import wake
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, commands, dispatcher, fencing, lease, metrics, model_catalog, publish, runtime, timer
-from scripts.swarm.health import checks
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.resume import Outcome
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -40,9 +39,8 @@ _fixture = tmp_path, seat
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    import fakeredis
-
     from scripts.swarm.health import merge_stall
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES", "0")
     monkeypatch.setattr(
@@ -50,7 +48,7 @@ def env(monkeypatch, tmp_path):
         "observe",
         lambda repo, at: {"repo": "", "queue": 0, "merged": 0, "failed": "none observed", "at": at},
     )
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     ledger = FakeLedger([{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "ci"}])
     ledger.said = []
     ledger.metadata = lambda slug: {"overview": "Project intent", "_meta": {}}
@@ -180,12 +178,12 @@ def test_done_refuses_distributed_task_before_proof_or_ledger_mutations(env, sea
 
 def test_done_on_a_group_lead_closes_its_members_with_the_lead_pull_request(env, seat, monkeypatch):
     store, ledger, _ = env
+    run("sw", "create", "--repo", "/repo")
+    started(env, seat)
     ledger.rows["t1"]["group_members"] = ["t3", "t4"]
     member = {"lane": "eng", "title": "member", "description": "spec", "claimed_by": "", "merged_into": "t1"}
     ledger.rows["t3"] = {"id": "t3", "state": "open", **member}
     ledger.rows["t4"] = {"id": "t4", "state": "done", **member}
-    run("sw", "create", "--repo", "/repo")
-    started(env, seat)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
     url = "https://github.com/o/r/pull/9"
     ledger.rows["t1"]["pr_url"] = url
@@ -374,6 +372,7 @@ def test_block_on_dev_red_records_the_failing_dev_run(env, seat, capsys, monkeyp
     monkeypatch.setattr(
         dev_red, "latest", lambda repo, run=None: read.append(repo) or {"id": 41, "conclusion": "failure"}
     )
+    monkeypatch.setattr(dev_red, "passed", lambda repo, last, run=None: last["conclusion"] == "success")
     store.redis.hset(store.key("sw", "started-lives"), "t2", 2)
     capsys.readouterr()
     assert run("sw", "--as", "ci@a1b2c3-0001", "block", "--dev-red", "dev Tests is red on a test I never touched") == 0
@@ -397,6 +396,7 @@ def test_block_on_dev_red_refunds_nothing_once_the_agent_no_longer_holds_its_cla
     run("sw", "create", "--repo", "/repo")
     started(env, seat)
     monkeypatch.setattr(dev_red, "latest", lambda repo, run=None: {"id": 41, "conclusion": "failure"})
+    monkeypatch.setattr(dev_red, "passed", lambda repo, last, run=None: last["conclusion"] == "success")
     store.redis.hset(store.key("sw", "started-lives"), "t2", 2)
     assert store.release("sw", "t2", "ci@a1b2c3-0001")
     assert run("sw", "--as", "ci@a1b2c3-0001", "block", "--dev-red", "dev Tests is red on a test I never touched") == 0
@@ -464,8 +464,14 @@ def test_a_plain_block_drops_an_earlier_dev_red_cause(env, seat):
     assert store.redis.hgetall(dev_red.key("sw")) == {"t1": "41"}
 
 
+@pytest.mark.feature("block-with-open-dependency-frees-the-claim")
 @pytest.mark.parametrize("dependency_state", ["open", "claimed", "pr", "blocked"])
-def test_block_waits_on_the_first_unfinished_dependency(env, seat, capsys, monkeypatch, dependency_state):
+def test_block_with_an_unfinished_dependency_blocks_the_task_and_frees_the_claim(
+    env: tuple[RedisStore, Any, FakeRuntime],
+    seat: Callable[..., AgentRecord],
+    capsys: pytest.CaptureFixture[str],
+    dependency_state: str,
+) -> None:
     from scripts.swarm import idle
 
     store, ledger, _ = env
@@ -479,36 +485,24 @@ def test_block_waits_on_the_first_unfinished_dependency(env, seat, capsys, monke
         second={"id": "second", "state": "pr"},
     )
     inbox = InboxStore(store.redis)
-    item = inbox.send("operator", agent.name, "continue after the prerequisite")
     notice = inbox.send("swarm", agent.name, f"Your wait ended. Pick task {agent.task} back up: continue.")
-    before = dict(ledger.rows[agent.task])
-    monkeypatch.setattr(cli, "now_ms", lambda: 1_000)
     capsys.readouterr()
 
-    assert run("sw", "--as", agent.name, "block", "waiting for the prerequisite") == 0
+    assert run("sw", "--as", agent.name, "block", "out of scope until the first task lands") == 0
 
-    assert ledger.rows[agent.task] == before
-    assert before["state"] == "claimed"
-    assert store.claimant("sw", agent.task) == agent.name
-    assert store.agents("sw")[0].state == "working"
-    assert ledger.comments == []
-    assert ledger.notes == []
-    assert inbox.get(item.id).state == "pending"
+    assert ledger.rows[agent.task]["state"] == "blocked"
+    assert store.claimant("sw", agent.task) is None
+    [blocked] = [row for row in store.agents("sw") if row.name == agent.name]
+    assert blocked.state == "finished"
+    comments = [row for row in ledger.comments if row[-1] != dispatcher.AUTHOR]
+    assert comments == [(agent.task, "out of scope until the first task lands", agent.name)]
     closed = inbox.get(notice.id)
-    assert (closed.state, closed.reason) == (
-        "done",
-        f"done: {agent.name} recorded a new wait on task {agent.task}",
-    )
-    assert idle.wait(store.redis, "sw", agent.name) == {
-        "until": 43_201_000,
-        "reason": "waiting for the prerequisite",
-        "at": 1_000,
-        "on": {"kind": "task", "target": "first"},
-    }
+    assert (closed.state, closed.reason) == ("done", f"done: {agent.name} recorded a block on task {agent.task}")
+    assert idle.wait(store.redis, "sw", agent.name) is None
     assert json.loads(capsys.readouterr().out) == {
         "task": agent.task,
-        "state": "claimed",
-        "waits_on": {"kind": "task", "target": "first"},
+        "state": "blocked",
+        "next": "stop now; the swarm closes this session",
     }
 
 
@@ -1768,12 +1762,13 @@ def test_status_text_lists_each_phase_lifecycle_and_the_tasks_it_holds(env, caps
     _, ledger, _ = env
     ledger.rows["t1"]["phase"], ledger.rows["t2"]["phase"] = "p1", "p2"
     ledger.rows["t3"] = {**ledger.rows["t2"], "id": "t3"}
-    ledger.phases = [{"id": "p1"}, {"id": "p2", "depends_on": ["p1"]}]
+    ledger.phases = [{"id": "p1"}, {"id": "p2", "out_of_scope": True}, {"id": "p3", "depends_on": ["p1"]}]
     run("sw", "create", "--repo", "/repo")
     capsys.readouterr()
     run("sw", "status")
     lines = capsys.readouterr().out.splitlines()
-    assert "phase p1  building" in lines and "phase p2  waiting  holds t2, t3" in lines
+    assert "phase p1  building" in lines and "phase p2  out_of_scope  holds t2, t3" in lines
+    assert "phase p3  waiting" in lines
 
 
 def test_agent_prompt_joins_the_ledger_reads_its_inbox_and_leaves_before_done():
@@ -1799,9 +1794,10 @@ def test_agent_prompt_ends_at_swarm_ready():
     assert merge == (
         "6. Once it is on dev, leave the crew with agentihooks api --slug sw --as engineer@a1b2c3-0001 leave and close "
         "the task: agentihooks swarm sw done --commit <full GitHub link of the commit on dev>, whose message names the "
-        "task or its issue; a task marked as a fix also needs its registered fresh session check, so when done refuses "
-        "for it, send the front door master that link with the msg send command above and agentihooks swarm sw wait "
-        "--on reply <id>. In another repository that takes pull requests: "
+        "task or its issue; a task marked as a fix also needs its registered fresh session check: done leaves it "
+        "waiting for that check and ends your session, and only when done refuses for it send the front door master "
+        "that link with the msg send command above and agentihooks swarm sw wait --on reply <id>. "
+        "In another repository that takes pull requests: "
         "open it, record it with agentihooks swarm sw pr <pr url>, write a short Handoff v2 document once "
         "its review closed, then release your seat: agentihooks swarm sw ready <handoff doc>. The swarm queues it on "
         "green and closes the task; red checks reopen the task for the next engineer with your handoff. The swarm then "
@@ -2431,23 +2427,23 @@ def test_only_a_registered_master_or_the_operator_session_gives_a_verdict(
     assert (json.loads(kept.redis.hget(kept.key, finding)).get("verdict") or {}).get("by") == by
 
 
-def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(env, capsys, monkeypatch, tmp_path):
+def test_status_skips_idle_with_claim_while_the_pull_request_waits_on_checks(
+    env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     store, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "pending", lambda url, read=None, approval=False: url.endswith("/7"))
+    ledger.pulls["https://github.com/o/r/pull/7"] = PullRequest("OPEN", None, None, False, checks_pending=True)
     assert _findings(capsys) == []
 
 
-def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(env, capsys, monkeypatch, tmp_path):
-    from functools import partial
-
-    from tests.swarm.test_health_checks import PASSED, runner
-
+def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(
+    env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "cached", partial(checks.cached, read=runner(PASSED)))
+    ledger.pulls["https://github.com/o/r/pull/7"] = PullRequest("OPEN", None, None, False, checks_passed=True)
     for autonomy, expected in [
         ("assist", []),
         ("delegate", ["idle with claim"]),
@@ -2465,17 +2461,17 @@ def test_status_skips_idle_only_when_green_checks_wait_for_operator_approval(env
 def test_assist_still_reports_idle_when_checks_are_failed_or_unknown(
     env: tuple, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str
 ) -> None:
-    from functools import partial
-
-    from tests.swarm.test_health_checks import FAILED, raising, runner
-
-    read = {"failed": runner((FAILED,)), "empty": runner(()), "unreadable": raising}[case]
+    view = {
+        "failed": PullRequest("OPEN", None, None, True, failed=("unit",)),
+        "empty": PullRequest("OPEN", None, None, False),
+        "unreadable": None,
+    }[case]
 
     _, ledger, _ = env
     _idle_finding(env, monkeypatch, tmp_path)
     run("sw", "set", "autonomy=assist")
     ledger.rows["t1"].update(state="pr", pr_url="https://github.com/o/r/pull/7")
-    monkeypatch.setattr(checks, "cached", partial(checks.cached, read=read))
+    ledger.pulls["https://github.com/o/r/pull/7"] = view
     assert [f["kind"] for f in _findings(capsys)] == ["idle with claim"]
 
 
@@ -2951,7 +2947,7 @@ def test_set_stores_the_scaling_settings_and_reports_them(env, capsys):
         ("load-low=3", "load low must be above 0 and at most load high, and load high at most 10"),
         ("load-high=x", "load-high takes a number, the one minute load per CPU"),
         ("memory-per-agent=-1", "memory-per-agent takes a whole number of MB"),
-        ("scaling=sometimes", "scaling must be one of auto, manual"),
+        ("scaling=sometimes", "scaling must be one of auto, manual, quota"),
     ],
 )
 def test_set_refuses_bad_scaling_settings(env, capsys, pair, reason):

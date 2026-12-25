@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from .bus import StateConflict, StateRefused, StateStore
 from .config import BusConfig
+from .tls_first import opened
 
 if TYPE_CHECKING:
     from .bus import Bus
@@ -54,9 +55,14 @@ def backend(environ: Mapping[str, str] = os.environ, bucket: str | None = None) 
 def _root(config: BusConfig) -> "Bus":
     from .factory import open_bus
 
-    bus = open_bus(config)
+    bus = opened(config, open_bus)
     atexit.register(bus.close)
     return bus
+
+
+def forget() -> None:
+    """Drops the kept root connection, so the next store opened through the bucket list opens a new one."""
+    _root.cache_clear()
 
 
 def _listed(bucket: str, env: Mapping[str, str]) -> StateStore:
@@ -74,7 +80,7 @@ def open_state(bucket: str, environ: Mapping[str, str] | None = None) -> StateSt
     if backend(env) == "bus":
         from .factory import open_bus
 
-        return open_bus(BusConfig.from_environ(env)).state(bucket)
+        return opened(BusConfig.from_environ(env), open_bus).state(bucket)
     from scripts.swarm.store import redis_client
 
     from .redis_state import RedisStateStore
@@ -106,9 +112,9 @@ def _unavailable(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import Error
 
         return (Error, OSError, RuntimeError, StateConflict)
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
-    return (RedisError, OSError, StateConflict)
+    return (StoreError, OSError, StateConflict)
 
 
 def unavailable(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
@@ -121,10 +127,9 @@ def _unanswered(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import TimeoutError as BusTimeout
 
         return (ConnectionClosedError, NoServersError, BusTimeout, OSError)
-    from redis.exceptions import ConnectionError as Refused
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreGone, StoreSilent
 
-    return (Refused, RedisTimeout, OSError)
+    return (StoreGone, StoreSilent, OSError)
 
 
 def unanswered(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:
@@ -137,9 +142,9 @@ def _refused(chosen: str) -> tuple[type[BaseException], ...]:
         from nats.errors import AuthorizationError
 
         return (AuthorizationError,)
-    from redis.exceptions import AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError
+    from scripts.storage.errors import LoginMalformed, LoginRefused, NotPermitted
 
-    return (AuthenticationError, AuthenticationWrongNumberOfArgsError, NoPermissionError)
+    return (LoginRefused, LoginMalformed, NotPermitted)
 
 
 def refused(environ: Mapping[str, str] = os.environ) -> tuple[type[BaseException], ...]:

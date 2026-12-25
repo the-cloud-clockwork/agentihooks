@@ -8,6 +8,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+SWARM_HOME = Path.home() / ".agentihooks" / "swarm"
+
 
 @dataclass(frozen=True)
 class Turn:
@@ -17,9 +19,7 @@ class Turn:
 
 
 def directory(slug: str) -> Path:
-    from scripts.swarm import runtime
-
-    return runtime.SWARM_HOME / slug / "master" / "checkpoints"
+    return SWARM_HOME / slug / "master" / "checkpoints"
 
 
 def pending_path(slug: str, session: str) -> Path:

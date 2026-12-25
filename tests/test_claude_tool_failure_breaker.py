@@ -2,7 +2,6 @@
 
 import importlib
 import json
-from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,15 +29,8 @@ def _failure(session_id: str, call: int) -> dict:
     }
 
 
-@pytest.fixture
-def file_breaker() -> Iterator[None]:
-    """The breaker on a host with no Redis, its state in the test's own agentihooks home."""
-    with patch.object(breaker, "get_redis", return_value=None):
-        yield
-
-
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_claude_failure_payload_is_counted_by_the_retry_breaker(file_breaker: None) -> None:
+def test_a_claude_failure_payload_is_counted_by_the_retry_breaker() -> None:
     with patch("scripts.swarm.health.activity.finish") as finish:
         for call in range(3):
             hook_manager.EVENT_HANDLERS["PostToolUseFailure"](_failure("claude-fail", call))
@@ -51,9 +43,7 @@ def test_a_claude_failure_payload_is_counted_by_the_retry_breaker(file_breaker: 
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_claude_failure_trips_the_breaker_at_its_threshold(
-    file_breaker: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_claude_failure_trips_the_breaker_at_its_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.config.RETRY_BREAKER_MAX", 5)
     with (
         patch("scripts.swarm.health.activity.finish"),
@@ -67,7 +57,7 @@ def test_a_claude_failure_trips_the_breaker_at_its_threshold(
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_payload_with_neither_a_response_nor_an_error_is_not_counted(file_breaker: None) -> None:
+def test_a_payload_with_neither_a_response_nor_an_error_is_not_counted() -> None:
     payload = _failure("claude-empty", 0)
     del payload["error"]
     breaker.on_post_tool_result(payload)
@@ -76,9 +66,7 @@ def test_a_payload_with_neither_a_response_nor_an_error_is_not_counted(file_brea
 
 
 @pytest.mark.feature("claude-tool-failure-breaker")
-def test_a_disabled_breaker_leaves_a_claude_failure_uncounted(
-    file_breaker: None, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_disabled_breaker_leaves_a_claude_failure_uncounted(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.config.RETRY_BREAKER_ENABLED", False)
     with patch("scripts.swarm.health.activity.finish") as finish:
         hook_manager.EVENT_HANDLERS["PostToolUseFailure"](_failure("claude-off", 0))

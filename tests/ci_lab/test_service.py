@@ -24,9 +24,9 @@ class Signer:
 
 @pytest.fixture
 def jobs() -> queue.Queue:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return queue.Queue(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return queue.Queue(StoreDouble())
 
 
 @pytest.fixture
@@ -125,3 +125,19 @@ def test_the_scheduler_port_serves_its_routes_over_http(routes: service.Routes) 
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.feature("lab-head-packages-loaded")
+def test_the_scheduler_port_hands_a_load_call_to_the_loads_and_no_other(routes: service.Routes) -> None:
+    calls: list[tuple[str, str, bytes]] = []
+
+    def loads(method: str, query: str, raw: bytes) -> lease_api.Reply:
+        calls.append((method, query, raw))
+        return 200, {}
+
+    port = replace(routes, loads=loads)
+    assert port.respond("GET", "/loads?node=n", b"", None) == (200, {})
+    assert port.respond("POST", "/loads", b"{}", None) == (200, {})
+    assert port.respond("PUT", "/loads", b"", None)[0] == 404
+    assert routes.respond("GET", "/loads?node=n", b"", None)[0] == 404
+    assert calls == [("GET", "node=n", b""), ("POST", "", b"{}")]

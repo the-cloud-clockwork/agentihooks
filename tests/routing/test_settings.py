@@ -11,9 +11,9 @@ NOW = 1_900_000_000.0
 
 @pytest.fixture
 def fake():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeStrictRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

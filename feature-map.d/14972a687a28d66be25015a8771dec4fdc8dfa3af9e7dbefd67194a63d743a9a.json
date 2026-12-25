@@ -1,0 +1,19 @@
+{
+  "id": "master-graphql-protection-refused",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-graphql-rulesets",
+  "behaviour": "The master is refused a ruleset or branch protection change sent with gh api graphql, inline, from a query file or through a pipe, JSON escapes included, and a JSON body whose query does not decode, with the message the REST paths get; reads, mentions of a mutation in a text value, a comment or another command and other sessions pass.",
+  "seam": "The PreToolUse shell guard to hooks.context.master_coding.protection_refusal",
+  "tests": [
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_sent_inline",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_sent_from_a_query_file",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_sent_through_a_pipe",
+    "tests/test_master_coding.py::test_the_shell_guard_leaves_a_master_protection_reads_and_mentions",
+    "tests/test_master_coding.py::test_the_protection_mutation_refusal_binds_the_master_alone",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_escapes",
+    "tests/test_master_coding.py::test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_query_that_does_not_decode_or_hides_a_change_beside_text",
+    "tests/test_master_coding.py::test_the_shell_guard_leaves_a_master_comment_that_only_mentions_a_protection_mutation",
+    "tests/swarm/test_fresh_checks.py::test_the_graphql_protection_check_fails_once_a_mutation_passes_or_a_read_is_refused"
+  ]
+}

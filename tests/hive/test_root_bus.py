@@ -442,9 +442,9 @@ def test_hive_root_bus_refuses_when_systemctl_fails(tmp_path, monkeypatch, capsy
 def test_hive_revoke_root_removes_the_root_bus_files(tmp_path, monkeypatch, capsys):
     home = _root_host(monkeypatch, tmp_path)
     root_bus.write(home, _signer(ROOT), "root")
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli, "_signer", lambda: None)
     monkeypatch.setattr(cli, "_unlist", lambda member: [])

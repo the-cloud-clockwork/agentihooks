@@ -1,6 +1,8 @@
 import json
+from collections.abc import Iterator
+from dataclasses import dataclass
 from sqlite3 import Connection
-from typing import Any
+from typing import Any, cast
 
 from .rows import TABLES, children, encode
 
@@ -16,6 +18,17 @@ CHANGES = (
 ROOT = "[]"
 PATHS_KEPT = 5000
 CHUNK = 5000
+
+
+@dataclass
+class Ahead:
+    """The rows one change reached, read together: the stored row of each path looked up, and the child rows of the
+    root, of each container the change names, of each that lost a child and of each list with a changed plain
+    element."""
+
+    looked: set[str]
+    stored: dict[str, tuple[Any, ...]]
+    below: dict[str, list[tuple[Any, ...]]]
 
 
 def record(connection: Connection, slug: str, generation: int, paths: list, kept: int) -> None:
@@ -44,35 +57,42 @@ def touched(paths: set) -> set:
     return above
 
 
-def child_rows(connection: Connection, slug: str, parent: str) -> list:
-    rows = []
-    for table in TABLES:
-        rows.extend(
-            connection.execute(
-                f"SELECT path, key, position, kind, value FROM {table} WHERE slug=? AND parent=?", (slug, parent)
-            )
-        )
-    return sorted(rows, key=lambda row: row[2])
+def child_rows(connection: Connection, slug: str, parent: str) -> list[tuple[Any, ...]]:
+    """The path, key, position, kind and value of each stored child of parent, in their stored order."""
+    return rows_below(connection, slug, {parent})[parent]
+
+
+def rows_below(connection: Connection, slug: str, parents: set[str]) -> dict[str, list[tuple[Any, ...]]]:
+    """The child rows of each of parents, as ``child_rows`` gives them, read in one query per CHUNK parents."""
+    below: dict[str, list[tuple[Any, ...]]] = {parent: [] for parent in parents}
+    for parent, *row in batched(connection, slug, "parent, path, key, position, kind, value", "parent", parents):
+        below[parent].append(tuple(row))
+    return {parent: sorted(rows, key=lambda row: row[2]) for parent, rows in below.items()}
 
 
 def build(
-    connection: Connection, slug: str, path: str, old: Any, dirty: set[str], changed: set[str] | None = None
+    connection: Connection,
+    slug: str,
+    path: str,
+    old: Any,
+    dirty: set[str],
+    changed: set[str] | None = None,
+    ahead: Ahead | None = None,
 ) -> list[tuple[Any, Any]]:
     """The children of the container at path as stored now, reusing each child of its old value that no change
     reached; given the changed paths, an object child rereads only the keys they reach."""
     known: dict[str, Any] = {encode(parts): child for child, parts, *_ in children(old, json.loads(path), None)}
     items: list[tuple[Any, Any]] = []
-    rows: list[tuple[Any, ...]] = child_rows(connection, slug, path)
-    for child, key, _, child_kind, value in rows:
+    for child, key, _, child_kind, value in below(connection, slug, path, ahead):
         item: Any = None
         if child_kind == "value":
             item = json.loads(value)
         elif child in dirty:
             held = known.get(child)
-            if changed is not None and child_kind == "object" and isinstance(held, dict):
-                item = patched(connection, slug, child, held, beneath(changed, child))
+            if changed is not None:
+                item = reused(connection, slug, child, child_kind, held, beneath(changed, child), ahead)
             if item is None:
-                pairs = build(connection, slug, child, held, dirty, changed)
+                pairs = build(connection, slug, child, held, dirty, changed, ahead)
                 item = [entry for _, entry in pairs] if child_kind == "array" else dict(pairs)
         else:
             item = known[child]
@@ -80,8 +100,25 @@ def build(
     return items
 
 
+def reused(
+    connection: Connection, slug: str, path: str, kind: str, old: Any, paths: set[str], ahead: Ahead | None = None
+) -> Any:
+    """The container at path as stored now, rereading only the children paths reach; None when the caller must reread
+    every child."""
+    if kind == "object" and isinstance(old, dict):
+        return patched(connection, slug, path, cast(dict[str, Any], old), paths, ahead)
+    if kind == "array" and isinstance(old, list):
+        return relisted(connection, slug, path, cast(list[Any], old), paths, ahead)
+    return None
+
+
 def patched(
-    connection: Connection, slug: str, path: str, old: dict[str, Any], paths: set[str]
+    connection: Connection,
+    slug: str,
+    path: str,
+    old: dict[str, Any],
+    paths: set[str],
+    ahead: Ahead | None = None,
 ) -> dict[str, Any] | None:
     """The object at path as stored now, rereading only the keys paths reach in their stored order; None when the
     object itself changed, a reached key is gone or a new key is stored anywhere but last, so the caller rereads
@@ -90,7 +127,7 @@ def patched(
         return None
     depth, dirty, item = len(json.loads(path)), touched(paths), dict(old)
     wanted = {encode(json.loads(changed)[: depth + 1]) for changed in paths}
-    stored = stored_rows(connection, slug, wanted)
+    stored = looked_up(connection, slug, wanted, ahead)
     reached: list[tuple[str, Any]] = [(child, stored.get(child)) for child in wanted]
     if any(row is None for _, row in reached):
         return None
@@ -101,15 +138,13 @@ def patched(
             return None
         held: Any = old.get(key)
         under = beneath(paths, child)
-        nested = (
-            patched(connection, slug, child, held, under) if row[1] == "object" and isinstance(held, dict) else None
-        )
+        nested = reused(connection, slug, child, row[1], held, under, ahead)
         if row[1] == "value":
             item[key] = json.loads(row[2])
         elif nested is not None:
             item[key] = nested
         else:
-            pairs = build(connection, slug, child, held, dirty, paths)
+            pairs = build(connection, slug, child, held, dirty, paths, ahead)
             item[key] = [entry for _, entry in pairs] if row[1] == "array" else dict(pairs)
     return item
 
@@ -119,41 +154,120 @@ def beneath(paths: set[str], path: str) -> set[str]:
     return {changed for changed in paths if changed == path or changed.startswith(path[:-1] + ",")}
 
 
-def refreshed(connection: Connection, slug: str, state: dict, paths: set) -> dict | None:
+def refreshed(connection: Connection, slug: str, state: dict, paths: set, ahead: Ahead) -> dict | None:
+    """The ledger state as stored now, given the changed paths and the rows read ahead for them; None when the state
+    lacks a container the store holds."""
     try:
-        return dict(build(connection, slug, ROOT, state, touched(paths), paths))
+        return dict(build(connection, slug, ROOT, state, touched(paths), paths, ahead))
     except KeyError:
         return None
 
 
-def stored_rows(connection: Connection, slug: str, paths: set[str]) -> dict[str, tuple]:
+def stored_rows(connection: Connection, slug: str, paths: set[str]) -> dict[str, tuple[Any, ...]]:
     """The position, kind and value stored at each of paths that is stored, read in one query per CHUNK paths."""
-    listed = list(paths)
-    found: dict[str, tuple] = {}
+    found = batched(connection, slug, "path, position, kind, value", "path", paths)
+    return {path: (position, kind, value) for path, position, kind, value in found}
+
+
+def batched(connection: Connection, slug: str, columns: str, column: str, wanted: set[str]) -> Iterator[Any]:
+    """The columns of every row whose column holds one of wanted, read in one query per CHUNK values."""
+    listed = list(wanted)
     for start in range(0, len(listed), CHUNK):
         chunk = listed[start : start + CHUNK]
         marks = ",".join("?" * len(chunk))
         query = " UNION ALL ".join(
-            f"SELECT path, position, kind, value FROM {table} WHERE slug=? AND path IN ({marks})" for table in TABLES
+            f"SELECT {columns} FROM {table} WHERE slug=? AND {column} IN ({marks})" for table in TABLES
         )
-        rows = connection.execute(query, [value for _ in TABLES for value in (slug, *chunk)])
-        found.update((path, (position, kind, value)) for path, position, kind, value in rows)
+        yield from connection.execute(query, [value for _ in TABLES for value in (slug, *chunk)])
+
+
+def read_ahead(connection: Connection, slug: str, paths: set[str]) -> Ahead:
+    """The rows a refresh over the changed paths reads, in one query for the paths they touch and one for the child
+    rows, each per CHUNK values."""
+    looked: set[str] = touched(paths)
+    stored = stored_rows(connection, slug, looked)
+    kinds: dict[str, str] = {path: row[1] for path, row in stored.items()}
+    reread: set[str] = {ROOT}
+    for path in paths:
+        above = encode(json.loads(path)[:-1])
+        if kinds.get(path, "value") != "value":
+            reread.add(path)
+        elif kinds.get(above) == "array" or (path not in kinds and kinds.get(above) == "object"):
+            reread.add(above)
+    return Ahead(looked, stored, rows_below(connection, slug, reread))
+
+
+def below(connection: Connection, slug: str, path: str, ahead: Ahead | None) -> list[tuple[Any, ...]]:
+    """The child rows of path, kept with the rows read ahead when they lacked it."""
+    if ahead is None:
+        return child_rows(connection, slug, path)
+    if path not in ahead.below:
+        ahead.below[path] = child_rows(connection, slug, path)
+    return ahead.below[path]
+
+
+def looked_up(connection: Connection, slug: str, paths: set[str], ahead: Ahead | None) -> dict[str, tuple[Any, ...]]:
+    """The stored rows of paths, from the rows read ahead when those cover them all."""
+    if ahead is None or not paths <= ahead.looked:
+        return stored_rows(connection, slug, paths)
+    return {path: ahead.stored[path] for path in paths if path in ahead.stored}
+
+
+def reached(
+    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: Ahead | None = None
+) -> list[tuple[int, str]] | None:
+    """The position and path of each child of the array at path that paths reached, children added at its end last;
+    None when the array itself changed or a child was removed, moved or added anywhere else."""
+    if path in paths:
+        return None
+    depth = len(json.loads(path))
+    wanted = {encode(json.loads(changed)[: depth + 1]) for changed in paths}
+    stored = looked_up(connection, slug, wanted, ahead)
+    if any(child not in stored or stored[child][1] != "object" for child in wanted):
+        return None
+    found = sorted((int(stored[child][0]), child) for child in wanted)
+    kept = [pair for pair in found if pair[0] < len(old)]
+    if not all(same_child(old, position, json.loads(child)[-1]) for position, child in kept):
+        return None
+    added = found[len(kept) :]
+    names = [json.loads(child)[-1] for _, child in added]
+    if [position for position, _ in added] != list(range(len(old), len(old) + len(added))):
+        return None
+    if not all(name[0] == "id" and name[2] == 0 for name in names):
+        return None
+    ids = [name[1] for name in names]
+    if ids and any(isinstance(item, dict) and cast(dict[str, Any], item).get("id") in ids for item in old):
+        return None
     return found
 
 
 def rebuilt(connection: Connection, slug: str, path: str, old: list, paths: set) -> list | None:
-    """The array at path as stored now, rebuilding only the children paths reached; None when the array itself
-    changed or a child was added, removed or moved."""
-    if path in paths:
+    """The array at path as stored now, rebuilding only the children paths reached; None as ``reached`` gives it."""
+    found = reached(connection, slug, path, old, paths)
+    if found is None:
         return None
-    parts, dirty, items = json.loads(path), touched(paths), list(old)
-    wanted = {encode(json.loads(changed)[: len(parts) + 1]) for changed in paths}
-    stored = stored_rows(connection, slug, wanted)
-    for child in wanted:
-        row = stored.get(child)
-        if row is None or row[1] != "object" or not same_child(old, row[0], json.loads(child)[-1]):
-            return None
-        items[row[0]] = dict(build(connection, slug, child, old[row[0]], dirty))
+    dirty, items = touched(paths), list(old)
+    for position, child in found:
+        held = old[position] if position < len(old) else None
+        items[position : position + 1] = [dict(build(connection, slug, child, held, dirty))]
+    return items
+
+
+def relisted(
+    connection: Connection, slug: str, path: str, old: list[Any], paths: set[str], ahead: Ahead | None = None
+) -> list[Any] | None:
+    """The array at path as stored now, rereading only the keys paths reach in each child they reached; None as
+    ``reached`` gives it."""
+    found = reached(connection, slug, path, old, paths, ahead)
+    if found is None:
+        return None
+    dirty, items = touched(paths), list(old)
+    for position, child in found:
+        held: Any = old[position] if position < len(old) else None
+        item = None if held is None else patched(connection, slug, child, held, beneath(paths, child), ahead)
+        if item is None:
+            item = dict(build(connection, slug, child, held, dirty, paths, ahead))
+        items[position : position + 1] = [item]
     return items
 
 

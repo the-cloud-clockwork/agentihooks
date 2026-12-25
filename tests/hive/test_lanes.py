@@ -201,7 +201,9 @@ def configs(engines):
     from scripts.swarm.store import SwarmConfig
 
     return SimpleNamespace(
-        slugs=lambda: list(engines), config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine=engines[slug])
+        slugs=lambda: list(engines),
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine=engines[slug]),
+        agents=lambda _slug: [],
     )
 
 
@@ -361,6 +363,34 @@ def test_a_lane_spoke_ensures_the_serena_router_before_it_spawns_the_admitted_ag
     assert lanes.run_once(configs({"rig": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {}) == ["started"]
 
     assert calls == ["router", "spawn"]
+
+
+@pytest.mark.feature("mcp-daemon-launch-kick")
+@pytest.mark.parametrize("up", [True, False])
+def test_a_lane_spoke_kicks_the_tool_server_before_it_spawns_and_spawns_without_it(
+    hub: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, up: bool
+) -> None:
+    from scripts import mcp_daemon
+
+    monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 32, "load5": 0})
+    calls: list[str] = []
+
+    def ensure() -> bool:
+        calls.append("tools")
+        return up
+
+    def spawn(request: object) -> Outcome:
+        calls.append("spawn")
+        return Outcome("spawn", Status.UNAVAILABLE, "local")
+
+    monkeypatch.setattr(mcp_daemon, "ensure", ensure)
+    runtime = Mock()
+    runtime.spawn.side_effect = spawn
+    hub.bus.queue("swarm.rig.ready.eng", QueuePolicy()).offer(offer())
+
+    lanes.run_once(configs({"rig": "events"}), hub.bus, runtime, "hive-a", ("eng",), 0, {})
+
+    assert calls == ["tools", "spawn"]
 
 
 def test_an_admitted_task_with_no_work_folder_is_spawned_unchanged(hub):
@@ -624,6 +654,9 @@ def test_lane_spokes_start_on_the_root_hive_outside_a_distributed_deployment(
 ) -> None:
     started = []
     monkeypatch.setattr(lanes, "_serve", lambda environ: started.append(environ))
+    monkeypatch.setattr(lanes, "_present", lambda environ, serving: None)
+    claiming = Mock()
+    monkeypatch.setattr(lanes.starts, "serve", claiming)
     environ = {**deployment, "AGENTIHOOKS_BUS": "nats", "HIVE_EXCLUDED": "master"}
 
     thread = lanes.serve(environ)
@@ -631,6 +664,7 @@ def test_lane_spokes_start_on_the_root_hive_outside_a_distributed_deployment(
 
     assert thread.daemon and thread.name == "lane-spokes"
     assert started == [environ]
+    claiming.assert_called_once_with(environ)
 
 
 @pytest.mark.feature("root-hive-lane-spokes")
@@ -652,6 +686,152 @@ def test_a_hive_refuses_lane_spokes_on_the_memory_bus_and_says_why(
         "hive lane spokes refused: the memory bus never sees the hub's ready offers; "
         "a hive needs AGENTIHOOKS_BUS=nats and AGENTIHOOKS_BUS_URL\n"
     )
+
+
+def present(monkeypatch: pytest.MonkeyPatch, store: object) -> list[Mock]:
+    from scripts.events import factory
+    from scripts.swarm import commands
+    from scripts.swarm import store as swarm_store
+
+    opened: list[Mock] = []
+
+    def open_one(config: BusConfig) -> Mock:
+        assert (config.backend, config.provision) == ("nats", False)
+        opened.append(Mock())
+        opened[-1].for_swarm.side_effect = lambda slug: slug
+        return opened[-1]
+
+    monkeypatch.setattr(factory, "open_bus", open_one)
+    monkeypatch.setattr(swarm_store, "connect", lambda: store)
+    monkeypatch.setattr(commands, "hive_id", lambda: "hive-a")
+    return opened
+
+
+def passes(count: int) -> Any:
+    return iter([True] * count + [False] * 3).__next__
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_held_lane_loop_leaves_every_events_swarm_presence_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    import threading
+    import time
+
+    from scripts.events import factory
+    from scripts.hive import presence
+
+    present(monkeypatch, configs({"a": "events", "legacy": "legacy", "b": "events"}))
+    bus = open_bus(BusConfig(scoped=True))
+    monkeypatch.setattr(factory, "open_bus", lambda config: bus)
+    monkeypatch.setattr(presence, "BEAT_SECONDS", 0.01)
+    release = threading.Event()
+    monkeypatch.setattr(lanes, "_serve", lambda environ: release.wait(30))
+    monkeypatch.setattr(lanes.starts, "serve", Mock())
+
+    def beats(slug: str) -> int:
+        entry = bus.for_swarm(slug).state(presence.BUCKET).get("hive-a")
+        return entry.revision if entry else 0
+
+    lane = lanes.serve({"AGENTIHOOKS_BUS": "nats"})
+    assert lane is not None
+    try:
+        deadline = time.monotonic() + 10
+        while min(beats("a"), beats("b")) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert min(beats("a"), beats("b")) >= 3
+        assert beats("legacy") == 0
+        assert lane.is_alive()
+        [keeper] = [thread for thread in threading.enumerate() if thread.name == "hive-presence"]
+        assert keeper.daemon
+    finally:
+        release.set()
+        lane.join(10)
+    keeper.join(10)
+    assert not keeper.is_alive()
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+    from scripts.swarm.store import Unreachable
+
+    reads = iter([Unreachable("redis down"), ["a"], Unreachable("redis down"), ["a", "b"]])
+
+    def slugs() -> list[str]:
+        found = next(reads)
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    opened = present(monkeypatch, "store")
+    monkeypatch.setattr(lanes.readiness, "Source", lambda store: SimpleNamespace(slugs=slugs))
+    monkeypatch.setattr(presence, "now_ms", lambda: 7)
+    beaten: list[tuple[object, str, int]] = []
+    monkeypatch.setattr(presence, "beat", lambda *args: beaten.append(args))
+    waits: list[float] = []
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(5), waits.append)
+
+    assert beaten == [("a", "hive-a", 7), ("a", "hive-a", 7), ("a", "hive-a", 7), ("b", "hive-a", 7)]
+    assert waits == [presence.BEAT_SECONDS] * 4
+    assert [bus.close.call_count for bus in opened] == [1]
+    kept = "hive presence kept its last swarms; the store read failed (redis down)\n"
+    assert capsys.readouterr().err == kept * 2
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_the_presence_beats_cover_only_the_swarms_of_the_bus_credential(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import presence
+
+    present(monkeypatch, configs({"a": "events", "b": "events"}))
+    configured = BusConfig(backend="nats", credentials="creds")
+    monkeypatch.setattr(BusConfig, "from_environ", lambda environ: configured)
+    granted = {"creds": frozenset({"b"})}
+    monkeypatch.setattr(lanes, "scoped", lambda store, credentials: lanes.InScope(store, granted[credentials]))
+    beaten: list[object] = []
+    monkeypatch.setattr(presence, "beat", lambda bus, hive, at_ms: beaten.append(bus))
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(2), Mock())
+
+    assert beaten == ["b"]
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_failed_beat_reopens_the_bus_and_beats_again(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+
+    opened = present(monkeypatch, configs({"a": "events"}))
+    results = iter([RuntimeError("nats down"), None])
+    beaten: list[object] = []
+
+    def beat(bus: object, hive: str, at_ms: int) -> None:
+        beaten.append(bus)
+        if error := next(results):
+            raise error
+
+    monkeypatch.setattr(presence, "beat", beat)
+    waits: list[float] = []
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(4), waits.append)
+
+    assert beaten == ["a", "a"]
+    assert waits == [lanes.IDLE_S, presence.BEAT_SECONDS]
+    assert [bus.close.call_count for bus in opened] == [1, 1]
+    assert capsys.readouterr().err == "hive presence beats stopped (RuntimeError: nats down); starting again\n"
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_hive_that_serves_no_lane_beats_no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
+    opened = present(monkeypatch, configs({"a": "events"}))
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats", "HIVE_EXCLUDED": ",".join(lanes.LANES)}, passes(3), Mock())
+
+    assert opened == []
 
 
 def test_a_failing_retry_wait_is_logged_and_the_loop_sleeps_and_starts_again(monkeypatch, capsys):

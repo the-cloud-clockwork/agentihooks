@@ -20,17 +20,14 @@ pytestmark = pytest.mark.unit
 def test_start_uses_the_activation_clock_and_preserves_absolute_deadlines(
     monkeypatch: pytest.MonkeyPatch, kind: str, options: dict[str, object], deadline: int
 ) -> None:
-    import fakeredis
-
     from scripts.scheduler import core
+    from tests.store_double import StoreDouble
 
     clock = [100]
     monkeypatch.setattr(
         core, "time", SimpleNamespace(time=lambda: clock[0], monotonic=time.monotonic, sleep=time.sleep)
     )
-    scheduler = core.Scheduler(
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof"
-    )
+    scheduler = core.Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     entry = getattr(scheduler, kind)(owner="operator", payload="notice", **options)
     clock[0] = 120
     if kind == "stopwatch":

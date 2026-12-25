@@ -55,11 +55,10 @@ def mailed(shared, seat, item_id):
 
 @pytest.fixture
 def seated():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
+    from tests.store_double import StoreDouble
 
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
     return store
 

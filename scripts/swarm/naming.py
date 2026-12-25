@@ -272,6 +272,12 @@ def _unless_held(value):
     return lambda found: KEEP if found is not None else value
 
 
+def unaliased(name: str) -> bool:
+    """Whether no alias is ever held for name on the bus: alias refuses every name with an at sign, as agents and seats
+    have. Redis may hold one from before the names state store."""
+    return "@" in name and state.backend(bucket=NAMES_BUCKET) != "redis"
+
+
 def registry() -> "NameRegistry | None":
     if state.backend(bucket=NAMES_BUCKET) != "redis":
         return NameRegistry(None)
@@ -317,7 +323,9 @@ class NameRegistry:
         return self.names_state.watched(self.key(*parts))
 
     def revisions(self, *pairs: tuple[str, str]) -> tuple[int, ...]:
-        return self.names_state.revisions(*pairs)
+        """The store revisions of pairs, without the aliases that no name of theirs can have."""
+        asked = [(kind, part) for kind, part in pairs if kind != "alias" or not unaliased(part)]
+        return self.names_state.revisions(*asked) if asked else ()
 
     def _legacy_alias(self, name):
         return lambda client: client.get(self.key("alias", name))
@@ -325,7 +333,9 @@ class NameRegistry:
     def _legacy_aliases_of(self, name):
         return lambda client: sorted(client.smembers(self.key("aliases-of", name)))
 
-    def _alias_of(self, name, reader=None):
+    def _alias_of(self, name: str, reader: Any = None) -> str | None:
+        if unaliased(name):
+            return None
         return self.names_state.get("alias", name, self._legacy_alias(name), reader)
 
     def _amend_aliases_of(self, name, change):
@@ -338,17 +348,19 @@ class NameRegistry:
             logging.getLogger(__name__).warning("alias lookup failed for %s: %s", name, exc)
             return name
 
-    def resolve_many(self, names):
-        if not names:
-            return {}
+    def resolve_many(self, names: list[str]) -> dict[str, str]:
+        current = {name: name for name in names}
+        asked = [name for name in current if not unaliased(name)]
+        if not asked:
+            return current
         try:
             found = self.names_state.get_many(
-                "alias", names, lambda client, missing: client.mget([self.key("alias", name) for name in missing])
+                "alias", asked, lambda client, missing: client.mget([self.key("alias", name) for name in missing])
             )
         except state.unavailable() as exc:
-            logging.getLogger(__name__).warning("alias lookup failed for %d names: %s", len(names), exc)
-            return {name: name for name in names}
-        return {name: alias or name for name, alias in zip(names, found)}
+            logging.getLogger(__name__).warning("alias lookup failed for %d names: %s", len(asked), exc)
+            return current
+        return current | {name: alias or name for name, alias in zip(asked, found)}
 
     def slugs_of(self, names):
         resolved = self.resolve_many(names)
@@ -364,7 +376,7 @@ class NameRegistry:
         swarms = {code: (row or {}).get("swarm", "") for code, row in zip(codes, rows)}
         return {name: swarms[found.code] if found else legacy_slug(resolved[name]) for name, found in parsed.items()}
 
-    def alias(self, old, new):
+    def alias(self, old: str, new: str) -> None:
         """Records the alias membership before the alias itself, so a reader that finds the alias finds its owner's
         list holding it."""
         new = self.resolve(new)
@@ -372,7 +384,7 @@ class NameRegistry:
             return
         if not self.entry(new):
             raise NamingError(f"no registered agent {new}")
-        if self.names_state.get("name", old, self._legacy_name(old)) is not None:
+        if unaliased(old) or self.names_state.get("name", old, self._legacy_name(old)) is not None:
             raise NamingError(f"registered name {old} cannot be an alias")
 
         def point(held):
@@ -388,9 +400,26 @@ class NameRegistry:
             self._amend_aliases_of(new, lambda held: [kept for kept in held or [] if kept != old])
             raise
 
-    def aliases(self, name, reader=None):
-        name = self.resolve(name, reader)
-        return sorted(self.names_state.get("aliases-of", name, self._legacy_aliases_of(name), reader) or [])
+    def aliases(self, name: str, reader: Any = None) -> list[str]:
+        return self.aliases_at(self.resolve(name, reader), reader)[0]
+
+    def aliases_at(self, name: str, reader: Any = None) -> tuple[list[str], tuple[int, ...]]:
+        """The aliases of a current name and, from the same read, what revisions gives for their list."""
+        held, revisions = self.names_state.read("aliases-of", name, self._legacy_aliases_of(name), reader)
+        return sorted(held or []), revisions
+
+    def aliases_each(self, owners: list[str]) -> dict[str, list[str]]:
+        """The aliases of each of ``owners``, all of them current names, read in one call."""
+        if not owners:
+            return {}
+        found = self.names_state.get_many("aliases-of", owners, self._legacy_aliases_each)
+        return {owner: sorted(held or []) for owner, held in zip(owners, found, strict=True)}
+
+    def _legacy_aliases_each(self, client: Any, owners: list[str]) -> list[list[str]]:
+        with client.pipeline(transaction=False) as pipe:
+            for owner in owners:
+                pipe.smembers(self.key("aliases-of", owner))
+            return [sorted(held) for held in pipe.execute()]
 
     def _legacy_code_of(self, slug):
         return lambda client: client.hget(self.key("code-of"), slug)

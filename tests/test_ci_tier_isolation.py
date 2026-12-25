@@ -12,10 +12,10 @@ pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_dev_push_run_ids_map_to_promotion_lanes_by_last_digit():
-    for run_id, lane in ((1000, "a"), (1061, "a"), (1004, "b"), (1009, "c")):
-        assert _concurrency("push", run_id) == {
-            "group": f"promotion-dev-{lane}",
+def test_every_gate_run_joins_the_one_promotion_group():
+    for run_id in (1000, 1061, 1004, 1009):
+        assert _concurrency("workflow_dispatch", run_id) == {
+            "group": "promotion-dev",
             "queue": "single",
             "cancel-in-progress": False,
         }

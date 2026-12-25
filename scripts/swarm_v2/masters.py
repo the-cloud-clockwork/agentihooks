@@ -82,7 +82,7 @@ def _number(slug: str, address: str) -> int:
     return int(found) if found.isdecimal() else UNNUMBERED
 
 
-def held(redis, slug: str, agents: list) -> dict[str, str]:
+def held(redis: Any, slug: str, agents: list) -> dict[str, str]:
     """Each live master seat, lead first then by number, with the name holding it. The seat registry decides every
     seat it has an occupant for: live while that occupant has neither left nor finished nor retired nor been asked to
     retire. A master record whose seat the registry does not hold yet counts by its record."""
@@ -90,16 +90,19 @@ def held(redis, slug: str, agents: list) -> dict[str, str]:
 
     registry, table, store = SeatRegistry(redis), MasterSeats(redis), RedisStore(redis)
     gone = {a.name for a in agents if a.state in GONE}
-    retired = set(table.retired(slug))
+    retired, count = redis.hmget(table.key(slug), [RETIRED, "count"])
     records = {a.seat or a.name: a.name for a in agents if a.lane == MASTER and a.name not in gone}
-    found = {}
-    for address in {*seats(slug, table.count(slug)), *records} - retired:
-        occupant = registry.occupant(address).occupant
-        name = occupant or records.get(address)
-        if occupant and (occupant in gone or registry.left(occupant, address)):
-            continue
-        if name and not master_retire.reason(store, slug, name):
-            found[address] = name
+    addresses = {*seats(slug, int(count or DEFAULT_COUNT)), *records} - set(json.loads(retired or "[]"))
+    occupied = registry.occupants(addresses)
+    exits = registry.exits(sorted({seat.occupant for seat in occupied.values() if seat.occupant}))
+    named = {
+        address: seat.occupant or records.get(address, "")
+        for address, seat in occupied.items()
+        if not seat.occupant
+        or (seat.occupant not in gone and exits[seat.occupant].get("generation") != seat.generation)
+    }
+    asked = master_retire.asked(store, slug, sorted(set(named.values()) - {""}))
+    found = {address: name for address, name in named.items() if name and name not in asked}
     lead = seat_address(slug, MASTER)
     return dict(sorted(found.items(), key=lambda pair: (pair[0] != lead, _number(slug, pair[0]))))
 
@@ -247,7 +250,7 @@ class MasterSeats:
 
     def _transact(self, slug: str, write: Callable[[Any, str], None], lost: str) -> None:
         """Run write under a watch on the seats key, retrying when another writer changed it first."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key = self.key(slug)
         for _ in range(SAVE_ATTEMPTS):
@@ -257,13 +260,13 @@ class MasterSeats:
                     write(pipe, key)
                     pipe.execute()
                     return
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; {lost}")
 
     def retire(self, slug: str, address: str, at: int) -> None:
         """Every phase the seat owns moves to the front door in the same write; at outlives a later refill."""
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         front, key = seat_address(slug, MASTER), self.key(slug)
         for _ in range(SAVE_ATTEMPTS):
@@ -287,7 +290,7 @@ class MasterSeats:
                     )
                     pipe.execute()
                     return
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; seat {address} was not retired")
 
@@ -323,7 +326,7 @@ class MasterSeats:
         return hive_targets(self.redis.hget(self.key(slug), HIVES), seats(slug, self.count(slug)))
 
     def owners(self, slug: str, doc: dict) -> dict[str, str]:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         phases = [p["id"] for p in doc.get("phases", []) if p.get("id")]
         key = self.key(slug)
@@ -346,6 +349,6 @@ class MasterSeats:
                         pipe.execute()
                         tell(self.redis, slug, moves(saved, owners), current)
                     return {**owners, **hives}
-                except WatchError:
+                except Changed:
                     continue
         raise MasterError(f"master seats of {slug} kept changing; phase owners were not saved")

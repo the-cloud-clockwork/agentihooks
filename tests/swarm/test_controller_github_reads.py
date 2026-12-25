@@ -22,16 +22,16 @@ FEATURE = "swarm-controller-github-reads"
 
 
 def _store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     swarm = SwarmConfig("sw", "/gone", max_eng=1, max_ci=0, repo_origin=f"github.com/{REPO}")
     monkeypatch.setattr(store, "config", lambda slug: swarm)
     return store
 
 
 @pytest.mark.feature("swarm-controller-github-reads")
-@pytest.mark.parametrize(("job", "module"), [("delivery week", "delivery_week"), ("hold expiry", "hold_expiry")])
+@pytest.mark.parametrize(("job", "module"), [("delivery week", "delivery_week")])
 def test_a_tick_start_spawns_the_job_with_the_swarms_github_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, module: str
 ) -> None:

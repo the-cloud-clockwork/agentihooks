@@ -4,16 +4,16 @@ import argparse
 import dataclasses
 import json
 import os
-import shutil
 import sys
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-from scripts.quick import guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
+from scripts import herdr_host
+from scripts.quick import grace, guard, handoff, launch, layout, member, paths, recipe, recovery, registry, room, tick
 from scripts.quick.guard import QuickError
-from scripts.swarm import safety_nudge
+from scripts.swarm import operator_grace, safety_nudge
 
 NOT_MEMBER = "this session is not a member of a quick swarm: run it from a quick swarm pane"
 UNBOUND = (
@@ -28,6 +28,7 @@ NO_ROUND = (
     "agentihooks quick: the hourly round could not be installed ({reason}); the swarm starts without it, so nobody "
     "nudges an idle engineer, and a start that fails is tried again for about 15 minutes only"
 )
+STOP_NOW = ", or run agentihooks quick stop --now when he told you to stop it"
 DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
 
 
@@ -81,7 +82,8 @@ def parser() -> argparse.ArgumentParser:
     )
     checked = sub.add_parser("review", help="Run one task completion round now and post what is not finished")
     checked.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
-    sub.add_parser("stop", help="Stop this session's quick swarm, keeping its seat folders")
+    stopped = sub.add_parser("stop", help="Stop this session's quick swarm, keeping its seat folders")
+    stopped.add_argument("--now", action="store_true", help="Also while the operator still talks to the master")
     return root
 
 
@@ -191,6 +193,9 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
         print("handoff refused; fix the document and run the command again:", file=sys.stderr)
         print("\n".join(f"- {problem}" for problem in problems), file=sys.stderr)
         return 1
+    if grace.holds(found):
+        print(f"handoff accepted and held: {operator_grace.HELD[1]}")
+        return 0
     print(f"handoff accepted: this session ends at its next stop and its successor starts in {found.seat.pane_id}")
     return 0
 
@@ -198,6 +203,8 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
 def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
     seat, folder = args.seat, Path(args.folder)
     if args.force:
+        if seat == layout.MASTER:
+            _hold(folder, environ)
         registry.release(folder, seat)
     if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, args.force):
         recovery.detach(folder.resolve(), seat, environ, args.force)
@@ -251,11 +258,24 @@ def _review(folder: Path, environ: dict[str, str]) -> int:
     return 0
 
 
-def _stop(environ: dict[str, str]) -> int:
+def _hold(folder: Path, environ: dict[str, str], way_out: str = "") -> None:
+    """Refuse to end or replace the live master while the operator talks to it; one that has died is never held."""
+    swarm = registry.load(folder)
+    master = swarm.seat(layout.MASTER) if swarm else None
+    if master is None or not grace.held(folder):
+        return
+    bare = tick.LiveHerdr(environ).bare(master.pane_id)
+    if bare is False or (bare is None and not herdr_host.gone(master.pane_id, environ)):
+        raise QuickError(operator_grace.STAYS.format(name=master.seat) + way_out)
+
+
+def _stop(now: bool, environ: dict[str, str]) -> int:
     found = _member(environ)
+    if not now:
+        _hold(found.folder, environ, STOP_NOW)
     with paths.host_locked(environ):
         registry.path(found.folder).unlink(missing_ok=True)
-        shutil.rmtree(paths.room(found.folder).parent, ignore_errors=True)
+        room.close(found.folder)
         paths.unregister(environ, found.swarm.quick_id)
     print(f"stopped quick swarm {found.swarm.quick_id}; seat folders stay in {found.folder}")
     return 0
@@ -277,7 +297,9 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
         return 0
     if args.command == "review":
         return _review(Path(args.folder) if args.folder else _member(environ).folder, environ)
-    commands = {"status": _status, "room": _room, "stop": _stop}
+    if args.command == "stop":
+        return _stop(args.now, environ)
+    commands = {"status": _status, "room": _room}
     return commands[args.command](environ)
 
 

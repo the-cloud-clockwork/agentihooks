@@ -381,6 +381,7 @@ def test_local_reading_correlates_the_same_process_sample_to_its_own_hive(monkey
         return {"claude:a": ["execution"]}
 
     monkeypatch.setattr(daemon, "_executions", executions)
+    monkeypatch.setattr(daemon, "adopt_caps", lambda redis, found: None)
     assert account_slots._reading("one") == {
         **reading(),
         "sessions": {"claude:a": 0, "_executions": {"claude:a": ["execution"]}},

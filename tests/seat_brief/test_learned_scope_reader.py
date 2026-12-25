@@ -9,9 +9,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("seat-brief")
 def test_a_seat_reads_its_own_notes_and_the_canon_and_insight_of_other_seats() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    memory = SeatMemory(fakeredis.FakeRedis(decode_responses=True))
+    memory = SeatMemory(StoreDouble())
     for seat, text, maturity in (
         ("eng-1@sw", "own note", "note"),
         ("eng-1@sw", "own data", "data"),

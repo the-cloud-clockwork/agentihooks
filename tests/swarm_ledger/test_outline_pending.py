@@ -110,10 +110,12 @@ def settled(tab, expected):
     return sorted(marked(tab))
 
 
+@pytest.mark.browser
 def test_a_pending_notification_puts_the_plus_on_its_item_only(tab):
     assert sorted(marked(tab)) == ["item-phases-p2", "sec-followups"]
 
 
+@pytest.mark.browser
 def test_an_item_keeps_the_plus_until_its_last_notification_is_cleared(tab):
     clear(tab, "first on the follow up")
     assert sorted(marked(tab)) == ["item-phases-p2", "sec-followups"]
@@ -121,12 +123,14 @@ def test_an_item_keeps_the_plus_until_its_last_notification_is_cleared(tab):
     assert settled(tab, ["item-phases-p2"]) == ["item-phases-p2"]
 
 
+@pytest.mark.browser
 def test_clear_all_removes_every_plus(tab):
     assert marked(tab)
     tab.evaluate("""() => document.getElementById("notif-clear-all").click()""")
     assert settled(tab, []) == []
 
 
+@pytest.mark.browser
 def test_a_cleared_notification_stays_cleared_when_the_save_is_acknowledged(tab):
     with tab.expect_response(lambda response: response.request.method == "PUT"):
         tab.evaluate("""() => document.getElementById("notif-clear-all").click()""")
@@ -135,6 +139,7 @@ def test_a_cleared_notification_stays_cleared_when_the_save_is_acknowledged(tab)
     assert tab.evaluate("""() => document.getElementById("bell-badge").hidden""") is True
 
 
+@pytest.mark.browser
 def test_a_notification_from_a_page_update_adds_the_plus_live(tab, server):
     server["notifications"].append(notice("n5", "questions/q1", "on the question"))
     server["_meta"]["rev"] += 1
@@ -145,6 +150,7 @@ def test_a_notification_from_a_page_update_adds_the_plus_live(tab, server):
     assert sorted(marked(tab)) == ["item-phases-p2", "item-questions-q1", "sec-followups"]
 
 
+@pytest.mark.browser
 def test_the_plus_takes_a_palette_colour_and_keeps_the_state_dot(tab):
     colours = tab.evaluate(
         """() => {

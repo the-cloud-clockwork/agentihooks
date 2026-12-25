@@ -123,7 +123,6 @@ class LedgerView:
         self.tasks: list[dict[str, Any]] = state.get("tasks", [])
         self.meta: dict[str, Any] = state.get("_meta", {})
         self.phases: list[dict[str, Any]] = state.get("phases", [])
-        self.frozen_ids: frozenset[str] = frozenset(state.get(live_rows.FROZEN_IDS) or ())
         self.document = state
 
     def read(self, domain: str, key: str) -> object | None:

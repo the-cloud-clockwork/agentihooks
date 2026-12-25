@@ -104,13 +104,21 @@ def limits(environ=None):
 
 
 def ci_behind_minutes(environ: Mapping[str, str] | None = None) -> int:
-    """Whole minutes the lab may run behind on pull request grading before eng claims wait, from its environment
+    """Whole minutes the lab may run behind on pull request grading before the Doctor reports it, from its environment
     variable when that holds a positive whole number."""
     raw = (os.environ if environ is None else environ).get(ENV["ci_behind_minutes"])
     return int(raw) if raw and raw.isdigit() and int(raw) > 0 else CI_BEHIND_MINUTES
 
 
-def findings(ledger, agents, activity, limits, waiting=frozenset(), green=frozenset(), talk=None):
+def findings(
+    ledger: dict[str, Any],
+    agents: list[dict[str, Any]],
+    activity: dict[str, dict[str, Any]],
+    limits: Limits,
+    waiting: frozenset[str] = frozenset(),
+    green: frozenset[str] = frozenset(),
+    talk: dict[str, int] | None = None,
+) -> list[Finding]:
     events = ledger.get("_meta", {}).get("events", [])
     tasks = {t["id"]: t for t in ledger.get("tasks", [])}
     return [
@@ -125,6 +133,7 @@ def findings(ledger, agents, activity, limits, waiting=frozenset(), green=frozen
         *master_rc(agents),
         *master_fallback_auth(agents),
         *master_headless(agents),
+        *missing_skills(agents),
         *stale_claims(agents, tasks, limits),
         *over_monitoring(activity, limits),
     ]
@@ -152,10 +161,12 @@ def _title(tasks, tid):
 
 
 def has_outcome(task: dict[str, Any]) -> bool:
-    """Whether a done task closed with the merged pull request or proof its kind needs."""
+    """Whether a done task closed with the merged pull request, landed commit or proof its kind needs."""
     if task.get("state") != "done":
         return False
-    return bool(task.get("pr_url")) or (ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task))
+    if task.get("pr_url") or ledger_kinds.landed_commit(task):
+        return True
+    return ledger_kinds.kind(task) in ledger_kinds.NEEDS and not ledger_kinds.unmet(task)
 
 
 def _is_dispatcher(by):
@@ -441,11 +452,35 @@ def master_headless(agents: list[dict]) -> list[Finding]:
                 agent.get("seat") or agent["name"],
                 "master runs on a headless hive",
                 (f"hive: {placed['hive']}", f"agent {agent['name']}"),
-                "the master is not on swarm-master",
+                "the master is not on a headed hive",
                 1,
             )
         )
     return found
+
+
+def missing_skills(agents: list[dict[str, Any]]) -> list[Finding]:
+    """One finding per front door skill nobody ships that a live agent's home was rendered without."""
+    near: dict[str, str] = {}
+    lacking: dict[str, list[tuple[str, str]]] = {}
+    for agent in agents:
+        validation = (agent.get("profile_decision") or {}).get("validation") or {}
+        if agent.get("state") in ("finished", "ended"):
+            continue
+        for skill, nearest in validation.get("missing_skills", {}).items():
+            near[skill] = nearest
+            lacking.setdefault(skill, []).append((validation["profile"], agent["name"]))
+    return [
+        Finding(
+            "missing skill",
+            skill,
+            f"profiles {', '.join(sorted({profile for profile, _ in held}))} name the skill {skill}, which nobody ships",
+            (f"nearest: {near[skill]}", f"agents {', '.join(sorted(name for _, name in held))}"),
+            "every skill a profile names ships with the package, a bundle or a plugin",
+            len(held),
+        )
+        for skill, held in sorted(lacking.items())
+    ]
 
 
 def stale_claims(agents, tasks, limits):

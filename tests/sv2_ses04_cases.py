@@ -7,6 +7,7 @@ import pytest
 
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest
 from hooks.memory.catalog import Catalog
+from tests.sv2_idx02_cases import own
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/ingest-batches.json"
 EVIDENCE_CLASS = (
@@ -35,7 +36,8 @@ def request(inputs, name):
         "schema_version": SCHEMA_VERSION,
         "batch_id": inputs[name]["batch_id"],
         "access_domain": inputs["grant"]["corpus"],
-        "session_uid": inputs["session_uid"],
+        "owner_project": inputs["grant"]["projects"][0],
+        "session_uid": inputs["sent_uid"],
         "source_generation": inputs["source_generation"],
         "events": inputs[name]["events"],
     }
@@ -152,6 +154,7 @@ CASES = {"a": positive, "b": rejection, "c": recovery}
 
 def run_case(case):
     inputs = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    own(inputs, inputs["grant"]["projects"][0])
     with tempfile.TemporaryDirectory() as folder:
         observed = CASES[case](inputs, Path(folder))
     return {

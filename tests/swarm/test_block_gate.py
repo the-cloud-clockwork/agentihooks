@@ -63,14 +63,31 @@ def test_a_block_reads_its_task_and_dependencies_by_id_never_the_collection(star
     assert ledger.rows["t2"]["state"] == "blocked"
 
 
-def test_a_block_waits_on_a_dependency_the_ledger_no_longer_holds(started, capsys):
+@pytest.mark.feature("block-with-open-dependency-frees-the-claim")
+def test_a_block_lands_with_a_dependency_the_ledger_no_longer_holds(started: tuple[RedisStore, Any]) -> None:
     store, ledger = started
     store.update("sw", autonomy="assist")
     ledger.rows["t2"]["depends_on"] = ["t9"]
-    capsys.readouterr()
     assert run("sw", "--as", CI, "block", "waiting on a token") == 0
-    assert json.loads(capsys.readouterr().out)["waits_on"]["target"] == "t9"
+    assert ledger.rows["t2"]["state"] == "blocked"
+    assert store.claimant("sw", "t2") is None
+
+
+@pytest.mark.feature("block-with-open-dependency-frees-the-claim")
+def test_a_block_with_an_open_dependency_meets_the_same_protocol_refusal(
+    started: tuple[RedisStore, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, ledger = started
+    ledger.rows["t2"]["depends_on"] = ["t1"]
+    capsys.readouterr()
+    assert run("sw", "--as", CI, "block", "waiting on a token") == 1
+    assert "only after the blocker protocol" in capsys.readouterr().err
     assert ledger.rows["t2"].get("state") != "blocked"
+    assert store.claimant("sw", "t2") == CI
+    ledger.rows["t2"]["blocker"] = ESCALATED
+    assert run("sw", "--as", CI, "block", "waiting on a token") == 0
+    assert ledger.rows["t2"]["state"] == "blocked"
+    assert store.claimant("sw", "t2") is None
 
 
 def test_a_block_without_its_task_on_the_ledger_is_a_named_refusal(started, capsys):

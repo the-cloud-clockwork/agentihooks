@@ -1,9 +1,7 @@
 import ast
 import datetime
 import functools
-import hashlib
 import inspect
-import json
 import subprocess
 from collections import Counter
 from pathlib import Path
@@ -13,7 +11,7 @@ import pytest
 import yaml
 
 from scripts import ci_branch_lanes as lanes
-from scripts import ci_runner_trust
+from scripts import ci_executor, ci_runner_trust
 from tests.carried_jobs import carried, is_carried
 
 pytestmark = pytest.mark.unit
@@ -141,7 +139,7 @@ UNLANED = "has no shared hosted lane concurrency group"
 
 
 def _executor() -> dict[Any, Any]:
-    return {"name": "Protected execution", **ci_runner_trust.executor_contract()}
+    return {"name": "Protected execution", **ci_executor.candidate_contract()}
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
@@ -154,9 +152,11 @@ def test_the_protected_executor_needs_no_lane_and_asks_only_for_public_runners()
 
 
 @pytest.mark.feature("branch-lanes-protected-executor")
-def test_the_lanes_exemption_digest_is_the_executor_contract_digest() -> None:
-    canonical = json.dumps(ci_runner_trust.executor_contract(), sort_keys=True, separators=(",", ":"))
-    assert lanes.EXECUTOR_DIGEST == hashlib.sha256(canonical.encode()).hexdigest()
+def test_the_command_only_executor_gets_no_lane_exemption() -> None:
+    superseded = ci_runner_trust.executor_contract()
+    assert not lanes.protected_executor(superseded)
+    assert lanes.problems(superseded) == [f"job {name} {UNLANED}" for name in ("admission", "execute")]
+    assert lanes.runner_problems(superseded) == [f"job execute asks for private runner label {ADMITTED}"]
 
 
 @pytest.mark.feature("branch-lanes-caller-recipe-exemption")
@@ -176,29 +176,35 @@ def test_only_a_caller_naming_a_recipe_the_executor_installs_gets_the_lane_exemp
 
 @pytest.mark.feature("branch-lanes-protected-executor")
 @pytest.mark.parametrize(
-    ("change", "unlaned", "private"),
+    "change",
     [
-        ("workflow lane", [], ADMITTED),
-        ("job lane", ["admission"], ADMITTED),
-        ("third job", ["admission", "execute", "extra"], ADMITTED),
-        ("other runner", ["admission", "execute"], "${{ needs.admission.outputs.label }}"),
-        ("other event", ["admission", "execute"], ADMITTED),
-        ("second trigger", ["admission", "execute"], ADMITTED),
-        ("self hosted admission", ["admission", "execute"], ADMITTED),
-        ("unserializable value", ["admission", "execute"], ADMITTED),
+        "workflow lane",
+        "job lane",
+        "third job",
+        "other runner",
+        "other event",
+        "second trigger",
+        "self hosted admission",
+        "unserializable value",
     ],
 )
-def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], private: str) -> None:
+def test_executor_lookalikes_are_still_graded(change: str) -> None:
     workflow = _executor()
     jobs = workflow["jobs"]
+    admitted = [name for name in jobs if name != "admission"]
+    unlaned = ["admission", *admitted]
+    private = dict.fromkeys(admitted, ADMITTED)
     if change == "workflow lane":
         workflow["concurrency"] = LANED
+        unlaned = []
     elif change == "job lane":
         jobs["execute"]["concurrency"] = LANED
+        unlaned.remove("execute")
     elif change == "third job":
         jobs["extra"] = {"runs-on": "ubuntu-latest"}
+        unlaned.append("extra")
     elif change == "other runner":
-        jobs["execute"]["runs-on"] = private
+        jobs["execute"]["runs-on"] = private["execute"] = "${{ needs.admission.outputs.label }}"
     elif change == "other event":
         workflow["on"] = {"workflow_call": {}, "push": {}}
     elif change == "second trigger":
@@ -208,7 +214,9 @@ def test_executor_lookalikes_are_still_graded(change: str, unlaned: list[str], p
     else:
         jobs["admission"]["runs-on"] = "anton-oss-light"
     assert lanes.problems(workflow) == [f"job {name} {UNLANED}" for name in unlaned]
-    assert lanes.runner_problems(workflow) == [f"job execute asks for private runner label {private}"]
+    assert lanes.runner_problems(workflow) == [
+        f"job {name} asks for private runner label {label}" for name, label in private.items()
+    ]
 
 
 def test_a_workflow_without_jobs_has_no_problem_and_a_non_mapping_is_refused():
@@ -890,11 +898,23 @@ def test_any_other_event_change_still_loses_the_base_trust(
     }
 
 
+def _pushed_tests() -> dict[Any, Any]:
+    """The Tests workflow as branches cut before the gate carry it: a push to dev and three promotion lanes."""
+    workflow = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    workflow["on" if "on" in workflow else True]["push"] = {"branches": ["dev"]}
+    workflow["concurrency"] = {
+        "group": lanes.TESTS_GROUPS[1],
+        "queue": "${{ github.event_name == 'workflow_dispatch' && 'max' || 'single' }}",
+        "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+    }
+    return workflow
+
+
 @pytest.mark.parametrize("change", [None, "group", "queue", "cancel", "extra", "name", "events", "untrusted", "job"])
 def test_tests_dispatch_concurrency_keeps_the_hosted_lane(change):
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    baseline = _pushed_tests()
     updated = copy.deepcopy(baseline)
     updated["concurrency"]["group"] = (
         "${{ github.event_name == 'workflow_dispatch' && "
@@ -927,7 +947,7 @@ def test_tests_dispatch_concurrency_keeps_the_hosted_lane(change):
 def test_tests_dev_pushes_may_share_three_promotion_lanes(change):
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    baseline = _pushed_tests()
     updated = copy.deepcopy(baseline)
     block = updated["concurrency"]
     block["group"] = lanes.TESTS_GROUPS[1]
@@ -949,7 +969,7 @@ def test_tests_dev_pushes_may_share_three_promotion_lanes(change):
 def test_only_the_trusted_tests_workflow_may_use_dedicated_dispatch_lanes(change: str | None) -> None:
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    baseline = _pushed_tests()
     updated = copy.deepcopy(baseline)
     block = updated["concurrency"]
     block["group"] = block["group"].replace("format('hosted-lane-{0}'", "format('tests-dispatch-lane-{0}'", 1)
@@ -990,9 +1010,8 @@ def test_the_promotion_lanes_apply_only_to_dev_pushes():
 def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str | None) -> None:
     import copy
 
-    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    baseline = _pushed_tests()
     trigger = "on" if "on" in baseline else True
-    baseline[trigger]["push"] = {"branches": ["dev"]}
     updated = copy.deepcopy(baseline)
     del updated[trigger]["push"]
     block: dict[str, Any] = {**lanes.GATE_CONCURRENCY}
@@ -1019,6 +1038,70 @@ def test_the_tests_workflow_may_drop_its_dev_push_for_one_gate_group(change: str
     assert bool(found) == (change is not None)
     if change == "job":
         assert found == ["job untrusted has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("lane-grader-admits-tests-without-pull-requests")
+@pytest.mark.parametrize(
+    "change", [None, "name", "added-event", "dropped-queue", "changed-dispatch", "only-filtered", "untrusted", "job"]
+)
+def test_the_tests_workflow_may_drop_its_pull_request_trigger_alone(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["pull_request"] = {"branches": ["dev"]}
+    updated = copy.deepcopy(baseline)
+    del updated[trigger]["pull_request"]
+    if change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "added-event":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "dropped-queue":
+        del updated[trigger]["merge_group"]
+    elif change == "changed-dispatch":
+        updated[trigger]["workflow_dispatch"] = {"inputs": {"other": {"required": False}}}
+    elif change == "only-filtered":
+        updated[trigger]["pull_request"] = {"branches": ["dev"], "paths": ["docs/**"]}
+    elif change == "untrusted":
+        baseline = None
+    elif change == "job":
+        updated["jobs"]["untrusted"] = {**updated["jobs"]["admission"], "concurrency": {"group": "own"}}
+    found = lanes.problems(updated, baseline)
+    assert bool(found) == (change is not None)
+    if change == "job":
+        assert found == ["job untrusted has no shared hosted lane concurrency group"]
+
+
+@pytest.mark.feature("lane-grader-admits-the-graded-head-input")
+@pytest.mark.parametrize(
+    "change", [None, "name", "required", "default", "other-input", "base", "schedule", "removed", "untrusted"]
+)
+def test_the_tests_workflow_may_take_the_head_the_gate_grades(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    trigger = "on" if "on" in baseline else True
+    baseline[trigger]["workflow_dispatch"]["inputs"].pop("head", None)
+    updated = copy.deepcopy(baseline)
+    inputs = updated[trigger]["workflow_dispatch"]["inputs"]
+    head = {"description": "Commit the gate grades", "required": False, "default": ""}
+    inputs["head"] = head
+    if change == "name":
+        baseline["name"] = updated["name"] = "Other"
+    elif change == "required":
+        head["required"] = True
+    elif change == "default":
+        head["default"] = "dev"
+    elif change == "other-input":
+        inputs["ref"] = inputs.pop("head")
+    elif change == "base":
+        inputs["base"]["default"] = "main"
+    elif change == "schedule":
+        updated[trigger]["schedule"] = [{"cron": "0 * * * *"}]
+    elif change == "removed":
+        del inputs["gate_plant"]
+    found = lanes.problems(updated, None if change == "untrusted" else baseline)
+    assert bool(found) == (change is not None)
 
 
 @pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")

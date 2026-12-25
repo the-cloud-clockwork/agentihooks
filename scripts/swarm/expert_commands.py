@@ -22,6 +22,7 @@ from scripts.swarm.store import AgentRecord, SwarmError
 VACANT = "no expert yet"
 ORPHAN = "--from names the session a handoff document comes from; give the document with --handoff"
 ONLY = "only the expert that works a running lineage completes it, from its own session"
+LANDS = "{name} lands only from its own session, while it holds the seat of its running lineage"
 REFUSED = "mission proof refused; fix what it names and run the command again:"
 SEATED = (
     "{name} works lineage {lineage}, which still runs: an expert leaves its seat by a handoff, "
@@ -94,7 +95,7 @@ def _start_handoff(store: Any, args: argparse.Namespace) -> str:
 
 def cmd_status(store: Any, args: argparse.Namespace) -> None:
     """Print where each running lineage stands, or the one named, running or ended: its state, its effort, its expert,
-    its mission and, while it runs, its last failed launch."""
+    its mission and, while it runs, its last failed launch and what its launch waits for."""
     store.config(args.slug)
     if args.lineage:
         rows = [expert_lineage.get(store, args.slug, args.lineage)]
@@ -102,27 +103,38 @@ def cmd_status(store: Any, args: argparse.Namespace) -> None:
         rows = expert_lineage.running(store, args.slug)
     agents = store.agents(args.slug)
     failed = expert_lineage.launch_failures(store, args.slug)
+    waits = expert_lineage.launch_waits(store, args.slug)
     if args.json:
-        seats = [(row, occupant(agents, row.id)) for row in rows]
-        print(
-            json.dumps([{**asdict(row), "occupant": by, "launch_failure": failed.get(row.id, {})} for row, by in seats])
-        )
+        seats = [
+            {
+                **asdict(row),
+                "occupant": occupant(agents, row.id),
+                "launch_failure": failed.get(row.id, {}),
+                "launch_wait": waits.get(row.id, {}),
+            }
+            for row in rows
+        ]
+        print(json.dumps(seats))
         return
     for row in rows:
-        print(stands(row, occupant(agents, row.id), failed.get(row.id)))
+        print(stands(row, occupant(agents, row.id), failed.get(row.id), waits.get(row.id)))
     if not rows:
         print(expert_lineage.NO_RUNNING)
 
 
-def stands(lineage: expert_lineage.Lineage, expert: str, failure: dict[str, Any] | None) -> str:
+def stands(
+    lineage: expert_lineage.Lineage, expert: str, failure: dict[str, Any] | None, wait: dict[str, Any] | None
+) -> str:
     """Where one lineage stands, in one line: its state, effort and mission, the expert on its seat while it runs,
-    who started it and who ended it, and its last failed launch while no expert is on its seat."""
+    who started it and who ended it, and its last failed launch and what it waits for while no expert is on its
+    seat."""
     seat = f", {expert or VACANT}" if lineage.state == expert_lineage.RUNNING else ""
     ended = f", ended by {lineage.ended_by}: {lineage.note}" if lineage.ended_by else ""
     failed = f"; last launch as {failure['agent']} failed: {failure['reason']}" if failure and not expert else ""
+    waits = f"; waits: {wait['reason']}" if wait and not expert else ""
     return (
         f"{lineage.id} {lineage.state} at {lineage.effort}{seat}: {lineage.title} "
-        f"(started by {lineage.started_by}{ended}{failed})"
+        f"(started by {lineage.started_by}{ended}{failed}{waits})"
     )
 
 
@@ -210,6 +222,17 @@ def occupant(agents: list[Any], lineage: str) -> str:
     """The name of the expert that holds the lineage's seat now, empty while it has none."""
     held = (a.name for a in agents if a.lane == expert_launch.LANE and a.task == lineage and a.state != "finished")
     return next(held, "")
+
+
+def lands(store: Any, slug: str, agent: AgentRecord) -> None:
+    """Refuse a landing unless the calling session is this expert, it holds the seat of its lineage and that runs."""
+    calling = store.names.resolve(_who().name) == agent.name
+    if not (
+        calling
+        and occupant(store.agents(slug), agent.task) == agent.name
+        and expert_lineage.goes_on(store, slug, agent)
+    ):
+        raise SwarmError(LANDS.format(name=agent.name))
 
 
 def seated(store: Any, slug: str, agent: Any) -> None:

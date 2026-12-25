@@ -4,16 +4,12 @@ Records cumulative byte sizes of tool outputs, providing visibility into
 what's consuming the context window.  On session Stop, emits a compact
 report of the top consumers when fill_pct exceeds a threshold.
 
-Redis key:
-    agenticore:context_audit:{session_id}  — Hash of tool_name → cumulative_bytes
-
-Falls back to a file, which the next hook process reads, when Redis is unavailable.
+The counts are kept in a file, which the next hook process reads.
 """
 
 from typing import Any
 
 from hooks import state_file
-from hooks._redis import get_redis, redis_key
 
 KEPT = "context_audit"
 
@@ -24,16 +20,6 @@ def record_tool_usage(session_id: str, tool_name: str, output_size_bytes: int) -
         return
 
     from hooks.config import TOKEN_REDIS_TTL
-
-    r = get_redis()
-    if r:
-        try:
-            key = redis_key("context_audit", session_id)
-            r.hincrby(key, tool_name, output_size_bytes)
-            r.expire(key, TOKEN_REDIS_TTL)
-            return
-        except Exception:
-            pass
 
     def add(kept: dict[str, Any]) -> None:
         kept[tool_name] = kept.get(tool_name, 0) + output_size_bytes
@@ -47,15 +33,6 @@ def get_audit_summary(session_id: str) -> dict[str, int]:
         return {}
 
     from hooks.config import TOKEN_REDIS_TTL
-
-    r = get_redis()
-    if r:
-        try:
-            key = redis_key("context_audit", session_id)
-            raw = r.hgetall(key)
-            return {k.decode() if isinstance(k, bytes) else k: int(v) for k, v in raw.items()}
-        except Exception:
-            pass
 
     return state_file.read(KEPT, session_id, TOKEN_REDIS_TTL)
 
@@ -92,12 +69,5 @@ def clear_session_audit(session_id: str) -> None:
     """Remove audit data for a session."""
     if not session_id:
         return
-
-    r = get_redis()
-    if r:
-        try:
-            r.delete(redis_key("context_audit", session_id))
-        except Exception:
-            pass
 
     state_file.drop(KEPT, session_id)

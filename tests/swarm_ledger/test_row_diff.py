@@ -1,4 +1,5 @@
 import copy
+from typing import Any
 
 import pytest
 
@@ -151,15 +152,12 @@ def test_an_empty_list_turned_empty_object_replaces_its_own_row():
     assert diff(old, new) == ({'["x"]': flatten(old)['["x"]']}, {'["x"]': flatten(new)['["x"]']})
 
 
-def freeze(row_id: str, verb: str) -> dict:
-    return {"id": row_id, "verb": verb, "target": f"tasks/{row_id}", "by": "m", "at": 1, "reason": ""}
+def focus(row_id: str) -> dict[str, Any]:
+    return {"id": row_id, "verb": "focus", "target": f"tasks/{row_id}", "by": "m", "at": 1, "reason": ""}
 
 
-def frozen(count: int, focuses: list[str]) -> dict:
-    return {
-        "title": "t",
-        "freezes": [freeze(f"f{n}", "freeze") for n in range(count)] + [freeze(f, "focus") for f in focuses],
-    }
+def focused(count: int, last: list[str]) -> dict[str, Any]:
+    return {"title": "t", "freezes": [focus(row_id) for row_id in (*(f"f{n}" for n in range(count)), *last)]}
 
 
 def row_path(row_id: str) -> str:
@@ -167,10 +165,10 @@ def row_path(row_id: str) -> str:
 
 
 @pytest.mark.feature("ledger-row-diff-keyed-lists")
-def test_a_top_focus_insert_into_a_large_freeze_list_writes_only_the_new_row_and_the_moved_focus() -> None:
-    old = frozen(1000, ["c0"])
+def test_a_focus_insert_into_a_large_focus_list_writes_only_the_new_row_and_the_moved_focus() -> None:
+    old = focused(1000, ["c0"])
     new = copy.deepcopy(old)
-    new["freezes"].insert(1000, freeze("c1", "focus"))
+    new["freezes"].insert(1000, focus("c1"))
     before, after = diff(old, new)
     added = set(flatten(new)) - set(flatten(old))
     assert len(added) == 7
@@ -179,7 +177,7 @@ def test_a_top_focus_insert_into_a_large_freeze_list_writes_only_the_new_row_and
 
 @pytest.mark.feature("ledger-row-diff-keyed-lists")
 def test_an_only_focus_filter_deletes_only_the_dropped_focus_rows() -> None:
-    old = frozen(1000, ["c0", "c1", "c2"])
+    old = focused(1000, ["c0", "c1", "c2"])
     new = copy.deepcopy(old)
     del new["freezes"][1002]
     del new["freezes"][1000]
@@ -193,8 +191,8 @@ def test_an_only_focus_filter_deletes_only_the_dropped_focus_rows() -> None:
 
 
 @pytest.mark.feature("ledger-row-diff-keyed-lists")
-def test_a_freeze_clear_in_the_middle_rewrites_no_field_row_of_a_kept_freeze() -> None:
-    old = frozen(50, [])
+def test_a_focus_clear_in_the_middle_rewrites_no_field_row_of_a_kept_focus() -> None:
+    old = focused(50, [])
     new = copy.deepcopy(old)
     del new["freezes"][10]
     before, after = diff(old, new)

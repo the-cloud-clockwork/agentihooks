@@ -12,7 +12,7 @@ SCHEMA_VERSION = 1
 TARGETS = ("herdr", "claude", "codex")
 HERDR_PROTOCOL = PROTOCOL
 HERDR_CAPABILITIES = SERVER_CAPABILITIES
-HERDR_BASELINE = "local herdr 0.9.1 runtime path"
+HERDR_BASELINE = "local herdr 0.9.5 runtime path"
 HERDR_METHODS = frozenset(
     {
         "agent.get",

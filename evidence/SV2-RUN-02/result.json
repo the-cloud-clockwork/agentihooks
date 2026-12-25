@@ -45,9 +45,7 @@
     "b": "evidence/SV2-RUN-02/b-result.json",
     "c": "evidence/SV2-RUN-02/c-result.json",
     "manifest": "evidence/SV2-RUN-02/manifest.json",
-    "generator": "evidence/SV2-RUN-02/generate_case_results.py",
-    "builders": "tests/sv2_run02_cases.py (run as test_each_acceptance_case_passes)",
-    "writer": "scripts/swarm_v2/case_results.py"
+    "builders": "tests/sv2_run02_cases.py (run as test_each_acceptance_case_passes)"
   },
   "rollback_rehearsal": {
     "action": "Revert the SV2-RUN-02 commit: legacy local records already take the unchanged HerdrRuntime.retire path, so local process discovery stays intact behind the adapter; qualified records lose their namespace check only by that revert, and no stored record is rewritten",

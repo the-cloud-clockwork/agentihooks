@@ -4,7 +4,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import resources
-from .errors import APIError
 
 PAGES_KEPT = 32
 ENCODER = json.JSONEncoder(ensure_ascii=False)
@@ -106,12 +105,7 @@ def selecting(rows: Sequence[Mapping[str, Any]], query: dict[str, Any]) -> dict[
 
         delivery_relations = ports.swarm().delivery_relations
 
-        try:
-            rows = delivery_relations.select(rows, query["siblings"])
-        except ValueError as exc:
-            raise APIError(404, "not_found", str(exc)) from exc
-        if fields:
-            fields = fields | {"batching_unknown"}
+        rows = delivery_relations.select(rows, query["siblings"])
     branches = _listed(query.get("branches"))
     found = [
         row

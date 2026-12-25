@@ -63,9 +63,9 @@ class Swarm:
         live: bool = True,
         environ: dict[str, str] | None = None,
     ) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "/repo", 1, 1, gates={"stall": "enforce"}))
         self.ledger = Ledger(
             [{"id": "t1", "state": "pr", "pr_url": URL, "claimed_by": OWNER, "branch": "b1", **(task or {})}]
@@ -845,6 +845,76 @@ def test_an_answered_stall_is_forgotten_once_its_task_leaves_review() -> None:
     assert swarm.store.redis.hkeys(answered) == []
 
 
+@pytest.mark.feature("swarm-stall-watch-wait-keeps-alerted-start")
+@pytest.mark.parametrize("answer_seen", [True, False])
+@pytest.mark.parametrize(("pull", "live", "limit"), [(GREEN, True, 10), (RUNNING, False, 10), (CONFLICTING, False, 5)])
+def test_an_answered_stall_stays_quiet_after_its_task_waits(
+    pull: PullRequest, live: bool, limit: int, answer_seen: bool
+) -> None:
+    """A stall the master answered sends no second alert when its task waits and the wait ends."""
+    swarm = Swarm(pull, task={"depends_on": ["fix"]}, live=live)
+    swarm.ledger.rows["fix"] = {"id": "fix", "state": "done"}
+    swarm.tick(START)
+    swarm.tick(START + limit * MINUTE)
+    [first] = swarm.inbox()
+    InboxStore(swarm.store.redis).close(first.id, LEAD, "done", "handled")
+    if answer_seen:
+        swarm.tick(START + (limit + 1) * MINUTE)
+    swarm.ledger.rows["fix"]["state"] = "pr"
+    for minutes in (2, 3):
+        swarm.tick(START + (limit + minutes) * MINUTE)
+    swarm.ledger.rows["fix"]["state"] = "done"
+    for limits in (3, 4, 5):
+        swarm.tick(START + limits * limit * MINUTE)
+    assert [item.id for item in swarm.inbox()] == [first.id]
+
+
+@pytest.mark.feature("swarm-stall-watch-wait-keeps-alerted-start")
+def test_a_new_stall_after_an_answered_one_gets_the_full_limit_after_a_wait() -> None:
+    """A stall that never alerted counts from the end of its task's wait, whatever the master answered before."""
+    swarm = Swarm(GREEN, task={"depends_on": ["fix"]})
+    swarm.ledger.rows["fix"] = {"id": "fix", "state": "done"}
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    [first] = swarm.inbox()
+    InboxStore(swarm.store.redis).close(first.id, LEAD, "done", "handled")
+    swarm.pulls[URL] = RUNNING
+    swarm.tick(START + 11 * MINUTE)
+    swarm.pulls[URL] = GREEN
+    swarm.tick(START + 12 * MINUTE)
+    swarm.ledger.rows["fix"]["state"] = "pr"
+    swarm.tick(START + 13 * MINUTE)
+    swarm.ledger.rows["fix"]["state"] = "done"
+    resumed = START + 40 * MINUTE
+    swarm.tick(resumed)
+    swarm.tick(resumed + 9 * MINUTE)
+    assert [item.id for item in swarm.inbox()] == [first.id]
+    swarm.tick(resumed + 10 * MINUTE)
+    assert [item.ref for item in swarm.inbox() if item.id != first.id] == [f"sw:stall:t1:green:{resumed}:alert"]
+
+
+@pytest.mark.feature("swarm-stall-watch-wait-keeps-alerted-start")
+def test_an_answered_stall_that_ends_and_returns_inside_a_wait_alerts_again() -> None:
+    """A stall that ended while its task waited is a new one when it returns, so it alerts after its full limit."""
+    swarm = Swarm(GREEN, task={"depends_on": ["fix"]})
+    swarm.ledger.rows["fix"] = {"id": "fix", "state": "done"}
+    swarm.tick(START)
+    swarm.tick(START + 10 * MINUTE)
+    [first] = swarm.inbox()
+    InboxStore(swarm.store.redis).close(first.id, LEAD, "done", "handled")
+    swarm.ledger.rows["fix"]["state"] = "pr"
+    swarm.tick(START + 11 * MINUTE)
+    swarm.pulls[URL] = RUNNING
+    swarm.tick(START + 12 * MINUTE)
+    swarm.pulls[URL] = GREEN
+    swarm.tick(START + 13 * MINUTE)
+    swarm.ledger.rows["fix"]["state"] = "done"
+    resumed = START + 14 * MINUTE
+    swarm.tick(resumed)
+    swarm.tick(resumed + 10 * MINUTE)
+    assert [item.ref for item in swarm.inbox() if item.id != first.id] == [f"sw:stall:t1:green:{resumed}:alert"]
+
+
 def test_an_open_unclaimed_alert_is_not_repeated_when_the_task_waits_again():
     swarm = Swarm(RUNNING)
     _full_lane(swarm)
@@ -1438,9 +1508,9 @@ def test_a_new_owner_inside_its_limit_costs_no_github_reread():
 
 
 def _doctor_store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return store
 

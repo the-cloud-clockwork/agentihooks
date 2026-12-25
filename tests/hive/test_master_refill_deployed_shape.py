@@ -1,6 +1,6 @@
 """The front door master refill in its deployed shape: after a recycle handoff the tick master step, and the night
 watch at its default mode, place the successor through the pod controller's fenced runtime, the hive launch selection
-and a launch order the root hive consumes, on root's claude ai login slot."""
+and a start the root hive claims, on root's claude ai login slot."""
 
 import json
 import os
@@ -11,8 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from tests.hive.test_controller_launch import begin_placed, write_hive
 from tests.hive.test_controller_launch import setup as setup
-from tests.hive.test_controller_launch import write_hive
 from tests.swarm.client_class import client_class
 
 MINUTE = 60_000
@@ -95,7 +95,7 @@ def _recycled(setup: SimpleNamespace, now: int) -> str:
 
 
 def _controller(setup: SimpleNamespace) -> Any:
-    """The pod controller's fenced runtime; root consumes each launch order while the controller waits on it."""
+    """The pod controller's fenced runtime; root launches each placed start while the controller waits on it."""
     from scripts.hive import orders
     from scripts.swarm import controller, tick
     from scripts.swarm_v2.runtime.base import Outcome, RuntimeRouter, Status
@@ -116,7 +116,7 @@ def _controller(setup: SimpleNamespace) -> Any:
     consumer = orders.Consumer(setup.store.redis, "root", root)
     launch = fenced.runtime.hive_launch
     launch.opening = lambda request: f"opening for {request.name}"
-    launch.sleep = lambda _: consumer.poll()
+    launch.sleep = lambda _: begin_placed(consumer)
     return fenced
 
 
@@ -144,7 +144,7 @@ def _deployed(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, login_wee
 
 
 def _successor(setup: SimpleNamespace, shape: SimpleNamespace) -> Any:
-    """The one master after the recycled one, checked on root's login slot through root's launch order."""
+    """The one master after the recycled one, checked on root's login slot through the start root claims."""
     from scripts.hive import orders
 
     agents = setup.store.agents(shape.slug)
@@ -155,8 +155,8 @@ def _successor(setup: SimpleNamespace, shape: SimpleNamespace) -> Any:
         "login",
         "master-login",
     )
-    raw = setup.store.redis.hget(setup.store.key(shape.slug, "controller-launch-orders"), "master")
-    order = orders.LaunchOrder(**json.loads(raw))
+    raw = setup.store.redis.hget(setup.store.key(shape.slug, "controller-starts"), "master")
+    order = orders.Start(**json.loads(raw))
     assert (order.hive, order.slot, order.route_kind) == ("root", "login", "master-login")
     assert (shape.joined, shape.said) == ([(shape.slug, successor.name, "orchestrator")], [])
     return successor

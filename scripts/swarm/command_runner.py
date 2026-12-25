@@ -40,7 +40,7 @@ def execute(store: RedisStore, slug: str, row: dict) -> str:
     if command == "swarm" and argv[0] == "terminate":
         if not any(agent.name == argv[1] for agent in store.agents(slug)):
             return "agent is not in this swarm"
-        target = ["terminate-agent", argv[1], "--type", "any"]
+        target = ["terminate-agent", argv[1], "--type", "any", "--now"]
         return run([*target, "--dry-run"], env) or run(target, env)
     if command == lifecycle.COMMAND:
         return lifecycle.execute(store, slug, row, lambda argv: run(argv, env))

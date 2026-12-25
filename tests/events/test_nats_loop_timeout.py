@@ -117,7 +117,7 @@ def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout
     capsys: pytest.CaptureFixture[str],
     stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event],
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     loop, futures, cancelled = stalled_loop
     for key, value in {
@@ -138,7 +138,7 @@ def test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout
         loop.run(_never_finishes(cancelled))
 
     monkeypatch.setattr(shared.for_swarm("swarm").events, "publish", publish)
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     started = time.monotonic()
     try:
         item = store.send("alice", "eng-1@swarm", "work")

@@ -1,0 +1,17 @@
+rules:
+  - id: hive-ownership-from-agent-row
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The ledger or the auth service takes an agent for a member's own because the agent's record names that member as
+      its hive. A hive member's login writes agent records, so it could name itself on another hive's agent and take
+      that agent's token. Join the comparison with agent_hives.holds, which reads the placement in the hive credential
+      store, in the same return.
+    paths:
+      include:
+        - /scripts/auth/
+        - /scripts/swarm_ledger/
+        - hive-ownership-from-agent-row.py
+    patterns:
+      - pattern: $AGENT.hive == $MEMBER
+      - pattern-not-inside: return <... $PLACEMENTS.holds(...) ...>

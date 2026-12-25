@@ -9,9 +9,9 @@ pytestmark = pytest.mark.unit
 
 
 def _fresh(source: RedisStore) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    copy = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    copy = RedisStore(StoreDouble())
     copy.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING))
     copy.update(SLUG, state="running", gates=source.config(SLUG).gates)
     return copy

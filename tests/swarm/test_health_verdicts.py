@@ -14,9 +14,9 @@ T0 = 10_000_000_000
 
 class Writes:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.redis = fakeredis.FakeRedis(decode_responses=True)
+        self.redis = StoreDouble()
         self.log = []
 
     def __getattr__(self, name):

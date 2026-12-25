@@ -1,0 +1,14 @@
+{
+  "id": "metrics-live-agent-samples",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3026",
+  "behaviour": "Each swarm metrics pass samples the live agent registry into the agent_samples table, one row per lane, harness and account, and one zero row when the registry is empty, so an agent that left the registry with no retire event is not counted as live.",
+  "seam": "scripts.swarm.metrics_swarm.record_pass, read back from the agent_samples rows of the metrics outbox, and the live-agents-sampled fresh session check",
+  "tests": [
+    "tests/swarm/test_metrics_live_agents.py::test_the_sample_holds_one_row_per_group_and_its_totals_equal_the_registry",
+    "tests/swarm/test_metrics_live_agents.py::test_an_agent_that_left_the_registry_without_a_retire_event_is_not_sampled",
+    "tests/swarm/test_metrics_live_agents.py::test_the_same_pass_repeated_adds_no_row_and_the_next_pass_adds_its_own",
+    "tests/swarm/test_metrics_live_agents.py::test_an_empty_registry_writes_a_single_zero_row",
+    "tests/swarm/test_fresh_checks.py::test_the_live_agent_sample_check_fails_once_the_sample_leaves_the_registry"
+  ]
+}

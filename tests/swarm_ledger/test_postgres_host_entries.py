@@ -1,5 +1,6 @@
 import sqlite3
 import threading
+from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.swarm_ledger import warm_writer
 from scripts.swarm_ledger.repository import host_entries, postgres, sqlite
 
 STATE = {"title": "copy", "tasks": [], "_meta": {"rev": 1, "events": []}}
@@ -16,7 +18,7 @@ STATE = {"title": "copy", "tasks": [], "_meta": {"rev": 1, "events": []}}
 @dataclass(frozen=True)
 class Copy:
     generation: int
-    text: str
+    pieces: Iterable[str]
 
 
 @pytest.fixture
@@ -38,7 +40,7 @@ def connected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Any, Any
     pool.take.return_value = raw
     monkeypatch.setattr(postgres, "pool", lambda address: pool)
     monkeypatch.setattr(sqlite, "load", lambda connection, slug: deepcopy(STATE))
-    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug: [])
+    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug, held: [])
     copies = host_entries.Copies(tmp_path / "entries", "database")
     repository = postgres.PostgresLedgerRepository("database", copies=copies)
     return repository, postgres.Connection("database"), raw
@@ -139,8 +141,8 @@ def test_a_purge_drops_the_copy_after_its_queued_save(
 @pytest.mark.feature("ledger-copy-after-commit")
 def test_a_deferred_older_copy_never_replaces_a_newer_generation(tmp_path: Path) -> None:
     copies = host_entries.Copies(tmp_path / "entries", "database")
-    copies.keep("copy", Copy(generation=200, text='{"new":true}'), True)
-    copies.keep("copy", Copy(generation=100, text='{"old":true}'), True)
+    copies.keep("copy", Copy(generation=200, pieces='{"new":true}'), True)
+    copies.keep("copy", Copy(generation=100, pieces='{"old":true}'), True)
     assert copies.generations == {"copy": 200}
     stored = host_entries.read(host_entries.path(copies.held, ("database", "copy")), 200)
     assert stored is not None
@@ -211,7 +213,7 @@ def test_adoption_during_a_save_preserves_the_newer_host_generation(
     copies.keep("copy", Copy(100, '{"old":true}'), True)
     write = host_entries.write
 
-    def write_then_adopt(file: Path, generation: int, text: str) -> None:
+    def write_then_adopt(file: Path, generation: int, text: Iterable[str]) -> None:
         write(file, generation, text)
         if generation == 200:
             write(file, 300, '{"external":true}')
@@ -227,3 +229,76 @@ def test_adoption_during_a_save_preserves_the_newer_host_generation(
     assert stored[0] == 300
     assert stored[1].state == {"external": True}
     assert copies.generations == {"copy": 300}
+
+
+@pytest.fixture
+def held_save(connected: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, Path]:
+    """The event that lets a started host copy save go on, and the file it writes."""
+    copies = connected[0].copies
+    release, keep = threading.Event(), copies.keep
+
+    def held(slug: str, entry: Any, whole: bool) -> None:
+        assert release.wait(10)
+        keep(slug, entry, whole)
+
+    monkeypatch.setattr(copies, "keep", held)
+    return release, host_entries.path(copies.held, ("database", "copy"))
+
+
+@pytest.mark.feature("ledger-writer-copy-behind-reply")
+def test_a_warm_writer_goes_on_before_its_host_copy_is_saved_and_saves_it_before_it_ends(
+    connected: tuple[Any, Any, Any], held_save: tuple[threading.Event, Path]
+) -> None:
+    repository, connection, _ = connected
+    release, copy = held_save
+    with warm_writer.saving_behind(repository.copies):
+        with connection:
+            connection.execute(sqlite.BEGIN)
+            repository._entry(connection, "copy")
+        assert not copy.exists()
+        release.set()
+    assert copy.exists()
+
+
+@pytest.mark.feature("ledger-writer-copy-behind-reply")
+def test_a_purge_behind_a_running_save_leaves_no_host_copy(
+    connected: tuple[Any, Any, Any], held_save: tuple[threading.Event, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, connection, _ = connected
+    release, copy = held_save
+    monkeypatch.setattr(sqlite.outbox, "write", lambda *args: None)
+    monkeypatch.setattr(repository.copies, "adopt", lambda slug, generation: None)
+    host_entries.write(copy, 90, '{"older":true}')
+    with warm_writer.saving_behind(repository.copies):
+        with connection:
+            connection.execute(sqlite.BEGIN_IMMEDIATE)
+            repository.purge("copy", connection)
+        assert not copy.exists()
+        release.set()
+    assert repository.copies.generations == {"copy": 100}
+    assert not copy.exists()
+
+
+@pytest.mark.feature("ledger-writer-copy-behind-reply")
+def test_a_failed_save_behind_the_reply_is_logged_and_the_next_one_still_runs(
+    connected: tuple[Any, Any, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    copies, done = connected[0].copies, threading.Event()
+
+    def failing() -> None:
+        raise ValueError("copy refused")
+
+    with warm_writer.saving_behind(copies):
+        copies.run(failing)
+        copies.run(done.set)
+    assert done.is_set()
+    assert "copy refused" in caplog.text
+
+
+@pytest.mark.feature("ledger-writer-copy-behind-reply")
+def test_any_other_process_saves_its_host_copy_before_it_goes_on(connected: tuple[Any, Any, Any]) -> None:
+    repository, connection, _ = connected
+    with connection:
+        connection.execute(sqlite.BEGIN)
+        repository._entry(connection, "copy")
+    assert host_entries.path(repository.copies.held, ("database", "copy")).exists()

@@ -20,9 +20,9 @@ TASKS = [{"id": "fix", "phase": loop.FIX_PHASE}, {"id": "watch", "phase": "p1"}]
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -56,7 +56,7 @@ def ticked(store, ledger):
 def test_the_doctor_drain_notice_names_each_watched_focus(store):
     ledger = doctor(
         store,
-        [record("plans/a", "focus"), record("plans/b"), record("lane:ci", "focus")],
+        [record("plans/a", "focus"), record("plans/b", "freeze"), record("lane:ci", "focus")],
         [{"id": "watch", "phase": "p1"}],
     )
     assert ticked(store, ledger) == []
@@ -67,25 +67,10 @@ def test_the_doctor_drain_notice_names_each_watched_focus(store):
     ]
 
 
-def test_the_doctor_drain_notice_names_its_own_freeze_before_the_watched_focus(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "watch", "phase": "p1"}], record("phases/p1"))
-    ticked(store, ledger)
-    assert ledger.notes == [
-        "The swarm has no task it may start: 1 open task is held by the freeze on phase Build "
-        "and the focus on plan Swarm v2 in the watched swarm"
-    ]
-
-
-def test_a_watched_focus_holding_only_fixes_stays_out_of_the_drain_notice(store):
-    ledger = doctor(store, [record("plans/a", "focus")], [{"id": "fix", "phase": loop.FIX_PHASE}], record("lane:eng"))
-    ticked(store, ledger)
-    assert ledger.notes == ["The swarm has no task it may start: 1 open task is held by the freeze on the eng lane"]
-
-
 def test_watched_attaches_the_named_focuses_and_leaves_other_swarms_untouched(store):
     own = {"tasks": []}
     assert freeze.watched("sw", store, PairedLedger([], [record("plans/a", "focus")]), own) is own
-    ledger = doctor(store, [record("plans/b"), record("kind:research", "focus")])
+    ledger = doctor(store, [record("plans/b", "freeze"), record("kind:research", "focus")])
     assert freeze.watched("sw", store, ledger, own) == {
         "tasks": [],
         freeze.WATCHED: ["the focus on research tasks in the watched swarm"],

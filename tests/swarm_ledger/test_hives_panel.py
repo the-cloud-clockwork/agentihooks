@@ -112,6 +112,7 @@ def save(page, hive_id, field, value, shown):
 
 
 @pytest.mark.feature("ledger-hives-panel")
+@pytest.mark.browser
 def test_each_hive_shows_only_the_requested_columns(hives_page):
     page = hives_page()
     rows = page.table("swarm-hives")
@@ -134,6 +135,26 @@ def test_each_hive_shows_only_the_requested_columns(hives_page):
     assert page.text("#hives-count").lower() == "2 live · 3 hives"
 
 
+@pytest.mark.feature("hive-pod-parts")
+@pytest.mark.browser
+def test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one(
+    browser: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pods = {"pod-1": {"heartbeat_at": 1, "draining": "no"}, "pod-0": {"heartbeat_at": 1, "draining": "no"}}
+    shown = [hive("desk", True, members=pods), hive("pair", True, members=pods, members_wanted=2)]
+    monkeypatch.setattr("tests.swarm_ledger.test_hives_panel.HIVES", shown)
+    page = HivesPage(browser, status(), 1920)
+    try:
+        page.tab.locator("#swarm-hives tr#hive-pair").wait_for(timeout=3000)
+        assert page.text("#hive-desk td:first-child") == "desk"
+        assert page.tab.locator("#hive-desk .sw-sub").count() == 0
+        assert page.text("#hive-pair .sw-sub") == "pod-0 · pod-1"
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
+@pytest.mark.browser
 def test_a_failed_read_says_the_hives_could_not_be_read(browser):
     page = HivesPage(browser, status(), 1920, read_status=500)
     try:
@@ -146,6 +167,7 @@ def test_a_failed_read_says_the_hives_could_not_be_read(browser):
         page.context.close()
 
 
+@pytest.mark.browser
 def test_the_quota_header_has_only_its_title_and_refresh_control(hives_page):
     page = hives_page()
     header = page.tab.locator("#quota-fold > summary")
@@ -157,6 +179,7 @@ def test_the_quota_header_has_only_its_title_and_refresh_control(hives_page):
 
 
 @pytest.mark.feature("ledger-hives-panel")
+@pytest.mark.browser
 def test_editing_max_agents_writes_it_as_the_operator(hives_page):
     page = hives_page()
     box = page.tab.locator('#hive-pod [data-hive-field="max_agents"]')
@@ -167,6 +190,7 @@ def test_editing_max_agents_writes_it_as_the_operator(hives_page):
     page.tab.wait_for_function("() => document.querySelector('#hive-pod').cells[6].textContent === '0/5'")
 
 
+@pytest.mark.browser
 def test_excluded_and_flags_are_sent_in_their_api_shape(hives_page):
     page = hives_page()
     save(page, "pod", "excluded", "master, qa,frontend", "master,qa,frontend")
@@ -178,6 +202,7 @@ def test_excluded_and_flags_are_sent_in_their_api_shape(hives_page):
 
 
 @pytest.mark.feature("ledger-hives-panel")
+@pytest.mark.browser
 def test_a_refused_write_names_the_reason_and_keeps_the_stored_value(hives_page):
     page = hives_page(refusal="excluded takes lane roles or profiles, not 'a b'")
     excluded = page.tab.locator('#hive-pod [data-hive-field="excluded"]')
@@ -189,6 +214,7 @@ def test_a_refused_write_names_the_reason_and_keeps_the_stored_value(hives_page)
 
 
 @pytest.mark.parametrize(("refusal", "reason"), [("abort", "ledger server unreachable"), (500, "server answered 500")])
+@pytest.mark.browser
 def test_a_failed_write_without_a_reason_names_what_went_wrong(hives_page, refusal, reason):
     page = hives_page(refusal=refusal)
     box = page.tab.locator('#hive-pod [data-hive-field="max_agents"]')
@@ -199,19 +225,57 @@ def test_a_failed_write_without_a_reason_names_what_went_wrong(hives_page, refus
     assert dict(fields(page, "pod"))["max_agents"] == "2"
 
 
-def test_a_hive_without_a_name_excluded_prefer_or_slots_shows_its_id_and_empty_settings(browser):
+@pytest.mark.browser
+def test_a_hive_without_a_name_excluded_prefer_or_slots_reads_unnamed_with_empty_settings(browser):
     page = HivesPage(browser, status(), 1920)
     page.hives = [{"id": "bare", "live": True, "ui": "no", "ephemeral": "yes", "max_agents": 3, "agents": 0}]
     page.tab.reload()
     try:
         page.tab.locator("#swarm-hives tr#hive-bare").wait_for(timeout=3000)
-        assert page.table("swarm-hives")[0][0] == "bare"
+        assert page.table("swarm-hives")[0][0] == "unnamed hive"
         assert fields(page, "bare")[2:] == [["excluded", ""], ["max_agents", "3"]]
         assert page.errors == []
     finally:
         page.context.close()
 
 
+READ_JS = """box => [box.innerText, ...[...box.querySelectorAll("*")].flatMap(
+    el => ["title", "aria-label", "data-tip", "placeholder"].map(name => el.getAttribute(name) || ""))].join("\\n")"""
+
+
+@pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("width", [1920, 375])
+@pytest.mark.browser
+def test_the_hive_table_names_every_text_tooltip_and_control_and_sends_the_id(browser: Any, width: int) -> None:
+    coded, plain = "06db8fa06259f56a", "0e6c139894bc3d24"
+    page = HivesPage(browser, status(), width)
+    page.hives = [hive(coded, True, name="hive-jr63"), hive(plain, True, name="")]
+    page.tab.reload()
+    try:
+        page.tab.locator(f"#swarm-hives tr#hive-{coded}").wait_for(timeout=3000)
+        assert [row[0] for row in page.table("swarm-hives")] == ["hive-jr63", "unnamed hive"]
+        read = page.tab.eval_on_selector("#swarm-hives", READ_JS)
+        assert coded not in read
+        assert plain not in read
+        labels = page.tab.eval_on_selector_all(
+            f"#hive-{coded} [aria-label]", "els => els.map(el => el.getAttribute('aria-label'))"
+        )
+        assert labels == [
+            "hive-jr63 ui",
+            "hive-jr63 ephemeral",
+            "hive-jr63 excluded",
+            "hive-jr63 max agents",
+            "Move master to hive-jr63",
+        ]
+        page.tab.locator(f"#hive-{coded} button[data-move-master]").click()
+        wait_for(page, lambda: page.puts)
+        assert page.puts == [{"action": "master_move", "hive": coded}]
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
+@pytest.mark.browser
 def test_move_master_orders_the_move_and_is_off_for_the_masters_hive_and_quiet_hives(hives_page):
     page = hives_page()
     buttons = page.tab.eval_on_selector_all(
@@ -223,6 +287,7 @@ def test_move_master_orders_the_move_and_is_off_for_the_masters_hive_and_quiet_h
     assert page.puts == [{"action": "master_move", "hive": "pod"}]
 
 
+@pytest.mark.browser
 def test_the_hives_box_folds_on_its_header_and_remembers_it(hives_page):
     page = hives_page()
     assert page.tab.eval_on_selector("#hives-fold", "d => d.open") is True
@@ -231,6 +296,7 @@ def test_the_hives_box_folds_on_its_header_and_remembers_it(hives_page):
     page.tab.wait_for_function("() => Object.values(localStorage).some((v) => v.includes('\"hives-fold\":false'))")
 
 
+@pytest.mark.browser
 def test_the_hives_table_fits_its_box_at_1920(hives_page):
     page = hives_page()
     scroll = page.tab.eval_on_selector("#hives-box .sw-scroll", "s => [s.scrollWidth, s.clientWidth]")
@@ -238,6 +304,7 @@ def test_the_hives_table_fits_its_box_at_1920(hives_page):
 
 
 @pytest.mark.feature("hive-agent-ceiling")
+@pytest.mark.browser
 def test_the_max_agents_cell_shows_the_computed_ceiling_and_marks_a_set_cap(hives_page: Any) -> None:
     page = hives_page()
     rows = page.table("swarm-hives")
@@ -249,6 +316,7 @@ def test_the_max_agents_cell_shows_the_computed_ceiling_and_marks_a_set_cap(hive
 
 
 @pytest.mark.feature("hive-agent-ceiling")
+@pytest.mark.browser
 def test_clearing_max_agents_writes_auto(hives_page: Any) -> None:
     page = hives_page()
     box = page.tab.locator('#hive-pod [data-hive-field="max_agents"]')
@@ -259,6 +327,7 @@ def test_clearing_max_agents_writes_auto(hives_page: Any) -> None:
 
 
 @pytest.mark.feature("hive-agent-ceiling")
+@pytest.mark.browser
 def test_an_uncapped_hive_without_a_reading_shows_an_unknown_ceiling(browser: Any) -> None:
     page = HivesPage(browser, status(), 1920)
     page.hives = [listed for listed in page.hives if listed["id"] != "lab"]

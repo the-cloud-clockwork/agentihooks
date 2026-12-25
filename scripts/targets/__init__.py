@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, Sequence
 
@@ -88,6 +89,7 @@ class TargetAdapter(Protocol):
     """Target-specific write surface consumed by ``_install_global_inner``."""
 
     name: str
+    markers: tuple[str, str]
 
     def home(self) -> Path:
         """Config root this target reads (``~/.claude`` / ``~/.codex`` / ``~/.copilot``)."""
@@ -105,7 +107,7 @@ class TargetAdapter(Protocol):
         """
         ...
 
-    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn) -> None:
+    def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """Install one feature kind (skills/agents/commands/rules) from its
         resolved source layers. Claude symlinks all four into ``~/.claude``;
         codex symlinks skills to ``~/.agents/skills``, translates commands to
@@ -124,6 +126,15 @@ class TargetAdapter(Protocol):
         shared_dir: Path | None = None,
     ) -> None:
         """Assemble and write the persona/system-prompt file for this target."""
+        ...
+
+    def placed_rules(self) -> list[tuple[str, str, str]]:
+        """The label, name and text of each rule the last rules step left for this target's instruction file."""
+        ...
+
+    def write_instructions(self, text: str, profile_chain: list[str]) -> None:
+        """Write *text*, opened and closed by ``markers``, as this target's instruction file, keeping what the
+        operator or another tool put there."""
         ...
 
     def register_hooks_utils(self, profile_name: str) -> None:

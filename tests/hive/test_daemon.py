@@ -12,7 +12,7 @@ import pytest
 from nats.js.errors import BucketNotFoundError
 
 from scripts import session_bands, updater
-from scripts.hive import account_slots, daemon, registry
+from scripts.hive import account_slots, daemon, names, registry
 
 pytestmark = pytest.mark.unit
 
@@ -28,13 +28,13 @@ def no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch):
-    registry.update(redis, "machine", ["name=Worker", "max-agents=8"])
+    registry.update(redis, "machine", ["name=hive-ab23", "max-agents=8"])
     report = {
         "slots": [{"harness": "claude", "account": "one", "kind": "subscription", "cap": 4}],
         "interactive": {"claude": "", "codex": "default"},
@@ -55,7 +55,7 @@ def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch
 
     assert redis.ttl(orders.Orders(redis).pod("machine", orders.POD)) == orders.POD_SECONDS
     record = registry.show(redis, "machine")
-    assert record["name"] == "Worker"
+    assert record["name"] == "hive-ab23"
     assert record["max_agents"] == 8
     assert record["heartbeat_at"] == 123456
     assert record["beat_at"] == 123456
@@ -71,18 +71,36 @@ def test_beat_refreshes_reported_fields_and_expires_telemetry(redis, monkeypatch
     assert json.loads(redis.get(f"{registry.key('machine')}:sessions")) == {}
 
 
+@pytest.mark.feature("hive-code-names")
+def test_a_host_that_joined_no_hub_is_named_at_its_first_beat_and_keeps_the_name(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    report = {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    monkeypatch.setattr(daemon, "observe", lambda **kwargs: report)
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
+    daemon.beat(redis, "machine")
+    first = (registry.show(redis, "machine") or {})["name"]
+    daemon.beat(redis, "machine")
+    assert names.valid(first)
+    assert (registry.show(redis, "machine") or {})["name"] == first
+
+
 def test_beat_exports_the_registered_capabilities_before_launching(redis, monkeypatch):
     from hooks.context import profile_chain
+    from scripts.hive import run_consumer
 
     seen = []
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
     )
     monkeypatch.setattr(
-        daemon.dispatch, "poll", lambda consumer: seen.append(daemon.os.environ[profile_chain.HIVE_CAPABILITIES])
+        run_consumer.RunConsumer,
+        "poll",
+        lambda self: seen.append(daemon.os.environ[profile_chain.HIVE_CAPABILITIES]),
     )
     monkeypatch.setenv(profile_chain.HIVE_CAPABILITIES, "headed")
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     daemon.beat(redis, "machine")
     registry.update(redis, "machine", ["capabilities=headed,gpu"])
     daemon.beat(redis, "machine")
@@ -572,7 +590,7 @@ def test_headroom_publishes_on_the_scheduler_cadence_until_stopped(monkeypatch):
 def test_headroom_keeps_a_registered_hive_live_while_its_beat_runs_long(redis, monkeypatch):
     from scripts.hive import headroom
 
-    registry.update(redis, "machine", ["name=Worker"])
+    registry.update(redis, "machine", ["name=hive-ab23"])
     registry.beat(redis, "machine", {"heartbeat_at": 1000})
     monkeypatch.setattr(headroom, "publish", lambda client, hive, now_ms: None)
     monkeypatch.setattr(daemon.time, "time", lambda: 200.25)
@@ -978,16 +996,15 @@ def test_herdr_stats_publish_on_the_scheduler_cadence_from_the_interface_hive_on
 
 
 def test_herdr_stats_keep_their_cadence_through_a_failed_publish(redis, monkeypatch, capsys):
-    from redis.exceptions import RedisError
-
     from scripts.hive import herdr_stats
+    from scripts.storage.errors import StoreError
 
     redis.hset(registry.key("machine"), mapping={"name": "machine", "ui": "yes", "heartbeat_at": "1"})
-    monkeypatch.setattr(herdr_stats, "publish", Mock(side_effect=RedisError("down")))
+    monkeypatch.setattr(herdr_stats, "publish", Mock(side_effect=StoreError("down")))
     stop, waits = ticks(monkeypatch, 2)
     PUBLISH_HERDR_STATS(redis, "waiter", "machine", stop)
     assert len(waits) == 3
-    assert capsys.readouterr().err.count("hive herdr stats publish failed (RedisError: down)") == 2
+    assert capsys.readouterr().err.count("hive herdr stats publish failed (StoreError: down)") == 2
 
 
 @pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError", "StateConflict"])
@@ -1333,9 +1350,10 @@ def test_initial_beat_creates_a_complete_registry_record(redis: Any, monkeypatch
     ping.assert_called_once_with()
     record = registry.show(redis, "machine")
     assert record is not None
+    assert names.valid(record["name"])
     assert record == {
         "id": "machine",
-        "name": "machine",
+        "name": record["name"],
         "ui": "no",
         "ephemeral": "no",
         "excluded": ["master"],
@@ -1370,7 +1388,7 @@ def test_a_beat_moves_a_legacy_roles_record_and_seeds_its_own_key(redis, monkeyp
     daemon.beat(redis, "machine")
     stored = registry.hive_state.read(registry.hive_state.records(redis, "machine"), "machine")
     assert "roles" not in stored and "max_agents" not in stored
-    assert stored["name"] == "machine"
+    assert names.valid(stored["name"])
     assert "ephemeral" not in stored
 
 
@@ -1389,19 +1407,16 @@ def test_an_overlong_beat_does_not_sleep_again(monkeypatch):
     sleep.assert_called_once_with(0, timeout=0)
 
 
-def test_run_resumes_registration_after_a_dropped_and_restored_redis(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    import fakeredis
+def test_run_resumes_registration_after_a_dropped_and_restored_redis(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
+    server = StoreServer()
     clients, sleeps, queued, now = [], [], [], [1000.0]
-    stream = f"{registry.key('machine')}:orders"
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: consumer.poll())
+    stream = f"{registry.key('machine')}:commands"
 
     def connect():
         assert len(clients) < 3
-        clients.append(fakeredis.FakeRedis(server=server, decode_responses=True))
+        clients.append(StoreDouble(server))
         return clients[-1], clients[-1]
 
     def backoff(seconds):
@@ -1429,8 +1444,8 @@ def test_run_resumes_registration_after_a_dropped_and_restored_redis(
     assert sleeps == [1, 2]
     assert len(clients) == 3
     assert registry.show(clients[-1], "machine")["heartbeat_at"] == 2000000
+    assert len(queued) == 1
     assert clients[-1].xlen(stream) == 0
-    assert f"hive machine dropped launch order {queued[0]}: invalid_order\n" in capsys.readouterr().err
 
 
 def test_run_backoff_is_capped_and_restarts_after_a_good_beat_and_wait(
@@ -1575,9 +1590,9 @@ def _stall_run(
 def test_a_stalled_beat_socket_reconnects_and_beats_within_one_beat_interval(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], stalled: Callable[[], Any]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    healthy = fakeredis.FakeRedis(decode_responses=True)
+    healthy = StoreDouble()
     clients, beaten_at = [], []
 
     def connect():
@@ -1608,9 +1623,9 @@ def test_a_stalled_wait_socket_never_holds_a_beat(
 ) -> None:
     import time
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    healthy = fakeredis.FakeRedis(decode_responses=True)
+    healthy = StoreDouble()
     beats, waiters = [], []
 
     def connect():
@@ -1639,11 +1654,10 @@ def test_a_wait_that_never_wakes_returns_within_its_bound_and_beats_again(
     import time
     from types import SimpleNamespace
 
-    import fakeredis
-
     from scripts.scheduler import process_timer
+    from tests.store_double import StoreDouble
 
-    silent = fakeredis.FakeRedis(decode_responses=True)
+    silent = StoreDouble()
     clock, beats, waits = [0.0], [], []
 
     def monotonic():
@@ -1878,6 +1892,24 @@ def test_snapshot_missing_windows_bad_records_and_newer_cache(monkeypatch, tmp_p
     assert at == 0.5
     assert result.five_hour == balancer.QuotaWindow()
     assert result.seven_day == balancer.QuotaWindow()
+
+
+@pytest.mark.feature("quota-refreshed-notice")
+def test_a_repainted_status_line_never_renews_the_reading_the_hive_reports(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.setattr(daemon.account_sessions, "live_sessions", lambda: {1: "one"})
+    monkeypatch.setattr(daemon.broadcast, "_load_sessions", lambda: {"idle": {"pid": 1}})
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    for now, api_ms, expected in ((100.0, 5, 100.0), (900.0, 5, 100.0), (950.0, 6, 950.0)):
+        monkeypatch.setattr(quota_usage.time, "time", lambda now=now: now)
+        limits = {"seven_day": {"used_percentage": 57, "resets_at": 9000}}
+        quota_usage.record_rate_limits("idle", limits, {}, api_ms)
+        observed: dict[str, Any] = {}
+        daemon._claude_snapshots(observed)
+        assert observed["one"][0] == expected
 
 
 def test_api_fields_empty_login_and_zero_sessions(observations, monkeypatch):
@@ -2267,8 +2299,6 @@ def test_beat_publishes_what_this_hive_sees_of_its_own_executions(redis, monkeyp
     herdr.observe.return_value = PaneObservation("idle", typed="half")
     herdr.reported.return_value = True
     consumer = Mock(runtime=Mock(herdr=herdr))
-    launched = Mock()
-    monkeypatch.setattr(daemon.dispatch, "poll", launched)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: consumer)
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
@@ -2305,7 +2335,6 @@ def test_beat_publishes_what_this_hive_sees_of_its_own_executions(redis, monkeyp
         },
     }
     assert redis.ttl(reports.key("machine")) == 45
-    launched.assert_called_once_with(consumer)
     consumer.poll_commands.assert_called_once_with()
 
 
@@ -2315,7 +2344,6 @@ def test_a_hive_with_no_executions_reports_names_without_asking_herdr_more(redis
 
     herdr = Mock()
     herdr.live_names.return_value = set()
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: Mock(runtime=Mock(herdr=herdr)))
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
@@ -2498,7 +2526,6 @@ def test_each_beat_closes_dead_tabs_against_the_reported_live_names(redis, monke
 
     herdr = Mock()
     herdr.live_names.return_value = {"engineer@323133-2505"}
-    monkeypatch.setattr(daemon.dispatch, "poll", lambda consumer: None)
     monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: Mock(runtime=Mock(herdr=herdr)))
     monkeypatch.setattr(
         daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}

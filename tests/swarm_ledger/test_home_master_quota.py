@@ -82,7 +82,80 @@ def monitor_rows(browser: Any, masters: list[dict[str, str]] | None) -> tuple[li
         ),
     ],
 )
+@pytest.mark.browser
 def test_home_shows_the_front_door_master_quota_from_the_monitor_read(
     browser: Any, masters: list[dict[str, str]] | None, rows: list[list[str]]
 ) -> None:
     assert monitor_rows(browser, masters) == (rows, "ellipsis")
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+@pytest.mark.parametrize(
+    ("age_ms", "stale", "tip"), [(4000, "no", ""), (45000, "yes", "These figures were read 45 seconds ago")]
+)
+@pytest.mark.browser
+def test_home_shows_the_stored_rows_with_their_age_and_dims_an_old_reading(
+    browser: Any, age_ms: int, stale: str, tip: str
+) -> None:
+    reply = {"data": MONITOR, "age_ms": age_ms, "revision": "r"}
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": 1920, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json=reply))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale]')")
+        agents = page.text_content(".monitor .fm[data-key=agents] dd")
+        shown = page.eval_on_selector(".monitor", "el => [el.dataset.stale, el.dataset.tip]")
+        page.close()
+    assert agents == "1"
+    assert shown == [stale, tip]
+
+
+AGENTS_JS = """els => els.map(el => {
+  const dd = el.querySelector('dd');
+  return [dd.textContent.trim(), dd.children.length, el.querySelector('[data-tip]') !== null];
+})"""
+
+
+@pytest.mark.feature("monitor-running-beside-starting")
+@pytest.mark.parametrize("width", [1920, 1000, 375])
+@pytest.mark.parametrize("starting", [3, 0, None])
+@pytest.mark.browser
+def test_home_shows_only_the_running_figure_with_no_plus_sign_beside_a_hive_or_the_agents_total(
+    browser: Any, starting: int | None, width: int
+) -> None:
+    agents: dict[str, Any] = {"total": 2, "of": 1, "claude": 1, "codex": 1}
+    row: dict[str, Any] = {"name": "swarm-hive-003", "agents": 2}
+    if starting is not None:
+        agents["starting"] = row["starting"] = starting
+    data = {**MONITOR, "agents": agents, "hives": {"live": 1, "measured": 0, "rows": [row]}}
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": width, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json={"data": data, "age_ms": 0, "revision": "r"}))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale=no]')")
+        rows = page.eval_on_selector_all(".monitor .fm[data-key=agents], .monitor .fm[data-hive]", AGENTS_JS)
+        page.close()
+    assert rows == [["2", 0, False], ["2", 0, False]]
+
+
+@pytest.mark.feature("hive-names-on-page")
+@pytest.mark.parametrize("width", [1920, 375])
+@pytest.mark.browser
+def test_home_lists_each_hive_of_the_monitor_by_name_and_shows_no_id(browser: Any, width: int) -> None:
+    from tests.swarm_ledger.test_api_monitor import ROOT, Store, ports_for, seat, viewed
+
+    coded, stray = "06db8fa06259f56a", "0e6c139894bc3d24"
+    seats = {"one": [seat("engineer@1", hive=coded), seat("engineer@2", hive=stray)]}
+    hives = [ROOT, {"id": coded, "name": "hive-jr63", "ui": "no", "live": True}]
+    data = viewed(Store({"one": "running"}, seats), *ports_for(hives, {}))
+    with listed(), served(server) as base:
+        page = browser.new_page(viewport={"width": width, "height": 1080})
+        page.route("**/api/v1/monitor", lambda route: route.fulfill(json={"data": data, "age_ms": 0, "revision": "r"}))
+        page.goto(base + "/")
+        page.wait_for_function("() => document.querySelector('.monitor[data-stale=no]')")
+        names = page.eval_on_selector_all(".monitor .fm[data-hive] dt", "els => els.map(el => el.textContent)")
+        shown = page.eval_on_selector("body", "el => el.outerHTML")
+        page.close()
+    assert names == ["swarm-master", "hive-jr63", "unnamed hive"]
+    assert coded not in shown
+    assert stray not in shown

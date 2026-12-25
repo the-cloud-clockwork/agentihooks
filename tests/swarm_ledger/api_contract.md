@@ -14,6 +14,7 @@ All routes retain the host check. Ledger resources authenticate the stored opera
 | Swarm controls and agents, history, findings, transfers, handoffs, gates | GET `/swarm`, GET `/swarm/{key}` | Bounded control metadata with `collections` and non list `parts` names; each named key reads only its own published value and live derivation; lists retain cursor pagination and objects return data with revision |
 | Summary sections | GET `/sections/{name}` | Priorities, questions, notes, chat, artifacts, artifact_trash, sources and plans use offset and limit pages with data, revision, total and next_offset; marks, phase_status and meta return data with revision. Each uses its own stored dependencies and cache. Unknown names return 404; a failed source returns 503 section_unavailable naming only its part. Meta retains scalar fields, section counts and bounded metadata. The aggregate summary remains compatible |
 | Layout | GET/PUT `/api/v1/layout` | Schema checked row sizes; bounded saved resource |
+| Registered fresh session checks | GET `/api/v1/fresh-checks` | The check names of the serving package under `data`; no credential |
 | Bin delete and restore, archive, active check | POST `/api/v1/bin/actions` | Schema checked action and slug; acknowledgment |
 | Start, pause, stop, stop now, close, reopen, set, terminate, verdict, restore decision, lift, quota refresh, Doctor start and stop | POST `/swarm/actions` | Central control schema plus existing domain validation; acknowledgment |
 | Media and artifact upload | POST `/uploads/media`, POST `/uploads/artifacts` | Schema checked length, content type and artifact name; existing binary validation; file descriptor |
@@ -36,7 +37,7 @@ All domain mutations use POST or PUT `/operations`. The envelope has a transport
 | Membership | join, leave, agent_rename; ack needs no guard because it only raises the caller's handled revision | Members |
 | Agent state | claim, set, add_item, retext, gate_bypass, gate_lift | Named item, list or metadata |
 | Tasks | task_add, task_update, task_rank, task_group, task_ungroup | Named task or tasks collection; task_add needs no guard because the locked apply refuses an id already in use, so adds of different ids never conflict |
-| Phases | phase_add, phase_update, phase_review, phase_append | Phases collection or named phase |
+| Phases | phase_add, phase_update, phase_append | Phases collection or named phase |
 | Decisions | priority, priority_clear, notification_clear, relay, answer, verdict | Priority or notification collection, or named item |
 | Ledger lifecycle | title_set, overview_set, summary_set, close, reopen, size_set, source_add, watchdog_copy | Metadata, sources or the watchdog copy |
 | Artifacts | artifact_add, artifact_delete, artifact_restore, artifact_purge | Artifacts |

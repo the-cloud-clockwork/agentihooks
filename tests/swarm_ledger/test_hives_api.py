@@ -21,14 +21,13 @@ class Headers(dict):
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
-
     from scripts.hive import registry
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_ledger.api import hives
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(hives, "time", SimpleNamespace(time=lambda: NOW_MS / 1000))
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "agentihooks", 1, 1))
     for hive_id, ui, beat in (("desk", "yes", NOW_MS - 1000), ("pod", "no", NOW_MS - registry.LIVE_MS - 1)):
         record = registry._default(hive_id)
@@ -152,12 +151,27 @@ def test_a_hive_named_by_its_id_shows_its_member_name_and_a_set_name_wins(store)
     store.redis.hset(f"{auth.PREFIX}:member:desk", mapping={"name": "workstation"})
     store.redis.hset(f"{auth.PREFIX}:member:pod", mapping={"name": "anton pod"})
     reply = dispatch(request("GET", token=None, slug=None), store)
-    assert [(hive["id"], hive["name"]) for hive in reply["data"]] == [("desk", "swarm-master"), ("pod", "anton pod")]
+    assert [(hive["id"], hive["name"]) for hive in reply["data"]] == [("desk", "workstation"), ("pod", "anton pod")]
     store.redis.hset(registry.key("pod"), "name", "Pod one")
     assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "Pod one"
     store.redis.delete(f"{auth.PREFIX}:member:pod")
     store.redis.hdel(registry.key("pod"), "name")
-    assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "pod"
+    assert dispatch(request("GET", token=None, slug=None), store)["data"][1]["name"] == "unnamed hive"
+
+
+@pytest.mark.feature("hive-names-on-page")
+def test_a_refused_setting_names_the_hive_and_not_its_id(store: "RedisStore", monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import registry
+
+    coded = "06db8fa06259f56a"
+    registry.update(store.redis, coded, ["name=hive-jr63"])
+
+    def refused(client: object, hive_id: str, pairs: list[str]) -> None:
+        raise registry.HiveError(f"hive {hive_id} is full")
+
+    monkeypatch.setattr(registry, "update", refused)
+    asked = request("PATCH", f"/api/v1/hives/{coded}", {"max_agents": 5})
+    assert refusal(asked, store) == (400, "schema_invalid", "hive-jr63 is full")
 
 
 def test_a_hive_that_beat_at_this_moment_is_listed_as_live(store):
@@ -210,18 +224,21 @@ def test_a_finished_master_or_one_without_a_hive_is_not_shown(store):
 def test_the_operator_writes_settings_through_the_hive_registry(store):
     from scripts.hive import registry
 
-    body = {"name": "Desk", "excluded": ["qa"], "prefer": {"eng": 2, "ci": 1}, "max_agents": 6}
+    body = {"name": "hive-jr63", "excluded": ["qa"], "prefer": {"eng": 2, "ci": 1}, "max_agents": 6}
     reply = dispatch(request("PATCH", "/api/v1/hives/desk", body), store)
     stored = registry.show(store.redis, "desk")
     assert (stored["name"], stored["excluded"], stored["prefer"], stored["max_agents"]) == (
-        registry.MASTER_NAME,
+        "hive-jr63",
         ["qa"],
         {"eng": 2, "ci": 1},
         6,
     )
-    assert reply["data"]["name"] == registry.MASTER_NAME
-    dispatch(request("PATCH", "/api/v1/hives/pod", {"name": "Pod one"}), store)
-    assert registry.show(store.redis, "pod")["name"] == "Pod one"
+    assert reply["data"]["name"] == "hive-jr63"
+    dispatch(request("PATCH", "/api/v1/hives/pod", {"name": "hive-kt42"}), store)
+    assert registry.show(store.redis, "pod")["name"] == "hive-kt42"
+    status, code, message = refusal(request("PATCH", "/api/v1/hives/pod", {"name": "swarm-hive-009"}), store)
+    assert (status, code) == (400, "schema_invalid")
+    assert "'swarm-hive-009' is not a hive name" in message
     assert reply["data"]["master"] == {"slug": "sw", "name": store.agents("sw")[0].name}
 
 
@@ -275,7 +292,7 @@ def test_an_unreadable_hive_record_answers_storage_error(store, method, path, pa
     from scripts.hive import registry
 
     store.redis.hset(registry.key("pod"), "max_agents", "many")
-    expected = (503, "storage_error", "hive pod holds an unreadable max_agents: 'many'")
+    expected = (503, "storage_error", "unnamed hive holds an unreadable max_agents: 'many'")
     assert refusal(request(method, path, payload), store) == expected
 
 

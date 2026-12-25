@@ -21,6 +21,29 @@ The dispatcher, agent registry, standalone daemon and its installer, OAuth serve
 tools, summary synthesis and session restore are retired. `extract` refuses them even where they share a module
 with search code.
 
+## Long events
+
+An event longer than one chunk is indexed whole, in pieces. The bounds are the `turn-v2` policy,
+`hooks.memory.chunking.DEFAULT_POLICY`:
+
+| Bound | Value |
+|---|---|
+| Longest piece | 2,000 characters |
+| Overlap of two neighbouring pieces | 200 characters, so a word or phrase up to that length is whole in one of them |
+| Most characters indexed of one event | 200,000, at most 111 pieces |
+
+Above 200,000 characters the start and the end of the event are indexed, half each, and the middle is not. A tool
+call and its result share their chunks, and each has its own 200,000, so the pair has at most 223 pieces. The archive
+keeps every event whole; `session_records` reads it through the citation of a result.
+
+Every piece names the same events and carries its number in `piece`. Search matches, counts and ranks events, not
+pieces: phrases and terms may sit in different pieces, the answer names the event once and shows its best piece, and
+`context` skips the other pieces. `truncated` and `omitted_chars` say how much of the event the shown piece leaves out.
+
+`turn-v1` indexed only the first 2,000 characters of an event. Its stored chunks stay searchable until the session's
+`turn-v2` generation is built, validated and activated; activating `turn-v1` again is the rollback. The new default
+does not rebuild a session by itself.
+
 ## Decisions
 
 | Decision | Meaning |
@@ -61,7 +84,7 @@ with search code.
 | antoncore ArgoCD application, chart, ingress and image updater | deployment | remove | standalone daemon |
 | antoncore agent chart environment service URLs | deployment | remove | dispatcher |
 | antoncore LiteLLM unit and gateway MCP grants | deployment | replace | the session tools registered by `hooks.mcp.sessions` |
-| antoncore backup of the legacy session databases | ingestion | replace | `hooks.memory.importer` reads the historical data; the databases stay read only until imported |
+| antoncore backup of the legacy session databases | ingestion | replace | `hooks.memory.legacy_backfill` reads the historical data; the databases stay read only until imported |
 | agentibrain reasoner feedback dispatch hint | brain extraction | remove | dispatcher |
 | agentibrain keeper MCP tool permission | brain extraction | replace | the session tools registered by `hooks.mcp.sessions` |
 | agentibrain keeper dispatch service URL | brain extraction | remove | dispatcher |
@@ -78,4 +101,4 @@ different entry at a stale revision is refused.
 ## Rollback
 
 Leave `AGENTIHOOKS_SESSION_ALIASES` unset until a mapping has been validated against its callers. The legacy session
-databases are authoritative history, not a cache: keep them until `hooks.memory.importer` has read them.
+databases are authoritative history, not a cache: keep them until `hooks.memory.legacy_backfill` has read them.

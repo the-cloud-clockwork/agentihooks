@@ -19,9 +19,9 @@ live = _authority_live
 
 @pytest.fixture
 def hive():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     grant = auth.mint(redis, "member", "redis://localhost:6379/0")
     store = RedisStore(redis)
     store.names.adopt(SLUG, "323133", "", "")

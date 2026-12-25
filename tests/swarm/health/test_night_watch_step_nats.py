@@ -33,7 +33,6 @@ STATE_FILES = (
     *shares("tests/swarm/test_night_watch.py", 8),
     "tests/swarm/test_night_watch_budget.py",
     "tests/swarm/test_night_watch_drill.py",
-    "tests/swarm/test_night_watch_reads.py",
     "tests/swarm/health/test_night_watch_decisions.py",
     "tests/tick/steps/test_master_revive.py",
     "tests/tick/steps/test_night_watch.py",
@@ -56,7 +55,9 @@ def client(request: pytest.FixtureRequest) -> Iterator[Any]:
     import fakeredis
 
     if request.param == "redis":
-        yield fakeredis.FakeRedis(decode_responses=True)
+        fake = fakeredis.FakeRedis(decode_responses=True)
+        fake.ping()
+        yield fake
         return
     with opened(request.getfixturevalue("url"), f"night-{abs(hash(request.node.name))}") as records:
         yield records

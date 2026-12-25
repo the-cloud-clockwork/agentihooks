@@ -1,0 +1,14 @@
+{
+  "id": "nested-step-records-one-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "A tick step stores the records of the timed calls inside it, those of deeper and fanned out calls included, in one write with its own record; a timed call that outlives its step or has none stores its own.",
+  "seam": "timing.step and timing.append_step",
+  "tests": [
+    "tests/swarm/test_nested_step_records.py::test_the_timed_calls_inside_a_step_are_stored_in_one_write_with_it",
+    "tests/swarm/test_nested_step_records.py::test_timed_calls_of_deeper_and_fanned_out_work_are_stored_with_the_step_around_them",
+    "tests/swarm/test_nested_step_records.py::test_a_timed_call_that_ends_after_its_step_or_has_none_is_stored_by_itself",
+    "tests/swarm/test_nested_step_records.py::test_a_timed_call_of_another_swarm_is_stored_under_its_own",
+    "tests/swarm/test_nested_step_records.py::test_a_step_that_failed_stores_the_timed_calls_it_made"
+  ]
+}

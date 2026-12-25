@@ -4,11 +4,12 @@ from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
-from scripts.swarm import expert_seat
+from scripts.swarm import expert_seat, launch_lines
 from scripts.tick import registry
 from scripts.tick.step import Lane
-from scripts.tick.steps import CallStep, pass_domains
+from scripts.tick.steps import pass_domains
 from scripts.tick.steps.host import held
+from scripts.tick.steps.tasks import WriteStep
 
 SEAT: Any = SimpleNamespace(expert_seat=expert_seat)
 
@@ -26,13 +27,13 @@ def _expert_seats(cli: Any, get: Callable[[str], Any]) -> list[str]:
 
 
 registry.register(
-    CallStep(
+    WriteStep(
         "expert seats",
         "dispatch seat",
-        held(_expert_seats),
+        held(launch_lines.launching(_expert_seats)),
+        writes=frozenset({launch_lines.domain(expert_seat.LANE)}),
         needs=frozenset({"drained resume", "reap"}),
         reads=pass_domains("config"),
-        writes=frozenset(),
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox", "runtime"}),
         feature="expert-seat-step",

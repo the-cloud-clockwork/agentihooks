@@ -1,14 +1,16 @@
 """Tests for SV2-IDX-05 session tools and citation ready record range expansion."""
 
+import inspect
 import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from hooks.mcp import sessions as mcp_sessions
-from hooks.memory import archive
+from hooks.memory import archive, revocation
 from hooks.memory import search as core
 from hooks.memory.api import records
 from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest
@@ -139,7 +141,7 @@ def test_a_missing_or_partial_citation_is_refused():
 def test_list_pages_every_visible_session_once(inputs, bank):
     first = bank.ask("session_list", body(inputs, limit=2))
     assert first["state"] == "answered" and first["tool"] == "session_list" and first["total"] == 3
-    assert sv2_idx05_cases.listed(bank, first) == ["lock", "kernel"] and first["next_cursor"].startswith("cursor-")
+    assert sv2_idx05_cases.listed(bank, first) == ["kernel", "lock"] and first["next_cursor"].startswith("cursor-")
     second = bank.ask("session_list", body(inputs, limit=2, cursor=first["next_cursor"]))
     assert sv2_idx05_cases.listed(bank, second) == ["readme"] and second["next_cursor"] is None
     assert first["operation_id"] == f"session_list:{digest(body(inputs, limit=2))[:16]}"
@@ -173,7 +175,7 @@ def test_a_session_with_two_sources_sums_both(inputs, bank):
 
 def test_list_hides_sessions_that_are_not_retained(inputs, bank):
     bank.revoke("readme", "restricted")
-    assert sv2_idx05_cases.listed(bank, bank.ask("session_list", body(inputs))) == ["lock", "kernel"]
+    assert sv2_idx05_cases.listed(bank, bank.ask("session_list", body(inputs))) == ["kernel", "lock"]
 
 
 def test_summary_reports_harness_projects_tasks_timestamps_and_sources(inputs, bank):
@@ -197,6 +199,103 @@ def test_get_narrowed_to_another_project_is_unavailable(inputs, bank):
     answer = bank.ask("session_get", body(inputs, session_uid=bank.uid("kernel"), projects=[inputs["project"]]))
     assert error(answer) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
     assert bank.counter(records.RESOLUTION_FAILURES) == 1
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_granted_project(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    [granted] = inputs["narrow_grant"]["projects"]
+    [owner] = set(inputs["grant"]["projects"]) - {granted}
+    sent = "swarm-fixture:claude:worker-c:owned-elsewhere"
+    item = {**inputs["sessions"][2], "session_uid": sent}
+    projects = {**inputs["grant"], "projects": [granted, owner]}
+    fields = {**session_inputs(inputs, item), "session_uid": sent, "owner": owner, "grant": projects}
+    session = Session(fields, bank.corpus.root)
+    session.batches = 900
+    assert session.append(item["turns"])["state"] == "committed"
+    session.build()
+    session.validate()
+    session.activate("current", 0)
+    uid = fields["session_uid"]
+    found = bank.ask("session_search", body(inputs, query="kernel feed"))["results"]
+    asked = {
+        "session_list": body(inputs),
+        "session_search": body(inputs, query="kernel feed"),
+        "session_get": body(inputs, session_uid=uid),
+        "session_records": body(inputs, citation=next(row["citation"] for row in found if row["session_uid"] == uid)),
+    }
+    assert set(asked) == {*records.TOOLS, *records.ALIASES.values()}
+    narrow = grant(inputs, narrow=True)
+    unavailable = {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
+    for name, request in asked.items():
+        shown, hidden = bank.ask(name, request), bank.ask(name, request, granted=narrow)
+        assert shown["state"] == "answered" and uid not in json.dumps(hidden), name
+        if name in ("session_list", "session_search"):
+            assert uid in json.dumps(shown) and hidden["state"] == "answered", name
+        else:
+            assert error(hidden) == unavailable, name
+    domain, propagator = inputs["grant"]["corpus"], revocation.Propagator(bank.corpus.catalog)
+    propagator.put_pack(domain, "held", {"text": "kernel feed"}, [uid])
+    propagator.put_lesson(domain, "held", "kernel feed", [uid])
+    reads = {
+        name: getattr(propagator, name)
+        for name, method in inspect.getmembers(revocation.Propagator, inspect.isfunction)
+        if not name.startswith("_") and "__mutmut_" not in name and "grant" in inspect.signature(method).parameters
+    }
+    assert set(reads) == {"pack", "lesson"}
+    for name, read in reads.items():
+        assert read(grant(inputs), domain, "held")["text"] == "kernel feed", name
+        refusals = []
+        for key in ("held", "missing"):
+            with pytest.raises(revocation.Withheld) as raised:
+                read(narrow, domain, key)
+            refusals.append(str(raised.value))
+        assert refusals == [revocation.WITHHELD] * 2, name
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_the_owner_finds_a_session_whose_events_name_no_project(inputs: dict[str, Any], bank: Bank) -> None:
+    cited = sv2_idx05_cases.unnamed(bank)
+    answers = sv2_idx05_cases.reads(bank, cited)
+    assert {name: answer["state"] for name, answer in answers.items()} == dict.fromkeys(answers, "answered")
+    assert sv2_idx05_cases.finds(answers, cited) and answers["session_list"]["total"] == 4
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_session_naming_no_project_is_listed_only_where_its_owner_is_asked(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    uid = sv2_idx05_cases.unnamed(bank)["session_uid"]
+    [other] = inputs["narrow_grant"]["projects"]
+    totals = [
+        bank.ask("session_list", body(inputs, projects=[project]))["total"] for project in (inputs["project"], other)
+    ]
+    assert totals == [3, 1]
+    assert bank.ask("session_get", body(inputs, session_uid=uid, projects=[inputs["project"]]))["state"] == "answered"
+    narrowed = bank.ask("session_get", body(inputs, session_uid=uid, projects=[other]))
+    assert error(narrowed) == {"class": "evidence_unavailable", "retry": "never", "detail": records.UNAVAILABLE}
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_stranger_learns_nothing_of_a_session_whose_events_name_no_project(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    stranger = grant(inputs, narrow=True)
+    before = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING, stranger)
+    cited = sv2_idx05_cases.unnamed(bank)
+    assert before["session_list"]["total"] == 1
+    assert sv2_idx05_cases.reads(bank, cited, stranger) == before
+
+
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_an_event_of_a_project_outside_the_grant_hides_the_session_from_its_owner(
+    inputs: dict[str, Any], bank: Bank
+) -> None:
+    before = sv2_idx05_cases.reads(bank, sv2_idx05_cases.MISSING)
+    cited = sv2_idx05_cases.unnamed(bank, "github.com/the-cloud-clockwork/antoncore-private")
+    assert before["session_list"]["total"] == 3
+    assert sv2_idx05_cases.reads(bank, cited) == before
 
 
 @pytest.mark.parametrize(
@@ -486,7 +585,7 @@ def test_listed_sessions_carry_the_same_summary_as_get(inputs, bank):
     for session in listed:
         got = bank.ask("session_get", body(inputs, session_uid=session["session_uid"]))["session"]
         assert session == got and session["events"] > 0
-    assert [session["task_ids"] for session in listed] == [["fixture-lock"], [], ["fixture-readme"]]
+    assert [session["task_ids"] for session in listed] == [[], ["fixture-lock"], ["fixture-readme"]]
 
 
 def test_list_and_records_defaults_page_at_their_constants(inputs, bank, monkeypatch):
@@ -573,9 +672,9 @@ def served(inputs, tmp_path, monkeypatch):
     functions = {}
 
     class Server:
-        def tool(self, name=None):
+        def tool(self, name=None, **_options: object):
             def register(function):
-                functions[name or function.__name__] = function
+                functions[name or function.__name__] = inspect.unwrap(function)
                 return function
 
             return register

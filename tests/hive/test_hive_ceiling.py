@@ -89,9 +89,9 @@ def test_a_reading_without_agents_counts_none_running() -> None:
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.mark.feature("hive-agent-ceiling")

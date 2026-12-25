@@ -19,7 +19,7 @@ from tests.hive.test_nats_grant import signer as signer
 def test_scoped_member_send_selects_swarm_before_state_and_only_falls_back_on_failure(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], fails: bool
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setenv("AGENTIHOOKS_BUS_SCOPED", "1")
@@ -35,7 +35,7 @@ def test_scoped_member_send_selects_swarm_before_state_and_only_falls_back_on_fa
     original_publish = own.events.publish
     publish = Mock(side_effect=OSError("bus unavailable") if fails else original_publish)
     monkeypatch.setattr(own.events, "publish", publish)
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     assert store.world == "member"
     try:
         item = store.send("alice", "eng-1@swarm", "work")
@@ -59,7 +59,7 @@ def test_scoped_member_send_selects_swarm_before_state_and_only_falls_back_on_fa
 def test_scoped_nats_member_sends_without_root_state_or_redis_fallback(
     hub: Bus, signer: Signer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setenv("AGENTIHOOKS_BUS_SCOPED", "1")
@@ -73,7 +73,7 @@ def test_scoped_nats_member_sends_without_root_state_or_redis_fallback(
     client = cast(Bus, member(signer))
     publisher = bus.SeatPublisher(lambda: client)
     monkeypatch.setattr(bus, "_publisher", lambda config: publisher)
-    store = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    store = InboxStore(StoreDouble())
     assert store.world == "m1"
     try:
         item = store.send("alice", address, "work")

@@ -4,7 +4,7 @@ import pytest
 
 from scripts.swarm.commands import hive_id
 from scripts.swarm.ledger_client import LedgerRefused
-from scripts.swarm.store import EVENTS_ENGINE, MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import EVENTS_ENGINE, MASTER, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import MASTER_DOWN, STARTUP_GRACE_MS, Placed, SpawnError, tick
 from tests.helpers.seat import Launched, seat_launched, seat_owner
 from tests.swarm.ledger_items import LedgerItems
@@ -237,9 +237,9 @@ class FakeRuntime:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -372,53 +372,6 @@ def test_a_failed_spawn_of_any_kind_reopens_the_task(store, runtime):
     ledger = tasks(("t1", "eng"))
     tick("sw", store, ledger, runtime, now_ms=1_000)
     assert ledger.rows["t1"]["state"] == "open" and store.claimant("sw", "t1") is None and workers(store) == []
-
-
-class HiveAcks(FakeRuntime):
-    def __init__(self, fail=()):
-        super().__init__()
-        self.ordered, self.collected, self.acked, self.failing, self.broken = [], [], set(), set(fail), set()
-        self.refused, self.collected_slugs, self.conflicted = set(), set(), set()
-        self.expired, self.expire_broken, self.kept = [], {}, set()
-
-    def expire(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        assert (config.slug, task) == ("sw", {"id": task["id"], "seat": task["seat"], ACK_LATER: True})
-        assert task["seat"].startswith(f"{lane}-")
-        self.expired.append(name)
-        if name in self.expire_broken:
-            raise self.expire_broken[name]
-        if name in self.kept:
-            return False
-
-    def spawn(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        if lane == MASTER:
-            return super().spawn(config, lane, name, task)
-        assert task[ACK_LATER] is True
-        if task["id"] in self.refused:
-            raise SpawnError("hive refused the order", "refused")
-        self.ordered.append(name)
-        raise SpawnError("hive launch ordered, waiting for its acknowledgement", "pending")
-
-    def collect(self, config, lane, name, task):
-        from scripts.swarm.tick import ACK_LATER
-
-        assert task[ACK_LATER] is True
-        assert task["seat"].startswith(f"{lane}-")
-        self.collected.append(name)
-        self.collected_slugs.add(config.slug)
-        if name in self.broken:
-            raise ConnectionError("redis went away")
-        if name in self.conflicted:
-            raise SwarmError("hive launch acknowledgement does not match the live execution")
-        if name in self.failing:
-            raise SpawnError("hive launch failed: prompt", "refused", pane_id=f"pane-{name}")
-        if name not in self.acked:
-            raise SpawnError("hive launch ordered, waiting for its acknowledgement", "pending")
-        return super().spawn(config, lane, name, task)
 
 
 def _slow_launches(monkeypatch, runtime, seconds):
@@ -963,7 +916,7 @@ def test_closed_doctor_stays_stopped_and_withdraws_its_wake_message(store, monke
     assert inbox.pending_items("master@sw") == []
 
 
-def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monkeypatch):
+def test_a_newly_open_phase_without_tasks_is_told_to_the_master_on_the_same_tick(store, monkeypatch):
     from scripts.inbox.store import InboxStore
     from scripts.swarm import phases
     from scripts.swarm.tick import run_group
@@ -971,12 +924,9 @@ def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monk
 
     ledger = FakeLedger([{"id": "t1", "phase": "p1", "state": "done"}])
     ledger.phases = [
-        {"id": "p1", "title": "First", "planning": "manual"},
-        {"id": "p2", "title": "Next", "planning": "auto", "depends_on": ["p1"]},
+        {"id": "p1", "title": "First"},
+        {"id": "p2", "title": "Next", "depends_on": ["p1"]},
     ]
-    ledger.add_task = lambda slug, row, by: ledger.rows.update(
-        {row["task"]: {**row, "id": row["task"], "state": "open"}}
-    )
     monkeypatch.setattr(
         ledger, "set_phase", lambda slug, phase_id, done, status: ledger.phases[0].update(done=done), raising=False
     )
@@ -984,9 +934,8 @@ def test_newly_open_phase_sends_its_planning_notice_on_the_same_tick(store, monk
     inbox = InboxStore(store.redis)
     passing = {"store": store, "slug": "sw", "runtime": None, "box": PassBox(), "ledger": ledger}
     actions = run_group("wrapper phases", **passing, inbox=inbox, doc=ledger.state("sw"))
-    assert "phase p1 ticked" in actions and "queued plan-p2 for phase p2" in actions
-    assert ledger.rows["plan-p2"]["phase"] == "p2"
-    assert any("phase p2 Next needs a plan" in item.text for item in inbox.inbox("master@sw"))
+    assert "phase p1 ticked" in actions and "told master@sw: plan-unplanned:p2" in actions
+    assert any(item.text.startswith("Phase p2 Next has no tasks") for item in inbox.inbox("master@sw"))
 
 
 def test_a_dead_master_is_respawned(store):

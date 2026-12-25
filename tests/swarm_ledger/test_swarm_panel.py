@@ -83,11 +83,10 @@ class SwarmPanel(unittest.TestCase):
             return exc.code, exc.read().decode()
 
     def live_store(self):
-        import fakeredis
-
         from scripts.swarm.store import RedisStore, SwarmConfig
+        from tests.store_double import StoreDouble
 
-        store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        store = RedisStore(StoreDouble())
         store.create(SwarmConfig(SLUG, "/repo", 2, 1))
         from scripts.swarm import commands
 
@@ -131,11 +130,10 @@ class SwarmPanel(unittest.TestCase):
         run.assert_not_called()
 
     def test_endpoint_is_404_when_the_slug_has_no_swarm(self):
-        import fakeredis
-
         from scripts.swarm.store import RedisStore
+        from tests.store_double import StoreDouble
 
-        empty = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        empty = RedisStore(StoreDouble())
         with patch.object(server, "swarm_store", return_value=empty):
             code, _ = self.get()
         self.assertEqual(code, 404)
@@ -183,12 +181,11 @@ class SwarmPanel(unittest.TestCase):
         )
 
     def test_swarm_models_caches_in_the_swarm_redis(self):
-        import fakeredis
-
         from scripts.swarm import model_catalog
         from scripts.swarm.store import RedisStore
+        from tests.store_double import StoreDouble
 
-        store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+        store = RedisStore(StoreDouble())
         reads = []
         readers = {"claude": lambda environ: reads.append("claude") or [{"model": "opus"}], "codex": lambda e: []}
         with (

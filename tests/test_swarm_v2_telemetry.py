@@ -56,9 +56,9 @@ class Transport:
 
 @pytest.fixture
 def store(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
     monkeypatch.setattr("time.time", lambda: NOW / 1000)
     monkeypatch.setattr(lease, "now_ms", lambda given: 0 if given is None else NOW)

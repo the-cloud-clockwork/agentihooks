@@ -72,25 +72,10 @@ else
   worker_image=localhost:5001/worker-base:dev
   docker buildx build -f docker/swarm-node/Dockerfile --output "type=image,name=$worker_image,push=true,unpack=false" .
 fi
-hive_layers=()
-if [[ -n ${HIVE_LAYER_CACHE:-} ]]; then
-  if [[ -f $HIVE_LAYER_CACHE/index.json ]]; then
-    hive_layers+=(--cache-from "type=local,src=$HIVE_LAYER_CACHE")
-  fi
-  if [[ ${HIVE_LAYER_CACHE_HIT:-} != true ]]; then
-    hive_layers+=(--cache-to "type=local,dest=$HIVE_LAYER_CACHE.next,mode=max,compression=uncompressed")
-  fi
-fi
 docker buildx build -f deploy/worker/Dockerfile --build-arg WORKER_IMAGE="$worker_image" --build-arg AGENTIHOOKS_REF="${AGENTIHOOKS_REF:-dev}" \
-  --build-arg AGENTIHOOKS_SOURCE=local "${hive_layers[@]}" --output "type=image,name=$image,push=true,unpack=false" .
+  --build-arg AGENTIHOOKS_SOURCE=local --build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}" --output "type=image,name=$image,push=true,unpack=false" .
 docker buildx imagetools inspect "$image" > "$out/image.txt"
 printf 'worker_hive_image_build_seconds=%s\nworker_base=%s\n' "$((SECONDS - build_started))" "$worker_base" | tee "$out/build.txt"
-if [[ -n ${HIVE_LAYER_CACHE:-} && -d $HIVE_LAYER_CACHE.next ]]; then
-  if [[ -d $HIVE_LAYER_CACHE ]]; then
-    rm -r -- "${HIVE_LAYER_CACHE:?}"
-  fi
-  mv "$HIVE_LAYER_CACHE.next" "$HIVE_LAYER_CACHE"
-fi
 wait "$cluster_pid"
 in_pod() {
   kubectl run "$1" --image="$image" --restart=Never --attach --rm --quiet --pod-running-timeout=120s --overrides="$(python3 -c '
@@ -107,7 +92,7 @@ print(json.dumps({"spec": spec}))
 }
 in_pod init 'agentihooks init --profile engineer && grep -qx "<!-- profile: engineer -->" "$HOME/.claude/CLAUDE.md"' tmpfs &
 init_pid=$!
-in_pod tools 'claude --version && codex --version && herdr --version && git --version && vim --version && bash /usr/local/bin/wt.sh root && node --version && npm --version && uv --version && gh --version && test "$(gws --version | head -1)" = "gws 0.22.5" && ruff --version && test "$(getent passwd worker | cut -d: -f7)" = /bin/bash && test "$(npm config get prefix)" = "$HOME/.local" && [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] && test "$(command -v agentihooks)" = /opt/venv/bin/agentihooks && agentihooks hive --help' &
+in_pod tools 'claude --version && codex --version && herdr --version && git --version && vim --version && bash /usr/local/bin/wt.sh root && node --version && npm --version && uv --version && gh --version && test "$(gws --version | head -1)" = "gws 0.22.5" && test "$(stat -c "%a %u" /usr/local/libexec/gws)" = "711 0" && ruff --version && test "$(getent passwd worker | cut -d: -f7)" = /bin/bash && test "$(npm config get prefix)" = "$HOME/.local" && [[ ":$PATH:" == *":$HOME/.local/bin:"* ]] && test "$(command -v agentihooks)" = /opt/venv/bin/agentihooks && agentihooks hive --help && cd /opt/venv/lib/python3.12/site-packages && ls -d agentihooks-*.dist-info >&2 && test "$(echo agentihooks-*.dist-info)" = "agentihooks-'"${AGENTIHOOKS_VERSION:-0.0.0}"'.dist-info"' &
 tools_pid=$!
 in_pod browser 'cd "$(mktemp -d)" && npm install --no-save --no-audit --no-fund playwright@1.65.0 >/dev/null && npx playwright install --only-shell chromium >/dev/null && node -e "const {chromium} = require(\"playwright\"); (async () => { const browser = await chromium.launch(); const page = await browser.newPage({viewport: {width: 1920, height: 1080}}); await page.goto(\"about:blank\"); const size = await page.evaluate(() => [innerWidth, innerHeight].join(\" by \")); await browser.close(); if (size !== \"1920 by 1080\") throw new Error(size); console.log(\"headless browser loaded about:blank at \" + size); })().catch((error) => { console.error(error); process.exit(1); });"' &
 browser_pid=$!
@@ -163,6 +148,7 @@ wait "$tools_pid"
 wait "$browser_pid"
 sha256sum -c deploy/helm/agentihooks-swarm-deps.sha256
 helm template proof deploy/helm/agentihooks-swarm --show-only templates/worker-hive.yaml \
+  --set redis.url=redis://hive-redis:6379/0 \
   --set workers.replicas=1 --set workers.maxAgents=1 --set workers.drainSeconds=120 --set workers.image.repository=localhost:5001/agentihooks-hive-worker \
   --set workers.image.pullPolicy=IfNotPresent --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \
   --set workers.caSecret.name=hive-tls --set workers.caSecret.key=cert.pem | kubectl apply -f -
@@ -242,6 +228,7 @@ elif os.environ['STEP'] == 'draining':
         raise AssertionError('the preStop did not mark the hive draining')
 else:
     store.drop_agent('drain-proof', os.environ['NAME'])
+    store.redis.srem(f'{PREFIX}:index', 'drain-proof')
 PY
 }
 held="$(hold_agent start)"
@@ -272,3 +259,6 @@ replacement_member="$(member_id "$replacement")"
 prove_worker "$replacement_member" | tee "$out/replacement.txt"
 echo 'replacement pod reused the mounted member credential without minting again' | tee -a "$out/replacement.txt"
 echo 'worker hive kind registration and scratch order acknowledgement: passed'
+if [[ ${HIVE_TWO_PODS:-false} == true ]]; then
+  bash deploy/worker/kind-two-pods.sh "$image" "$out"
+fi

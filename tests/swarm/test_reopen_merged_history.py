@@ -86,9 +86,8 @@ def test_a_reopen_naming_its_pull_request_keeps_it_current() -> None:
 
 @pytest.mark.feature("reopen-moves-merged-pull-request-to-history")
 def test_the_swarm_reopens_an_unmerged_done_task_with_its_pull_request_kept() -> None:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
     class Ledger:
         def __init__(self) -> None:
@@ -100,7 +99,7 @@ def test_the_swarm_reopens_an_unmerged_done_task_with_its_pull_request_kept() ->
         def comment(self, slug: str, task_id: str, text: str, by: str) -> None:
             pass
 
-    ledger, store = Ledger(), RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    ledger, store = Ledger(), RedisStore(StoreDouble())
     events = [{"kind": "task done", "target": "tasks/t1", "by": ME, "at": 1}]
     doc = {"tasks": [dict(ledger.doc["tasks"][0])], "_meta": {"events": events}}
     done_gate.recheck_pass(store, SLUG, doc, ledger, 2, read({OLD: "CLOSED"}))

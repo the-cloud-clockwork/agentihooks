@@ -249,9 +249,9 @@ def test_log_readers_preserve_empty_batches_and_skip_pending_reviews(box, tmp_pa
 
 
 def test_all_row_families_enter_the_outbox_and_replay_without_loss(box, tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 4, 0))
     old = [
         {**AGENT, "name": f"old{i}", "started_at": NOW - 10 - i, "ended_at": NOW - 5, "reason": "retired"}
@@ -421,9 +421,9 @@ def test_ready_tasks_in_an_unconfigured_lane_are_not_held_spawns(monkeypatch):
 
 
 def test_local_window_includes_its_boundary_and_excludes_older_rows(box, tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(0.0, 1, 0, 0))
     monkeypatch.setattr(metrics_swarm.gate_log, "swarm_home", lambda: tmp_path)

@@ -3,16 +3,15 @@ from unittest.mock import Mock
 
 
 def install(tmp_path, monkeypatch, slug, server):
-    import fakeredis
-
     from hooks import config
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     home = tmp_path / "home"
     home.mkdir(parents=True)
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", home)
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("scripts.inbox.store.now_ms", lambda: 1791939600000)
     store = RedisStore(redis)
     store.create(SwarmConfig(slug, str(tmp_path), 1, 0))

@@ -19,8 +19,8 @@ from typing import Any
 import yaml
 
 from scripts.ci_cpu_quota import worker_count as quota_workers
-from scripts.ci_mutation import scope
-from scripts.ci_mutation.browser import needs_browser
+from scripts.ci_mutation import kept, scope
+from scripts.ci_mutation.browser import needs_browser, needs_docker
 from scripts.ci_mutation.scope import discover_changes, graded_green, module_facts, own_bases, select_tests, test_file
 from scripts.ci_mutation.selection import file_seconds, mutation_counts, partition, stats_shards
 from scripts.ci_test_helpers import helpers
@@ -45,6 +45,10 @@ BATCH_RUNNERS = 12
 MAX_RUNNER_WAVES = 4
 MAX_SHARD_CEILING = BATCH_RUNNERS * MAX_RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
+SHARD_BUDGET = 1080.0
+EARLY_STAGE_SECONDS = 240.0
+STATS_BUCKET_SECONDS = 240.0
+MAX_STATS_PARTS = 2 * BATCH_RUNNERS
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
@@ -72,8 +76,9 @@ def estimate(
     manifest: dict | None = None,
     everything: bool = False,
     direct: dict[str, list[str]] | None = None,
+    counts: dict[str, int] | None = None,
 ) -> tuple[float, int, list[str]]:
-    mutants, tests = 0, set()
+    mutants, tests, counts = 0, set(), {} if counts is None else counts
     drift = record_drift(root, manifest) if manifest is not None else None
     if drift is not None:
         stale, drifted, paths = drift
@@ -98,17 +103,15 @@ def estimate(
         if selection is not None:
             selection[path] = chosen
         if not chosen:
-            if any(
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                for node in ast.walk(ast.parse((root / path).read_text()))
-            ):
-                raise SystemExit(f"{path}: not mutated, no matching or importing test modules")
+            if refusal := scope.untested(root, path, chosen):
+                raise SystemExit(refusal)
             continue
         tests.update(chosen)
         found, ungraded = mutation_counts(path, (root / path).read_text(), lines)
         if ungraded:
             raise SystemExit(f"{path}: not mutated, changed functions produce no mutants: {', '.join(ungraded)}")
         mutants += found
+        counts[path] = found
     return mutants * MUTANT_SECONDS, mutants, sorted(tests)
 
 
@@ -659,6 +662,10 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
     seconds = file_seconds(root, tests, split=True)
     tests = sorted(seconds)
     walls = [slowest_bucket(root, tests, parts, seconds) for parts in range(1, limit + 1)]
+    for parts in range(limit + 1, MAX_STATS_PARTS + 1):
+        if walls[-1] <= STATS_BUCKET_SECONDS:
+            break
+        walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
     parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
     return parts, walls[parts - 1]
@@ -695,6 +702,42 @@ def main() -> int:
     return 0
 
 
+def plan_rest(
+    root: Path,
+    repository: str,
+    changes: dict[str, set[int]],
+    selection: dict[str, list[str]],
+    direct: dict[str, list[str]],
+    counts: dict[str, int],
+) -> tuple[float, int, list[str]]:
+    """Empty the selection of every file an earlier gate graded or this one has no room for, and size the others."""
+    from scripts.ci_mutation.measured import HEAD_SECONDS
+
+    mutable = {
+        path: lines
+        for path, lines in changes.items()
+        if selection[path] and kept.holds_functions((root / path).read_text())
+    }
+    wanted = kept.keys(root, mutable, selection)
+    rows = kept.load(repository, wanted)
+    chosen = {path: selection[path] for path in wanted if path not in rows}
+    seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
+    costs: dict[str, float] = {}
+    for path, tests in chosen.items():
+        spent = sum(seconds[test] for test in tests)
+        costs[path] = counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
+    shard_room = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
+    stats_room = MAX_STATS_PARTS * shard_workers() * STATS_BUCKET_SECONDS
+    batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
+    left = kept.write_plan(root, wanted, rows, batch)
+    selection.update({path: [] for path in [*rows, *left]})
+    mutants = sum(counts[path] for path in batch)
+    print(
+        f"Files of this gate: {len(batch)}, {mutants} mutants priced at {sum(costs[path] for path in batch):.0f} seconds"
+    )
+    return mutants * MUTANT_SECONDS, mutants, sorted({test for path in batch for test in chosen[path]})
+
+
 def planned(args: argparse.Namespace, root: Path) -> None:
     """Size the mutation shards and stats parts for the change from base to head and write them to the outputs."""
     manifest, failure = None, ""
@@ -722,11 +765,16 @@ def planned(args: argparse.Namespace, root: Path) -> None:
                 print(f"Recorded coverage from dev run {run['id']} adds the tests that executed a changed function.")
     selection: dict[str, list[str]] = {}
     direct: dict[str, list[str]] = {}
-    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct)
+    counts: dict[str, int] = {}
+    seconds, mutants, tests = estimate(root, changes, selection, manifest, bool(failure), direct, counts)
     known = {node(test).partition("[")[0] for test in manifest.get("tests", {})} if manifest else set()
     direct = first_tests(root, changes, direct or recorded_direct(root, manifest, changes), known)
+    if args.repository and os.environ.get("MUTATION_KEPT") == "true":
+        seconds, mutants, tests = plan_rest(root, args.repository, changes, selection, direct, counts)
     validate_tests(root, tests)
-    browser = str(needs_browser(root, sorted({test_file(test) for test in tests}))).lower()
+    files = sorted({test_file(test) for test in tests})
+    browser = str(needs_browser(root, files)).lower()
+    docker = str(needs_docker(root, files)).lower()
     (root / ".mutation-selection.json").write_text(json.dumps(selection) + "\n")
     (root / ".mutation-direct.json").write_text(json.dumps(direct) + "\n")
     count = shard_count(seconds, mutants, args.target, args.limit)
@@ -743,6 +791,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
             stream.write(f"bases={','.join(bases)}\n")
             stream.write(f"changed={len(changes)}\n")
             stream.write(f"browser={browser}\n")
+            stream.write(f"docker={docker}\n")
 
 
 if __name__ == "__main__":

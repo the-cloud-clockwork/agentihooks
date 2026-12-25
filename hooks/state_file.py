@@ -1,7 +1,7 @@
-"""What one hook process keeps for the next one of its session, in a file, on a host with no shared Redis.
+"""What one hook process keeps for the next one of its session, in a file.
 
 Each state is one JSON object under the agentihooks home, named by its kind and session. It ends a set time after its
-last write, as the same state does on Redis. A disk that refuses it costs the state and never the hook.
+last write. A disk that refuses it costs the state and never the hook.
 """
 
 import contextlib
@@ -30,6 +30,14 @@ def _path(kind: str, session_id: str) -> Path:
 
 def _ended(path: Path, ttl: float) -> bool:
     return time.time() - path.stat().st_mtime >= ttl
+
+
+def live(flag: Path, ttl: float) -> bool:
+    """Whether a flag file is there and was written less than ttl seconds ago."""
+    try:
+        return not _ended(flag, ttl)
+    except OSError:
+        return False
 
 
 def read(kind: str, session_id: str, ttl: float) -> dict[str, Any]:

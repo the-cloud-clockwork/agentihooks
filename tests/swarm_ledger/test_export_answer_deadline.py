@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from email.message import Message
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg2
@@ -153,7 +154,8 @@ def writer(memory_path: Path, database: Database, monkeypatch: pytest.MonkeyPatc
     """A warm writer on a tmpfs socket whose every answer runs one export read on the fake server."""
     monkeypatch.setattr(warm_writer, "revision", lambda root: "same")
     monkeypatch.setattr(ledger_server, "scheduled_wait", lambda interval, timeout=None: time.sleep(interval))
-    monkeypatch.setattr(database_ledger, "services", lambda: None)
+    store = SimpleNamespace(repository=SimpleNamespace(copies=None))
+    monkeypatch.setattr(database_ledger, "services", lambda: store)
     monkeypatch.setattr(database_ledger, "replied", partial(exported, database))
     where = memory_path / "w.sock"
     stopped = threading.Event()

@@ -26,9 +26,9 @@ def _deadline() -> Deadline:
 @pytest.fixture
 def store() -> RedisStore:
     """Return a swarm store over fake Redis holding the running swarm ``sw``."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", "/repo", 2, 1))
     return saved
 

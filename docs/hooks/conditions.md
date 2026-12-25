@@ -68,6 +68,34 @@ The directory layer is the repository's own `.agentihooks/` folder, next to its
 A repository cloned from anyone else keeps its conditions on disk but they never
 run; `agentihooks conditions list` shows the layer as skipped with the owner.
 
+## When a condition ends
+
+Every condition ends seven days after it was written or renewed. A runtime condition records its end when it is
+made. A package, bundle or profile condition ends by its row in `condition-ends.json`, at the root of the package
+(`profiles/package/`) or of the bundle:
+
+```json
+{
+  "conditions": {
+    "pre-bash-guard.sh": {"at": "2026-12-24"},
+    "pre-bash-kept.sh": {"at": "2026-12-24", "ends_at": "2027-12-18", "forced": "his own words that keep it"}
+  }
+}
+```
+
+- `at` is the day the condition was written or renewed. Commit a new `at` to keep it for seven more days.
+- `ends_at` above seven days holds only beside `forced`, at least three of the operator's words. An earlier
+  `ends_at` always holds.
+- An `at` before 24 December 2026 counts as that day.
+- A file with no row ends seven days after it was last written. A table that cannot be read ends nothing, so a
+  broken file never switches a guard off.
+- The package's own table keys each row by the file's name after its tools (`pre-bash-guard.sh` rows as
+  `guard.sh`), the full file name instead where two files share one; a bundle or profile table keys every row by
+  the full file name.
+
+The scan skips an ended condition and the cached index lapses when the next live one ends. Conditions of the
+`directory` layer carry no end.
+
 ## Creating conditions from a session
 
 Tell a master what you want, in your own words:
@@ -111,8 +139,8 @@ took the seat with `agentihooks swarm <slug> take-master`. The master profile al
 does not make one. For every other session:
 
 - `condition_set` / `condition_clear` are denied in PreToolUse and refused by the
-  MCP server itself. A server on a network transport cannot tell which session
-  calls, so it refuses them for a master too;
+  MCP server itself. The server asks which process opened the connection, never a
+  header, and refuses when it finds no master behind it;
 - `Write`, `Edit`, `MultiEdit`, `NotebookEdit` and the Serena edit tools on a path in
   a conditions folder are denied: `.claude/conditions/`, `.agentihooks/conditions/`,
   `profiles/package/conditions/` and the runtime folder, in a worktree too;
@@ -173,7 +201,10 @@ so `bash` also matches the Codex shell tools.
 `bash.<cli>` looks at the program of every simple command in the command line.
 Quoted text, heredoc bodies and redirection targets are not programs. Leading
 `VAR=value` assignments and the wrappers `sudo`, `env`, `command`, `time`, `nohup`,
-`exec` and `timeout <n>` are skipped, and the path is reduced to its basename:
+`exec` and `timeout <n>` are skipped, and the path is reduced to its basename.
+When `bash` or `sh` runs a script file, the file name counts as a program too,
+beside the shell; the script's own arguments, and shells run with `-c`, `-s` or
+`-n`, add nothing:
 
 | Command | Programs |
 |---|---|
@@ -181,6 +212,8 @@ Quoted text, heredoc bodies and redirection targets are not programs. Leading
 | `grep "a; rm x" f \| wc -l` | `grep`, `wc` |
 | `FOO=1 sudo -u bob git status` | `git` |
 | `timeout 30 /usr/bin/python3 -m x` | `python3` |
+| `bash -x scripts/argocd_app.sh sync x` | `bash`, `argocd_app.sh` |
+| `bash -c 'git push'` | `bash` |
 
 `mcp__<server>` matches the whole server here, unlike a Claude Code settings
 matcher, where the same string matches no tool.
@@ -355,10 +388,13 @@ return or U+2028 inside a line does not end it. The file read cache never refuse
 brief, so a page that did not count can be read again. Failed, truncated or persisted Reads, pages
 with different content, and pages of a changed saved file do not count.
 
-Codex never saves a truncated brief to a file. When a Codex brief arrives
-truncated, the post Bash condition renders the brief again with
-`agentihooks seat brief`, writes it to `first-read/.briefs/<session-id>`, records
-it as pending and the refusal names it with a page length in lines. Codex cuts a
+Codex never saves a truncated brief to a file, so `agentihooks seat brief` saves
+the text it printed to `first-read/.briefs/<session-id>`. The session id comes
+from `CODEX_SESSION_ID`, else `CLAUDE_CODE_SESSION_ID`; without a valid one
+nothing is saved. When a Codex brief arrives truncated, the post Bash condition
+records that file as pending without reading the swarm store, and the refusal
+names it with a page length in lines. Only when the command saved no new file
+does the condition render the brief again and write it there. Codex cuts a
 tool output by tokens: `tool_output_token_limit` in the Codex `config.toml` when
 set, else 10000 tokens, counted at four bytes per token. The page length is three
 quarters of that byte budget, a quarter held back as margin, divided by the

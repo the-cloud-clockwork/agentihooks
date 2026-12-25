@@ -1,0 +1,14 @@
+{
+  "id": "refresh-job-no-checkout",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refresh-repo-from-settings",
+  "behaviour": "A swarm's refresh job reads test run speed, overruns and flaky tests by the repository name in the swarm's settings, on a machine with no checkout folder.",
+  "seam": "scripts.swarm.refresh_job.run with a gh program on the path",
+  "tests": [
+    "tests/swarm/test_refresh_job_no_checkout.py::test_the_job_reads_speed_overruns_and_flaky_tests_with_no_checkout_folder",
+    "tests/swarm/test_refresh_job_no_checkout.py::test_a_swarm_with_no_stored_origin_reads_by_its_checkout_origin_else_by_its_path",
+    "tests/test_ci_budget_defects.py::test_every_read_of_a_repository_given_by_name_names_it_and_enters_no_folder",
+    "tests/swarm/test_stack.py::test_located_source_control_reads_a_named_repository_from_here_and_a_path_from_its_checkout",
+    "tests/swarm/test_fresh_checks.py::test_the_no_checkout_check_fails_once_a_step_reads_through_a_folder"
+  ]
+}

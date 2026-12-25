@@ -269,11 +269,10 @@ def test_bare_pairs_route_to_set_by_their_key_alone(env):  # noqa: F811
 
 @pytest.fixture
 def saved():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def test_a_swarm_stored_before_the_range_reads_the_default_and_keeps_its_lanes_editable(saved):
@@ -351,7 +350,7 @@ def test_set_names_every_key_it_takes_and_every_level(env, capsys):  # noqa: F81
     assert "set takes max-agents, max-eng-agents, max-ci-agents, " in err
     assert (
         "autonomy=manual|assist|delegate|full, effort-min=E, effort-max=E, claude-model=M, codex-model=M, "
-        "scaling=auto|manual, "
+        "scaling=auto|manual|quota, "
         "load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
         "or eng-role, "
     ) in err

@@ -4,9 +4,8 @@
 The audit requires the operator to be the only organization member and the
 only collaborator with write or admin access. Agenticore App and the read-only
 TCC Main CI app are the only permitted organization installations.
-Dev and main retain their independent pull request rules. Main has no bypass
-actors; dev lets the admin role and Agenticore App bypass on pull requests
-so they can jump the merge queue, as `../rulesets/README.md` records.
+Main keeps its pull request rule and has no bypass actors. Dev takes direct
+pushes and blocks deletion and force push, as `../rulesets/README.md` records.
 
 Agents prepare and review the change but cannot apply remote enforcement.
 The master opens an operator pane in the reviewed checkout. The operator uses
@@ -43,7 +42,7 @@ teams, deploy keys and installed apps. API failures and missing settings fail th
 Successful reads print each checked setting and end with
 `GitHub access controls verified`. Drift prints `DRIFT` and exits nonzero.
 
-The hosted audit mints an installation token from TCC Main CI using the existing
+The audit runs on the light home runner set and mints an installation token from TCC Main CI using the existing
 `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets, as the reuse jobs do.
 The app's client ID identifies the same app as `TCC_CI_APP_ID`; the token action
 prefers client ID over its deprecated app ID input. The app must be installed on

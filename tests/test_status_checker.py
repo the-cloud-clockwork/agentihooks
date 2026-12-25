@@ -166,12 +166,10 @@ class TestCheckGuardrails:
             patch("hooks.config.CONTEXT_REFRESH_COMPRESSION", "standard"),
             patch("hooks.config.CONTEXT_COMPRESSION_SCOPE", "all"),
             patch("hooks.config.CONTEXT_AUDIT_ENABLED", True),
-            patch("hooks.config.EFFORT_POLICY_ENABLED", True),
-            patch("hooks.config.COMPACT_SUGGEST_ENABLED", True),
         ):
             result = check_guardrails()
-            assert result["active"] == 6
-            assert result["total"] == 6
+            assert result["active"] == 4
+            assert result["total"] == 4
 
     def test_compression_inactive_when_scope_default(self):
         """scope=refresh is a no-op post context-refresh removal — must not report active."""
@@ -247,6 +245,18 @@ class TestCheckOtel:
         assert result["ok"] is True
 
 
+@pytest.mark.feature("hook-state-without-redis")
+def test_a_session_shows_the_token_counts_and_level_its_hooks_kept() -> None:
+    from hooks.observability import token_monitor
+    from scripts.status_checker import check_session
+
+    counts = {"used": 1200, "remaining": 800, "fill_pct": 60.0, "burn_rate": 7}
+    token_monitor.persist_token_metrics("s1", counts)
+    token_monitor.should_warn_context(65, "s1")
+    assert check_session("s1") == {"id": "s1", "ok": True, **counts, "warn_level": "warning"}
+    assert check_session("s2") == {"id": "s2", "ok": False}
+
+
 class TestFormatters:
     def test_format_cli_produces_string(self):
         from scripts.status_checker import format_cli, run_all_checks
@@ -285,7 +295,6 @@ class TestFormatters:
                     "bash_filter": True,
                     "file_dedup": True,
                     "context_audit": True,
-                    "effort_policy": True,
                     "compact_suggest": True,
                 },
                 "ok": True,

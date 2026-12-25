@@ -1,6 +1,7 @@
 import inspect
 import json
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -45,6 +46,16 @@ def test_parts_round_trip_in_part_order(tmp_path):
         "split": "",
     }
     assert load_parts(tmp_path / "group-0", "k") == (first + second, "")
+
+
+@pytest.mark.feature("mutation-stats-bounded-handoff")
+def test_a_part_leaves_out_the_dependency_lists_and_keeps_the_callers_results(tmp_path: Path) -> None:
+    kept = {"tests": {"f": ["t0"]}, "durations": {"t0": 2}, "cpu": 1.5, "status": 0, "reads": {"t0": ["a.json"]}}
+    results = [{**kept, "dependencies": {"t0": ["scripts/a.py"]}}, {"cpu": 1}]
+    write_part(tmp_path / "part-0.json", "k", (0, 1), results)
+    assert json.loads((tmp_path / "part-0.json").read_text())["results"] == [kept, {"cpu": 1}]
+    assert load_parts(tmp_path, "k") == ([kept, {"cpu": 1}], "")
+    assert results[0]["dependencies"] == {"t0": ["scripts/a.py"]}
 
 
 def test_an_empty_part_still_counts(tmp_path):
@@ -187,7 +198,7 @@ def test_reading_shared_stats_refuses_a_file_that_is_not_a_list(tmp_path: Path) 
 def _wide_part(index):
     paths = [f"hooks/module_{number:03}.py" for number in range(300)]
     tests = [f"tests/test_{index:02}.py::test_{number:02}" for number in range(40)]
-    return {"dependencies": dict.fromkeys(tests, paths), "tests": {"f": tests}, "cpu": 0.5}
+    return {"reads": dict.fromkeys(tests, paths), "tests": {"f": tests}, "cpu": 0.5}
 
 
 @pytest.mark.feature("mutation-stats-bounded-handoff")
@@ -873,7 +884,6 @@ def test_a_stats_bucket_gives_the_caller_back_its_flake_ledger_setting(
 def test_a_collected_stats_part_keeps_its_bucket_flake_rows_beside_the_part_and_out_of_the_stats_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rows: list[str], mutants: bool
 ) -> None:
-    from collections.abc import Callable
     from types import SimpleNamespace
 
     from scripts.ci_mutation.selection import load_or_collect_stats

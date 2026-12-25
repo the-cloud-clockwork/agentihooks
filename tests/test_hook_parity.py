@@ -19,6 +19,8 @@ UNSUPPORTED = {
     ("codex", "Notification"): "Codex hooks.json has no Notification event",
     ("codex", "PostToolUseFailure"): "Codex hooks.json has no failed tool call event",
     ("copilot", "PostToolUseFailure"): "Copilot folds postToolUseFailure into PostToolUse",
+    ("codex", "InstructionsLoaded"): "Codex hooks.json has no instruction load event",
+    ("copilot", "InstructionsLoaded"): "Copilot has no instruction load event",
 }
 
 UNHELD = {

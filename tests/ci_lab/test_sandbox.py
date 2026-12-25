@@ -2,17 +2,24 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from zipfile import ZipFile
 
 import pytest
 
-from scripts.ci_lab import sandbox
+from scripts.ci_lab import sandbox, venvs
 
 BWRAP = ["--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"]
 SHOW_ENV = "import json, os; print(json.dumps({'cwd': os.getcwd(), 'env': dict(os.environ)}))"
@@ -28,6 +35,22 @@ except OSError:
     print("egress refused")
 else:
     print("egress open")
+"""
+BIND = """
+import os, pathlib, socket
+deepest = pathlib.Path(os.environ["TMPDIR"], "pytest-of-runner", "pytest-0", "popen-gw0", "t" * 30 + "0")
+deepest.mkdir(parents=True)
+with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+    sock.bind(str(deepest / "notify"))
+print("bound")
+"""
+SEAL = """
+import json, os, pathlib, stat
+folder = pathlib.Path(os.environ["TMPDIR"])
+(folder / "sealed").mkdir()
+(folder / "sealed" / "file").touch()
+(folder / "sealed").chmod(0o500)
+print(json.dumps({"folder": str(folder), "mode": stat.S_IMODE(folder.stat().st_mode)}))
 """
 READ_ONLY = """
 import os, sys
@@ -98,11 +121,11 @@ def test_the_argv_without_bubblewrap_keeps_the_host_network() -> None:
 
 def test_the_environment_is_private_and_whitelisted(tmp_path: Path) -> None:
     ports = sandbox.PortRange(first=20000, last=20099)
-    env = sandbox.environment(tmp_path, ports, {"PATH": "/bin", "HOME": "/host"})
+    env = sandbox.environment(tmp_path, ports, {"PATH": "/bin", "HOME": "/host"}, Path("/tmp/unit"))
     assert env == {
         "PATH": "/bin",
         "HOME": str(tmp_path / "home"),
-        "TMPDIR": str(tmp_path / "tmp"),
+        "TMPDIR": "/tmp/unit",
         "XDG_CONFIG_HOME": str(tmp_path / "home" / ".config"),
         "XDG_CACHE_HOME": str(tmp_path / "home" / ".cache"),
         "XDG_DATA_HOME": str(tmp_path / "home" / ".local" / "share"),
@@ -210,9 +233,11 @@ def test_the_unit_sees_only_the_whitelist_and_its_private_environment(
     seen = json.loads(outcome.log.read_text())
     assert seen["cwd"] == str(root.resolve())
     assert "CI_LAB_HOST_SECRET" not in seen["env"]
-    expected = sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), {"KEEP": "1"})
+    temporary = Path(seen["env"]["TMPDIR"])
+    assert root not in temporary.parents
+    expected = sandbox.environment(directory, sandbox.PortRange(first=20000, last=20099), {"KEEP": "1"}, temporary)
     assert seen["env"] == expected
-    for name in ("home", "tmp", "runtime"):
+    for name in ("home", "runtime"):
         assert stat.S_IMODE((directory / name).stat().st_mode) == 0o700
 
 
@@ -220,6 +245,33 @@ def test_the_port_range_returns_to_the_allocator_after_each_run(tmp_path: Path) 
     unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
     assert unit.run(["/bin/true"], timeout=30, net=True).code == 0
     assert unit.run(["/bin/true"], timeout=30, net=True).code == 0
+
+
+@pytest.mark.feature("lab-sandbox-short-temp-root")
+def test_a_unit_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path) -> None:
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcome = unit.run([sys.executable, "-c", BIND], timeout=30, net=True)
+    assert (outcome.code, outcome.log.read_text().strip()) == (0, "bound")
+
+
+def test_a_unit_inside_bubblewrap_binds_a_unix_socket_at_the_deepest_pytest_temp_depth(tmp_path: Path) -> None:
+    if not _bwrap_isolates():
+        pytest.skip("bubblewrap cannot create a network namespace on this runner")
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcome = unit.run([sys.executable, "-c", BIND], timeout=30)
+    assert (outcome.code, outcome.log.read_text().strip()) == (0, "bound")
+
+
+@pytest.mark.feature("lab-sandbox-short-temp-root")
+def test_each_run_gets_its_own_private_temp_folder_that_is_gone_after_the_run(tmp_path: Path) -> None:
+    unit = _sandbox(tmp_path / "root", sandbox.PortAllocator(first=20000, last=20099, width=100), {})
+    outcomes = [unit.run([sys.executable, "-c", SEAL], timeout=30, net=True) for _ in range(2)]
+    assert [outcome.code for outcome in outcomes] == [0, 0]
+    seen = [json.loads(outcome.log.read_text()) for outcome in outcomes]
+    assert [row["mode"] for row in seen] == [0o700, 0o700]
+    folders = [Path(row["folder"]) for row in seen]
+    assert folders[0] != folders[1]
+    assert [folder.exists() for folder in folders] == [False, False]
 
 
 def test_a_missing_bwrap_is_cannot_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -301,3 +353,119 @@ def test_a_unit_cannot_restore_write_bits_or_write_into_a_read_only_tree(tmp_pat
         assert (tree / "gate.py").read_text() == "graded\n"
         assert stat.S_IMODE((tree / "gate.py").stat().st_mode) == 0o444
     assert (worktree / "unit.txt").is_file()
+
+
+@contextmanager
+def _package_index(folder: Path) -> Iterator[tuple[str, list[str]]]:
+    requests: list[str] = []
+
+    class Index(SimpleHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            super().do_GET()
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Index, directory=str(folder)))
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", requests
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def _cached_wheel(folder: Path) -> None:
+    folder.mkdir()
+    name = "cached_dependency-1.0-py3-none-any.whl"
+    files = {
+        "cached_dependency.py": "VALUE = 42\n",
+        "cached_dependency-1.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: cached-dependency\nVersion: 1.0\n",
+        "cached_dependency-1.0.dist-info/WHEEL": "Wheel-Version: 1.0\nGenerator: fixture\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    files["cached_dependency-1.0.dist-info/RECORD"] = "".join(f"{path},,\n" for path in files)
+    with ZipFile(folder / name, "w") as wheel:
+        for path, content in files.items():
+            wheel.writestr(path, content)
+    package = folder / "cached-dependency"
+    package.mkdir()
+    (package / "index.html").write_text(f'<a href="../{name}">{name}</a>')
+
+
+@pytest.mark.parametrize(
+    ("needs", "missing"),
+    [
+        (["cached-dependency==1.0"], ""),
+        (["cached-dependency==1.0", "uncached-dependency==1.0"], "uncached-dependency"),
+        (["cached-dependency==2.0"], "cached-dependency==2.0"),
+    ],
+    ids=["warm", "missing", "bumped"],
+)
+def test_a_real_uv_build_uses_the_read_only_node_cache_without_network(
+    tmp_path: Path, needs: list[str], missing: str
+) -> None:
+    if not _bwrap_isolates():
+        pytest.skip("bubblewrap cannot create a network namespace on this runner")
+    uv = shutil.which("uv")
+    assert uv is not None
+    index, source, tree = tmp_path / "index", tmp_path / "node-cache", tmp_path / "tree"
+    _cached_wheel(index)
+    tree.mkdir()
+    (tree / ".github").mkdir()
+    (tree / venvs.LOCKFILE).write_text("\n".join(needs) + "\n")
+    (tree / venvs.EXCLUDES).write_text("")
+    (tree / "pyproject.toml").write_text(
+        '[project]\nname = "offline-fixture"\nversion = "1.0"\n'
+        f"dependencies = {json.dumps(needs)}\n"
+        "[project.optional-dependencies]\ndev = []\nall = []\n"
+    )
+    with _package_index(index) as (url, requests):
+        warm = tmp_path / "warm"
+        subprocess.run([uv, "venv", "--python", sys.executable, str(warm)], check=True, capture_output=True)
+        subprocess.run(
+            [
+                uv,
+                "pip",
+                "install",
+                "--cache-dir",
+                str(source),
+                "--python",
+                str(warm / "bin/python"),
+                "--index-url",
+                url,
+                "cached-dependency==1.0",
+            ],
+            check=True,
+            capture_output=True,
+        )
+        (source / "warmed-lock").write_text("fixture\n")
+        before = {str(path.relative_to(source)): path.read_bytes() for path in source.rglob("*") if path.is_file()}
+        modes = {path: path.stat().st_mode for path in [source, *source.rglob("*")] if not path.is_symlink()}
+        for path, mode in modes.items():
+            path.chmod(mode & ~0o222)
+        count = len(requests)
+        root = tmp_path / "venvs"
+        root.mkdir()
+        build = venvs.Build(sandbox.PortAllocator(20000, 20099, 100), {"UV_DEFAULT_INDEX": url}, 30.0, source)
+        try:
+            if missing:
+                message = f"^uv cache miss for {re.escape(str(tree))}: {re.escape(missing)}; its log is "
+                with pytest.raises(sandbox.CannotRun, match=message):
+                    venvs.venv_for("missing", tree, root, build, tmp_path / "no-baked")
+                assert not (root / "missing" / venvs.MARKER).exists()
+            else:
+                built, created = venvs.venv_for("warm", tree, root, build, tmp_path / "no-baked")
+                assert created
+                result = subprocess.run(
+                    [str(built / "bin/python"), "-c", "import cached_dependency; print(cached_dependency.VALUE)"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                assert result.stdout.strip() == "42"
+        finally:
+            for path, mode in modes.items():
+                path.chmod(mode)
+        assert len(requests) == count
+        after = {str(path.relative_to(source)): path.read_bytes() for path in source.rglob("*") if path.is_file()}
+        assert after == before

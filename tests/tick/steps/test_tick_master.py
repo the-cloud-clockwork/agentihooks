@@ -16,9 +16,8 @@ MASTER_TICK_SPAWN = True
 
 @pytest.mark.feature("tick-master-launch-detached")
 def test_tick_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
-    import fakeredis
-
     from scripts.swarm import master_tick_launch
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(master_tick_launch, "SWARM_HOME", tmp_path)
 
@@ -44,7 +43,7 @@ def test_tick_master(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
     values = {
         "slug": "sw",
         "config": SimpleNamespace(state="running"),
-        "store": RedisStore(fakeredis.FakeRedis(decode_responses=True)),
+        "store": RedisStore(StoreDouble()),
         "ledger": None,
         "runtime": SimpleNamespace(),
         "now_ms": 1,

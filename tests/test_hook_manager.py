@@ -13,6 +13,17 @@ pytestmark = pytest.mark.unit
 _PROJECT_ROOT = Path(__file__).parent.parent
 
 
+def test_hook_entry_point_keeps_its_public_export(monkeypatch: pytest.MonkeyPatch) -> None:
+    import hooks
+    from hooks.hook_manager import main
+
+    monkeypatch.delattr(hooks, "main", raising=False)
+    assert hooks.main is main
+    assert hooks.__dict__["main"] is main
+    with pytest.raises(AttributeError, match="no attribute 'missing'"):
+        hooks.missing
+
+
 class TestSessionIdBanner:
     """SessionStart tells the agent its own session id.
 
@@ -96,7 +107,6 @@ def brain_dispatch(monkeypatch):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(hook_manager, "_request_trace_flush", Mock())
     monkeypatch.setattr(hook_manager, "parse_transcript_metrics", Mock(return_value={}))
-    monkeypatch.setattr("hooks.tool_memory.scan_transcript", Mock())
     monkeypatch.setattr("hooks.lifecycle.refresh.on_stop", Mock(return_value=False))
     monkeypatch.setattr("hooks.lifecycle.handoff_close.on_stop", Mock(return_value=False))
     monkeypatch.setattr(hook_manager.otel, "get_tracer", Mock(return_value=None))
@@ -181,8 +191,6 @@ def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatc
     for flag in (
         "PROJECT_BRIDGE_ENABLED",
         "MCP_SESSION_ID_BANNER_ENABLED",
-        "MCP_HYGIENE_ENABLED",
-        "EFFORT_POLICY_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
         "BROADCAST_ENABLED",
@@ -232,8 +240,6 @@ def quiet_session_start(monkeypatch):
     for flag in (
         "PROJECT_BRIDGE_ENABLED",
         "MCP_SESSION_ID_BANNER_ENABLED",
-        "MCP_HYGIENE_ENABLED",
-        "EFFORT_POLICY_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
         "BROADCAST_ENABLED",
@@ -289,48 +295,6 @@ def test_codex_session_start_envelope_carries_start_condition_context(start_cond
     output = json.loads(out)["hookSpecificOutput"]
     assert output["hookEventName"] == "SessionStart"
     assert "[condition start-greet.sh]\nhello from a start condition" in output["additionalContext"]
-
-
-@pytest.fixture(params=["standalone", "swarm seat"])
-def start_seat(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    from tests.swarm_ledger import legacy_page
-
-    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
-    monkeypatch.delenv("AGENTIHOOKS_SWARM_TASK", raising=False)
-    if request.param == "swarm seat":
-        folder = tmp_path / "ledgers"
-        folder.mkdir()
-        task = {"id": "t1", "phase": "p1", "title": "Ship it", "description": "Ship the change."}
-        phase = {"id": "p1", "title": "Delivery", "description": "Deliver complete changes."}
-        legacy_page.store(folder, "rig", {"title": "Rig", "overview": "Ship.", "phases": [phase], "tasks": [task]})
-        monkeypatch.setenv("LEDGER_DIR", str(folder))
-        monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
-        monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", "t1")
-    return tmp_path
-
-
-def _start_context(target: str, out: str) -> str:
-    if target == "claude":
-        return out
-    envelope = json.loads(out)
-    return envelope["additionalContext"] if target == "copilot" else envelope["hookSpecificOutput"]["additionalContext"]
-
-
-@pytest.mark.feature("delivery-requirements-summary")
-@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
-def test_every_session_start_carries_the_delivery_requirements_summary(
-    target: str,
-    start_seat: Path,
-    quiet_session_start: None,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    context = _start_context(target, _session_start_stdout(target, start_seat, monkeypatch, capsys))
-    assert "Delivery requirements: finished work goes to dev at once, no pull request," in context
-    assert (
-        "Related work ships whole, never split, up to AGENTIHOOKS_CODEREVIEW_FILELIMIT (100) changed files;" in context
-    )
-    assert "above the cap, send the master the count. Deliver the source root fix." in context
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -488,7 +452,6 @@ def test_brain_reader_pretool_dispatch(enabled, count, claim, monkeypatch):
     monkeypatch.setattr("hooks.targets.capabilities.can_inject_context", Mock(return_value=claim))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value=None))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", Mock())
     for name in ("_inbox_blocks", "_refocus_blocks", "_wait_nudge_blocks"):
         monkeypatch.setattr(hook_manager, name, Mock(return_value=[]))
     refresh = Mock(return_value="brain refresh")
@@ -531,7 +494,6 @@ def test_amygdala_user_prompt_dispatch(enabled, monkeypatch):
         "_operator_mode",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr("hooks.context.rules_refresh.maybe_inject", Mock())

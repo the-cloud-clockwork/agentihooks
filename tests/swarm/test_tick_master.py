@@ -300,9 +300,9 @@ def test_a_finished_or_awaiting_engineer_is_never_promoted(state):
 
 
 def direct(*agents):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    swarm = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    swarm = RedisStore(StoreDouble())
     swarm.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     runtime = FakeRuntime()
     for agent in agents:

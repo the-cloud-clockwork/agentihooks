@@ -1,0 +1,10 @@
+{
+ "id": "lab-worker-upload-refusal-code",
+ "origin": "regression",
+ "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-upload-refusal-logs-code",
+ "behaviour": "A result upload the object store refuses crashes the unit with the storage's HTTPError, whose message names the error code read from the S3 XML body and, for an expired presigned URL, says the request has expired; the worker's crash line and traceback carry that code and never the presigned URL, its credential or signature, the object key, the bucket or any other body field, and the lease is left to expire.",
+ "seam": "scripts.ci_lab.worker Client.put through Worker._deliver and the crash line of Worker.free, over a lease API whose signer points at a bucket that answers 403 with an S3 error body",
+ "tests": [
+  "tests/ci_lab/test_worker.py::test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_body"
+ ]
+}

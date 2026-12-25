@@ -1,0 +1,12 @@
+{
+  "id": "quota-rows-beside-prepare",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "Each quota snapshot of the tick reads the account rows on a second thread while the ready work is prepared, so the snapshot takes as long as the slower of the two reads and not both; a failed account read fails the snapshot, and rows already read are used without a second read.",
+  "seam": "scripts.tick.quota_path.gather, scripts.swarm.runtime.HerdrRuntime.quota_rows, scripts.swarm.runtime.HerdrRuntime.quota_snapshot",
+  "tests": [
+    "tests/tick/test_quota_parent_path.py::test_a_quota_snapshot_reads_its_account_rows_while_the_ready_work_is_prepared",
+    "tests/tick/test_quota_parent_path.py::test_a_failed_account_read_fails_the_quota_snapshot",
+    "tests/tick/test_quota_worker.py::test_a_quota_snapshot_uses_the_account_rows_it_is_given_and_reads_none"
+  ]
+}

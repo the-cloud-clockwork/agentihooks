@@ -1,0 +1,11 @@
+{
+  "id": "flake-budget-direct-landing-repair",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-flake-fixed-by-direct-landing",
+  "behaviour": "The tick's flake budget refresh takes the newest dev commit of an over budget test's file as its repair and counts no Actions run created before it: at the merge time of its newest merged pull request into dev, or at its committer date when it landed on dev with no pull request. A run created at or after the repair still counts, so a test that still needs a retry is filed again.",
+  "seam": "scripts.ci_budget.flakes.refresh and scripts.ci_budget.flakes._since_fix reading the commits, commits/SHA/pulls and commits/SHA routes of GitHub",
+  "tests": [
+    "tests/test_ci_budget_flakes_cutoff.py::test_followups_only_count_retry_passes_after_the_latest_test_fix",
+    "tests/test_flake_landing_check.py::test_the_direct_landing_check_fails_once_its_retries_are_all_counted_or_all_dropped"
+  ]
+}

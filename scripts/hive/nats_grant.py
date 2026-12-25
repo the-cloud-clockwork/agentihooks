@@ -73,6 +73,7 @@ MEMBER_DENY = (
     f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",
     *(f"{subjects.PREFIX}.*.{family}execution.exited" for family in ("", "events.")),
 )
+HUB_REQUESTS = (subjects.SLOTS, subjects.EXITS, subjects.GRANTS)
 MEMBER_SUB_DENY = (f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",)
 SCHEDULER_BUCKET = "scheduler"
 SCHEDULER_STREAM_VERBS = ("INFO", "MSG.GET")
@@ -93,6 +94,7 @@ CONTROLLER_BUCKETS = (
     "hub-versions",
     "hub-leases",
     "hub-hive-loss",
+    "hub-master-grants",
     "hub-timers",
     "hub-github",
     "hub-reconciler",
@@ -104,6 +106,12 @@ CONTROLLER_LOGINS = (
     f"{auth.PREFIX}:controller",
     f"{auth.PREFIX}:controller:*",
     f"{auth.PREFIX}:state:credentials:*",
+)
+LAB_SWEEP = (
+    f"$JS.API.DIRECT.GET.KV_{record_names.LAB_BUCKET}",
+    record_names.confirms(record_names.LAB_BUCKET),
+    f"$KV.{record_names.LAB_BUCKET}.{record_names.PARTS}.>",
+    f"$KV.{record_names.LAB_BUCKET}.{record_names.CHECKS}.*",
 )
 # Queue stream names hash the swarm and lane into one token, so stream level API grants take any stream name.
 CONTROLLER_PUBLISH = (
@@ -126,6 +134,7 @@ CONTROLLER_PUBLISH = (
     "$JS.ACK.>",
     *(f"$KV.{bucket}.>" for bucket in CONTROLLER_BUCKETS),
     *record_names.service_publish(CONTROLLER_LOGINS),
+    *LAB_SWEEP,
     "_INBOX.>",
     "_R_.>",
 )
@@ -289,28 +298,30 @@ def fleet_publish(member: str, master: bool = False, state_admin: bool = False) 
     return granted if HIVE_RECORDS in writable else [*granted, f"$KV.{HIVE_RECORDS}.{member}"]
 
 
-def _record_reads(bucket: str, direct: bool = True) -> list[str]:
-    """A login's reads of one record bucket. direct is False for a hive member, which reads records by stream message
-    get and a consumer, not by a direct get."""
-    verbs = (*FLEET_READ_VERBS, *(("DIRECT.GET",) if direct else ()))
-    return [*(f"$JS.API.{verb}.KV_{bucket}" for verb in verbs), record_names.confirms(bucket)]
+def _record_reads(bucket: str) -> list[str]:
+    """A login's reads of one record bucket. The direct get shows nothing the others do not, and spares the server the
+    consumer that a login without it lists records through."""
+    return [
+        *(f"$JS.API.{verb}.KV_{bucket}" for verb in (*FLEET_READ_VERBS, "DIRECT.GET")),
+        record_names.confirms(bucket),
+    ]
 
 
-def every_record(direct: bool = True) -> list[str]:
+def every_record() -> list[str]:
     """Read and write every record of the swarm's Redis keys, the gate and the login keys included."""
     buckets_held = (record_names.BUCKET, record_names.LOGIN_BUCKET)
-    return [subject for bucket in buckets_held for subject in (*_record_reads(bucket, direct), f"$KV.{bucket}.>")]
+    return [subject for bucket in buckets_held for subject in (*_record_reads(bucket), f"$KV.{bucket}.>")]
 
 
 def swarm_record_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
     """A member's grants on the swarm's Redis keys once they are records: read them all but the login keys, write the
     ones its Redis user may write, and read and write every one for a state admin."""
     if state_admin:
-        return [*every_record(direct=False), BELLS]
+        return [*every_record(), BELLS]
     patterns = auth.writable_keys(member, master)
     granted = [subject for pattern in patterns for subject in record_names.covering(pattern)]
     checks = f"$KV.{record_names.BUCKET}.{record_names.CHECKS}.*"
-    return [*_record_reads(record_names.BUCKET, direct=False), *granted, checks, BELLS]
+    return [*_record_reads(record_names.BUCKET), *granted, checks, BELLS]
 
 
 def member_claims(
@@ -331,7 +342,7 @@ def member_claims(
         return {
             **base,
             "pub": {
-                "allow": [*MEMBER_PUBLISH, f"{subjects.SLOTS}.*.{member}", f"{subjects.EXITS}.*.{member}", *own],
+                "allow": [*MEMBER_PUBLISH, *(f"{root}.*.{member}" for root in HUB_REQUESTS), *own],
                 "deny": list(MEMBER_DENY),
             },
             "sub": {"allow": [f"{subjects.inbox(user)}.>", *bells]},
@@ -343,6 +354,7 @@ def member_claims(
             *swarm_publish(swarm),
             subjects.slot_request(swarm, member),
             subjects.exit_report(swarm, member),
+            subjects.grant_request(swarm, member),
         )
     ]
     publish += own
@@ -374,7 +386,7 @@ def controller_claims() -> dict:
     return {
         **user_claims(),
         "pub": {"allow": list(CONTROLLER_PUBLISH)},
-        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", f"{subjects.SLOTS}.*.*", f"{subjects.EXITS}.*.*", BELLS]},
+        "sub": {"allow": ["_INBOX.>", "swarm.*.slots", *(f"{root}.*.*" for root in HUB_REQUESTS), BELLS]},
     }
 
 

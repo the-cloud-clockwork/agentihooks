@@ -89,9 +89,9 @@ def test_a_deferred_skill_carries_no_skill_file_so_the_harness_lists_only_the_fr
 
 
 @pytest.mark.feature("profile-disclosure-skill-paths")
-def test_a_front_door_skill_stays_a_link_to_its_source(homes: dict[str, Path]) -> None:
+def test_a_front_door_skill_is_a_folder_of_its_own(homes: dict[str, Path]) -> None:
     front = homes["claude"] / "skills" / "eng-skill"
-    assert front.is_symlink() and (front / "SKILL.md").is_file()
+    assert not front.is_symlink() and (front / "SKILL.md").is_file()
     assert not (homes["claude"] / "skills" / "pkg-skill").is_symlink()
 
 

@@ -1,4 +1,4 @@
-"""A swarm planner leaves plan mode without a pane prompt: the ledger plan review approves its plan."""
+"""A swarm planner leaves plan mode without a pane prompt, since nobody sits at its pane to accept the plan."""
 
 import os
 

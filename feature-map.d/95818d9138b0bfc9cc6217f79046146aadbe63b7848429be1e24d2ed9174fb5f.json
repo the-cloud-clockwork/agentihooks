@@ -1,0 +1,11 @@
+{
+  "id": "mutation-shard-failure-report-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-part-report-only",
+  "behaviour": "A failed or cancelled mutation shard uploads only its report for the joining job, so a run with many failed shards still joins one survivor list, and its run logs go in a separate artifact the joining job does not download.",
+  "seam": "The upload steps of the mutation-shard job in the Tests workflow",
+  "tests": [
+    "tests/test_ci_mutation_evidence.py::test_a_failed_shard_uploads_only_the_report_the_joining_job_reads",
+    "tests/test_ci_mutation_evidence.py::test_a_failed_shard_keeps_its_logs_outside_the_join"
+  ]
+}

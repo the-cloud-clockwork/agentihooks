@@ -182,9 +182,9 @@ def test_failed_health_worker_reply_runs_no_parent_apply_or_publication(
 
 @pytest.mark.feature("tick-health-findings-worker")
 def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)
     for detector in DETECTORS:
@@ -231,9 +231,9 @@ def test_shared_health_worker_preserves_all_detector_findings_and_order(monkeypa
 def test_parent_health_reads_and_pruning_require_declared_ports(
     monkeypatch: pytest.MonkeyPatch, effects: frozenset[str]
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
     store.create(config)
 

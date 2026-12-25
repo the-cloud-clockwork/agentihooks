@@ -197,21 +197,23 @@ every Doctor pass:
 - `lab` reads the lab block the tick stores from the lab's `/capacity`
   answer, the same block `agentihooks swarm <slug> status --json` shows.
 - `lab gate` compares the lab with GitHub Actions for each gate that the
-  watched swarm checkout's `delivery.yaml` lists under `lab.authoritative`.
-  That checkout is the swarm's primary `dev` checkout, which `wt.sh done`
-  fast forwards after every merge, so the list is dev's as last pulled.
-  It makes no GitHub call while that list is empty. With a gate listed, one
-  pass reads the newest ten distinct heads of completed pull request Tests
-  runs and the check runs of each of those heads once, whatever the number
+  `delivery.yaml` at the head of the swarm repository's `dev` branch lists
+  under `lab.authoritative`. Every pass reads that file, the workflows and
+  the static gate exclusions from GitHub in one GraphQL call, so it needs no
+  repository checkout and runs the same in the controller. It reads no pull
+  request head while the list is empty. With a gate listed, one pass also
+  reads the newest ten distinct heads of completed pull request Tests runs and
+  the check runs of each of those heads once, whatever the number
   of listed gates: one page of runs and one or two pages of check runs a
   head, 11 to 21 reads on usual heads.
 
 | Finding id | Raised when | Measure |
 |---|---|---|
 | `lab-unreachable/<swarm>` | The last capacity read failed. No other lab finding is raised from that block. | Minutes since the last good read, or since the failure when no read ever succeeded |
-| `lab-behind/<swarm>` | A reading under ten minutes old predicts pull request grading more than `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (20) minutes behind, the same limit that holds eng claims | Minutes behind |
+| `lab-behind/<swarm>` | A reading under ten minutes old predicts pull request grading more than `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (20) minutes behind | Minutes behind |
 | `lab-cache-hit-ratio/<class>` | A reading under ten minutes old gives the class a verdict cache hit ratio below `AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR` (0.6). A class with no lookups has no ratio and is skipped | Hit ratio in percent |
 | `lab-gate-mismatch/<gate>` | An authoritative gate disagrees with GitHub Actions on any of the newest ten pull request heads. The window is those ten heads whatever they hold; a head counts only when it holds both verdicts | Mismatches |
+| `lab-gates-unreadable/<swarm>` | The swarm names no GitHub repository, or GitHub did not return `delivery.yaml` and the workflows of `dev`. No mismatch is judged on that pass; the summary names the reason | None |
 
 The floor must be a fraction from 0 to 1; any other value falls back to 0.6.
 The `lab gate` detector takes lab verdicts only from the GitHub App that

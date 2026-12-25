@@ -1,5 +1,6 @@
 """The doctrine read path: the agentihooks doctrine CLI and the doctrine MCP category over a disclosed home."""
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -60,11 +61,11 @@ def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
     from hooks.mcp import build_server
     from hooks.mcp._registry import CATEGORY_MODULES
 
-    server = build_server(["doctrine"])
+    tools = {tool.name: tool for tool in asyncio.run(build_server(["doctrine"]).list_tools())}
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
-    assert set(server._tool_manager._tools) == {"doctrine_index", "doctrine_read"}
-    assert set(server._tool_manager._tools["doctrine_read"].parameters["properties"]) == {"id", "home"}
+    assert set(tools) == {"doctrine_index", "doctrine_read"}
+    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home"}
 
 
 @pytest.mark.feature("profile-disclosure-mcp")

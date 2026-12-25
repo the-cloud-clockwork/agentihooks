@@ -8,7 +8,7 @@ import pytest
 import scripts.swarm.cli  # noqa: F401
 from scripts.swarm import (
     autoscaler_watch,
-    claim_hold,
+    dev_push_watch,
     dev_red,
     difficulty,
     grouping,
@@ -60,8 +60,6 @@ def _tick(calls: list[tuple[Any, ...]], raises: object = None) -> SimpleNamespac
     return SimpleNamespace(
         skip_refused=skip_refused,
         run_window=SimpleNamespace(step="run window"),
-        dispatcher=SimpleNamespace(group="dispatcher group"),
-        claim_hold=claim_hold,
         difficulty=difficulty,
         grouping=grouping,
         _settle="settle",
@@ -88,14 +86,12 @@ def test_the_task_steps_sit_at_their_sites_in_legacy_order() -> None:
     assert tasks.CLOSE == "close"
     assert [step.name for step in engine.group_steps(tasks.TASK_PASSES)] == [
         "run window",
-        "verification notices",
         "size pass",
         "grouping release",
-        "dispatcher group",
     ]
     assert [step.name for step in engine.group_steps(tasks.CLOSE) if step in tasks.STEPS] == ["settle", "close space"]
     assert [step.group for step in tasks.STEPS] == (
-        [tasks.DRAINED] * 2 + [tasks.REOPENS] * 5 + [tasks.TASK_PASSES] * 5 + [tasks.CLOSE] * 2
+        [tasks.DRAINED] * 2 + [tasks.REOPENS] * 5 + [tasks.TASK_PASSES] * 3 + [tasks.CLOSE] * 2
     )
     registered = [step for wave in registry.waves() for step in wave]
     for step in tasks.STEPS:
@@ -117,24 +113,23 @@ def test_the_task_passes_run_their_calls_with_the_pass_state(monkeypatch: pytest
     calls: list[tuple[Any, ...]] = []
     tick = _tick(calls)
     found = _run(tasks.TASK_PASSES, tick, _pass(), monkeypatch)
-    assert found == ["ran 1", "ran 2", "ran 3", "ran 4", "ran 5"]
+    assert found == ["ran 1", "ran 2", "ran 3"]
     assert calls == [
         ("run window", "sw", "config", "store", "ledger", "doc", 7),
-        (claim_hold.verification_notices, "sw", "store", "doc", 7),
         (tasks.size_writes, tick, "doc"),
         (tasks.release_writes, tick, "sw", "store", "doc"),
-        ("dispatcher group", "sw", "config", "store", "ledger", "doc", 7),
     ]
 
 
 def test_the_reopen_passes_run_their_calls_with_the_pass_state(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[Any, ...]] = []
     found = _run(tasks.REOPENS, _tick(calls), _pass(), monkeypatch)
-    assert found == ["ran 1", "ran 2", "ran 3", "ran 4", "ran 5", "ran 6"]
+    assert found == ["ran 1", "ran 2", "ran 3", "ran 4", "ran 5", "ran 6", "ran 7"]
     assert calls == [
         (dev_red.reopen_pass, "sw", "config", "store", "ledger", "rows"),
         (prerequisite_wait.reopen_pass, "sw", "store", "ledger", "rows"),
         (promotion_watch.refresh, "sw", "config", "store", "ledger", "doc", 7),
+        (dev_push_watch.refresh, "sw", "config", "store", "doc", 7),
         (release_wait.alert_pass, "sw", "config", "ledger", "doc"),
         (tasks.fleet_red_writes, "sw", "store", "rows", 7),
         (autoscaler_watch.alert_pass, "sw", "store", "ledger", "doc"),
@@ -202,13 +197,11 @@ def test_a_raising_step_is_held_and_the_rest_of_its_site_runs(monkeypatch: pytes
     calls: list[tuple[Any, ...]] = []
     box: dict[str, Any] = {}
     found = _run(tasks.TASK_PASSES, _tick(calls, raises=tasks.size_writes), _pass(box), monkeypatch)
-    assert found == ["ran 1", "ran 2", "ran 4", "ran 5"]
+    assert found == ["ran 1", "ran 3"]
     assert [call[0] for call in calls] == [
         "run window",
-        claim_hold.verification_notices,
         tasks.size_writes,
         tasks.release_writes,
-        "dispatcher group",
     ]
     assert list(box) == [tasks.RAISED, "fallen"]
     assert box["fallen"] == {"size pass"}

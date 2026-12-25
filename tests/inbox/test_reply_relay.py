@@ -8,7 +8,7 @@ from scripts.swarm import delivery, ledger_client
 
 
 def test_reply_and_page_relay_retries_keep_one_answer_and_one_page_post(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
     from scripts.swarm_ledger import ledger_core
@@ -27,7 +27,7 @@ def test_reply_and_page_relay_retries_keep_one_answer_and_one_page_post(tmp_path
         return {**state, "rejected": rejected}
 
     monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call))
-    box = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    box = InboxStore(StoreDouble())
     repository.apply_ops("reply-proof", ops=[{"op": "add", "thread": "chat", "id": "m-ask", "text": "status please"}])
     original = box.send("operator", "master", "status please", ref="reply-proof:1:m-ask")
     answer = box.reply(original.id, "master", "the work is complete")

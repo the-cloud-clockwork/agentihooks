@@ -2,18 +2,20 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
-from dataclasses import asdict, replace
+from dataclasses import replace
 from typing import Any
 
 from scripts.events.bus import Bus, StateEntry
 from scripts.events.config import BIND_ENV, BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
-from scripts.hive import execution_events, execution_stop, presence, reports
+from scripts.hive import execution_events, execution_stop, pod_owner, presence, reports
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
+from scripts.hub.master_grants import MasterGrants
 from scripts.hub.registry import Reactor
-from scripts.swarm import restore_parts
+from scripts.storage.errors import StoreSilent
+from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
@@ -27,7 +29,11 @@ HOLDING = ("claimed", "pr")
 
 def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
     key = execution_events.identity(slug, agent.name, agent.generation)
-    entry = bus.for_swarm(slug).state(execution_events.STARTS).get(key)
+    return _started(slug, agent, bus.for_swarm(slug).state(execution_events.STARTS).get(key))
+
+
+def _started(slug: str, agent: AgentRecord, entry: StateEntry | None) -> Envelope | None:
+    """The start ``entry`` records for ``agent``, or None when it records none or another execution's."""
     raw = json.loads(entry.value) if entry else None
     if raw is None:
         return None
@@ -45,16 +51,32 @@ def _start(bus: Bus, slug: str, agent: AgentRecord) -> Envelope | None:
     return event
 
 
-def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
-    agents = store.agents(slug)
+def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
+    """The names among ``agents`` of those the hub admitted, whose hive recorded their start on a real bus, read in
+    one call; none on the memory bus, where no start counts as recorded."""
     config = BusConfig.from_environ()
     if config.backend == "memory" or not agents:
-        return agents
+        return frozenset()
+    from nats.errors import ConnectionClosedError
+    from nats.errors import TimeoutError as BusTimeout
+
+    keys = [execution_events.identity(slug, agent.name, agent.generation) for agent in agents]
     bus = open_bus(config)
     try:
-        return [agent for agent in agents if _start(bus, slug, agent) is None]
+        entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
+    except (BusTimeout, ConnectionClosedError) as error:
+        raise StoreSilent(f"nats did not answer: {error}") from error
     finally:
         bus.close()
+    return frozenset(
+        agent.name for agent, entry in zip(agents, entries, strict=True) if _started(slug, agent, entry) is not None
+    )
+
+
+def legacy_agents(store: RedisStore, slug: str) -> list[AgentRecord]:
+    agents = agent_reads.listed(store, slug)
+    started = hub_started(slug, agents)
+    return [agent for agent in agents if agent.name not in started]
 
 
 def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[AgentRecord]:
@@ -63,7 +85,7 @@ def admitted_agents(store: Any, slug: str, legacy: list[AgentRecord]) -> list[Ag
     if BusConfig.from_environ().backend == "memory":
         return []
     kept = {agent.name for agent in legacy}
-    return [agent for agent in store.agents(slug) if agent.name not in kept]
+    return [agent for agent in agent_reads.listed(store, slug) if agent.name not in kept]
 
 
 def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = None, bus: Bus | None = None) -> str:
@@ -72,7 +94,7 @@ def stop_admitted(slug: str, agent: AgentRecord, reason: str, *, store: Any = No
     if bus is None and config.backend == "memory":
         return execution_stop.UNKNOWN
     if bus is None and store is not None and os.environ.get(BIND_ENV) == "1" and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason, "forward": True})
+        held = json.dumps({"agent": agent.row(), "reason": reason, "forward": True})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
         return execution_stop.PENDING
     try:
@@ -117,7 +139,7 @@ def stop_dropped(store: Any, slug: str, agent: AgentRecord, reason: str) -> str:
     a stop to reach."""
     outcome = stop_admitted(slug, agent, reason, store=store)
     if outcome.startswith(execution_stop.FAILED) and agent.execution_id:
-        held = json.dumps({"agent": asdict(agent), "reason": reason})
+        held = json.dumps({"agent": agent.row(), "reason": reason})
         store.redis.hset(store.key(slug, PENDING_STOPS), agent.execution_id, held)
     return outcome
 
@@ -224,14 +246,14 @@ def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, no
 
 
 def _ending(
-    bus: Bus, snapshots: dict[str, dict], hive: str, event: Envelope, agent: AgentRecord, now: int
+    bus: Bus, report: dict[str, Any] | None, hive: str, event: Envelope, agent: AgentRecord, now: int
 ) -> Envelope | None:
     if presence.lost(bus, hive, now):
         data = {**event.data, "reason": "lost"}
         return replace(event, id=f"lost:{event.id}", type="execution.exited", time=now, cause=event.id, data=data)
-    if not _exited(snapshots.get(hive), event, agent, now):
+    if report is None or not _exited(report, event, agent, now):
         return None
-    time = snapshots[hive]["observed_at"]
+    time = report["observed_at"]
     return replace(event, id=f"exited:{event.id}", type="execution.exited", time=time, cause=event.id)
 
 
@@ -257,6 +279,7 @@ def _rebuilt(slug: str, agent: AgentRecord, hive: str, key: str, revision: int, 
             "pane_id": agent.pane_id,
             "harness": agent.harness,
             "account": agent.account,
+            **pod_owner.field(agent.member),
         },
     )
 
@@ -268,8 +291,10 @@ class Reconciler:
         store: RedisStore | None = None,
         lifecycle: Lifecycle | None = None,
         clock: lease.Clock = lease.wall_ms,
-    ):
+        grants: MasterGrants | None = None,
+    ) -> None:
         self._bus = bus
+        self._grants = grants or MasterGrants(bus, None)
         self._state = bus.state(BUCKET)
         self._store = store
         self._lifecycle = lifecycle
@@ -289,11 +314,17 @@ class Reconciler:
             if BusConfig.from_environ().backend == "memory":
                 return
             self._store = connect()
-        self._lifecycle = self._lifecycle or Lifecycle(self._bus, self._store)
-        snapshots = reports.Reports(self._store.redis).live()
+        try:
+            self._pass(self._store, entry, now, guard)
+        finally:
+            self._grants.sweep(self._store, guard)
+
+    def _pass(self, store: RedisStore, entry: StateEntry | None, now: int, guard: Callable[[], bool]) -> None:
+        self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
+        snapshots = reports.Reports(store.redis).live()
         skipped: dict[str, str] = {}
-        for slug in event_slugs(self._store):
-            if not self._reconcile(self._store, self._lifecycle, slug, snapshots, skipped, now, guard):
+        for slug in event_slugs(store):
+            if not self._reconcile(store, self._lifecycle, slug, snapshots, skipped, now, guard):
                 return
         if not guard():
             return
@@ -361,10 +392,11 @@ class Reconciler:
     ) -> None:
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
-        ending = _ending(self._bus, snapshots, hive, event, agent, now)
+        report = reports.judged(snapshots.get(hive), agent)
+        ending = _ending(self._bus, report, hive, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
-        elif _live(snapshots.get(hive), event, agent, now):
+        elif _live(report, event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
@@ -382,7 +414,7 @@ class Reconciler:
         if "event" in value:
             event = Envelope.from_dict(value["event"])
         else:
-            claimed = json.dumps({"owner": hive, "state": "claimed"}).encode()
+            claimed = json.dumps({"owner": hive, **pod_owner.field(agent.member), "state": "claimed"}).encode()
             revision = entry.revision if entry else claims.create(key, claimed)
             event = _rebuilt(slug, agent, hive, key, revision, row.get("claim_generation", 0))
             value = {"state": "started", "claim_revision": revision, "event": event.to_dict()}

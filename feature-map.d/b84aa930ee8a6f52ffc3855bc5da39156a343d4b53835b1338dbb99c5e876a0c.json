@@ -1,0 +1,10 @@
+{
+  "id": "quota-snapshot-batched-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
+  "behaviour": "One quota snapshot reads the handoff envelopes and launch assignments of all ready tasks in two store requests, so its requests no longer grow with the ready tasks.",
+  "seam": "capacity.with_launches",
+  "tests": [
+    "tests/swarm/test_quota_snapshot_reads.py::test_the_launches_of_ready_tasks_take_two_requests_however_many_tasks"
+  ]
+}

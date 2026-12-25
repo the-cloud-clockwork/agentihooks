@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from scripts import install
+from scripts.profiles import native
 
 
 def dangling() -> list[Path]:
@@ -18,6 +19,7 @@ def dangling() -> list[Path]:
 
 def repair() -> None:
     with install._sync_lock():
+        native.repair()
         links = dangling()
         if not links:
             return

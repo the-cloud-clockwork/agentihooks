@@ -27,7 +27,7 @@ def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
     """Size shards of whole mutants and survivor slices for the lowest stage wall, six minutes per job when it fits."""
     results = plan["probe"]["results"]
     survivors = sorted(name for name, status in results.items() if status == "survived")
-    killed = sorted(name for name, status in results.items() if status == "killed")
+    settled = sorted(name for name, status in results.items() if status != "survived")
     unit_costs = {name: survivor_units(plan, name, memory) for name in survivors}
     costs = {name: cost for name, cost in plan["costs"].items() if name not in results}
     costs.update({name: sum(units) for name, units in unit_costs.items()})
@@ -40,9 +40,9 @@ def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
         **shards,
         "assignments": {
             **shards["assignments"],
-            **{name: index % shards["shards"] for index, name in enumerate(killed)},
+            **{name: index % shards["shards"] for index, name in enumerate(settled)},
         },
-        "costs": {**shards["costs"], **dict.fromkeys(killed, 0.0)},
+        "costs": {**shards["costs"], **dict.fromkeys(settled, 0.0)},
         "unit_costs": unit_costs,
         "splits": plan["splits"],
     }

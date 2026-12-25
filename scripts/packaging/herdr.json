@@ -1,12 +1,15 @@
 {
   "artifact": {
-    "version": "0.9.1",
-    "url": "https://github.com/herdrdev/herdr/releases/download/v0.9.1/herdr-linux-x86_64",
-    "sha256": "2a02fed16beb651ef006e1d43f048f652ca4dc58ad053cd2d44450563d5c54b7",
-    "version_output": "herdr 0.9.1"
+    "version": "0.9.5",
+    "url": "https://github.com/herdrdev/herdr/releases/download/v0.9.5/herdr-linux-x86_64",
+    "sha256": "14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d",
+    "version_output": "herdr 0.9.5"
   },
   "config": {
-    "ui": {"copy_on_select": false},
+    "onboarding": false,
+    "theme": {"name": "one-dark", "auto_switch": false},
+    "ui": {"copy_on_select": false, "status_indicators": "symbols", "sound": {"enabled": false}},
+    "keys": {"goto": ["ctrl+alt+s"]},
     "update": {"version_check": false, "manifest_check": false}
   }
 }

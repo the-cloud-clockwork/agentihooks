@@ -1,0 +1,13 @@
+{
+  "id": "talk-count-outside-the-ledger-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-latency",
+  "behaviour": "A ledger write holds the ledger's lock without a state store trip of the talk count: the gate only notes a worker's talk write or outcome while the write runs, and counts it once the write is committed and published. A write the ledger rejects is not counted, one the write gate admits is counted once, and the warm ledger writer answers before it counts and finishes the queued counts before it ends.",
+  "seam": "scripts.gates.talk.Budget.apply and publish, scripts.swarm_v2.master_fence.Fence.publish, scripts.swarm_v2.front_door.Door.publish, scripts.swarm_ledger.ledger_blockers.Gate.publish, scripts.swarm_ledger.warm_writer.saving_behind",
+  "tests": [
+    "tests/swarm_ledger/test_talk_count.py::test_a_counted_write_reaches_the_state_store_only_after_it_is_kept",
+    "tests/swarm_ledger/test_talk_count.py::test_a_write_the_ledger_rejects_after_the_gate_is_not_counted",
+    "tests/swarm_ledger/test_talk_count.py::test_publishing_the_write_gate_counts_the_talk_it_admitted",
+    "tests/swarm_ledger/test_talk_count.py::test_a_warm_writer_answers_before_the_talk_count_and_counts_before_it_ends"
+  ]
+}

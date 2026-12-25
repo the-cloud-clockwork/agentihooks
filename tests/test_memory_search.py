@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -242,7 +243,10 @@ def test_a_deleted_session_is_not_searched_before_the_sweep(inputs: dict, corpus
     assert all(result["session_uid"] != uid for result in answer["results"])
 
 
-def test_a_session_with_no_event_in_the_allowed_projects_is_not_searched(inputs, corpus):
+@pytest.mark.feature("memory-owner-finds-unnamed-session")
+def test_a_session_naming_no_project_is_searched_only_where_its_owner_is_asked(
+    inputs: dict[str, Any], corpus: Corpus
+) -> None:
     call = {"kind": "tool_call", "tool_name": "Bash", "tool_input": {"command": "ChunkIndex.build"}}
     item = {
         **inputs["sessions"][1],
@@ -254,11 +258,10 @@ def test_a_session_with_no_event_in_the_allowed_projects_is_not_searched(inputs,
     extra.build()
     extra.validate()
     extra.activate("current", 0)
-    text = inputs["queries"]["symbol"]
-    for projects in ((inputs["project"],), ()):
+    text, other = inputs["queries"]["symbol"], inputs["sessions"][2]["project"]
+    for projects, shown in (((inputs["project"],), True), ((), True), ((other,), False)):
         answer = corpus.searcher.search(grant(inputs), query(inputs, text, projects=projects))
-        assert answer["results"]
-        assert item["session_uid"] not in {result["session_uid"] for result in answer["results"]}
+        assert (item["session_uid"] in {result["session_uid"] for result in answer["results"]}) is shown
 
 
 def test_scope_is_refused_before_bounds(inputs, corpus):
@@ -329,7 +332,7 @@ def test_the_limit_truncates_results(inputs, corpus):
 
 def test_candidates_are_capped_before_fusion(inputs, corpus, monkeypatch):
     chunks = [fake(f"c{index}") for index in range(10)]
-    monkeypatch.setattr(corpus.searcher, "_scoped", lambda domain, projects: chunks)
+    monkeypatch.setattr(corpus.searcher, "_scoped", lambda granted, projects: chunks)
     monkeypatch.setattr(search, "lexical", lambda c, p, t: [(f"c{index}", 10.0 - index, ["t"]) for index in range(10)])
     monkeypatch.setattr(corpus.searcher, "_vector", lambda q, e, c: ([("c5", 0.9)], {"state": "used"}))
     one = corpus.searcher.search(grant(inputs), query(inputs, limit=1))
@@ -339,7 +342,7 @@ def test_candidates_are_capped_before_fusion(inputs, corpus, monkeypatch):
 
 
 def test_vector_candidates_are_capped_and_ordered(inputs, corpus):
-    chunks = corpus.searcher._scoped(DOMAIN, sorted(grant(inputs).projects))
+    chunks = corpus.searcher._scoped(grant(inputs), sorted(grant(inputs).projects))
     text = "database fix build readme"
     ranked, label = corpus.searcher._vector(Query(DOMAIN, text, limit=1), embedder(inputs), chunks)
     assert len(ranked) == 4 and label["state"] == "used"
@@ -350,7 +353,7 @@ def test_vector_candidates_are_capped_and_ordered(inputs, corpus):
 
 
 def test_a_stale_or_orthogonal_vector_is_skipped(inputs, corpus):
-    chunks = corpus.searcher._scoped(DOMAIN, sorted(grant(inputs).projects))
+    chunks = corpus.searcher._scoped(grant(inputs), sorted(grant(inputs).projects))
     labels = corpus.labels()
     target = labels["lock:1:turn"]
     corpus.catalog.db.execute("UPDATE chunk_vector SET content_hash = 'stale' WHERE chunk_id = ?", (target,))

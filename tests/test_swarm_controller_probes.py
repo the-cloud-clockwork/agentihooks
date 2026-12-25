@@ -15,18 +15,17 @@ ENV = {"AGENTIHOOKS_CONTROL_API_PORT": "8780", "AGENTIHOOKS_CONTROL_SWARM": SLUG
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 @pytest.fixture
 def store(server):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    found = RedisStore(StoreDouble(server))
     found.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
     return found
 

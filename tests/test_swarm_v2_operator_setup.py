@@ -300,11 +300,10 @@ def test_setup_command_refusals_exit_one(tmp_path, environ, who, message):
 
 
 def scheduler():
-    import fakeredis
-
     from scripts.scheduler import Scheduler
+    from tests.store_double import StoreDouble
 
-    return Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
 
 
 LEGACY = (
@@ -384,9 +383,9 @@ def test_install_names_a_refused_disable_and_keeps_the_old_units(tmp_path):
 
 
 def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_supervisor(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis, started = fakeredis.FakeRedis(decode_responses=True), []
+    redis, started = StoreDouble(), []
     monkeypatch.setattr(operator_setup.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(operator_setup, "redis_client", lambda: redis)
     monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
@@ -1046,11 +1045,10 @@ class Flaky(Ledger):
 
 
 def alarm_store(slugs):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    made = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    made = RedisStore(StoreDouble())
     for slug in slugs:
         made.create(SwarmConfig(slug, "agentihooks", 1, 0))
     return made

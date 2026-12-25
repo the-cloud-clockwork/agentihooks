@@ -189,11 +189,12 @@ def test_the_summary_of_a_production_sized_ledger_fits_one_reply() -> None:
 
 
 @pytest.mark.feature("ledger-page-reply-size")
-def test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply() -> None:
+def test_the_summary_of_a_heavily_held_production_ledger_fits_one_reply() -> None:
     state = document()
     state["freezes"] = [
-        {"id": "fz-lane", "verb": "freeze", "target": "lane:eng", "by": "operator", "at": 1, "reason": ""}
+        {"id": "fc-lane", "verb": "focus", "target": "lane:ci", "by": "operator", "at": 1, "reason": ""}
     ]
+    state["tasks"].append({"id": "t-focused", "title": "Focused", "state": "open", "lane": "ci", "phase": "p1"})
     state["tasks"] += [
         {"id": f"t-gone-{n}", "title": "Gone", "state": "done", "done": True, "lane": "eng", "claimed_by": "eng"}
         for n in range(6000)
@@ -219,10 +220,10 @@ def test_the_summary_of_a_heavily_frozen_production_ledger_fits_one_reply() -> N
     assert built["sections"]["artifacts"]["open"] == 3000
     assert built["sections"]["plans"]["open"] == 3000
     assert "marks" not in built
-    frozen = summary.marks_part(state, ("", False))["frozen"]
-    assert "tasks/t-live-0" in frozen
-    assert "tasks/t-gone-0" not in frozen
-    assert len(frozen) < 3100
+    held = summary.marks_part(state, ("", False))["held"]
+    assert "tasks/t-live-0" in held
+    assert not {"tasks/t-gone-0", "tasks/t-focused"} & set(held)
+    assert len(held) < 3100
 
 
 @pytest.mark.feature("ledger-summary-read")
@@ -266,7 +267,7 @@ def test_page_order_sorts_unheld_open_rows_by_their_actual_rank() -> None:
         (1, {"id": "urgent", "rank": "urgent"}),
         (2, {"id": "normal"}),
     ]
-    ordered = summary.page_order(rows, frozen=set())
+    ordered = summary.page_order(rows)
     assert [row["id"] for _, row in ordered] == ["urgent", "normal", "low"]
 
 
@@ -277,24 +278,14 @@ def test_page_order_defaults_a_missing_state_to_open_and_an_unknown_state_last()
         (1, {"id": "blocked", "state": "blocked"}),
         (2, {"id": "weird", "state": "totally-unknown"}),
     ]
-    ordered = summary.page_order(rows, frozen=set())
+    ordered = summary.page_order(rows)
     assert [row["id"] for _, row in ordered] == ["no-state", "blocked", "weird"]
-
-
-@pytest.mark.feature("ledger-summary-read")
-def test_page_order_holds_only_the_rows_whose_task_id_is_frozen() -> None:
-    rows = [
-        (0, {"id": "t-y"}),
-        (1, {"id": "t-x"}),
-    ]
-    ordered = summary.page_order(rows, frozen={"tasks/t-y"})
-    assert [row["id"] for _, row in ordered] == ["t-x", "t-y"]
 
 
 @pytest.mark.feature("ledger-summary-read")
 def test_view_rows_drops_closed_rows_beyond_the_kept_window() -> None:
     rows = [{"id": f"c-{n}", "done": True} for n in range(12)] + [{"id": "open-1"}]
-    kept = summary.view_rows("phases", rows, set())
+    kept = summary.view_rows("phases", rows)
     assert [row["id"] for _, row in kept] == [f"c-{n}" for n in range(2, 12)] + ["open-1"]
 
 

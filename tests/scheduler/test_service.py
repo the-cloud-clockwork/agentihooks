@@ -113,15 +113,14 @@ async def test_runner_still_stops_on_any_other_error(monkeypatch: pytest.MonkeyP
 
 
 async def test_a_pass_that_loses_its_dispatch_lock_ends_and_the_next_pass_reacquires_it(monkeypatch, tmp_path, capsys):
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
     from scripts.scheduler import lease, service
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(service, "runtime_dir", lambda *_args: tmp_path)
     monkeypatch.setattr(lease, "Thread", Mock())
-    scheduler = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    scheduler = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", payload="notice", delay=0)
     timer.start()
     deliver, run_due, stop, delivered = scheduler._deliver, scheduler.run_due, asyncio.Event(), []
@@ -1109,11 +1108,11 @@ async def test_a_runner_outside_a_proof_swarm_keeps_waiting_for_its_state_store(
 @pytest.mark.feature("scheduler-unreachable-endpoint-stop")
 def test_only_a_refused_or_timed_out_call_counts_as_an_unanswered_state_store() -> None:
     from nats import errors
-    from redis import exceptions
 
     from scripts.events import state
+    from scripts.storage.errors import StoreGone, StoreSilent
 
-    assert state.unanswered({}) == (exceptions.ConnectionError, exceptions.TimeoutError, OSError)
+    assert state.unanswered({}) == (StoreGone, StoreSilent, OSError)
     assert state.unanswered({"AGENTIHOOKS_STATE_BACKEND": "bus"}) == (
         errors.ConnectionClosedError,
         errors.NoServersError,
@@ -1240,15 +1239,11 @@ async def test_a_store_that_times_out_drops_or_answers_an_error_still_gets_a_new
 @pytest.mark.feature("scheduler-credential-refusal-stop")
 def test_only_a_refused_login_or_acl_counts_as_a_refused_credential() -> None:
     from nats import errors
-    from redis import exceptions
 
     from scripts.events import state
+    from scripts.storage.errors import LoginMalformed, LoginRefused, NotPermitted
 
-    assert state.refused({}) == (
-        exceptions.AuthenticationError,
-        exceptions.AuthenticationWrongNumberOfArgsError,
-        exceptions.NoPermissionError,
-    )
+    assert state.refused({}) == (LoginRefused, LoginMalformed, NotPermitted)
     assert state.refused({"AGENTIHOOKS_STATE_BACKEND": "bus"}) == (errors.AuthorizationError,)
 
 

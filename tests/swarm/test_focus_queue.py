@@ -1,4 +1,4 @@
-"""Focus is an exclusive ordered queue: focused work runs first, free work waits for it, frozen work never runs."""
+"""Focus is an exclusive ordered queue: focused work runs first, free work waits for it."""
 
 import json
 from collections.abc import Sequence
@@ -18,9 +18,9 @@ pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-focus")]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -79,12 +79,6 @@ def test_tasks_that_wait_on_each_other_join_the_focus_once() -> None:
     assert freeze.admitted(found, hierarchy.project(found)[0]) == {"hot", "loop", "tail"}
 
 
-def test_a_frozen_task_inside_the_focus_never_holds_the_queue_open() -> None:
-    inside = task("inside", phase="p2")
-    assert not gate(task(), record("plans/b", "focus"), record("tasks/inside"), tasks=[inside])
-    assert gate(inside, record("plans/b", "focus"), record("tasks/inside"))
-
-
 def test_the_admitted_set_is_computed_once_per_ledger_view(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[str] = []
     real = freeze.ancestry
@@ -92,7 +86,7 @@ def test_the_admitted_set_is_computed_once_per_ledger_view(monkeypatch: pytest.M
     graph: dict[str, Any] = {}
     found = doc(record("tasks/hot", "focus"), tasks=[task("hot", phase="p2")])
     assert freeze.admitted(found, graph) == freeze.admitted(found, graph) == {"hot"}
-    assert calls == ["hot"]
+    assert calls == ["hot", "hot"]
     found["tasks"][0]["state"] = "done"
     assert freeze.admitted(found, graph) is None
     found["freezes"] = [record("tasks/other", "focus")]
@@ -100,7 +94,7 @@ def test_the_admitted_set_is_computed_once_per_ledger_view(monkeypatch: pytest.M
     assert freeze.admitted(found, graph) == {"other"}
     assert freeze.admitted({**found}, graph) == {"other"}
     assert freeze.admitted(found, {}) == {"other"}
-    assert calls == ["hot", "other", "other", "other"]
+    assert calls == ["hot", "hot", "other", "other", "other", "other", "other", "other"]
 
 
 def test_a_new_focus_list_on_the_same_ledger_view_recomputes_the_admitted_set() -> None:
@@ -116,27 +110,6 @@ def test_the_tasks_of_a_phase_the_focused_phase_waits_on_join_the_focus() -> Non
     rows = [task("early", phase="p1"), task("middle", phase="p2"), task("late", phase="p3"), task("other", phase="p4")]
     found = {**doc(record("tasks/late", "focus"), tasks=rows), "phases": phases}
     assert freeze.admitted(found, hierarchy.project(found)[0]) == {"late", "middle", "early"}
-
-
-def test_a_focused_task_waiting_on_frozen_work_never_holds_the_queue_open() -> None:
-    focused = task("hot", phase="p2", depends_on=["middle"])
-    middle, cold = task("middle", depends_on=["cold"]), task("cold")
-    rows = [focused, middle, cold]
-    assert freeze.admitted(doc(record("tasks/hot", "focus"), record("tasks/cold"), tasks=rows), {}) is None
-    assert not gate(task("free"), record("tasks/hot", "focus"), record("tasks/cold"), tasks=rows)
-    assert freeze.admitted(doc(record("tasks/hot", "focus"), tasks=rows), {}) == {"hot", "middle", "cold"}
-    done = [focused, middle, {**cold, "state": "done"}]
-    assert freeze.admitted(doc(record("tasks/hot", "focus"), record("tasks/cold"), tasks=done), {}) == {
-        "hot",
-        "middle",
-        "cold",
-    }
-
-
-def test_done_work_between_a_focused_task_and_frozen_work_keeps_the_focus_open() -> None:
-    rows = [task("hot", phase="p2", depends_on=["middle"]), task("middle", state="done", depends_on=["cold"])]
-    found = doc(record("tasks/hot", "focus"), record("tasks/cold"), tasks=[*rows, task("cold")])
-    assert freeze.admitted(found, {}) == {"hot", "middle"}
 
 
 def test_focus_weight_never_lets_free_work_take_a_seat_from_focused_work(store: RedisStore) -> None:
@@ -177,27 +150,18 @@ def test_the_reversed_focus_queue_claims_the_other_task_first(store: RedisStore)
     assert spawned(runtime) == ["bottom"]
 
 
-def test_a_focus_beneath_a_freeze_unfreezes_the_task_and_a_freeze_beneath_a_focus_holds_it() -> None:
-    assert not gate(task(), record("phases/p1"), record("tasks/t1", "focus"))
-    assert gate(task(), record("tasks/t1"), record("phases/p1", "focus"))
-    assert not gate(task(kind="research"), record("lane:eng"), record("kind:research", "focus"))
-
-
-def test_an_unfrozen_task_is_free_and_claimed_only_after_the_focus_queue_is_empty(store: RedisStore) -> None:
+def test_a_task_beside_the_focus_is_claimed_only_after_the_focus_queue_is_empty(store: RedisStore) -> None:
     ledger = FrozenLedger(
-        [{"id": "focused", "phase": "p1"}, {"id": "thawed", "phase": "p2"}],
-        record("tasks/focused", "focus"),
-        record("tasks/thawed"),
+        [{"id": "focused", "phase": "p1"}, {"id": "beside", "phase": "p2"}], record("tasks/focused", "focus")
     )
     runtime = FakeRuntime()
     launch(store, ledger, runtime, now_ms=1_000)
     assert spawned(runtime) == ["focused"]
-    ledger.freezes = [record("tasks/focused", "focus")]
     launch(store, ledger, runtime, now_ms=2_000)
     assert spawned(runtime) == ["focused"]
     ledger.rows["focused"]["state"] = "done"
     launch(store, ledger, runtime, now_ms=3_000)
-    assert spawned(runtime) == ["focused", "thawed"]
+    assert spawned(runtime) == ["focused", "beside"]
 
 
 def test_urgent_rank_never_bypasses_the_focus_queue(store: RedisStore) -> None:

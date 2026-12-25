@@ -24,9 +24,9 @@ def fixture() -> dict:
 
 
 def seeded(slug: str, data: dict) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, ".", 0, 0, state="running"))
     fencing.read(store, slug)
     commands.publish(store, slug, data["status"], {})

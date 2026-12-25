@@ -1,9 +1,12 @@
 """A hold a fix adds names the number it moves, and leaves after 48 hours when that number has not moved.
 
-Each hold is registered here with its metric and the direction it should move. The first evaluation records when
-the hold went live and measures the metric over the 48 hours before. At 48 hours the same metric is measured over the
-48 hours after: a move in its direction keeps the hold, no move retires it. A missing measurement at 48 hours retires
-the hold and records why.
+Each hold is registered here with its metric, the direction it should move and the reader that measures it. The first
+evaluation records when the hold went live and measures the metric over the 48 hours before. At 48 hours the same
+metric is measured over the 48 hours after: a move in its direction keeps the hold, no move retires it. A missing
+measurement at 48 hours retires the hold and records why. Each record names its metric; one of another metric, or of
+none, is dropped and the watch starts again.
+
+``red_runs_per_landing`` counts red dev push runs, which can be red for any cause, not only the one a hold prevents.
 """
 
 import argparse
@@ -25,10 +28,12 @@ WINDOW_MS = 48 * 3600_000
 RETRY_MS = 3600_000
 DOWN = "down"
 UP = "up"
+GITHUB = "github"
 WATCHING = "watching"
 KEPT = "kept"
 RETIRED = "retired"
-METRICS = ("merged", "median_hours_open", "median_runs_per_merge")
+RED_PER_LANDING = "red_runs_per_landing"
+METRICS = ("merged", "median_hours_open", "median_runs_per_merge", RED_PER_LANDING)
 MEDIANS = ("median_hours_open", "median_runs_per_merge")
 
 
@@ -37,10 +42,13 @@ class HoldSpec:
     name: str
     metric: str
     direction: str
+    read: str
 
 
 HOLDS: dict[str, HoldSpec] = {
-    "lab_behind": HoldSpec("lab_behind", "median_hours_open", DOWN),
+    "_untested_step": HoldSpec("_untested_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_module_page_step": HoldSpec("_module_page_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_released_map_step": HoldSpec("_released_map_step", RED_PER_LANDING, DOWN, GITHUB),
 }
 Measure = Callable[[str, int, int], float | None]
 
@@ -51,14 +59,23 @@ def state(redis: Any, name: str) -> dict[str, Any]:
     return json.loads(raw) if raw else {}
 
 
+def watched(redis: Any, spec: HoldSpec) -> dict[str, Any]:
+    """The kept evaluation of the hold's present metric, empty when the record is of another metric or names none."""
+    kept = state(redis, spec.name)
+    return kept if kept.get("metric") == spec.metric else {}
+
+
 def _save(redis: Any, name: str, kept: dict[str, Any]) -> None:
     redis.set(f"{KEY}:{name}", json.dumps(kept))
 
 
 def live(redis: Any, name: str) -> bool:
-    """Whether the hold still applies: every hold does until its evaluation retires it, and when Redis cannot say."""
+    """Whether the hold still applies: every hold does until an evaluation of its present metric retires it, and when
+    Redis cannot say."""
     try:
-        return state(redis, name).get("status") != RETIRED
+        spec = HOLDS.get(name)
+        kept = watched(redis, spec) if spec else state(redis, name)
+        return kept.get("status") != RETIRED
     except Exception:
         return True
 
@@ -88,12 +105,13 @@ def evaluate(redis: Any, now_ms: int, measure: Measure, holds: dict[str, HoldSpe
     """Evaluate every due hold and return one line per change, verifying each retirement by reading it back."""
     actions: list[str] = []
     for name, spec in (HOLDS if holds is None else holds).items():
-        kept = state(redis, name)
+        kept = watched(redis, spec)
         if not due(kept, now_ms):
             continue
         if not kept:
             baseline = measured(spec.metric, measure(spec.metric, now_ms - WINDOW_MS, now_ms))
-            _save(redis, name, {"activated_ms": now_ms, "baseline": baseline, "status": WATCHING})
+            watch = {"metric": spec.metric, "activated_ms": now_ms, "baseline": baseline, "status": WATCHING}
+            _save(redis, name, watch)
             actions.append(f"hold {name} watched: {spec.metric} {baseline} over the 48 hours before")
             continue
         activated = kept["activated_ms"]
@@ -120,18 +138,31 @@ def github_measure(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> M
     from scripts.swarm import delivery_week
 
     def read(metric: str, since_ms: int, until_ms: int) -> float | None:
-        found = delivery_week.measure(
-            repo_dir, datetime.fromtimestamp(since_ms / 1000, UTC), datetime.fromtimestamp(until_ms / 1000, UTC), run
-        )
+        since, until = (datetime.fromtimestamp(at / 1000, UTC) for at in (since_ms, until_ms))
+        if metric == RED_PER_LANDING:
+            return delivery_week.red_per_landing(repo_dir, since, until, run)
+        found = delivery_week.measure(repo_dir, since, until, run)
         value = None if found is None else found.get(metric)
         return None if value is None else float(value)
 
     return read
 
 
+READERS: dict[str, Callable[[str], Measure]] = {GITHUB: github_measure}
+
+
+def evaluate_registered(redis: Any, now_ms: int, repo_dir: str) -> list[str]:
+    """Evaluate every due registered hold, each with the reader its entry names."""
+    actions: list[str] = []
+    for name, reader in READERS.items():
+        read_by = {hold: spec for hold, spec in HOLDS.items() if spec.read == name}
+        actions += evaluate(redis, now_ms, reader(repo_dir), read_by)
+    return actions
+
+
 def start(redis: Any, now_ms: int, spawn: Callable[[], None] | None = None, repo: str = "") -> bool:
     """Start the detached evaluation when a hold is due, at most once per start window."""
-    if not any(due(state(redis, name), now_ms) for name in HOLDS):
+    if not any(due(watched(redis, spec), now_ms) for spec in HOLDS.values()):
         return False
     if not redis.set(STARTED, now_ms, nx=True, ex=START_EVERY_S):
         return False
@@ -166,10 +197,16 @@ def main(argv: list[str] | None = None) -> int:
     redis = store.redis
     if args.action == "evaluate":
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
-        for line in evaluate(redis, now_ms, github_measure(args.repo_dir)):
+        for line in evaluate_registered(redis, now_ms, args.repo_dir):
             print(line)
     for name, spec in HOLDS.items():
-        shown = {"metric": spec.metric, "direction": spec.direction, **state(redis, name), "live": live(redis, name)}
+        shown = {
+            "metric": spec.metric,
+            "direction": spec.direction,
+            "read": spec.read,
+            **state(redis, name),
+            "live": live(redis, name),
+        }
         print(json.dumps({name: shown}))
     return 0
 

@@ -22,9 +22,9 @@ DOC = {
 
 class World:
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(SLUG, "/repo", 1, 1))
         self.inbox = InboxStore(self.store.redis)
         self.seats = masters.MasterSeats(self.store.redis)

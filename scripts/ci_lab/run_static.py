@@ -10,7 +10,7 @@ from scripts.ci_lab import expressions
 from scripts.ci_lab.sandbox import Outcome, PortAllocator, Sandbox
 from scripts.ci_lab.static_gates import RUN_FOLDER, Producer, StaticGate
 
-__all__ = ["SHELL", "SUMMARY", "Result", "Settings", "run"]
+__all__ = ["SHELL", "SUMMARY", "Result", "Settings", "run", "tool_path"]
 
 SHELL = ("bash", "--noprofile", "--norc", "-eo", "pipefail", "-c")
 SUMMARY = "GITHUB_STEP_SUMMARY"
@@ -53,6 +53,12 @@ class Result:
         return self.skipped or self.code == 0
 
 
+def tool_path(venv: Path, whitelist: Mapping[str, str]) -> str:
+    """Return the PATH of a unit: the venv, then the whitelist's own PATH when it names one, else the folder the worker
+    image installs its tools in and the system folders."""
+    return os.pathsep.join((str(venv / "bin"), whitelist.get("PATH", f"{IMAGE_TOOLS}{os.pathsep}{os.defpath}")))
+
+
 def _folder(root: Path, base_tree: Path, grader_tree: Path) -> Path:
     """A fresh RUNNER_TEMP under root holding the grader and base trees where the workflow steps read them."""
     folder = Path(tempfile.mkdtemp(dir=root))
@@ -70,7 +76,7 @@ def _sandbox(settings: Settings, trees: tuple[Path, Path, Path], folder: Path, e
     since a worker's memory holds one beside its other units, unless the step's env names another count."""
     head_tree, base_tree, grader_tree = trees
     whitelist = {
-        "PATH": os.pathsep.join((str(settings.venv / "bin"), IMAGE_TOOLS, os.defpath)),
+        "PATH": tool_path(settings.venv, {}),
         RUFF_CACHE: str(folder / "ruff"),
         TYPE_WORKERS: "1",
         **settings.whitelist,

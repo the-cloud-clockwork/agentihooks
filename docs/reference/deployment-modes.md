@@ -8,7 +8,7 @@ nav_order: 26
 {: .no_toc }
 
 `AGENTIHOOKS_DEPLOYMENT` decides where the controller launches agents. Every mode keeps one ledger database and
-one Redis, which every ledger server and controller of the swarm share.
+one store for the swarm's keys, NATS records or a named Redis, which every ledger server and controller of the swarm share.
 
 1. TOC
 {:toc}
@@ -17,11 +17,11 @@ one Redis, which every ledger server and controller of the swarm share.
 
 ## Modes
 
-| Mode | Set up with | Controller | Ledger and Redis | Where agents launch |
+| Mode | Set up with | Controller | Ledger and swarm store | Where agents launch |
 |---|---|---|---|---|
-| `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; Redis from `AGENTIHOOKS_SWARM_REDIS_URL`, default `redis://127.0.0.1:6379/0` | On the workstation, in herdr panes, inside its host capacity. |
+| `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; NATS records, or the Redis `AGENTIHOOKS_SWARM_REDIS_URL` names | On the workstation, in herdr panes, inside its host capacity. |
 | `compose` | `compose.yaml`: services `swarm`, `controller`, `redis`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the stack Redis with per hive ACL users | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
-| `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica and the chart Redis, or the hosted ledger through `SWARM_URL` | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
+| `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica, or the hosted ledger through `SWARM_URL`; the swarm's keys in the NATS of the chart or of `hub.bus.url`, or in a Redis the values name | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
 
 - With `distributed` set on a workstation the hub runs the swarm engine: `agentihooks swarm tick` ticks no swarm, and
   the swarm user services hold only the `agentihooks-spoke` service, which takes master work from the bus. The tick,
@@ -59,6 +59,12 @@ Every swarm runs the `events` engine, the only value its `engine` setting takes;
 `hub-<name>`. Singleton reactors hold a lease in `hub-leases`, so with two replicas only one replica runs each of
 them. Every reactor takes up to 50 deliveries of an event, waiting 1, 5, 15, 60 and then 300 seconds between attempts.
 
+Every reactor but the wait ends runs on a loop of its own, so a reactor at work never holds back another. A hub without
+a lease tries it every five seconds. A stopping hub gives each lease back when that reactor's loop ends; a reactor still
+at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
+handled nothing rests as long as its round took, and at least two seconds. The six wait ends reactors share one loop.
+`agentihooks hub run --once` serves every reactor in turn.
+
 With a remote ledger, `agentihooks hub run` first issues the replica its own service credential, `hub-<hostname>.<token>`, and exports it as `AGENTIHOOKS_CONTROLLER_CREDENTIAL`. The readiness, admission, lifecycle and inbox wake reactors run their ledger writes in process over the shared database, carrying no credential for that call; this credential is what the ledger's own authority check (`dispatch`, `ledger_authority.controller`) accepts for any call these reactors still make as real HTTP, such as a proof ledger's own routes. The ledger accepts it while the digest key `agentihooks-hive:controller:hub-<hostname>` lives. The key expires after five minutes, and a renewal thread renews it every hundred seconds, so a replaced pod's credential lapses on its own. Issuing it never retires the controller's credential or the other replica's. The hub's Redis user needs GET and SET on `~agentihooks-hive:controller:*` beside `~agentihooks-hive:controller`, and every ledger server's Redis user needs GET on it.
 
 | Reactor | Reacts to | Does |
@@ -69,16 +75,17 @@ With a remote ledger, `agentihooks hub run` first issues the replica its own ser
 | `hive-loss` | `swarm.*.execution.started` | Publishes `execution.exited` for executions on a lost hive. |
 | `claim-lives` | `swarm.*.execution.started` | Counts each successful spoke launch once toward the task's three started lives cap. |
 | `lifecycle` | `swarm.*.execution.exited` | Orders the hive of an agent whose pane died to reopen its own conversation in its seat, up to three times, before it drops the agent (see [Resuming a dead agent the hub started](../pillars/hives.md#resuming-a-dead-agent-the-hub-started)). Refunds a started life on a park, quota handoff or operator preemption, releases the slot and claim, and settles the task. An exit a hive reports after an execution stop carries reason `stopped` and the stop's `stop_reason`, such as `ended` for an agent whose work ended (see [Stopping an agent whose work ended](../pillars/hives.md#stopping-an-agent-whose-work-ended)). |
-| `reconciler` | A five minute poll; it also subscribes to `swarm.*.reconcile.requested`, which nothing publishes yet | Rebuilds missing starts and ends executions that are gone. |
-| `record-sweep` | A ten minute poll; it also subscribes to `swarm.*.record-sweep.requested`, which nothing publishes yet | Removes the parts of large values that no key uses any more from the `swarm-records` and `ci-lab-records` buckets, only on a NATS bus and while the gate says the keys live in NATS. |
+| `master-grants` | `swarm.*.execution.exited` | Runs only on a hub with `AGENTIHOOKS_MASTER_GOOGLE_MINTER_TOKEN`. Revokes the exited master's Google sign in token (see [A Google sign in token for each master launch](../pillars/hives.md#a-google-sign-in-token-for-each-master-launch)). |
+| `reconciler` | A five minute poll; it also subscribes to `swarm.*.reconcile.requested`, which nothing publishes yet | Rebuilds missing starts and ends executions that are gone, then ends the Google sign in token of every master that left. |
+| `record-sweep` | A ten minute poll; it also subscribes to `swarm.*.record-sweep.requested`, which nothing publishes yet | Removes the parts of large values that no key uses any more from the `swarm-records` and `ci-lab-records` buckets, only on a NATS bus and while the gate says the keys live in NATS. It reads the names in pages and keeps its place in the bucket, so the next poll goes on from there, after a restart too. |
 | `readiness` | A poll; it also subscribes to `swarm.*.readiness.requested`, which nothing publishes yet | Offers the claimable tasks of every `events` swarm to the lane work queues. |
-| `preemption` | A one minute poll; it also subscribes to `swarm.*.preemption.requested`, which nothing publishes yet | Asks the lowest ranked holder of a full lane to hand off when an urgent or focused task of a running `events` swarm still waits one poll later. |
+| `preemption` | A one minute poll; it also subscribes to `swarm.*.preemption.requested`, which nothing publishes yet | Asks the lowest ranked holder of a full lane to hand off when an urgent or focused task of a running `events` swarm still waits one poll later. A holder whose branch has commits since its claim that `dev` lacks is not asked until 45 minutes after the first of them was written; `AGENTIHOOKS_PREEMPT_PUSHED_MINUTES` sets that time in whole minutes, 0 turns the rule off, and a waiting task marked `critical` still moves such a holder. Nobody is asked for a task that every live hive refuses for its release, its draining state, an excluded lane, the task's placement or a held spawn refusal. Nor is anybody asked for a task whose last claim the ledger refused, until a claim of it lands, the task changes or an hour passes with no new refusal. |
 | `pulls` | `swarm.*.task.*` and a poll | Publishes pull request, merge queue and check events, also fed by `agentihooks github-webhook`. Keeps the list of swarms it has seen a task event of under the `known-swarms` key of the `hub-github` bucket; a completed GitHub Actions check suite is published to each of them as a `checks.completed` event with entity `suite`. A `merge.dequeued` event the lab's culprit library announced before its dequeue carries a `culprit` field naming the red group's culprit or interaction (see [Red merge group culprit](ci-lab.md#red-merge-group-culprit)); nothing calls that library yet, so no event carries `culprit` today. |
 | `launch-checks` | A ten second poll; it also subscribes to `swarm.*.launch-checks.requested`, which nothing publishes yet | Judges the launch check of each worker the hub admitted, from the launch time its execution started write records. A worker whose hive reports no launch fails 300 seconds after admission. A failed worker is stopped on its hive, and its task relaunches once. |
 | `wait-ends-merged` | `swarm.*.pull.merged` | Re-checks every checks or merge wait on the merged pull request through the waits pass's own resolution and ends a resolved one at once, with the same ended item, woke key and wait history the polled pass writes. With no such wait it reads nothing from GitHub; the tick pass still ends what no event names. |
 | `wait-ends-closed` | `swarm.*.pull.closed` | The same re-check for a pull request closed unmerged. |
 | `wait-ends-dequeued` | `swarm.*.merge.dequeued` | The same re-check for a pull request that left the merge queue. |
-| `wait-ends-checks` | `swarm.*.checks.completed` | The same re-check when a check suite on the pull request completes. An event with entity `suite` instead re-checks each checks wait held on the Actions run of that suite, matched by the suite id the waits pass stored on the wait, and reads nothing from GitHub when no wait matches; see [When a wait on Actions runs ends](../pillars/swarm.md#when-a-wait-on-actions-runs-ends). |
+| `wait-ends-checks` | `swarm.*.checks.completed` | The same re-check when a check suite on the pull request completes. An event with entity `suite` instead re-checks each checks wait held on the Actions run of that suite, matched by the suite id stored on the wait, and reads nothing from GitHub when no wait matches; see [When a wait on Actions runs ends](../pillars/swarm.md#when-a-wait-on-actions-runs-ends). |
 | `task-wait-ends` | `swarm.*.task.*` | On a task changed event to done or blocked, re-reads that task and ends every task wait naming it through the same single wait end. When the task is done, it also sends the live holder of every claimed open task whose `depends_on` names it one inbox item naming the closed dependency, once per dependency and dependent. |
 | `reply-wait-ends` | `swarm.*.inbox-wake.requested` | When the woken inbox item is a reply, ends every reply wait on the item it answers through the same single wait end. A send that answers nothing ends no wait. |
 
@@ -98,12 +105,12 @@ pod before the new one subscribes and leave the swarm with no slots responder.
 
 1. At start it deletes the file, so a file left by an earlier run never reads as serving.
 2. It issues its service credential when the ledger is remote, opens the bus and creates the hive buckets.
-3. On the `nats` backend it reads the ledger of every `events` swarm once, so it holds its own copies before it
-   answers a claim. A ledger it cannot read leaves one `hub: ledger copy swarm=<slug> not read:` line, and the hub
+3. On the `nats` backend it reads the ledger, the seat notes and the ended agents of every `events` swarm once, so
+   it holds its own copies before it answers a claim. A ledger it cannot read leaves one `hub: ledger copy swarm=<slug> not read:` line, and the hub
    goes on.
 4. It subscribes its `slots.*.*` responder (queue group `hub-slots`) and its `exits.*.*` responder (queue group
-   `hub-exits`).
-5. It creates the file, then starts its reactors and reads those ledgers again every 30 seconds.
+   `hub-exits`), then its `grants.*.*` responder (queue group `hub-master-grants`).
+5. It creates the file, then starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,
@@ -339,8 +346,8 @@ journalctl --user -u agentihooks-hive --since "5 minutes ago" | grep 'hive spoke
 ```
 
 The spokes also beat the root hive's presence entry, key `root` in each `events` swarm's `hive-presence` bucket.
-Each spoke renews it when its poll starts and again every 15 seconds while the poll runs. When no spoke takes work in a pass, the
-hive waits 5 seconds before the next pass. The entry holds `heartbeat_ms` and `expires_ms` and lapses 45 seconds after the last beat. With the
+A thread beside the spokes renews it every 15 seconds, and each spoke renews it when its poll starts and every 15 seconds while the
+poll runs. When no spoke takes work in a pass, the hive waits 5 seconds before the next pass. The entry holds `heartbeat_ms` and `expires_ms` and lapses 45 seconds after the last beat. With the
 root credential its state subject can be read directly; the state stream name follows
 [Subjects and streams per swarm](swarm-bus-scope.md#subjects-and-streams-per-swarm):
 

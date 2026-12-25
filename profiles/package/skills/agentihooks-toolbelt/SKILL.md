@@ -1,14 +1,6 @@
 ---
 name: agentihooks-toolbelt
-description: >
-  The full trigger to command reference for AgentiHooks: brain, channels,
-  enforcements, conditions, trace and corrections, Serena, dependencies, recall,
-  specialist agents and workflows, swarms and ledgers, the inbox between sessions,
-  quota routing and handoff directives, broadcasts and health thresholds. Use when
-  a session needs an agentihooks tool, CLI command or swarm control the
-  agentihooks-toolbelt rule does not spell out, when a ledger, swarm or inbox step
-  is unclear, or when the operator says "toolbelt", "which agentihooks command" or
-  "how do I do this with agentihooks".
+description: "Trigger-to-command reference for AgentiHooks. Use for \"toolbelt\", \"which agentihooks command\", or \"how do I do this with agentihooks\"."
 ---
 # AgentiHooks Toolbelt
 
@@ -131,7 +123,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 | One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (always xhigh, never max), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
 | Working a ledger | `agentihooks api --slug <slug> --as <name> join`, act on every OPERATOR line, then `ack`. In a swarm each operator write arrives as an inbox message at the next tool call and the tick wakes an idle pane, so no Monitor is needed; a ledger without a swarm wakes an idle session only through a `Monitor` on `agentihooks ledger watch <slug> --as <name>` |
 | Work lands, or a blocker appears | `api comment phases/<id> "<text>"`, `api followup add "<text>"`, `api say "<text>"`; plain words for the operator |
-| A question while the operator is away (in a swarm bound session the question tool and the plan prompt stay refused until he types `operator on` in that pane; a standalone session always has them) | `agentihooks msg send master@<slug> "<text>"`; the ledger refuses agent questions, and no agent writes to the operator first |
+| An unattended worker needs clarification or confirmation from any role or skill | Decide within your authority or `agentihooks msg send master@<slug> "<text>"`, then continue independent work. A ledger verified relay quoting recorded operator words is sufficient for ordinary work; no repeated worker pane confirmation. Preserve every protected authorization. Direct operator sessions keep their own interaction rules |
 | Publish an artifact only when the operator asked for that file: a plan, an image, a logo, an SVG, markdown or JSON he wants to review | `agentihooks api --slug <slug> --as <name> artifact <file> "<title in plain words>"` from a task marked artifact requested (`task add --artifact`, `task set <id> artifact=yes`) or with `--request <id of his message>`; anything else is refused. Never publish test runs, logs, review notes or proofs: proofs go on the task proof and the pull request |
 | A session bound to a ledger accepts a plan that continues it | `agentihooks plan ingest <plan file> --ledger <slug>`: one atomic call that adds its phases and slices and leaves a rerun unchanged; planner seats are never told to |
 | A planner or the master has an accepted plan | `agentihooks api --slug <slug> --as <name> publish-plan <plan file> --phase <phase ids>` before adding its tasks: a GitHub issue where the repo has issues, else a ledger artifact (a plan counts as artifact requested); it links and comments each phase, every task added there carries the link, and a planner's slice is refused while a task lacks it |
@@ -268,7 +260,7 @@ on a Redis failure. Stable item ids prevent duplicate sends after a lost respons
 `AGENTIHOOKS_INBOX_OUTBOX_MAX_BYTES` defaults to 1048576; the warning threshold,
 `AGENTIHOOKS_INBOX_OUTBOX_WARN_BYTES`, to 786432. A full outbox refuses the new
 operation and drops nothing queued: restore Redis, then retry the refused send.
-Corrupt or refused replay records stay in `inbox-outbox.skipped.jsonl`; inspect
+Corrupt or refused replay records stay in `inbox-outbox/inbox-outbox.skipped.jsonl`; inspect
 their reported reasons. Local disk survival and available space bound durability.
 Ledger writes not accepted by Redis or the outbox retain their oldest unrelayed
 revision for replay on the next write or the ledger watch; replay reaches only
@@ -414,7 +406,6 @@ fleet. Never acknowledge merely to suppress reinjection.
 
 ## Other injected context
 
-- Tool memory: change the next attempt when prior evidence matches the failure.
 - Rule refresh: after changing installed Claude rules, run
   `agentihooks refresh-rules`. Running sessions receive one refresh; new sessions
   load current rules at startup.

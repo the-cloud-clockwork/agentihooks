@@ -1,8 +1,11 @@
+import pytest
+
 from scripts.gates.catalog import defaults
 from scripts.swarm_ledger import page_tips
 from tests.swarm_ledger.test_swarm_layout import ROOT, browser, open_page, status  # noqa: F401
 
 
+@pytest.mark.browser
 def test_every_gate_shows_failure_outcomes_and_check_tooltips(open_page):  # noqa: F811
     page = open_page(status(gate_modes=defaults()), width=1920)
     page.tab.add_script_tag(path=str(ROOT / "scripts/swarm_ledger/tooltips.js"))

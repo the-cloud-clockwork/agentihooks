@@ -26,9 +26,9 @@ class View:
 
 class Store:
     def __init__(self) -> None:
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.redis = fakeredis.FakeRedis(decode_responses=True)
+        self.redis = StoreDouble()
 
     def key(self, slug: str, name: str) -> str:
         return f"swarm:{slug}:{name}"

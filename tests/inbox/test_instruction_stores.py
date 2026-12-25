@@ -14,9 +14,9 @@ from scripts.instruction_register.swarm_sources import CultureSource, NoteSource
 
 @pytest.fixture
 def client() -> Any:
-    from fakeredis import FakeRedis
+    from tests.store_double import StoreDouble
 
-    return FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture(autouse=True)

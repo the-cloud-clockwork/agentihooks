@@ -367,7 +367,7 @@ def test_a_plan_without_a_heading_is_titled_from_its_file_name(tmp_path):
 
 def test_with_no_plan_or_content_the_ledger_is_one_automatic_phase_named_after_the_swarm():
     args = swarm_init.parser().parse_args(["dating-app-swarm"])
-    phase = {"title": "dating app swarm", "description": "", "planning": "auto"}
+    phase = {"title": "dating app swarm", "description": ""}
     assert swarm_init.seed(args) == {"title": "dating app swarm", "overview": "", "phases": [phase]}
 
 

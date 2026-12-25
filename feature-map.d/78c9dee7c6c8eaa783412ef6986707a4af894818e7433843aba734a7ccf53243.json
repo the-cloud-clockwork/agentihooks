@@ -2,7 +2,7 @@
   "id": "master-hive-list-selector",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2988",
-  "behaviour": "With a swarm master hive list set, hive launch selection gives every master, both seats, ordinary and successor launches, explicit routes, pinned successors and account retries, only the first live hive in the list that is not draining, admitting the master role there; when that hive is live but cannot take the master the master waits on it, and when no listed hive is live it waits, never spilling to an unlisted hive or through a hive's master swarms entry. An empty list keeps today's placement.",
+  "behaviour": "With a swarm master hive list set, hive launch selection gives every master, ordinary and successor launches, explicit routes, pinned successors and account retries, one hive: the front door the first live hive in the list that is not draining, every other master seat the first such hive counted from the second entry with the first entry last, admitting the master role there; when that hive is live but cannot take the master the master waits on it, and when no listed hive is live it waits, never spilling to an unlisted hive or through a hive's master swarms entry. An empty list keeps today's placement.",
   "seam": "scripts.hive.placement.master_hosts and scripts.hive.launch.HiveLaunch.select for the master lane",
   "tests": [
     "tests/hive/test_master_hive_list.py::test_a_listed_live_root_takes_the_master_over_a_preferred_vm",
@@ -16,7 +16,10 @@
     "tests/hive/test_master_hive_list.py::test_the_second_master_seat_also_stays_on_the_listed_hive",
     "tests/hive/test_master_hive_list.py::test_worker_lanes_ignore_the_master_hive_list",
     "tests/hive/test_master_hive_list.py::test_master_hosts_returns_only_the_first_live_listed_hive_with_the_master_admitted",
-    "tests/hive/test_master_hive_list.py::test_an_empty_list_keeps_master_swarms_admission"
+    "tests/hive/test_master_hive_list.py::test_an_empty_list_keeps_master_swarms_admission",
+    "tests/hive/test_master_hive_list.py::test_a_numbered_master_takes_the_next_listed_hive_beside_the_front_door",
+    "tests/hive/test_master_hive_list.py::test_a_numbered_master_comes_back_to_the_first_hive_when_no_later_one_is_open",
+    "tests/hive/test_master_hive_list.py::test_each_seat_kind_keeps_its_hive_while_another_listed_hive_is_silent"
   ],
   "rules": [
     "master-hive-list-bypass",

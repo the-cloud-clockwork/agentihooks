@@ -20,6 +20,6 @@
     "tests/hub/test_preemption_placement.py::test_preemption_respects_hub_quota_readings_and_release_credit",
     "tests/hub/test_preemption_placement.py::test_lane_agent_must_permit_the_waiting_harness",
     "tests/hub/test_preemption_placement.py::test_one_account_slots_bus_serves_a_whole_pass",
-    "tests/hub/test_preemption_placement.py::test_open_account_bucket_checks_live_hive_occupancy"
+    "tests/hub/test_preemption_placement.py::test_open_account_bucket_checks_live_occupancy_less_the_freed_seat"
   ]
 }

@@ -11,7 +11,7 @@ from scripts.handoff import transfers
 from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity, capacity, launch_check, master_launch, master_start, runtime
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError, Unreachable
 from scripts.swarm.tick import Placed, SpawnError
 from tests.swarm.test_capacity import account
 from tests.swarm.test_cli import env, run  # noqa: F401
@@ -451,6 +451,32 @@ def test_a_record_write_refused_after_the_pane_resumed_retires_that_pane_before_
     assert store.seats.occupant("master@sw").occupant == launched["master"]
     assert [a.name for a in masters(store)] == [launched["master"]]
     assert handoff_identity(store, launched["master"]).seat == "master@sw"
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+@pytest.mark.parametrize("earlier", [gone_master, registered_master])
+def test_a_resumed_master_that_will_not_end_keeps_its_seat_and_no_new_master_starts(
+    up: tuple[RedisStore, Any, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    earlier: Callable[[RedisStore], str],
+) -> None:
+    store, _, rt = up
+    old = earlier(store)
+    rt.stuck.add(old)
+
+    def refused(self: RedisStore, slug: str, agent: AgentRecord) -> None:
+        raise SwarmError("the message store timed out")
+
+    monkeypatch.setattr(RedisStore, "revive_agent", refused)
+    answers(monkeypatch, "1", "y")
+    assert run("sw", "master", "up") == 1
+    assert f"the front door seat master@sw is held by the live {old}" in capsys.readouterr().err
+    assert (rt.masters, old in rt.live) == ([], True)
+    assert store.seats.occupant("master@sw").occupant == old
+    assert not store.seats.left(old, "master@sw")
+    tick_module._recover_master("sw", store.config("sw"), store, rt, AT)
+    assert [a.name for a in masters(store)] == [old]
 
 
 def test_choice_new_launches_a_fresh_master_reading_the_seat_handoff_recap_and_learned(up, monkeypatch, capsys):
@@ -1007,6 +1033,86 @@ def test_a_failed_launch_leaves_no_pending_start_of_its_own(up, monkeypatch):
     assert master_start.read(store, "sw") == {}
 
 
+def _opens_then_raises(rt: ResumingRuntime, monkeypatch: pytest.MonkeyPatch) -> None:
+    spawn = rt.spawn
+
+    def opened(config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> Placed:
+        spawn(config, lane, name, task)
+        raise Unreachable("the message store timed out")
+
+    monkeypatch.setattr(rt, "spawn", opened)
+
+
+def _cannot_say() -> set[str]:
+    raise Unreachable("the message store timed out")
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_start_that_raises_after_its_session_opened_keeps_its_record_and_refuses_a_second(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, _, rt = up
+    store.redis.hset(store.key("sw", "launch-assignments"), MASTER, json.dumps({"harness": "claude"}))
+    _opens_then_raises(rt, monkeypatch)
+    answers(monkeypatch)
+    assert run("sw", "master", "up", "--new") == 1
+    [record] = masters(store)
+    assert (record.state, record.seat, {record.name}) == ("starting", "master@sw", rt.live)
+    assert master_start.read(store, "sw")["name"] == record.name
+    assert not store.redis.hexists(store.key("sw", "launch-assignments"), MASTER)
+    refused = capsys.readouterr().err
+    assert record.name in refused and "the message store timed out" in refused
+    assert run("sw", "master", "up", "--new") == 1
+    assert f"the front door master {record.name} is starting" in capsys.readouterr().err
+    assert [name for name, _ in rt.masters] == [record.name]
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_master_kept_after_its_start_raised_is_finished_once_its_session_reports(
+    up: tuple[RedisStore, Any, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, ledger, rt = up
+    _opens_then_raises(rt, monkeypatch)
+    with pytest.raises(SwarmError):
+        direct(store, rt, master_launch.NEW)
+    assert master_start.observe("sw", store.config("sw"), store, ledger, rt, AT + 1) == []
+    assert [(a.name, a.state) for a in masters(store)] == [(rt.masters[0][0], "working")]
+    assert master_start.read(store, "sw") == {}
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_failed_start_keeps_its_record_while_the_runtime_cannot_say_whether_the_session_lives(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, rt = up
+
+    def lost(*_: object) -> Placed:
+        monkeypatch.setattr(rt, "live_names", _cannot_say)
+        raise SpawnError("herdr down")
+
+    monkeypatch.setattr(rt, "spawn", lost)
+    with pytest.raises(SwarmError, match="herdr down"):
+        direct(store, rt, master_launch.NEW)
+    [record] = masters(store)
+    assert (record.state, master_start.read(store, "sw")["name"]) == ("starting", record.name)
+
+
+@pytest.mark.feature("master-start-keeps-opened-session")
+def test_a_start_that_failed_before_its_spawn_leaves_no_record_even_when_the_runtime_cannot_say(
+    up: tuple[RedisStore, Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _, rt = up
+
+    def refused(*_: object) -> None:
+        monkeypatch.setattr(rt, "live_names", _cannot_say)
+        raise SwarmError("no quota was read")
+
+    monkeypatch.setattr(capacity, "feed_spent", refused)
+    with pytest.raises(SwarmError, match="no quota was read"):
+        direct(store, rt, master_launch.NEW)
+    assert (masters(store), master_start.read(store, "sw"), rt.masters) == ([], {}, [])
+
+
 def test_no_master_started_leaves_a_stopped_swarm_and_closed_ledger_untouched(up, monkeypatch):
     store, ledger, _ = up
     store.update("sw", state="stopped")
@@ -1278,6 +1384,23 @@ def test_the_tick_recovers_a_live_master_by_its_name(up):
     assert rt.recovered == [name]
 
 
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_recovered_master_is_listed_in_the_pane_it_was_found_in(up: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, _, rt = up
+    name = store.next_name("sw", MASTER, 1)
+    record = AgentRecord(name, MASTER, MASTER, seat="master@sw", started_at=1, pane_id="w1:p1", launched_at=500)
+    held = store.start_execution("sw", record)
+    store.redis.hdel(store.key("sw", "agents"), name)
+    rt.live.add(name)
+    monkeypatch.setattr(rt, "recover", lambda name: Placed("w9:p9", "claude"))
+
+    tick_module._recover_master("sw", store.ensure_code("sw"), store, rt, AT)
+
+    [listed] = store.agents("sw")
+    assert (listed.execution_id, listed.pane_id) == (held.execution_id, "w9:p9")
+    assert store.execution("sw", held.execution_id).pane_id == "w9:p9"
+
+
 def test_an_unknown_swarm_is_recreated_from_its_snapshot_first(up, monkeypatch, tmp_path):
     from scripts.swarm import cli
 
@@ -1325,9 +1448,8 @@ def test_a_new_master_reads_quota_before_it_is_placed(up, monkeypatch):
     store, _, rt = up
     order = []
 
-    def capture(config, agents, now, store=None):
+    def capture(config, agents, now):
         assert [a.lane for a in agents] == [MASTER]
-        assert store is not None
         order.append(("quota", config.slug, now))
 
     monkeypatch.setattr(rt, "quota_capacity", capture, raising=False)

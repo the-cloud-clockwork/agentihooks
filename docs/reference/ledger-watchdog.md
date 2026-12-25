@@ -32,6 +32,9 @@ export LEDGER_DIR="$HOME/ledger-data"
 tail -n 20 "$LEDGER_DIR/.watchdog.log"
 ```
 
+An exported folder of its own also keeps that shell's ledgers in the folder unless the shared database's address is
+exported too; [The store a write lands in](ledger-write-path.md#the-store-a-write-lands-in) has the rule.
+
 Changing a reader's environment does not change the running watchdog's folder.
 Keep the configured ledger folder on persistent storage if its evidence must
 survive container replacement. The log name and signal fields have no separate

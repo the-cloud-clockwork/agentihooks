@@ -28,9 +28,9 @@ def _missing(bao: object, path: str) -> tuple[dict[str, str], int]:
 def _drive(
     monkeypatch: pytest.MonkeyPatch, read: Callable[[object, str], tuple[dict[str, str], int]], beats: int
 ) -> dict[str, Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    redis = StoreDouble()
     bao = object()
     reads: list[tuple[object, str]] = []
     finished: list[int] = []

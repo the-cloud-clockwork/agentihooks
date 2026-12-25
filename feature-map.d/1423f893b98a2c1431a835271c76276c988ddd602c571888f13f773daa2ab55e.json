@@ -1,0 +1,15 @@
+{
+  "id": "retiring-master-seat-not-down",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-planned-leave-not-down",
+  "behaviour": "A master seat asked to retire as the swarm shrinks is not down once its master leaves: its slave gets no wake item, the tick runs no revive and raises no lost seat alert, and a revive asked for it answers that the seat is retiring and spends no respawn. A seat with no open ask, or whose ask was withdrawn, is reported and revived as before, and the asks are withdrawn when scaling is off or the swarm ends.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm_v2.slave_seats.revive, scripts.swarm_v2.slave_seats.revive_command, scripts.swarm_v2.master_scale.run",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_a_retiring_seat_whose_master_left_gives_no_wake_no_revive_and_no_alert",
+    "tests/tick/steps/test_master_revive.py::test_a_master_that_dies_with_no_open_retire_ask_is_woken_for_and_revived",
+    "tests/tick/steps/test_master_revive.py::test_a_revive_asked_for_a_retiring_seat_answers_so_and_spends_no_respawn",
+    "tests/swarm/test_master_revive_elsewhere.py::test_a_retiring_seat_is_not_handed_over_and_a_request_that_waited_is_not_served",
+    "tests/test_swarm_v2_master_scale.py::test_a_shrink_whose_master_handed_off_tells_no_slave_that_its_seat_is_down",
+    "tests/test_swarm_v2_master_scale.py::test_the_open_retire_asks_are_withdrawn_once_scaling_is_off_or_the_swarm_ends"
+  ]
+}

@@ -13,7 +13,7 @@ HIVE = [
     ("Deployment", "-worker-hive"),
     ("ExternalSecret", "member"),
 ]
-SWARM = [("Deployment", "-controller"), ("StatefulSet", "-ledger"), ("StatefulSet", "-redis"), ("NetworkPolicy", "")]
+SWARM = [("Deployment", "-controller"), ("StatefulSet", "-ledger"), ("NetworkPolicy", "")]
 PRIORITY = "hive-first"
 ALONE = ["--set", "hiveOnly=true", "--set", "nats.enabled=false", "--set", "workers.rollout.enabled=true"]
 ALONE += ["--set", "workers.node=node-one", "--set", "hiveStorage.default.homes=/homes"]
@@ -27,7 +27,6 @@ CONTROL_PODS = {
     ("Deployment", "-controller"): "controller",
     ("Deployment", "-hub"): "hub",
     ("Deployment", "-api"): "api",
-    ("StatefulSet", "-redis"): "redis",
     ("Deployment", "-github-webhook"): "githubWebhook",
     ("Deployment", "-hive-join"): "hive.join",
 }

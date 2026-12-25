@@ -12,6 +12,7 @@ import yaml
 from scripts import ci_wiring, size_limits, type_gate
 from scripts.ci_lab import expand_tests
 from scripts.ci_lab.static_gates import STATIC_JOBS
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(180)]
 ROOT = Path(__file__).resolve().parents[2]
@@ -51,7 +52,7 @@ def _rounds(plants: dict[str, dict[str, Any]]) -> list[dict[str, dict[str, Any]]
             fits = True
             for edit in spec["edits"]:
                 path = edit["path"]
-                text = content[path] if path in content else (ROOT / path).read_text()
+                text = content[path] if path in content else tracked(ROOT / path, ROOT).read_text()
                 if text.count(edit["before"]) != 1:
                     fits = False
                     break
@@ -71,7 +72,7 @@ def _copy_tree(root: Path, dest: Path) -> None:
         if name.startswith(("hooks/", "scripts/", "tests/")):
             target = dest / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(path.read_bytes())
+            target.write_bytes(tracked(path, root).read_bytes())
     (dest / "pyproject.toml").write_bytes((root / "pyproject.toml").read_bytes())
 
 

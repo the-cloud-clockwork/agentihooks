@@ -133,8 +133,9 @@ scan database for that build would lose those associations.
 
 ### Taking coverage as shards land
 
-The `sonar` job needs `select`, `admission`, `lab-verdict`, `unit`,
-`unit-selected` and `sonar-prepare`. It requests a standard runner after both coverage
+The `sonar` job needs `select`, `admission`, `lab-authority`, `unit`,
+`unit-selected` and `sonar-prepare`; `sonar-prepare` still needs
+`lab-verdict`. It requests a standard runner after both coverage
 producer job families finish. The inactive family may skip; the explicit
 `!cancelled()` condition keeps Sonar eligible. `collect` has uploaded both reused
 test plan artifacts before this point.
@@ -144,8 +145,12 @@ limit and must be measured together. `Take each shard's coverage as it lands` ru
 `github-token: none`. Every 3 seconds it lists the run's artifacts through the
 results service, the same service `download-artifact` uses for the current run,
 with the job's runtime token. It holds no GitHub token, so it spends no REST
-quota. It downloads each shard's coverage artifact into
-`.coverage-shards/<artifact name>` when the artifact is listed. The artifacts
+quota. In the full scope it downloads each shard's `sonar-coverage-3.12-<shard>`
+into `.coverage-shards/coverage-3.12-<shard>` when the artifact is listed; a
+selected scope unpacks each artifact under its own name. The small artifact holds
+the leg's databases without test contexts and its page captures, so it merges into
+the same reports as the full `coverage-3.12-<shard>`, which stays for the readers
+of contexts and dependency inputs. The artifacts
 one listing offers download side by side, at most eight at once (`WORKERS`).
 It flattens each downloaded database into `flat-<name>` beside it.
 
@@ -175,8 +180,11 @@ before tests began. Sonar chooses coverage by the newest attempt encoded in the
 artifact name, accepts historical `branch-coverage-3.12-*` artifacts, and
 normalizes them into the numbered coverage folders without an attempt stamp.
 A shard with no coverage or terminal artifact, such as one that lost its runner
-or ran past its job timeout, holds the wait to its deadline. Listed coverage
-that never downloads does the same. The wait gives up after 44 minutes.
+or ran past its job timeout, ends the wait one minute after the service last
+offered an artifact the wait had not taken: every producer job has finished by
+then, so nothing more can land. A listing the service did not answer, listed
+coverage that never downloads and a queued shard do not spend that minute. They
+hold the wait to its deadline of 44 minutes.
 It never fails the job itself, so a shard still missing reaches `combine.sh`,
 which names it.
 
@@ -270,7 +278,7 @@ gh run download "$RUN_ID" \
 | Failure or symptom | Inspection |
 |---|---|
 | `Missing coverage for shard N` | Read `Take each shard's coverage as it lands` for the artifacts it logged as landed, and compare the expected count with them; an optional reused report does not replace the required primary database. |
-| `Shards N had not ended after 44 minutes` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner or still waited for one. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and waits to the deadline again for a shard that left none. |
+| `Shards N had neither coverage nor a flake report after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. A shard that left only a flake report is not in this list; the merge still names it when it is the first without coverage. |
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |

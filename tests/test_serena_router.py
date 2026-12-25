@@ -2,13 +2,23 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import json
 import subprocess
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hooks.serena_router.binding import ROOT_ARG
+
+if TYPE_CHECKING:
+    import httpx
+    from mcp.types import CallToolResult, Tool
+
+    from hooks.serena_router.pool import Pool
 
 # The MCP SDK loads inside the tests: every worker of a shard collects this file, one worker runs every file that loads it.
 pytestmark = pytest.mark.xdist_group("mcp-sdk")
@@ -43,13 +53,62 @@ async def router():
     await pool.close()
 
 
-def connect(router):
-    from mcp.shared.memory import create_connected_server_and_client_session
+class Session:
+    """One MCP session on the router's HTTP app."""
 
-    from hooks.serena_router.server import build_server
+    def __init__(self, client: httpx.AsyncClient, path: str) -> None:
+        self.client, self.path, self.headers = client, path, dict[str, str]()
 
-    pool, tools = router
-    return create_connected_server_and_client_session(build_server(pool, tools))
+    async def post(self, method: str, params: dict[str, Any], **message: Any) -> httpx.Response:
+        body = {"jsonrpc": "2.0", "method": method, "params": params, **message}
+        return await self.client.post(self.path, json=body, headers=self.headers)
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], meta: dict[str, Any] | None = None
+    ) -> CallToolResult:
+        from mcp.types import CallToolResult
+
+        params = {"name": name, "arguments": arguments, **({} if meta is None else {"_meta": meta})}
+        return CallToolResult.model_validate(_reply(await self.post("tools/call", params, id=2))["result"])
+
+    async def tool_names(self) -> set[str]:
+        return {tool["name"] for tool in _reply(await self.post("tools/list", {}, id=2))["result"]["tools"]}
+
+
+def _reply(response: httpx.Response) -> dict[str, Any]:
+    data = [line.removeprefix("data:") for line in response.text.splitlines() if line.startswith("data:")]
+    return json.loads(data[-1] if data else response.text)
+
+
+async def opened(client: httpx.AsyncClient, path: str = "/mcp") -> Session:
+    session = Session(client, path)
+    params = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}
+    started = await session.post("initialize", params, id=1)
+    session.headers["mcp-session-id"] = started.headers["mcp-session-id"]
+    await session.post("notifications/initialized", {})
+    return session
+
+
+@asynccontextmanager
+async def serving(router: tuple[Pool, list[Tool]]) -> AsyncIterator[httpx.AsyncClient]:
+    """A client of the router's HTTP app, without the pool eviction its lifespan runs."""
+    import httpx
+
+    from hooks.serena_router.app import build_app
+
+    app = build_app(*router)
+    accept = {"Accept": "application/json, text/event-stream"}
+    async with (
+        app.state.session_manager.run(),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://router", headers=accept) as client,
+    ):
+        yield client
+
+
+@asynccontextmanager
+async def connect(router: tuple[Pool, list[Tool]]) -> AsyncIterator[Session]:
+    async with serving(router) as client:
+        yield await opened(client)
 
 
 def _text(result) -> str:
@@ -92,7 +151,7 @@ async def test_one_session_routes_each_call_by_the_root_it_carries(router, repo)
         )
         carried_read = await session.call_tool("find_symbol", {ROOT_ARG: str(repo["a"])})
         session_read = await session.call_tool("find_symbol", {})
-    assert not edit.isError
+    assert not edit.is_error
     assert _text(edit) == f"OK\n(applied in {repo['a']})"
     assert (repo["a"] / "f.txt").read_text() == "from-a"
     assert not (repo["b"] / "f.txt").exists()
@@ -107,7 +166,7 @@ async def test_a_carried_primary_root_refuses_edits_on_a_worktree_session(router
         edit = await session.call_tool(
             "replace_content", {"relative_path": "f.txt", "repl": "refused", ROOT_ARG: str(repo["primary"])}
         )
-    assert edit.isError
+    assert edit.is_error
     assert _text(edit) == (
         f"Refused: replace_content edits files and this session is bound to the primary checkout "
         f"{repo['primary']}. Activate the absolute path of your worktree first."
@@ -129,9 +188,9 @@ async def test_a_carried_root_that_is_no_checkout_is_refused_with_the_activation
         stray = await session.call_tool("find_symbol", {ROOT_ARG: str(outside)})
         removed = await session.call_tool("find_symbol", {ROOT_ARG: str(repo["b"])})
         carried = await session.call_tool("find_symbol", {ROOT_ARG: str(repo["a"])})
-    assert stray.isError
+    assert stray.is_error
     assert _text(stray) == f"{outside} is not inside a git checkout. {UNBOUND}"
-    assert removed.isError
+    assert removed.is_error
     assert _text(removed) == f"{repo['b']} does not exist. {UNBOUND}"
     assert _text(carried) == f"root={repo['a']}"
 
@@ -142,10 +201,10 @@ async def test_child_read_inherits_parent_worktree_without_activation(router, re
     async with connect(router) as parent, connect(router) as child, connect(router) as unrelated:
         await parent.call_tool("activate_project", {"project": str(repo["a"])}, meta=parent_meta)
         result = await child.call_tool("find_symbol", {"name_path_pattern": "Binding"}, meta=child_meta)
-        assert not result.isError
+        assert not result.is_error
         assert _text(result) == f"root={repo['a']}"
         isolated = await unrelated.call_tool("find_symbol", {}, meta={"sessionId": "other", "threadId": "other-child"})
-        assert isolated.isError
+        assert isolated.is_error
         assert "No project" in _text(isolated)
         await parent.call_tool("activate_project", {"project": str(repo["b"])}, meta=parent_meta)
         moved = await child.call_tool("find_symbol", {}, meta=child_meta)
@@ -167,15 +226,15 @@ async def test_child_inherits_primary_read_restriction_and_removed_worktree(rout
         read = await child.call_tool("find_symbol", {}, meta=child_meta)
         assert _text(read) == f"root={repo['primary']}"
         edit = await child.call_tool("replace_content", {"relative_path": "f.txt", "repl": "refused"}, meta=child_meta)
-        assert edit.isError
+        assert edit.is_error
         assert "primary checkout" in _text(edit)
         await parent.call_tool("activate_project", {"project": str(repo["a"])}, meta=parent_meta)
         _git(repo["primary"], "worktree", "remove", "--force", str(repo["a"]))
         removed = await child.call_tool("find_symbol", {}, meta=child_meta)
-        assert removed.isError
+        assert removed.is_error
         assert UNBOUND in _text(removed)
         parent_read = await parent.call_tool("find_symbol", {}, meta=parent_meta)
-        assert parent_read.isError
+        assert parent_read.is_error
         assert UNBOUND in _text(parent_read)
 
 
@@ -185,7 +244,7 @@ async def test_child_cannot_supply_another_child_as_the_root(router, repo):
             "activate_project", {"project": str(repo["a"])}, meta={"sessionId": "parent", "threadId": "first"}
         )
         result = await second.call_tool("find_symbol", {}, meta={"sessionId": "parent", "threadId": "second"})
-        assert result.isError
+        assert result.is_error
         assert "No project" in _text(result)
 
 
@@ -209,7 +268,7 @@ async def test_child_requires_complete_string_identity(router, repo, meta):
             "activate_project", {"project": str(repo["a"])}, meta={"sessionId": "parent", "threadId": "parent"}
         )
         result = await child.call_tool("find_symbol", {}, meta=meta)
-        assert result.isError
+        assert result.is_error
         assert "No project" in _text(result)
 
 
@@ -218,7 +277,7 @@ async def test_edit_refused_while_unbound(router, repo):
 
     async with connect(router) as session:
         result = await session.call_tool("replace_content", {"relative_path": "f.txt", "repl": "x"})
-        assert result.isError
+        assert result.is_error
         assert UNBOUND in _text(result)
 
 
@@ -227,7 +286,7 @@ async def test_edit_refused_on_primary_checkout(router, repo):
         activated = await session.call_tool("activate_project", {"project": str(repo["primary"])})
         assert "primary checkout" in _text(activated)
         result = await session.call_tool("replace_content", {"relative_path": "f.txt", "repl": "x"})
-        assert result.isError
+        assert result.is_error
         assert not (repo["primary"] / "f.txt").exists()
 
 
@@ -235,14 +294,14 @@ async def test_reads_allowed_on_primary_checkout(router, repo):
     async with connect(router) as session:
         await session.call_tool("activate_project", {"project": str(repo["primary"])})
         result = await session.call_tool("find_symbol", {"name_path_pattern": "x"})
-        assert not result.isError
+        assert not result.is_error
         assert f"root={repo['primary'].resolve()}" in _text(result)
 
 
 async def test_relative_activation_refused(router, repo):
     async with connect(router) as session:
         result = await session.call_tool("activate_project", {"project": "wt-a"})
-        assert result.isError
+        assert result.is_error
         assert "absolute path" in _text(result)
 
 
@@ -284,7 +343,7 @@ async def test_release_stops_backend_and_next_call_restarts_it(router, repo):
         assert await pool.release(root)
         assert pool.snapshot() == []
         result = await session.call_tool("find_symbol", {})
-        assert not result.isError
+        assert not result.is_error
         assert [r["root"] for r in pool.snapshot()] == [str(root)]
 
 
@@ -295,7 +354,7 @@ async def test_removed_worktree_unbinds_the_session(router, repo):
         await session.call_tool("activate_project", {"project": str(repo["a"])})
         _git(repo["primary"], "worktree", "remove", "--force", str(repo["a"]))
         result = await session.call_tool("find_symbol", {})
-        assert result.isError
+        assert result.is_error
         assert UNBOUND in _text(result)
 
 
@@ -323,55 +382,71 @@ def test_app_bounds_idle_sessions():
     assert app.state.session_manager.session_idle_timeout == SESSION_IDLE_SECONDS
 
 
-async def _listed_over_http(router, path: str, monkeypatch) -> set[str]:
-    import json
+async def _listed_over_http(router: tuple[Pool, list[Tool]], path: str) -> set[str]:
+    async with serving(router) as client:
+        return await (await opened(client, path)).tool_names()
 
-    import httpx
 
-    from hooks.serena_router import app as router_app
+@pytest.mark.feature("serena-router-session-worktree")
+async def test_two_sessions_of_one_router_edit_only_their_own_worktrees(
+    router: tuple[Pool, list[Tool]], repo: dict[str, Path]
+) -> None:
+    async with serving(router) as client:
+        first, second, unbound = await opened(client), await opened(client), await opened(client)
+        await first.call_tool("activate_project", {"project": str(repo["a"])})
+        await second.call_tool("activate_project", {"project": str(repo["b"])})
+        await first.call_tool("replace_content", {"relative_path": "f.txt", "repl": "from-a"})
+        await second.call_tool("replace_content", {"relative_path": "f.txt", "repl": "from-b"})
+        refused = await unbound.call_tool("replace_content", {"relative_path": "f.txt", "repl": "from-nobody"})
+    assert (repo["a"] / "f.txt").read_text() == "from-a"
+    assert (repo["b"] / "f.txt").read_text() == "from-b"
+    assert refused.is_error
+    assert "No project is active" in _text(refused)
 
-    async def wait(_delay):
-        await asyncio.Event().wait()
 
-    monkeypatch.setattr(router_app, "scheduled_wait", wait)
-    app = router_app.build_app(*router)
-    headers = {"Accept": "application/json, text/event-stream"}
-    init = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "initialize",
-        "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}},
-    }
-    async with (
-        app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://router") as client,
-    ):
-        started = await client.post(path, json=init, headers=headers)
-        headers["mcp-session-id"] = started.headers["mcp-session-id"]
-        await client.post(path, json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers=headers)
-        listed = await client.post(path, json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, headers=headers)
-    data = [line.removeprefix("data:") for line in listed.text.splitlines() if line.startswith("data:")]
-    return {tool["name"] for tool in json.loads(data[-1])["result"]["tools"]}
+@pytest.mark.feature("serena-router-session-worktree")
+async def test_a_session_that_only_lists_tools_keeps_its_worktree(
+    router: tuple[Pool, list[Tool]], repo: dict[str, Path]
+) -> None:
+    from hooks.serena_router.pool import SESSION_IDLE_SECONDS
+
+    pool, _ = router
+    async with connect(router) as session:
+        await session.call_tool("activate_project", {"project": str(repo["a"])})
+        for binding in pool.bindings.values():
+            binding.seen -= SESSION_IDLE_SECONDS + 1
+        await session.tool_names()
+        await pool.evict_idle()
+        read = await session.call_tool("find_symbol", {})
+    assert _text(read) == f"root={repo['a']}"
+
+
+@pytest.mark.feature("serena-router-session-worktree")
+async def test_the_router_refuses_the_protocol_revision_that_has_no_sessions(router: tuple[Pool, list[Tool]]) -> None:
+    async with serving(router) as client:
+        session = Session(client, "/mcp")
+        session.headers["mcp-protocol-version"] = "2026-07-28"
+        response = await session.post("server/discover", {}, id=1)
+    assert response.status_code == 400
+    assert "2025-11-25" in _reply(response)["error"]["message"]
 
 
 async def test_default_listing_hides_the_opt_in_tools(router):
     async with connect(router) as session:
-        names = {tool.name for tool in (await session.list_tools()).tools}
+        names = await session.tool_names()
     assert "find_symbol" in names
     assert not names & OPT_IN
 
 
-async def test_mcp_endpoint_hides_the_opt_in_tools_without_a_query(router, monkeypatch):
-    names = await _listed_over_http(router, "/mcp", monkeypatch)
+async def test_mcp_endpoint_hides_the_opt_in_tools_without_a_query(router):
+    names = await _listed_over_http(router, "/mcp")
     assert "find_symbol" in names
     assert not names & OPT_IN
 
 
-async def test_mcp_endpoint_lists_the_opt_in_tools_its_query_names(router, monkeypatch):
-    assert await _listed_over_http(router, "/mcp?tools=read_file,search_for_pattern", monkeypatch) >= OPT_IN | {
-        "find_symbol"
-    }
-    assert OPT_IN - await _listed_over_http(router, "/mcp?tools=read_file", monkeypatch) == {"search_for_pattern"}
+async def test_mcp_endpoint_lists_the_opt_in_tools_its_query_names(router):
+    assert await _listed_over_http(router, "/mcp?tools=read_file,search_for_pattern") >= OPT_IN | {"find_symbol"}
+    assert OPT_IN - await _listed_over_http(router, "/mcp?tools=read_file") == {"search_for_pattern"}
 
 
 def test_listed_ignores_names_outside_the_opt_in_set():
@@ -379,7 +454,7 @@ def test_listed_ignores_names_outside_the_opt_in_set():
 
     from hooks.serena_router.server import listed
 
-    tools = [Tool(name=name, inputSchema={"type": "object"}) for name in ("find_symbol", "read_file", "mystery")]
+    tools = [Tool(name=name, input_schema={"type": "object"}) for name in ("find_symbol", "read_file", "mystery")]
     assert [t.name for t in listed(tools, [])] == ["find_symbol", "mystery"]
     assert [t.name for t in listed(tools, ["mystery,", "read_file"])] == ["find_symbol", "read_file", "mystery"]
 

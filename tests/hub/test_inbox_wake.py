@@ -17,17 +17,16 @@ W = 300_000
 
 @pytest.fixture
 def rig(monkeypatch):
-    import fakeredis
-
     from scripts.hub.inbox_wake import InboxWake
     from scripts.hub.timers import Timers
     from scripts.inbox.store import InboxStore
     from scripts.swarm.store import AgentRecord, RedisStore
+    from tests.store_double import StoreDouble
 
     clock = SimpleNamespace(now=1000)
     monkeypatch.setattr("scripts.inbox.store.now_ms", lambda: clock.now)
     monkeypatch.setattr("scripts.inbox.bus.time.time_ns", lambda: clock.now * 1_000_000)
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     worker = AgentRecord("worker", "eng", "task", pane_id="p1", harness="codex")
     master = AgentRecord("boss", "master", "master", seat="master@sw")
     store = SimpleNamespace(redis=inbox.redis, agents=lambda slug: [worker, master], key=RedisStore(inbox.redis).key)
@@ -187,6 +186,35 @@ def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, sour
     assert [row["event"] for row in target.history(item.id) if "event" in row] == ["woken"]
     assert source.redis.smembers(source.key("wake-outbox")) == set()
     assert target.redis.smembers(target.key("wake-outbox")) == set()
+
+
+@pytest.mark.feature("inbox-redirect-carries-unsent-wake")
+@pytest.mark.parametrize(("source_world", "target_world"), [("", "hive"), ("hive", "")])
+@pytest.mark.parametrize("flushed", [False, True])
+def test_a_redirect_into_another_world_wakes_its_new_receiver_once(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, source_world: str, target_world: str, flushed: bool
+) -> None:
+    from scripts.hive import scope
+    from scripts.inbox.store import InboxStore
+
+    source = InboxStore(rig.inbox.redis, world=source_world)
+    monkeypatch.setattr(scope, "member", lambda: "")
+    monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
+    monkeypatch.setattr(InboxStore, "home", lambda self, name: target_world if name == "worker" else source_world)
+    monkeypatch.setattr(type(source.names), "slug_of", lambda self, name: "sw")
+    item = source.send("sender", "gone", "moved request")
+    if flushed:
+        rig.reactor.flush()
+        pump(rig)
+
+    source.redirect(item.id, "swarm", "worker", "gone left")
+
+    rig.reactor.flush()
+    rig.reactor.flush()
+    pump(rig)
+    advance(rig, 1000)
+    assert rig.herdr.prompts == [("p1", wake.WAKE_TEXT)]
+    assert [world.redis.scard(world.key("wake-outbox")) for world in rig.inbox.worlds()] == [0, 0]
 
 
 def test_hive_mail_is_resolved_from_its_own_world(rig, monkeypatch):

@@ -109,18 +109,8 @@ class TestCopilotSessionStartSingleEnvelope:
         _assert_stdout_is_empty_or_one_json(result.stdout)
 
 
-class TestCopilotCiManifestoSingleEnvelope:
-    @pytest.fixture(autouse=True)
-    def _setup(self, tmp_path):
-        manifesto = tmp_path / "MANIFESTO.md"
-        manifesto.write_text("# Doctrine\n\nCode is the source of truth.\n")
-        self._manifesto_path = str(manifesto)
-
-    def test_single_json_envelope_on_user_prompt_submit(self, tmp_path):
-        # Two buffered sources (the secret WARNING and the manifesto payload)
-        # is what actually exercises the two-envelope bug; with one, an empty
-        # buffer makes flush() a no-op and a stray raw print looks like a
-        # single line by coincidence.
+class TestCopilotPromptSingleEnvelope:
+    def test_single_json_envelope_on_user_prompt_submit(self, tmp_path: Path) -> None:
         key = "AKIA" + "TESTDUMMY0000000"
         result = _run(
             {
@@ -128,11 +118,7 @@ class TestCopilotCiManifestoSingleEnvelope:
                 "session_id": "copilot-sid-2",
                 "prompt": f"my key is {key}",
             },
-            _env(
-                tmp_path,
-                CI_MANIFESTO_RUNTIME_INJECT="true",
-                CI_MANIFESTO_PATH=self._manifesto_path,
-            ),
+            _env(tmp_path),
         )
         assert result.returncode == 0, result.stderr
         _assert_stdout_is_empty_or_one_json(result.stdout)
@@ -144,11 +130,7 @@ class TestCopilotCiManifestoSingleEnvelope:
                 "sessionId": "copilot-sid-2b",
                 "prompt": "hello",
             },
-            _env(
-                tmp_path,
-                CI_MANIFESTO_RUNTIME_INJECT="true",
-                CI_MANIFESTO_PATH=self._manifesto_path,
-            ),
+            _env(tmp_path),
         )
         assert result.returncode == 0, result.stderr
         _assert_stdout_is_empty_or_one_json(result.stdout)

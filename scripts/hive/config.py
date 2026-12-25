@@ -4,8 +4,9 @@ import json
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
+from scripts.events.config import on_records
 from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
@@ -21,6 +22,7 @@ REFRESH_SECONDS = 60
 PER_HIVE_SETTINGS = frozenset(
     {
         "AGENTIHOOKS_HIVE_ID",
+        "AGENTIHOOKS_HIVE_NAME",
         "AGENTIHOOKS_HIVE_URL",
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
         "AGENTIHOOKS_BUS_SCOPED",
@@ -28,6 +30,7 @@ PER_HIVE_SETTINGS = frozenset(
         "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
         "HIVE_NAME",
         "HIVE_READY_FILE",
+        "HIVE_MASTER_SERVICES",
         "AGENTIHOOKS_HIVE_REDIS_URL",
         "REDIS_URL",
         "AGENTIHOOKS_SWARM_REDIS_URL",
@@ -40,6 +43,52 @@ PER_HIVE_SETTINGS = frozenset(
         "AGENTIHOOKS_DEPLOYMENT",
     }
 )
+HIVE_ONLY_BY_REASON = {
+    "one hive renews the Codex tokens": ("AGENTIHOOKS_AICODE_TOKEN_REFRESH",),
+    "CI lab login and notice of the hives": (
+        "AGENTIHOOKS_CI_LAB_NOTICE_ACTOR",
+        "AGENTIHOOKS_CI_LAB_NOTICE_SECRET",
+        "AGENTIHOOKS_CI_LAB_NOTICE_URL",
+        "CI_LAB_CONTROL_TOKEN",
+    ),
+    "classifier key made for the hives": ("AGENTIHOOKS_CLASSIFIER_LITELLM_KEY",),
+    "sessions one account runs on a hive": ("AGENTIHOOKS_HIVE_SESSION_CEILING",),
+    "instruction register route set for the hives": (
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_DIMENSION",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_EMBED_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_JUDGE_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_RERANK_MODEL",
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_URL",
+    ),
+    "the workstation reads it from OpenBao at launch": (
+        "AGENTIHOOKS_INSTRUCTION_REGISTER_KEY",
+        "SWARM_ACCESS_CLIENT_ID",
+        "SWARM_ACCESS_CLIENT_SECRET",
+    ),
+    "brain, tool server and ledger routes of the hives": (
+        "AGENTIHOOKS_MCP_BEARER_ENV",
+        "AGENTIHOOKS_MCP_URLS",
+        "BRAIN_URL",
+        "KB_ROUTER_TOKEN",
+        "MCP_PROTOCOL_NEGOTIATION",
+        "SWARM_URL",
+    ),
+    "metrics reader login of the hives": ("AGENTIHOOKS_METRICS_READ_PASSWORD", "AGENTIHOOKS_METRICS_READ_USER"),
+    "what a hive installs when it starts": (
+        "AGENTIHOOKS_PROFILE",
+        "HIVE_BUNDLE_REF",
+        "HIVE_BUNDLE_URL",
+        "HIVE_LINKED_PROFILES",
+    ),
+    "a hive signs in to GitHub as the App": (
+        "GITHUB_APP_ID",
+        "GITHUB_APP_INSTALLATION_ID",
+        "GITHUB_APP_PRIVATE_KEY",
+        "HIVE_GITHUB_AUTH_MODE",
+    ),
+}
+HIVE_ONLY = {name: reason for reason, names in HIVE_ONLY_BY_REASON.items() for name in names}
+SIGNED_IN = {"login=per master": "login=ok"}
 SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / "env.defaults.json"
 
 
@@ -71,7 +120,7 @@ def required_names(member: bool = True) -> tuple[str, ...]:
     from scripts.hive import join
 
     openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-    url = () if os.environ.get("AGENTIHOOKS_SWARM_STORE") == "records" else (REDIS_URL_ENV,)
+    url = () if on_records() else (REDIS_URL_ENV,)
     return (*openbao, *join.REQUIRED, *url) if member else openbao
 
 
@@ -92,14 +141,23 @@ def _installed(path: Path) -> dict:
         return {}
 
 
-def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
+def _file_names(path: Path) -> list[str]:
+    """The names an env file sets. One it sets to nothing is left out; one the parser cannot read still counts."""
+    from dotenv import dotenv_values
+
     from hooks.context.credential_guard import dotenv_keys
+
+    held = dotenv_values(path, interpolate=False)
+    return [name for name in cast(list[str], dotenv_keys(path)) if held.get(name) != ""]
+
+
+def _settings(environ: Mapping[str, str], home: Path, state: Path, shared: frozenset[str] = frozenset()) -> list[str]:
     from scripts import openbao_kv
     from scripts.hive import setup
     from scripts.hive.bundle_origin import SETTINGS_PATH
 
     files = [home / ".env", *sorted(state.glob("*.env"))]
-    names = {key for path in files if path.name != "hive-container.env" for key in cast(list[str], dotenv_keys(path))}
+    names = {key for path in files if path.name != "hive-container.env" for key in _file_names(path)}
     bao = openbao_kv.from_env(environ)
     if bao:
         catalog, version = openbao_kv.read(bao, SETTINGS_PATH)
@@ -142,13 +200,34 @@ def _deps() -> list[str]:
     return sorted(dep.id for dep in declared if deps_preflight.satisfied(dep))
 
 
-def differences(base: dict[str, Any], other: dict[str, Any], sections: tuple[str, ...] = SECTIONS) -> list[str]:
-    """A section a hive on an older release never published reads as empty."""
+def _graded(found: Mapping[str, Any], section: str) -> set[str]:
+    from scripts.hive import setup
+
+    names = {str(name) for name in found.get(section, [])}
+    if section == "settings":
+        return names - setup.HOST_ONLY.keys()
+    if section == "gws":
+        return {SIGNED_IN.get(name, name) for name in names}
+    return names
+
+
+def differences(
+    base: dict[str, Any],
+    other: dict[str, Any],
+    sections: tuple[str, ...] = SECTIONS,
+    workstation: Literal["base", "other", "neither"] = "neither",
+) -> list[str]:
+    """A section a hive on an older release never published reads as empty. A name only hives carry is accepted on a
+    hive the workstation is compared with, and stays a difference when the workstation lists it and the hive does not."""
     from scripts.hive import config_inventory
 
     lines = []
     for section in sections:
-        mine, theirs = set(base.get(section, [])), set(other.get(section, []))
+        mine, theirs = _graded(base, section), _graded(other, section)
+        if section == "settings" and workstation == "base":
+            theirs -= HIVE_ONLY.keys() - mine
+        elif section == "settings" and workstation == "other":
+            mine -= HIVE_ONLY.keys() - theirs
         lines += [f"{section} missing {name}" for name in sorted(mine - theirs)]
         lines += [f"{section} extra {name}" for name in sorted(theirs - mine)]
     if "profiles" in sections:
@@ -223,15 +302,14 @@ def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
 
 
 def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm.probe import ROOT as BASE_HIVE
 
     if local_id == BASE_HIVE:
         return frozenset()
     try:
         found = cast("dict[str, object] | None", read(redis, BASE_HIVE))
-    except (RedisError, ValueError):
+    except (StoreError, ValueError):
         return frozenset()
     settings = found.get("settings") if isinstance(found, dict) else None
     if not isinstance(settings, list):

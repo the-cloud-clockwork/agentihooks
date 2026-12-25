@@ -210,7 +210,7 @@ cd agentihooks
 
 # 3. Create the venv and install
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 
 # 4. Copy your env file (from backup, 1Password, etc.)
 cp /path/to/backup/.env ~/.agentihooks/.env

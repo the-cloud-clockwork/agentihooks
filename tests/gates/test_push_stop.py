@@ -1,6 +1,6 @@
-import re
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, NoReturn
@@ -8,7 +8,7 @@ from typing import Any, NoReturn
 import pytest
 
 from scripts.gates import Call, Decision, Gate, Who, push_stop
-from scripts.gates.progress import Progress
+from scripts.gates.progress import Progress, heads_pass
 from scripts.gates.push_stop import (
     FLOOR_S,
     GATE_FAILED,
@@ -43,20 +43,20 @@ def git(path, *args):
 
 class FakeLedger:
     def __init__(self, task):
-        self.task, self.events, self.comments, self.delay = task, [], [], 0
+        self.task, self.events, self.comments = task, [], []
 
     def state(self, slug):
         return {"tasks": [self.task] if slug == SLUG else [], "_meta": {"events": self.events}}
 
     def comment(self, slug, task_id, text, by):
-        time.sleep(self.delay)
         self.comments.append((slug, task_id, text, by))
 
 
 @pytest.fixture
-def rig(tmp_path: Path) -> Any:
-    import fakeredis
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from tests.store_double import StoreDouble
 
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000} +0000")
     origin, seed, root = tmp_path / "origin.git", tmp_path / "seed", tmp_path / "worktrees"
     git(tmp_path, "init", "--bare", "-b", "dev", str(origin))
     git(tmp_path, "clone", str(origin), str(seed))
@@ -69,7 +69,7 @@ def rig(tmp_path: Path) -> Any:
     git(seed, "worktree", "add", "-b", BRANCH, str(tree), "origin/dev")
     git(seed, "remote", "set-url", "--push", "origin", str(origin))
     git(seed, "remote", "set-url", "origin", "https://github.com/o/r.git")
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.hset(
         store.key(SLUG, "config"),
         mapping={"slug": SLUG, "repo": str(seed), "max_eng": 1, "max_ci": 0, "state": "running"},
@@ -348,7 +348,10 @@ def test_refusal_names_the_missing_step_and_progress_command(rig, debt):
 
 
 @pytest.mark.parametrize("dirty", [False, True])
-def test_progress_notice_is_deduplicated_and_settled_after_recording(rig, dirty):
+def test_progress_notice_is_deduplicated_and_settled_after_recording(
+    rig: Any, monkeypatch: pytest.MonkeyPatch, dirty: bool
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pushed", NOW - 10)
@@ -379,7 +382,10 @@ def test_a_ledger_line_by_the_agent_after_the_push_lets_the_stop_through(rig):
     assert rig.stop().allowed
 
 
-def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(rig):
+def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(
+    rig: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pushed", NOW - 10)
@@ -389,7 +395,8 @@ def test_a_push_the_agent_made_itself_counts_from_its_recorded_outcome(rig):
     assert rig.ledger.comments == []
 
 
-def test_another_outcome_after_the_push_lets_the_stop_through(rig):
+def test_another_outcome_after_the_push_lets_the_stop_through(rig: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{NOW // 1000 - 1} +0000")
     rig.commit()
     git(rig.tree, "push", "-u", "origin", BRANCH)
     Progress(rig.store.redis, SLUG).outcome(ME, "pull request opened", NOW - 10)
@@ -755,55 +762,46 @@ def second_tree_with_work(rig):
     return second
 
 
-def slow_origin(rig, seconds):
+def slow_origin(rig: Any, seconds: int) -> None:
+    """Holds a push of the agent's first branch at origin; its second worktree's push goes through."""
     hook = rig.origin / "hooks" / "pre-receive"
-    hook.write_text(f"#!/bin/sh\nsleep {seconds}\n")
+    hook.write_text(f'#!/bin/sh\nread old new ref\n[ "$ref" != "refs/heads/{BRANCH}" ] || sleep {seconds}\n')
     hook.chmod(0o755)
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_gate_is_killed_with_the_reserve_left_inside_the_stop_condition(monkeypatch, rig):
+def test_under_a_slow_push_a_later_gate_is_killed_with_the_reserve_left_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
-    log = install_gate(rig, 0, before="import time\ntime.sleep(30)\n")
-    slow_origin(rig, 2)
+    install_gate(rig, 0, before="import time\ntime.sleep(30)\n")
     timeout = RESERVE_S + FLOOR_S + 4
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop()
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=30, push=2, write=0.5, second_push=2)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
+    assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {GATE_SLOW.format(path=rig.tree, seconds=2.5)}")
     assert rig.remote_head() == ""
-    assert log.read_text() == f"{rig.tree} \n"
-    slow = re.fullmatch(
-        re.escape(f"{TEMPLATE} The pre push gate did not finish in ")
-        + r"(\d+(?:\.\d)?)"
-        + re.escape(
-            f" s in {rig.tree}, so the stop hook did not push it. Run python -m scripts.ci_prepush there and commit."
-        ),
-        decision.reason,
-    )
-    assert slow
-    assert FLOOR_S <= float(slow.group(1)) <= timeout - RESERVE_S - 2
-    assert 2 <= took <= timeout - RESERVE_S + 0.5
+    assert waits == pytest.approx([timeout - FLOOR_S, timeout - 2 - 0.5 - RESERVE_S])
+    assert clock[0] == pytest.approx(timeout - RESERVE_S)
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_gate_with_less_than_the_floor_left_never_starts(monkeypatch, rig):
+def test_under_a_slow_push_a_later_gate_with_less_than_the_floor_left_never_starts(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     log = install_gate(rig, 0)
-    slow_origin(rig, 1)
     timeout = RESERVE_S + FLOOR_S + 0.5
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop()
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=1, push=1, write=0, second_push=1)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
     assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {GATE_LATE.format(path=rig.tree)}")
     assert rig.remote_head() == ""
     assert not log.exists()
-    assert 1 <= took <= timeout
+    assert waits == pytest.approx([timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(1)
 
 
 def test_a_gate_left_exactly_the_floor_is_started_with_that_budget(monkeypatch, rig):
@@ -867,21 +865,85 @@ def test_the_pull_request_reader_is_the_injected_reader_or_the_ledger_events_vie
     assert PushStop().github() is view
 
 
-@pytest.mark.wall_clock
-def test_a_passing_gate_followed_by_a_slow_push_and_ledger_write_ends_inside_the_stop_condition(monkeypatch, rig):
+class CostedProcess:
+    """A real process that takes a fixed time on the test's clock, cut off there once that passes its timeout."""
+
+    def __init__(self, process: subprocess.Popen[Any], cost: float, clock: list[float], waits: list[float]) -> None:
+        self.process, self.pid = process, process.pid
+        self.cost, self.clock, self.waits = cost, clock, waits
+
+    def wait(self, timeout: float | None = None) -> int:
+        if timeout is not None:
+            self.waits.append(timeout)
+            self.clock[0] += min(self.cost, timeout)
+            if self.cost > timeout:
+                raise subprocess.TimeoutExpired("costed", timeout)
+        return self.process.wait()
+
+
+def charge(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, gate: float, push: float, write: float, second_push: float
+) -> tuple[list[float], list[float]]:
+    """The clock the stop gate reads, moved only by these costs, and the time each process was given."""
+    clock: list[float] = [0.0]
+    waits: list[float] = []
+    comment = rig.ledger.comment
+
+    def start(argv: list[str], **options: Any) -> CostedProcess:
+        cost = gate
+        if "push" in argv:
+            cost = second_push if f"{BRANCH}-2" in argv[-1] else push
+        return CostedProcess(subprocess.Popen(argv, **options), cost, clock, waits)
+
+    def slow_comment(*args: Any, **fields: Any) -> None:
+        clock[0] += write
+        comment(*args, **fields)
+
+    monkeypatch.setattr(
+        push_stop,
+        "subprocess",
+        SimpleNamespace(
+            Popen=start, run=subprocess.run, DEVNULL=subprocess.DEVNULL, TimeoutExpired=subprocess.TimeoutExpired
+        ),
+    )
+    monkeypatch.setattr(rig.ledger, "comment", slow_comment)
+    monkeypatch.setattr(rig.gate, "_clock", lambda: clock[0])
+    return clock, waits
+
+
+def test_a_passing_gate_followed_by_a_slow_push_and_ledger_write_ends_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
-    log = install_gate(rig, 0, before="import time\ntime.sleep(1.5)\n")
-    slow_origin(rig, 2.3)
-    rig.ledger.delay = 0.52
+    log = install_gate(rig, 0)
     timeout = RESERVE_S + 3
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    assert rig.stop(started=started).allowed
-    took = time.monotonic() - started
+    clock, waits = charge(monkeypatch, rig, gate=1.5, push=2.3, write=0.52, second_push=0)
+    assert rig.stop(started=0.0).allowed
     assert log.exists()
     assert rig.remote_head() == git(rig.tree, "rev-parse", "HEAD")
     assert len(rig.ledger.comments) == 1
-    assert 1.5 + 2.3 + 0.52 <= took <= timeout
+    assert waits == pytest.approx([3, timeout - 1.5 - FLOOR_S])
+    assert clock[0] == pytest.approx(1.5 + 2.3 + 0.52)
+    assert clock[0] <= timeout
+
+
+def test_a_push_past_the_time_a_full_length_gate_leaves_is_cut_off_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    log = install_gate(rig, 0)
+    slow_origin(rig, 8)
+    timeout = RESERVE_S + 3
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
+    clock, waits = charge(monkeypatch, rig, gate=3, push=8, write=0.52, second_push=0)
+    decision = rig.stop(started=0.0)
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+    assert log.exists()
+    assert rig.remote_head() == ""
+    assert rig.ledger.comments == []
+    assert waits == pytest.approx([3, timeout - 3 - FLOOR_S])
+    assert clock[0] == pytest.approx(timeout - FLOOR_S)
 
 
 def test_the_push_late_text_is_exact():
@@ -920,21 +982,21 @@ def test_a_passing_gate_is_followed_by_the_push_time_check(monkeypatch, rig):
     assert rig.remote_head() == ""
 
 
-@pytest.mark.wall_clock
-def test_under_a_slow_push_a_later_worktree_without_a_gate_is_not_pushed_past_the_stop_condition(monkeypatch, rig):
+def test_under_a_slow_push_a_later_worktree_without_a_gate_is_not_pushed_past_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     rig.commit()
-    slow_origin(rig, 3)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop(started=started)
-    took = time.monotonic() - started
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    clock, waits = charge(monkeypatch, rig, gate=0, push=1, write=0, second_push=3)
+    decision = rig.stop(started=0.0)
+    assert remote(rig, f"{BRANCH}-2")
     assert (decision.allowed, decision.reason) == (False, f"{TEMPLATE} {PUSH_LATE.format(path=rig.tree)}")
     assert rig.remote_head() == ""
-    assert 3 <= took <= timeout
+    assert waits == pytest.approx([timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(3)
 
 
 def test_a_pre_push_gate_killed_by_a_signal_keeps_the_branch_off_origin(rig):
@@ -956,61 +1018,60 @@ def test_a_pushed_head_with_dirty_files_never_runs_the_gate(rig):
 
 
 @pytest.mark.parametrize("with_gate", [False, True])
-@pytest.mark.wall_clock
-def test_a_push_slower_than_the_budget_is_cut_off_inside_the_stop_condition(monkeypatch, rig, with_gate):
+def test_a_push_slower_than_the_budget_is_cut_off_inside_the_stop_condition(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, with_gate: bool
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     if with_gate:
         install_gate(rig, 0)
     else:
         rig.commit()
-    slow_origin(rig, 8)
+    slow_origin(rig, 30)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    started = time.monotonic()
-    decision = rig.stop(started=started)
-    took = time.monotonic() - started
-    assert not decision.allowed
-    assert took < timeout
+    clock, waits = charge(monkeypatch, rig, gate=1, push=8, write=0.5, second_push=0)
+    decision = rig.stop(started=0.0)
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
     assert rig.remote_head() == ""
     assert rig.ledger.comments == []
+    assert waits == pytest.approx([2, timeout - 1 - FLOOR_S] if with_gate else [timeout - FLOOR_S])
+    assert clock[0] == pytest.approx(timeout - FLOOR_S)
+
+
+@pytest.mark.wall_clock
+def test_a_slow_push_is_cut_off_in_real_time(monkeypatch: pytest.MonkeyPatch, rig: Any) -> None:
+    rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
+    rig.commit()
+    slow_origin(rig, 60)
+    monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", RESERVE_S)
+    monkeypatch.setattr(rig.gate, "_clock", lambda: 0.0)
+    started = time.monotonic()
+    decision = rig.stop(started=0.0)
+    took = time.monotonic() - started
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+    assert rig.remote_head() == ""
+    assert RESERVE_S - FLOOR_S <= took < 30
 
 
 @pytest.mark.parametrize(("spent", "late"), [(1.0, False), (2.5, True)])
-@pytest.mark.wall_clock
-def test_a_second_push_is_cut_off_by_the_budget_the_first_push_left(monkeypatch, rig, spent, late):
+def test_a_second_push_is_cut_off_by_the_budget_the_first_push_left(
+    monkeypatch: pytest.MonkeyPatch, rig: Any, spent: float, late: bool
+) -> None:
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
     second_tree_with_work(rig)
     rig.commit()
-    slow = 8
-    hook = rig.origin / "hooks" / "pre-receive"
-    hook.write_text(f'#!/bin/sh\nread old new ref\nif [ "$ref" != "refs/heads/{BRANCH}-2" ]; then sleep {slow}; fi\n')
-    hook.chmod(0o755)
+    slow_origin(rig, 30)
     timeout = RESERVE_S + 2
     monkeypatch.setattr(push_stop, "CONDITIONS_TIMEOUT_SEC", timeout)
-    clock, real_push, pushes = [0.0], push_stop.push, []
-
-    def charged_push(tree, branch, seconds):
-        began = time.monotonic()
-        pushed = real_push(tree, branch, seconds if branch == BRANCH else push_stop.GIT_TIMEOUT_S)
-        pushes.append((seconds, pushed, time.monotonic() - began))
-        clock[0] += spent
-        return pushed
-
-    monkeypatch.setattr(rig.gate, "_clock", lambda: clock[0])
-    monkeypatch.setattr(push_stop, "push", charged_push)
+    clock, waits = charge(monkeypatch, rig, gate=0, push=8, write=0, second_push=spent)
     decision = rig.stop(started=0.0)
-    assert not decision.allowed
+    refused = f"{TEMPLATE} {PUSH_LATE.format(path=rig.tree)}" if late else TEMPLATE
+    assert (decision.allowed, decision.reason) == (False, refused)
     assert rig.remote_head() == ""
-    assert git(rig.seed, "ls-remote", str(rig.origin), f"refs/heads/{BRANCH}-2")
+    assert remote(rig, f"{BRANCH}-2")
     assert len(rig.ledger.comments) == 1
-    assert pushes[0][:2] == (pytest.approx(timeout - FLOOR_S), True)
-    assert (PUSH_LATE.format(path=rig.tree) in decision.reason) is late
-    assert len(pushes) == (1 if late else 2)
-    if not late:
-        seconds, pushed, took = pushes[1]
-        assert seconds == pytest.approx(timeout - spent - FLOOR_S)
-        assert not pushed
-        assert took < slow
+    assert waits == pytest.approx([timeout - FLOOR_S] if late else [timeout - FLOOR_S, timeout - spent - FLOOR_S])
+    assert clock[0] == pytest.approx(spent if late else timeout - FLOOR_S)
 
 
 @pytest.mark.parametrize(("seconds", "expected"), [(75, 60), (2, 2)])
@@ -1133,10 +1194,10 @@ def test_a_running_inbox_wait_publishes_even_when_another_swarm_is_paused(
 def test_a_pause_config_redis_error_keeps_publication_and_dirty_work_obligations(
     monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace, dirty: bool
 ) -> None:
-    from redis.exceptions import RedisError
+    from scripts.storage.errors import StoreError
 
     def broken(slug: str) -> NoReturn:
-        raise RedisError("configuration unavailable")
+        raise StoreError("configuration unavailable")
 
     monkeypatch.setattr(rig.store, "config", broken)
     rig.ledger.task["pr_url"] = RUNNING_URL
@@ -1332,12 +1393,11 @@ def test_an_ended_wait_still_refuses_the_stop_while_fleet_panic_holds(rig: Simpl
 def test_a_redis_error_reading_fleet_panic_reads_as_no_panic_so_the_hook_pushes(
     monkeypatch: pytest.MonkeyPatch, rig: SimpleNamespace
 ) -> None:
-    from redis.exceptions import RedisError
-
+    from scripts.storage.errors import StoreError
     from scripts.swarm import panic
 
     def broken(store: object, slug: str) -> NoReturn:
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(panic, "state", broken)
     rig.ledger.task["pr_url"] = "https://github.com/o/r/pull/7"
@@ -1401,6 +1461,7 @@ def test_resolved_red_closed_queued_or_unstarted_checks_still_demand_the_push(
     assert rig.stop().reason == TEMPLATE
 
 
+@pytest.mark.feature("push-stop-unmarked-push")
 def test_running_checks_on_a_pull_request_in_another_repo_still_demand_the_push(rig: SimpleNamespace) -> None:
     refuse_the_push(rig)
     rig.ledger.task["pr_url"] = "https://github.com/o/elsewhere/pull/3"
@@ -1478,3 +1539,227 @@ def test_worker_lanes_cannot_stop_with_uncommitted_work(rig: Any, monkeypatch: p
     (rig.tree / "readme").write_text("changed\n")
     decision = rig.stop(Who(name=ME, swarm=SLUG, lane=lane, task="t1"))
     assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+
+
+FIRST_PULL, SECOND_PULL = "https://github.com/o/r/pull/7", "https://github.com/o/other/pull/8"
+
+
+@pytest.fixture
+def second(rig: SimpleNamespace) -> Path:
+    """The agent's clean worktree in a second repository with its own origin."""
+    base = rig.root.parent
+    origin, clone, tree = base / "other.git", base / "other", rig.root / "other" / BRANCH
+    git(base, "init", "--bare", "-b", "dev", str(origin))
+    git(base, "clone", str(origin), str(clone))
+    git(clone, "commit", "--allow-empty", "-m", "seed")
+    git(clone, "push", "origin", "HEAD:refs/heads/dev")
+    git(clone, "fetch", "origin")
+    git(clone, "worktree", "add", "-b", BRANCH, str(tree), "origin/dev")
+    git(clone, "remote", "set-url", "--push", "origin", str(origin))
+    git(clone, "remote", "set-url", "origin", "https://github.com/o/other.git")
+    return tree
+
+
+@pytest.fixture
+def push_at(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> Callable[..., str]:
+    """Commits and pushes in a worktree as its agent does, at a second of the rig's clock git writes to the reflog."""
+
+    def push(tree: Path, second: int, branch: str = BRANCH) -> str:
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{second} +0000")
+        git(tree, "commit", "--allow-empty", "-m", f"work at {second}")
+        git(tree, "push", "origin", f"HEAD:refs/heads/{branch}")
+        mark_at(rig, second)
+        return git(tree, "rev-parse", "HEAD")
+
+    return push
+
+
+def mark_at(rig: SimpleNamespace, second: int) -> None:
+    Progress(rig.store.redis, SLUG).outcome(ME, "pushed", second * 1000)
+
+
+def line_at(rig: SimpleNamespace, second: int) -> None:
+    rig.ledger.events.append({"by": ME, "at": second * 1000, "kind": "comment added"})
+
+
+def tick_at(rig: SimpleNamespace, second: int, url: str, head: str) -> list[str]:
+    rig.ledger.task["pr_url"] = url
+    pull = SimpleNamespace(head=head)
+    return heads_pass(rig.store.redis, SLUG, [rig.ledger.task], lambda _: pull, second * 1000)
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_mark_the_tick_rewrote_after_the_line_lets_a_clean_two_repository_stop_through(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    first_head, second_head = push_at(rig.tree, 4_000), push_at(second, 4_010)
+    line_at(rig, 4_020)
+    assert tick_at(rig, 4_030, FIRST_PULL, first_head) == []
+    assert tick_at(rig, 4_040, SECOND_PULL, second_head)
+    assert Progress(rig.store.redis, SLUG).read(ME).outcome_at == 4_040_000
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (True, "")
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_push_after_the_line_in_the_second_repository_is_refused_until_a_new_line(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    push_at(second, 4_030)
+    mark_at(rig, 4_040)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_050)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize("dirty", [0, 1])
+def test_a_dirty_worktree_in_either_repository_refuses_the_stop(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str], dirty: int
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    push_at(second, 4_010)
+    line_at(rig, 4_020)
+    ((rig.tree, second)[dirty] / "dirty").write_text("uncommitted")
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, TEMPLATE)
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_late_mark_after_the_line_lets_a_clean_stop_in_one_repository_through(
+    rig: SimpleNamespace, push_at: Callable[..., str]
+) -> None:
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    mark_at(rig, 4_040)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_without_a_reflog_the_mark_alone_decides(rig: SimpleNamespace, push_at: Callable[..., str]) -> None:
+    git(rig.seed, "config", "core.logAllRefUpdates", "false")
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_020)
+    mark_at(rig, 4_040)
+    assert rig.stop().reason == PROGRESS.format(swarm=SLUG)
+    line_at(rig, 4_050)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_the_push_time_is_the_newest_reflog_entry_in_milliseconds_or_none(
+    rig: SimpleNamespace, push_at: Callable[..., str]
+) -> None:
+    assert push_stop.pushed_at(rig.tree, BRANCH) is None
+    push_at(rig.tree, 4_000)
+    push_at(rig.tree, 4_010)
+    assert push_stop.pushed_at(rig.tree, BRANCH) == 4_010_000
+    git(rig.seed, "config", "core.logAllRefUpdates", "false")
+    push_at(rig.tree, 4_020, PREDECESSOR)
+    assert push_stop.pushed_at(rig.tree, PREDECESSOR) is None
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+@pytest.mark.parametrize(("line", "allowed"), [(4_005, False), (4_020, True)])
+def test_a_continuation_that_pushed_its_own_branch_is_dated_by_that_push(
+    rig: SimpleNamespace, push_at: Callable[..., str], line: int, allowed: bool
+) -> None:
+    continuing(rig)
+    rig.ledger.task["pr_url"] = SECOND_PULL
+    push_at(rig.tree, 4_000, PREDECESSOR)
+    push_at(rig.tree, 4_010)
+    line_at(rig, line)
+    mark_at(rig, 4_040)
+    assert rig.stop().allowed is allowed
+
+
+@pytest.mark.feature("push-stop-dates-each-repository")
+def test_a_continuation_this_stop_pushes_to_the_retained_branch_still_owes_a_line(
+    rig: SimpleNamespace, push_at: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    continuing(rig)
+    rig.ledger.task["pr_url"] = SECOND_PULL
+    push_at(rig.tree, 4_000, PREDECESSOR)
+    push_at(rig.tree, 4_010)
+    line_at(rig, 4_020)
+    head = rig.commit()
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@4500 +0000")
+    assert rig.stop().reason == PROGRESS.format(swarm=SLUG)
+    assert remote(rig, PREDECESSOR) == head
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+@pytest.mark.parametrize("earlier", ["", "pushed", "pull request opened"])
+def test_a_push_the_tick_has_not_marked_is_refused_until_a_line_follows_it(
+    rig: SimpleNamespace, push_at: Callable[..., str], earlier: str
+) -> None:
+    progress = Progress(rig.store.redis, SLUG)
+    push_at(rig.tree, 4_000)
+    rig.store.redis.delete(progress.key(ME))
+    if earlier:
+        progress.outcome(ME, earlier, 3_980_000)
+    line_at(rig, 3_990)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_010)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+def test_an_unmarked_push_in_the_second_repository_is_refused_until_a_line_follows_it(
+    rig: SimpleNamespace, second: Path, push_at: Callable[..., str]
+) -> None:
+    rig.ledger.task["pr_url"] = FIRST_PULL
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_010)
+    push_at(second, 4_020)
+    mark_at(rig, 4_000)
+    decision = rig.stop()
+    assert (decision.allowed, decision.reason) == (False, PROGRESS.format(swarm=SLUG))
+    line_at(rig, 4_030)
+    assert rig.stop().allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+@pytest.mark.parametrize(
+    ("mark", "line", "allowed"),
+    [
+        (0, 4_000_300, False),
+        (0, 4_001_000, True),
+        (4_000_400, 4_000_300, False),
+        (4_000_400, 4_000_401, True),
+        (4_040_000, 4_000_300, False),
+        (4_040_000, 4_001_000, True),
+    ],
+)
+def test_a_line_counts_from_the_mark_in_the_second_of_the_push_else_from_the_next_second(
+    rig: SimpleNamespace, push_at: Callable[..., str], mark: int, line: int, allowed: bool
+) -> None:
+    push_at(rig.tree, 4_000)
+    progress = Progress(rig.store.redis, SLUG)
+    rig.store.redis.delete(progress.key(ME))
+    if mark:
+        progress.outcome(ME, "pushed", mark)
+    rig.ledger.events.append({"by": ME, "at": line, "kind": "comment added"})
+    assert rig.stop().allowed is allowed
+
+
+@pytest.mark.feature("push-stop-unmarked-push")
+def test_a_fetch_that_moves_the_branch_after_the_line_is_no_push(
+    rig: SimpleNamespace, push_at: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    push_at(rig.tree, 4_000)
+    line_at(rig, 4_010)
+    other = rig.root.parent / "elsewhere"
+    git(rig.root.parent, "clone", "-b", BRANCH, str(rig.origin), str(other))
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@4020 +0000")
+    git(other, "commit", "--allow-empty", "-m", "theirs")
+    git(other, "push", "origin", f"HEAD:refs/heads/{BRANCH}")
+    git(rig.tree, "fetch", str(rig.origin), f"refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}")
+    assert git(rig.tree, "rev-parse", f"origin/{BRANCH}") == git(other, "rev-parse", "HEAD")
+    assert rig.stop().allowed

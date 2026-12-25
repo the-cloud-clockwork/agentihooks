@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts import ci_dev_reuse, ci_test_plan
+from scripts import ci_test_plan
 from tests import coverage_stability, refresh_durations
 
 pytestmark = pytest.mark.unit
@@ -26,7 +26,6 @@ LOCAL_ONLY = {
     ROOT / "scripts/ci_stats_seed.py": {"api"},
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
-    ROOT / ".github/coverage/queue_watch.py": {"main"},
     ROOT / "scripts/ci_runner_trust.py": {"_github"},
 }
 METADATA_ONLY = {
@@ -228,7 +227,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/parallel_xml.py",
         ".github/coverage/prepared_xml.py",
         ".github/coverage/proxy.py",
-        ".github/coverage/queue_watch.py",
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
         ".github/scripts/semgrep-concurrency.sh",
@@ -247,10 +245,10 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_budget/__main__.py",
         "scripts/ci_budget/jobs.py",
         "scripts/ci_budget/rate_limit.py",
+        "scripts/ci_changed_tests.py",
         "scripts/ci_changelog_fragments.py",
         "scripts/ci_cpu_quota.py",
         "scripts/ci_dependency_audit.py",
-        "scripts/ci_dev_reuse.py",
         "scripts/ci_for_substitution.py",
         "scripts/ci_gate_summary.py",
         "scripts/ci_hive_nats_grants.py",
@@ -276,7 +274,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_semgrep_floors.py",
         "scripts/ci_stats_seed.py",
         "scripts/ci_thread_patches.py",
-        "scripts/ci_unit_copy.py",
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
         "scripts/events/lab_names.py",
@@ -288,9 +285,11 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/swarm/ledger_events.py",
         "scripts/swarm/profile_choice.py",
         "scripts/swarm/prompt.py",
+        "scripts/swarm/redis_wire.py",
         "scripts/swarm/tick.py",
         "scripts/tick/steps/budgets.py",
         "scripts/hive/nats_grant.py",
+        "scripts/hive/admission.py",
         "scripts/hive/rollout.py",
         "scripts/packaging/compose-effort-drill.sh",
         "scripts/packaging/compose-hive-smoke.sh",
@@ -301,6 +300,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/packaging/hive-launch-attestation-proof.sh",
         "scripts/packaging/hive-launch-smoke.sh",
         "scripts/packaging/master-reservation-smoke.sh",
+        "scripts/packaging/workstation-failover-drill.sh",
+        "scripts/packaging/failover_drill.py",
         "tests/swarm/master_reservation_probe.py",
         "scripts/packaging/pull-runtime-image.sh",
         "scripts/packaging/scheduler-cache-smoke.sh",
@@ -336,6 +337,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_ledger_rollout.py",
         "tests/chart_nats.py",
         "tests/chart_network.py",
+        "tests/chart_records.py",
         "tests/chart_redis.py",
         "tests/chart_scheduler_state.py",
         "tests/chart_scratch_swarms.py",
@@ -392,6 +394,9 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/swarm_ledger/test_postgres_repository.py",
         "tests/test_memory_postgres_parity.py",
         "tests/swarm_ledger/test_warm_writer_parity.py",
+        "tests/store_double.py",
+        "tests/store_double_client.py",
+        "tests/test_redis_double_gate.py",
         "tests/ci_lab/test_sandbox.py",
         "tests/ci_lab/test_run_static.py",
         "tests/ci_lab/test_run_tests.py",
@@ -760,7 +765,7 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
     assert sonar["needs"] == [
         "select",
         "admission",
-        "lab-verdict",
+        "lab-authority",
         "unit",
         "unit-selected",
         "sonar-prepare",
@@ -798,7 +803,6 @@ def test_every_reader_of_the_unit_shard_count_matches_the_matrix() -> None:
     assert [entry["shard"] for entry in floor] == shards[12:]
     assert ci_test_plan.UNIT_JOBS == {f"unit (3.12, {shard})" for shard in shards}
     assert ci_test_plan.COVERAGE == {f"coverage-3.12-{shard}" for shard in shards}
-    assert {f"coverage-3.12-{shard}" for shard in shards} <= ci_dev_reuse.artifact_names()
     assert coverage_stability.SHARDS == refresh_durations.SHARDS == count
     workflow = (ROOT / ".github/workflows/test.yml").read_text()
     assert workflow.count(f"--shards {count} \\") == 1

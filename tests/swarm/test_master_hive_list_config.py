@@ -6,11 +6,10 @@ import pytest
 
 
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig("sw", "/repo", 1, 1))
     return found
 

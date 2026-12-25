@@ -8,10 +8,11 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
-from scripts import serena_router_daemon
-from scripts.hive import dispatch, placement, registry
+from scripts import mcp_daemon, serena_router_daemon
+from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
@@ -30,7 +31,9 @@ RESUME_DEADLINE_MS = 1_800_000
 
 
 @dataclass(frozen=True)
-class LaunchOrder:
+class Start:
+    """A start the controller places on a hive, which claims it from the hub."""
+
     slug: str
     execution_id: str
     generation: int
@@ -129,10 +132,7 @@ class Orders:
         self.store = RedisStore(redis)
         self.redis = redis
 
-    def stream(self, hive: str) -> str:
-        return f"{registry.key(hive)}:orders"
-
-    def receipt(self, order: LaunchOrder) -> str:
+    def receipt(self, order: Start) -> str:
         return self.launch_receipt(order.hive, order.slug, order.execution_id, order.generation)
 
     def launch_receipt(self, hive: str, slug: str, execution_id: str, generation: int) -> str:
@@ -141,16 +141,19 @@ class Orders:
     def pod(self, hive: str, pod: str) -> str:
         return f"{registry.key(hive)}:pod:{pod}"
 
-    def send(self, hive: str, order: LaunchOrder) -> str:
-        return self.redis.xadd(self.stream(hive), {"order": json.dumps(asdict(order))})
-
-    def ack(self, order: LaunchOrder) -> Ack | None:
+    def ack(self, order: Start) -> Ack | None:
         raw = self.redis.hget(self.receipt(order), "ack")
         return Ack(**json.loads(raw)) if raw else None
 
-    def finish(self, hive: str, item: str, order: LaunchOrder, ack: Ack) -> None:
-        self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
-        self.redis.xdel(self.stream(hive), item)
+    def left(self, order: Start, now: int) -> bool:
+        """Whether this pod leaves a launch nobody began to a sibling pod that can take it, up to its answer margin."""
+        if order.expires_at - ACK_MARGIN_MS <= now or self.redis.hget(self.receipt(order), "started") is not None:
+            return False
+        return pod_room.sibling_takes(self.redis, order.hive, order)
+
+    def finish(self, start: Start, ack: Ack) -> None:
+        redis: Any = self.redis
+        redis.hsetnx(self.receipt(start), "ack", ack.encode())
 
     def commands(self, hive: str) -> str:
         return f"{registry.key(hive)}:commands"
@@ -164,7 +167,7 @@ class Orders:
         return Ack(**json.loads(raw)) if raw else None
 
     def command(self, hive: str, order: CommandOrder) -> Ack | None:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         receipt = self.command_receipt(hive, order.id)
         raw = self.redis.hget(receipt, "ack")
@@ -180,7 +183,7 @@ class Orders:
                 pipe.expire(receipt, RECEIPT_SECONDS)
                 pipe.xadd(self.commands(hive), {"order": order.encode()})
                 pipe.execute()
-            except WatchError:
+            except Changed:
                 return None
         return None
 
@@ -188,7 +191,7 @@ class Orders:
         self.redis.delete(self.command_receipt(hive, order_id))
 
 
-def resolved_master_login(order: LaunchOrder, account: str, placement: str, decision: dict) -> bool:
+def resolved_master_login(order: Start, account: str, placement: str, decision: dict) -> bool:
     validation = decision.get("validation", {})
     return (
         order.route_kind == "master-login"
@@ -215,42 +218,16 @@ class Consumer:
 
         return cls(redis, hive, LocalHerdrRuntime(worker_runtime()))
 
-    def poll(self) -> int:
-        entries = self.store.redis.xrange(self.orders.stream(self.hive), count=32)
-        for item, fields in entries:
-            self.consume(item, fields)
-        return len(entries)
-
-    def consume(self, item: str, fields: dict) -> None:
-        from redis.exceptions import NoPermissionError
-
-        try:
-            order = LaunchOrder(**json.loads(fields["order"]))
-            if order.hive != self.hive:
-                self._drop(item, "identity")
-                return
-            ack = self.orders.ack(order)
-            if ack is None:
-                ack = self.apply(order)
-            if ack is not None:
-                self.orders.finish(self.hive, item, order, ack)
-        except (KeyError, TypeError, ValueError):
-            self._drop(item, "invalid_order")
-        except NoPermissionError:
-            self._drop(item, "refused")
-
-    def _drop(self, item: str, failure: str) -> None:
-        print(f"hive {self.hive} dropped launch order {item}: {failure}", file=sys.stderr)
-        self.store.redis.xdel(self.orders.stream(self.hive), item)
-
     def poll_commands(self) -> int:
         stream = self.orders.commands(self.hive)
-        entries = self.store.redis.xrange(stream, count=COMMAND_BATCH)
+        entries = self.store.redis.xrange(stream, count=None if pod_identity.enabled() else COMMAND_BATCH)
         for item, fields in entries:
             try:
                 order = CommandOrder(**json.loads(fields["order"]))
             except (KeyError, TypeError, ValueError):
                 self.store.redis.xdel(stream, item)
+                continue
+            if self._siblings(order, int(item.partition("-")[0])):
                 continue
             receipt = self.orders.command_receipt(self.hive, order.id)
             redis: Any = self.orders.redis
@@ -268,6 +245,26 @@ class Consumer:
                 pipe.xdel(stream, item)
                 pipe.execute()
         return len(entries)
+
+    def _siblings(self, order: CommandOrder, sent_at: int) -> bool:
+        """Whether an order stays on the stream for a live sibling pod that owns the agent it names. An agent no record
+        places belongs to the pod that finds it, and to any pod once the order is past its live window; an order for an
+        execution no record knows is answered by the first pod that reads it."""
+        if not pod_identity.enabled():
+            return False
+        store: Any = self.store
+        slug, targets, pod = order.slug or store.names.slug_of(order.name), _targets(order), ""
+        if targets:
+            execution = targets[-1].partition(":")[0]
+            agent = store.execution_or_none(slug, execution) if slug else None
+            if agent is None:
+                return False
+            launch = self.orders.launch_receipt(self.hive, slug, execution, agent.generation)
+            raw = store.redis.hget(launch, "ack")
+            pod = agent.member or (pod_identity.named(json.loads(raw).get("execution", {})) if raw else "")
+        if not pod and self._expired(sent_at):
+            return False
+        return pod_owner.elsewhere(store.redis, self.hive, pod, self.runtime, order.name)
 
     def _start_resume(self, order: CommandOrder, receipt: str) -> None:
         """Start a process for an unanswered resume order unless one holds its running marker; after RESUME_RUNS
@@ -287,7 +284,13 @@ class Consumer:
 
     def sync_workspaces(self, ttl: int) -> None:
         """Publishes the work folder of each worker task whose latest execution runs here: the hive its host target
-        names, else the hive on its record, which a hub admission and a session the hive started itself both carry."""
+        names, else the hive on its record, which a hub admission and a session the hive started itself both carry. A pod
+        publishes only the folders of its own agents, so an older copy in its home never replaces its sibling's."""
+        redis: Any = self.store.redis
+
+        def runs(agent: AgentRecord) -> bool:
+            return pod_owner.runs(redis, self.hive, agent.member, lambda: pod_owner.here(self.runtime, agent.name))
+
         hosted = [
             (slug, task)
             for slug in self.store.slugs()
@@ -295,8 +298,13 @@ class Consumer:
             if agent.execution_id
             and agent.lane != MASTER
             and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
+            and runs(agent)
         ]
-        ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
+
+        def shared(key: str, copy: parts.Part) -> parts.Part:
+            return parts.joined(redis, self.hive, key, copy, ledger_workspace.lines)
+
+        ledger_workspace.sync(redis, self.hive, hosted, ttl, shared)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:
@@ -308,11 +316,8 @@ class Consumer:
         from scripts.swarm.execution import TERMINAL_STATES
 
         name = order.name
-        prefix = f"reap:{name}:"
-        if order.id.startswith(prefix):
-            return self._reap_targets(order, order.id[len(prefix) :].split(","), sent_at)
-        if order.execution_id:
-            return self._reap_targets(order, [f"{order.execution_id}:{order.generation}"], sent_at)
+        if targets := _targets(order):
+            return self._reap_targets(order, targets, sent_at)
         with self.store.redis.pipeline(transaction=False) as pipe:
             for slug in self.store.slugs():
                 pipe.hget(self.store.key(slug, "agents"), name)
@@ -428,12 +433,15 @@ class Consumer:
     def resume(self, order: CommandOrder) -> Ack:
         """Reopen a dead agent's own conversation in its seat while its execution still carries the launch and pane the
         hub judged and it still holds its task claim, then record the new pane; the hub checked the ledger claim,
-        generation and seat first."""
+        generation and seat first. Each pod has its own home, so an agent of a pod that is gone is answered failed and
+        the hub hands its task to a fresh agent."""
         runtime: Any = self.runtime
         store: Any = self.store
         held = self._holding(order)
         if held is None:
             return FOREIGN
+        if pod_identity.enabled() and held.member not in ("", pod_identity.name()):
+            return Ack(FAILED, {"host_id": self.hive}, f"pod {held.member} holds its conversation and is gone")
         reaped = runtime.reap(held.name)
         if not reaped.ok:
             return Ack(FAILED, {"host_id": self.hive}, reaped.detail or reaped.status.value)
@@ -448,12 +456,18 @@ class Consumer:
         if current is None:
             runtime.terminate(replace(held, pane_id=placed.pane_id))
             return FOREIGN
-        launched = placed.launched_at or lease.now_ms(store)
+        launched = relaunched_at(current, placed.launched_at or lease.now_ms(store))
         try:
             from scripts.swarm import spawn_counts
 
             spawn_counts.record(store, order.slug, current.harness, current.name, launched)
-            store.put_agent(order.slug, replace(current, pane_id=placed.pane_id, launched_at=launched, idle_ticks=0))
+            moved: dict[str, Any] = {
+                "pane_id": placed.pane_id,
+                "launched_at": launched,
+                "idle_ticks": 0,
+                **pod_identity.own(),
+            }
+            store.put_agent(order.slug, replace(current, **moved))
         except Exception:
             runtime.terminate(replace(held, pane_id=placed.pane_id))
             raise
@@ -517,10 +531,16 @@ class Consumer:
         outcome = self.runtime.terminate(live)
         return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)
 
-    def apply(self, order: LaunchOrder) -> Ack | None:
+    def begin(self, start: Start) -> None:
+        """Launch a claimed start and keep its first answer; one still under way or left to clean up gets none yet."""
+        ack = self.orders.ack(start) or self.apply(start)
+        if ack is not None:
+            self.orders.finish(start, ack)
+
+    def apply(self, order: Start) -> Ack | None:
         cleanup = self.store.redis.hget(self.orders.receipt(order), "cleanup")
         if cleanup is not None:
-            return self._cleanup_failed_launch(json.loads(cleanup))
+            return None if self._sibling_launched(order) else self._cleanup_failed_launch(json.loads(cleanup))
         now = lease.now_ms(self.store)
         started = self.store.redis.hget(self.orders.receipt(order), "started")
         if started is not None:
@@ -536,12 +556,12 @@ class Consumer:
             lease.require_epoch(self.store, order.slug, order.epoch)
         except SwarmError:
             return Ack("failed", {}, STALE_EPOCH)
-        from redis.exceptions import NoPermissionError
+        from scripts.storage.errors import NotPermitted
 
         try:
             agent = self.store.execution_registry.get(order.slug, order.execution_id)
             self.identity(order, agent)
-        except (SwarmError, NoPermissionError):
+        except (SwarmError, NotPermitted):
             return Ack("failed", {}, "identity")
         raw = self.store.redis.get(order.prompt_ref)
         if raw is None:
@@ -559,18 +579,23 @@ class Consumer:
         except SwarmError:
             return Ack("failed", {}, "refused")
 
-    def resumed(self, order: LaunchOrder, started: int, now: int) -> Ack | None:
+    def resumed(self, order: Start, started: int, now: int) -> Ack | None:
         if order.expires_at <= now:
             return Ack("failed", {}, "expired")
         if self.orphaned(order):
             return Ack("failed", {}, RESTARTED)
         return Ack("failed", {}, "ambiguous") if now - started >= 300000 else None
 
-    def orphaned(self, order: LaunchOrder) -> bool:
+    def _sibling_launched(self, order: Start) -> bool:
+        """Whether a sibling pod that still runs started this launch, so the pane it left is that pod's to close."""
+        owner = self.store.redis.hget(self.orders.receipt(order), "pod")
+        return pod_identity.enabled() and owner not in (None, self.pod) and not self.orphaned(order)
+
+    def orphaned(self, order: Start) -> bool:
         owner = self.store.redis.hget(self.orders.receipt(order), "pod")
         return owner not in (None, self.pod) and not self.store.redis.exists(self.orders.pod(self.hive, owner))
 
-    def identity(self, order: LaunchOrder, agent: AgentRecord) -> None:
+    def identity(self, order: Start, agent: AgentRecord) -> None:
         if (
             agent.generation != order.generation
             or agent.lane != order.lane
@@ -583,12 +608,12 @@ class Consumer:
             or agent.runtime_target != {"host_id": self.hive}
             or agent.state != "launching"
         ):
-            raise SwarmError("launch order does not match the admitted execution")
+            raise SwarmError("start does not match the admitted execution")
         current = self.store.execution_registry.occupants(order.slug).get(agent.seat)
         if current is None or current.execution_id != agent.execution_id:
-            raise SwarmError("launch order names a replaced execution")
+            raise SwarmError("start names a replaced execution")
 
-    def front_door_refusal(self, order: LaunchOrder, agent: AgentRecord) -> str:
+    def front_door_refusal(self, order: Start, agent: AgentRecord) -> str:
         from scripts import master_claude_login
         from scripts.swarm_v2 import front_door
 
@@ -601,7 +626,7 @@ class Consumer:
             return ""
         return master_claude_login.unusable()
 
-    def slot_account(self, order: LaunchOrder) -> str:
+    def slot_account(self, order: Start) -> str:
         """The hive's own advertised name for the order's account, which the agent launcher looks up."""
         key = placement.account_key(order.slot)
         hive: dict[str, list[dict[str, str]]] = registry.show(self.orders.redis, self.hive) or {}  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
@@ -610,7 +635,7 @@ class Consumer:
                 return slot["account"]
         return order.slot
 
-    def launch(self, order: LaunchOrder, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
+    def launch(self, order: Start, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
         if refused := self.front_door_refusal(order, agent):
             return Ack("failed", {}, refused)
         config = self.store.config(order.slug)
@@ -640,6 +665,7 @@ class Consumer:
             task["workspace"] = str(ledger_workspace.materialize(order.slug, order.task, task.get(SEEDS) or {}))
         if not serena_router_daemon.ensure():
             return Ack("failed", {}, "serena")
+        mcp_daemon.ensure()
         if self.store.redis.hexists(self.orders.receipt(order), "retired"):
             return Ack("failed", {}, "retired")
         outcome = self.runtime.spawn(SpawnRequest(config, order.lane, agent.name, task))
@@ -678,15 +704,16 @@ class Consumer:
             "launch_timings": placed.launch_timings,
             "overlays": list(placed.overlays),
             **({"remote_control": placed.remote_control} if placed.remote_control else {}),
+            **pod_identity.own(),
         }
         return Ack("live", target, "", execution)
 
-    def _failed_spawn(self, order: LaunchOrder, agent: AgentRecord, outcome: Outcome) -> Ack | None:
+    def _failed_spawn(self, order: Start, agent: AgentRecord, outcome: Outcome) -> Ack | None:
         pane = (outcome.value or {}).get("pane_id")
         if not pane:
             return Ack("failed", {}, _failure(outcome))
         failed = replace(agent, pane_id=pane)
-        cleanup = {"agent": asdict(failed), "failure": _failure(outcome)}
+        cleanup = {"agent": failed.row(), "failure": _failure(outcome)}
         self.store.redis.hset(self.orders.receipt(order), "cleanup", json.dumps(cleanup))
         return self._cleanup_failed_launch(cleanup)
 
@@ -708,11 +735,19 @@ def alive(redis: "Redis", hive: str, pod: str = POD) -> None:
     redis.set(Orders(redis).pod(hive, pod), "1", ex=POD_SECONDS)
 
 
+def _targets(order: CommandOrder) -> list[str]:
+    """The executions an order names, each with its generation; none for an order that names only an agent."""
+    prefix = f"reap:{order.name}:"
+    if order.id.startswith(prefix):
+        return order.id[len(prefix) :].split(",")
+    return [f"{order.execution_id}:{order.generation}"] if order.execution_id else []
+
+
 def _done(ok: bool) -> Ack:
     return Ack(DONE, {}) if ok else REFUSED
 
 
-def _launch_model(order: LaunchOrder, agent: AgentRecord, config: SwarmConfig) -> str:
+def _launch_model(order: Start, agent: AgentRecord, config: SwarmConfig) -> str:
     """The order's launch model on its harness; a Claude master falls back to the master model, never a worker's."""
     fallback = getattr(config, f"{order.harness}_model")
     chosen = model_pick.suited(

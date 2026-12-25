@@ -1,0 +1,15 @@
+{
+  "id": "antoncore-scheduled-run-failure-told",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-antoncore-failed-audit-notice",
+  "behaviour": "In the swarm that works on agentihooks, the master hears once, by name and link, of each antoncore workflow run of the last two days that its schedule started and that failed or timed out, also when the schedule only dispatches the workflow on dev. A run a person started is told to nobody, and antoncore runs that cannot be read leave the Dev push notices as they are.",
+  "seam": "scripts.swarm.dev_push_watch.refresh, called by the promotion refresh step of the tick",
+  "tests": [
+    "tests/swarm/test_dev_push_watch.py::test_the_master_hears_once_of_a_failed_scheduled_run",
+    "tests/swarm/test_dev_push_watch.py::test_a_run_that_did_not_fail_or_a_person_started_is_told_to_nobody",
+    "tests/swarm/test_dev_push_watch.py::test_only_runs_of_the_last_two_days_are_asked_for",
+    "tests/swarm/test_dev_push_watch.py::test_a_swarm_on_another_repository_reads_no_scheduled_run",
+    "tests/swarm/test_dev_push_watch.py::test_unreadable_scheduled_runs_leave_the_push_round_told",
+    "tests/swarm/test_fresh_checks.py::test_the_scheduled_run_check_fails_once_the_watch_skips_dispatched_runs"
+  ]
+}

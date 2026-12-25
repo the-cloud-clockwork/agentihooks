@@ -1,6 +1,11 @@
+import importlib.util
 import json
 import re
+import shutil
+import subprocess
+import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -13,10 +18,21 @@ SITE = "https://the-cloud-clockwork.github.io/agentihooks/"
 
 
 @pytest.fixture
-def lookup():
-    from scripts import read_docs
+def lookup() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("read_docs_lookup", SKILL / "scripts" / "lookup.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
-    return read_docs
+
+@pytest.mark.feature("profile-skill-folders")
+def test_the_lookup_script_runs_from_a_copy_of_its_folder(tmp_path: Path) -> None:
+    shutil.copytree(SKILL, tmp_path / "read-docs")
+    script = tmp_path / "read-docs" / "scripts" / "lookup.py"
+    ran = subprocess.run([sys.executable, "-I", str(script), "--help"], capture_output=True, text=True, timeout=30)
+    assert ran.returncode == 0, ran.stderr
+    assert "--question" in ran.stdout
 
 
 @pytest.fixture

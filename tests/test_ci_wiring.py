@@ -199,11 +199,54 @@ def test_exactly_one_gate_must_exist(count):
     ]
 
 
-@pytest.mark.parametrize("event", ["pull_request", "merge_group"])
-def test_the_gate_must_run_on_pull_requests_and_the_merge_queue(event):
+@pytest.mark.feature("wiring-refuses-a-dev-pull-request-workflow")
+@pytest.mark.parametrize(
+    ("event", "problems"),
+    [
+        ("pull_request", []),
+        ("merge_group", ["test.yml holds Gate — Required but does not run on merge_group."]),
+    ],
+)
+def test_the_gate_must_run_on_the_merge_queue_and_may_leave_pull_requests(event: str, problems: list[str]) -> None:
     workflow = _gate_workflow()
     del workflow[True][event]
-    assert _check({"test.yml": workflow}, {}) == [f"test.yml holds Gate — Required but does not run on {event}."]
+    assert _check({"test.yml": workflow}, {}) == problems
+
+
+_INTO_DEV = "starts on a pull request into dev; finished work lands on dev by direct push, so nothing may run there."
+
+
+@pytest.mark.feature("wiring-refuses-a-dev-pull-request-workflow")
+@pytest.mark.parametrize(
+    ("file", "on", "red"),
+    [
+        ("smoke.yml", "pull_request", True),
+        ("smoke.yml", ["push", "pull_request"], True),
+        ("smoke.yml", {"pull_request": {"branches": ["dev"]}}, True),
+        ("smoke.yml", {"pull_request": {"branches": "dev"}}, True),
+        ("smoke.yml", {"pull_request": {"branches": ["main", "d*"]}}, True),
+        ("smoke.yml", {"pull_request": {"branches": ["!dev", "**"]}}, True),
+        ("smoke.yml", {"pull_request": {"branches-ignore": ["main"]}}, True),
+        ("smoke.yml", {"pull_request_target": {"branches": ["dev"]}}, True),
+        ("smoke.yml", {"pull_request_target": {"types": ["dequeued", "opened"]}}, True),
+        ("smoke.yml", {"pull_request": {"branches": ["main"]}}, False),
+        ("smoke.yml", {"pull_request": {"branches": ["**", "!dev"]}}, False),
+        ("smoke.yml", {"pull_request": {"branches": ["dev.x", "develop"]}}, False),
+        ("smoke.yml", {"pull_request": {"branches-ignore": ["dev"]}}, False),
+        ("smoke.yml", {"pull_request_target": {"types": ["dequeued"]}}, False),
+        ("smoke.yml", {"push": {"branches": ["dev"]}, "merge_group": None, "workflow_dispatch": None}, False),
+        ("equivalence.yml", {"pull_request": {"branches": ["dev"]}}, False),
+        ("gate-protected.yml", {"pull_request_target": {"branches": ["dev"]}}, False),
+    ],
+)
+def test_a_workflow_that_starts_on_a_pull_request_into_dev_is_red(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], file: str, on: object, red: bool
+) -> None:
+    workflow = {"on": on, "jobs": {"smoke": {"if": "github.event_name == 'push'"}}}
+    _write(tmp_path, {"test.yml": _gate_workflow(), file: workflow}, {})
+    assert ci_wiring.main(["--root", str(tmp_path)]) == int(red)
+    problems = f"::error::{file} {_INTO_DEV}\n" if red else ""
+    assert capsys.readouterr().out == f"2 workflows, 4 jobs, {int(red)} wiring problems\n{problems}"
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])
@@ -395,7 +438,7 @@ def test_the_tests_workflow_runs_wiring_in_lint_and_brain_smoke_as_gate_needs() 
         'python -m scripts.ci_wiring --root "$GITHUB_WORKSPACE"',
     ]
     assert check["if"] == "${{ !cancelled() }}"
-    assert lint["needs"] in (["admission"], ["admission", "lab-verdict"])
+    assert lint["needs"] in (["admission"], ["admission", "lab-authority"])
 
 
 def test_a_pull_request_workflow_without_jobs_needs_no_declaration() -> None:
@@ -446,6 +489,23 @@ def test_every_declared_queue_flag_is_green(tmp_path: Path, capsys: pytest.Captu
     assert capsys.readouterr().out == "1 workflows, 3 jobs, 0 wiring problems\n"
 
 
+@pytest.mark.feature("lab-authority-gradeable-jobs")
+@pytest.mark.parametrize("key", ["lab.authoritative", "lab.queue.authoritative"])
+@pytest.mark.parametrize("read", ["github.head_ref", "github.sha"])
+def test_a_listed_job_with_a_gate_the_lab_cannot_grade_is_red(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], key: str, read: str
+) -> None:
+    step = {"name": "Pin check", "run": "python -m scripts.pins", "env": {"REF": f"${{{{ {read} }}}}"}}
+    config = {"lab_gates": {"lab/lint": _lab_gate()}}
+    queued = key == "lab.queue.authoritative"
+    lab = {"authoritative": [] if queued else ["lint"], "queue": {"authoritative": ["lint"] if queued else []}}
+    refused = read == "github.head_ref"
+    assert _main_with_lab(tmp_path, _gate_workflow(lint={"steps": [step]}), config, lab) == int(refused)
+    assert capsys.readouterr().out == f"1 workflows, 3 jobs, {int(refused)} wiring problems\n" + refused * (
+        f"::error::{key} names lint, but the lab cannot grade lint/pin-check (github.head_ref).\n"
+    )
+
+
 @pytest.mark.parametrize("field", ["reason", "owner", "replaces"])
 def test_a_lab_gate_missing_a_field_is_red(field: str) -> None:
     config = {"lab_gates": {"lab/lint": _lab_gate(**{field: ""})}}
@@ -472,13 +532,7 @@ def test_a_lab_gate_replacing_no_workflow_job_is_red() -> None:
     ("gate_required", "dropped", "code", "out"),
     [
         (True, ("pull_request",), 0, "1 workflows, 3 jobs, 0 wiring problems\n"),
-        (
-            False,
-            ("pull_request",),
-            1,
-            "1 workflows, 3 jobs, 1 wiring problems\n"
-            "::error::test.yml holds Gate — Required but does not run on pull_request.\n",
-        ),
+        (False, ("pull_request",), 0, "1 workflows, 3 jobs, 0 wiring problems\n"),
         (
             True,
             ("pull_request", "merge_group"),
@@ -487,9 +541,9 @@ def test_a_lab_gate_replacing_no_workflow_job_is_red() -> None:
             "::error::test.yml holds Gate — Required but does not run on merge_group.\n",
         ),
     ],
-    ids=["lab-gate-lifts-pull-request", "actions-gate-needs-pull-request", "lab-gate-keeps-merge-group"],
+    ids=["lab-gate-without-pull-request", "actions-gate-without-pull-request", "lab-gate-keeps-merge-group"],
 )
-def test_the_lab_gate_required_flag_lifts_only_the_pull_request_trigger(
+def test_either_producer_of_the_gate_may_leave_pull_requests_and_never_the_queue(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     gate_required: bool,
@@ -503,3 +557,66 @@ def test_the_lab_gate_required_flag_lifts_only_the_pull_request_trigger(
     lab = {"authoritative": [], "gate_required": gate_required}
     assert _main_with_lab(tmp_path, workflow, {}, lab) == code
     assert capsys.readouterr().out == out
+
+
+_READER = "const GRADE = 'Gate — Required';\nmodule.exports = github => github.rest.checks.listForRef({ check_name: GRADE });\n"
+_POSTER = "const GRADE = 'Gate — Required';\nmodule.exports = github => github.rest.repos.createCommitStatus({ context: GRADE });\n"
+_ONE = "of the promotion pull request into main; exactly one must post it.\n"
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+@pytest.mark.parametrize(
+    ("flag", "scripts", "problem"),
+    [
+        (True, {"promote.cjs": _READER}, ""),
+        (False, {"promote.cjs": _POSTER}, ""),
+        (
+            True,
+            {"promote.cjs": _POSTER},
+            f"2 producers (delivery.yaml lab.gate_required, .github/scripts/promote.cjs) post Gate — Required {_ONE}",
+        ),
+        (
+            True,
+            {
+                "a.js": _POSTER.replace("repos.createCommitStatus", "checks.create"),
+                "b.sh": 'gh api "repos/$R/statuses/$S" -f "context=Gate — Required"\n',
+            },
+            "3 producers (delivery.yaml lab.gate_required, .github/scripts/a.js, .github/scripts/b.sh) "
+            f"post Gate — Required {_ONE}",
+        ),
+        (False, {"promote.cjs": _READER}, f"0 producers (none) post Gate — Required {_ONE}"),
+        (None, {}, f"0 producers (none) post Gate — Required {_ONE}"),
+        (True, {"other.cjs": _POSTER.replace("Gate — Required", "Another status")}, ""),
+    ],
+    ids=["lab-alone", "script-alone", "lab-and-script", "three", "none", "no-flag-no-script", "another-context"],
+)
+def test_the_promotion_gate_has_exactly_one_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: bool | None, scripts: dict[str, str], problem: str
+) -> None:
+    lab: dict[str, Any] = {"authoritative": []} | ({} if flag is None else {"gate_required": flag})
+    _write(tmp_path, {"test.yml": _gate_workflow(), "promote.yml": {"on": "workflow_call", "jobs": {}}}, {})
+    (tmp_path / "delivery.yaml").write_text(yaml.safe_dump({"lab": lab}))
+    (tmp_path / ".github/scripts").mkdir()
+    for name, text in scripts.items():
+        (tmp_path / ".github/scripts" / name).write_text(text)
+    assert ci_wiring.main(["--root", str(tmp_path)]) == int(bool(problem))
+    assert capsys.readouterr().out == (
+        f"2 workflows, 3 jobs, {int(bool(problem))} wiring problems\n" + (f"::error::{problem}" if problem else "")
+    )
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+def test_a_promotion_workflow_that_posts_the_gate_itself_is_a_second_producer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    promote = {"on": "workflow_call", "jobs": {"promote": {"steps": [{"with": {"script": _POSTER}}]}}}
+    _write(tmp_path, {"test.yml": _gate_workflow(), "promote.yml": promote}, {})
+    (tmp_path / "delivery.yaml").write_text(yaml.safe_dump({"lab": {"authoritative": [], "gate_required": True}}))
+    assert ci_wiring.main(["--root", str(tmp_path)]) == 1
+    assert "2 producers (delivery.yaml lab.gate_required, .github/workflows/promote.yml)" in capsys.readouterr().out
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+def test_the_promotion_script_is_the_one_producer_of_the_promotion_gate_in_this_repository() -> None:
+    lab = yaml.safe_load((_ROOT / "delivery.yaml").read_text())["lab"]
+    assert ci_wiring.promotion_producers(_ROOT, lab) == [".github/scripts/promote.cjs"]

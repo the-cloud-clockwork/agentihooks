@@ -1,5 +1,6 @@
-"""Seat launches for slave seats and master seats two and up: the placing step reserves the seat and starts a detached
-child, and the next pass reads the child's result, so init-agent never holds the placement worker."""
+"""Seat launches for slave seats, master seats two and up, the dispatcher and the experts: the placing step reserves
+the seat and starts a detached child, and the next pass reads the child's result, so init-agent never holds the
+placement worker."""
 
 import json
 import os
@@ -10,8 +11,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from scripts.master_login_chain import BUDGET
+from scripts.swarm import expert_launch
+from scripts.swarm.launch_lines import results_key
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
-from scripts.swarm.store import SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
+from scripts.swarm.store import DISPATCH, SLAVE, connect  # pyright: ignore[reportUnknownVariableType]
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.seat_launch"
@@ -37,10 +40,6 @@ def index(store: Any, slug: str) -> str:
     return store.key(slug, "seat-launches")
 
 
-def results_key(store: Any, slug: str, lane: str) -> str:
-    return store.key(slug, "seat-launch-results", lane)
-
-
 def reserved(store: Any, slug: str) -> set[str]:
     """The seat addresses whose launch is still in flight. Only release removes an index member, so a reader never
     drops a seat another pass has just reserved again."""
@@ -51,16 +50,8 @@ def reserved(store: Any, slug: str) -> set[str]:
     return {seat for seat, value in zip(seats, held) if value is not None}
 
 
-def results(store: Any, slug: str, lane: str) -> list[str]:
-    with store.redis.pipeline() as pipe:
-        pipe.lrange(results_key(store, slug, lane), 0, -1)
-        pipe.delete(results_key(store, slug, lane))
-        found, _ = pipe.execute()
-    return [line for entry in found for line in json.loads(entry)]
-
-
 def release(store: Any, slug: str, seat: str, reservation: str, actions: list[str] | None = None) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with store.redis.pipeline() as pipe:
         try:
@@ -75,7 +66,7 @@ def release(store: Any, slug: str, seat: str, reservation: str, actions: list[st
             pipe.delete(key(store, slug, seat))
             pipe.srem(index(store, slug), seat)
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 
@@ -124,6 +115,14 @@ def place(slug: str, config: Any, store: Any, runtime: Any, claim: SeatClaim, no
         from scripts.swarm_v2 import slave_seats
 
         return slave_seats.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)
+    if claim.lane == DISPATCH:
+        from scripts.swarm import dispatch_seat
+
+        return dispatch_seat.launch(slug, config, store, runtime, claim.payload, now_ms)
+    if claim.lane == expert_launch.LANE:
+        from scripts.swarm import expert_seat
+
+        return expert_seat.launch(slug, config, store, runtime, claim.name, now_ms)
     from scripts.swarm_v2 import master_fill
 
     return master_fill.launch(slug, config, store, runtime, claim.name, claim.payload, now_ms)

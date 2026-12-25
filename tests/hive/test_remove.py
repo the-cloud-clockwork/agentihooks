@@ -631,6 +631,80 @@ def test_an_unreachable_host_is_named_and_every_other_step_still_runs(
     assert ["herdr", "machine", "remove", "p7"] in [argv for argv, _ in run.calls]
 
 
+def _pods(store: Any, labels: tuple[str, ...]) -> tuple[remove.Plan, Run]:
+    member = _member(store, "hive-jr63")
+    saved = [{"id": label, "label": label, "target": f"ssh://worker@{label}:22"} for label in labels]
+    return remove.Plan(member, "hive-jr63", "k8s/hive-jr63", wait_s=30), Run(saved)
+
+
+def _reached(run: Run) -> list[str]:
+    return [argv[3] for argv, _ in run.calls if argv[0] == "ssh"]
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+@pytest.mark.parametrize("down", [None, "ssh://worker@hive-jr63-0:22"], ids=["both-up", "one-unreachable"])
+def test_a_removed_hive_of_two_pods_stops_the_services_of_both(store: Any, tmp_path: Path, down: str | None) -> None:
+    plan, run = _pods(store, ("hive-jr63-0", "hive-jr63-1", "hive-jr64-0", "devbox"))
+
+    def answer(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        done = run(argv, **kwargs)
+        if argv[0] != "ssh":
+            return done
+        code = 255 if argv[3] == down else 0
+        return subprocess.CompletedProcess(argv, code, "" if code else "agentihooks-hive.service\n", "away")
+
+    bao = openbao_kv.OpenBao("https://bao.example", "t", opener=Bao())
+    lines = remove.remove(store, bao, plan, _host(Clock(store, plan.hive, 0), answer, tmp_path))
+
+    pods = ["ssh://worker@hive-jr63-0:22", "ssh://worker@hive-jr63-1:22"]
+    assert _reached(run) == pods
+    host = [line for line in lines if line.startswith("host: ")]
+    assert len(host) == 2
+    for line, target in zip(host, pods, strict=True):
+        said = f"could not stop the services on {target}" if target == down else "stopped and disabled"
+        assert said in line and target in line
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+@pytest.mark.parametrize("field", ["name", "made_as"])
+def test_a_removal_never_reaches_a_hive_that_carries_a_pod_like_name(store: Any, tmp_path: Path, field: str) -> None:
+    plan, run = _pods(store, ("hive-jr63", "hive-jr63-1"))
+    other = _member(store, "hive-jr63-1")
+    if field == "made_as":
+        auth.rename(store.redis, other, "hive-ab23", "hive-jr63-1")
+
+    bao = openbao_kv.OpenBao("https://bao.example", "t", opener=Bao())
+    remove.remove(store, bao, plan, _host(Clock(store, plan.hive, 0), run, tmp_path))
+
+    assert _reached(run) == ["ssh://worker@hive-jr63:22"]
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_dry_run_names_both_terminals_and_reaches_neither(store: Any, tmp_path: Path) -> None:
+    plan, run = _pods(store, ("hive-jr63-0", "hive-jr63-1"))
+
+    lines = remove.remove(store, None, replace(plan, dry_run=True), _host(Clock(store, plan.hive, 0), run, tmp_path))
+
+    units = "agentihooks-hive.service and agentihooks-scheduler.service"
+    assert [line for line in lines if line.startswith("host: ")] == [
+        f"host: would stop and disable {units} where installed on ssh://worker@hive-jr63-{pod}:22" for pod in (0, 1)
+    ]
+    assert _reached(run) == []
+
+
+@pytest.mark.feature("hive-two-pods-remove-and-rename")
+def test_a_hive_with_a_pod_like_name_is_stopped_by_that_name_after_its_records_are_gone(
+    store: Any, tmp_path: Path
+) -> None:
+    _, run = _pods(store, ("hive-jr63", "hive-jr63-1"))
+    plan = remove.Plan("gone", "hive-jr63-1", "k8s/x", wait_s=30)
+    bao = openbao_kv.OpenBao("https://bao.example", "t", opener=Bao())
+
+    remove.remove(store, bao, plan, _host(Clock(store, "gone", 0), run, tmp_path))
+
+    assert _reached(run) == ["ssh://worker@hive-jr63-1:22"]
+
+
 @pytest.mark.feature("hive-remove-stops-host-services")
 @pytest.mark.parametrize(("code", "printed"), [(0, "agentihooks-hive.service\n"), (1, "")], ids=["stopped", "refused"])
 def test_the_host_stop_disables_only_the_installed_units_and_fails_on_a_refused_stop(
@@ -1097,6 +1171,25 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
         (store, SLUG, "engineer@1", "exit", None, 1793500, run),
         (store, SLUG, "engineer@2", "exit", None, 1793500, run),
     ]
+
+
+@pytest.mark.feature("hive-roll-loses-no-work")
+@pytest.mark.parametrize(("wait_s", "recovery_at"), [(30, 30), (180, 180), (300, 180), (375, 195), (1200, 1020)])
+def test_a_release_roll_starts_recovery_180_seconds_before_its_wait_ends_and_never_cuts_a_short_wait(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wait_s: int, recovery_at: int
+) -> None:
+    member = _member(store)
+    _agent(store, member)
+    clock = Clock(store, member, 99)
+    monkeypatch.setattr(remove, "_recover", lambda store, hive, wait, remaining, host: f"recovered after {wait}")
+
+    assert remove.settle(store, member, wait_s, _host(clock, Run(), tmp_path)) == f"recovered after {recovery_at}"
+
+    assert clock.now == recovery_at
+    record = registry.show(store.redis, member)
+    assert record is not None
+    [entry] = record["drains"]
+    assert entry["deadline_at"] == 1_793_500 + wait_s * 1000
 
 
 @pytest.mark.feature("master-handoff-carries-orders")

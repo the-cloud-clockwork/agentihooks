@@ -1,14 +1,29 @@
+import ast
+import importlib
+import importlib.util
+import inspect
 import json
 import os
+import re
+import textwrap
 from pathlib import Path
+from types import FunctionType
 
 import pytest
 
 from scripts import cli_delegates
 from scripts.ci_lab import __main__ as lab_cli
-from scripts.ci_lab import contract
+from scripts.ci_lab import contract, lease_api
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "reference" / "ci-lab.md"
+LAB = Path(contract.__file__).resolve().parent
+SERIES_TABLE = "### Lab series the rules read"
+MISMATCH_SERIES = "`ci_lab_verdict_mismatch_total`"
+SETTER = re.compile(r"`([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)`")
+STALE_SHADOW_CLAIMS = (
+    "no service builds a `Shadow`",
+    "`ci_lab_verdict_mismatch_total` answers from no queue, lease or worker state and stays without samples",
+)
 
 EXPECTED_METRICS = {
     "ci_lab_units_queued": ("class",),
@@ -63,7 +78,13 @@ SCHEDULER_DESCRIPTION = {
     "ports": [8800, 8801, 9108],
     "environment": {
         "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_", "GITHUB_APP_"],
-        "names": ["CI_LAB_REDIS_URL", "CI_LAB_RUNTIME_CONFIG", "CI_LAB_URL"],
+        "names": [
+            "CI_LAB_REDIS_URL",
+            "CI_LAB_RECORDS",
+            "CI_LAB_RUNTIME_CONFIG",
+            "CI_LAB_URL",
+            "CI_LAB_IMAGE_FILE",
+        ],
     },
     "metrics": sorted(EXPECTED_METRICS),
 }
@@ -80,13 +101,13 @@ WORKER_DESCRIPTION = {
             "CI_LAB_NODE_NAME",
             "UV_CACHE_DIR",
             "CI_LAB_WORK_ROOT",
-            "CI_LAB_MANIFEST",
             "CI_LAB_FLAKES",
             "CI_LAB_MUTATION_CACHE",
             "CI_LAB_KILLERS",
             "CI_LAB_MUTATION_BUDGET",
             "CI_LAB_MUTATION_CAP",
             "CI_LAB_REPOSITORY",
+            "PLAYWRIGHT_BROWSERS_PATH",
             "AGENTIHOOKS_LAB_REMOTE",
             "AGENTIHOOKS_LAB_REMOTE_TOKEN",
         ],
@@ -101,15 +122,16 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_SECRET_",
     "GITHUB_APP_",
     "CI_LAB_REDIS_URL",
+    "CI_LAB_RECORDS",
     "CI_LAB_RUNTIME_CONFIG",
     "CI_LAB_URL",
+    "CI_LAB_IMAGE_FILE",
     "CI_LAB_SCHEDULER_URL",
     "CI_LAB_SLOTS",
     "CI_LAB_GIT_MIRROR",
     "CI_LAB_NODE_NAME",
     "UV_CACHE_DIR",
     "CI_LAB_WORK_ROOT",
-    "CI_LAB_MANIFEST",
     "CI_LAB_FLAKES",
     "CI_LAB_MUTATION_CACHE",
     "CI_LAB_KILLERS",
@@ -117,6 +139,7 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_MUTATION_CAP",
     "CI_LAB_REPOSITORY",
     "CI_LAB_SERVED_REPOSITORIES",
+    "PLAYWRIGHT_BROWSERS_PATH",
     "AGENTIHOOKS_LAB_REMOTE",
     "AGENTIHOOKS_LAB_REMOTE_TOKEN",
 )
@@ -156,7 +179,6 @@ def test_environment_names() -> None:
     assert contract.RUNTIME_CONFIG == "CI_LAB_RUNTIME_CONFIG"
     assert contract.LAB_URL == "CI_LAB_URL"
     assert contract.WORK_ROOT == "CI_LAB_WORK_ROOT"
-    assert contract.MANIFEST == "CI_LAB_MANIFEST"
     assert contract.FLAKES == "CI_LAB_FLAKES"
     assert contract.MUTATION_CACHE == "CI_LAB_MUTATION_CACHE"
     assert contract.KILLERS == "CI_LAB_KILLERS"
@@ -347,3 +369,121 @@ def test_doc_lists_the_contract() -> None:
         assert f"`{port}`" in text, port
     for command in ("agentihooks ci-lab-scheduler --self-test", "agentihooks ci-lab-worker --self-test"):
         assert command in text, command
+
+
+def _doc_section(heading: str) -> str:
+    return DOC.read_text().split(f"\n{heading}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def _doc_row(text: str, first_cell: str) -> str:
+    rows = [line for line in text.splitlines() if line.startswith(f"| `{first_cell}")]
+    assert len(rows) == 1, (first_cell, rows)
+    return rows[0]
+
+
+@pytest.mark.feature("lab-control-routes")
+def test_doc_names_every_lab_route_on_its_port() -> None:
+    entry = _doc_row(_doc_section("## Entry points"), "agentihooks ci-lab-scheduler [--interval")
+    ports = _doc_section("## Ports")
+    lease = _doc_row(ports, f"{contract.SCHEDULER_PORT}`")
+    steering = _doc_row(ports, f"{contract.CONTROL_PORT}`")
+    control = _doc_section("## Control routes")
+    assert f"on {contract.CONTROL_PORT}" in entry
+    for path in lease_api.CONTROL:
+        assert f"`POST {path}`" in entry, path
+        assert f"`POST {path}`" in steering, path
+        assert _doc_row(control, f"POST {path}`"), path
+    for method, path in [*lease_api.ROUTES, lease_api.BUNDLE_ROUTE]:
+        assert f"`{method} {path}`" in lease, path
+    assert '`404 {"error": "not found"}`' in lease
+
+
+def _series_rows() -> list[tuple[str, str]]:
+    section = DOC.read_text().split(SERIES_TABLE, 1)[1].split("\n#", 1)[0]
+    rows = [line.split("|")[1:-1] for line in section.splitlines() if line.startswith("| `")]
+    return [(cells[0], cells[2]) for cells in rows]
+
+
+def _top_classes(path: Path) -> set[str]:
+    return {node.name for node in ast.parse(path.read_text()).body if isinstance(node, ast.ClassDef)}
+
+
+def _lab_path(dotted: str) -> tuple[str, list[str]]:
+    first, *rest = dotted.removeprefix("scripts.ci_lab.").split(".")
+    if importlib.util.find_spec(f"scripts.ci_lab.{first}") is not None:
+        return f"scripts.ci_lab.{first}", rest
+    homes = [path.stem for path in sorted(LAB.glob("*.py")) if first in _top_classes(path)]
+    assert len(homes) == 1, (dotted, homes)
+    return f"scripts.ci_lab.{homes[0]}", [first, *rest]
+
+
+def _attribute(module: str, names: list[str]) -> object:
+    owner: object = importlib.import_module(module)
+    for name in names:
+        assert hasattr(owner, name), (module, names)
+        owner = getattr(owner, name)
+    return owner
+
+
+def _lab_function(name: str) -> tuple[str, FunctionType]:
+    module, attributes = _lab_path(name)
+    function = _attribute(module, attributes)
+    assert inspect.isfunction(function) and function.__module__ == module, name
+    return module, function
+
+
+def _names(tree: ast.AST) -> set[str]:
+    return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)} | {
+        node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
+
+
+def _module_values(module: str) -> dict[str, ast.expr]:
+    values: dict[str, ast.expr] = {}
+    for node in ast.parse(inspect.getsource(importlib.import_module(module))).body:
+        if isinstance(node, ast.Assign):
+            values.update({target.id: node.value for target in node.targets if isinstance(target, ast.Name)})
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
+            values[node.target.id] = node.value
+    return values
+
+
+def _reached(module: str, function: FunctionType) -> set[str]:
+    read = _names(ast.parse(textwrap.dedent(inspect.getsource(function))))
+    values = _module_values(module)
+    return read.union(*(_names(values[name]) for name in read & values.keys()))
+
+
+def _mismatch_paragraph() -> str:
+    section = _doc_section("## Metrics")
+    paragraphs = [
+        text for text in section.split("\n\n") if MISMATCH_SERIES in text and not text.lstrip().startswith("|")
+    ]
+    assert len(paragraphs) == 1, len(paragraphs)
+    return paragraphs[0]
+
+
+@pytest.mark.feature("lab-reference-series-setters")
+def test_the_lab_series_table_names_a_lab_setter_in_each_row_and_no_stale_shadow_claim() -> None:
+    rows = _series_rows()
+    assert rows
+    series = [name for cell, _ in rows for name in contract.METRIC_NAME.findall(cell)]
+    assert len(series) == len(set(series)), series
+    assert set(series) <= set(contract.METRICS), series
+    constants = {name: constant for constant, name in NAMED_CONSTANTS.items()}
+    for cell, setters in rows:
+        names = SETTER.findall(setters)
+        assert names, cell
+        reached = set[str]().union(*(_reached(*_lab_function(name)) for name in names))
+        assert [name for name in contract.METRIC_NAME.findall(cell) if constants.get(name) not in reached] == [], cell
+    page = " ".join(DOC.read_text().split())
+    assert [claim for claim in STALE_SHADOW_CLAIMS if claim in page] == []
+
+
+@pytest.mark.feature("lab-reference-series-setters")
+def test_the_metrics_paragraph_on_the_mismatch_counter_names_the_shadow_recorder_and_only_lab_functions() -> None:
+    paragraph = _mismatch_paragraph()
+    names = SETTER.findall(paragraph)
+    assert "shadow.Shadow.record" in names, paragraph
+    for name in names:
+        _lab_function(name)

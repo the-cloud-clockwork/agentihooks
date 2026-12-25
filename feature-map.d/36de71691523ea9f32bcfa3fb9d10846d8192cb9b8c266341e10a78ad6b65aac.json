@@ -1,0 +1,10 @@
+{
+  "id": "test-line-blanks-linear",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refresh-job-no-end",
+  "behaviour": "A test line of a job log that holds a long run of blanks is read in time that grows with its length, with its test id and outcome unchanged.",
+  "seam": "scripts.doctor.ci_read.test_results",
+  "tests": [
+    "tests/doctor/test_ci_read.py::test_a_test_line_full_of_blanks_is_read_in_time_that_grows_with_its_length"
+  ]
+}

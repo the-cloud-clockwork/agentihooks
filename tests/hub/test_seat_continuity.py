@@ -75,7 +75,7 @@ def test_a_reclaimed_tasks_successor_takes_the_leavers_seat_and_its_mail(rig: Si
 @pytest.mark.feature("swarm-reclaim-keeps-seat")
 @pytest.mark.parametrize(("done", "seat"), [(False, "eng-2"), (True, "")])
 def test_a_hub_exit_keeps_the_leavers_seat_only_when_it_reopens_the_task(done: bool, seat: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     bus = memory.open_bus(BusConfig())
     agent = AgentRecord(name="engineer", lane="eng", task="task", execution_id="execution", generation=3, seat="eng-2")
@@ -91,7 +91,7 @@ def test_a_hub_exit_keeps_the_leavers_seat_only_when_it_reopens_the_task(done: b
     def release(store: RedisStore, slug: str, record: AgentRecord) -> None:
         del store, slug, record
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.redis.hset(store.key("rig", "executions"), agent.execution_id, json.dumps(asdict(agent)))
     store.redis.hset(store.key("rig", "agents"), agent.name, json.dumps(asdict(agent)))
     store.redis.set(store.key("rig", "claim", agent.task), agent.name)

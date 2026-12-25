@@ -29,8 +29,10 @@ MINIO_PREFIX = "CI_LAB_MINIO_"
 SECRET_PREFIX = "CI_LAB_SECRET_"
 GITHUB_APP_PREFIX = "GITHUB_APP_"
 REDIS_URL = "CI_LAB_REDIS_URL"
+RECORDS = "CI_LAB_RECORDS"
 RUNTIME_CONFIG = "CI_LAB_RUNTIME_CONFIG"
 LAB_URL = "CI_LAB_URL"
+IMAGE_FILE = "CI_LAB_IMAGE_FILE"
 SCHEDULER_URL = "CI_LAB_SCHEDULER_URL"
 CONTROL_TOKEN = "CI_LAB_CONTROL_TOKEN"
 SLOTS = "CI_LAB_SLOTS"
@@ -38,7 +40,6 @@ GIT_MIRROR = "CI_LAB_GIT_MIRROR"
 NODE_NAME = "CI_LAB_NODE_NAME"
 UV_CACHE_DIR = "UV_CACHE_DIR"
 WORK_ROOT = "CI_LAB_WORK_ROOT"
-MANIFEST = "CI_LAB_MANIFEST"
 FLAKES = "CI_LAB_FLAKES"
 MUTATION_CACHE = "CI_LAB_MUTATION_CACHE"
 KILLERS = "CI_LAB_KILLERS"
@@ -46,6 +47,7 @@ MUTATION_BUDGET = "CI_LAB_MUTATION_BUDGET"
 MUTATION_CAP = "CI_LAB_MUTATION_CAP"
 REPOSITORY = "CI_LAB_REPOSITORY"
 SERVED_REPOSITORIES = "CI_LAB_SERVED_REPOSITORIES"
+BROWSERS = "PLAYWRIGHT_BROWSERS_PATH"
 
 UNITS_QUEUED = "ci_lab_units_queued"
 UNITS_RUNNING = "ci_lab_units_running"
@@ -112,7 +114,7 @@ SCHEDULER = Service(
     name="scheduler",
     ports=(SCHEDULER_PORT, CONTROL_PORT, METRICS_PORT),
     prefixes=(BUS_PREFIX, MINIO_PREFIX, GITHUB_APP_PREFIX),
-    names=(REDIS_URL, RUNTIME_CONFIG, LAB_URL),
+    names=(REDIS_URL, RECORDS, RUNTIME_CONFIG, LAB_URL, IMAGE_FILE),
     metrics=METRICS,
 )
 WORKER = Service(
@@ -126,13 +128,13 @@ WORKER = Service(
         NODE_NAME,
         UV_CACHE_DIR,
         WORK_ROOT,
-        MANIFEST,
         FLAKES,
         MUTATION_CACHE,
         KILLERS,
         MUTATION_BUDGET,
         MUTATION_CAP,
         REPOSITORY,
+        BROWSERS,
         checkout.URL_ENV,
         checkout.TOKEN_ENV,
     ),
@@ -192,8 +194,16 @@ def run(service: Service, argv: Sequence[str], environ: Mapping[str, str]) -> in
     return 0
 
 
+def on_records(environ: Mapping[str, str]) -> bool:
+    """Whether the lab's queue and grades are in NATS records instead of its Redis."""
+    return environ.get(RECORDS) == "true"
+
+
 def store_missing(environ: Mapping[str, str]) -> bool:
-    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer."""
+    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer. A lab
+    on records needs none."""
+    if on_records(environ):
+        return False
     url = urlsplit(environ.get(REDIS_URL) or "")
     try:
         socket.create_connection((url.hostname or "", url.port or 6379), STORE_S).close()

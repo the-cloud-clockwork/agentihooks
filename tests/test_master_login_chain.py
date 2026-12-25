@@ -283,9 +283,8 @@ def test_browser_ignores_an_outcome_for_another_request_or_master(tmp_path, monk
 
 @pytest.mark.parametrize("failing_operation", ["send", "get"])
 def test_inbox_outage_ends_native_auth_and_returns_browser_failure(tmp_path, monkeypatch, failing_operation):
-    from redis.exceptions import RedisError
-
     from scripts.inbox import outbox, store
+    from scripts.storage.errors import StoreError
 
     target = tmp_path / "slot" / "claude"
     target.mkdir(parents=True)
@@ -294,14 +293,14 @@ def test_inbox_outage_ends_native_auth_and_returns_browser_failure(tmp_path, mon
     class Inbox:
         def send(self, *args, **kwargs):
             if failing_operation == "send":
-                raise RedisError("inbox disconnected")
+                raise StoreError("inbox disconnected")
             return SimpleNamespace(id="request")
 
         def get(self, item):
-            raise RedisError("inbox disconnected")
+            raise StoreError("inbox disconnected")
 
         def close(self, *args):
-            raise RedisError("inbox disconnected")
+            raise StoreError("inbox disconnected")
 
     class Process:
         def __init__(self, *args, **kwargs):
@@ -422,13 +421,12 @@ def test_token_fallback_alert_ignores_other_records_of_the_same_agent(tmp_path, 
 )
 @pytest.mark.parametrize("offline", [False, True])
 def test_browser_close_keeps_the_actor_item_and_reason(monkeypatch, kind, detail, offline):
-    from redis.exceptions import RedisError
-
     from scripts.inbox import outbox
+    from scripts.storage.errors import StoreError
 
     inbox = SimpleNamespace(close=Mock())
     if offline:
-        inbox.close.side_effect = RedisError("offline")
+        inbox.close.side_effect = StoreError("offline")
     queued = []
     monkeypatch.setattr(outbox, "waiting", lambda _: False)
     monkeypatch.setattr(outbox, "append", queued.append)
@@ -608,19 +606,18 @@ def test_browser_request_waits_while_native_login_has_printed_no_link(tmp_path, 
 
 
 def test_a_transient_send_failure_cancels_the_request_immediately(tmp_path, monkeypatch):
-    from redis.exceptions import RedisError
-
     from scripts.inbox import outbox, store
+    from scripts.storage.errors import StoreError
 
     output = tmp_path / "auth.log"
     output.write_text("https://claude.ai/oauth/authorize?state=proof\n")
-    inbox = SimpleNamespace(send=Mock(side_effect=RedisError("temporary")), close=Mock())
+    inbox = SimpleNamespace(send=Mock(side_effect=StoreError("temporary")), close=Mock())
     queued = Mock()
     monkeypatch.setattr(store, "new_item_id", lambda: "request")
     monkeypatch.setattr(outbox, "waiting", lambda _: False)
     monkeypatch.setattr(outbox, "append", queued)
     env = {"AGENTIHOOKS_SWARM": "proof", "AGENTIHOOKS_AGENT_NAME": "engineer@proof"}
-    with pytest.raises(RedisError, match="temporary"):
+    with pytest.raises(StoreError, match="temporary"):
         chain._request(inbox, env, tmp_path / "claude", output)
     inbox.close.assert_called_once_with("request", "engineer@proof", "cancel", "browser attempt ended")
     queued.assert_not_called()

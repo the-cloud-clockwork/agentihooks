@@ -149,9 +149,9 @@ def test_a_two_attempt_run_raises_no_lag_for_a_skip_decision_carried_from_the_fi
 
 
 def test_timer_delivers_one_skipped_record_finding_per_run_to_both_masters(skipped_run, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("skip-doctor", "/repo", 1, 0, state="drained", template="doctor"))
     store.set_peer("skip-doctor", "skip-watched")
     monkeypatch.setattr(cli.detect, "readers", lambda *args, **kwargs: {})

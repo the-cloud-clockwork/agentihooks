@@ -12,9 +12,9 @@ LIVE = "rig-grade-swarm"
 
 @pytest.fixture
 def redis():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def headless(name="headless", **fields):

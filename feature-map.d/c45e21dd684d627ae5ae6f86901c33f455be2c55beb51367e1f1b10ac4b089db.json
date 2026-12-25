@@ -1,0 +1,14 @@
+{
+  "id": "tool-matcher-script-behind-shell",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-matcher-script-behind-bash",
+  "behaviour": "A tool matcher that names a script fires when bash or sh runs that script file, with or without shell options before it, while the shell name itself still matches; an inline command, a script from standard input, a syntax check and the arguments of the script add no program.",
+  "seam": "hooks.context.tool_matcher.command_heads and Matcher.matches on a Bash command line",
+  "tests": [
+    "tests/test_tool_matcher.py::TestMatches::test_cli_matches_a_script_behind_bash",
+    "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_also_gives_its_script_file",
+    "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_without_a_script_file_gives_only_itself",
+    "tests/test_tool_matcher.py::TestCommandHeads::test_another_program_does_not_give_its_first_operand",
+    "tests/test_tool_matcher.py::TestCommandHeads::test_a_long_shell_option_is_read_in_linear_time"
+  ]
+}

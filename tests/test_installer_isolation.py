@@ -40,7 +40,7 @@ def _run_probe(tmp_path, body, preload="", basetemp=None):
     return result, sentinel
 
 
-@pytest.mark.parametrize("module", ["swarm_refocus", "ledger_decision"])
+@pytest.mark.parametrize("module", ["swarm_refocus"])
 def test_a_state_folder_fixed_during_collection_moves_into_the_test_home(tmp_path: Path, module: str) -> None:
     result, sentinel = _run_probe(
         tmp_path,

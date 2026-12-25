@@ -1,8 +1,4 @@
-"""Lifecycle for the agentihooks MCP daemon.
-
-Only network transports (``sse``, ``streamable-http``) need a persistent server:
-under stdio Claude Code spawns one process per session and there is nothing to
-supervise. Everything here is inert on a stdio machine.
+"""Lifecycle for the agentihooks MCP daemon: one server per machine that every session reaches over HTTP.
 
 Two backends, auto-selected:
 
@@ -12,6 +8,8 @@ Two backends, auto-selected:
   A detached child plus a recorded pid. No supervisor, so it does not survive a
   reboot; that is the honest limit of the fallback, not a bug to paper over.
 
+``AGENTIHOOKS_MCP_SUPERVISOR=none`` leaves the server to whoever runs the container.
+
 This module deliberately does not import ``hooks.*``. ``scripts/install.py`` has
 that constraint and this is part of its dependency surface.
 """
@@ -19,17 +17,20 @@ that constraint and this is part of its dependency surface.
 from __future__ import annotations
 
 import contextlib
+import http.client
 import json
 import os
 import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from scripts import tool_deps
 from scripts.claude_config import claude_json
 
 try:
@@ -61,7 +62,11 @@ def _lockfile() -> Path:
     return state_dir() / "mcp-daemon.lock"
 
 
+ROOT = Path(__file__).resolve().parents[1]
 UNIT_NAME = "agentihooks-mcp.service"
+STATE_PATH = "/agentihooks/state"
+RELOAD_PATH = "/agentihooks/reload"
+STATE_WAIT_SECONDS = 10
 
 NETWORK_TRANSPORTS = ("sse", "streamable-http")
 
@@ -246,15 +251,19 @@ def _systemctl_usable() -> bool:
     return proc.returncode == 0
 
 
+def unit_path() -> Path:
+    return Path.home() / ".config" / "systemd" / "user" / UNIT_NAME
+
+
 def unit_installed() -> bool:
-    return (Path.home() / ".config" / "systemd" / "user" / UNIT_NAME).exists()
+    return unit_path().exists()
 
 
-VALID_SUPERVISORS = ("auto", "systemd", "pidfile")
+VALID_SUPERVISORS = ("auto", "systemd", "pidfile", "none")
 
 
 def resolve_backend() -> str:
-    """``systemd`` | ``pidfile``. ``AGENTIHOOKS_MCP_SUPERVISOR`` forces either.
+    """``systemd`` | ``pidfile`` | ``none``. ``AGENTIHOOKS_MCP_SUPERVISOR`` forces one.
 
     An unrecognised value warns and falls back to probing, matching how
     ``MCP_TRANSPORT`` behaves. Silently ignoring a typo would mean an operator who
@@ -262,7 +271,7 @@ def resolve_backend() -> str:
     hint that their setting did nothing.
     """
     forced = os.environ.get("AGENTIHOOKS_MCP_SUPERVISOR", "auto").strip().lower()
-    if forced in ("systemd", "pidfile"):
+    if forced in ("systemd", "pidfile", "none"):
         return forced
     if forced and forced != "auto":
         print(
@@ -337,11 +346,14 @@ def _config_value(key: str, default: str) -> str:
     return from_file.strip() if from_file else default
 
 
+def served_transport(named: str) -> str:
+    """The transport a setting asks for; a stdio stored by an earlier release names a server that is gone."""
+    chosen = named.strip().lower()
+    return "streamable-http" if chosen in ("", "stdio") else chosen
+
+
 def configured_transport() -> str:
-    forced = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    if forced:
-        return forced
-    return _config_value("MCP_TRANSPORT", "stdio").lower()
+    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or _config_value("MCP_TRANSPORT", ""))
 
 
 def configured_host() -> str:
@@ -367,13 +379,27 @@ def _client_entry() -> dict | None:
     return entry if isinstance(entry, dict) else None
 
 
+def _client_file() -> str:
+    """The client file status reads, by its path: a session of a profile home reads its own, not the user's."""
+    path = claude_json()
+    return "~/.claude.json" if path == Path.home() / ".claude.json" else str(path)
+
+
 # ---------------------------------------------------------------------------
 # Start / stop
 # ---------------------------------------------------------------------------
 
 
-def _child_env(transport: str) -> dict:
-    """Environment for the spawned daemon.
+SHELL_ONLY = (
+    "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+    "AGENTIHOOKS_SESSION_PRINCIPAL",
+    "AGENTIHOOKS_SESSION_CORPUS",
+    "AGENTIHOOKS_SESSION_PROJECTS",
+)
+
+
+def _child_env(transport: str) -> dict[str, str]:
+    """Environment for the spawned daemon, without the token and session grant of the shell that starts it.
 
     ``MCP_TRANSPORT`` is set explicitly rather than inherited: a stray
     ``export MCP_TRANSPORT=…`` in the invoking shell must not be able to diverge
@@ -381,9 +407,7 @@ def _child_env(transport: str) -> dict:
     This is the same reasoning that keeps ``Environment=`` rather than
     ``EnvironmentFile=`` in the systemd unit.
     """
-    env = dict(os.environ)
-    env["MCP_TRANSPORT"] = transport
-    return env
+    return {name: value for name, value in os.environ.items() if name not in SHELL_ONLY} | {"MCP_TRANSPORT": transport}
 
 
 _LOG_MAX_BYTES = 5 * 1024 * 1024
@@ -487,12 +511,49 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
+def serves_current(transport: str, python: str, cwd: str) -> bool:
+    """Whether the supervised server answers that it was launched this way and that nothing it runs changed since.
+
+    A server that is still coming up gets a moment to open its port; one from before the question existed does not
+    answer it and counts as changed.
+    """
+    if resolve_backend() == "none" or not _already_running():
+        return False
+    host, port = configured_host(), configured_port()
+    deadline = time.monotonic() + STATE_WAIT_SECONDS
+    while not port_open(host, port):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.2)
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with direct.open(f"http://{host}:{port}{STATE_PATH}", timeout=10) as answer:
+            state = json.load(answer)
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
+
+
+def reload() -> bool:
+    """Ask the running server to read changed profile homes now, not at its next look; False when none answers so."""
+    host, port = configured_host(), configured_port()
+    if not port_open(host, port):
+        return False
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    asked = urllib.request.Request(f"http://{host}:{port}{RELOAD_PATH}", data=b"", method="POST")
+    try:
+        with direct.open(asked, timeout=10):
+            return True
+    except (OSError, http.client.HTTPException):
+        return False
+
+
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:
     """Bring the daemon up on *transport*, restarting a running one.
 
-    ``restart=True`` is unconditional by design: after ``agentihooks init`` the
-    running process must serve the config just written, and comparing every input
-    that could have changed is more failure surface than a restart costs.
+    ``restart=True`` is unconditional: whoever asks for it, ``agentihooks mcp restart``
+    among them, gets a new process. ``agentihooks init`` asks ``serves_current`` first,
+    because a restart cuts the calls in flight of every session on the machine.
 
     The whole decide-stop-spawn-record sequence runs under one lock. Checking
     liveness outside it was a real race: two concurrent starts both saw "not
@@ -502,8 +563,13 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
     "nothing running" and the real process could not be killed through the CLI.
     """
     if transport not in NETWORK_TRANSPORTS:
-        stop()
-        return DaemonState(running=False, backend="none", transport=transport, detail="stdio — no daemon needed")
+        return DaemonState(
+            running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
+        )
+    if resolve_backend() == "none":
+        return DaemonState(
+            running=False, backend="none", transport=transport, detail="supervised elsewhere, not started"
+        )
 
     with _lock():
         if restart:
@@ -600,6 +666,22 @@ def restart(transport: str, python: str, cwd: str) -> DaemonState:
     return ensure_running(transport, python, cwd, restart=True)
 
 
+def ensure() -> bool:
+    """Start the server when nothing answers on its port. A launch goes on without it: its tools are missing, the
+    session is not."""
+    if port_open(configured_host(), configured_port()):
+        return True
+    try:
+        python = str(tool_deps.command_python() or sys.executable)
+        state = ensure_running(configured_transport(), python, str(ROOT), restart=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f"agentihooks MCP server failed to start: {error}", file=sys.stderr)
+        return False
+    if not state.running:
+        print(f"agentihooks MCP server is down: {state.detail}", file=sys.stderr)
+    return state.running
+
+
 # ---------------------------------------------------------------------------
 # Status
 # ---------------------------------------------------------------------------
@@ -659,8 +741,7 @@ def status() -> DaemonStatus:
     st.port_open = port_open(host, port, timeout=0.5)
 
     if transport not in NETWORK_TRANSPORTS:
-        if st.running:
-            st.divergences.append(f"transport is {transport!r} but a daemon is running — nothing points at it")
+        st.divergences.append(f"transport {transport!r} is not one the server speaks: {', '.join(NETWORK_TRANSPORTS)}")
         return st
 
     if st.running:
@@ -673,29 +754,42 @@ def status() -> DaemonStatus:
         if not st.port_open:
             st.divergences.append(f"{host}:{port} not answering despite a live process")
 
+    shown = _client_file()
     if entry:
         expected_type = "sse" if transport == "sse" else "http"
         if "command" in entry and not entry.get("url"):
             # A stdio entry has no `type` at all in the older shape, so reporting
             # "type None" would send the reader looking for a typo instead of at
             # the real problem: the client is still told to spawn the server.
-            st.divergences.append("~/.claude.json still holds a stdio command entry — run `agentihooks init`")
+            st.divergences.append(f"{shown} still holds a stdio command entry — run `agentihooks init`")
         elif entry.get("type") != expected_type:
-            st.divergences.append(f"~/.claude.json declares type {entry.get('type')!r}, expected {expected_type!r}")
+            st.divergences.append(f"{shown} declares type {entry.get('type')!r}, expected {expected_type!r}")
         url = str(entry.get("url", ""))
         if url and f":{port}" not in url:
-            st.divergences.append(f"~/.claude.json url {url!r} does not name port {port}")
-    elif transport in NETWORK_TRANSPORTS:
-        st.divergences.append("~/.claude.json has no agentihooks MCP entry — run `agentihooks init`")
+            st.divergences.append(f"{shown} url {url!r} does not name port {port}")
+    else:
+        st.divergences.append(f"{shown} has no agentihooks MCP entry — run `agentihooks init`")
 
     return st
 
 
+def served_pid() -> int | None:
+    """The process that serves, from its supervisor; None when neither the unit nor the pidfile names a live one."""
+    pid = read_pidfile().get("pid")
+    if resolve_backend() == "systemd":
+        command = ["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT_NAME]
+        try:
+            shown = subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        pid = int(shown) if shown.isdigit() else None
+    return int(pid) if pid and pid_alive(int(pid)) else None
+
+
 def _unit_transport() -> str:
     """The transport baked into the installed unit, or "" if unreadable."""
-    unit = Path.home() / ".config" / "systemd" / "user" / UNIT_NAME
     try:
-        text = unit.read_text(encoding="utf-8")
+        text = unit_path().read_text(encoding="utf-8")
     except OSError:
         return ""
     for line in text.splitlines():
@@ -712,9 +806,9 @@ def format_status(st: DaemonStatus) -> str:
         f"  configured endpoint  : {st.configured_host}:{st.configured_port}",
     ]
     if st.client_entry:
-        lines.append(f"  ~/.claude.json       : {st.client_entry.get('type')} {st.client_entry.get('url')}")
+        lines.append(f"  {_client_file():<21}: {st.client_entry.get('type')} {st.client_entry.get('url')}")
     else:
-        lines.append("  ~/.claude.json       : no agentihooks MCP entry")
+        lines.append(f"  {_client_file():<21}: no agentihooks MCP entry")
     lines += [
         f"  supervisor           : {st.backend}",
         f"  process              : {'running' if st.running else 'stopped'}" + (f" (pid {st.pid})" if st.pid else ""),
@@ -743,14 +837,13 @@ def main(action: str, python: str, cwd: str) -> int:
         print("Stopped." if stop() else "Nothing running.")
         return 0
 
+    if action == "probe":
+        from scripts import mcp_probe
+
+        path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+        return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
+
     if action in ("start", "restart"):
-        if transport not in NETWORK_TRANSPORTS:
-            print(
-                f"MCP_TRANSPORT is {transport!r} — Claude Code spawns the agentihooks MCP server per session "
-                "and there is no daemon to run.",
-                file=sys.stderr,
-            )
-            return 1
         state = ensure_running(transport, python, cwd, restart=(action == "restart"))
         if state.running:
             print(f"Daemon running ({state.backend}, {state.transport}, {state.detail}).")

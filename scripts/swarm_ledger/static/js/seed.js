@@ -21,6 +21,9 @@ let heldRev = -1;
 let newest = -1;
 let eventRev = -1;
 let seeding = null;
+let framed = false;
+let reopened = -1;
+const begunAt = {};
 let sections = {};
 let summaryTimer = null;
 const openRead = {};
@@ -76,6 +79,7 @@ function publish() {
 }
 
 async function sectionPage(name) {
+  begunAt[name] = newest;
   let reply = await answer(await readSection(name));
   if (!Array.isArray(reply.data)) return reply.data;
   const rows = [...reply.data];
@@ -104,6 +108,7 @@ function loadPart(name) {
 function loadFirst(name, limit) {
   const turn = generation, version = versions[name];
   return resourceRead(`ledger/${name}`, async () => {
+    begunAt[name] = newest;
     if (!(name in NEWEST)) return openPages(name, Math.max(limit, openRead[name] || 0));
     const first = await openPage(name, 0, limit);
     return first.total > limit ? openPage(name, first.total - limit, limit) : first;
@@ -136,7 +141,9 @@ async function seedOnce() {
 export function seed() {
   if (!seeding) seeding = seedOnce().finally(() => {
     seeding = null;
-    if (newest > heldRev) refreshSummary(["meta"]);
+    const older = Object.keys(begunAt).filter((name) => begunAt[name] < reopened);
+    reopened = -1;
+    if (older.length || newest > heldRev) refreshSummary(["meta", ...older]);
   });
   return seeding;
 }
@@ -208,7 +215,10 @@ function refreshSummary(names = []) {
 }
 
 export function receiveOpen(at) {
+  const later = framed;
+  framed = true;
   if (at === null || at === undefined) return false;
+  if (later && seeding) reopened = Math.max(reopened, at);
   newest = Math.max(newest, at);
   const behind = held !== null && at > heldRev;
   if (behind && !seeding) seed();
@@ -238,7 +248,7 @@ function markInputsChanged(parts, rows) {
   if (["freezes", "plans", "phases", "slices", "marks"].some((key) => key in parts)) return true;
   if (!parts.tasks) return false;
   const before = new Map((held.tasks || []).map((row) => [row.id, row]));
-  const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "enhances", "rank", "out_of_scope", "done", "kind"];
+  const fields = ["phase", "slice", "plan", "merged_into", "state", "lane", "depends_on", "parked_on", "rank", "out_of_scope", "done", "kind"];
   return rows.tasks?.gone?.length > 0 || changedRows(parts.tasks).some((row) => {
     const previous = before.get(row.id);
     return !previous || fields.some((key) => JSON.stringify(previous[key]) !== JSON.stringify(row[key]));

@@ -170,6 +170,7 @@ bus swarm is refused on offer and publish: `event swarm 'other' does not match b
 For each listed swarm the credential allows publishing to:
 
 - `swarm.<swarm>.>`, except the stop and exit subjects every member is denied
+- its own request subjects to the hub: `slots.<swarm>.<hive>`, `exits.<swarm>.<hive>` and `grants.<swarm>.<hive>`
 - for each of the swarm's streams above: `$JS.API.STREAM.INFO.<stream>`, `$JS.API.STREAM.MSG.GET.<stream>`,
   `$JS.API.CONSUMER.INFO.<stream>.*`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.*` and `$JS.ACK.<stream>.>`, except the
   stop stream
@@ -191,6 +192,12 @@ Never write `_gate` by hand: once it says `records` the hub and the hive join en
 buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inbox.records_move` may change it.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
+Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint
+on that of the login keys too, so the record client reads up to 500 keys in one request and lists records without a
+consumer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
+until `agentihooks hive refresh` runs on that hive and its hive service restarts; it reads keys one by one and lists
+records through a consumer. With several filters such a consumer makes the server search the rest of the stream in one
+hold of its lock, once the bucket holds over a million names, and every other read of it waits meanwhile.
 
 The hub and the controllers, which sign in as `swarm-controller`, and the ledger and its API, which sign in as
 `swarm-ledger`, read both buckets and write every record of `swarm-records` but `_gate`. Of the login keys each writes
@@ -375,7 +382,7 @@ The body is JSON with an `op` and the `hive` it acts for. The hub accepts these 
 | `op` | Further fields | Effect |
 |---|---|---|
 | `take` | `execution`, `harness`, `report`, optional `preferred` and `master` | Reserves an account slot for the execution; the answer's result is the account, or `null` when none has room |
-| `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account |
+| `heartbeat` | `report`, `executions` | Renews the hive's live holds, drops those whose execution exited or died, and records the hive's cap per account; the answer's result is the hub's `AGENTIHOOKS_HIVE_SESSION_CEILING`, which the hive takes over |
 | `release` | `execution`, `harness`, `account` | Returns the execution's slot |
 | `admit`, `reopen`, `failed` | See [Hives](../pillars/hives.md) | Launch admission on the same subject |
 
@@ -432,8 +439,9 @@ nats-py runs the callbacks of one subscription one after another, so a handler r
 later request on `slots.*.*` behind a slow one. The NATS bus therefore hands each request to its own pool of
 `SERVE_WORKERS` threads, 8, and returns at once. A slow admission holds one thread while the other seven keep
 answering takes, heartbeats and releases. Once all eight are busy, further requests wait in the pool's queue in the
-order they arrived. The pool belongs to the bus, and the hub runner serves `slots.*.*` and its `exits.*.*` subscription
-(queue group `hub-exits`) from one bus, so slot and exit requests share the same eight threads.
+order they arrived. The pool belongs to the bus, and the hub runner serves `slots.*.*`, its `exits.*.*` subscription
+(queue group `hub-exits`) and its `grants.*.*` subscription (queue group `hub-master-grants`) from one bus, so slot,
+exit and grant requests share the same eight threads.
 
 The hub records when each request arrived. When a thread picks the request up, `NatsBus.serve` measures how long it
 waited in the queue and compares that with the `wait_ms` its caller passed:
@@ -442,6 +450,7 @@ waited in the queue and compares that with the `wait_ms` its caller passed:
 |---|---|---|
 | `slots.*.*`, queue group `hub-slots` | `account_slots.REQUEST_TIMEOUT_MS`, 10 000 ms: how long a hive waits for a slot answer | Dropped: its handler never runs, so it claims no account slot and no task, and nothing is sent back |
 | `exits.*.*`, queue group `hub-exits` | None | Never dropped; it runs whenever a thread frees |
+| `grants.*.*`, queue group `hub-master-grants` | `master_grants.REQUEST_TIMEOUT_MS`, 30 000 ms | Dropped, so no token is minted for a launch that stopped waiting |
 
 The hive has stopped waiting by the time the hub drops a request. Its own call has already raised
 `TimeoutError: request to 'slots.<swarm>.<hive>' timed out after 10000 ms`. For `admit` the spoke keeps the offer as
@@ -465,6 +474,8 @@ admission and a hive that gave up gets the same admission when it asks again for
 ```text
 hub: events admission swarm=rig task=t1 hive=one late: finished after 9120 ms, past the 8000 ms answer budget, claim kept release=3 held=1 stopped=0 row=4 rows=5 parts=2 withdrawal=1 placement=40 cap=2 turn=0 full=1 claim=10 seat=8 execution=9 ledger=4 continuation=3 seeds=6 primed=9 transfer=2
 ```
+
+An `admit` that claims inside the budget prints `in time: finished after <n> ms` and its step timings instead.
 
 `finished after` counts from receipt, queue wait included. The step timings after `claim kept` count from when the
 handler started, so their sum falls short of `finished after` by at least the time the request spent in the queue. In this
@@ -490,7 +501,8 @@ The memory bus, `AGENTIHOOKS_BUS=memory`, runs each handler on the requesting th
   `Unavailable: hive '<name>' cannot ask for account slots (invalid event subject token '<name>')` for any other
   name, and `member_claims` refuses to render a scoped grant without a member id.
 - The hub drops a slot request against a fixed wait, `account_slots.REQUEST_TIMEOUT_MS`, not the requester's own
-  timeout. The launch path asks with that default. A caller that builds `asker(bus, swarm, hive, timeout_ms)` with a
+  timeout. The launch path asks with that default and, in a pane, asks again after a timeout until the launch
+  deadline. A caller that builds `asker(bus, swarm, hive, timeout_ms)` with a
   shorter timeout gives up sooner, and the hub still runs its request when a thread picks it up within 10 000 ms.
 - The pool size, `SERVE_WORKERS`, and both waits are constants in code; no setting changes them.
 - Older members asked on `swarm.<swarm>.slots`. The hub no longer serves it and member grants no longer carry it,
@@ -510,6 +522,11 @@ Unscoped credentials and scoped credentials work against the same server at once
 - **State.** Before a hub handles an event for a swarm, it creates that swarm's state streams. A scoped state stream
   is not created over a legacy `KV_<bucket>` that still holds entries: it fails with `legacy state requires explicit
   key ownership` until that bucket is migrated.
+- **Inbox state.** Entries in the legacy `inbox` bucket name their owner, so there a swarm is refused only when it has a
+  live message in the bucket. A swarm with none, such as a new one, gets its own empty inbox state with no command.
+  Every swarm is still refused while the bucket holds an entry whose owner cannot be told or cannot be read. A
+  delivery record belongs to the swarm of its message; one whose message is gone refuses nobody, because only
+  `--purge-envelopes` removes messages, of a swarm that has its own state by then. The legacy bucket is only read.
 - **Work queues and dead letters.** Retained legacy work is moved by the migration calls below. A member binding a
   scoped queue or state stream whose import is still marked pending fails with `scoped queue migration is
   incomplete` or `scoped state migration is incomplete`.
@@ -549,7 +566,8 @@ scoping (`scoped migration is not enabled`).
 `python -m scripts.events.migrate_state` runs `migrate_state` for one swarm and bucket from the hub's environment,
 the same way `python -m scripts.events.migrate_ready` moves ready offers. Ownership is always explicit: name each
 owned key with `--key`, or claim none with `--no-keys`, which creates the scoped stream empty and clears the hub's
-`legacy state requires explicit key ownership` skip for that swarm.
+`legacy state requires explicit key ownership` skip for that swarm. A swarm that owns nothing in the legacy `inbox`
+bucket needs no such claim.
 
 ```bash
 python -m scripts.events.migrate_state --swarm rig --bucket spoke-work --key claim-1 --key claim-2
@@ -620,17 +638,16 @@ users files and compares the grants agentihooks renders with the antoncore users
 | `member_claims`, with its `_INBOX.<user>.>` read as `_INBOX.>` | `swarm-hive` | Compared while the user exists; skipped with a notice once it is gone |
 | `controller_claims` | `swarm-controller` | Always compared; a missing user fails the check |
 
-It also holds the `swarm-ci-lab-scheduler` user to the names the lab scheduler binds. It reads `LAB_STREAM` and
-`LAB_CONSUMER` from `scripts/events/lab_names.py`, a module with no imports, without running it; tests hold that
-module equal to the stream, durables and subjects `scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and
-`scripts/ci_lab/relay.py` bind. Every
-binding of each name must be a top level non-empty string literal assignment, and the last one is graded; a
-binding made only at run time, through `globals()`, `exec` or `setattr` on the module, is outside what this read sees.
-The user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
-`$JS.ACK.<stream>.<durable>.>` and `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the user stay
-allowed. A missing user, or a name bound any other way, fails with
-`::error::The swarm NATS grants cannot be read (...)`, so renaming the stream or the durable fails the check until
-the users file grants the new name.
+It also holds the `swarm-ci-lab-scheduler` user to the names the lab scheduler binds, its own durable and the lab
+relay's. It reads `LAB_STREAM`, `LAB_CONSUMER` and `RELAY_CONSUMER` from `scripts/events/lab_names.py`, a module with
+no imports, without running it; tests hold that module equal to the stream, durables and subjects
+`scripts/events/nats.py`, `scripts/ci_lab/scheduler.py` and `scripts/ci_lab/relay.py` bind. Every binding of each name
+must be a top level non-empty string literal assignment, and the last one is graded; a binding made only at run time,
+through `globals()`, `exec` or `setattr` on the module, is outside what this read sees. For each of the two durables
+the user must name `$JS.API.CONSUMER.INFO.<stream>.<durable>`, `$JS.API.CONSUMER.MSG.NEXT.<stream>.<durable>`,
+`$JS.ACK.<stream>.<durable>.>`, and also `_INBOX.>`, with no deny that overlaps one of them. Other subjects on the
+user stay allowed. A missing user, or a name bound any other way, fails with `::error::The swarm NATS grants cannot be
+read (...)`, so renaming the stream or either durable fails the check until the users file grants the new name.
 
 Run it from an agentihooks checkout beside an antoncore checkout:
 
@@ -646,7 +663,7 @@ The antoncore swarm-hive user is retired, so hives connect only with minted memb
 The controller NATS grants match antoncore: <n> publish and <m> subscribe subjects.
 ```
 
-then a line of the same form for the ledger and a last line counting the 3 publish and 1 subscribe subjects the
+then a line of the same form for the ledger and a last line counting the 6 publish and 1 subscribe subjects the
 `swarm-ci-lab-scheduler` user grants the lab scheduler,
 and exits 0. A subject granted on one side only prints one `::error::` line naming the side that grants it, for
 example `publish allow <subject> is granted only by the antoncore swarm-controller user

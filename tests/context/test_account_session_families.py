@@ -10,12 +10,11 @@ def test_transport_records_need_a_store(monkeypatch):
 
 
 def test_transport_records_are_every_swarms_raw_records(monkeypatch):
-    import fakeredis
-
     from scripts.codex_session import binding
     from scripts.swarm.store import PREFIX, RedisStore
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
     redis.sadd(f"{PREFIX}:index", "one", "two")
     store = RedisStore(redis)
@@ -37,11 +36,10 @@ def test_fleet_held_now_needs_a_store(monkeypatch):
 
 
 def test_fleet_held_now_reads_the_account_slots_at_the_store_clock(monkeypatch):
-    import fakeredis
-
     from scripts.swarm_v2 import accounts
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     seen = []
 
     def held(store, now):

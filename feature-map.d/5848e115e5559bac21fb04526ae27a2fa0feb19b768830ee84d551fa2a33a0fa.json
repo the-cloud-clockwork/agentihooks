@@ -1,0 +1,17 @@
+{
+  "id": "launch-check-store-error",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-check-keeps-error",
+  "behaviour": "A store check that fails at a hive launch keeps its error class, scrubbed message and duration in the join report, next to any ledger error, until the check recovers, and the hub's stop line names them.",
+  "seam": "The four store checks of the join report, its ledger retry and heartbeat, and the stop line of the hub's launch checks",
+  "tests": [
+    "tests/hive/test_join_checks_failures.py::test_a_store_read_that_times_out_names_the_timeout_and_its_duration",
+    "tests/hive/test_join_checks_failures.py::test_startup_keeps_store_and_ledger_errors_together",
+    "tests/hive/test_join_report.py::test_a_ledger_retry_keeps_the_store_error",
+    "tests/hive/test_join_report.py::test_a_heartbeat_keeps_the_ledger_error_and_drops_the_error_of_a_recovered_check",
+    "tests/hive/test_join_report.py::test_a_heartbeat_leaves_no_error_once_every_check_recovered",
+    "tests/hub/test_launch_checks.py::test_the_stop_line_names_the_error_and_duration_of_a_failed_store_check",
+    "tests/swarm/test_fresh_checks.py::test_launch_store_error_is_checked_in_a_fresh_session",
+    "tests/swarm/test_fresh_checks.py::test_launch_store_error_check_rejects_lost_details"
+  ]
+}

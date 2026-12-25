@@ -5,6 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 from tests.swarm_ledger.ledger_page import browser_home, page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
@@ -155,6 +157,7 @@ class ClosedPage(unittest.TestCase):
 
 
 class Home(unittest.TestCase):
+    @pytest.mark.browser
     def test_home_shows_a_closed_ledger_not_yet_binned_as_closed_in_its_row(self):
         make_ledger(OPEN_SLUG)
         make_ledger()

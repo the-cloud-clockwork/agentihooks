@@ -1,0 +1,45 @@
+rules:
+  - id: feature-operator-typed-time-survives-store-loss
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-24, the time the operator typed is never written to the store alone: the prompt hook keeps it
+      in a file on the master's machine before any other step, and only typed_time.send writes it to the store, from
+      that file, until the store has it.
+    pattern-either:
+      - patterns:
+          - pattern: idle.prompted(...)
+          - pattern-not-inside: |
+              def send(...):
+                ...
+                $AT = last(...)
+                ...
+      - patterns:
+          - pattern: |
+              def heard(...):
+                ...
+                idle.begin_turn(...)
+                ...
+          - pattern-not: |
+              def heard(...):
+                ...
+                $TYPED = keep_typed(...)
+                ...
+                typed_time.send(...)
+                ...
+      - patterns:
+          - pattern: |
+              def _prompt_steps(...):
+                ...
+          - pattern-not: |
+              def _prompt_steps(...):
+                ...
+                _keep_typed_time(...)
+                ...
+                _prompt_secrets(...)
+                ...
+    paths:
+      include:
+        - /hooks
+        - /scripts
+        - '*.test.py'

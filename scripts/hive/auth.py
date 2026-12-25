@@ -10,7 +10,7 @@ import secrets
 import sys
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -26,6 +26,7 @@ from scripts.swarm.keyspace import ROOT
 
 # Outside the ROOT keyspace, so a member's ACL user cannot read the credential store.
 PREFIX = f"{ROOT}-hive"
+NAME_ENV = "AGENTIHOOKS_HIVE_NAME"
 # ACL cannot confine a user to one database, so a hive's Redis serves that hive alone.
 ACL_PATTERNS = (f"{ROOT}:*",)
 ACL_CATEGORIES = ("+@all", "-@admin", "-@dangerous")
@@ -98,6 +99,10 @@ MASTER_FAMILIES = (
 )
 ENV_FILE = "hive.env"
 OPENBAO_ACCESSOR = "openbao_accessor"
+PASSWORDS = "passwords"
+PASSWORDS_KEPT = 4
+POD_GONE_S = 86_400
+UNNAMED_POD = ""
 NATS_CREDS_FILE = "hive.creds"
 # Below the home, where the hooks' *.env autoload never puts it into other processes.
 CONTROLLER_ENV_FILE = "controller/credential.env"
@@ -199,7 +204,7 @@ def recorded_name(client: Any, member_id: str) -> str | None:
     return found["name"] if found else None
 
 
-def members(client) -> dict[str, dict]:
+def members(client: Any) -> dict[str, dict[str, Any]]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
 
 
@@ -237,7 +242,8 @@ def member_of(redis, credential: str) -> str | None:
         raise _refused(exc, "the member lookup") from exc
 
 
-def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
+def refresh(redis: Any, credential: str, redis_url: str, pod: str = UNNAMED_POD) -> dict[str, str]:
+    """A new Redis password for one pod of the hive this ledger credential belongs to; its other pods keep theirs."""
     password = secrets.token_urlsafe()
     held = both_stores.authority(_store(redis))
     try:
@@ -245,6 +251,7 @@ def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
         if member_id is None:
             raise HiveError("the ledger credential belongs to no hive member")
         hive_state.indexed(redis, member_id, True)
+        _record_password(redis, member_id, pod, password)
         _set_user(redis, member_id, password)
         if _ledger_member(redis, held, credential) != member_id:
             hive_state.indexed(redis, member_id, False)
@@ -253,12 +260,70 @@ def refresh(redis: Any, credential: str, redis_url: str) -> dict[str, str]:
         redis_acl.save(redis)
     except _refusals() as exc:
         raise _refused(exc, "the refreshed member") from exc
-    return {"id": member_id, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
+    name = recorded_name(redis, member_id) or ""
+    return {"id": member_id, "name": name, "redis_url": _with_user(redis_url, f"hive-{member_id}", password)}
+
+
+def rename(redis: Any, member_id: str, name: str, made_as: str) -> None:
+    """Changes the name of a member, keeping its login and the name its hive was made under; no member is made."""
+
+    def write(record: dict[str, Any] | None) -> object:
+        if record is None:
+            return hive_state.KEEP
+        return {**record, "name": name, "made_as": record.get("made_as") or made_as}
+
+    legacy = _legacy(redis, _legacy_member(member_id))
+    hive_state.amend(_store(redis), f"member.{member_id}", write, legacy)
+
+
+def _live_pods(client: Any, member_id: str, now: float) -> set[str]:
+    from scripts.hive import registry
+
+    record = hive_state.read(both_stores.authority(hive_state.records(client, member_id)), member_id) or {}
+    beats: dict[str, dict[str, Any]] = record.get("members", {})
+    return {pod for pod, entry in beats.items() if now * 1000 - entry["heartbeat_at"] <= registry.LIVE_MS}
+
+
+def _record_password(client: Any, member_id: str, pod: str, password: str) -> None:
+    """Record the digest of pod's new password in the member record and forget pods unseen for POD_GONE_S.
+
+    A hive with no such record yet keeps the password its Redis user has, as the unnamed pod's. The leading store must
+    take the write; one that follows and is away never refuses the refresh, which is how a locked out pod recovers."""
+    now = time.time()
+    live = _live_pods(client, member_id, now)
+    before = redis_acl.password_digests(client, f"hive-{member_id}")[:1]
+    unnamed = {UNNAMED_POD: {"digest": digest, "seen": now} for digest in before}
+
+    def change(record: dict[str, Any] | None) -> object:
+        if record is None:
+            return hive_state.KEEP
+        stored: dict[str, dict[str, Any]] = record.get(PASSWORDS, unnamed)
+        others = [(name, {**held, "seen": now} if name in live else held) for name, held in stored.items()]
+        seen = [(name, held) for name, held in others if name != pod and now - held["seen"] <= POD_GONE_S]
+        newest = sorted(seen, key=lambda item: item[1]["seen"], reverse=True)[: PASSWORDS_KEPT - 1]
+        return {**record, PASSWORDS: {**dict(newest), pod: {"digest": _digest(password), "seen": now}}}
+
+    store, key = _store(client), f"member.{member_id}"
+    hive_state.amend(both_stores.authority(store), key, change, _legacy(client, _legacy_member(member_id)))
+    if isinstance(store, both_stores.BothStores):
+        with suppress(*both_stores.failures()):
+            store.follow(key)
+
+
+def _recorded_digests(client: Any, member_id: str) -> list[str]:
+    record = hive_state.read(both_stores.authority(_store(client)), f"member.{member_id}") or {}
+    passwords: dict[str, dict[str, Any]] = record.get(PASSWORDS, {})
+    return [held["digest"] for held in passwords.values()]
 
 
 def _set_user(client: Any, member_id: str, password: str) -> None:
+    """Set the member's Redis user, again while another pod's refresh changes the recorded passwords meanwhile."""
     keys = write_stop.member_keys(client, _acl_keys(member_id, member_id in masters(client)))
-    redis_acl.set_user(client, f"hive-{member_id}", _digest(password), ACL_CATEGORIES, keys, ACL_PATTERNS)
+    user, own = f"hive-{member_id}", _digest(password)
+    applied, kept = None, _recorded_digests(client, member_id)
+    while kept != applied:
+        redis_acl.set_user(client, user, own, ACL_CATEGORIES, keys, ACL_PATTERNS, kept)
+        applied, kept = kept, _recorded_digests(client, member_id)
 
 
 def _acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
@@ -757,8 +822,10 @@ def env_text(url: str, grant: dict) -> str:
         bus += f"{both_stores.BOTH_ENV}={grant['hive_write_both']}\n"
     if "hive_write_lead" in grant:
         bus += f"{both_stores.LEAD_ENV}={grant['hive_write_lead']}\n"
+    name = f"{NAME_ENV}={grant['name']}\n" if grant.get("name") else ""
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
+        f"{name}"
         f"AGENTIHOOKS_HIVE_URL={url}\n"
         f"AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL={grant['ledger_credential']}\n"
         f"AGENTIHOOKS_HIVE_REDIS_URL={grant['redis_url']}\n"

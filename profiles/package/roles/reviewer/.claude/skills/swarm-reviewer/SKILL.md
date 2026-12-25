@@ -2,7 +2,7 @@
 name: swarm-reviewer
 description: >
   Runs a swarm reviewer's loop on one change request, a GitHub pull request or
-  a GitLab merge request: join the ledger and keep its watch, answer the inbox,
+  a GitLab merge request: join the ledger, answer the inbox,
   read the review task, the change request body, the diff, the feature map and
   the code the change reaches, write strict findings independent of check
   results, post at least one finding, send the findings to the author and
@@ -24,9 +24,9 @@ piece of evidence.
 ## Join
 
 - `agentihooks api --slug <slug> --as <name> join`, once.
-- Keep `agentihooks ledger watch <slug> --as <name>` running in the
-  background for the whole session (a Monitor in Claude Code) and re-arm it
-  when it expires. Act on every OPERATOR line about your review, then
+- Start no ledger watch: operator writes reach you as inbox messages at your
+  next tool call, and the swarm wakes you when you sit idle.
+  Act on every OPERATOR line about your review, then
   `agentihooks api --slug <slug> --as <name> ack`.
 
 ## Inbox

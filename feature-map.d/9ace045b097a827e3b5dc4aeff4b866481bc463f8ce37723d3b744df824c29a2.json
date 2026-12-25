@@ -5,6 +5,7 @@
   "behaviour": "A mutation shard hands its statistics parts to the selection child without holding them all: the parent checks the parts and streams their results into the shared statistics file one part at a time, byte for byte what json.dumps of the merged list wrote, and leaves no file when the parts or the measured plan are refused; the child folds that file into mutmut's maps one result at a time with the same durations, function to tests sets, order and cpu sum.",
   "seam": "runner.mutate_files over stats.write_shared and selection.load_or_collect_stats over stats.read_shared and selection.apply_stats, read through shared-stats.json and the saved mutmut statistics",
   "tests": [
+    "tests/test_ci_mutation_stats.py::test_a_part_leaves_out_the_dependency_lists_and_keeps_the_callers_results",
     "tests/test_ci_mutation_runner.py::test_a_shard_writes_the_recorded_parts_as_the_recorded_shared_stats_bytes",
     "tests/test_ci_mutation_runner.py::test_a_refused_stats_input_writes_no_shared_stats",
     "tests/test_ci_mutation_runner.py::test_a_stale_measured_plan_writes_no_shared_stats",

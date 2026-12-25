@@ -1162,7 +1162,7 @@ carried no findings at all and is not an equal-load comparison.
 
 Pull request checks run once on the current head: lint, format, size, static analysis, changed-line coverage and mutation, and touched tests. The `dev` merge queue runs the full unit suite and test count checks on the merge group; it does not repeat the pull request checks. Shard time budgets do not hold the queue.
 
-Each integration push runs the promotion tier, including module coverage, scheduled mutation reports, image and deployment smoke checks and duration refresh. Dev pushes share three promotion lanes: a running run finishes, a newer push replaces only the pending run of its lane, and a red run holds only that lane. A red promotion keeps `main` unchanged while `dev` keeps merging, and the swarm promotion watch files repair work. Green promotion lets CI alone merge the graded `dev` head into `main`, tag a release and publish versioned and `:release` images. The `:dev` image remains an experimentation image.
+Each integration push starts the gate: a dispatched Tests run that grades the promotion tier, including module coverage, scheduled mutation reports, image and deployment smoke checks and duration refresh. Gate runs share one `promotion-dev` concurrency group: a running run finishes, a newer gate run replaces only the pending one, and a red run holds only that pending slot. A red promotion keeps `main` unchanged while `dev` keeps merging, and the swarm promotion watch files repair work. Green promotion lets CI alone merge the graded `dev` head into `main`, tag a release and publish versioned and `:release` images. The `:dev` image remains an experimentation image.
 
 See [Delivery tiers](/docs/reference/delivery-tiers/) for check ownership. The measurements below record earlier workflow versions; their old event assignments do not describe the current tiers. Tests and mutation runs execute in CI only.
 
@@ -1906,6 +1906,66 @@ selection, repeated-run stability, sample expiry and isolation from the Doctor
 ledger. These are reporting checks, not evidence that every CI run meets the
 fifteen minute target.
 
+## Workflow inventory
+
+Every workflow file, what triggers it, who calls or starts it, the verdict of the review of 24 December 2026 and one run. A workflow that only others call has no run of its own, so its link is a run of its caller. `tests/contracts/ci_tiers/test_side_workflows.py` fails when a workflow file has no row here, or when a workflow that only others call has no caller.
+
+| Workflow file | Trigger | Caller or starter | Verdict | Run |
+|---|---|---|---|---|
+| `access-audit.yml` | push to `dev`, weekly, dispatch | own events | keep: alerts on unapproved access | [51533548718](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533548718) |
+| `actions-storage.yml` | hourly, dispatch | own events | keep: deletes old artifacts | [51502681415](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51502681415) |
+| `brain-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `branch-lanes.yml` | push to a task branch that changes a workflow | own events | keep: grades the lanes of the branch | [51533169112](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533169112) |
+| `changelog.yml` | release, dispatch | the release `promote.yml` publishes | keep: blocks neither `dev` nor `main` | [51379489195](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489195) |
+| `chaos.yml` | dispatch | a person or agent | keep: blocks neither `dev` nor `main` | [51417131798](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51417131798) |
+| `ci-lab-image.yml` | push to `dev`, release, daily, dispatch | own events, its daily job dispatches it | keep: publishes the lab image | [51526677325](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51526677325) |
+| `ci-templates.yml` | push to a task branch that changes the templates, dispatch | own events | keep: checks the packaged CI templates | [51249722309](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51249722309) |
+| `codex-cache.yml` | push to `main`, every six hours, dispatch | own events | keep: seeds the caches the unit jobs restore | [51525946539](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51525946539) |
+| `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
+| `coverage-stability.yml` | push to `dev` that changes it, every six hours, dispatch | own events | keep: blocks neither `dev` nor `main`; its last run failed | [51528555119](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51528555119) |
+| `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
+| `equivalence.yml` | pull request into `dev` that touches the ledger | own events | keep: replays ledger storage and pages | [50953033339](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953033339) |
+| `events-smoke.yml` | push to a proof branch, call, dispatch | `writer-lock.yml` | keep: launch smoke of a pull request into `dev` | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
+| `executor-recipes-proof.yml` | call | `proofs.yml` | keep: proof of the protected executor recipes | none in December |
+| `feature-suite.yml` | call, dispatch | `test.yml`, `writer-lock.yml` | keep: gate job by the order of 22 December; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51183158504](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51183158504) |
+| `gate-protected.yml` | pull request into `dev`, run from the base copy | own events | keep: protected grader | [51006244228](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51006244228) |
+| `gate-required.yml` | end of a Tests run | own events | keep: posts the required status | [51531323885](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531323885) |
+| `github-access-audit.yml` | push to `dev`, weekly, call | own events, `proofs.yml` | keep: reads back the access controls | [51533721867](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533721867) |
+| `helm-kind.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `hierarchy-cpu.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `hive-join.yml` | call | `writer-lock.yml` | keep: join smoke of a pull request into `dev` | [50978203301](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50978203301) |
+| `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
+| `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
+| `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `lost-runner.yml` | every ten minutes, dispatch | own events | keep: reruns a job whose runner was lost | [51523207148](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523207148) |
+| `pages.yml` | push to `main` or `dev`, dispatch | own events | keep: publishes the docs site | [51533189406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533189406) |
+| `promote.yml` | call | `test.yml` | keep: the only way into `main` | [51371893487](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51371893487) |
+| `proofs.yml` | dispatch | a person or agent | keep: focused tests and mutation on a branch | [51531793778](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531793778) |
+| `protected-execution.yml` | call | `dev-push.yml` and others, at `main` | keep: protects the runners | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `protected-execution-fixture.yml` | call | `protected-execution-proof.yml` | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
+| `protected-execution-proof.yml` | push to a proof branch, dispatch | own events | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
+| `publish-pypi.yml` | dispatch | the operator, in the release dance | keep: the only way to PyPI; last run in October | [37838630178](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37838630178) |
+| `queue-retry.yml` | end of a merge queue run, pull request leaving the queue | own events | keep: runs only while a merge queue is used | [49324221462](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/49324221462) |
+| `runner-reachability.yml` | push to `dev` that changes it, dispatch | own events | keep: probes what a public runner can reach | [51460656520](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51460656520) |
+| `runner-trust.yml` | call | none; `scripts/ci_runner_trust.py` grades its content | keep: protects the runners | none |
+| `semgrep.yml` | call | `test.yml`, `proofs.yml` | keep: gate job that protects the repository | [51529735302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51529735302) |
+| `startup-stages.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the stages of an agent launch | [50953841232](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50953841232) |
+| `swarm-dev-images.yml` | push to `dev` | own events | keep: publishes the newest green dev image pair as one dev chart, at most once in 35 minutes, and the newest green hive image as one hive dev chart, at most once in three hours, and moves the `lab` tag to the newest lab worker image a green commit covers; the run of the last push stays until neither chart waits, up to five hours, and ends once a newer push has a run | none yet, new on 24 December |
+| `swarm-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released swarm image | [51379489243](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489243) |
+| `swarm-node-base.yml` | push to `dev` that changes the base | own events | keep: copies the locked worker base | [50976478765](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50976478765) |
+| `swarm-node-image.yml` | release, dispatch | the release `promote.yml` publishes | keep: tags the released worker image | [51379489126](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51379489126) |
+| `swarm-node-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `swarm-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `test.yml` | pull request into `dev`, merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+| `test-leaks.yml` | every six hours, dispatch | own events | keep: blocks neither `dev` nor `main` | [51461439394](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51461439394) |
+| `tick-equivalence.yml` | daily, call, dispatch | own events on the batch pool, a person or agent, `writer-lock.yml` | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
+| `vm-release.yml` | push to `dev`, release, twice an hour, dispatch | own events | keep: raises the automation machine to the release | [51533786954](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533786954) |
+| `worker-resources.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the resources of a worker | [51372148406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372148406) |
+| `writer-lock.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
+
+Removed on 24 December 2026, because nothing on `dev` started or called them and neither ran in December: the manual release, last run on 8 October ([37801978712](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37801978712)), since promotion cuts every release, and the reusable docs sanity workflow, which never ran; its scanner still runs in the lint job of the Tests workflow. Nine more went on 15 December.
+
 ## Proof dispatch lanes
 
 Browser jobs share the [verified Chromium cache](reference/browser-cache.md): restore is attempted on every ref when no verified baked browser is available, while only `dev` pushes save after a miss and successful installation. The guide covers workflow setup, GitHub cache scope, recovery and cache inventory checks.
@@ -2048,7 +2108,7 @@ The `type-gate` proof runs the check of the `type-gate` job in Tests on a branch
 gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 ```
 
-Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first.
+Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
 ### Automatic worker selection
 
@@ -2226,6 +2286,10 @@ Git aborts any HTTP transfer that stays below 1000 bytes per second for 60 secon
 | Tests 39038020220 on the fixed head | all 18 unit shards passed on attempt 1 |
 
 The partial clone stays: a full blob checkout took longer and stored more than three times the `.git` bytes.
+
+### Other jobs with this checkout
+
+Since 24 December 2026 `lint`, `docs`, `test-count`, `collect`, `type-gate`, `coverage-baseline`, `coverage-ratchet`, `dep-manifest` and `lint-actions` use the same two steps, and the `scan`, `gates` and `charts` jobs of `semgrep.yml` fetch with the same filter and low speed limit in one step. Before that they fetched every old file content too. In run [51659537832](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51659537832) that took `docs` 572 seconds and `test-count` 733, and `lint` and `semgrep / gates` reached their job limits of 10 and 9 minutes before grading anything. In run [51664836275](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51664836275) `type-gate` spent about 9 of its 15 minutes there and was cut off. The base and grader trees come from `git worktree add`, which fetches the contents it misses in one request. `select` keeps its full checkout: a full gate skips it, since only pull requests and queue groups run it. So does `reuse`: the released grader refuses a branch that changes that protected job.
 
 ### Checking a run
 
@@ -2501,13 +2565,13 @@ Run tests took 55 to 84 seconds per matrix job on a single process. The Tests wo
 
 The unit job now runs Python 3.11 as six shards and Python 3.12, which measures coverage, as twelve shards, one runner each (pytest-split, `--splitting-algorithm least_duration`), each shard still on `-n auto`. Shards are balanced from `.test_durations`; refresh it with `python -m tests.refresh_durations`, which runs the suite five times and stores each test's median. A single `--store-durations` run is too noisy: against two held-out runs it split the shards 4.4 to 9.6 seconds of test time, the five-run median 7.7 to 8.9. A test fails once a tenth of the suite has no stored duration. Locally the four shards take 8.6 to 9.9 seconds each with two workers.
 
-Each unit shard stores the durations it measured (`--store-durations`) and uploads them as the `durations-<python>-<shard>` artifact. `python -m tests.refresh_durations --ci 3` downloads the artifacts of the last three runs that kept them and stores each test's median, so the shards balance on CI times; local times differ from CI per test (a fakeredis inbox test took 1.9 s locally and 8.6 s on CI). Each dev push refreshes them with `--ci-run <passed run> --ci 5`: the median over the run that passed the tree and the newest runs that kept durations, for the tests that run measured, since one run's times carry each shard's runner speed.
+Each unit shard stores the durations it measured (`--store-durations`) and uploads them as the `durations-<python>-<shard>` artifact. `python -m tests.refresh_durations --ci 3` downloads the artifacts of the last three runs that kept them and stores each test's median, so the shards balance on CI times; local times differ from CI per test (a fakeredis inbox test took 1.9 s locally and 8.6 s on CI). Each gate run refreshes them with `--ci-run <passed run> --ci 5`: the median over the run that passed the tree and the newest runs that kept durations, for the tests that run measured, since one run's times carry each shard's runner speed.
 
 Coverage was most of each shard's Run tests time. Only the 3.12 shards measure it now, with `COVERAGE_CORE=sysmon`; the 3.11 shards run without it. Run tests per shard went from 26 to 35 seconds (run 37239540788) to 13 to 18 seconds on 3.11 and 16 to 26 seconds on 3.12 (run 37239888769).
 
 The Tests workflow no longer measures coverage on any shard; Sonar measures it in its own workflow. Before the change the slowest 3.12 shard ran 21 to 26 seconds against 15 to 22 seconds for the slowest 3.11 shard (runs 37241498657, 37241419135, 37241352383).
 
-A dev push runs the whole suite itself, with no GitHub API call. Skipping a tree its pull request already passed needed an artifact search through the API, whose hourly quota every run of the repository shares; once that quota ran out the lookup failed, the push ran the suite anyway and the durations refresh failed before it could save the cache. The push run now hands its own shard durations and coverage to the refresh and Sonar jobs through artifacts of the same run, and the refresh keeps the last five runs' samples in the Actions cache. Every shard must split on the same durations, so one `durations` job looks the base revision's cache key up once and each shard restores exactly that key, or nothing when the lookup found none; a dev push run that saves the key while the shards start can no longer give two shards different splits. A dev push whose commit dev already moved past skips its Sonar analysis, read from `git ls-remote`, and leaves it to the newer run. Merge queue commits already passed the Sonar quality gate in their queue run; a direct operator push that dev moves past before its Sonar check runs gets no analysis of its own, only the newer run's analysis of a state that contains it.
+The gate run runs the whole suite itself, with no GitHub API call. Skipping a tree its pull request already passed needed an artifact search through the API, whose hourly quota every run of the repository shares; once that quota ran out the lookup failed, the gate run ran the suite anyway and the durations refresh failed before it could save the cache. The gate run now hands its own shard durations and coverage to the refresh and Sonar jobs through artifacts of the same run, and the refresh keeps the last five runs' samples in the Actions cache. Every shard must split on the same durations, so one `durations` job looks the base revision's cache key up once and each shard restores exactly that key, or nothing when the lookup found none; a gate run that saves the key while the shards start can no longer give two shards different splits. A gate run whose commit dev already moved past skips its Sonar analysis, read from `git ls-remote`, and leaves it to the newer run. Merge queue commits already passed the Sonar quality gate in their queue run; a direct operator push that dev moves past before its gate run's Sonar check runs gets no analysis of its own, only the newer run's analysis of a state that contains it.
 
 Each unit shard now collects only its own test files. `--shard N/M` (`tests/conftest.py`) assigns every `tests/**/test_*.py` file to one shard, balanced on its summed `.test_durations`, and ignores the rest at collection, so no xdist worker imports and collects the whole suite to keep a quarter of it. pytest-split stays only for `--store-durations`. Locally on four pinned CPUs with cold bytecode, the slowest shard went from 6.6 to 4.5 seconds.
 
@@ -2529,21 +2593,7 @@ Python 3.12 is the only unit leg, so its twelve coverage shards set the unit sta
 
 Each tick pass reads the CI lab scheduler's capacity document from the swarm's `lab-url` setting and keeps it in the swarm's Redis lab block ([How the swarm reads it](reference/ci-lab.md#how-the-swarm-reads-it)). The pull request class's `predicted_wait_s` is the lab wait the swarm acts on.
 
-| Condition | Effect |
-|---|---|
-| The predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20) | The tick holds new claims of eng tasks outside the fix phase with the reason `the lab is N minutes behind on pull request grading`, and fires the standing `lab_wait` finding |
-| The wait falls back to the limit or below | The finding clears and claims resume on the next pass |
-| The last good reading is older than ten minutes, or there is none | Nothing is held; a failed read keeps the last good reading until it ages out |
-| A task outside the eng lane, or in the fix phase | Never held by the lab wait |
-
-A lab wait is back pressure, never a red: nobody retries a run or dispatches work to catch up. The bottleneck hunter proposes a ci task titled Lab capacity when the `lab_wait` stage keeps firing.
-
-Read the wait the swarm last captured:
-
-```bash
-agentihooks swarm example-swarm status --json \
-  | jq '.lab | {at, error, wait_s: .capacity.classes.pull_request.predicted_wait_s}'
-```
+A wait past `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20) raises the Doctor's `lab-behind/<swarm>` verdict and holds no claim. A lab wait is back pressure, never a red: nobody retries a run or dispatches work to catch up.
 
 ## Mutation statistics setup
 
@@ -2553,6 +2603,20 @@ from **252 to 137 seconds**. All three pairs retain the same 110 measured nodes,
 function ownership, dependency mappings and 5611 discovered fixture inputs.
 This measures part three of a ten-part recorded workload, not whole pull request
 latency or queue wait.
+
+That replay used a test list recorded on 3 December. The proof now builds its list
+when it starts, from the tests that reach `scripts/ci_gate_queue.py`, so its times
+are not comparable with the ones below. Each job's `inputs.json` holds its list.
+
+The first run on the current tests,
+[51616336813](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51616336813),
+selects 25 test files, runs 164 tests in part three of ten and takes 166 seconds
+for the whole job, 93 of them in the proof itself.
+
+The before leg of a matched pair runs the merge base version of
+`tests/test_ci_gate_workflow.py`, so a change to that file can give the legs
+different tests. Compare a pair only when both legs hold the same `selection` in
+`inputs.json` and the same test names in `group-0/part-3.json`.
 
 ### Historical pull request baseline
 

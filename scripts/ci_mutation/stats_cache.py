@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.ci_mutation.scope import imported_names, module_name, selected_name, selects, test_file
+from scripts.ci_mutation.scope import module_name, resolve_imports, selected_name, selects, test_file
 
 SCHEMA = 5
 CONTEXT_FIELDS = ("schema", "sources", "options", "runtime")
@@ -18,11 +18,13 @@ KEY_FIELDS = ("path", "tests")
 DYNAMIC_IMPORTS = ("import_module", "__import__", "spec_from_file_location", "module_from_spec")
 LOCKFILE = ".github/test-requirements.lock"
 EXCLUDES = ".github/test-excludes.txt"
-CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFILE, ".coveragerc", EXCLUDES}
+CONSTRAINTS = ".github/test-constraints.txt"
+CONFIGURATION = {"pyproject.toml", "pytest.ini", "setup.cfg", "tox.ini", LOCKFILE, ".coveragerc", EXCLUDES, CONSTRAINTS}
 # CI rewrites the durations from dev each run; they only order and split tests, and records keep their own durations.
 UNKEYED = {".test_durations"}
 TRACKED = ("git", "ls-files", "-z")
 PHASE = "Mutation stats phase:"
+SAVE_SECONDS = 90.0
 report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
 
@@ -114,15 +116,29 @@ def conftest_candidates(start: str) -> tuple[str, ...]:
     return tuple(str(parent / "conftest.py") for parent in Path(start).parents)
 
 
+def parsed_source(text: str, package: tuple[str, ...]) -> tuple[list[ast.AST], set[str]]:
+    nodes = list(ast.walk(ast.parse(text)))
+    imports = (
+        (None, None, tuple(alias.name for alias in node.names))
+        if isinstance(node, ast.Import)
+        else (node.level, node.module, tuple(alias.name for alias in node.names))
+        for node in nodes
+        if isinstance(node, ast.Import | ast.ImportFrom)
+    )
+    return nodes, set(resolve_imports(imports, package))
+
+
 def test_inputs(
     root: Path,
     path: str | list[str],
     modules: dict[str, str],
     records: dict[str, tuple[str, set[str], list[ast.AST]]],
     resources: dict[str, set[str]],
-    dynamic_imports: bool = True,
+    dynamic_imports: bool | Callable[[], dict[str, str]] = True,
     discovered: dict[str, set[str]] | None = None,
 ) -> dict[str, str]:
+    """Return the sha256 of every file the starts reach. A file that loads a module under a computed name reaches every
+    module when dynamic_imports is set; given as a function, it answers the closure of every module, merged once."""
     dynamic_modules = modules.values() if dynamic_imports else ()
     starts = [path] if isinstance(path, str) else path
     known = set(modules.values())
@@ -138,8 +154,8 @@ def test_inputs(
             unresolved = []
             if Path(current).suffix == ".py":
                 text = content.decode()
-                nodes = list(ast.walk(ast.parse(text)))
-                names = set(imported_names(text, Path(current).parent.parts)) | plugin_names(nodes)
+                nodes, names = parsed_source(text, Path(current).parent.parts)
+                names.update(plugin_names(nodes))
                 if discovered is not None:
                     discovered[current] = discovery_inputs(nodes, names, resources)
                 loaders = {name: name for name in DYNAMIC_IMPORTS} | {
@@ -182,8 +198,12 @@ def test_inputs(
             if unresolved:
                 dependencies.update(dynamic_modules)
             records[current] = (hashlib.sha256(content).hexdigest(), dependencies, unresolved)
-        digest, dependencies, _ = records[current]
+        digest, dependencies, unresolved = records[current]
         inputs[current] = digest
+        if unresolved and callable(dynamic_imports):
+            inputs.update(dynamic_imports())
+            pending -= inputs.keys()
+            dynamic_imports = True
         pending.update(dependencies - inputs.keys())
     return inputs
 
@@ -195,10 +215,11 @@ def current_input(root: Path, changes: dict, digests: dict[str, str | None], nam
     return [digests[name], changes.get(name)]
 
 
-def runtime_digest(root: Path) -> str | None:
-    """Return the sha256 of root's dependency lockfile, the runtime a stats record is keyed on, or None without one."""
-    lockfile = root / LOCKFILE
-    return hashlib.sha256(lockfile.read_bytes()).hexdigest() if lockfile.is_file() else None
+def runtime_digest(root: Path, name: str = LOCKFILE) -> str | None:
+    """Return the sha256 of the named install input of root, by default the dependency lockfile a stats record's
+    runtime is keyed on, or None without one."""
+    file = root / name
+    return hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else None
 
 
 def loaded_inputs(
@@ -206,30 +227,47 @@ def loaded_inputs(
     static: dict[str, str],
     path: str,
     fresh: list[dict],
-    graph: tuple[dict, dict, dict],
+    graph: tuple[dict, dict, dict, dict[str, set[str]]],
     check: Callable[[str], list],
 ) -> dict[str, list]:
-    modules, records, resources = graph
+    modules, records, resources, discovered = graph
     chosen = [result for result in fresh if path in result.get("files", ())] or fresh
     names = set(modules.values())
     if all("modules" in result for result in chosen):
         collected = {test_file(item) for result in chosen for item in result.get("files", ())} - static.keys()
         names &= {name for result in chosen for name in result["modules"]} - collected
-    closure = test_inputs(root, sorted(names), modules, records, resources, False) if names else {}
+    closure = test_inputs(root, sorted(names), modules, records, resources, False, discovered) if names else {}
     return {name: check(name) for name in closure}
 
 
 @dataclass
 class StatsInputs:
     root: Path
-    modules: dict
+    modules: dict[str, str]
     resources: dict[str, set[str]]
     changes: dict
-    records: dict = field(default_factory=lambda: {True: {}, False: {}})
+    records: dict[bool, dict[str, tuple[str, set[str], list[ast.AST]]]] = field(
+        default_factory=lambda: {True: {}, False: {}}
+    )
     traced: dict[tuple[str, bool], dict[str, str]] = field(default_factory=dict)
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
+    modules_closure: dict[str, str] | None = None
+
+    def every_module(self) -> dict[str, str]:
+        """Return the unmeasured closure of every module, walked once."""
+        if self.modules_closure is None:
+            self.modules_closure = test_inputs(
+                self.root,
+                list(self.modules.values()),
+                self.modules,
+                self.records[False],
+                self.resources,
+                True,
+                self.discovered,
+            )
+        return self.modules_closure
 
     def for_test(
         self,
@@ -245,13 +283,24 @@ class StatsInputs:
         group = (name, measured)
         if group not in self.traced:
             self.traced[group] = test_inputs(
-                self.root, name, self.modules, self.records[measured], self.resources, not measured, self.discovered
+                self.root,
+                name,
+                self.modules,
+                self.records[measured],
+                self.resources,
+                False if measured else self.every_module,
+                self.discovered,
             )
         inputs = dict(self.traced[group])
         if covered == [] and fresh is not None and any(self.records[measured][name][2] for name in inputs):
             check = functools.partial(current_input, self.root, self.changes, {})
             loaded = loaded_inputs(
-                self.root, inputs, path, fresh, (self.modules, self.records[measured], self.resources), check
+                self.root,
+                inputs,
+                path,
+                fresh,
+                (self.modules, self.records[measured], self.resources, self.discovered),
+                check,
             )
             inputs.update({name: value[0] for name, value in loaded.items()})
         if covered:
@@ -265,7 +314,15 @@ class StatsInputs:
             changed := sorted(self.changes.keys() & self.resources)
         ):
             inputs.update(
-                test_inputs(self.root, changed, self.modules, self.records[measured], self.resources, not measured)
+                test_inputs(
+                    self.root,
+                    changed,
+                    self.modules,
+                    self.records[measured],
+                    self.resources,
+                    not measured,
+                    self.discovered,
+                )
             )
         if measured and reads is not None:
             observed = {source for source in reads if source in self.resources.get(source, ())}
@@ -293,8 +350,9 @@ class StatsInputs:
                 continue
             if source not in self.discovered:
                 text = (self.root / source).read_text()
-                names = set(imported_names(text, Path(source).parent.parts))
-                self.discovered[source] = discovery_inputs(list(ast.walk(ast.parse(text))), names, self.resources)
+                nodes, names = parsed_source(text, Path(source).parent.parts)
+                names.update(plugin_names(nodes))
+                self.discovered[source] = discovery_inputs(nodes, names, self.resources)
             paths.update(self.discovered[source])
         digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
         self.digests[key] = digest
@@ -418,7 +476,12 @@ def collect_cached_stats(
         raise SystemExit(1)
     functions = {function for result in fresh for function in result["tests"]}
     sliced = fresh_by_path(missing, fresh)
-    for path in missing:
+    for index, path in enumerate(missing):
+        if time.monotonic() - started > SAVE_SECONDS:
+            report(
+                f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {index} of {len(missing)} entries"
+            )
+            break
         result, covered = per_test_stats(path, sliced[path], len(missing), functions)
         if result is not None:
             dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))

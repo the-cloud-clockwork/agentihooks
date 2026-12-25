@@ -407,13 +407,13 @@ class _Recorder:
 def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.MonkeyPatch, typed: bool) -> None:
     from hooks import config
     from hooks import hook_manager as hm
-    from hooks.context import seat_notes
 
     monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
     budget = _Recorder(typed)
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())
     monkeypatch.setattr(hm, "_operator_words", Mock(return_value=typed))
+    monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=typed))
 
     hm._prompt_steps(budget, payload, "s")
 
@@ -423,12 +423,12 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("prod_bypass", hm._prompt_prod_bypass, (payload, "s")),
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
-        ("seat_notes", seat_notes.inject, ("s",)),
         ("amygdala", hm._prompt_amygdala, ("s",)),
         ("confirm_inbox", hm._confirm_inbox, ("s",)),
-        ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p")),
+        ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p", None, "s", typed)),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),
         ("trace_flush", hm._request_trace_flush, (payload, "prompt")),
+        ("quota_refresh", hm._inject_quota_refresh, ("s",)),
         ("quota_usage", hm._prompt_quota_usage, ("s",)),
         ("quota_policy", hm._prompt_quota_policy, (payload, "s", typed)),
         ("claude_md_cap", hm._prompt_claude_md_cap, (payload, "s")),
@@ -438,7 +438,6 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("controls", hm._prompt_controls, (payload, "s", typed)),
         ("broadcasts", hm._prompt_broadcasts, ("s",)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),
-        ("ledger_decision", hm._inject_ledger_decision, (payload,)),
     ]
 
 

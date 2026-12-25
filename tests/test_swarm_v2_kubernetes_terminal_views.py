@@ -67,13 +67,13 @@ def remote(endpoint, seat, **fields):
 
 @pytest.fixture
 def rig(tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     clock = Clock(FX["start_ms"])
     workers = Listing(clock)
     client = sv2_hdr04_cases.Client(workers, tmp_path)
     client.register([ENDPOINT_A, ENDPOINT_B])
-    store = Occupied(fakeredis.FakeRedis(decode_responses=True))
+    store = Occupied(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0, state="paused"))
     store.occupants = [remote(ENDPOINT_A, "eng-1"), remote(ENDPOINT_B, "eng-2")]
     viewer = Viewer(client.router, workers, OPERATOR, clock, fresh_ms=FX["fresh_ms"])
@@ -254,13 +254,13 @@ def test_a_views_pass_never_mutates_a_pane_or_an_authoritative_record(rig, tmp_p
 
 
 def test_aggregation_off_publishes_unverified_views_without_reading_any_pane(tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     clock = Clock(FX["start_ms"])
     workers = Listing(clock)
     client = sv2_hdr04_cases.Client(workers, tmp_path)
     client.register([ENDPOINT_A, ENDPOINT_B])
-    store = Occupied(fakeredis.FakeRedis(decode_responses=True))
+    store = Occupied(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0, state="paused"))
     store.occupants = [remote(ENDPOINT_A, "eng-1")]
     viewer = Viewer(client.router, workers, OPERATOR, clock, fresh_ms=FX["fresh_ms"], aggregation=False)

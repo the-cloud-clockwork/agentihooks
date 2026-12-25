@@ -1,0 +1,18 @@
+{
+  "id": "prepush-size-step-changed-files",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-size-step-fast",
+  "behaviour": "The size limits step of the check before a push reads only the files that differ between the merge base and the pushed head, deleted and renamed ones included, and the files of the allowlist entries the branch adds, edits or drops. A unit over its limit or past its allowance, an entry left behind and an entry edited for an untouched file are refused as in a whole tree grade, and a moved unit keeps its allowance. A merge base grader without the files option still grades the whole tree.",
+  "seam": "scripts.ci_prepush.plan with the real scripts.size_limits grader on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush_size.py::test_a_changed_file_over_a_limit_is_refused",
+    "tests/test_ci_prepush_size.py::test_an_added_file_over_the_line_limit_is_refused",
+    "tests/test_ci_prepush_size.py::test_a_listed_unit_that_grows_is_refused_with_its_entry_raised",
+    "tests/test_ci_prepush_size.py::test_a_deleted_file_that_leaves_its_entry_behind_is_refused",
+    "tests/test_ci_prepush_size.py::test_an_entry_edited_for_a_file_the_branch_leaves_alone_is_refused",
+    "tests/test_ci_prepush_size.py::test_an_unreadable_or_missing_allowlist_is_refused_by_the_grader",
+    "tests/test_ci_prepush_size.py::test_a_unit_moved_to_another_file_keeps_its_allowance",
+    "tests/test_ci_prepush_size.py::test_a_file_the_branch_leaves_alone_is_not_read",
+    "tests/test_size_limits_files.py::test_a_listed_unit_in_a_named_file_with_colons_in_its_path_is_recorded"
+  ]
+}

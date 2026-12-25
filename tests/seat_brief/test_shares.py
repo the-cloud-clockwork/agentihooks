@@ -30,9 +30,9 @@ def frozen_now(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.put_agent("sw", AgentRecord("engineer@323133-0001", "eng", "task", seat=SEAT))
     monkeypatch.setattr(sources, "connect", lambda: found)
     return found

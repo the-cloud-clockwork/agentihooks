@@ -52,9 +52,9 @@ def test_a_due_week_starts_the_report_and_a_kept_one_starts_nothing(monkeypatch:
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
 def test_the_host_job_starts_the_detached_computation_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     spawned: list[int] = []
     monkeypatch.setattr(delivery_week, "_spawn", lambda repo: spawned.append(1))
     host = local_host(store, "sw", {})

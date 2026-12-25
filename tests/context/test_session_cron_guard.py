@@ -48,12 +48,11 @@ def agent(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def pre_tool_use(agent: None, monkeypatch: pytest.MonkeyPatch) -> Callable[[str, str, dict[str, Any]], None]:
     """Run one tool call through the pre tool hook as the named harness sends it."""
-    import fakeredis
-
     from hooks import config, hook_manager
     from hooks.targets.normalizer import normalize_payload
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeRedis(decode_responses=True)
+    fake = StoreDouble()
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(redis=fake))
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in FLAGS:

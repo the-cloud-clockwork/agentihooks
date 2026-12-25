@@ -1,0 +1,11 @@
+{
+  "id": "lab-image-tag-thirty-minutes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-image-loop",
+  "behaviour": "On each push to dev the lab tag of the CI lab worker image moves to the newest image built at or before the newest commit with a green short set, at most every 35 minutes. A lab image is built only when its inputs change, so a later green commit covers it. A red commit's image never gets the tag, an image the time limit held back is taken by a later push, and the tag's own annotations name its commit and its time.",
+  "seam": "scripts.swarm_dev_images.move_lab, newest_lab and last_lab_move, .github/workflows/swarm-dev-images.yml",
+  "tests": [
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_lab_takes_the_newest_image_a_green_commit_covers",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_lab_tag_moves_at_most_every_thirty_minutes_and_records_its_move"
+  ]
+}

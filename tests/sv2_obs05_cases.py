@@ -2,12 +2,11 @@ import hashlib
 import json
 from pathlib import Path
 
-import fakeredis
-import redis
-
+from scripts.storage.errors import StoreGone
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2 import fleet_canary
 from scripts.swarm_v2 import fleet_dashboard as fleet
+from tests.store_double import StoreDouble, StoreServer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "swarm_v2"
 DEFINITION = Path(__file__).parents[1] / "observability" / "swarm-v2.json"
@@ -40,8 +39,8 @@ TITLES = sorted(
 
 class World:
     def __init__(self, slug: str) -> None:
-        self.server = fakeredis.FakeServer()
-        self.store = RedisStore(fakeredis.FakeRedis(server=self.server, decode_responses=True))
+        self.server = StoreServer()
+        self.store = RedisStore(StoreDouble(self.server))
         self.slug = slug
         self.notices: list[dict] = []
         self.failing = False
@@ -216,7 +215,7 @@ def _recovery() -> tuple[dict, bool]:
     try:
         world.incidents().record(fleet.evaluate(trace[4], FOUND, ON))
         outage = "recorded"
-    except redis.ConnectionError:
+    except StoreGone:
         outage = "refused"
     world.server.connected = True
     restarted = world.incidents()

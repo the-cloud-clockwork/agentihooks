@@ -4,6 +4,7 @@ import datetime
 import functools
 import hashlib
 import logging
+import re
 import sys
 import threading
 import time
@@ -30,7 +31,7 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from . import nats_batch, nats_payload, nats_replicas, nkey
+from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
 from .bus import (
     SERVE_WAITED_MS,
     Bus,
@@ -47,9 +48,12 @@ from .bus import (
 from .config import BusConfig, QueuePolicy
 from .dead import DEAD_STREAM, DEAD_SUBJECT, dead_letter
 from .envelope import Envelope
-from .memory import subject_matches
+from .lab_names import LAB_CONSUMER as LAB_CONSUMER
+from .lab_names import LAB_DURABLES, LAB_STREAM, LAB_SUBJECT
+from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
+from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
 from .nats_legacy import legacy_filters, legacy_target, provision_events
-from .nats_names import existing_consumer, existing_stream, queue_binding, root_stream
+from .nats_names import existing_consumer, existing_stream, permits, queue_binding, root_stream
 from .resource_names import legacy_queue_stream, legacy_stream_name
 from .resource_names import queue_stream as resource_queue_stream
 from .scope import RoutedLog, queue_lane, require_owner
@@ -59,12 +63,6 @@ from .subjects import subject as event_subject
 
 DEFAULT_URL = "nats://127.0.0.1:4222"
 EVENT_STREAM = "AGENTIHOOKS-EVENTS"
-LAB_STREAM = "AGENTIHOOKS-CI-LAB-HEADS"
-LAB_SUBJECT = "ci.lab.head.>"
-LAB_CONSUMER = "ci-lab-scheduler"
-RELAY_CONSUMER = "ci-lab-relay"
-RELAY_SUBJECT = "ci.lab.head.notice"
-LAB_DURABLES = ((LAB_CONSUMER, LAB_SUBJECT), (RELAY_CONSUMER, RELAY_SUBJECT))
 QUEUE_SUBJECT = "agentihooks.queue"
 MSG_ID = "Nats-Msg-Id"
 KV_HISTORY = 64
@@ -141,12 +139,7 @@ class Refusals:
 
 def publishes(credentials: str | None, subject: str) -> bool:
     """Whether the credential's own claims let it publish the subject; no credential means no claims restrict it."""
-    if credentials is None:
-        return True
-    permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
-    allow, deny = permissions.get("allow", []), permissions.get("deny", [])
-    allowed = not allow or any(subject_matches(pattern, subject) for pattern in allow)
-    return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
+    return credentials is None or permits(nkey.parse_creds(credentials)[0], subject)
 
 
 def purges(credentials: str | None, bucket: str) -> bool:
@@ -205,6 +198,7 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=LOOP_RUN_S)
@@ -217,6 +211,7 @@ class _Loop:
         if self.closed:
             coro.close()
             raise BusClosed("bus is closed")
+        request_counts.called()
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
 
     def close(self) -> None:
@@ -827,6 +822,7 @@ class NatsStateStore:
 async def _first_connect(url: str, config: BusConfig) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
+    shown = re.sub(r"//[^/@]*@", "//", url)
     try:
         client = await nats_client.connect(
             url,
@@ -837,11 +833,11 @@ async def _first_connect(url: str, config: BusConfig) -> Client:
         )
     except NoServersError as error:
         raise ConnectionError(
-            f"nats: no server at {url} answered the first connect within {FIRST_CONNECT_RETRIES} retries"
+            f"nats: no server at {shown} answered the first connect within {FIRST_CONNECT_RETRIES} retries"
         ) from error
     except TimeoutError as error:
         raise TimeoutError(
-            f"nats: the server at {url} did not finish the connect handshake within {FIRST_CONNECT_S} s"
+            f"nats: the server at {shown} did not finish the connect handshake within {FIRST_CONNECT_S} s"
         ) from error
     lifecycle.client = client
     client.options.update(allow_reconnect=True, max_reconnect_attempts=-1, reconnect_time_wait=RECONNECT_WAIT_S)
@@ -850,6 +846,7 @@ async def _first_connect(url: str, config: BusConfig) -> Client:
 
 class NatsBus:
     def __init__(self, config: BusConfig, url: str) -> None:
+        request_counts.start()
         self._config = config
         self._loop = _Loop()
         self._lock = threading.Lock()
@@ -861,6 +858,7 @@ class NatsBus:
         self._refusals = Refusals()
         try:
             self._nc = self._loop.run(_first_connect(url, config))
+            request_counts.attach(self._nc)
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:
                 self._nc._error_cb = self._refusals.recording(reported)  # pyright: ignore[reportPrivateUsage]

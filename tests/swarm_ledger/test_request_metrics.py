@@ -202,6 +202,7 @@ def test_bounded_snapshot_names_capacity_and_restart_gaps(monkeypatch):
         ("/private.html", "/:slug"),
         ("/static/version/ledger.js", "/static/:asset"),
         ("/healthz", "/healthz"),
+        ("/api/v1/monitor", "/api/v1/monitor"),
     ],
 )
 def test_route_cpu_labels_have_bounded_cardinality(path, route, monkeypatch):
@@ -218,6 +219,19 @@ def test_route_cpu_labels_have_bounded_cardinality(path, route, monkeypatch):
     handler.send = lambda *args: None
     handler.do_GET()
     assert metrics.report(1.0)["routes"] == [{"method": "GET", "route": route, "count": 1, "cpu_seconds": 0.0}]
+
+
+@pytest.mark.feature("monitor-answers-stored-reading")
+def test_the_summary_names_each_routes_slowest_answer_slowest_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    metrics = importlib.import_module("scripts.swarm_ledger.request_metrics")
+    monkeypatch.setattr(metrics, "SAMPLES", deque(maxlen=metrics.MAX_SAMPLES))
+    monkeypatch.setattr(metrics, "time", Clock())
+    for route, wall in (("/healthz", 0.1), ("/api/v1/monitor", 7.5), ("/api/v1/monitor", 0.2)):
+        metrics.record("GET", route, wall, 0.0, 0.0)
+    assert metrics.report(1.0)["slowest"] == [
+        {"method": "GET", "route": "/api/v1/monitor", "wall_seconds": 7.5},
+        {"method": "GET", "route": "/healthz", "wall_seconds": 0.1},
+    ]
 
 
 def test_failed_write_keeps_its_file_lock_wait(tmp_path, monkeypatch):

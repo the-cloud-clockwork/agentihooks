@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from scripts import openbao_kv
-from scripts.hive import auth, registry, server
+from scripts.hive import auth, pod_identity, registry, server
 from scripts.swarm_ledger import ledger_ca
 
 SETTINGS = (
@@ -64,7 +64,8 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
         raise auth.HiveError("invite settings must each fit on one line")
     url = selected["AGENTIHOOKS_HIVE_URL"]
     credential = selected["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]
-    grant = cli._post(url, server.REFRESH_PATH, {"ledger_credential": credential}, "join", environ)
+    body = {"ledger_credential": credential, **pod_identity.own(environ)}
+    grant = cli._post(url, server.REFRESH_PATH, body, "join", environ)
     if grant["id"] != selected["AGENTIHOOKS_HIVE_ID"]:
         raise auth.HiveError("the hive answered for a different invited member")
     home = registry.home(environ)

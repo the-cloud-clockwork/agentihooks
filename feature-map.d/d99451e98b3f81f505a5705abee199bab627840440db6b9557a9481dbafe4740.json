@@ -1,0 +1,10 @@
+{
+  "id": "ledger-burst-leaves-no-request-behind",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-timing-flakes",
+  "behaviour": "Closing the ledger's server waits for every request it accepted, so a request that outlives its client ends before the server is gone and writes nothing into what runs next.",
+  "seam": "scripts.swarm_ledger.ledger_server.ThreadingHTTPServer.server_close with a request still running",
+  "tests": [
+    "tests/swarm_ledger/test_server_backlog.py::test_a_closed_server_leaves_no_request_running"
+  ]
+}

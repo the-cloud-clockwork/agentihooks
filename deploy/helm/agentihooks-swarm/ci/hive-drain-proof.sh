@@ -7,7 +7,8 @@ release=$2
 chart=deploy/helm/agentihooks-swarm
 hive="$release-worker-hive"
 ledger_pod="$release-ledger-0"
-redis_url="redis://$release-redis:6379/7"
+bus=kind-drain-nats
+bus_url="nats://$bus:4222"
 slug=kind-drain
 task=drain1
 drain=120
@@ -34,7 +35,8 @@ values=(
   --set workers.credentialSecret.name=kind-hive-drain-join --set workers.credentialSecret.key=credential
 )
 
-redis() { kubectl exec "$release-redis-0" -- redis-cli -n 7 "$@"; }
+in_store() { kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_BUS_URL="$bus_url" python -c "$1"; }
+stored() { in_store "from scripts.swarm.store import connect; print(connect().redis.get('$1') or '')"; }
 holder() { kubectl get lease "$lease" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || true; }
 rollout_objects() {
   helm template "$release" "$chart" "${values[@]}" "${@:2}" --show-only templates/hive-rollout.yaml | python3 -c '
@@ -59,7 +61,7 @@ apply_hive() {
   helm template "$release" "$chart" "${values[@]}" --set "workers.rollout.release=$1" \
     --show-only templates/worker-hive.yaml | python3 -c '
 import sys, yaml
-drain, redis_url, slug, task = sys.argv[1:]
+drain, bus_url, slug, task = sys.argv[1:]
 docs = [doc for doc in yaml.safe_load_all(sys.stdin) if doc]
 for doc in docs:
     if doc["kind"] != "Deployment":
@@ -72,10 +74,10 @@ for doc in docs:
     if "readinessProbe" not in container:
         sys.exit("the chart worker hive has no rollout readiness probe")
     container["command"] = ["bash", "/opt/drain/hive-drain-agent.sh"]
-    env = [item for item in container["env"] if item["name"] != "AGENTIHOOKS_DEPLOYMENT"]
+    env = [item for item in container["env"] if item["name"] not in ("AGENTIHOOKS_DEPLOYMENT", "AGENTIHOOKS_BUS_URL")]
     env += [
         {"name": "AGENTIHOOKS_DEPLOYMENT", "value": "local"},
-        {"name": "AGENTIHOOKS_SWARM_REDIS_URL", "value": redis_url},
+        {"name": "AGENTIHOOKS_BUS_URL", "value": bus_url},
         {"name": "DRAIN_SLUG", "value": slug},
         {"name": "DRAIN_TASK", "value": task},
         {"name": "DRAIN_HANDOFF_DELAY_S", "value": "5"},
@@ -84,22 +86,23 @@ for doc in docs:
     container["volumeMounts"].append({"name": "drain-agent", "mountPath": "/opt/drain", "readOnly": True})
     pod["volumes"].append({"name": "drain-agent", "configMap": {"name": "kind-hive-drain-agent"}})
 yaml.safe_dump_all(docs, sys.stdout)
-' "$drain" "$redis_url" "$slug" "$task" | kubectl apply -f -
+' "$drain" "$bus_url" "$slug" "$task" | kubectl apply -f -
   kubectl rollout status "deployment/$hive" --timeout 3m
 }
 
 printf 'kind-hive-drain-member' | kubectl create secret generic kind-hive-drain-join --from-file=credential=/dev/stdin
 kubectl create configmap kind-hive-drain-agent --from-file="$chart/ci/hive-drain-agent.sh"
-kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_SWARM_REDIS_URL="$redis_url" python -c \
-  "from scripts.swarm.store import SwarmConfig, connect; connect().create(SwarmConfig('$slug', '/data', 0, 0, state='stopped'))"
+kubectl run "$bus" --image=mirror.gcr.io/library/nats:2.15.1-alpine --port=4222 --expose -- -js
+kubectl wait --for=condition=Ready "pod/$bus" --timeout 2m
+in_store "from scripts.swarm.store import SwarmConfig, connect; connect().create(SwarmConfig('$slug', '/data', 0, 0, state='stopped'))"
 rollout_objects rbac | kubectl apply -f -
 apply_hive first
 
 old=""
 agent=""
 for _ in {1..60}; do
-  old="$(redis GET "kind-drain:$slug:agent-hive" || true)"
-  agent="$(redis GET "kind-drain:$slug:agent" || true)"
+  old="$(stored "kind-drain:$slug:agent-hive" || true)"
+  agent="$(stored "kind-drain:$slug:agent" || true)"
   [[ -n $old && -n $agent ]] && break
   sleep 1
 done
@@ -147,7 +150,7 @@ wait "$follow" || true
 follow=""
 cat "$logs/old.log"
 
-facts="$(kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_SWARM_REDIS_URL="$redis_url" python -c "
+facts="$(in_store "
 import json
 from scripts.swarm.store import connect
 store = connect()
@@ -244,3 +247,4 @@ if [[ $closed != "1 PodFailurePolicy" || $closed_log != *"has no room left"*"no 
 fi
 printf 'a closed sync window failed the acquire job after one pod and took no lease\n'
 kubectl delete deployment "$hive" --wait=false
+kubectl delete pod,service "$bus" --wait=false

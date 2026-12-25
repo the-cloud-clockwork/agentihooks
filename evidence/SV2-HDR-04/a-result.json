@@ -5,7 +5,7 @@
   "input_sha256": {
     "herdr-pane-routing.json": "36a84ba856cd6c2cdc3f57e7ca84227a9908e2de7046ea57056ca2329a8c730d",
     "herdr-registrations.json": "a5c5e29cfd985e820df102f0cdd0428f887ad397b288436a2d4874a03c56e8c0",
-    "herdr-capabilities.json": "c15bb685e5bb4e2f53aa9a51a8ee80701aebe75a222093d120787b4839c45940"
+    "herdr-capabilities.json": "051259bc451ce64fd054f2720cce8c20a63f25b8eafdb564d3e1e1de3ae84446"
   },
   "observed": {
     "checks": {

@@ -9,7 +9,6 @@ from targets.codex_target import codex_home
 
 from hooks import _redis
 from hooks.config import _agentibrain_home
-from hooks.memory import store as memory_store
 from hooks.observability import event_relay
 from scripts.claude_config import claude_home
 from scripts.herdr_setup import config_path as herdr_config_path
@@ -108,7 +107,7 @@ def test_a_the_suite_write_guard_protects_the_run_live_roots():
 def test_a_hook_redis_keys_carry_the_run_test_prefix():
     prefix = swarm_v2_isolation.RUN_PREFIX
     assert prefix == f"agentihooks-test-{swarm_v2_isolation.RUN_ID}"
-    assert _redis._KEY_PREFIX == memory_store._KEY_PREFIX == event_relay.STREAM_KEY_PREFIX == prefix
+    assert _redis._KEY_PREFIX == event_relay.STREAM_KEY_PREFIX == prefix
     assert os.environ["REDIS_KEY_PREFIX"] == prefix
     assert event_relay._stream_key("c1") == f"{prefix}:events:c1"
 
@@ -188,7 +187,8 @@ def test_a_herdr_is_absent_by_default_and_the_swarm_session_does_not_leak_in():
         herdr_host._cli(["workspace", "list"], dict(os.environ))
     assert herdr_host.server_running(dict(os.environ)) is False
     inherited = sorted(n for n in os.environ if n.startswith("AGENTIHOOKS_"))
-    assert inherited == ["AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_REDIS_URL"]
+    assert inherited == ["AGENTIHOOKS_MCP_SUPERVISOR", "AGENTIHOOKS_SWARM_KEY_PREFIX", "AGENTIHOOKS_SWARM_REDIS_URL"]
+    assert os.environ["AGENTIHOOKS_MCP_SUPERVISOR"] == "none"
 
 
 # T-SV2-FND-05-B
@@ -381,10 +381,10 @@ def test_b_the_guards_are_inert_outside_a_test(monkeypatch, tmp_path_factory):
 
 
 def test_c_an_interrupted_run_leaves_its_lock_and_the_next_run_takes_its_own(tmp_path, rejections):
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    redis = StoreDouble(server)
     redis.set("live:swarm:demo:claim:t1", "live-agent")
     first = build(tmp_path / "one", "run1")
     assert acquire(redis, first, "claim", "worker-1", 60_000)
@@ -403,9 +403,9 @@ def test_c_an_interrupted_run_leaves_its_lock_and_the_next_run_takes_its_own(tmp
 
 
 def test_c_a_sweep_needs_the_owning_run_and_replays_without_a_second_effect(tmp_path, rejections):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     first = build(tmp_path / "one", "run1")
     acquire(redis, first, "claim", "worker-1", 60_000)
     forged = replace(first, run_id="run9")

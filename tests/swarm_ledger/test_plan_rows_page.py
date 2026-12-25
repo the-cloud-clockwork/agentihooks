@@ -60,6 +60,7 @@ def plan_rows(tab):
     )
 
 
+@pytest.mark.browser
 def test_two_plans_and_a_standalone_plan_render_three_plan_rows_in_plan_order(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     assert plan_rows(tab) == [
@@ -74,6 +75,7 @@ def test_two_plans_and_a_standalone_plan_render_three_plan_rows_in_plan_order(ta
     ]
 
 
+@pytest.mark.browser
 def test_each_plan_numbers_its_own_phases_from_one(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     numbers = tab.evaluate(
@@ -83,6 +85,7 @@ def test_each_plan_numbers_its_own_phases_from_one(tab):
     assert numbers == [["1.", "2."], ["1."], ["1."]]
 
 
+@pytest.mark.browser
 def test_a_phase_fold_lists_its_slices_with_task_counts(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     slices = tab.evaluate(
@@ -93,6 +96,7 @@ def test_a_phase_fold_lists_its_slices_with_task_counts(tab):
     assert tab.locator("#item-phases-p3 .phase-slices").count() == 0
 
 
+@pytest.mark.browser
 def test_a_plan_row_never_folds_and_always_lists_its_phases(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     assert tab.locator("#phases details:not([data-key])").count() == 0
@@ -100,6 +104,7 @@ def test_a_plan_row_never_folds_and_always_lists_its_phases(tab):
     assert tab.locator("#item-phases-p3").is_visible()
 
 
+@pytest.mark.browser
 def test_a_phase_with_an_unknown_plan_lists_under_a_trailing_row(tab):
     doc = {**DOC, "phases": [*PHASES, phase("p5", "plans/gone", "Orphan"), phase("p6", "", "Loose")]}
     show(tab, shell_html(), ledger=ledger_state(doc))
@@ -114,6 +119,7 @@ def test_a_phase_with_an_unknown_plan_lists_under_a_trailing_row(tab):
     assert rows[-1]["phases"] == ["item-phases-p5", "item-phases-p6"]
 
 
+@pytest.mark.browser
 def test_a_plan_named_like_the_unplanned_row_keeps_its_own_row(tab):
     doc = {
         **DOC,
@@ -126,6 +132,7 @@ def test_a_plan_named_like_the_unplanned_row_keeps_its_own_row(tab):
     assert rows["phases-unplanned"] == ["item-phases-p6"]
 
 
+@pytest.mark.browser
 def test_a_plan_without_phases_shows_none(tab):
     doc = {**DOC, "plans": [*PLANS, {"id": "empty", "title": "Empty plan", "artifact": "", "url": ""}]}
     show(tab, shell_html(), ledger=ledger_state(doc))
@@ -133,6 +140,7 @@ def test_a_plan_without_phases_shows_none(tab):
     assert tab.locator("#item-plans-empty li.empty").text_content() == "None."
 
 
+@pytest.mark.browser
 def test_the_phases_section_folds_and_refills_its_plan_rows(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     tab.click("#phases-box > summary")
@@ -144,6 +152,7 @@ def test_the_phases_section_folds_and_refills_its_plan_rows(tab):
     assert [row["id"] for row in plan_rows(tab)] == ["item-plans-hier", "item-plans-v2", "item-plans-standalone"]
 
 
+@pytest.mark.browser
 def test_the_outline_reaches_a_phase_inside_a_plan(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     tab.click('#outline a[data-target="item-phases-p3"]')
@@ -151,6 +160,7 @@ def test_the_outline_reaches_a_phase_inside_a_plan(tab):
     assert tab.locator("#item-phases-p3").is_visible()
 
 
+@pytest.mark.browser
 def test_show_all_comments_reaches_phases_inside_a_plan(tab):
     show(tab, shell_html(), ledger=ledger_state(DOC))
     comments = "#item-phases-p3 details[data-key='phases/p3'] > summary"
@@ -162,6 +172,7 @@ def test_show_all_comments_reaches_phases_inside_a_plan(tab):
     )
 
 
+@pytest.mark.browser
 def test_a_ledger_without_plans_keeps_the_flat_phase_list(tab):
     show(tab, shell_html(), ledger=ledger_state(FLAT))
     assert tab.locator("#phases > li.plan").count() == 0

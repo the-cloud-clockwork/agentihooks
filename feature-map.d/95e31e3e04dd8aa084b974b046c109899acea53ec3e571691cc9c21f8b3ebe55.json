@@ -1,0 +1,10 @@
+{
+  "id": "lab-lease-backlog-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-three-flaky-race-tests",
+  "behaviour": "The fresh session check lab-lease-backlog opens forty connections to a CI lab lease server that accepts none. It passes when all of them connect and fails when the server keeps room for only a few.",
+  "seam": "scripts.swarm.lab_backlog_check.room_for_a_full_pod, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_backlog_check.py::test_the_check_fails_once_the_lease_server_keeps_room_for_only_a_few_connections"
+  ]
+}

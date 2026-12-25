@@ -37,7 +37,7 @@ def test_tick_holds_spawning_until_pass_budget_recovers(store: object, monkeypat
     with patch("scripts.inbox.store.InboxStore") as inbox:
         tick("sw", memory, ledger, runtime, now_ms=1_000)
         assert runtime.spawned == []
-        assert spawn_holds(memory, "sw") == ["holding spawns: pass p95 101s exceeds S4 target 100s"]
+        assert spawn_holds(memory, "sw") == ["holding spawns: 10 of 10 rounds above S4 target 100s"]
         tick("sw", memory, ledger, runtime, now_ms=2_000)
         assert runtime.spawned == []
         inbox.return_value.send.assert_called_once()

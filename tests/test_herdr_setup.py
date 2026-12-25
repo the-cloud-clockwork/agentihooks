@@ -10,6 +10,7 @@ import pytest
 import tomlkit
 
 from scripts import herdr_setup
+from tests.herdr_shared import SHARED_CONFIG
 
 
 class Runner:
@@ -27,7 +28,7 @@ class Runner:
             path.write_bytes(data)
         out = self.status if command[1:] == ["integration", "status"] else ""
         if command[1:] == ["--version"]:
-            out = "herdr 0.9.1"
+            out = "herdr 0.9.5"
         return subprocess.CompletedProcess(command, 0, out, "")
 
 
@@ -164,10 +165,7 @@ def test_apply_writes_the_shared_config_without_the_binary_or_integrations(
     monkeypatch.setattr(herdr_setup, "resume_off", lambda: False)
     installs = _missing(monkeypatch)
     assert herdr_setup.main(["apply"]) == 0
-    assert tomllib.loads((tmp_path / "herdr-config.toml").read_text()) == {
-        "ui": {"copy_on_select": False},
-        "update": {"version_check": False, "manifest_check": False},
-    }
+    assert (tmp_path / "herdr-config.toml").read_text() == SHARED_CONFIG
     assert installs == []
     assert runner.calls == []
     assert capsys.readouterr().out == ""
@@ -312,16 +310,14 @@ def test_configure_adds_a_ui_section_that_turns_copy_on_select_off(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     text = _configured(monkeypatch, runner, tmp_path, 'onboarding = false\n\n[theme]\nname = "one-dark"\n')
-    assert (
-        text
-        == 'onboarding = false\n\n[theme]\nname = "one-dark"\n\n[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n'
-    )
+    assert text == SHARED_CONFIG
     assert runner.options[("/bin/herdr", "server", "reload-config")] == {"capture_output": True}
     printed = capsys.readouterr().out.splitlines()[-1]
     path = tmp_path / "xdg" / "herdr" / "config.toml"
-    assert (
-        printed
-        == f"[herdr] config: ui.copy_on_select = false, update.version_check = false, update.manifest_check = false in {path}"
+    assert printed == (
+        "[herdr] config: theme.auto_switch = false, ui.copy_on_select = false, "
+        'ui.status_indicators = "symbols", ui.sound.enabled = false, keys.goto = ["ctrl+alt+s"], '
+        f"update.version_check = false, update.manifest_check = false in {path}"
     )
 
 
@@ -332,7 +328,7 @@ def test_configure_merges_copy_on_select_into_an_existing_ui_section(
     text = _configured(monkeypatch, runner, tmp_path, existing)
     assert (
         text
-        == "# mine\n[ui]\nconfirm_close = true\ncopy_on_select = false\n\n[ui.sound]\nenabled = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
+        == '# mine\nonboarding = false\n\n[ui]\nconfirm_close = true\ncopy_on_select = false\nstatus_indicators = "symbols"\n\n[ui.sound]\nenabled = false\n\n[theme]\nname = "one-dark"\nauto_switch = false\n\n[keys]\ngoto = ["ctrl+alt+s"]\n\n[update]\nversion_check = false\nmanifest_check = false\n'
     )
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
 
@@ -341,7 +337,7 @@ def test_configure_merges_copy_on_select_into_an_existing_ui_section(
 def test_configure_keeps_agent_resume_the_operator_turned_on(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_ON
+    existing = SHARED_CONFIG + RESUME_ON
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert ["/bin/herdr", "server", "reload-config"] not in runner.calls
@@ -352,15 +348,8 @@ def test_configure_keeps_agent_resume_the_operator_turned_on(
 def test_configure_releases_the_resume_off_it_wrote_before_once(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    existing = (
-        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
-        + RESUME_OFF
-        + "\n[keys]\ngoto = 1\n"
-    )
-    assert (
-        _configured(monkeypatch, runner, tmp_path, existing)
-        == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n\n[keys]\ngoto = 1\n"
-    )
+    existing = SHARED_CONFIG + RESUME_OFF + "\n[mine]\nkept = 1\n"
+    assert _configured(monkeypatch, runner, tmp_path, existing) == SHARED_CONFIG + "\n[mine]\nkept = 1\n"
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
     assert (
         capsys.readouterr()
@@ -378,9 +367,9 @@ def test_configure_keeps_a_resume_off_set_after_the_release(
         monkeypatch,
         runner,
         tmp_path,
-        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n",
+        SHARED_CONFIG,
     )
-    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
+    existing = SHARED_CONFIG + RESUME_OFF
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
 
@@ -389,7 +378,7 @@ def test_configure_keeps_a_resume_off_set_after_the_release(
 def test_configure_keeps_a_resume_off_sharing_its_section(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path
 ) -> None:
-    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n\n[session]\nresume_agents_on_restore = false\nstartup_per_agent_delay_ms = 200\n"
+    existing = SHARED_CONFIG + RESUME_OFF + "startup_per_agent_delay_ms = 200\n"
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert install._load_state()["herdr"]["resume_released"]
@@ -405,11 +394,9 @@ def test_the_resume_switch_turns_agent_resume_off(
         monkeypatch,
         runner,
         tmp_path,
-        "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_ON,
+        SHARED_CONFIG + RESUME_ON,
     )
-    assert (
-        text == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
-    )
+    assert text == SHARED_CONFIG + RESUME_OFF
     assert ["/bin/herdr", "server", "reload-config"] in runner.calls
 
 
@@ -418,7 +405,7 @@ def test_the_resume_switch_leaves_a_resume_off_config_alone(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv(herdr_setup.RESUME_ENV, "off")
-    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n" + RESUME_OFF
+    existing = SHARED_CONFIG + RESUME_OFF
     monkeypatch.setattr(herdr_setup, "tomlkit", types.SimpleNamespace(parse=tomlkit.parse, dumps=_no_rewrite))
     assert _configured(monkeypatch, runner, tmp_path, existing) == existing
     assert ["/bin/herdr", "server", "reload-config"] not in runner.calls
@@ -459,7 +446,7 @@ def test_the_resume_switch_is_read_from_the_agentihooks_env_file(monkeypatch, tm
 def test_configure_leaves_a_compliant_config_alone(
     monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    existing = "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
+    existing = SHARED_CONFIG
     _configured(monkeypatch, runner, tmp_path, existing)
     capsys.readouterr()
     runner.calls.clear()
@@ -470,10 +457,7 @@ def test_configure_leaves_a_compliant_config_alone(
 
 
 def test_configure_creates_a_missing_config(monkeypatch: pytest.MonkeyPatch, runner: Runner, tmp_path: Path) -> None:
-    assert (
-        _configured(monkeypatch, runner, tmp_path, None)
-        == "[ui]\ncopy_on_select = false\n\n[update]\nversion_check = false\nmanifest_check = false\n"
-    )
+    assert _configured(monkeypatch, runner, tmp_path, None) == SHARED_CONFIG
 
 
 def test_the_config_path_follows_herdr(monkeypatch, tmp_path):

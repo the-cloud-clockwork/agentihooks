@@ -6,17 +6,19 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
+from scripts import ci_jobs
 from scripts.inbox.store import InboxStore
 from scripts.swarm import promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig
 
-RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=20"
-NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=20"
+RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
+NEWER_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=20"
 JOBS_JQ = ".jobs[] | {id, name, conclusion, check_run_url, steps} | @json"
 SHA = "c0ffee" + "0" * 34
 RED = {"id": 900, "conclusion": "failure", "head_sha": SHA, "html_url": "https://github.com/o/r/actions/runs/900"}
@@ -90,9 +92,9 @@ def gh(runs, jobs=PROMOTED, calls=None):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def refresh(store, ledger, run, now=NOW):
@@ -158,7 +160,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
 def test_a_superseded_sonar_run_is_reported_without_fixers_or_alerts(store):
     ledger = Ledger()
     actions = refresh(store, ledger, sonar_run(SUPERSEDED))
-    assert actions == ["dev push run 900 was superseded before Sonar analysis"]
+    assert actions == ["dev gate run 900 was superseded before Sonar analysis"]
     assert ledger.added == []
     assert ledger.raised == []
     assert ledger.updates == []
@@ -177,8 +179,8 @@ def test_a_real_sonar_failure_still_files_a_fixer(store, message):
     assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"]
     assert len(ledger.raised) == 1
     assert actions[-2:] == [
-        "raised the promotion alert for dev push run 900",
-        "told the master about the new promotion causes of dev push run 900",
+        "raised the promotion alert for dev gate run 900",
+        "told the master about the new promotion causes of dev gate run 900",
     ]
     assert filed(store)["promo-900-0"].startswith("sonar: Check dev still points at this commit")
 
@@ -298,9 +300,9 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "kind": "ci",
             "rank": "urgent",
             "description": (
-                f"The dev push run 900 of Tests failed in the job helm-kind at commit {SHA}: "
+                f"The dev gate run 900 of Tests failed in the job helm-kind at commit {SHA}: "
                 "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev push run passes."
+                "dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
         },
@@ -311,9 +313,9 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "kind": "ci",
             "rank": "urgent",
             "description": (
-                f"The dev push run 900 of Tests failed in the job unit (3.11, 1) at commit {SHA}: "
+                f"The dev gate run 900 of Tests failed in the job unit (3.11, 1) at commit {SHA}: "
                 "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev push run passes."
+                "dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
         },
@@ -323,19 +325,19 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
         (
             SLUG,
             "promotion",
-            f"Dev promotion is red: push run 900 at commit {SHA} failed in helm-kind, unit (3.11, 1). "
+            f"Dev promotion is red: gate run 900 at commit {SHA} failed in helm-kind, unit (3.11, 1). "
             "https://github.com/o/r/actions/runs/900",
         )
     ]
     assert actions == [
         "filed promo-900-0 for the failed dev job helm-kind",
         "filed promo-900-1 for the failed dev job unit (3.11, 1)",
-        "raised the promotion alert for dev push run 900",
-        "told the master about the new promotion causes of dev push run 900",
+        "raised the promotion alert for dev gate run 900",
+        "told the master about the new promotion causes of dev gate run 900",
     ]
     assert filed(store) == {"promo-900-0": "helm-kind: ", "promo-900-1": "unit (3.11, 1): "}
     assert master_items(store) == [
-        "Dev push run 900 of Tests failed on new causes, so the swarm filed promo-900-0, promo-900-1 in the ci lane "
+        "Dev gate run 900 of Tests failed on new causes, so the swarm filed promo-900-0, promo-900-1 in the ci lane "
         "and raised a promotion alert: https://github.com/o/r/actions/runs/900"
     ]
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
@@ -377,7 +379,7 @@ def test_an_older_red_run_files_nothing_for_checks_a_newer_run_containing_its_he
     assert ledger.added == []
     assert ledger.raised == []
     assert master_items(store) == []
-    assert actions == ["dev push run 900 failed only on checks a newer dev push run already passed"]
+    assert actions == ["dev gate run 900 failed only on checks a newer dev gate run already passed"]
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
 
 
@@ -485,8 +487,8 @@ def test_a_job_with_an_open_promotion_task_is_not_filed_again_and_done_ones_are_
     assert len(ledger.raised) == 1
     assert actions == [
         "filed promo-900-1 for the failed dev job unit (3.11, 1)",
-        "raised the promotion alert for dev push run 900",
-        "told the master about the new promotion causes of dev push run 900",
+        "raised the promotion alert for dev gate run 900",
+        "told the master about the new promotion causes of dev gate run 900",
     ]
     assert filed(store) == {"promo-800-0": "helm-kind", "promo-900-1": "unit (3.11, 1): "}
 
@@ -509,10 +511,10 @@ def test_a_red_run_with_no_failed_job_raises_the_alert_alone(store):
         (
             SLUG,
             "promotion",
-            f"Dev promotion is red: push run 900 at commit {SHA} failed. https://github.com/o/r/actions/runs/900",
+            f"Dev promotion is red: gate run 900 at commit {SHA} failed. https://github.com/o/r/actions/runs/900",
         )
     ]
-    assert actions == ["raised the promotion alert for dev push run 900"]
+    assert actions == ["raised the promotion alert for dev gate run 900"]
 
 
 def test_a_run_retried_after_a_partial_write_files_only_the_jobs_it_missed(store):
@@ -521,8 +523,8 @@ def test_a_run_retried_after_a_partial_write_files_only_the_jobs_it_missed(store
     assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-900-1"]
     assert actions == [
         "filed promo-900-1 for the failed dev job unit (3.11, 1)",
-        "raised the promotion alert for dev push run 900",
-        "told the master about the new promotion causes of dev push run 900",
+        "raised the promotion alert for dev gate run 900",
+        "told the master about the new promotion causes of dev gate run 900",
     ]
 
 
@@ -544,7 +546,7 @@ def test_a_run_read_again_after_the_master_closed_its_alert_raises_no_fresh_aler
 
 
 def test_a_closed_alert_for_another_run_does_not_hold_a_run_whose_number_extends_it(store):
-    alert = {"id": "al-0", "source": "promotion", "state": "done", "text": "Dev promotion is red: push run 9000 at x"}
+    alert = {"id": "al-0", "source": "promotion", "state": "done", "text": "Dev promotion is red: gate run 9000 at x"}
     ledger = Ledger(alerts=[alert])
     refresh(store, ledger, gh([RED], [{"name": "lint", "conclusion": "cancelled"}]))
     assert len(ledger.raised) == 1
@@ -555,7 +557,7 @@ def test_a_job_newly_failing_on_a_run_whose_alert_was_closed_raises_an_alert_nam
         "id": "al-0",
         "source": "promotion",
         "state": "done",
-        "text": f"Dev promotion is red: push run 900 at commit {SHA} failed in helm-kind. url",
+        "text": f"Dev promotion is red: gate run 900 at commit {SHA} failed in helm-kind. url",
     }
     ledger = Ledger([{"id": "promo-800-0", "title": "Promotion red: helm-kind", "state": "open"}], [alert])
     store.redis.hset(promotion_watch.key(SLUG, "jobs"), "promo-800-0", "helm-kind")
@@ -569,7 +571,7 @@ def test_a_closed_alert_naming_only_the_new_job_still_holds_the_run_beside_a_hel
         "id": "al-0",
         "source": "promotion",
         "state": "done",
-        "text": f"Dev promotion is red: push run 900 at commit {SHA} failed in unit (3.11, 1). url",
+        "text": f"Dev promotion is red: gate run 900 at commit {SHA} failed in unit (3.11, 1). url",
     }
     tasks = [
         {"id": "promo-800-0", "title": "Promotion red: helm-kind", "state": "open"},
@@ -589,7 +591,7 @@ def test_an_alert_from_another_source_naming_the_run_does_not_hold_it(store):
 
 
 def test_a_former_owner_closed_alert_for_the_run_holds_it_too(store, monkeypatch):
-    text = f"Dev promotion is red: push run 900 at commit {SHA} failed. url"
+    text = f"Dev promotion is red: gate run 900 at commit {SHA} failed. url"
     former = Ledger(alerts=[{"id": "al-0", "source": "promotion", "text": text, "state": "done"}])
     ledger = Ledger()
     ledger.state = lambda slug: former.doc()
@@ -643,16 +645,41 @@ def test_a_green_run_closes_open_and_blocked_promotion_tasks_and_the_alert(store
         (SLUG, "promo-900-0", {"state": "done", "awaiting": ""}, "swarm", ("open", "blocked")),
         (SLUG, "promo-900-1", {"state": "done", "awaiting": ""}, "swarm", ("open", "blocked")),
     ]
-    cleared = "A later dev push run of Tests passed, so the swarm closed this promotion task."
+    cleared = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
     assert ledger.comments == [(SLUG, "promo-900-0", cleared, "swarm"), (SLUG, "promo-900-1", cleared, "swarm")]
-    assert ledger.closed == [(SLUG, "al-1", "Dev push run 901 of Tests passed.")]
+    assert ledger.closed == [(SLUG, "al-1", "Dev gate run 901 of Tests passed.")]
     assert ledger.added == [] and ledger.raised == []
     assert actions == [
-        "closed promo-900-0, dev push run 901 passed",
-        "closed promo-900-1, dev push run 901 passed",
-        "cleared the promotion alert, dev push run 901 passed",
+        "closed promo-900-0, dev gate run 901 passed",
+        "closed promo-900-1, dev gate run 901 passed",
+        "cleared the promotion alert, dev gate run 901 passed",
     ]
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
+
+
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(("other", "closes"), [("success", True), ("cancelled", False)])
+def test_a_run_red_by_mutation_alone_files_nothing_and_closes_what_a_green_one_closes(
+    store: Any, other: str, closes: bool
+) -> None:
+    ledger = Ledger([{"id": "promo-900-0", "title": "Promotion red: helm-kind", "state": "open"}])
+    jobs = [
+        {"name": "mutation-shard (3)", "conclusion": "failure"},
+        {"name": "mutation", "conclusion": "cancelled"},
+        {"name": "lint", "conclusion": other},
+        *PROMOTED,
+    ]
+    refresh(store, ledger, gh([{**GREEN, "conclusion": "failure"}], jobs))
+    assert ledger.added == []
+    assert (ledger.tasks[0]["state"] == "done") is closes
+
+
+@pytest.mark.feature("mutation-beside-release")
+def test_a_mutation_job_no_runner_took_never_counts_as_waiting() -> None:
+    job = {"status": "queued", "created_at": "2026-12-24T10:00:00Z"}
+    now = promotion_watch.iso_ms("2026-12-24T12:00:00Z")
+    assert promotion_watch._job_wait_ms({**job, "name": "mutation-shard (3)"}, now) == 0
+    assert promotion_watch._job_wait_ms({**job, "name": "unit (3.12, 3)"}, now) == 2 * promotion_watch.UNTAKEN_MS
 
 
 @pytest.mark.parametrize(
@@ -671,7 +698,7 @@ def test_a_green_run_whose_promote_did_not_succeed_keeps_the_promotion_red_open(
     ledger = Ledger(tasks, alerts)
     actions = refresh(store, ledger, gh([GREEN], [{"name": "lint", "conclusion": "success"}, *promote]))
     assert ledger.updates == [] and ledger.comments == [] and ledger.closed == []
-    assert actions == ["dev push run 901 passed but its promote job did not succeed, so the promotion red stays open"]
+    assert actions == ["dev gate run 901 passed but its promote job did not succeed, so the promotion red stays open"]
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
     assert filed(store) == {"promo-900-0": "helm-kind"}
     refresh(store, ledger, gh([{**GREEN, "id": 902}]), NOW * 2)
@@ -720,7 +747,7 @@ def test_a_failed_read_skips_the_pass_and_leaves_the_run_unhandled(store, capsys
 
     assert refresh(store, Ledger(), broken) == []
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) is None
-    assert capsys.readouterr().err == "promotion watch skipped, reading dev push runs failed: gh: rate limited\n"
+    assert capsys.readouterr().err == "promotion watch skipped, reading dev gate runs failed: gh: rate limited\n"
 
 
 def test_a_ledger_refusal_leaves_the_run_unhandled_for_the_next_pass(store):
@@ -759,7 +786,7 @@ def test_the_tick_hands_the_watch_its_ledger_state_and_clock(store, monkeypatch)
 def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(store):
     config = SimpleNamespace(repo="/repo", repo_origin="")
     red = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW, gh([RED], JOBS))
-    assert red[-2] == "raised the promotion alert for dev push run 900"
+    assert red[-2] == "raised the promotion alert for dev gate run 900"
     green = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW * 2, gh([GREEN]))
     assert green == []
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
@@ -782,7 +809,7 @@ def test_a_read_error_without_stderr_names_the_error(store, capsys):
         raise FileNotFoundError("gh is not installed")
 
     assert refresh(store, Ledger(), missing) == []
-    assert capsys.readouterr().err == "promotion watch skipped, reading dev push runs failed: gh is not installed\n"
+    assert capsys.readouterr().err == "promotion watch skipped, reading dev gate runs failed: gh is not installed\n"
 
 
 def test_the_ledger_client_raises_and_closes_alerts_as_the_swarm(monkeypatch):
@@ -886,25 +913,25 @@ def test_a_second_red_run_with_a_new_cause_on_a_held_job_files_a_new_fixer_an_al
     assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-900-0", "promo-901-0"]
     assert ledger.added[1][1]["lane"] == "ci"
     assert ledger.added[1][1]["description"] == (
-        f"The dev push run 901 of Tests failed in the job swarm-image / smoke at commit {SHA}: "
+        f"The dev gate run 901 of Tests failed in the job swarm-image / smoke at commit {SHA}: "
         f"https://github.com/o/r/actions/runs/901. Its cause: {step}; swarm init refused a one task swarm. "
-        "Fix it on dev; the swarm closes this task when a later dev push run passes."
+        "Fix it on dev; the swarm closes this task when a later dev gate run passes."
     )
-    replaced = "Dev push run 901 of Tests failed on a new cause, so the swarm raised a new promotion alert."
+    replaced = "Dev gate run 901 of Tests failed on a new cause, so the swarm raised a new promotion alert."
     assert ledger.closed == [(SLUG, "al-0", replaced)]
     assert len(ledger.raised) == 2
     assert ledger.raised[1][2] == (
-        f"Dev promotion is red: push run 901 at commit {SHA} failed in swarm-image / smoke: {step}; "
+        f"Dev promotion is red: gate run 901 at commit {SHA} failed in swarm-image / smoke: {step}; "
         "swarm init refused a one task swarm. https://github.com/o/r/actions/runs/901"
     )
     assert actions == [
         "filed promo-901-0 for the failed dev job swarm-image / smoke",
-        "raised the promotion alert for dev push run 901",
-        "told the master about the new promotion causes of dev push run 901",
+        "raised the promotion alert for dev gate run 901",
+        "told the master about the new promotion causes of dev gate run 901",
     ]
     items = InboxStore(store.redis).inbox(Mail(InboxStore(store.redis), store, SLUG).master)
     assert [(item.text, item.ref) for item in items][-1] == (
-        "Dev push run 901 of Tests failed on new causes, so the swarm filed promo-901-0 in the ci lane and raised a "
+        "Dev gate run 901 of Tests failed on new causes, so the swarm filed promo-901-0 in the ci lane and raised a "
         "promotion alert: https://github.com/o/r/actions/runs/901",
         "promo-901-0",
     )
@@ -940,7 +967,7 @@ def test_a_newly_failing_job_beside_held_ones_on_a_new_run_still_files_and_alert
     actions = refresh(store, ledger, gh([{**RED, "id": 901}], jobs), NOW * 2)
     assert [fields["task"] for _, fields, _ in ledger.added][-1:] == ["promo-901-1"]
     assert len(ledger.raised) == 2 and "ledger-load / load" in ledger.raised[1][2]
-    assert "raised the promotion alert for dev push run 901" in actions
+    assert "raised the promotion alert for dev gate run 901" in actions
 
 
 def test_a_fixer_filed_before_causes_were_kept_still_holds_its_job(store):
@@ -1064,7 +1091,7 @@ def test_a_run_whose_failed_jobs_all_lost_their_runner_raises_the_alert_and_file
     assert "https://github.com/o/r/actions/runs/900" in text
     assert all(f"unit (3.11, {n})" in text for n in range(1, 18))
     assert "Failed to resolve action download info" in text
-    assert actions == ["raised the promotion alert for dev push run 900"]
+    assert actions == ["raised the promotion alert for dev gate run 900"]
 
 
 @pytest.mark.parametrize(
@@ -1109,7 +1136,7 @@ def test_the_outage_alert_names_the_run_the_jobs_and_every_cause(store):
     found = [("unit (3.11, 1)", RAN, DOWNLOAD), ("unit (3.11, 2)", RAN, ["The operation was canceled."])]
     refresh(store, ledger, outage_run(found))
     assert outage_alert(ledger) == (
-        f"Dev promotion is red: push run 900 at commit {SHA} failed in infrastructure outage: the jobs "
+        f"Dev promotion is red: gate run 900 at commit {SHA} failed in infrastructure outage: the jobs "
         "unit (3.11, 1), unit (3.11, 2) failed on CI infrastructure, so no code change is due (Failed to resolve "
         "action download info; The operation was canceled). https://github.com/o/r/actions/runs/900"
     )
@@ -1550,6 +1577,100 @@ def test_an_unreadable_unit_log_leaves_the_run_unhandled(store):
     assert not store.redis.get(promotion_watch.key(SLUG, "seen"))
 
 
+WINDOW = 60_000
+LOG_GONE = subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 404: log is unavailable")
+LOG_SLOW = subprocess.TimeoutExpired(["gh"], 60)
+
+
+def unread_logs(shards: list[int], failures: dict[int, list[Exception | None]], reads: list[int]) -> Callable[..., Any]:
+    """Run 900 with one failed unit job per shard, each log read failing with the next error listed for its job."""
+    recorded = recorded_test_failure(900, [("3.12", shard) for shard in shards], missing=False)
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[2].endswith("/logs"):
+            job_id = int(argv[2].split("/jobs/")[1].split("/")[0])
+            reads.append(job_id)
+            if failures.get(job_id) and (error := failures[job_id].pop(0)):
+                raise error
+        return recorded(argv, **kwargs)
+
+    return run
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_unit_log_unreadable_for_three_passes_files_the_job_and_raises_one_alert(store: RedisStore) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2], {1: [LOG_GONE] * 9}, reads)
+    for n in range(2):
+        assert refresh(store, ledger, run, NOW + n * WINDOW) == []
+        assert (ledger.added, ledger.raised) == ([], [])
+    refresh(store, ledger, run, NOW + 2 * WINDOW)
+    assert refresh(store, ledger, run, NOW + 3 * WINDOW) == []
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 2)"]
+    assert "its log could not be read in 3 passes" in ledger.added[0][1]["description"]
+    assert len(ledger.raised) == 1
+    alert = ledger.raised[0][2]
+    assert "gate run 900 " in alert
+    assert "unit (3.12, 2): Run tests; its log could not be read in 3 passes" in alert
+    assert reads == [1, 1, 1]
+    assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "900"
+    assert not store.redis.exists(promotion_watch.key(SLUG, "unread-logs"))
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_unit_log_readable_on_the_second_pass_raises_nothing_about_the_log(store: RedisStore) -> None:
+    ledger = Ledger()
+    run = unread_logs([2], {1: [LOG_GONE]}, [])
+    assert refresh(store, ledger, run) == []
+    assert (ledger.added, ledger.raised) == ([], [])
+    refresh(store, ledger, run, NOW + WINDOW)
+    assert len(ledger.added) == 1
+    assert "test_no_script_a_step_runs_calls_the_api" in ledger.added[0][1]["description"]
+    assert "could not be read" not in ledger.added[0][1]["description"] + ledger.raised[0][2]
+    assert not store.redis.exists(promotion_watch.key(SLUG, "unread-logs"))
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_two_unreadable_unit_logs_count_the_same_passes_beside_a_readable_one(store: RedisStore) -> None:
+    ledger = Ledger()
+    run = unread_logs([2, 5, 7], {1: [LOG_GONE] * 3, 2: [LOG_GONE] * 3}, [])
+    for n in range(3):
+        assert ledger.added == []
+        refresh(store, ledger, run, NOW + n * WINDOW)
+    titles = [fields["title"] for _, fields, _ in ledger.added]
+    assert len(titles) == 3
+    assert {"Promotion red: unit (3.12, 2)", "Promotion red: unit (3.12, 5)"} < set(titles)
+    assert len(ledger.raised) == 1
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_log_read_that_times_out_ends_its_pass_until_its_third(store: RedisStore) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2, 5], {1: [LOG_SLOW] * 3}, reads)
+    for n in range(3):
+        assert ledger.added == []
+        refresh(store, ledger, run, NOW + n * WINDOW)
+    assert reads == [1, 1, 1, 2]
+    assert "Promotion red: unit (3.12, 2)" in [fields["title"] for _, fields, _ in ledger.added]
+
+
+@pytest.mark.feature("promotion-unread-log-files-fixer")
+def test_a_job_given_up_on_is_not_read_again_after_the_ledger_refused_its_fixer(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger, reads = Ledger(), []
+    run = unread_logs([2], {1: [LOG_GONE] * 3}, reads)
+    with monkeypatch.context() as refused:
+        refused.setattr(ledger, "add_task", Mock(side_effect=LedgerRefused("offline")))
+        for n in range(2):
+            assert refresh(store, ledger, run, NOW + n * WINDOW) == []
+        with pytest.raises(LedgerRefused):
+            refresh(store, ledger, run, NOW + 2 * WINDOW)
+    refresh(store, ledger, run, NOW + 3 * WINDOW)
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: unit (3.12, 2)"]
+    assert reads == [1, 1, 1]
+
+
 def test_different_tests_together_explain_all_missing_sonar_shards(store):
     ledger = Ledger()
     recorded = recorded_test_failure(
@@ -1768,10 +1889,10 @@ def test_a_green_promotion_tells_the_master_once_to_check_the_release_rollout(
     )
     store.redis.set(promotion_watch.key(SLUG, "seen"), 900)
     actions = promotion_watch.refresh(SLUG, config, store, ledger, ledger.doc(), NOW, gh([GREEN]))
-    assert ledger.closed == [(SLUG, "al-1", "Dev push run 901 of Tests passed.")]
+    assert ledger.closed == [(SLUG, "al-1", "Dev gate run 901 of Tests passed.")]
     assert actions[-1] == "told the master to check the rollout of v2.17.901"
     item = (
-        "Release v2.17.901 is out from dev push run 901 of Tests: https://github.com/o/r/actions/runs/901. "
+        "Release v2.17.901 is out from dev gate run 901 of Tests: https://github.com/o/r/actions/runs/901. "
         "Check that the hub, controller and hive images rolled out to v2.17.901."
     )
     assert master_items(store) == [item]
@@ -1794,7 +1915,7 @@ def test_a_green_promotion_with_no_red_before_it_still_tells_the_master_of_its_r
     assert len(master_items(store)) == 1
 
 
-UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=push&per_page=100"
+UNTAKEN_RUNS = "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"
 MINUTE = 60_000
 UNTAKEN_CHECK_MS = 10 * MINUTE
 
@@ -1869,19 +1990,19 @@ def test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_namin
             "kind": "ci",
             "rank": "urgent",
             "description": (
-                f"The dev push run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
-                "Fix it on dev; the swarm closes this task when a later dev push run passes."
+                f"The dev gate run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
+                "Fix it on dev; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
         }
     ]
     assert ledger.raised == [
-        (SLUG, "promotion", f"Dev promotion is red: push run 950 at commit {SHA} failed in sonar: {why}. {url}")
+        (SLUG, "promotion", f"Dev promotion is red: gate run 950 at commit {SHA} failed in sonar: {why}. {url}")
     ]
     assert actions == [
         "filed promo-950-7001 for the failed dev job sonar",
-        "raised the promotion alert for dev push run 950",
-        "told the master about the new promotion causes of dev push run 950",
+        "raised the promotion alert for dev gate run 950",
+        "told the master about the new promotion causes of dev gate run 950",
     ]
 
 
@@ -1947,7 +2068,7 @@ def test_a_covered_newer_run_does_not_hide_an_older_cancelled_run_no_runner_took
     }
     ledger: Any = Ledger(
         tasks=[{"id": "promo-991-9101", "title": "Promotion red: sonar", "state": "open"}],
-        alerts=[{"id": "al-0", "source": "promotion", "text": "Dev promotion is red: push run 991", "state": "open"}],
+        alerts=[{"id": "al-0", "source": "promotion", "text": "Dev promotion is red: gate run 991", "state": "open"}],
     )
     refresh(store, ledger, lanes(runs, jobs, []))
     assert [fields["task"] for _, fields, _ in ledger.added] == ["promo-990-9001"]
@@ -2020,3 +2141,98 @@ def test_a_cancelled_job_a_runner_had_taken_files_nothing(store: RedisStore) -> 
     ledger: Any = Ledger()
     assert refresh(store, ledger, lanes(runs, jobs, [])) == []
     assert ledger.added == [] and ledger.raised == []
+
+
+QUOTED_TIMEOUT = "The action 'Run tests' has timed out after 12 minutes.\\n"
+QUOTED_LOSS = "The runner has lost communication with the server.\\nAssertionError: wrong] "
+QUOTED_ANNOTATIONS = [
+    f"{QUOTED_TIMEOUT}1 failed, 40 passed] ",
+    f"{QUOTED_TIMEOUT}##[error]Process completed with exit code 1.] ",
+    f"{QUOTED_TIMEOUT}1 failed, 40 passed] ",
+    f"{QUOTED_TIMEOUT}##[error]Process completed with exit code 1.] ",
+    f"{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule] ",
+    QUOTED_LOSS,
+    QUOTED_LOSS,
+    f"{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule] ",
+    "Process completed with exit code 1.] ",
+    "Process completed with exit code 1.] ",
+]
+ROLE_TEST = "tests/test_package_role_skills.py::test_every_role_skill_command_parses"
+QUEUE_TEST = "tests/swarm/test_queue_exit.py::test_executed_cancelled_jobs_cannot_hide_assertion_failures"
+QUOTING_LOG = f"""2026-12-23T15:10:26.5292256Z ##[error]{QUOTED_TIMEOUT}FAILED tests/test_rule.py::test_rule]\x20
+2026-12-23T15:10:26.5405981Z ##[error]{QUOTED_LOSS}
+2026-12-23T15:10:27.5469980Z {QUEUE_TEST}[FAILED tests/test_rule.py::test_rule-failure]\x20
+2026-12-23T15:10:27.5895617Z [gw2] [ 64%] PASSED {QUEUE_TEST}[FAILED tests/test_rule.py::test_rule-failure]\x20
+"""
+TIMED_OUT_LOG = f"""2026-12-23T15:08:50.5136284Z [gw3] [  9%] FAILED {ROLE_TEST}[engineer]\x20
+{QUOTING_LOG}2026-12-23T15:16:12.6806593Z ##[error]The action 'Run tests' has timed out after 12 minutes.
+"""
+FINISHED_LOG = f"""{QUOTING_LOG}2026-12-23T15:11:12.3487093Z FAILED {ROLE_TEST}[engineer] - SystemExit: 2
+2026-12-23T15:11:12.3487580Z FAILED {ROLE_TEST}[cicd] - SystemExit: 2
+2026-12-23T15:11:12.3493391Z = 2 failed, 4470 passed, 4 skipped, 2 warnings, 20 subtests passed, 4 rerun in 321.16s (0:05:21) =
+2026-12-23T15:11:12.6806593Z ##[error]Process completed with exit code 1.
+"""
+
+
+def quoting_run(
+    log: str | None, conclusion: str | None = "failure", protected: bool = False
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Answer as GitHub did for the shard whose annotations quote an outage; a log of None is refused."""
+    step = ci_jobs.CARRIER_STEP if protected else "Run tests"
+    base = outage_run([("unit (3.12, 9)", [*RAN[:1], {"name": step, "conclusion": conclusion}], QUOTED_ANNOTATIONS)])
+
+    def run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[2].endswith("/logs"):
+            if log is None:
+                raise LOG_GONE
+            return subprocess.CompletedProcess(argv, 0, log, "")
+        if argv[2].endswith("/actions/runs/900"):
+            called = {"referenced_workflows": [{"path": ci_jobs.EXECUTOR, "ref": ci_jobs.EXECUTOR_REF}]}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(called), "")
+        result = base(argv, **kwargs)
+        if "/jobs?" in argv[2]:
+            shard, gate = [json.loads(line) for line in result.stdout.splitlines()]
+            shard["id"] = 158691001988
+            rows = [shard, gate]
+            if protected:
+                admission = {"name": f"{shard['name']} / admission", "conclusion": "success", "steps": []}
+                rows = [admission, {**shard, "name": f"{shard['name']} / execute"}, gate]
+            result.stdout = "\n".join(json.dumps(row) for row in rows)
+        return result
+
+    return run
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize("protected", [False, True])
+@pytest.mark.parametrize(
+    ("log", "failed"),
+    [(FINISHED_LOG, ["cicd", "engineer"]), (TIMED_OUT_LOG, ["engineer"])],
+    ids=["finished", "step-timed-out"],
+)
+def test_a_red_shard_whose_annotations_quote_an_outage_files_a_fixer_for_each_failed_test_only(
+    store: RedisStore, log: str, failed: list[str], protected: bool
+) -> None:
+    ledger = Ledger()
+    refresh(store, ledger, quoting_run(log, protected=protected))
+    assert sorted(filed(store).values()) == [f"unit test {ROLE_TEST}[{role}]" for role in failed]
+    assert len(ledger.added) == len(failed)
+    assert "infrastructure outage" not in outage_alert(ledger)
+
+
+@pytest.mark.feature("promotion-red-test-quoting-outage")
+@pytest.mark.parametrize(
+    ("log", "conclusion", "passes"),
+    [(QUOTING_LOG, "failure", 1), (None, "failure", 3), (None, None, 1), (None, "cancelled", 1)],
+    ids=["log-names-no-failed-test", "log-is-gone", "step-never-finished", "step-cancelled"],
+)
+def test_a_lost_runner_with_no_failed_test_stays_an_outage(
+    store: RedisStore, log: str | None, conclusion: str | None, passes: int
+) -> None:
+    ledger = Ledger()
+    run = quoting_run(log, conclusion)
+    for n in range(passes):
+        assert ledger.raised == []
+        refresh(store, ledger, run, NOW + n * WINDOW)
+    assert ledger.added == []
+    assert "the jobs unit (3.12, 9) failed on CI infrastructure" in outage_alert(ledger)

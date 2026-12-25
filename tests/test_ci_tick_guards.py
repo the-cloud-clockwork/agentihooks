@@ -2,10 +2,14 @@
 
 import os
 import subprocess
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
+
+from tests.test_ci_hosted_lanes import _evaluate
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,6 +97,40 @@ def test_tick_guards_feed_the_required_gate_on_selected_pull_requests() -> None:
     assert lock["inputs"]["outputs"]["tick"] == "${{ steps.tick.outputs.due }}"
 
 
+@pytest.mark.parametrize(
+    ("github", "inputs", "head", "base"),
+    [
+        ({"event_name": "schedule", "sha": "main-sha"}, {}, "refs/heads/dev", "main-sha"),
+        ({"event_name": "workflow_dispatch", "sha": "branch-sha"}, {"base": "dev"}, "branch-sha", "dev"),
+        (
+            {
+                "event_name": "pull_request",
+                "sha": "merge-sha",
+                "event": {"pull_request": {"head": {"sha": "head-sha"}, "base": {"sha": "base-sha"}}},
+            },
+            {},
+            "head-sha",
+            "base-sha",
+        ),
+    ],
+    ids=["schedule", "dispatch", "pull-request"],
+)
+def test_tick_equivalence_grades_the_newest_dev_head_against_main_on_a_schedule(
+    github: dict[str, Any], inputs: dict[str, str], head: str, base: str
+) -> None:
+    steps = workflow("tick-equivalence")["jobs"]["tick-equivalence"]["steps"]
+    refs = {step["with"]["path"]: step["with"]["ref"] for step in steps if step.get("uses") == "actions/checkout@v4"}
+    assert _evaluate(refs["head"], inputs, **github) == head
+    assert _evaluate(refs["base"], inputs, **github) == base
+
+
+def test_tick_equivalence_is_scheduled_once_a_day() -> None:
+    [entry] = workflow("tick-equivalence")[True]["schedule"]
+    minute, hour, *days = entry["cron"].split()
+    assert minute.isdecimal() and hour.isdecimal()
+    assert days == ["*", "*", "*"]
+
+
 def test_tick_equivalence_runs_characterisation_equivalence_and_load_budget() -> None:
     called = workflow("tick-equivalence")
     assert "workflow_call" in called[True]
@@ -109,6 +147,103 @@ def test_tick_equivalence_runs_characterisation_equivalence_and_load_budget() ->
     assert "diff -ru tick-evidence/base tick-evidence/head" in script
     assert "|| true" not in script
     assert '[[ "$status" -le 1 ]]' in script
+
+
+SCENARIO = """import os
+from pathlib import Path
+
+import product
+import pytest
+
+
+@pytest.mark.parametrize("name", ["one-tick"])
+def test_tick_matches_golden(name: str) -> None:
+    from tests.double import observe
+
+    output = Path(os.environ["TICK_CHARACTERISATION_OUTPUT"])
+    output.mkdir(parents=True, exist_ok=True)
+    (output / f"{name}.json").write_text(observe(product.ACTION) + "\\n")
+
+
+def test_dropped_reap_action_breaks_golden() -> None:
+    pass
+"""
+DOUBLE = """from importlib import import_module
+
+
+def observe(action: str) -> str:
+    return import_module("tests.double_client").observe(action)
+"""
+CLIENT = """from tests import guard
+
+
+def observe(action: str) -> str:
+    return guard.allow(action)
+"""
+GUARD = """def allow(action: str) -> str:
+    return action
+"""
+
+
+def replay_two_trees(workspace: Path, head_action: str) -> subprocess.CompletedProcess[str]:
+    """Replay a head scenario whose helper the base lacks, and whose helper needs a newer copy of one the base has."""
+    trees = {
+        "base": {"product.py": "ACTION = 'reap'\n", "tests/guard.py": ""},
+        "head": {
+            "product.py": f"ACTION = {head_action!r}\n",
+            "tests/guard.py": GUARD,
+            "tests/double.py": DOUBLE,
+            "tests/double_client.py": CLIENT,
+            "tests/swarm/tick_scenarios/test_characterisation.py": SCENARIO,
+        },
+    }
+    for side, files in trees.items():
+        shared = {
+            "tests/__init__.py": "",
+            "tests/swarm/__init__.py": "",
+            "tests/swarm/tick_scenarios/goldens.json": '{"tick/one": {}}',
+        }
+        for name, text in (shared | files).items():
+            path = workspace / side / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+    env = {name: value for name, value in os.environ.items() if not name.startswith(("PYTEST_", "PYTHON", "TICK_"))}
+    return subprocess.run(
+        ["bash", str(ROOT / "tests/swarm/tick_equivalence.sh")],
+        cwd=workspace,
+        env=env | {"PATH": f"{Path(sys.executable).parent}:{os.environ['PATH']}"},
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
+
+
+@pytest.mark.feature("tick-equivalence-replays-head-helpers")
+def test_a_scenario_whose_helper_the_base_lacks_is_replayed(tmp_path: Path) -> None:
+    replay = replay_two_trees(tmp_path, "reap")
+    assert replay.returncode == 0, replay.stdout
+    assert (tmp_path / "tick-evidence/base/one-tick.json").read_text() == "reap\n"
+
+
+@pytest.mark.feature("tick-equivalence-replays-head-helpers")
+def test_a_planted_difference_turns_the_replay_red_when_the_base_lacks_the_helper(tmp_path: Path) -> None:
+    replay = replay_two_trees(tmp_path, "keep")
+    assert replay.returncode == 1, replay.stdout
+    assert "-reap\n+keep\n" in replay.stdout
+
+
+@pytest.mark.feature("tick-equivalence-replays-head-helpers")
+def test_the_pages_name_the_daily_run_on_the_batch_pool() -> None:
+    timing = (ROOT / "docs/ci-timing.md").read_text()
+    [row] = [line for line in timing.splitlines() if line.startswith("| `tick-equivalence.yml` |")]
+    page = (ROOT / "docs/reference/tick-pattern-gate.md").read_text()
+    section = page.partition("#### When it runs\n")[2].partition("\n### ")[0]
+    assert "daily" in row and "batch pool" in row
+    [entry] = workflow("tick-equivalence")[True]["schedule"]
+    minute, hour, *_ = entry["cron"].split()
+    assert f"Once a day at {int(hour):02}:{int(minute):02} UTC" in section and "batch pool" in section
+    assert "Only by hand" not in section
 
 
 def test_tick_equivalence_holds_every_scenario_step_to_its_floor_unconditionally() -> None:

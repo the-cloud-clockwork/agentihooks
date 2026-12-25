@@ -28,9 +28,9 @@ class Rig:
     """One independent fixture: its own fake Redis server, fake clock and fake Pod source."""
 
     def __init__(self, patch, data, pods):
-        import fakeredis
+        from tests.store_double import StoreDouble
 
-        self.store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+        self.store = RedisStore(StoreDouble())
         self.store.create(SwarmConfig(data["swarm"], "agentihooks", 1, 0))
         self.clock = [1000]
         patch.setattr("time.time", lambda: self.clock[0] / 1000)

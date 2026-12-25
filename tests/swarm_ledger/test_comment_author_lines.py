@@ -70,6 +70,7 @@ def lines(browser):
         tab.close()
 
 
+@pytest.mark.browser
 def test_operator_entries_carry_blue_and_agent_entries_carry_red_in_every_thread(browser):
     seen = lines(browser)
     assert seen["blue"] != seen["red"]

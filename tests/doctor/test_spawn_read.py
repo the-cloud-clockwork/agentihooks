@@ -9,13 +9,12 @@ from tests.helpers import store_seed
 
 
 def test_spawn_reader_is_read_only_and_uses_the_swarm_target(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     fixture = load("spawns")
     slug = fixture["slug"]
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(slug, "/repo", 1, 0))
     for harness, count in fixture["spawns"].items():
         for _ in range(count):
@@ -67,11 +66,10 @@ def test_spawn_reader_is_read_only_and_uses_the_swarm_target(monkeypatch):
     [FileNotFoundError(2, "No such file or directory", "journalctl"), subprocess.CalledProcessError(1, "journalctl")],
 )
 def test_spawn_reader_refuses_when_the_tick_journal_cannot_be_read(failure):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "/repo", 1, 0))
 
     def journal(argv, **kwargs):
@@ -82,11 +80,10 @@ def test_spawn_reader_refuses_when_the_tick_journal_cannot_be_read(failure):
 
 
 def test_spawn_reader_passes_an_explicit_upper_journal_bound(monkeypatch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     before = store.export("sw")
 
@@ -122,11 +119,10 @@ def test_spawn_reader_passes_an_explicit_upper_journal_bound(monkeypatch):
 
 
 def test_spawn_reader_keeps_capacity_beside_its_refusal():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     capacity = {
         "harness": "claude",

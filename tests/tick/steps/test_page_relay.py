@@ -1,8 +1,6 @@
 """The page relay tick step shows the operator's pending items from this swarm on the ledger page and closes them,
 reading only the pending items however many closed items the operator's inbox holds."""
 
-from typing import Any
-
 import pytest
 
 from scripts.inbox.store import InboxStore, Item, close_reason
@@ -36,9 +34,9 @@ class Page:
 
 def swarm() -> RedisStore:
     """A swarm sw with two engineers, a ci agent and a seated master, on its own fake Redis."""
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 1))
     for name, lane, pane in (("sw-eng-1", "eng", "p1"), ("sw-eng-2", "eng", "p2"), ("sw-ci-1", "ci", "p3")):
         store.put_agent(SLUG, AgentRecord(name, lane, "t", pane_id=pane))
@@ -125,8 +123,6 @@ def relay_trips(closed: int) -> tuple[int, int, list[str]]:
     """Relay two pending items, from a swarm agent and from a departed name of this swarm, next to ``closed`` closed
     items, with the pending index built before the first send as on a live swarm, answering the count shown, the Redis
     round trips of the relay and the texts posted."""
-    from redis.client import Pipeline
-
     store = swarm()
     box = InboxStore(store.redis)
     box.pending_items("operator")
@@ -137,22 +133,9 @@ def relay_trips(closed: int) -> tuple[int, int, list[str]]:
     box.send(store.names.next(SLUG, "eng"), "operator", "the docs are merged")
     agents = store.agents(SLUG)
     page = Page()
-    trips: list[str] = []
-    direct, batched = store.redis.execute_command, Pipeline.execute
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        trips.append(str(args[0]))
-        return direct(*args, **kwargs)
-
-    def pipeline(pipe: Any, *args: Any, **kwargs: Any) -> Any:
-        trips.append("pipeline")
-        return batched(pipe, *args, **kwargs)
-
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(store.redis, "execute_command", command)
-        patch.setattr(Pipeline, "execute", pipeline)
-        shown = delivery.relay_to_page(box, SLUG, agents, page)
-    return shown, len(trips), [text for _, _, _, text in page.posts]
+    before = store.redis.server.requests
+    shown = delivery.relay_to_page(box, SLUG, agents, page)
+    return shown, store.redis.server.requests - before, [text for _, _, _, text in page.posts]
 
 
 @pytest.mark.feature("swarm-tick-host-page-relay")

@@ -14,7 +14,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
 from scripts.tick.step import Lane
 from scripts.tick.steps import CallStep, hook_domains
-from scripts.tick.steps.host import Get, held
+from scripts.tick.steps.host import Get, held, resumed
 
 
 def _focus_id_push(cli: Any, get: Get) -> list[str]:
@@ -52,13 +52,11 @@ def _resume_focus_id_push(
 ) -> list[str]:
     live = {agent.name: agent for agent in agents if agent.state not in TERMINAL_STATES}
     lines: list[str] = []
-    for _ in range(len(pending.recipients)):
-        deadline.live()
-        name = pending.recipients.pop(0)
-        if not _keep(tools, deadline, pending, off):
-            return lines
+    while _keep(tools, deadline, pending, off) and pending.recipients:
+        name = pending.recipients[0]
         if name in live:
             lines.extend(focus_push.push(tools.inbox, deadline, [live[name]], pending.found, pending.at))
+        pending.recipients.pop(0)
     return lines
 
 
@@ -86,7 +84,7 @@ registry.register(
     CallStep(
         "focus id push",
         "wrapper phases",
-        held(_focus_id_push),
+        held(resumed("focus id push", _focus_id_push)),
         needs=frozenset(),
         reads=hook_domains("doc"),
         writes=frozenset(),

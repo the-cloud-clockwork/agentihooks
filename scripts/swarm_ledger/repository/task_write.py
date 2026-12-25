@@ -6,7 +6,7 @@ from typing import Any
 
 import ledger_priorities  # pyright: ignore[reportMissingImports]
 
-from scripts.swarm_ledger import ledger_enhancement, ports, request_metrics
+from scripts.swarm_ledger import request_metrics
 
 from . import mutation, outbox, refresh
 from .entry import thawed
@@ -153,7 +153,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
     from . import hierarchy
 
     extra: list[list[Any]] = [["freezes"]]
-    linked = [name for name in (task.get("enhances"), task.get("merged_into")) if name]
+    linked = [task["merged_into"]] if task.get("merged_into") else []
     for name in linked:
         parts = task_parts(name)
         extra.append(parts)
@@ -189,10 +189,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     if task is None or not admitted(connection, slug, state, task, op):
         return None
     response_keys = tuple(state)
-    assigning = ledger_enhancement.assigning(task, op["fields"])
-    if assigning and ports.swarm().claim_hold.grading({**task, "state": "open"}):
-        return None
-    if assigning:
+    if op["fields"].get("claimed_by") or op["fields"].get("state") == "claimed" != task.get("state"):
         parts = (*parts, *claim_context(connection, slug, rows, task))
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]

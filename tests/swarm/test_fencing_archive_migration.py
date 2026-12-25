@@ -4,14 +4,15 @@ from typing import Any
 
 import pytest
 
+from tests.swarm.external_archive import externalize
+
 
 @pytest.fixture
 def store() -> Any:
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     return result
 
@@ -24,7 +25,7 @@ def test_migration_moves_history_outside_fenced_writes(store: Any) -> None:
     before = fencing._states(store).get("fixture")
     assert len(before.value) > 8_000_000
 
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
 
     entry = fencing._states(store).get("fixture")
     assert len(entry.value) < 1_000_000
@@ -35,25 +36,12 @@ def test_migration_moves_history_outside_fenced_writes(store: Any) -> None:
     assert fencing.read(store, "fixture")["epoch"] == 1
 
 
-def test_migration_requires_the_reader_rollout(store: Any) -> None:
-    from scripts.swarm import fencing
-    from scripts.swarm.store import SwarmError
-
-    fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    before = fencing._states(store).get("fixture")
-    with pytest.raises(SwarmError) as caught:
-        fencing.migrate_archive(store, "fixture")
-    assert str(caught.value) == "upgrade every live fencing writer before migrating the archive"
-    assert fencing._states(store).get("fixture") == before
-    assert "archive_ref" not in json.loads(before.value)
-
-
 def test_migrated_generic_writes_never_load_history(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events.redis_state import RedisStateStore
     from scripts.swarm import fencing
 
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     original = RedisStateStore.get
 
     def current_only(self: Any, key: str) -> Any:
@@ -69,7 +57,7 @@ def test_inline_overlay_is_preserved_after_external_migration(store: Any) -> Non
     from scripts.swarm import fencing
 
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     states = fencing._states(store)
     entry = states.get("fixture")
     inline = json.loads(entry.value)
@@ -91,7 +79,7 @@ def test_historical_execution_readers_and_pane_restore_survive_migration(store: 
     records = registry.records("fixture")
     occupants = registry.occupants("fixture")
     agents = registry.agents("fixture")
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     assert registry.records("fixture") == records
     assert registry.occupants("fixture") == occupants
     assert registry.agents("fixture") == agents
@@ -117,13 +105,13 @@ def test_historical_execution_readers_and_pane_restore_survive_migration(store: 
 
 
 def test_archived_name_cannot_start_in_another_seat(store: Any) -> None:
-    from scripts.swarm import execution, fencing
+    from scripts.swarm import execution
     from scripts.swarm.store import AgentRecord, SwarmError
     from tests.swarm.test_execution_archive import history
 
     first, _, _, _ = history(store)
     store.execution_registry.archive("fixture")
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     candidate = AgentRecord(first.name, "eng", "task", seat="eng-3@fixture")
     with pytest.raises(SwarmError) as caught:
         execution.ExecutionRegistry(store).start("fixture", candidate, "")
@@ -133,7 +121,7 @@ def test_archived_name_cannot_start_in_another_seat(store: Any) -> None:
 def test_empty_archive_and_snapshots_round_trip(store: Any) -> None:
     from scripts.swarm import fencing
 
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     empty = fencing.read(store, "fixture")
     assert empty["archive"] == {}
     fencing.change_with_archive(store, "fixture", empty, lambda doc: doc["archive"].update({"old": {"name": "old"}}))
@@ -164,7 +152,7 @@ def test_self_contained_snapshot_restores_without_source_chunks(store: Any) -> N
     from scripts.swarm import fencing
 
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     saved = fencing.read(store, "fixture")
     store.redis.flushdb()
     fencing.replace(store, "fixture", saved)
@@ -179,7 +167,7 @@ def test_archive_chunks_retain_only_changes(store: Any) -> None:
 
     rows = {str(index): {"name": str(index), "payload": "x" * 2048} for index in range(130)}
     fencing.write(store, "fixture", lambda doc: doc["archive"].update(rows))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     initial = fencing.read(store, "fixture")
     original = initial["archive_ref"]
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"new": {"name": "new"}}))
@@ -206,13 +194,12 @@ def test_archive_chunks_retain_only_changes(store: Any) -> None:
 
 def test_active_updates_and_idle_archive_pass_never_load_history(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events.redis_state import RedisStateStore
-    from scripts.swarm import fencing
     from tests.swarm.test_execution_archive import history
 
     first, second, third, other = history(store)
     registry = store.execution_registry
     registry.archive("fixture")
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     original = RedisStateStore.get
 
     def current_only(self: Any, key: str) -> Any:
@@ -243,34 +230,9 @@ def test_cas_retry_never_publishes_uncommitted_archive_chunks(store: Any, monkey
         return original(self, key, value, revision)
 
     monkeypatch.setattr(RedisStateStore, "update", conflict_once)
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     assert len(attempts) == 1
     assert fencing.read(store, "fixture")["archive"] == before["archive"]
-    assert json.loads(fencing._states(store).get("fixture").value)["archive"] == {}
-
-
-def test_migration_command_requires_confirmation_before_connecting(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from scripts.swarm import archive_migration
-
-    def refused() -> None:
-        pytest.fail("migration connected before writer rollout confirmation")
-
-    monkeypatch.setattr(archive_migration.store, "connect", refused)
-    with pytest.raises(SystemExit) as caught:
-        archive_migration.main(["fixture"])
-    assert caught.value.code == 2
-    assert capsys.readouterr().err.endswith("error: upgrade every live fencing writer before migrating the archive\n")
-
-
-def test_migration_command_runs_the_explicit_migration(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import archive_migration, fencing
-
-    monkeypatch.setattr(archive_migration.store, "connect", lambda: store)
-    fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    archive_migration.main(["fixture", "--writers-upgraded"])
-    assert fencing.read(store, "fixture")["archive"] == {"old": {"name": "old"}}
     assert json.loads(fencing._states(store).get("fixture").value)["archive"] == {}
 
 
@@ -278,11 +240,11 @@ def test_repeating_migration_does_not_write_more_chunks(store: Any) -> None:
     from scripts.swarm import fencing
 
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     states = fencing._states(store)
     before = states.get("fixture")
     assert json.loads(before.value)["archive_ref"].startswith("fixture:archive:")
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     assert states.get("fixture") == before
 
 
@@ -307,26 +269,14 @@ def test_failed_chunk_persistence_never_removes_inline_history(
 
     monkeypatch.setattr(RedisStateStore, "create", refused)
     with pytest.raises(StateConflict, match="archive persistence refused"):
-        fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+        externalize(store, "fixture")
     assert fencing.read(store, "fixture") == before
-
-
-def test_migration_module_help_is_safe_before_connecting(capsys: pytest.CaptureFixture[str]) -> None:
-    from scripts.swarm import archive_migration
-
-    with pytest.raises(SystemExit) as caught:
-        archive_migration.main(["--help"])
-    assert caught.value.code == 0
-    output = capsys.readouterr().out
-    assert "\nMigrate execution history after the fencing reader rollout\n" in output
-    assert "--writers-upgraded" in output
-    assert "slug" in output
 
 
 def test_registry_history_callback_preserves_chunk_namespace(store: Any) -> None:
     from scripts.swarm import execution, fencing
 
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     registry = execution.ExecutionRegistry(store)
     registry._fenced("fixture", lambda doc: doc["archive"].update({"old": {"name": "old"}}), history=True)
     raw = json.loads(fencing._states(store).get("fixture").value)
@@ -357,7 +307,7 @@ def test_fenced_execution_readers_find_externalized_history(store: Any) -> None:
 
     first, _, _, _ = history(store)
     store.execution_registry.archive("fixture")
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     expected = store.execution("fixture", first.execution_id)
     authority = TaskAuthority(store, SimpleNamespace(slug="fixture"), None)  # pyright: ignore[reportArgumentType]
     journal = OperationJournal(store)
@@ -385,7 +335,7 @@ def test_execution_row_prefers_current_then_inline_then_external(store: Any) -> 
     from scripts.swarm import fencing
 
     fencing.write(store, "fixture", lambda doc: doc["archive"].update({"old": {"name": "external"}}))
-    fencing.migrate_archive(store, "fixture", writers_upgraded=True)
+    externalize(store, "fixture")
     doc = fencing._decode(fencing._states(store).get("fixture").value)
     assert fencing.execution_row(store, doc, "old") == {"name": "external"}
     doc["archive"]["old"] = {"name": "inline"}

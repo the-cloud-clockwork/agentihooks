@@ -45,9 +45,8 @@ CLOSING_LANE = "closing"
 CLOSING_S = 30.0
 LATER_GRACE_S = 1.0
 LIMITS = {"herdr": 6, "github": 4}
-RESERVE_SHARES: Mapping[str, float] = MappingProxyType({"spawn": 1 / 3})
-SPAWN_RESERVE_S = CRITICAL_S * RESERVE_SHARES["spawn"]
-RESERVES: Mapping[str, float] = MappingProxyType({"spawn": SPAWN_RESERVE_S})
+RESERVE_SHARES: Mapping[str, float] = MappingProxyType({"dispatch seat": 1 / 20})
+RESERVES: Mapping[str, float] = MappingProxyType({name: share * CRITICAL_S for name, share in RESERVE_SHARES.items()})
 
 _GATES = {name: BoundedSemaphore(cap) for name, cap in LIMITS.items()}
 

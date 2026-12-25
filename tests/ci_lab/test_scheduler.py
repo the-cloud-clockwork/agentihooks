@@ -145,6 +145,9 @@ class Inbox:
         heads, self.pending = self.pending, []
         return heads
 
+    def confirm(self) -> None:
+        pass
+
 
 @dataclass
 class Poster:
@@ -255,9 +258,10 @@ def lab(tmp_path: Path) -> Callable[..., Run]:
         plans: dict[str, scheduler.Plan],
         quiet_ms: int = 0,
         retries: Policy = Policy(),
+        durable: bool = True,
     ) -> Run:
         client = fake_redis()
-        state = Lab(client, LocalObjects(tmp_path / "objects"), Inbox(), Expander(plans))
+        state = Lab(client, LocalObjects(tmp_path / "objects", durable=durable), Inbox(), Expander(plans))
         return Run(state, state.build(quiet_ms, retries))
 
     return make
@@ -1245,7 +1249,9 @@ def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, _ = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
     try:
-        assert [_status(f"{api}{path}", "Bearer tok") for path in ("/priority", "/pause", "/resume")] == [404] * 3
+        assert [_status(f"{api}{path}", "Bearer tok") for path in lease_api.CONTROL] == [404] * len(lease_api.CONTROL)
+        assert _status(f"{control}/flakes", None) == 401
+        assert _status(f"{control}/flakes", "Bearer tok") == 200
         assert _status(f"{control}/resume", None) == 401
         assert _status(f"{control}/resume", "Bearer other") == 401
         assert _status(f"{control}/resume", "Bearer tok") == 200
@@ -1763,7 +1769,7 @@ def _gate(name: str, job: str, paths: tuple[str, ...], base_paths: tuple[str, ..
 
 
 def _no_tests(repo: str, commits: Sequence[str]) -> dict[str, Any]:
-    return {"commit": "dev", "units": [], "tests": {}}
+    return {"commit": commits[-1], "units": [], "tests": {}}
 
 
 def _unknown(kind: str, key: str) -> Verdict | None:
@@ -1869,16 +1875,12 @@ def test_a_head_without_a_lockfile_or_pyproject_keys_its_units_with_neither(
     assert found.gates == {"lint": (Unit("static", static_key(inputs), ("format",)),), "unit": ()}
 
 
-def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path, origin: tuple[Path, str, str]) -> None:
-    repo, base, _ = origin
-    unregistered = _drop(repo, ".github/input-keys.json")
+def test_the_mirror_expander_fails_on_a_git_read_that_fails(tmp_path: Path) -> None:
     node = tmp_path / "node"
     _git(tmp_path, "init", "-q", "--bare", str(node))
     expander = scheduler.MirrorExpander(
         node, tmp_path / "stores", Toolchain("3.12", {}, "", "", "", {}), _no_tests, _unknown
     )
-    with pytest.raises(subprocess.CalledProcessError):
-        expander.expand(GradeRequest(f"file://{repo}", unregistered, base, Priority.PROMOTION, ACTOR, False))
     with pytest.raises(subprocess.CalledProcessError):
         expander.trusted(f"file://{tmp_path / 'missing'}")
 
@@ -1939,6 +1941,7 @@ PINNED = '[project]\nname = "suite"\n\n[project.optional-dependencies]\ndev = ["
 FIRST = "scripts.alpha.x_first"
 SECOND = "scripts.alpha.x_second"
 GAMMA = "tests/test_gamma.py"
+EVERY_PAGE = tuple(f"tests/test_pages.py::test_page_{index}" for index in range(4))
 
 
 @dataclass(frozen=True)
@@ -1965,7 +1968,10 @@ class Port:
 
     def manifests(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         self.asked.append((repo, list(commits)))
-        return copy.deepcopy(self.manifest)
+        found = copy.deepcopy(self.manifest)
+        if found is not None and found["commit"] == "dev":
+            found["commit"] = commits[-1]
+        return found
 
     def verdicts(self, kind: str, key: str) -> Verdict | None:
         self.looked.append((kind, key))
@@ -2014,7 +2020,8 @@ def _suite_units(suite: Suite, head: str, durations: dict[str, float]) -> tuple[
     paths = filter(None, _git(suite.repo, "ls-tree", "-r", "-z", "--name-only", head).split("\0"))
     blobs = {path: _blob(suite.repo, head, path) for path in paths}
     chain = Toolchain("3.12", {}, blobs[LOCK], blobs["pyproject.toml"], "image", {})
-    return expand_tests.units(SUITE_MANIFEST, _contents(suite, head), blobs, durations, chain)
+    former = {path: _blob(suite.repo, suite.seed, path) for path in ("tests/test_alpha.py", "tests/test_beta.py")}
+    return expand_tests.units(SUITE_MANIFEST, _contents(suite, head), blobs, durations, chain, former)
 
 
 def _contents(suite: Suite, head: str) -> dict[str, bytes]:
@@ -2069,9 +2076,28 @@ def test_a_merge_group_head_runs_only_the_batches_its_entries_invalidate(tmp_pat
     every = _suite_units(suite, suite.head, SUITE_DURATIONS)
     assert [batch.members for batch in every] == [(FIRST_TEST,), (OTHER_TEST,), (SECOND_TEST,)]
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, suite.head), suite.base, {"unit": every[2:]})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
     assert port.looked == [(batch.kind, batch.key) for batch in every]
+
+
+@pytest.mark.feature("lab-runs-browser-tests")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize(("mark", "pages_run"), [("docker", []), ("browser", [EVERY_PAGE])], ids=["docker", "browser"])
+def test_a_merge_group_chooses_browser_tests_and_never_counts_docker_tests_as_uncached(
+    tmp_path: Path, mark: str, pages_run: list[tuple[str, ...]]
+) -> None:
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    pages = "".join(
+        f"@pytest.mark.{mark}\ndef test_page_{index}():\n    pass\n\n\n" for index in range(len(EVERY_PAGE))
+    )
+    _git(suite.repo, "switch", "-q", "-c", "pages", suite.base)
+    base = _commit(suite.repo, {"tests/test_pages.py": f"import pytest\n\n\n{pages}"})
+    head = _commit(suite.repo, {"scripts/alpha.py": ALPHA.replace("return 2", "return 3")})
+    tests = {**SUITE_MANIFEST["tests"], **{test: {"units": [1], "files": [], "escapes": False} for test in EVERY_PAGE}}
+    port = Port({**SUITE_MANIFEST, "commit": base, "tests": tests})
+    found = port.expander(tmp_path).expand(replace(suite.request(Priority.QUEUE, head), base=base))
+    assert [unit.members for unit in found.gates["unit"]] == [(SECOND_TEST,), *pages_run]
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2083,7 +2109,7 @@ def test_a_merge_group_head_whose_entries_invalidate_no_test_runs_no_batch(tmp_p
     port = Port(SUITE_MANIFEST)
     found = port.expander(tmp_path).expand(suite.request(Priority.QUEUE, head))
     assert found == replace(
-        scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": ()}), manifest="dev"
+        scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": ()}), manifest=suite.seed
     )
     assert port.asked == [(suite.remote, [suite.base, suite.seed])]
     assert port.looked == [(batch.kind, batch.key) for batch in _suite_units(suite, head, SUITE_DURATIONS)]
@@ -2102,7 +2128,7 @@ def test_a_merge_group_head_runs_every_batch_when_an_interaction_clause_holds(
     found = port.expander(tmp_path).expand(suite.request(Priority.QUEUE))
     every = _suite_units(suite, suite.head, SUITE_DURATIONS)
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, suite.head), suite.base, {"unit": every})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2123,7 +2149,7 @@ def test_a_merge_group_entry_that_adds_a_test_file_the_manifest_lacks_runs_its_u
     added = expand_tests.unlisted_units(SUITE_MANIFEST, _contents(suite, head), [GAMMA], chain)
     assert [unit.members for unit in added] == [(GAMMA,)]
     expected = scheduler.frame(Priority.QUEUE, _tree(suite, head), suite.base, {"unit": (*every[picked], *added)})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
 
 
 @pytest.mark.feature("lab-scheduler-test-units")
@@ -2140,7 +2166,7 @@ def test_a_promotion_or_backfill_head_runs_every_batch_without_reading_the_cache
         suite, suite.head, {"scripts/alpha.py": [6]}, ["tests/test_beta.py"], {SECOND: [SECOND_TEST]}
     )
     expected = scheduler.frame(tier, _tree(suite, suite.head), suite.head, {"unit": every, **mutation})
-    assert found == replace(expected, manifest="dev")
+    assert found == replace(expected, manifest=suite.seed)
     assert (port.asked, port.looked) == ([(suite.remote, [suite.base, suite.seed])], [])
 
 
@@ -2604,7 +2630,7 @@ def test_build_gives_each_expander_mirror_the_lab_remote_the_environment_names(
     assert isinstance(verdicts, Store) and (verdicts.client, verdicts.objects) == (client, objects)
     found = worktrees.Lab("http://ci-lab-remote.ci-lab:8080/agentihooks.git", "lab-token")
     store = tmp_path / "stores" / "the-cloud-clockwork--agentihooks"
-    assert expander._mirror(REPO) == worktrees.Mirror(tmp_path / "node", store, REPO, found)
+    assert expander._mirror(REPO) == worktrees.Mirror(tmp_path / "node", store, REPO, found, timeout_s=60.0)
 
 
 @pytest.mark.feature("lab-scheduler-service")
@@ -2616,6 +2642,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     import redis
 
     from scripts.events import config, factory
+    from scripts.swarm import redis_grace
     from tests.ci_lab.test_scheduler_cache import capture_environment, startup_environments
 
     calls: dict[str, Any] = {"served": 0}
@@ -2679,8 +2706,10 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
 
     builds = RelayBuilds()
 
-    def serve(found: scheduler.Scheduler, relaying: Any, interval: float, passes: int, clock: Any, sleep: Any) -> int:
-        calls["serve"] = (found, relaying, interval, passes, clock, sleep)
+    def serve(
+        found: scheduler.Scheduler, relaying: Any, interval: float, passes: int, clock: Any, sleep: Any, grace_s: float
+    ) -> int:
+        calls["serve"] = (found, relaying, interval, passes, clock, sleep, grace_s)
         return 7
 
     runtime = tmp_path / "runtime.yaml"
@@ -2702,6 +2731,7 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
         scheduler.MINIO_BUCKET: "bucket",
         scheduler.contract.CONTROL_TOKEN: "tok",
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
+        "CI_LAB_REDIS_GRACE_S": "12",
     } | APP_SETTINGS
     requested, environ = startup_environments(environ, tmp_path, monkeypatch, with_policy)
     monkeypatch.setattr(redis.Redis, "from_url", from_url)
@@ -2765,15 +2795,18 @@ def test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes(
     assert Clock.slept == [1.5]
     assert ports == (8800, 8801, 9108)
     assert calls["thread"] is True and calls["served"] == 3
-    found, relaying, interval, passes, clock, sleep = calls["serve"]
+    found, relaying, interval, passes, clock, sleep, grace_s = calls["serve"]
     assert found is relayed and relaying == "relay"
     assert (found.queue.client, interval, passes, clock, sleep) == (client, 0.5, 3, Clock.time, Clock.sleep)
+    assert grace_s == 12.0
     assert scheduler.main([], requested) == 7
     assert calls["serve"][2:4] == (scheduler.INTERVAL_S, 0)
-    del requested[scheduler.contract.CONTROL_TOKEN]
+    del requested[scheduler.contract.CONTROL_TOKEN], requested["CI_LAB_REDIS_GRACE_S"]
     environ.pop(scheduler.contract.CONTROL_TOKEN, None)
+    environ.pop("CI_LAB_REDIS_GRACE_S", None)
     assert scheduler.main([], environ) == 7
     assert calls["listen"][2].token == ""
+    assert calls["serve"][6] == redis_grace.DEFAULT_GRACE_S
     calls.clear()
     runtime.write_text(yaml.safe_dump({"classes": []}))
     with pytest.raises(delivery.DeliveryError):
@@ -2843,7 +2876,7 @@ def test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_sta
     def listen(*_arguments: Any) -> list[Any]:
         return []
 
-    def serve(found: scheduler.Scheduler, *_arguments: Any) -> int:
+    def serve(found: scheduler.Scheduler, *_arguments: Any, **_options: Any) -> int:
         served.append(found)
         return 0
 

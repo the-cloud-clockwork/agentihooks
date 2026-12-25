@@ -149,20 +149,15 @@ def test_hive_image_can_install_agentihooks_from_the_local_build_context():
         assert f"!{source}" in allowed or f"!{source}/" in allowed, source
 
 
-def test_kind_proof_builds_the_checkout_and_reuses_layers_without_skipping_the_pods() -> None:
+def test_kind_proof_builds_the_checkout_without_stored_layers_and_always_runs_the_pods() -> None:
     hive = builds()[1]
     assert "--build-arg AGENTIHOOKS_SOURCE=local" in hive
-    assert '"${hive_layers[@]}"' in hive
     proof = PROOF.read_text()
-    assert '--cache-from "type=local,src=$HIVE_LAYER_CACHE"' in proof
-    assert '--cache-to "type=local,dest=$HIVE_LAYER_CACHE.next,mode=max,compression=uncompressed"' in proof
+    assert "--cache-from" not in proof
+    assert "--cache-to" not in proof
     steps = hive_jobs()["kind"]["steps"]
-    restore = next(step for step in steps if step.get("uses") == "actions/cache/restore@v4")
-    save = next(step for step in steps if step.get("uses") == "actions/cache/save@v4")
+    assert not [step for step in steps if step.get("uses", "").startswith("actions/cache")]
     build = next(step for step in steps if "kind-proof.sh" in step.get("run", ""))
-    assert restore["with"]["path"] == save["with"]["path"]
-    assert restore["with"]["restore-keys"].startswith("worker-hive-layers-")
-    assert "HIVE_LAYER_CACHE" in build["env"]
     assert "if" not in build
     assert proof.index("in_pod init ") > proof.index("worker_hive_image_build_seconds=")
 
@@ -314,10 +309,30 @@ def test_hive_image_carries_the_pinned_gws_release_checked_by_its_digest() -> No
     assert "RUN tar -xzf /gws.tar.gz -C /usr/local/bin ./gws\n" in stage
     dockerfile = (ROOT / "deploy/worker/Dockerfile").read_text()
     hive = dockerfile[dockerfile.rindex("\nFROM ${WORKER_IMAGE}\n") + 1 :]
-    assert "COPY --link=true --from=gws /usr/local/bin/gws /usr/local/bin/gws\n" in hive
+    program = "--chown=0:0 --chmod=0711 --from=gws /usr/local/bin/gws /usr/local/libexec/gws\n"
+    assert f"COPY --link=true {program}" in hive
+    assert "COPY --link=true --chmod=0755 deploy/worker/gws /usr/local/bin/gws\n" in hive
     assert "    GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND=file \\\n" in hive
     tools = [line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '")]
     assert '&& test "$(gws --version | head -1)" = "gws 0.22.5" ' in tools[0]
+    assert '&& test "$(stat -c "%a %u" /usr/local/libexec/gws)" = "711 0" ' in tools[0]
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize("asks", [True, False])
+def test_the_image_gws_command_runs_through_the_holder_only_inside_a_master_session(tmp_path: Path, asks: bool) -> None:
+    wrapper = (ROOT / "deploy/worker/gws").read_text()
+    for path in ("/opt/venv/bin/python3", "/usr/local/libexec/gws"):
+        fake = tmp_path / Path(path).name
+        fake.write_text(f'#!/usr/bin/env bash\nprintf "%s\\n" "{fake.name}" "$@"\n')
+        fake.chmod(0o755)
+        assert path in wrapper
+        wrapper = wrapper.replace(path, str(fake))
+    env = {"PATH": os.environ["PATH"], **({"AGENTIHOOKS_MASTER_GOOGLE_SOCKET": "fixture"} if asks else {})}
+    ran = subprocess.run(["bash", "-c", wrapper, "gws", "docs", "a b"], env=env, capture_output=True, text=True)
+    holder = ["python3", "-P", "-m", "scripts.hive.master_google", "gws", "--"]
+    assert ran.returncode == 0, ran.stderr
+    assert ran.stdout.splitlines() == [*(holder if asks else ["gws"]), "docs", "a b"]
 
 
 @pytest.mark.feature("image-gh-reads-job-logs")
@@ -531,6 +546,33 @@ def test_the_kind_job_publishes_the_proven_image_on_dev_pushes_after_the_chart_p
     assert "localhost:5001/agentihooks-hive-worker:dev" in publish["run"]
 
 
+@pytest.mark.feature("hives-follow-one-dev-chart")
+def test_the_dev_hive_image_is_kept_per_commit_under_a_development_version_above_the_newest_release(
+    tmp_path: Path,
+) -> None:
+    from packaging.version import Version
+
+    steps = hive_jobs()["kind"]["steps"]
+    publish = next(step for step in steps if step.get("name") == "Publish the proven hive worker image")
+    assert "--tag ghcr.io/the-cloud-clockwork/agentihooks-hive-worker:dev-$GITHUB_SHA " in publish["run"]
+    assert '--build-arg AGENTIHOOKS_VERSION="${AGENTIHOOKS_VERSION:-0.0.0}"' in PROOF.read_text()
+    build = next(step for step in steps if "kind-proof.sh" in step.get("run", ""))
+    script = build["run"].replace("bash deploy/worker/kind-proof.sh", 'printf %s "$AGENTIHOOKS_VERSION"')
+
+    def named(*tags: str) -> subprocess.CompletedProcess[str]:
+        refs = "".join(f"abc\\trefs/tags/{tag}\\n" for tag in tags)
+        git = tmp_path / "git"
+        git.write_text(f"#!/bin/sh\nprintf '{refs}'\n")
+        git.chmod(0o755)
+        env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "GITHUB_RUN_NUMBER": "77"}
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True, text=True, check=False)
+
+    built = Version(named("v2.17.99", "v2.17.1581", "v2.17.1580", "v2.18.0-rc1").stdout)
+    assert built.is_devrelease
+    assert Version("2.17.1581") < built < Version("2.17.1582")
+    assert named().returncode != 0
+
+
 @pytest.mark.parametrize(("installed", "downloads"), [(True, 0), (False, 2)])
 def test_the_kind_job_keeps_the_runner_kind_and_downloads_only_without_one(tmp_path, installed, downloads):
     step = next(step for step in hive_jobs()["kind"]["steps"] if step.get("name") == "Install kind")
@@ -561,7 +603,7 @@ def test_a_release_builds_the_hive_worker_on_its_released_worker_and_lets_the_sc
     jobs = carried(yaml.safe_load((ROOT / ".github/workflows/swarm-node-image.yml").read_text()))["jobs"]
     hive = jobs["hive"]
     assert hive["if"] == "github.event_name == 'release'"
-    assert hive["needs"] == "image"
+    assert hive["needs"] == "release"
     assert "latest" not in jobs["image"].get("outputs", {})
     assert hive["env"]["IMAGE"] == "ghcr.io/the-cloud-clockwork/agentihooks-hive-worker"
     steps = {step.get("name", step.get("uses")): step for step in hive["steps"]}
@@ -670,6 +712,43 @@ def test_an_unpublished_hive_release_builds_proves_and_pushes_release_before_its
         "docker buildx imagetools create --tag registry/hive:release registry/hive:abc123",
         "docker buildx imagetools create --tag registry/hive:2.1.7 registry/hive:abc123",
     ]
+
+
+@pytest.mark.feature("hive-image-one-version-record")
+@pytest.mark.parametrize("proof", ["kind", "release"])
+@pytest.mark.parametrize(
+    ("records", "accepted"),
+    [(("2.1.7",), True), (("0.0.0", "2.1.7"), False), (("0.0.0",), False), ((), False)],
+)
+def test_each_hive_image_build_accepts_only_the_record_of_its_own_release(
+    tmp_path: Path, proof: str, records: tuple[str, ...], accepted: bool
+) -> None:
+    if proof == "release":
+        checks = release_hive(tmp_path, version="not found")[1][3]
+    else:
+        pod = next(line for line in PROOF.read_text().splitlines() if line.startswith("in_pod tools '"))
+        script = f'in_pod() {{ printf %s "$2"; }}\n{pod}\nwait\n'
+        env = {**os.environ, "AGENTIHOOKS_VERSION": "2.1.7"}
+        checks = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+    packages = "/opt/venv/lib/python3.12/site-packages"
+    check = checks[checks.index(f"cd {packages} ") :]
+    installed = tmp_path / "site-packages"
+    installed.mkdir()
+    for record in records:
+        (installed / f"agentihooks-{record}.dist-info").mkdir()
+    result = subprocess.run(["bash", "-c", check.replace(packages, str(installed))], capture_output=True, text=True)
+    assert (result.returncode == 0) is accepted, result.stderr
+
+
+@pytest.mark.feature("hive-image-one-version-record")
+def test_the_worker_base_removes_its_placeholder_record_in_the_step_that_installs_it() -> None:
+    dockerfile = re.sub(r"\\\n\s*", " ", (ROOT / "docker/swarm-node/Dockerfile").read_text())
+    install = next(line for line in dockerfile.splitlines() if "PRETEND_VERSION_FOR_AGENTIHOOKS=" in line)
+    placeholder = re.search(r"PRETEND_VERSION_FOR_AGENTIHOOKS=(\S+) pip install ", install)
+    assert placeholder is not None
+    record = f"/opt/venv/lib/python3.12/site-packages/agentihooks-{placeholder.group(1)}.dist-info"
+    assert install.endswith(f" && rm -r {record}")
+    assert dockerfile.index(install) < dockerfile.index("worker_image.py manifest ")
 
 
 @pytest.mark.feature("hive-worker-release-tag-moves-on-every-release")

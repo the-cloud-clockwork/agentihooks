@@ -211,7 +211,8 @@ def test_snapshot_after_a_phase_tick_shows_counts_priorities_time_left_and_freez
         ledger.doc["time_left_minutes"] = 0
         ledger.doc["priorities"] = [{"id": "urgent", "item": "tasks/t", "at": NOW + 240_000}]
         ledger.doc["freezes"] = [
-            {"verb": "freeze", "target": "plans/a", "author": "operator", "time": NOW, "reason": "focus elsewhere"},
+            {"verb": "focus", "target": "plans/a", "author": "operator", "time": NOW, "reason": "finish this plan"},
+            {"verb": "freeze", "target": "tasks/t", "author": "operator", "time": NOW, "reason": "stored earlier"},
             {"verb": "focus", "target": "lane:eng", "author": "operator", "time": NOW, "reason": "finish this lane"},
         ]
         metrics_ledger.record(box, "example", NOW + 299_999, ledger)
@@ -231,7 +232,7 @@ def test_snapshot_after_a_phase_tick_shows_counts_priorities_time_left_and_freez
         assert {key: priority[key] for key in PATH} == PATH
         assert next(row["value"] for row in rows if row["measure"] == "time_left") == 0.0
         freezes = [row for row in rows if row["measure"] == "freeze"]
-        assert {(row["item"], row["state"]) for row in freezes} == {("plans/a", "freeze"), ("lane:eng", "focus")}
+        assert {(row["item"], row["state"]) for row in freezes} == {("plans/a", "focus"), ("lane:eng", "focus")}
         assert all(row["value"] == 1.0 for row in freezes)
         assert len({row["event_id"] for row in rows}) == len(rows)
         assert all(row["ledger"] == "example" for row in rows)

@@ -23,7 +23,40 @@ concurrency:
   queue: ${{ github.workflow == 'Hierarchy CPU proof' && 'max' || 'single' }}
 
 jobs:
+  input-key:
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    outputs:
+      hit: ${{ steps.key.outputs.hit }}
+      key: ${{ steps.key.outputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          filter: tree:0
+      - name: Resolve the compared base
+        id: base
+        continue-on-error: true
+        env:
+          BASE: ${{ inputs.base }}
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          [[ -n "$BASE" ]] || BASE="$BEFORE"
+          [[ -n "$BASE" ]] || BASE=$(git merge-base HEAD origin/dev)
+          echo "sha=$BASE" >> "$GITHUB_OUTPUT"
+      - name: Look up a passed cost proof
+        id: key
+        continue-on-error: true
+        if: steps.base.outcome == 'success'
+        uses: ./.github/actions/input-key
+        with:
+          job: hierarchy-cpu
+          base: ${{ steps.base.outputs.sha }}
+
   hierarchy:
+    needs: [input-key]
+    if: ${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
@@ -128,6 +161,8 @@ jobs:
           retention-days: 7
 
   load:
+    needs: [input-key]
+    if: ${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}
     env:
       CONDITIONS_TRUSTED_OWNERS: ${{ github.repository_owner }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
@@ -261,7 +296,7 @@ jobs:
           retention-days: 7
 
   grade:
-    needs: [load, hierarchy]
+    needs: [input-key, load, hierarchy]
     if: ${{ !cancelled() }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
@@ -270,40 +305,46 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: needs.input-key.outputs.hit != 'true'
         with:
           python-version: '3.12'
       - uses: actions/download-artifact@v8.0.2
+        if: needs.input-key.outputs.hit != 'true'
         with:
           pattern: load-pair-*
           path: load-evidence
       - uses: actions/download-artifact@v8.0.2
+        if: needs.input-key.outputs.hit != 'true'
         with:
           pattern: hierarchy-pair-*
           path: hierarchy-evidence
-      - name: Refuse a missing or failed load shard
+      - name: Refuse a missing or failed measurement shard
+        if: needs.input-key.outputs.hit != 'true'
         env:
           LOAD_RESULT: ${{ needs.load.result }}
-        run: '[[ "$LOAD_RESULT" == success ]]'
+          HIERARCHY_RESULT: ${{ needs.hierarchy.result }}
+        run: '[[ "$LOAD_RESULT" == success && "$HIERARCHY_RESULT" == success ]]'
       - name: Grade the median of all five load shard ratios against the recorded bound
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}
         run: python -m tests.ledger_load.median --pairs load-evidence/load-pair-{1,2,3,4,5}
       - name: Fail when the median head over base pair ratio exceeds the widest pair ratio of the recorded same code pairs
+        if: needs.input-key.outputs.hit != 'true'
         run: |
           python -m tests.ledger_load.paired \
             --base load-evidence/load-pair-{1,2,3,4,5}/base.log \
             --head load-evidence/load-pair-{1,2,3,4,5}/head.log \
             --same-code tests/ledger_load/same_code_pairs.json
       - name: Fail when the median of the five shards' runs alone exceeds the absolute budget within the recorded same code tolerance
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}
         run: python -m tests.ledger_load.budget --pairs load-evidence/load-pair-{1,2,3,4,5}
       - name: Fail when hierarchy responses changed or the geometric mean head over base CPU ratio exceeds the margin set from recorded same code runs
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.input-key.outputs.hit != 'true' }}
         run: |
           python -m tests.ledger_load.hierarchy_paired \
             --pairs hierarchy-evidence/hierarchy-pair-{1,2,3,4} \
             --margin "$HIERARCHY_SAME_CODE_MARGIN" --same-code tests/ledger_load/hierarchy_same_code.json
       - name: Report server peak memory
-        if: always()
+        if: ${{ always() && needs.input-key.outputs.hit != 'true' }}
         run: |
           python - <<'PY'
           import json
@@ -312,3 +353,8 @@ jobs:
               rows = [json.loads(line) for line in path.read_text().splitlines() if line.startswith('{')]
               print(json.dumps({'run': f'{path.parent.name}/{path.stem}', 'server_peak_rss_kib': [row['server_peak_rss_kib'] for row in rows if 'server_peak_rss_kib' in row]}))
           PY
+      - name: Save the passed cost inputs
+        if: ${{ success() && needs.input-key.outputs.hit != 'true' && needs.input-key.outputs.key != '' && github.ref == 'refs/heads/dev' }}
+        uses: ./.github/actions/input-key/save
+        with:
+          key: ${{ needs.input-key.outputs.key }}

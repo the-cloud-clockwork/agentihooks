@@ -1,6 +1,7 @@
 import pytest
 
-from scripts.tick import registry
+from scripts.tick import cpu_worker, registry
+from scripts.tick.ports.records import RevisionConflict
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
@@ -44,3 +45,45 @@ def test_quota_notice_uses_its_named_budget(monkeypatch: pytest.MonkeyPatch) -> 
         *(values[key] for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")),
         child,
     )
+
+
+@pytest.mark.feature("quota-step-failure-keeps-the-pass")
+@pytest.mark.parametrize(
+    "failure",
+    [
+        cpu_worker.Expired("quota snapshot deadline ended"),
+        cpu_worker.WorkerTimeout("job quota gave no reply before its deadline"),
+        RevisionConflict("quota placement authority changed"),
+    ],
+)
+def test_a_quota_step_out_of_time_or_overtaken_leaves_the_pass_on_the_stored_decision(
+    failure: Exception, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.tick.steps import DEADLINE, place
+
+    values = {key: object() for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")}
+    values[DEADLINE] = SimpleNamespace(child=Mock())
+    tick = SimpleNamespace(skip_refused=Mock(side_effect=failure))
+
+    actions = getattr(place, "_quota_notice")(tick, values.__getitem__)
+
+    assert actions == ["skipped quota notice: the pass keeps the last stored quota decision"]
+    assert str(failure) in capsys.readouterr().err
+
+
+@pytest.mark.feature("quota-step-failure-keeps-the-pass")
+def test_any_other_quota_step_error_still_ends_on_the_pass() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.tick.steps import DEADLINE, place
+
+    values = {key: object() for key in ("slug", "config", "store", "ledger", "runtime", "now_ms")}
+    values[DEADLINE] = SimpleNamespace(child=Mock())
+    tick = SimpleNamespace(skip_refused=Mock(side_effect=cpu_worker.WorkerError("the worker is closed")))
+
+    with pytest.raises(cpu_worker.WorkerError, match="the worker is closed"):
+        getattr(place, "_quota_notice")(tick, values.__getitem__)

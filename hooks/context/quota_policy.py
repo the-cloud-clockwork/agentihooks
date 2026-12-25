@@ -18,8 +18,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from hooks import state_file
 from hooks.compat import fcntl
 from hooks.config import (
     AGENTIHOOKS_HOME,
@@ -33,6 +34,7 @@ from hooks.config import (
     QUOTA_WARN_5H_PCT,
     QUOTA_WARN_WEEK_PCT,
 )
+from hooks.context import quota_refresh
 
 if TYPE_CHECKING:
     from scripts.claude_quota_balancer import ProbeResult
@@ -41,6 +43,9 @@ if TYPE_CHECKING:
 MIN_ROUTING_LEFT = 5.0
 PUSH_SIGNALS = ["keep pushing", "push to 100", "push until 100", "burn it to 100"]
 RESET_TOLERANCE_S = 600
+LIVE_MASTERS = "live-masters"
+LIVE_MASTERS_KEPT_S = 86_400.0
+SILENT_S = 120.0
 
 
 @dataclass(frozen=True)
@@ -261,7 +266,8 @@ def evaluate(session_id: str) -> Decision | None:
     if five_used < QUOTA_HANDOFF_5H_PCT and week_used < min(floors):
         return None
     gate = reservation.slot_gate(harness, os.environ)
-    ceiling = _own_ceiling(gate, account, reservation.is_master_session(os.environ), master_seat)
+    held = _held(gate, session_id)
+    ceiling = _own_ceiling(held, account, reservation.is_master_session(os.environ), master_seat)
     if primary_ceiling is not None:
         ceiling = primary_ceiling if ceiling is None else min(ceiling, primary_ceiling)
     week_pct = QUOTA_HANDOFF_WEEK_PCT if ceiling is None else min(QUOTA_HANDOFF_WEEK_PCT, ceiling)
@@ -330,6 +336,30 @@ def _own_ceiling(gate: "SlotGate", account: str, master: bool, master_seat: bool
     return 100 - reservation.WORKER_WEEK_LEFT
 
 
+def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
+    """The gate a running worker is judged by. A failed look up of the live masters keeps the accounts of the session's
+    last answered one, for under two minutes from the first failure; from then on, or when the session can keep no
+    state, the gate's own wide hold counts with them."""
+    if not session_id:
+        return gate
+    now = time.time()
+
+    def note(kept: dict[str, Any]) -> None:
+        if gate.answered:
+            kept.clear()
+            kept["accounts"] = sorted(gate.accounts)
+        else:
+            kept.setdefault("silent_since", now)
+
+    state_file.update(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S, note)
+    if gate.answered:
+        return gate
+    kept = state_file.read(LIVE_MASTERS, session_id, LIVE_MASTERS_KEPT_S)
+    last = frozenset[str](kept.get("accounts", ()))
+    waiting = 0 <= now - kept.get("silent_since", -math.inf) < SILENT_S
+    return replace(gate, accounts=last if waiting else gate.accounts | last)
+
+
 def reserved(candidates: list[Candidate], gate: "SlotGate") -> list[Candidate]:
     return [
         replace(c, reserved=True) if c.week_used is not None and gate.closes(c.account, 100 - c.week_used) else c
@@ -360,6 +390,8 @@ def record_push_signal(session_id: str, prompt: str) -> bool:
 def clear_session_state(session_id: str) -> None:
     if session_id:
         _push_path(session_id).unlink(missing_ok=True)
+        state_file.drop(LIVE_MASTERS, session_id)
+    quota_refresh.sweep(time.time())
 
 
 def _pct(value: float) -> str:
@@ -505,6 +537,14 @@ def handed_off_block(session_id: str) -> str | None:
     )
 
 
+def _directive(d: Decision, session_id: str, cwd: str) -> str:
+    """The directive for one decision, kept on record until its quota is refreshed."""
+    week = d.trigger == "week"
+    used, level = (d.week_used, d.week_limit) if week else (d.five_used, QUOTA_HANDOFF_5H_PCT)
+    quota_refresh.told(session_id, {"seven_day" if week else "five_hour": (used, level)}, time.time())
+    return render(d, session_id, cwd)
+
+
 def pretool(session_id: str, tool_name: str, cwd: str) -> tuple[str | None, str | None]:
     """(block_reason, context) for one tool call."""
     blocked = handed_off_block(session_id)
@@ -513,7 +553,7 @@ def pretool(session_id: str, tool_name: str, cwd: str) -> tuple[str | None, str 
     d = evaluate(session_id)
     if d is None or d.action == "push":
         return None, None
-    return None, render(d, session_id, cwd)
+    return None, _directive(d, session_id, cwd)
 
 
 def prompt_context(session_id: str, cwd: str) -> str | None:
@@ -525,11 +565,22 @@ def prompt_context(session_id: str, cwd: str) -> str | None:
         return early_warning(session_id)
     if d.action == "push":
         return f"QUOTA PUSH — {_trigger_text(d)}; the operator said to keep pushing on this account until 100%."
-    return render(d, session_id, cwd)
+    return _directive(d, session_id, cwd)
+
+
+def _claim_path(account: str, window: str) -> Path:
+    return AGENTIHOOKS_HOME / "quota_policy" / "warned" / f"codex-{account}-{window}"
+
+
+def _arm_again(account: str, window: str) -> None:
+    """Drop the claim of a warning whose window is back below its level, once it is older than any reading in use."""
+    path = _claim_path(account, window)
+    if path.exists() and time.time() - path.stat().st_mtime > QUOTA_USAGE_STALE_SEC:
+        path.unlink(missing_ok=True)
 
 
 def _claim_warning(account: str, window: str, reset: float | None) -> bool:
-    path = AGENTIHOOKS_HOME / "quota_policy" / "warned" / f"codex-{account}-{window}"
+    path = _claim_path(account, window)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
@@ -552,7 +603,7 @@ def _warning_text(account: str, window: str, used: float, reset: float | None, h
 
 
 def early_warning(session_id: str) -> str | None:
-    """Warn a Codex session outside a swarm once per account, window and reset."""
+    """Warn a Codex session outside a swarm once per account, window and reset, and again after a refresh."""
     from hooks.context.account_sessions import API_ACCOUNT, agent_pid, session_account
     from scripts.quick.member import explicit_authentication
 
@@ -563,21 +614,21 @@ def early_warning(session_id: str) -> str | None:
     windows = None if os.environ.get("AH_ROUTE_API") else _session_windows(session_id)
     if windows is None:
         return None
-    five_used, week_used, five_reset, week_reset = windows
-    crossed = [
-        (window, used, reset, hard)
-        for window, used, reset, warn, hard in (
-            ("7-day", week_used, week_reset, QUOTA_WARN_WEEK_PCT, QUOTA_HANDOFF_WEEK_PCT),
-            ("5-hour", five_used, five_reset, QUOTA_WARN_5H_PCT, QUOTA_HANDOFF_5H_PCT),
-        )
-        if warn <= used < hard
-    ]
-    if not crossed:
-        return None
     account = session_account(agent_pid())
     if account == API_ACCOUNT:
         return None
-    texts = [_warning_text(account, *row) for row in crossed if _claim_warning(account, row[0], row[2])]
+    five_used, week_used, five_reset, week_reset = windows
+    texts = list[str]()
+    for name, used, reset, warn, hard in (
+        ("seven_day", week_used, week_reset, QUOTA_WARN_WEEK_PCT, QUOTA_HANDOFF_WEEK_PCT),
+        ("five_hour", five_used, five_reset, QUOTA_WARN_5H_PCT, QUOTA_HANDOFF_5H_PCT),
+    ):
+        window = quota_refresh.LABELS[name]
+        if used < warn:
+            _arm_again(account, window)
+        elif used < hard and _claim_warning(account, window, reset):
+            quota_refresh.told(session_id, {name: (used, warn)}, time.time())
+            texts.append(_warning_text(account, window, used, reset, hard))
     return "\n".join(texts) or None
 
 

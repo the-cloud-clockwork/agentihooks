@@ -1,5 +1,6 @@
 import importlib
 import importlib.machinery
+import importlib.resources
 import importlib.util
 import json
 import os
@@ -198,6 +199,27 @@ def test_finder_uses_package_paths_and_skips_non_source_loaders(tmp_path: Path) 
     assert code.find_spec("sys") is None
     (package / "namespace").mkdir()
     assert code.find_spec("namespace", [str(package)]) is None
+
+
+@pytest.mark.feature("ledger-server-package-data")
+def test_a_package_below_the_root_still_reads_its_own_data_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "carries_data"
+    (package / "schemas").mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "schemas" / "draft.json").write_text("{}")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(sys, "meta_path", list(sys.meta_path))
+    server_code.LoadedCode(tmp_path, {}).install()
+    try:
+        imported = importlib.import_module(package.name)
+        assert isinstance(imported.__loader__, server_code.Source)
+        schemas = importlib.resources.files(package.name).joinpath("schemas")
+        assert [entry.name for entry in schemas.iterdir()] == ["draft.json"]
+        assert schemas.joinpath("draft.json").read_text() == "{}"
+    finally:
+        sys.modules.pop(package.name, None)
 
 
 def test_reload_uses_loaded_content_even_when_file_stamp_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,0 +1,10 @@
+{
+  "id": "lab-verdict-joins-the-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fast-dev-checks",
+  "behaviour": "The gate run of dev takes the lab's verdict on the gates the lab grades, and grades all of them itself while the lab is off.",
+  "seam": "scripts.ci_lab_verdict.authority",
+  "tests": [
+    "tests/test_ci_lab_verdict.py::test_the_gate_run_of_dev_reads_the_pull_request_gates_and_none_while_the_lab_is_off"
+  ]
+}

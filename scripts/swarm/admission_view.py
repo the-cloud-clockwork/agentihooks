@@ -6,12 +6,11 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import apply_wait, change_class, claim_hold, fleet_red, freeze, readiness, release_wait
+from scripts.swarm import apply_wait, change_class, fleet_red, freeze, readiness, release_wait
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
 
 NAMES = ("depends_on", "parked_on", "group_members")
-LINKS = ("enhances", "merged_into")
 RUNNING = ("claimed", "pr")
 BRANCH_FIELDS = ("branch", "branch_repo", "pr_url")
 RUNNING_FIELDS = ("state", "claimed_by", "awaiting", "done", "territory", "branch", "branch_repo", "pr_url")
@@ -23,9 +22,6 @@ WAITING_FIELDS = (
     "claimed_by",
     "contract",
     "depends_on",
-    "enhancement",
-    "enhances",
-    "frozen",
     "group_members",
     "hive",
     "kind",
@@ -70,14 +66,11 @@ def claimed(store: Any, slug: str) -> Callable[[str], bool]:
 
 
 def admits(store: RedisStore, slug: str, config: SwarmConfig, rows: dict[str, Any]) -> Callable[[dict[str, Any]], bool]:
-    """The running swarm's release, apply, fleet red and lab checks on one task."""
+    """The running swarm's release, apply and fleet red checks on one task."""
     released = release_wait.checker(config)
     applied: Callable[[dict[str, Any]], bool] = apply_wait.checker(config, rows)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     unshared = fleet_red.checker(fleet_red.saved_reader(store, slug))
-    lab = claim_hold.lab_reason(store, slug, freeze.fix_phase(config))
-    return lambda task: (
-        config.state == "running" and released(task) and applied(task) and unshared(task) and not lab(task)
-    )
+    return lambda task: config.state == "running" and released(task) and applied(task) and unshared(task)
 
 
 def verdict(found: dict[str, Any] | None, task_id: str) -> str:
@@ -98,9 +91,9 @@ def withdrawal(event: Any, view: View) -> str:
 
 
 def named(rows: list[dict[str, Any]]) -> set[str]:
-    """The ids the rows' dependencies, parks, group members, enhancement target and merge target name."""
+    """The ids the rows' dependencies, parks, group members and merge target name."""
     listed = {str(each) for row in rows for key in NAMES for each in row.get(key) or ()}
-    return listed | {str(row[key]) for row in rows for key in LINKS if row.get(key)}
+    return listed | {str(row["merged_into"]) for row in rows if row.get("merged_into")}
 
 
 class Narrow:
@@ -140,7 +133,7 @@ class Narrow:
     def waiting(self, slug: str, capabilities: Callable[[], Iterable[str]]) -> int:
         """The swarm's open tasks only the root hive takes and can place that its claim gate, read once for all
         of them, would let start now. The swarm's own checks, one of which may ask GitHub for the release tags, judge
-        only the tasks that gate lets start."""
+        only the tasks that gate lets start, and the store is asked who holds only the ones those checks pass."""
         pinned: list[dict[str, Any]] = self._ledger.tasks_where(
             slug, states=("open",), pinned=True, fields=WAITING_FIELDS
         )
@@ -155,12 +148,16 @@ class Narrow:
         def unchecked(task: dict[str, Any]) -> bool:
             return True
 
-        waiting = readiness.root_waiting(replace(snapshot, admits=unchecked), capabilities)
+        def unclaimed(task_id: str) -> bool:
+            return False
+
+        waiting = readiness.root_waiting(replace(snapshot, claimed=unclaimed, admits=unchecked), capabilities)
         if not waiting:
             return 0
         target = f"tasks/{waiting[0]}" if len(waiting) == 1 else f"{focus_check.IDS}:{','.join(waiting)}"
         found = self._ledger.focus_verdicts(slug, target)
-        return sum(not verdict(found, task_id) and checks(rows[task_id]) for task_id in waiting)
+        startable = [task_id for task_id in waiting if not verdict(found, task_id) and checks(rows[task_id])]
+        return sum(not snapshot.claimed(task_id) for task_id in startable)
 
     def branched(self, slug: str, names: Iterable[str]) -> dict[str, dict[str, Any]]:
         """The tasks on any of the branches a continuation may take, cut to the fields its forbidden set reads."""

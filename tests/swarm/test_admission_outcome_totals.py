@@ -8,7 +8,6 @@ import pytest
 from scripts.hive import admission, launch, placement_waits
 from scripts.swarm import controller, metrics_service
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.swarm.tick import ACK_LATER
 from scripts.swarm_v2.runtime.base import Status
 from tests.hive.test_controller_launch import request_for, setup, write_hive  # noqa: F401
 
@@ -18,9 +17,9 @@ CPU_REFUSAL = f"no hive has room: h1 {admission.CPU}: load 3.9 of 4 cpus"
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return store
 
@@ -86,11 +85,14 @@ def test_a_hive_refusal_alone_yields_admission_rows(store: RedisStore) -> None:
 
 
 @pytest.mark.feature("hive-launch-admission-count-once")
-def test_a_hive_launch_counts_admitted_for_its_swarm(setup: SimpleNamespace) -> None:  # noqa: F811
+def test_a_hive_launch_counts_admitted_for_its_swarm(
+    setup: SimpleNamespace,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert isinstance(setup.launcher, launch.HiveLaunch)
+    monkeypatch.setattr(setup.launcher, "wait", setup.launcher.poll)
     write_hive(setup)
     request = request_for(setup)
-    request.task[ACK_LATER] = True
     result = setup.launcher.spawn(request)
     assert result.status is Status.PENDING
     assert setup.store.redis.hgetall(setup.store.key("fixture", placement_waits.TOTALS)) == {

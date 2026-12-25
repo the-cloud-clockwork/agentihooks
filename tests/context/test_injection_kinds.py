@@ -16,7 +16,7 @@ def _record(monkeypatch) -> list:
     return calls
 
 
-def test_inbox_refocus_ledger_and_quota_helpers_tag_their_kind(monkeypatch):
+def test_inbox_refocus_and_quota_helpers_tag_their_kind(monkeypatch):
     from hooks import hook_manager
 
     calls = _record(monkeypatch)
@@ -25,14 +25,11 @@ def test_inbox_refocus_ledger_and_quota_helpers_tag_their_kind(monkeypatch):
     monkeypatch.setattr(hook_manager, "_refocus_blocks", Mock(return_value=["focus"]))
     waiting = Mock(return_value=["wait"])
     monkeypatch.setattr(hook_manager, "_wait_nudge_blocks", waiting)
-    monkeypatch.setattr("hooks.context.ledger_decision.directive", Mock(return_value="decision"))
     monkeypatch.setattr("hooks.context.quota_policy.posttool_context", Mock(return_value="quota"))
 
-    hook_manager._inject_ledger_decision({"session_id": "s"})
     hook_manager._inject_after_tool({"session_id": "s", "cwd": "/w", "tool_name": "Bash"})
 
     assert calls == [
-        (("decision",), {**QUIET, "kind": "alert"}),
         (("mail",), {**QUIET, "kind": "inbox"}),
         (("focus",), {**QUIET, "kind": "refocus"}),
         (("wait",), {**QUIET, "kind": "refocus"}),
@@ -65,7 +62,6 @@ def test_prompt_submit_tags_policy_secret_warning_and_enforcements(monkeypatch):
         "_master_coding",
         "_request_trace_flush",
         "_inject_refocus",
-        "_inject_ledger_decision",
     ):
         monkeypatch.setattr(hook_manager, name, Mock())
     monkeypatch.setattr(hook_manager, "_operator_words", Mock(return_value=False))
@@ -103,14 +99,11 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     ):
         monkeypatch.setattr(config, flag, True)
     monkeypatch.setattr(config, "QUOTA_POLICY_ENABLED", policy)
-    monkeypatch.setattr("hooks.context.quota_usage.QUOTA_USAGE_TOOL_CALLS", 1)
-    monkeypatch.setattr(config, "QUOTA_USAGE_TOOL_CALLS", 1)
     monkeypatch.setattr("hooks.context.quota_policy.pretool", Mock(return_value=(None, "POLICY")))
-    monkeypatch.setattr("hooks.context.quota_usage.quota_banner", Mock(return_value="BANNER"))
+    monkeypatch.setattr("hooks.context.quota_usage.banner_on_change", Mock(return_value="BANNER"))
     monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.tool_memory.inject_memory", Mock())
     monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", Mock(return_value=BRAIN))
     monkeypatch.setattr("hooks.context.broadcast.get_pretool_context", Mock(return_value="  - [CRITICAL] (id:b1) CAST"))
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value="RULES"))
@@ -236,25 +229,6 @@ def test_auto_dev_switch_buffers_when_claude_forces_buffering(monkeypatch, capsy
     assert emitter.drain_blocks() == [("other", "[auto-dev-switch] switched")]
 
 
-def test_runtime_manifesto_buffers_when_claude_forces_buffering(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from hooks import config
-    from hooks.context import ci_manifesto
-    from hooks.targets import emitter
-
-    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
-    emitter.force_buffer(plain=True)
-    monkeypatch.setattr(config, "CI_MANIFESTO_ENABLED", True)
-    monkeypatch.setattr(config, "CI_MANIFESTO_RUNTIME_INJECT", True)
-    monkeypatch.setattr(ci_manifesto, "_build_injection", Mock(return_value="doctrine"))
-
-    ci_manifesto.inject_on_session_start()
-
-    assert capsys.readouterr().out == ""
-    assert emitter.drain_blocks() == [("other", "doctrine")]
-
-
 @pytest.mark.feature("context-once-not-on-cadence")
 def test_the_manifesto_is_never_reinjected_on_prompts() -> None:
     from hooks import config, hook_manager
@@ -263,20 +237,6 @@ def test_the_manifesto_is_never_reinjected_on_prompts() -> None:
     assert not hasattr(ci_manifesto, "maybe_refresh")
     assert not hasattr(hook_manager, "_prompt_ci_manifesto")
     assert not hasattr(config, "CI_MANIFESTO_REFRESH_EVERY")
-
-
-def test_tool_memory_header_and_exact_length_entry(monkeypatch, tmp_path):
-    from hooks import tool_memory
-
-    error = "e" * (tool_memory.ENTRY_CHARS - len("- [2026-10-15 17:10] Bash: "))
-    memory = tmp_path / "memory.ndjson"
-    memory.write_text(json.dumps({"ts": "2026-10-15T17:10:00Z", "tool": "Bash", "error": error}) + "\n")
-    monkeypatch.setattr(tool_memory, "MEMORY_PATH", memory)
-    calls = _record(monkeypatch)
-
-    tool_memory.inject_memory()
-
-    assert calls[0][0][0] == f"TOOL MEMORY: lessons from past sessions\n- [2026-10-15 17:10] Bash: {error}"
 
 
 def test_shorten_keeps_whole_lines_then_whole_characters():
@@ -340,9 +300,9 @@ def test_notice_lists_dropped_and_every_shortened_kind():
 
     first = "x" * 500 + "\n" + "x" * 500
     second = "\n".join("y" * 20 for _ in range(20))
-    out = fit([("alert", first), ("brain", second), ("tool_memory", "t" * 400)], 1000)
+    out = fit([("alert", first), ("other", second), ("brain", "t" * 400)], 1000)
     assert out.endswith(
-        "\n[context budget: left out tool memory; shortened alerts, brain feed and broadcasts"
+        "\n[context budget: left out brain feed and broadcasts; shortened alerts, notices"
         " to stay under 1000 characters]"
     )
     assert out.startswith("x" * 500 + "\n" + "y" * 20)

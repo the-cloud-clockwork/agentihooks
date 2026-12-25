@@ -84,6 +84,10 @@ that a process of an older release seated or sent mail to. With 59,820 names a l
 workstation. A snapshot leaves the transfer
 indexes out, and the first read after a restore builds them.
 
+The sweep reads the swarm's agents once, the occupants of their seats in one pipeline and the inbox homes of those seats
+in a batch, so its round trips do not grow with the live agents. A pass whose seats hold no open mail ends after one
+read per inbox. The task of one agent, which decides whether a message stays open, is a read of that agent's own row.
+
 The recovery after a pass looks executions up by id and does not load the archive.
 
 ## Measuring the tick and a set command

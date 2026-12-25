@@ -4,411 +4,237 @@ roles: [cicd, master]
 
 # Delivery Requirements — CI/CD Guarding Levels
 
-**Status**: Doctrine (source of truth for delivery guards), shipped with agentihooks. A bundle manifesto of the same file stem replaces it.
-**Scope**: Every project, in any language, on any harness. A bundle adds its own platform setup (rulesets, runners, scanners, dashboards) and the lessons behind these rules.
-
-> This document defines the minimum a change passes on its way to the
-> integration branch and what a project must prove before promotion to its
-> release branch, in four cumulative levels and three tiers. The CI manifesto
-> §3, Fast to dev, gate at main, decides what each tier may hold. A project declares its level;
-> agents and CI derive the configuration from this file. If a project's gates
-> and this document disagree, this document wins and the gates are corrected.
-
----
+CI manifesto §3 ("Fast to dev, gate at main") decides what each tier may hold; a gate vs. this document → this document wins, corrected.
 
 ## 0. How to Use This Document
 
-1. **Declare the level.** Every repo carries `delivery.yaml` at its root (§7). No
-   file means Level 1.
-2. **Audit.** An agent entering the repo compares the controls the level demands
-   (§3) against what CI actually runs, and lists every missing or unproven
-   control.
-3. **Arm.** Each missing control is added as its own landing, with its both-ways proof
-   (§1.3).
-4. **Certify.** The level holds when every control of the level and all lower
-   levels is wired as a required check and has a recorded proof (§6).
-5. **Promote.** Raise the level only after the current level certifies. Never
-   lower a level silently: a demotion is an operator decision recorded in
-   `delivery.yaml` with its reason.
+1. **Declare.** `delivery.yaml` at repo root (§7); no file → Level 1.
+2. **Audit.** Level's controls (§3) vs what CI runs; list missing/unproven.
+3. **Arm.** Missing control → own landing, both-ways proof (§1.3).
+4. **Certify.** Every control of it+lower levels is a required check w/ recorded proof (§6).
+5. **Promote.** Only after certifying; never lower silently — demotion is an operator call w/ reason (§7).
 
-Levels are cumulative. Level N includes every control of levels 1 to N-1.
+Levels cumulative: Level N includes levels 1 to N-1.
 
 | Level | Name | Use for |
 |---|---|---|
 | 1 | Baseline | Every repo from its first commit: sandboxes, tools, docs sites, prototypes |
 | 2 | Standard | Anything deployed or consumed by others: services, libraries, CLIs, infra charts |
-| 3 | Hardened | Shared platform code, security boundaries, anything handling money, credentials or customer data |
-| 4 | Assured | Code whose wrong answer causes direct loss: trading and pricing engines, financial math, billing, safety logic |
+| 3 | Hardened | Shared platform code, security boundaries, anything handling money/credentials/customer data |
+| 4 | Assured | Code whose wrong answer causes direct loss: trading/pricing engines, financial math, billing, safety logic |
 
-Every control has one home tier; a level row names any other tier where it
-also runs. The integration branch (`dev`) takes
-work at once; the release branch (`main`) moves only by promotion and is the only
-release source.
+Every control has one home tier; a level row names other tiers it runs in. `dev` runs at once; `main` moves only by promotion.
 
 | Tier | Runs on | Holds | Runs |
 |---|---|---|---|
-| Integration (on the pull request where the integration branch takes only pull requests) | The local prepush check before the push, the rest on the integration push | Nothing: its author fixes a red forward at once; the merge where a pull request is the only way in | The minimum: lint, format, size, the type gate, the tests the change touches |
-| Queue, where one exists | The merge queue's merge group (the combined head), once per group; a lost worker retries once, a failed test never | The merge | The same minimum on the combined head, nothing else |
-| Promotion | The newest integration head; a running run finishes and the newest head replaces only the pending run; whatever already passed for the same tree is skipped | The release branch only | The full unit suite on every Python version, the test count floor, static analysis, changed-line and whole-module ratchets, images and their smoke, cluster install, service and load smokes, delivery checks, durations and baseline refresh, time budget reports; on green, the promotion app merges the head into the release branch through a PR, tags a version and publishes release artifacts |
-
----
+| Integration (PR, only where the integration branch takes PR-only) | Local prepush check, then the integration push | Nothing: author fixes red forward; the merge, where PR is the only way in | Minimum: lint, format, size, type gate, tests the change touches |
+| Queue, where one exists | Merge-group (combined head), once per group; lost worker retries once, failed test never | The merge | Same minimum on combined head, nothing else |
+| Promotion | Newest integration head; running run finishes, newer head replaces only the pending run; already-passed-for-tree skipped | Release branch only | Full unit suite (every Python version), test count floor, static analysis, changed-line+whole-module ratchets, images+smoke, cluster install, service/load smokes, delivery checks, duration/baseline refresh, time budget reports; green → promotion app merges head into release via PR, tags a version, publishes release artifacts |
 
 ## 1. Rules of the Gates (all levels)
 
-These rules apply from Level 1. They are what makes a check a gate.
-
 ### 1.1 Merge rules
 
-- **Red never merges where a pull request is the way in.** A red pull request or queue group does not merge: no
-  bypass except the queue jump the platform setup allows, no human approval in
-  place of a check, no `--admin`, no "merge and fix later". The queue jump
-  skips only the queue; the integration branch's unbypassable history ruleset
-  still requires a green aggregator check (M1). Promotion checks hold only the release branch, so a
-  regression they catch (a module coverage drop, a broken image) reaches the
-  integration branch and is fixed forward.
-- **The grader judges from the protected branch.** Gate logic, thresholds and
-  floors are read from the base branch. A PR may not grade itself: privileged
-  jobs (`pull_request_target` or equivalent) read the PR head as data and never
-  execute it. PR code runs only in unprivileged jobs.
-- **Merge at the head the checks ran on**: the pull request head, or in the
-  queue the merge group head, using the repo's approved method (squash into the
-  integration branch).
-- **Read the failing step before routing a fix.** The fix targets the step that
-  failed, not the job name.
-- **A red integration branch keeps merging; promotion waits.** A red promotion
-  run leaves the release branch where it is. Each failing check files one fixer
-  task in the CI lane, ranked urgent, titled by the check and carrying the run id
-  and SHA, one open task per check, and raises a swarm alert. The fix lands
-  forward by its own direct push; the next green
-  promotion run promotes the head.
-- **The release branch moves only by promotion.** The promotion app opens and
-  merges the integration-to-release PR for a green head; no agent or human
-  opens or merges a PR into it.
-- **A landing on the integration branch voids open exception proofs.** Re-run
-  them on the new head before the release.
-- **Gate and exception changes are proven in parallel on their own heads, then
-  landed back to back.**
+- PR-only merge: no bypass but queue jump; no approval-for-check, `--admin`, or "fix later" (M1 required).
+- Grader reads thresholds/floors from base, never PR; `pull_request_target`+ jobs see PR head as data only.
+- Merge at the head checked (PR or merge-group head), via squash-into-integration.
+- Fix targets the failing step, not the job name.
+- Integration keeps merging; promotion waits for green. Failing check → urgent CI-lane fixer task (check, run id+SHA) + swarm alert; fixed forward by push.
+- Release moves only by promotion: app opens+merges integration→release PR on green; no agent/human merges one.
+- Integration landing voids exception proofs — re-run before release.
+- Gate/exception changes: prove in parallel on own heads, land back to back.
 
 ### 1.2 Integrity rules
 
-- **Proof comes from CI or the lab.** A local run is never evidence. A claim in a
-  commit message or PR body carries a run id, a lab grade url (the `lab/<gate>` check run of the
-  graded head, read with `agentihooks ci lab show <sha> --objects <root>`), SHA
-  or pasted command output.
-- **Floors and baselines are never typed by hand.** They are computed by a
-  script, and a PR keeps the base branch's floor unless the gate itself raised it.
-- **Ratchets only tighten.** Coverage, test counts, allowlists and scanner floors
-  move one way. An allowlist only shrinks; when two changes conflict on one, keep
-  every removal from both sides.
-- **Agents cannot edit enforcement.** Rulesets, branch protection and frozen gate
-  files are locked against agent writes, at the remote (ruleset) and on the agent
-  host (guard condition).
-- **A gate change that alters what a gate test expects ships as two landings when
-  the base branch's copy of the gate grades the change** (§1.1): first a tests-first
-  one that accepts both the old and the new state, then the gate itself, which
-  grades from the next change on. A gate whose code and tests both run from the
-  graded head ships as one landing.
+- Proof from CI/lab only: run id, lab grade url (`lab/<gate>` via `agentihooks ci lab show <sha> --objects <root>`), SHA, or pasted output.
+- Floors/baselines: script-computed, never typed; PR keeps base's floor unless the gate raised it.
+- Ratchets tighten only (coverage, test counts, allowlists, scanner floors); allowlist shrinks only.
+- Rulesets, branch protection, frozen gate files: locked vs agent writes.
+- Test-expectation gate changes → two landings: tests-first, then the gate itself (§1.1).
 
 ### 1.3 What makes a gate
 
-- **A gate is not a gate until a planted fault has turned it red.** Every new or
-  changed gate ships with a both-ways proof: green on correct code, red on a named
-  planted fault, both run ids recorded.
-- **Gates discover what they grade by walking the tree.** A gate that reads a
-  hand-kept list of files passes by omission. A unit no gate covers is red.
-- **A gate reports its full count.** A summary built from printed examples or
-  capped at a display limit is a false report.
-- **A gate that cannot run is red.** `cmd || true`, `continue-on-error`, skipped
-  steps and "no files matched" are failures, not passes. A tool that did not
-  complete a clean baseline run grades nothing.
-- **A lost runner retry is not a gate bypass.** In the queue, a unit shard whose
-  runner died (lost connection, evicted pod, no result) is rerun once, inside the
-  same run, on the same head, by the same gate. A test failure is never retried
-  and ejects the entry at once; a second loss on the same shard is red. At
-  promotion, and for every other gate, a gate that cannot run is red.
-- **Gates read PR metadata from the event payload**, not from a second API call
-  that can race the push.
-- **Bot-generated records do not restart suites.** Refreshed durations,
-  baselines and floors are batched into one commit per landing, not one push each.
-- **A slow gate is a defect.** Its tier's wall time budget (§4) is part of the
-  gate's contract; a check over budget gets a fix PR, never an exemption. Moving
-  a control to another tier is a change to its level table in this document.
-
----
+- Not a gate till a planted fault reds it: both-ways proof, run ids recorded.
+- Gates grade by walking the tree, never a hand-kept list.
+- Full count only; capped/sampled summaries are false.
+- Cannot-run is red: `cmd || true`, `continue-on-error`, skipped steps, "no files matched."
+- Lost runner ≠ bypass: one rerun/queue shard, same run/head/gate; test failure never retried.
+- PR metadata from event payload, never a 2nd API call.
+- Bot records batch one commit/landing, never one push each.
+- Slow gate is a defect: wall-time budget (§4) is contractual, never waived.
 
 ## 2. Control Catalog
 
-Every control has an id. Levels (§3) reference ids. The reference column names
-a reference tool; any tool that meets the "red when" column satisfies the
-control.
+Levels (§3) name controls by id; Reference is any tool meeting "Red when".
 
 ### 2.1 Governance (G)
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| G1 | Protected integration and release branches | A direct push to the release branch, or a force push, deletion or non-linear history on either, is possible | GitHub org rulesets, as JSON in git |
-| G2 | Checked path into the release branch | A promotion, or a merge where a pull request is the only way in, is possible with a required check missing, pending or red | Ruleset `required_status_checks` pointing at one aggregator check (M1) |
-| G3 | No bypass actors | Any role can bypass the ruleset or merge with `--admin`, outside the one queue jump the platform setup allows | Ruleset with empty bypass list; the platform setup names any queue jump or recovery actor |
-| G4 | Secrets never in git | A credential pattern appears in any commit | gitleaks in CI, push protection, agent-side secret guard |
-| G5 | Gate files owned | A PR touching workflows, gate scripts, rule files or manifests lacks owner review | `CODEOWNERS` on gate paths |
-| G6 | Frozen gate files | A PR modifies a frozen file (gate checker, gate workflow, locked rule set) outside the gate-change protocol (§1.2) | Hash or path check in the gate itself |
-| G7 | Enforcement locked against agents | An agent session can write a ruleset or branch protection | Lock ruleset plus agent host guard condition |
+| G1 | Protected integration/release branches | Direct push to release; force-push/delete/non-linear history either | GitHub org rulesets (JSON in git) |
+| G2 | Checked path into release | Promotion/PR-only merge w/ required check missing/pending/red | Ruleset `required_status_checks`→aggregator (M1) |
+| G3 | No bypass actors | Role bypasses ruleset/merges `--admin` outside platform's queue jump | Empty bypass list; setup names queue-jump/recovery actor |
+| G4 | Secrets never in git | Credential pattern in any commit | gitleaks in CI, push protection, agent secret guard |
+| G5 | Gate files owned | PR touching workflows/gate scripts/rules/manifests lacks owner review | `CODEOWNERS` on gate paths |
+| G6 | Frozen gate files | PR modifies frozen file outside gate-change protocol (§1.2) | Hash/path check in gate |
+| G7 | Enforcement locked vs agents | Agent session can write ruleset/branch protection | Lock ruleset + agent host guard |
 
 ### 2.2 Build and test (T)
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| T1 | Lint and format | The linter or formatter reports anything | ruff, eslint, golangci-lint, clippy, clang-tidy |
-| T2 | Unit tests | Any test fails, or the repo has no test runner | pytest, vitest, go test, cargo test |
-| T3 | Sharded suite in budget | The suite exceeds its time budget | Shards by stored durations; one job per shard |
-| T4 | Test count floor | The number of collected tests drops below the base branch floor | Registry file with computed floor per suite |
-| T5 | Coverage ratchet per module | A module loses covered lines or branches against the stored baseline | Per-module baseline file plus ratchet script; artifact lists every missed line and branch |
-| T6 | Coverage on new code | New or changed lines fall below the level threshold (§4) | SonarQube quality gate `new_coverage` |
-| T7 | Property-based tests on invariants | A critical calculation (money, rounding, sizing, ordering, parsing) lacks a property test | Hypothesis, fast-check, proptest |
-| T8 | Hand-built oracle tests | A domain rule's expected value is taken from the code under test instead of worked out from the rule's text | Rule tests with hand-derived expectations, replay fixtures |
-| T9 | Mutation testing on changed lines | A mutant on a changed line survives without reader sign-off, or the mutation tool cannot run the suite clean | mutmut, Stryker, cargo-mutants, go-mutesting; scope is the changed lines of every changed function, all else excluded; only killed, survived, timeout and no-tests results count; tests come from the module's registered test root |
-| T10 | Mutation sweep per module | A scoped module has unsigned survivors or any "no tests" mutant | Scheduled full-module run, one module per job, survivor record |
-| T11 | Locked tests | An enforced test is deleted, skipped, xfailed or weakened | Locked manifest plus checker; a test locks once its rule closes at 100 % |
-| T12 | Rule catalog | A domain rule has no catalog entry, or its entry names no locked test function id | Catalog YAML plus catalog gate |
-| T13 | Differential equivalence | Base and head disagree on any recorded input on a refactor PR | Run base and head on identical recorded inputs, compare every result exactly |
-| T14 | Independent audit | An output sample disagrees with an independent recompute | Audit card: recompute, full trade or record audit, random sample with zero disagreements, reproducible, read twice |
-| T15 | Feature map | A user visible behaviour has no feature map entry, or a mapped test is deleted, skipped or carries no feature marker | Feature map file plus validator; each entry has a T12 catalog entry naming its locked tests |
+| T1 | Lint/format | Linter/formatter reports anything | ruff, eslint, golangci-lint, clippy, clang-tidy |
+| T2 | Unit tests | Any test fails/no runner | pytest, vitest, go test, cargo test |
+| T3 | Sharded suite in budget | Suite exceeds time budget | Shards by stored durations; one job/shard |
+| T4 | Test count floor | Count drops below base floor | Registry file, computed floor/suite |
+| T5 | Coverage ratchet/module | Module loses covered lines/branches vs baseline | Per-module baseline+ratchet script; lists missed lines/branches |
+| T6 | Coverage on new code | New/changed lines below level threshold (§4) | Sonar gate `new_coverage` |
+| T7 | Property tests on invariants | Critical calc (money/rounding/sizing/ordering/parsing) lacks property test | Hypothesis, fast-check, proptest |
+| T8 | Hand-built oracle tests | Expected value from code under test, not rule text | Rule tests w/ hand-derived expectations, replay fixtures |
+| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root. Repo whose `delivery.yaml` demotes T9 to `report` (§7) names survivors+files not graded; they hold nothing |
+| T10 | Mutation sweep/module | Scoped module has unsigned survivors or "no tests" mutant | Scheduled full-module run, one module/job, survivor record |
+| T11 | Locked tests | Enforced test deleted/skipped/xfailed/weakened | Locked manifest+checker; locks at rule's 100% |
+| T12 | Rule catalog | Domain rule has no catalog entry, or entry names no locked test fn id | Catalog YAML + catalog gate |
+| T13 | Differential equivalence | Base/head disagree on recorded input, refactor PR | Run base+head on identical inputs, compare exactly |
+| T14 | Independent audit | Output sample disagrees w/ independent recompute | Audit card: recompute, full audit, zero-disagreement sample, reproducible, read twice |
+| T15 | Feature map | User-visible behaviour has no entry, or mapped test deleted/skipped/unmarked | Feature map file+validator; entry has T12 catalog entry naming locked tests |
 
 ### 2.3 Static analysis (S)
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| S1 | SonarQube scan on every PR and integration push (the push scan runs at promotion) | The scan did not run, did not finish, or its quality gate failed | Scanner inside the PR test workflow after the shards; one automatic re-run on server task failure |
-| S2 | Sonar issue discipline | An open issue is neither fixed nor marked false positive by two readers | Transitions through the Sonar API tool, never by hand in the UI |
-| S3 | Generic security rules | A Semgrep registry finding (secrets, injection, CI misuse) is new | Semgrep `p/ci`, `p/secrets`, `p/<language>` |
-| S4 | Domain rules as code | A domain invariant rule finds a match, or a rule's red fixture passes | Repo Semgrep rule file; each rule has a fixture that must go red; floors per rule; findings imported to Sonar |
-| S5 | Size and complexity | A new or changed unit breaks a limit (§4), or a shrink-only allowlist grows | Linter rules per language plus a length gate |
-| S6 | Unused code | Dead code is merged, or deleted without call-site evidence | vulture, knip, deadcode; deletion in its own landing |
-| S7 | Silent failures | A swallowed exception, empty catch or ignored error return is new | Custom check or Semgrep rule |
-| S8 | Dependency vulnerabilities | A dependency with a known high or critical vulnerability is new | pip-audit, npm audit, govulncheck, Trivy fs; Renovate or Dependabot for updates |
-| S9 | Image vulnerabilities | A built image carries a fixable high or critical CVE | Trivy image scan |
-| S10 | Supply chain provenance | An image ships without SBOM and signature | Syft SBOM, cosign signing, verified at deploy |
-| S11 | No comments | A comment, a tool directive with prose after it, or a prose string other than a docstring or the file header is on a changed line, or a file on the comment free list gains one | Comment gate on changed lines plus a grow-only comment free list; the rule has a T12 catalog entry naming its locked tests |
-| S12 | Strict typing | A new or changed function lacks a full annotation; or a file's strict checker error count grows against its shrink-only baseline, graded among the changed files and their direct importers at integration and in every file of the tree at promotion | Annotation rule on every new or changed function; basedpyright strict with a per-file baseline, run over the changed files and their direct importers at integration and over the whole tree at promotion; the rule has a T12 catalog entry naming its locked tests |
+| S1 | Sonar scan every PR+integration push (push scan at promotion) | Scan didn't run/finish, or gate failed | Scanner in PR workflow after shards; one auto re-run on server failure |
+| S2 | Sonar issue discipline | Open issue not fixed/FP-marked by two readers | Transitions via Sonar API tool, never UI |
+| S3 | Generic security rules | New Semgrep registry finding (secrets/injection/CI misuse) | Semgrep `p/ci`, `p/secrets`, `p/<language>` |
+| S4 | Domain rules as code | Domain invariant rule matches, or red fixture passes | Repo Semgrep file; each has red fixture; floors/rule; findings→Sonar |
+| S5 | Size/complexity | New/changed unit breaks limit (§4), or allowlist grows | Linter rules/language + length gate |
+| S6 | Unused code | Dead code merged, or deleted w/o call-site evidence | vulture, knip, deadcode; deletion own landing |
+| S7 | Silent failures | New swallowed exception/empty catch/ignored error return | Custom check or Semgrep rule |
+| S8 | Dependency vulns | New dependency w/ known high/critical vuln | pip-audit, npm audit, govulncheck, Trivy fs; Renovate/Dependabot |
+| S9 | Image vulns | Built image carries fixable high/critical CVE | Trivy image scan |
+| S10 | Supply chain provenance | Image ships w/o SBOM+signature | Syft SBOM, cosign signing, verified at deploy |
+| S11 | No comments | Comment/directive+prose, or prose string (not docstring/header) on changed line or anywhere in comment-free-list file; operator order ok | Comment gate on changed lines + grow-only list; T12 entry names locked tests |
+| S12 | Strict typing | New/changed fn lacks full annotation; or file's error count grows vs shrink-only baseline, graded on changed files+importers at integration, whole tree at promotion | Annotation rule + basedpyright strict, per-file baseline; T12 entry names locked tests |
 
-### 2.4 Meta-gates (M) — gates that guard the gates
+### 2.4 Meta-gates (M)
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| M1 | Single required aggregator | Any gate job is not a dependency of the one required check | `Gate — Required` job that fans in every gate |
-| M2 | Gate wiring | A gate workflow is not wired into the aggregator, or a trigger path filter excludes files the gate grades | Wiring check, trigger-path check |
-| M3 | Thresholds pinned | A threshold or floor in a gate config is lowered | Threshold check against the base branch |
-| M4 | Plant proof | A new or changed gate lacks a recorded red run on a planted fault | Plant branch `diffcheck/<name>`; the run must fail with the expected message |
-| M5 | Artifact smoke | The built artifact cannot install, import or start | Image smoke job, root-package import job |
+| M1 | Single required aggregator | Gate job not a dependency of the one required check | `Gate — Required` fans in every gate |
+| M2 | Gate wiring | Workflow not wired into aggregator, or path filter excludes graded files | Wiring check, trigger-path check |
+| M3 | Thresholds pinned | Threshold/floor in gate config lowered | Threshold check vs base |
+| M4 | Plant proof | New/changed gate lacks recorded red run on planted fault | Plant branch `diffcheck/<name>`; must fail w/ expected message |
+| M5 | Artifact smoke | Built artifact can't install/import/start | Image smoke job, root-package import job |
 
 ### 2.5 Delivery (D)
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| D1 | Deploy to others from the release branch only | An artifact that serves others deploys from any source other than a promoted release | Promotion builds from `main`, tags `<version>` and floating `:release`; `:dev` images serve the user's own system |
-| D2 | GitOps deploy | A running system differs from git, or was mutated live | ArgoCD plus image updater; no live patches |
-| D3 | Post-deploy smoke | The deployed target fails one command that exercises the changed behaviour | Smoke job against the deployed pod |
-| D4 | Rollback by revert | Rollback happens by editing values or pinning a digest | `git revert` of the bad commit |
+| D1 | Deploy to others from release only | Artifact serving others deploys from non-promoted source | Promotion builds `main`, tags `<version>`+`:release`; `:dev` serves own system |
+| D2 | GitOps deploy | Running system differs from git, or mutated live | ArgoCD+image updater; no live patches |
+| D3 | Post-deploy smoke | Deployed target fails command exercising changed behaviour | Smoke job vs deployed pod |
+| D4 | Rollback by revert | Rollback by editing values/pinning digest | `git revert` of bad commit |
 
 ### 2.6 Observability (O)
 
+O1-O4 hold nothing: report/dashboard only.
+
 | Id | Control | Red when | Reference |
 |---|---|---|---|
-| O1 | CI health dashboard | Check duration, queue time, red rate and flake rate per check are not visible | Grafana dashboard fed by a GitHub Actions exporter |
-| O2 | CI alerts | A check over its tier's budget, a red promotion older than one hour, or a runner pool at capacity raises no alert | Grafana alert rules to the team's notification channel |
-| O3 | Quality trend | Coverage, issues, duplication and mutation score have no history | Sonar measures history plus mutation records into Grafana |
-| O4 | Delivery metrics | Deploy frequency, lead time, change failure rate and restore time are not measured | DORA panels from GitHub and ArgoCD events |
-
----
+| O1 | CI health dashboard | Duration/queue time/red rate/flake rate per check not visible | Grafana dashboard fed by GitHub Actions exporter |
+| O2 | CI alerts | Check over budget, red promotion >1h, or runner pool at capacity raises no alert | Grafana alert rules to team channel |
+| O3 | Quality trend | Coverage/issues/duplication/mutation score have no history | Sonar measures history + mutation records→Grafana |
+| O4 | Delivery metrics | Deploy frequency/lead time/change failure rate/restore time not measured | DORA panels from GitHub+ArgoCD events |
 
 ## 3. Levels
 
-Every level table names each control's tier (§0): `integration`, `queue` or
-`promotion`. A control runs in its tier and holds only what that tier holds.
+Each level table names each control's tier (§0: integration/queue/promotion), holding only what that tier holds; wall-time budgets are in §4.
 
 ### Level 1 — Baseline
 
-**Goal**: nothing is released without passing tests, and no secret ever enters
-git.
+Goal: tests mandatory, no secrets in git; certified: ruleset applied+required, test+credential plants caught red, Sonar on PRs.
 
-| Area | Control | Tier |
-|---|---|---|
-| Governance | G1 | integration |
-| Governance | G2 | integration |
-| Governance | G3 | integration |
-| Governance | G4 | integration |
-| Build and test | T1 | integration |
-| Build and test | T2 (the tests the change touches at integration; the unit suite at promotion) | promotion |
-| Static analysis | S1 (report only; the default gate) | promotion |
-| Meta | M1 (the same aggregator judges each tier's own jobs) | integration |
-| Delivery | D1 | promotion |
-| Delivery | D2 (when deployed) | promotion |
-
-**Certified when**: the ruleset is in git and applied; one aggregator check is
-required; a planted failing test turned it red; a planted fake credential was
-blocked; the Sonar project exists and receives PR analyses.
-
-**Budgets** (§4): integration 10 minutes, queue 10 minutes.
+| Tier | Controls |
+|---|---|
+| integration | G1, G2, G3, G4, T1, M1 (same aggregator judges each tier's own jobs) |
+| promotion | T2 (change-touched tests at integration; unit suite at promotion), S1 (report only; default gate), D1, D2 (when deployed) |
 
 ### Level 2 — Standard
 
-**Goal**: quality cannot regress, and every merge is measured.
+Goal: no quality regression, every merge measured; certified: gates both-ways proven, coverage/test-floor baselines (scripted), Sonar blocks a planted bug, CI dashboard live.
 
-| Area | Adds | Tier |
-|---|---|---|
-| Governance | G5 | integration |
-| Build and test | T3 | promotion |
-| Build and test | T4 | promotion |
-| Build and test | T5 | promotion |
-| Build and test | T6 (threshold §4) | promotion |
-| Static analysis | S1 enforcing its quality gate | promotion |
-| Static analysis | S2 | promotion |
-| Static analysis | S3 | promotion |
-| Static analysis | S5 | integration |
-| Static analysis | S8 | promotion |
-| Static analysis | S9 (when an image is built) | promotion |
-| Meta | M2 | integration |
-| Delivery | D3 | promotion |
-| Delivery | D4 | promotion |
-| Observability | O1 (outside the merge path; holds nothing) | promotion |
-| Observability | O2 (outside the merge path; holds nothing) | promotion |
-
-**Certified when**: each added gate has a both-ways proof; coverage baseline and
-test floor files exist and were generated by script; the Sonar gate blocks on a
-planted bug; the CI dashboard shows the repo.
-
-**Budgets** (§4): integration 15 minutes, queue 15 minutes.
+| Tier | Adds |
+|---|---|
+| integration | G5, S5, M2 |
+| promotion | T3, T4, T5, T6 (threshold §4), S1 enforcing its quality gate, S2, S3, S8, S9 (when an image is built), D3, D4, O1, O2 |
 
 ### Level 3 — Hardened
 
-**Goal**: tests are proven to detect faults, and gates cannot be weakened
-quietly.
+Goal: tests fault-detecting, gates tamper-proof; certified: changed-line mutation red-tested/release gate (planted weak test), every S4 rule has a red fixture, gate files frozen+plant-tested, images signed+verified.
 
-| Area | Adds | Tier |
-|---|---|---|
-| Governance | G6 | integration |
-| Governance | G7 | integration |
-| Build and test | T6 at 100 % | promotion |
-| Build and test | T7 | promotion |
-| Build and test | T8 | promotion |
-| Build and test | T9 | promotion |
-| Static analysis | S4 | promotion |
-| Static analysis | S6 | promotion |
-| Static analysis | S7 | promotion |
-| Static analysis | S10 | promotion |
-| Static analysis | S11 | integration |
-| Static analysis | S12 | integration for the changed files and their direct importers, promotion for the whole tree |
-| Meta | M3 | integration |
-| Meta | M4 | integration |
-| Meta | M5 | promotion |
-| Observability | O3 (outside the merge path; holds nothing) | promotion |
-
-**Certified when**: mutation on changed lines runs in every release gate and was turned red
-by a planted weak test; every domain rule in S4 has a red fixture; gate files are
-frozen and a planted edit to one went red; images are signed and verified at
-deploy.
-
-**Budgets** (§4): integration 15 minutes, queue 15 minutes.
+| Tier | Adds |
+|---|---|
+| integration | G6, G7, S11, S12 (changed files + direct importers only), M3, M4 |
+| promotion | T6 at 100%, T7, T8, T9, S4, S6, S7, S10, S12 (whole tree), M5, O3 |
 
 ### Level 4 — Assured
 
-**Goal**: every domain rule is traceable to a frozen test, every refactor is
-proven equivalent, and outputs are audited independently.
+Goal: domain rules frozen-test-traceable, refactors equivalent, outputs audited; certified: scoped modules mutation-clean, catalog complete, a planted change failed the differential gate, audit card at target; sweeps/cards/replays scheduled only, never pre-integration.
 
-| Area | Adds | Tier |
-|---|---|---|
-| Build and test | T10 (on schedule; never holds promotion) | promotion |
-| Build and test | T11 | promotion |
-| Build and test | T12 | promotion |
-| Build and test | T13 (refactors) | promotion |
-| Build and test | T14 (on schedule; never holds promotion) | promotion |
-| Build and test | T15 | integration |
-| Observability | O4 (outside the merge path; holds nothing) | promotion |
-| Process | §5.3 in full | integration |
-
-**Certified when**: every scoped module is mutation-clean (all survivors signed,
-zero "no tests" mutants); the rule catalog covers every domain rule with a locked
-test; a planted one-unit change in a core file failed the differential gate; the
-audit card closes every group at its confidence target.
-
-**Budgets** (§4): integration 15 minutes, queue 15 minutes. Full-module mutation
-sweeps, audit cards and long replays run on schedule, never on the way to the
-integration branch.
-
----
+| Tier | Adds |
+|---|---|
+| integration | T15, §5.3 in full (process) |
+| promotion | T10 (scheduled; never holds promotion), T11, T12, T13 (refactors), T14 (scheduled; never holds promotion), O4 |
 
 ## 4. Thresholds by Level
 
 | Measure | L1 | L2 | L3 | L4 |
 |---|---|---|---|---|
-| Coverage on new code (Sonar) | reported | ≥ 80 % | 100 % | 100 % |
+| Coverage on new code (Sonar) | reported | ≥ 80% | 100% | 100% |
 | New bugs, vulnerabilities, code smells | reported | 0 | 0 | 0 |
-| Duplication on new code | reported | ≤ 3 % | ≤ 3 % | ≤ 3 % |
+| Duplication on new code | reported | ≤ 3% | ≤ 3% | ≤ 3% |
 | Per-module coverage ratchet | — | lines | lines and branches | lines and branches |
 | Test count floor | — | per suite | per suite | per suite and per module |
-| Mutation, changed lines | — | — | every survivor killed or signed | every survivor killed or signed |
+| Mutation, changed lines | — | — | survivors killed or signed | survivors killed or signed |
 | Mutation, whole module | — | — | — | clean: survivors signed, "no tests" = 0 |
 | Function length | — | ≤ 300 lines | ≤ 300 | ≤ 300 |
 | File length | — | ≤ 3000 lines | ≤ 3000 | ≤ 3000 |
 | Parameters per function | — | ≤ 7 | ≤ 7 | ≤ 7 |
 | Cyclomatic complexity, branches | — | ≤ 12 | ≤ 12 | ≤ 12 |
 | Refactor glue per PR | — | — | — | ≤ ~50 statements, each killed by a test |
-| Audit card confidence | — | — | — | every group closed at 99 %: mutant-backed code test, independent recompute, full audit with 0 hard-rule breaks, random sample with 0 disagreements, reproducible and read twice |
-| Dependency and image CVEs | — | no new high or critical | no new high or critical | no new medium or above |
+| Audit card confidence | — | — | — | every group closed at 99%: mutant-backed code test, independent recompute, full audit w/ 0 hard-rule breaks, random sample w/ 0 disagreements, reproducible and read twice |
+| Dependency and image CVEs | — | no new high/critical | no new high/critical | no new medium or above |
 | Integration tier wall time | 10 min | 15 min | 15 min | 15 min |
 | Queue tier wall time, per merge group | 10 min | 15 min | 15 min | 15 min |
 | Promotion tier wall time | reported | reported | reported | reported |
 
-Existing offenders on size limits go on a shrink-only allowlist; new and changed
-code meets every limit.
-
-Wall time runs from the first job queued to the aggregator's result, runner wait
-included. The queue's check timeout in the ruleset is a hard stop above
-the budget; a group over budget is a slow gate (§1.3) and alerts through O2.
-Promotion has no budget: a running run finishes, the newest head replaces only the pending run, and the time
-budget reports it runs feed O1 and O2 without holding anything.
-
----
+- Size-limit offenders → shrink-only allowlist; new/changed code meets every limit.
+- Wall time: job queued → aggregator result, runner wait included; queue's ruleset timeout hard-stops above budget (over = slow gate, §1.3, alerts O2); promotion has no budget (§0); reports feed O1/O2 only.
 
 ## 5. Process Requirements
 
 ### 5.1 All levels
 
-- In agentihooks and agentihooks-bundle a change lands on `dev` by direct push
-  from its own branch, with no PR, after the minimum (CI manifesto §3). Any other
-  repository keeps its own way in.
+- **agentihooks and agentihooks-bundle**: lands on `dev` by direct push, no PR (CI §3 minimum); any other repository keeps its own way in.
 - One logical change per landing.
-- A red integration branch keeps merging; promotion waits for a green run, and
-  each failing promotion check has one fixer task until it is green (§1.1).
 
 ### 5.2 Level 2 and above
 
-- A change starts from a spec naming its seams: a GitHub issue, the ledger task or the commit message.
-- Red before green, once per delivery: the failing tests for every seam seen red
-  together in one CI run, then the least code that turns them green.
-- One reader that did not write the change reads the landed commit; the landing
-  never waits for it.
+- Change starts from a spec naming its seams (GitHub issue, ledger task, or commit message).
+- Red before green, once/delivery: every seam's failing tests red together, then least code to pass.
+- One reader who didn't write it reads the landed commit; never blocks it.
 
 ### 5.3 Level 3 and above
 
-- **Mutation survivors** are cleared only by an adversarial second reader, never
-  by the author. Each clearance is recorded with its verdict file and the mutant
-  identity.
-- **False positives** (Sonar, Semgrep) need two readers.
-- **Dead code** is deleted, not tested: call-site evidence, its own landing. Deleting a class member needs an instance-attribute scan.
-- **Refactors** declare their kind: move or extract verbatim, rename with a
-  declared rename map, comment removal and annotations only, or simplify. One
-  kind per landing. Tests keep their assertions.
-- **Refactors (Level 4)** carry a plant run: a one-unit change planted in a
-  moved file, pushed to a `diffcheck/<name>` branch, must make the differential
-  gate fail. The plant branch is never opened as a PR; PR-opened plants run the
-  full suite for nothing.
-
----
+- Mutation survivors cleared only by a second, adversarial reader, never the author; recorded w/ verdict file + mutant id.
+- False positives (Sonar, Semgrep) need two readers.
+- Dead code deleted, not tested (call-site evidence, own landing); deleting a class member needs an instance-attribute scan.
+- Refactors declare one kind/landing: move/extract verbatim, rename (rename map), comment+annotations only, or simplify; tests keep assertions.
+- Level-4 refactors carry a plant run: a one-unit change in a moved file on `diffcheck/<name>` must fail the differential gate; never opened as a PR.
 
 ## 6. Evidence and Certification
 
-A level is certified per repo and recorded in `delivery.yaml`:
+Certified per repo, recorded in `delivery.yaml`:
 
 ```yaml
 certification:
@@ -419,46 +245,39 @@ certification:
     S4: {green: <run id>, red: <run id>, plant: "fixture rule-guarded-bar"}
 ```
 
-- Every control in the level has a green run and a red run on a named plant.
-- A certification is void once a gate file changes; the changed gate re-proves.
-- An agent reporting "Level N reached" pastes the proof table, not the intent.
-
----
+- Every control has a green + red run on a named plant.
+- Void once a gate file changes; the changed gate re-proves.
+- "Level N reached" pastes the proof table, not the intent.
 
 ## 7. Repo Declaration — `delivery.yaml`
 
 ```yaml
 delivery:
-  level: 2                      # 1..4
+  level: 2  # 1..4
   integration_branch: dev
   release_branch: main
   languages: [python]
   sonar_project: <project key>
-  sonar_gate: <gate name>       # derived from level unless overridden
+  sonar_gate: <gate name>  # derived from level unless overridden
   runner_labels: [<pool label>]
   pr_budget_minutes: 15
-  queue_budget_minutes: 15      # promotion is reported, not budgeted
-  modules: tests/registry/MODULES.json   # Level 3+: module → test root map
-  exceptions: []                # each: {control, reason, owner, expires}
-lab:                            # read from the base branch
-  authoritative: []             # gates the lab grades in place of Actions
+  queue_budget_minutes: 15  # promotion reported, not budgeted
+  modules: tests/registry/MODULES.json  # Level 3+: module → test root map
+  exceptions: []  # each: {control, reason, owner, expires}
+  demotions: []  # operator only, each: {control, to: report, by: operator, decided, words, reason}
+lab:  # read from the base branch
+  authoritative: []  # gates lab grades in place of Actions
   mutation:
-    run_on: every_push          # every_push | ready
+    run_on: every_push  # every_push | ready
     mutants_per_changed_line: all
     arid: []
-  check_prefix: lab             # check runs are lab/<gate>
-  retry: {lost: 1, failed: 0}   # optional, defaults shown: a lost worker retries once, a failed test never
-  queue:                        # optional
-    full_suite_entries: 5       # default; a larger merge group runs the whole suite
+  check_prefix: lab  # check runs are lab/<gate>
+  retry: {lost: 1, failed: 0}  # optional, defaults shown; §1.3
+  queue:  # optional
+    full_suite_entries: 5  # default; larger merge group runs whole suite
 ```
 
-- **Exceptions expire.** Each names its control, reason, owner and expiry date.
-  An expired exception is red.
-- **Lab authority.** The `lab-verdict` job reads `lab.authoritative` from the
-  base branch, and `scripts.ci_wiring` checks it. A gate joins the list only in a
-  change whose commit message pastes a `python -m scripts.ci_lab shadow report` meeting the
-  acceptance rule. The repository variable `AGENTIHOOKS_LAB_OFF=true` empties it
-  at once; that is the operator's rollback.
-- **Module registry (Level 3+).** Mutation and coverage gates select each
-  module's registered test root. Kill tests outside the registered root read as
-  survivors.
+- Exceptions expire (control, reason, owner, expiry date); an expired one is red.
+- Demotion carries operator's words+date; control still runs, keeps its red, is named in release summary; its level holds for every other repo.
+- Lab authority: `lab-verdict` reads `lab.authoritative` from base (checked by `scripts.ci_wiring`); joins only via a commit w/ passing `python -m scripts.ci_lab shadow report`; `AGENTIHOOKS_LAB_OFF=true` empties it (operator rollback).
+- Module registry (Level 3+): mutation/coverage gates use each module's test root; kills outside it read as survivors.

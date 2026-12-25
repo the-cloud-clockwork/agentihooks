@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_week.py:scripts.swarm.delivery_week.x_count_landings:abd84adb0769a796e22edd92d13b25500a78d55aebf721a8ef95c019d0f17a72": {
+    "reader": "standards_reader",
+    "reason": "noted is built by mapping over the same list comprehension that produces pushes, so len(noted) always equals len(pushes); the strict keyword's length check can never fire, and zip's own output is identical whether strict is True, False or unset."
+  }
+}

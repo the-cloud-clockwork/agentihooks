@@ -1,0 +1,11 @@
+{
+  "id": "lab-test-key-follows-workflow-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2864",
+  "behaviour": "A test whose dependency record lists a workflow file gets a new CI lab fingerprint when only that workflow changes, and every other test keeps its fingerprint, tests keyed on the measured tree included. The two tests that share the repository install walk take it from a module fixture, so the dependency recorder lists every workflow file the walk read on both, whichever runs first in a worker process.",
+  "seam": "scripts.ci_lab.expand_tests.fingerprints over a git tree fixture, and a child pytest run of the two install walk tests under tests.dep_inputs",
+  "tests": [
+    "tests/ci_lab/test_expand_tests.py::test_a_workflow_file_a_test_read_rekeys_only_that_test",
+    "tests/test_ci_test_dependencies.py::test_every_user_of_the_repository_walk_records_the_workflow_files_it_read"
+  ]
+}

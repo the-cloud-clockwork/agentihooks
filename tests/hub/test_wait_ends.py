@@ -7,6 +7,7 @@ from scripts.events import memory
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
+from scripts.hive import auth
 from scripts.hub import registry, wait_ends
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, waits
@@ -34,10 +35,10 @@ def _event(kind: str = "checks.completed", url: str = URL) -> Envelope:
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(waits, "required_green", lambda target, head: True)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.put_agent("sw", AgentRecord(name=ME, lane="eng", task="t1", seat="eng-1@sw"))
     store.put_agent("sw", AgentRecord(name="engineer@a1b2c3-0002", lane="eng", task="t2", seat="eng-2@sw"))
     pulls = {URL: GREEN}
@@ -208,6 +209,7 @@ def run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def api(endpoint: str, caller: str) -> dict[str, Any]:
         state["reads"] += 1
+        assert state["reads"] < 20, "the wait never moves past its finished runs"
         return dict(state["run"])
 
     monkeypatch.setattr(waits.run_wait, "_api", api)
@@ -247,15 +249,110 @@ def test_a_suite_of_another_run_reads_nothing_and_leaves_the_wait(
 
 @pytest.mark.feature("run-wait-ends-on-suite-event")
 def test_a_run_github_still_reports_going_asks_for_the_event_again_only_while_it_is_fresh(
-    rig: SimpleNamespace, run: dict[str, Any]
+    rig: SimpleNamespace, run: dict[str, Any], capsys: pytest.CaptureFixture[str]
 ) -> None:
     rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
     rig.react.clock = lambda: 5_000 + wait_ends.SUITE_RETRY_MS
-    with pytest.raises(wait_ends.RunPending):
+    with pytest.raises(wait_ends.RunPending) as pending:
         rig.react.handle(_suite(at=5_001))
+    assert str(pending.value) == f"{RUN} still reads as running after its check suite completed"
     rig.react.handle(_suite(at=5_000))
+    line = "hub: finished suite 9: 1 waits held, 0 ended, 120.0 s old"
+    assert [out for out in capsys.readouterr().err.splitlines() if out.startswith("hub: finished")] == [line, line]
     assert idle.wait(rig.store.redis, "sw", ME) is not None
     assert rig.told() == []
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_every_finished_suite_leaves_one_hub_line_with_its_waits_and_age(
+    rig: SimpleNamespace, run: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.clock = lambda: 7_500
+    rig.react.handle(_suite(suite="10"))
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    rig.react.handle(_suite())
+    assert [line for line in capsys.readouterr().err.splitlines() if line.startswith("hub: finished suite")] == [
+        "hub: finished suite 10: 0 waits held, 0 ended, 2.5 s old",
+        "hub: finished suite 9: 1 waits held, 1 ended, 2.5 s old",
+    ]
+
+
+@pytest.mark.feature("run-wait-ends-on-suite-event")
+def test_a_finished_suite_reads_the_task_of_each_holder_in_the_swarm_of_the_event(
+    rig: SimpleNamespace, run: dict[str, Any]
+) -> None:
+    asked: list[tuple[str, str]] = []
+    rig.ledger.task = lambda slug, task_id: asked.append((slug, task_id))
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    rig.react.clock = lambda: 5_000 + wait_ends.SUITE_RETRY_MS
+    rig.react.handle(_suite())
+    assert asked == [("sw", "t1")]
+
+
+@pytest.fixture
+def member_reads(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """One entry per read of the hive member records."""
+    asked: list[object] = []
+
+    def members(client: object) -> dict[str, dict[str, object]]:
+        asked.append(client)
+        return {"m1": {"name": "one"}}
+
+    monkeypatch.setattr(auth, "members", members)
+    return asked
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+@pytest.mark.parametrize("suite", ["9", "10"], ids=["ends-a-wait", "matches-no-wait"])
+def test_a_suite_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, run: dict[str, Any], member_reads: list[object], suite: str
+) -> None:
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    run["run"] = {"status": "completed", "conclusion": "success", "check_suite_id": 9}
+    member_reads.clear()
+    rig.react.handle(_suite(suite=suite))
+    assert len(member_reads) == 1
+    rig.react.handle(_suite(suite=suite))
+    assert len(member_reads) == 2
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+def test_a_closed_task_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, member_reads: list[object]
+) -> None:
+    rig.react.task_changed(
+        Envelope("t1-done", "task.changed", "sw", "task", "t1", 1, 5_000, "ledger", {"id": "t1", "state": "done"})
+    )
+    assert len(member_reads) == 1
+
+
+@pytest.mark.feature("hub-wait-ends-read-members-once")
+def test_a_reply_event_reads_the_hive_members_once_for_every_agent(
+    rig: SimpleNamespace, member_reads: list[object]
+) -> None:
+    inbox = InboxStore(rig.store.redis)
+    asked = inbox.send(ME, "helper", "which branch?")
+    answer = inbox.reply(asked.id, "helper", "the dev branch")
+    member_reads.clear()
+    rig.react.replied(Envelope("w1", "inbox.wake", "sw", "inbox-wake", answer.id, 1, 5_000, "swarm", {"address": ME}))
+    assert len(member_reads) == 1
+
+
+@pytest.mark.feature("hub-wait-ends-read-waits-once")
+def test_an_event_reads_the_waits_and_hosts_of_every_agent_in_one_call_each(
+    rig: SimpleNamespace, run: dict[str, Any], member_reads: list[object], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(3, 9):
+        name = f"engineer@a1b2c3-000{number}"
+        seat = f"eng-{number}@sw"
+        rig.store.put_agent("sw", AgentRecord(name=name, lane="eng", task=f"t{number}", seat=seat))
+    rig.hold({"kind": "checks", "target": RUN, "suite": "9"})
+    asked: list[tuple[str, str]] = []
+    rig.store.redis.server.on_alone = lambda command, key="", *_: asked.append((command, str(key)))
+    rig.react.handle(_suite(suite="10"))
+    assert [command for command, key in asked if ":wait:" in key] == ["MGET"]
+    assert [command for command, key in asked if key == rig.store.key("sw", "hosts")] == ["HMGET"]
 
 
 @pytest.mark.feature("run-wait-several-runs")

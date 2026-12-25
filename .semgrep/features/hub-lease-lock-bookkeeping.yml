@@ -1,0 +1,32 @@
+rules:
+  - id: feature-hub-lease-lock-bookkeeping
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub's shared lease lock covers only the held names, the taken or lost line and the stopped mark. A bus call
+      under it lets one stalled lease acquire hold back the singleton guard of every other loop. Take the lease's own
+      turn for the acquire or the release and the shared lock only for the record of it. An acquire outside the
+      lease's turn races the keeper and reports a lost lease that is still held.
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              with self._lock:
+                  ...
+          - pattern-either:
+              - pattern: $LEASE.acquire(...)
+              - pattern: $LEASE.release(...)
+              - pattern: $STORE.create(...)
+              - pattern: $STORE.update(...)
+              - pattern: self._hold(...)
+      - patterns:
+          - pattern: self._acquire(...)
+          - pattern-not-inside: |
+              with self._turns[$NAME]:
+                  ...
+          - pattern-not-inside: |
+              if self._turns[$NAME].acquire(blocking=False):
+                  ...
+    paths:
+      include:
+        - /scripts/hub/runner.py
+        - '*.test.py'

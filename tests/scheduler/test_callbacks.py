@@ -12,16 +12,15 @@ def capture_signal(event, delivery_id, state):
 
 
 def test_a_module_function_connects_as_a_durable_named_slot():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import restore
+    from tests.store_double import StoreDouble
 
     assert restore({"kind": "callable", "reference": f"{__name__}:capture_signal"}).record() == {
         "kind": "callable",
         "reference": f"{__name__}:capture_signal",
     }
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", delay=5, payload="call slot", now=100)
     timer.timeout.connect(capture_signal)
@@ -41,11 +40,10 @@ def test_a_module_function_connects_as_a_durable_named_slot():
 
 
 def test_a_local_closure_cannot_be_connected_to_a_durable_signal():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    timer = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")).timer(
+    timer = Scheduler(RedisStateStore(StoreDouble(), "scheduler")).timer(
         owner="operator", delay=5, payload="test", now=100
     )
 
@@ -57,11 +55,10 @@ def test_a_local_closure_cannot_be_connected_to_a_durable_signal():
 
 
 def test_a_builtin_cannot_be_connected_as_a_durable_function_slot():
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    timer = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")).timer(
+    timer = Scheduler(RedisStateStore(StoreDouble(), "scheduler")).timer(
         owner="operator", delay=1, payload="notice", now=0
     )
     with pytest.raises(ValueError, match="^a slot must be an importable module function$"):
@@ -69,12 +66,11 @@ def test_a_builtin_cannot_be_connected_as_a_durable_function_slot():
 
 
 def test_a_main_module_function_cannot_be_restored_in_the_runner(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(capture_signal, "__module__", "__main__")
-    timer = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")).timer(
+    timer = Scheduler(RedisStateStore(StoreDouble(), "scheduler")).timer(
         owner="operator", delay=1, payload="notice", now=0
     )
     with pytest.raises(ValueError, match="^a slot must be an importable module function$"):

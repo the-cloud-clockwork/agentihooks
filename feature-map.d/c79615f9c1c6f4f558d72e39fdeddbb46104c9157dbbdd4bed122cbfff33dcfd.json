@@ -1,0 +1,11 @@
+{
+  "id": "profile-doctrine-lookup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4",
+  "behaviour": "agentihooks doctrine lookup ranks a home's documents for words with BM25 and no network, breaks ties by id and exits 1 when nothing matches.",
+  "seam": "scripts.profiles.doctrine_check.rank and lookup",
+  "tests": [
+    "tests/profiles/test_doctrine_check.py::test_lookup_ranks_the_closest_document_first",
+    "tests/profiles/test_doctrine_check.py::test_lookup_breaks_ties_by_id_and_says_when_nothing_matches"
+  ]
+}

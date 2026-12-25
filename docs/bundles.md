@@ -154,7 +154,7 @@ Because profile content is written *after* the shared block, a profile can still
 override shared guidance by restating it. Keep profile `CLAUDE.md` files to what
 is genuinely profile-specific.
 
-A worker pod and a remote hive carry only the root bundle, so a seat is refused, before any order or pod is created, when a user bundle is registered on the host that launches it and the seat would run on another machine (`bundle unlink --user` clears it). A seat on the launching hive keeps its user bundle. The refusal applies to new placements: a launch order published before the user bundle was registered is answered as it stands and is not revoked, so unlink before launching to be sure nothing is placed remotely without its user source.
+A worker pod and a remote hive carry only the root bundle, so a seat is refused, before any start or pod is created, when a user bundle is registered on the host that launches it and the seat would run on another machine (`bundle unlink --user` clears it). A seat on the launching hive keeps its user bundle. The refusal applies to new placements: a start placed before the user bundle was registered is answered as it stands and is not revoked, so unlink before launching to be sure nothing is placed remotely without its user source.
 
 A linked shared bundle never refuses a launch or a remote placement. It is carried the way the root bundle is: by repository and commit, in the revision the launch records. A host that has no shared bundle linked prints a warning that names the recorded commit and renders without it.
 
@@ -168,7 +168,8 @@ Manifestos load in layers. The package layer comes first: agentihooks ships
 `profiles/package/manifestos/` with the Development manifesto
 (`DEVELOPMENT-MANIFESTO.md`), the CI manifesto (`CI-MANIFESTO.md`) and the
 Delivery Requirements manifesto (`DELIVERY-REQUIREMENTS-MANIFESTO.md`), written
-for any repository with an integration branch and a release branch, so a
+for any repository with an integration branch and a release branch, and the
+FastMCP manifesto (`FASTMCP-MANIFESTO.md`) for the engineer role, so a
 session with no bundle linked still receives them. Every `*.md` file under the
 linked bundle's `manifestos/` directory, then the shared and user bundles'
 `manifestos/` directories, follows; `README.md` is excluded. A later layer's
@@ -245,7 +246,7 @@ Evaluation order: **deny > ask > allow** (first match wins).
 git clone https://github.com/The-Cloud-Clockwork/agentihooks
 cd agentihooks
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 
 # 2. Clone your tools repo and install with bundle
 git clone https://github.com/you/my-tools ~/dev/my-tools

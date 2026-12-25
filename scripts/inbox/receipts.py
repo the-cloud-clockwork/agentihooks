@@ -1,6 +1,8 @@
 """The journal of a recipient's reserved deliveries: submission, acceptance on evidence, commit and recovery."""
 
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
+from typing import Any
 
 from scripts.inbox.seen import TTL_S, SeenMarks
 from scripts.inbox.store import MOVE_ATTEMPTS, InboxError, now_ms, owner_key
@@ -33,9 +35,9 @@ class Delivery:
     committed: bool = False
 
 
-def transact(redis, body, keys=()):
+def transact[T](redis: Any, body: Callable[[Any], T], keys: Sequence[str] = ()) -> T:
     """body watches what it reads and calls multi before it stages writes; a concurrent change reruns it."""
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     for _ in range(MOVE_ATTEMPTS):
         with redis.pipeline() as pipe:
@@ -45,7 +47,7 @@ def transact(redis, body, keys=()):
                 result = body(pipe)
                 pipe.execute()
                 return result
-            except WatchError:
+            except Changed:
                 continue
     raise InboxContention("the inbox changed meanwhile; run it again")
 

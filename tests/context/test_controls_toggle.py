@@ -1,19 +1,6 @@
 """Tests for hooks.context.controls_toggle and its integration with the gates."""
 
-from unittest.mock import patch
-
 import pytest
-
-
-@pytest.fixture(autouse=True)
-def _no_redis():
-    with (
-        patch("hooks._redis.get_redis", return_value=None),
-        patch("hooks.context.controls_toggle.get_redis", return_value=None),
-        patch("hooks.context.branch_guard.get_redis", return_value=None),
-        patch("hooks.context.prod_lockdown.get_redis", return_value=None),
-    ):
-        yield
 
 
 @pytest.fixture(autouse=True)

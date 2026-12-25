@@ -1,0 +1,23 @@
+{
+  "id": "profile-native-install",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t7-2",
+  "behaviour": "A global install of a chain that declares disclosure writes the compiled persona, the doctrine folder and the skill folders into the harness's own home, on Claude, Codex and Copilot. The chain is compiled before the first write, so one that does not compile leaves the last good home, and a persona that cannot be written leaves the last doctrine, persona and skills, on the way in and on the way back to an inline chain. A first switch that fails there leaves the inline home its rule files too. Only links and folders the ledger records are replaced: an unmanaged doctrine folder refuses the install, an unmanaged skill stays. Codex and Copilot share their skill folders until the last one leaves, and an inline neighbour keeps its linked skills. Removing the key returns to the inline install; uninstall takes the compiled output, puts what someone changed aside and leaves operator files.",
+  "seam": "scripts.install.install_global and uninstall_global on a chain that declares disclosure, scripts.profiles.native.withdraw, scripts.profiles.doctrine.main",
+  "tests": [
+    "tests/profiles/test_native_install.py::test_a_disclosed_chain_installs_its_compiled_output",
+    "tests/profiles/test_native_install.py::test_an_inline_install_migrates_only_its_recorded_links",
+    "tests/profiles/test_native_install.py::test_removing_the_key_returns_to_the_inline_install",
+    "tests/profiles/test_native_install.py::test_a_chain_that_does_not_compile_leaves_the_last_good_home",
+    "tests/profiles/test_native_install.py::test_a_persona_that_cannot_be_written_leaves_the_last_good_home",
+    "tests/profiles/test_native_install.py::test_a_failed_first_switch_leaves_the_inline_home_with_its_rules",
+    "tests/profiles/test_native_install.py::test_a_failed_return_to_the_inline_install_keeps_the_doctrine",
+    "tests/profiles/test_native_install.py::test_an_unmanaged_doctrine_folder_refuses_the_install_before_it_writes",
+    "tests/profiles/test_native_install.py::test_uninstall_takes_the_compiled_output_and_leaves_the_operator_files",
+    "tests/profiles/test_native_install.py::test_uninstall_keeps_what_someone_changed_in_a_managed_folder",
+    "tests/profiles/test_native_install.py::test_codex_and_copilot_share_the_skill_folders_until_the_last_one_leaves",
+    "tests/profiles/test_native_install.py::test_a_disclosed_harness_leaves_an_inline_neighbour_its_skills",
+    "tests/profiles/test_native_install.py::test_a_codex_install_keeps_the_rule_the_operator_placed_by_hand",
+    "tests/profiles/test_native_install.py::test_the_doctrine_command_finds_an_installed_home"
+  ]
+}

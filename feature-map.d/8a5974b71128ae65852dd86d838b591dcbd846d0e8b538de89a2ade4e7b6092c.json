@@ -1,0 +1,16 @@
+{
+  "id": "mcp-daemon-probe",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "agentihooks mcp probe shares 1,000 requests among 10 and then 30 connections to the running daemon, each its own caller, and exits 1 on an unanswered request, on more than 256 MB of resident memory or on a server whose memory cannot be read.",
+  "seam": "agentihooks mcp probe against a server over HTTP",
+  "tests": [
+    "tests/test_mcp_probe.py::test_every_request_is_sent_once_and_each_connection_is_its_own_caller",
+    "tests/test_mcp_probe.py::test_an_unanswered_request_is_a_fault",
+    "tests/test_mcp_probe.py::test_a_closed_port_answers_nothing",
+    "tests/test_mcp_probe.py::test_memory_over_the_limit_or_unread_is_a_fault",
+    "tests/test_mcp_probe.py::test_the_command_probes_both_levels_and_exits_with_the_faults",
+    "tests/test_mcp_probe.py::test_the_daemon_command_probes_the_process_its_pidfile_names",
+    "tests/test_mcp_probe.py::test_the_real_server_answers_the_probe_within_its_memory"
+  ]
+}

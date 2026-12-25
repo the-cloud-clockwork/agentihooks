@@ -420,9 +420,9 @@ def test_claim_to_merge_counts_a_task_once_from_first_claim_to_final_merge():
 
 
 def test_a_task_done_again_keeps_one_sample_spanning_to_its_final_merge(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
     monkeypatch.setattr(metrics_swarm.gate_log, "since", lambda *args, **kwargs: [])
@@ -454,9 +454,9 @@ def test_a_task_done_again_keeps_one_sample_spanning_to_its_final_merge(tmp_path
 
 
 def test_record_pass_appends_through_outbox_and_deduplicates(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     store.put_agent(SLUG, AgentRecord(**{**AGENT, "execution_id": ""}))
     state = doc([event("task claimed", NOW)])
@@ -483,11 +483,10 @@ def test_record_pass_appends_through_outbox_and_deduplicates(tmp_path, monkeypat
 def test_record_pass_counts_gate_denies_and_reruns_older_than_the_log_tail(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
-
     from scripts.gates import log as gate_log
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     monkeypatch.setattr(metrics_swarm.gate_log, "swarm_home", lambda: tmp_path)
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
@@ -581,9 +580,9 @@ def test_a_host_hold_counts_every_waiting_ready_task(monkeypatch):
     ],
 )
 def test_the_host_sample_names_who_holds_its_spawns(tmp_path, monkeypatch, hold, ready_ids, expected):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     decision = {"configured": {"eng": 3}, "placements": {"eng": [{"index": 0}]}, "reason": "accounts have quota"}
     if hold != "":
@@ -617,9 +616,9 @@ def test_the_host_sample_names_who_holds_its_spawns(tmp_path, monkeypatch, hold,
     ],
 )
 def test_a_quota_hold_names_the_lane_pin_that_limits_it(tmp_path, monkeypatch, agent, ready_ids, reason):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0, lanes={"eng": {"agent": agent, "model": "auto"}}))
     decision = {"configured": {"eng": 4}, "placements": {"eng": [{"index": 0}]}, "reason": "accounts have quota"}
     store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
@@ -648,11 +647,10 @@ def test_a_quota_hold_names_the_lane_pin_that_limits_it(tmp_path, monkeypatch, a
     ],
 )
 def test_a_hold_on_a_lane_waiting_for_hive_room_is_a_host_hold(tmp_path, monkeypatch, wait_lane, expected):
-    import fakeredis
-
     from scripts.hive import placement_waits
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0, lanes={"eng": {"agent": "codex", "model": "auto"}}))
     decision = {"configured": {"eng": 4}, "placements": {"eng": [{"index": 0}]}, "reason": "accounts have quota"}
     store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
@@ -689,9 +687,9 @@ def test_pin_notes_follow_the_reason_in_lane_order():
 
 
 def test_a_host_spawn_hold_keeps_its_own_reason_without_pin_notes(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0, lanes={"eng": {"agent": "codex", "model": "auto"}}))
     decision = {"configured": {"eng": 4}, "placements": {"eng": [{"index": 0}]}, "reason": "accounts have quota"}
     store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
@@ -719,11 +717,10 @@ def test_a_host_spawn_hold_keeps_its_own_reason_without_pin_notes(tmp_path, monk
 
 
 def test_done_task_is_observed_once_even_when_completion_precedes_the_tick(tmp_path, monkeypatch):
-    import fakeredis
-
     from scripts.swarm import metrics
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     state = doc([event("task claimed", NOW), event("task pr", NOW + 1_000), event("task done", NOW + 5_000)])
     state["tasks"] = [{**TASK, "state": "done"}]
@@ -878,9 +875,9 @@ def test_a_failed_launch_keeps_its_agent_name_when_no_life_was_recorded():
 
 
 def test_record_pass_exports_queue_and_launch_rows(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     record = AgentRecord(**{**AGENT, "execution_id": ""})
     store.put_agent(SLUG, record)
@@ -901,12 +898,11 @@ def test_record_pass_exports_queue_and_launch_rows(tmp_path, monkeypatch):
 
 @pytest.mark.feature("workstation-agent-count-by-headed-hive")
 def test_host_sample_counts_agents_on_headed_hives_wherever_the_sampler_runs(monkeypatch):
-    import fakeredis
-
     from scripts.hive import registry
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "agentihooks-swarm")
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     registry.update(redis, "root", ["ui=yes"])
     registry.update(redis, "hive-a", ["max-agents=4"])
     agents = [
@@ -919,7 +915,7 @@ def test_host_sample_counts_agents_on_headed_hives_wherever_the_sampler_runs(mon
     ]
     counts = metrics_swarm.placement_counts(redis, agents)
     assert counts == {"workstation_agents": 4, "hive_agents": 2}
-    headless = fakeredis.FakeRedis(decode_responses=True)
+    headless = StoreDouble()
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "hive-a")
     assert metrics_swarm.placement_counts(headless, agents) == {"workstation_agents": 3, "hive_agents": 3}
     host = metrics_swarm.host_row(SLUG, NOW, HostSample(1.0, 1, 1, 6), counts)
@@ -954,13 +950,12 @@ def test_rounds_stamped_before_the_clock_prefix_add_no_metrics_round() -> None:
 def test_record_pass_counts_the_rounds_two_hives_spent_on_one_ledger_task(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
-
     from scripts.gates import log as gate_log
     from scripts.swarm import review_rounds
+    from tests.store_double import StoreDouble
     from tests.swarm.review_ledger import ReviewLedger
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
     monkeypatch.setattr(metrics_swarm.gate_log, "since", lambda *args, **kwargs: [])
@@ -986,9 +981,9 @@ def test_record_pass_counts_the_rounds_two_hives_spent_on_one_ledger_task(
 def test_record_pass_ships_a_round_once_while_later_passes_read_its_stamp_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, ".", 0, 0))
     monkeypatch.setattr(metrics_swarm.host_budget, "read_host", lambda: HostSample(2.0, 2, 512, 1))
     monkeypatch.setattr(metrics_swarm.gate_log, "since", lambda *args, **kwargs: [])

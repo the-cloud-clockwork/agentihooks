@@ -15,45 +15,34 @@ import { renderStats } from "./stats.js";
 import { renderLife } from "./life.js";
 import { readWorkspace } from "./api.js";
 import { closedMore, firstPage, moreButton, openMore } from "./pages.js";
-import { frozen, held, ownFreeze, snowflake } from "./freezes.js";
+import { held, snowflake } from "./freezes.js";
 import { prepareFrozenView, viewCount, viewItems, viewVisible } from "./frozen_view.js";
-import { phaseReview, phaseStatus } from "./phase_review.js";
 
-function scopeDot(key, item, off) {
+function scopeDot(key, item) {
   if (item.done) return null;
   const out = !!item.out_of_scope;
-  return h("button", { class: "scope", type: "button", "data-focus": `scope:${key}`, "aria-pressed": String(out), disabled: off ? "" : false,
+  return h("button", { class: "scope", type: "button", "data-focus": `scope:${key}`, "aria-pressed": String(out),
     title: out ? "Bring back in scope" : "Mark out of scope", text: "out of scope", on: { click: (ev) => {
       ev.preventDefault();
       if (out || confirm("Mark this item out of scope?")) toggle(key, !out, "out_of_scope");
     } } });
 }
 
-function freezeButton(key) {
-  const own = ownFreeze(doc, key);
-  return h("button", { class: "freeze", type: "button", "data-focus": `freeze:${key}`, "aria-pressed": String(!!own),
-    title: own ? "Lift this freeze" : "Freeze this item and everything under it", text: own ? "unfreeze" : "freeze", on: { click: (ev) => {
-      ev.preventDefault();
-      queue(own ? { op: "freeze_clear", id: newId("freeze"), target: key } : { op: "freeze_set", id: newId("freeze"), verb: "freeze", target: key });
-    } } });
-}
-
-export function verdictButton(item, verdict, cls, text, off) {
-  return h("button", { class: `link ${cls}`, type: "button", text, disabled: off || pendingOf(doc, item) ? "" : false, on: { click: () => queue({ op: "verdict", id: newId("comment"), item, verdict }) } });
+export function verdictButton(item, verdict, cls, text) {
+  return h("button", { class: `link ${cls}`, type: "button", text, disabled: pendingOf(doc, item) ? "" : false, on: { click: () => queue({ op: "verdict", id: newId("comment"), item, verdict }) } });
 }
 
 function itemActions(key, item) {
-  const off = frozen(doc, key), freeze = ["phases", "tasks"].includes(key.split("/")[0]) ? freezeButton(key) : null;
-  if (item.done || item.out_of_scope) return h("div", { class: "item-actions" }, freeze, scopeDot(key, item, off));
-  return h("div", { class: "item-actions" }, verdictButton(key, "approved", "approve", "Approve", off), verdictButton(key, "denied", "deny", "Deny", off), freeze, scopeDot(key, item, off));
+  if (item.done || item.out_of_scope) return h("div", { class: "item-actions" }, scopeDot(key, item));
+  return h("div", { class: "item-actions" }, verdictButton(key, "approved", "approve", "Approve"), verdictButton(key, "denied", "deny", "Deny"), scopeDot(key, item));
 }
 
 function holdClass(key) {
-  return frozen(doc, key) ? " frozen" : held(doc, key) ? " held" : "";
+  return held(doc, key) ? " held" : "";
 }
 
 function holdMark(key) {
-  return frozen(doc, key) ? snowflake("Frozen") : held(doc, key) ? snowflake("Held by a focus") : null;
+  return held(doc, key) ? snowflake("Held by a focus") : null;
 }
 
 function itemClass(item, key) {
@@ -62,7 +51,7 @@ function itemClass(item, key) {
 
 function checkRow(list, item, n, titleText, descText) {
   const key = `${list}/${item.id}`;
-  const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": titleText, disabled: item.out_of_scope || frozen(doc, key) ? "" : false });
+  const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": titleText, disabled: item.out_of_scope ? "" : false });
   box.checked = !!item.done;
   box.addEventListener("change", () => toggle(key, box.checked, "done"));
   const body = h("div", {}, h("div", { class: "text", text: titleText }),
@@ -71,14 +60,18 @@ function checkRow(list, item, n, titleText, descText) {
   return h("li", { class: itemClass(item, key), id: `item-${list}-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));
 }
 
+function phaseStatus(phase) {
+  return doc.phase_status[phase.id] || { state: "", label: "" };
+}
+
 function phaseRow(item, n) {
   const key = `phases/${item.id}`;
-  const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": item.title, disabled: item.out_of_scope || frozen(doc, key) ? "" : false });
+  const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": item.title, disabled: item.out_of_scope ? "" : false });
   box.checked = !!item.done;
   box.addEventListener("change", () => toggle(key, box.checked, "done"));
   const body = h("div", { class: "phase-body" },
     h("div", { class: "phase-head" }, h("span", { class: "item-title", text: item.title }), h("span", { class: "phase-state", text: phaseStatus(item).label })),
-    item.description ? h("p", { class: "desc", text: item.description }) : null, phaseSlices(item), phaseReview(item));
+    item.description ? h("p", { class: "desc", text: item.description }) : null, phaseSlices(item));
   const row = h("div", { class: "row" }, box, h("span", { class: "num", text: `${n}.` }), h("div", {}, body), itemActions(key, item));
   return h("li", { class: itemClass(item, key), id: `item-phases-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));
 }
@@ -114,7 +107,7 @@ function setText(el, text) {
 }
 
 function rowInputs(key, item) {
-  return [sourceOf(item), pendingMarks.get(key) || "", holdClass(key), !!ownFreeze(doc, key)];
+  return [sourceOf(item), pendingMarks.get(key) || "", holdClass(key)];
 }
 
 function sliceCount(s) {
@@ -130,7 +123,7 @@ function phaseSlices(phase) {
   if (!rows.length) return null;
   return h("div", { class: "phase-slices" }, h("span", { class: "phase-slices-label", text: "slices" }),
     ...rows.map((s) => h("span", { class: "slice" + holdClass(`slices/${s.id}`), id: `item-slices-${s.id}` }, holdMark(`slices/${s.id}`),
-      h("span", { class: "slice-name", text: `${s.anchor} ${sliceCount(s)}` }), freezeButton(`slices/${s.id}`))));
+      h("span", { class: "slice-name", text: `${s.anchor} ${sliceCount(s)}` }))));
 }
 
 function notesThread() {
@@ -160,7 +153,7 @@ function planGroups() {
 
 function planActions(key, plan) {
   if (!plan) return null;
-  return h("span", { class: "item-actions plan-actions" }, freezeButton(key), scopeDot(key, plan, frozen(doc, key)));
+  return h("span", { class: "item-actions plan-actions" }, scopeDot(key, plan));
 }
 
 function planShell({ key, id, title, plan }, total) {
@@ -238,7 +231,7 @@ function taskProof(item) {
 function rankPick(key, item) {
   const sending = pendingOf(doc, key), rank = sending && sending.op === "task_rank" ? sending.rank : taskRank(item);
   const pick = h("select", { class: `rank-pick rank-${rank}${sending ? " pending" : ""}`, "aria-label": `Queue rank of ${item.title}`, "data-focus": `rank:${key}`,
-    disabled: sending || item.state === "done" || frozen(doc, key) ? "" : false, on: { change: () => queue({ op: "task_rank", id: newId("rank"), item: key, rank: pick.value }) } },
+    disabled: sending || item.state === "done" ? "" : false, on: { change: () => queue({ op: "task_rank", id: newId("rank"), item: key, rank: pick.value }) } },
     ...taskRanks().map((r) => h("option", { value: r, text: r })));
   pick.value = rank;
   return pick;

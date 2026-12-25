@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -117,13 +118,12 @@ def test_a_message_after_an_accepted_handoff_holds_the_master_close() -> None:
     at 361s restarts the counter; the close waits out the new window and lands only once it passes."""
     from dataclasses import replace
 
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     finished = AgentRecord("master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1)
     store.put_agent("sw", finished)
@@ -151,13 +151,12 @@ def test_a_message_after_an_accepted_handoff_holds_the_master_close() -> None:
 
 @pytest.mark.feature("master-operator-grace-window")
 def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_seconds() -> None:
-    import fakeredis
-
     from scripts.swarm import idle
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
     agent = AgentRecord(
         "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="finished"
@@ -182,14 +181,88 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
     assert store.agents("sw") == []
 
 
-@pytest.mark.feature("registry-update-skips-ended-execution")
-def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_is_not_relisted() -> None:
-    import fakeredis
-
-    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+def _starting_master(monkeypatch: pytest.MonkeyPatch, path: str, held: bool = True) -> tuple[Any, Callable[[int], str]]:
+    """A live master whose record stayed starting, the operator's message at 0, and one reap of it on ``path`` that
+    answers the state it was ended in, else the state it kept."""
+    from scripts.swarm import idle, operator_grace
+    from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    live_store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store: Any = RedisStore(StoreDouble())
+    store.create(SwarmConfig("sw", "/repo", max_eng=0, max_ci=0))
+    master = AgentRecord(
+        "master@a1b2c3-0001", MASTER, MASTER, pane_id="w1:p1", seat="master@sw", started_at=1, state="starting"
+    )
+    store.put_agent("sw", master)
+    runtime = FakeRuntime()
+    runtime.live.add(master.name)
+    idle.prompted(store.redis, "sw", master.name, 0)
+    idle.beat(store.redis, "sw", master.name, idle.WORKING, 200_000)
+    if held:
+        operator_grace.hand_off(store, "sw", master, 200_000)
+    ended: list[str] = []
+
+    def end(*arguments: Any) -> list[str]:
+        ended.append(next(a for a in arguments if isinstance(a, AgentRecord)).state)
+        return []
+
+    monkeypatch.setattr(agent_steps, "_stop_ended", end)
+    monkeypatch.setattr(agent_steps.tick, "_retire_ended", end)
+    judge: Any = agent_steps._reap_agent if path == "legacy" else agent_steps._reap_admitted
+
+    def reap(now_ms: int) -> str:
+        listed = store.agents("sw")[0]
+        judge(agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), now_ms), listed)
+        return ended[-1] if ended else store.agents("sw")[0].state
+
+    return SimpleNamespace(store=store, name=master.name, ended=ended), reap
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_held_handoff_of_a_starting_master_completes_once_he_is_quiet_and_answered(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from scripts.swarm import idle
+
+    rig, reap = _starting_master(monkeypatch, path)
+    idle.answered(rig.store.redis, "sw", rig.name, 250_000)
+    assert reap(299_000) == "starting"
+    assert reap(301_000) == "finished"
+    assert rig.store.agents("sw")[0].state == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_held_handoff_of_a_starting_master_waits_for_its_unfinished_answer(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    from scripts.swarm import idle
+
+    rig, reap = _starting_master(monkeypatch, path)
+    assert reap(301_000) == "starting"
+    idle.answered(rig.store.redis, "sw", rig.name, 310_000)
+    assert reap(311_000) == "finished"
+
+
+@pytest.mark.feature("master-operator-grace-window")
+@pytest.mark.parametrize("path", ["legacy", "admitted"])
+def test_a_starting_master_with_no_held_handoff_is_left_to_its_start_watch(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    rig, reap = _starting_master(monkeypatch, path, held=False)
+    assert reap(900_000) == "starting"
+    assert rig.ended == []
+
+
+@pytest.mark.feature("registry-update-skips-ended-execution")
+def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_is_not_relisted() -> None:
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    live_store = RedisStore(StoreDouble())
     live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     agent = live_store.start_execution(
         "sw", AgentRecord(live_store.next_name("sw", "eng"), "eng", "t1", seat="eng-1@sw", started_at=1)
@@ -204,6 +277,53 @@ def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_i
     agent_steps._reap_admitted(judging, agent)
     assert live_store.execution("sw", agent.execution_id) == dropped
     assert agent.name not in {a.name for a in live_store.agents("sw")}
+
+
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded() -> None:
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+    from tests.swarm.test_tick import FakeRuntime, tasks
+
+    live_store = RedisStore(StoreDouble())
+    live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    name = live_store.next_name("sw", "eng")
+    copy = live_store.start_execution(
+        "sw", AgentRecord(name, "eng", "t1", seat="eng-1@sw", state="starting", started_at=1)
+    )
+    runtime = FakeRuntime()
+    runtime.live.add(name)
+    launch = {"state": "working", "pane_id": "w1:p3", "launched_at": 50}
+    assert live_store.execution_registry.set_launch("sw", copy.execution_id, launch, only_from="starting")
+    judging = agent_steps._Reaping(
+        "sw", live_store, tasks(("t1", "eng")), runtime, {"t1": {}}, runtime.live_names(), 100
+    )
+
+    agent_steps._reap_admitted(judging, copy)
+
+    [agent] = live_store.agents("sw")
+    assert (agent.state, agent.pane_id, agent.launched_at) == ("working", "w1:p3", 50)
+
+
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_a_write_from_a_copy_read_before_a_rebind_keeps_the_pane_of_the_resumed_process() -> None:
+    from dataclasses import replace
+
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
+
+    live_store = RedisStore(StoreDouble())
+    live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
+    record = AgentRecord(live_store.next_name("sw", "eng"), "eng", "t1", seat="eng-1@sw", started_at=1)
+    launched = replace(record, pane_id="w1:p3", launched_at=50, conversation_id="thread-a")
+    copy = live_store.start_execution("sw", launched)
+    runtime = SimpleNamespace(conversations=lambda: {"w9:p9": "thread-a"})
+    assert tick_module._rebind("sw", live_store, runtime, copy, 77).pane_id == "w9:p9"
+
+    live_store.put_agent("sw", replace(copy, idle_ticks=2))
+
+    [agent] = live_store.agents("sw")
+    assert (agent.pane_id, agent.idle_ticks) == ("w9:p9", 2)
 
 
 def test_the_orphans_step_runs_outside_the_events_engine(monkeypatch: pytest.MonkeyPatch) -> None:

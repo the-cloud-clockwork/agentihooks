@@ -34,6 +34,7 @@ python3 tests/chart_api.py "$chart"
 python3 tests/chart_controller_rollout.py "$chart"
 python3 tests/chart_scheduler_state.py "$chart"
 python3 tests/chart_nats.py "$chart"
+python3 tests/chart_records.py "$chart"
 python3 tests/chart_scratch_swarms.py "$chart"
 python3 tests/chart_hive_capabilities.py "$chart"
 python3 tests/chart_hive_pinned.py "$chart"
@@ -65,8 +66,7 @@ finish() {
     if [[ -n $restarts && $restarts != 0 ]]; then
       kubectl logs "${controller[@]}" --previous --tail 100 || true
     fi
-    kubectl logs "$release-redis-0" --tail 30 || true
-    kubectl exec "$release-redis-0" -- redis-cli ping || true
+    kubectl logs "$release-nats-0" -c nats --tail 30 || true
     kubectl exec "$ledger_pod" -- env SLUG="$slug" python -c 'import json, os; from scripts.swarm.store import connect; store = connect(); key = store.key(os.environ["SLUG"], "tick-lock"); raw = store.redis.get(key); held = json.loads(raw) if raw else {}; print(json.dumps({"tick_lock": {field: held.get(field) for field in ("epoch", "host", "pid", "start")}, "ttl_ms": store.redis.pttl(key)}))' || true
     kubectl get pods "${controller[@]}" -o jsonpath='{range .items[*].status.initContainerStatuses[*]}{.name} last state {.lastState}{"\n"}{end}{range .items[*].status.containerStatuses[*]}{.name} last state {.lastState}{"\n"}{end}' || true
     kubectl exec "deployment/$release-controller" -c controller -- sh -c 'cat /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak' || true
@@ -250,9 +250,14 @@ if [[ $rendered == *REDIS_URL* || $(grep -c 'name: AGENTIHOOKS_SWARM_STORE' <<<"
   printf 'the chart without Redis names a Redis URL or leaves a container without its store\n' >&2
   exit 1
 fi
-refusal="$(helm template "$release" "$chart" --set redis.enabled=false 2>&1 >/dev/null || true)"
-if [[ $refusal != *"set redis.enabled, redis.url or redis.existingSecret"* ]]; then
-  printf 'the chart did not refuse to render without Redis or records: %s\n' "$refusal" >&2
+refusal="$(helm template "$release" "$chart" --set redis.enabled=true 2>&1 >/dev/null || true)"
+if [[ $refusal != *"redis.enabled asks for a Redis the chart no longer starts"* ]]; then
+  printf 'the chart did not refuse a release that asks for its own Redis: %s\n' "$refusal" >&2
+  exit 1
+fi
+refusal="$(helm template "$release" "$chart" --set nats.enabled=false 2>&1 >/dev/null || true)"
+if [[ $refusal != *"with no store and no Redis named the swarm keeps its keys in NATS"* ]]; then
+  printf 'the chart did not refuse a release with no store at all: %s\n' "$refusal" >&2
   exit 1
 fi
 plant_hive_join() {
@@ -459,6 +464,7 @@ wait "$build"
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null
   printf 'terminal fixture image built\n'
   flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"
+  printf 'terminal fixture image loaded\n'
 ) &
 terminal=$!
 flock "$load_lock" kind load docker-image "$image" "$bundle_image" --name "$cluster"
@@ -473,9 +479,34 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$ledger_host" \
 kubectl create secret generic swarm-ledger-tls --from-file="$ledger_tls/tls.crt" --from-file="$ledger_tls/tls.key" \
   --from-file=ca.crt="$ledger_tls/tls.crt"
 rm -rf "$ledger_tls"
+kubectl create -f - <<OLD_REDIS
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: $release-redis
+spec:
+  replicas: 0
+  serviceName: $release-redis
+  selector: {matchLabels: {app: old-redis}}
+  template:
+    metadata: {labels: {app: old-redis}}
+    spec: {containers: [{name: redis, image: "$image"}]}
+OLD_REDIS
+refusal="$(helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --dry-run=server 2>&1 >/dev/null || true)"
+if [[ $refusal != *"this release keeps its keys in Redis"* ]]; then
+  printf 'the chart did not refuse a release whose own Redis still stands: %s\n' "$refusal" >&2
+  exit 1
+fi
+kubectl delete statefulset "$release-redis"
+printf 'the chart refused to upgrade over the Redis of an older release\n'
 helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --wait --timeout 5m
 helm test "$release" --logs --timeout 2m
-bash "$chart/ci/redis-readiness-proof.sh" "$release"
+wait "$terminal"
+if ! bash "$chart/ci/store-readiness-proof.sh" "$release"; then
+  kubectl get events --field-selector "involvedObject.name=$release-nats-0" --sort-by=.metadata.creationTimestamp \
+    -o custom-columns=CREATED:.metadata.creationTimestamp,LAST:.lastTimestamp,REASON:.reason,MESSAGE:.message || true
+  exit 1
+fi
 
 ca_dir="$(mktemp -d)"
 (
@@ -564,6 +595,17 @@ if [[ $restarts != 0 ]]; then
   exit 1
 fi
 printf 'controller restarts: 0\n'
+passed=""
+for _ in {1..30}; do
+  passed="$(kubectl logs "${controller[@]}" -c controller --tail=-1 | grep -F '"event": "controller_pass_end"' | grep -m 1 -F '"outcome": "ok"' || true)"
+  [[ -n $passed ]] && break
+  sleep 2
+done
+if [[ -z $passed || -n "$(kubectl get pods -o name | grep -i redis || true)" ]]; then
+  printf 'the controller finished no pass on the bundled NATS, or a Redis pod runs beside it: %s\n' "$passed" >&2
+  exit 1
+fi
+printf 'the controller finished a pass on the bundled NATS with no Redis pod: %s\n' "$passed"
 
 frozen_pod="$(kubectl get pods "${controller[@]}" -o jsonpath='{.items[0].metadata.name}')"
 frozen_container="$(kubectl get pod "$frozen_pod" -o jsonpath='{.status.containerStatuses[0].containerID}')"
@@ -1152,7 +1194,6 @@ if [[ $kept != *"refused {}"* ]]; then
   exit 1
 fi
 printf 'the controller start pass reached the herdr client and refused nothing\n'
-wait "$terminal"
 bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image" "$release" "$slug"
 bash "$chart/ci/startup-refusal-proof.sh" "$image" "$release" "$slug"
 wait "$route"

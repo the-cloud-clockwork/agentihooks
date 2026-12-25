@@ -8,8 +8,8 @@ from scripts.swarm_v2.artifacts.local import LocalBackend
 from scripts.swarm_v2.kubernetes import storage
 from scripts.swarm_v2.kubernetes.spec import PodTemplate, load_policy
 from tests.contracts.storage_layout.test_publication import DATA
+from tests.contracts.storage_layout.tree_state import stamped
 from tests.test_swarm_v2_artifacts import bound
-from tests.test_swarm_v2_cache import stamped
 
 pytestmark = pytest.mark.unit
 

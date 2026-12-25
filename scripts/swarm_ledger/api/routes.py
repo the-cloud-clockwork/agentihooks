@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
+from weakref import WeakKeyDictionary
 
 from scripts.swarm_ledger import ledger_closed, models, ports, request_metrics
 
@@ -31,6 +32,7 @@ FOCUS_TOO_LARGE = (
 TARGET_TOO_LARGE = "The tasks under {target} pass the reply limit: read them with " + PAGED_READ
 OPEN_ONLY = "State open pages the open rows of a paged section with offset and limit"
 EXPORT_PATHS = ("export", "swarm/export")
+FIX_PHASES: WeakKeyDictionary[Callable[[], object], dict[str, str]] = WeakKeyDictionary()
 
 
 def body(handler: object, services: Services) -> dict:
@@ -139,7 +141,7 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
 
 
 def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]:
-    """The freeze and focus records whose target covers one task: a node on its chain or a lane or kind selector
+    """The focus records whose target covers one task: a node on its chain or a lane or kind selector
     matching it, in one reply instead of the whole freezes collection."""
     state: dict[str, Any] = services.repository.current(slug).state
     tasks: list[dict[str, Any]] = state.get("tasks") or []
@@ -155,26 +157,16 @@ def freezes_covering(services: Services, slug: str, task: str) -> dict[str, Any]
 
 def open_read(services: Services, slug: str, path: str, query: dict[str, Any]) -> dict[str, Any]:
     if path not in ("plans", "phases", "slices", "tasks"):
-        return resources.open_page(summary.view_rows(path, collection(services, slug, path), set()), query)
+        return resources.open_page(summary.view_rows(path, collection(services, slug, path)), query)
     rows: list[Any] = (
         task_list.rows(services.repository, slug)[2] if path == "tasks" else collection(services, slug, path)
     )
     marks: dict[str, Any] = services.ledger.section(slug, "marks")
-    frozen = set(marks.get("frozen") or [])
     held = set(marks.get("held") or [])
-    ordered = summary.view_rows(path, rows, frozen)
+    ordered = summary.view_rows(path, rows)
     start: int = query.get("offset", 0)
     stop: int = start + query.get("limit", resources.OPEN_LIMIT)
-    window = [
-        (
-            at,
-            {
-                **row,
-                "marks": {"frozen": f"{path}/{row.get('id')}" in frozen, "held": f"{path}/{row.get('id')}" in held},
-            },
-        )
-        for at, row in ordered[start:stop]
-    ]
+    window = [(at, {**row, "marks": {"held": f"{path}/{row.get('id')}" in held}}) for at, row in ordered[start:stop]]
     return resources.open_page([*ordered[:start], *window, *ordered[stop:]], query)
 
 
@@ -264,15 +256,19 @@ def judged_reply(
 
 
 def fix_phase(services: Services, slug: str) -> str:
-    """The doctor fix phase of the ledger's swarm, empty when the swarm store cannot name one."""
-    from redis import RedisError
+    """The doctor fix phase of the ledger's swarm, empty when the swarm store cannot name one. A swarm keeps the
+    template it was created with, so the store is asked once for each swarm and again only after a failed read."""
+    from scripts.storage.errors import StoreError
 
     swarm = ports.swarm()
-    try:
-        store: Any = services.swarm.store()
-        return swarm.freeze.fix_phase(store.config(slug))
-    except (swarm.store.SwarmError, RedisError, ValueError, OSError):
-        return ""
+    kept = FIX_PHASES.setdefault(services.swarm.store, {})
+    if slug not in kept:
+        try:
+            store: Any = services.swarm.store()
+            kept[slug] = swarm.freeze.fix_phase(store.config(slug))
+        except (swarm.store.SwarmError, StoreError, ValueError, OSError):
+            return ""
+    return kept[slug]
 
 
 def record_path(path: str) -> bool:
@@ -353,6 +349,8 @@ def global_read(services: Services, name: str) -> dict:
         from scripts.swarm_ledger import page_tips
 
         return {"data": page_tips.values()}
+    if name == "fresh-checks":
+        return {"data": sorted(ports.swarm().fresh_proof.CHECKS)}
     from . import monitor
 
     return monitor.route(services)
@@ -374,7 +372,7 @@ def global_resource(handler: object, services: Services, parts: list) -> dict:
         from . import hives
 
         return hives.route(handler, services, parts, body)
-    if parts in (["tips"], ["monitor"]) and handler.command == "GET":
+    if parts in (["tips"], ["monitor"], ["fresh-checks"]) and handler.command == "GET":
         return global_read(services, parts[0])
     if parts == ["layout"]:
         return admin.layout(handler, services, None if handler.command == "GET" else body(handler, services))

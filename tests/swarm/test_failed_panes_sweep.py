@@ -52,9 +52,9 @@ class _Runtime:
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis_store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    redis_store = RedisStore(StoreDouble())
     redis_store.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=0))
     return redis_store
 

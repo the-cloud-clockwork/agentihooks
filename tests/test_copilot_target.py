@@ -538,6 +538,11 @@ class TestMcp:
         doc = json.loads((copilot_home() / "mcp-config.json").read_text())
         assert doc["mcpServers"]["srv"]["env"]["API_KEY"] == "${MY_TOKEN}"
 
+    def test_a_plain_env_value_is_kept(self, adapter: CopilotAdapter) -> None:
+        adapter.register_mcp({"srv": {"command": "/bin/srv", "env": {"MODE": "prod"}}})
+        doc = json.loads((copilot_home() / "mcp-config.json").read_text())
+        assert doc["mcpServers"]["srv"]["env"] == {"MODE": "prod"}
+
     def test_layers_merge_rather_than_replace(self, adapter):
         adapter.register_mcp({"a": {"command": "/bin/a"}})
         adapter.register_mcp({"b": {"command": "/bin/b"}})

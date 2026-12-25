@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from types import SimpleNamespace
 from typing import Any
@@ -14,9 +15,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     return store
 
@@ -110,6 +111,25 @@ def test_a_changed_put_still_takes_the_locked_path(
     assert len(acquires) >= 1
     assert len(writes) >= 1
     assert store.execution("fixture", current.execution_id).idle_ticks == 2
+
+
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+def test_no_agent_write_of_a_tick_or_a_launch_asks_the_store_more_often(store: RedisStore, agent: AgentRecord) -> None:
+    current = store.start_execution("fixture", agent)
+    fencing.migrate_records(store, "fixture", writers_upgraded=True)
+    registry = store.execution_registry
+    writes: dict[str, Callable[[], object]] = {
+        "changed put": lambda: store.put_agent("fixture", replace(current, idle_ticks=2)),
+        "launch": lambda: registry.set_launch("fixture", current.execution_id, {"launched_at": 5}),
+        "pane": lambda: registry.set_pane("fixture", current.execution_id, "w1:p2"),
+    }
+    asked = {}
+    for name, write in writes.items():
+        before = store.redis.server.requests
+        write()
+        asked[name] = store.redis.server.requests - before
+
+    assert asked == {"changed put": 9, "launch": 7, "pane": 7}
 
 
 @pytest.mark.feature("execution-put-unchanged-skips-lock")

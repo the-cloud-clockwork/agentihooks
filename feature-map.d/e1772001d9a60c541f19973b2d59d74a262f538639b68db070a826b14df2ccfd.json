@@ -1,0 +1,14 @@
+{
+  "id": "hub-wait-ends-read-waits-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "The hub finds the waits an event names by reading the current names, the hives and the waits of all live agents in one store call each, so the time to end a wait does not grow with the number of agents; the batched answers equal the single reads for an agent on a hive, one without a stored hive, a renamed one and a hive member's own.",
+  "seam": "scripts.swarm.idle.waits",
+  "semgrep_rule": "hub-wait-ends-read-waits-once",
+  "tests": [
+    "tests/hub/test_wait_ends.py::test_an_event_reads_the_waits_and_hosts_of_every_agent_in_one_call_each",
+    "tests/hive/test_member_scope.py::test_the_batched_hosts_and_waits_equal_the_single_ones",
+    "tests/hive/test_member_scope.py::test_a_member_reads_the_waits_of_its_agents_below_its_own_key",
+    "tests/hive/test_member_scope.py::test_the_batched_waits_follow_a_renamed_agent"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "id": "quota-message-keeps-its-record",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3063",
+  "behaviour": "Every quota message an agent gets, a swarm notice, warning or handoff order, a hook directive to hand off, stop or wait, a Codex early warning and a Fable block, keeps a record of its account, window, percent used and level for that session. A refresh is judged against that record and clears it, so the next real warning is sent again. When a known reading is back below the level the swarm withdraws the open message, and one that was only just delivered waits until its session confirmed and recorded it.",
+  "semgrep_rule": "feature-quota-message-keeps-its-record",
+  "seam": "hooks.context.quota_refresh.told, shown and order_ref, called by quota_policy.pretool, prompt_context and early_warning, quota_usage.guard_model_limit, inbox_delivery.pending_context and confirm_shown, scripts.swarm.quota_notice.apply and scripts.swarm.quota_handoff.warn",
+  "tests": [
+    "tests/context/test_quota_refresh.py::test_only_a_reading_below_the_warned_percent_and_the_level_is_a_refresh",
+    "tests/context/test_quota_refresh.py::test_a_session_that_got_no_quota_message_hears_of_no_refresh",
+    "tests/context/test_quota_refresh.py::test_the_lowest_level_told_holds_until_the_reading_is_below_it",
+    "tests/context/test_quota_refresh.py::test_a_reading_from_before_the_message_is_no_refresh",
+    "tests/context/test_quota_refresh.py::test_an_older_message_shown_later_never_moves_the_record_back",
+    "tests/context/test_quota_refresh.py::test_one_refreshed_window_leaves_the_warning_about_the_other_one",
+    "tests/context/test_quota_refresh.py::test_a_warning_on_the_new_account_replaces_the_record_of_the_old_one",
+    "tests/context/test_quota_refresh.py::test_each_directive_of_the_hook_keeps_its_record",
+    "tests/context/test_quota_refresh.py::test_a_record_that_cannot_be_written_never_costs_the_directive",
+    "tests/context/test_quota_refresh.py::test_a_swarm_message_is_recorded_once_its_session_was_shown_it",
+    "tests/context/test_quota_refresh.py::test_an_item_of_another_sender_is_no_quota_message",
+    "tests/context/test_quota_refresh.py::test_a_lifted_fable_block_is_told_once",
+    "tests/context/test_codex_quota_warning.py::test_a_refresh_arms_the_warning_again_after_the_warned_session_is_gone",
+    "tests/test_fable_runtime.py::test_a_live_probe_lifts_the_stored_refusal_and_a_second_refusal_with_the_same_reset_is_stored_again",
+    "tests/swarm/test_quota_notice.py::test_a_refresh_withdraws_the_open_notice_and_leaves_other_mail",
+    "tests/swarm/test_quota_notice.py::test_a_notice_just_delivered_keeps_its_mark_until_its_session_confirmed_it",
+    "tests/swarm/test_quota_notice.py::test_a_handoff_order_falls_back_to_hurry_and_is_given_again_at_the_next_crossing",
+    "tests/swarm/test_quota_notice.py::test_two_notices_with_the_same_numbers_both_arrive",
+    "tests/swarm/test_quota_notice.py::test_a_notice_carries_the_windows_it_is_about",
+    "tests/swarm/test_quota_handoff.py::test_a_refresh_withdraws_the_early_warning_and_its_health_proof",
+    "tests/swarm/test_quota_handoff.py::test_a_warning_on_a_reserved_account_is_about_the_worker_line"
+  ]
+}

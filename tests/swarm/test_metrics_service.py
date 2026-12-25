@@ -11,9 +11,9 @@ NOW = 1_800_000_000_000
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     return store
 
@@ -55,23 +55,23 @@ def test_no_probe_pass_yet_gives_no_row(store):
 
 
 def test_each_hive_becomes_a_row_with_its_live_flag_and_heartbeat_age(store):
-    registry.update(store.redis, "h1", ["name=anton-1"])
-    registry.update(store.redis, "h2", ["name=anton-2"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
+    registry.update(store.redis, "h2", ["name=hive-cd45"])
     registry.beat(store.redis, "h1", {"heartbeat_at": NOW - 30_000})
     registry.beat(store.redis, "h2", {"heartbeat_at": NOW - registry.LIVE_MS - 1})
 
     rows = metrics_service.hive_rows(store, "sw", NOW)
 
     assert [(r["event_id"], r["hive"], r["name"], r["live"], r["heartbeat_age_s"]) for r in rows] == [
-        (f"hive:sw:h1:{NOW}", "h1", "anton-1", 1, 30.0),
-        (f"hive:sw:h2:{NOW}", "h2", "anton-2", 0, (registry.LIVE_MS + 1) / 1000),
+        (f"hive:sw:h1:{NOW}", "h1", "hive-ab23", 1, 30.0),
+        (f"hive:sw:h2:{NOW}", "h2", "hive-cd45", 0, (registry.LIVE_MS + 1) / 1000),
     ]
     for row in rows:
         metrics_service.HIVES.check(row)
 
 
 def test_a_hive_that_never_beat_reads_age_minus_one(store):
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
 
     (row,) = metrics_service.hive_rows(store, "sw", NOW)
 
@@ -79,7 +79,7 @@ def test_a_hive_that_never_beat_reads_age_minus_one(store):
 
 
 def test_a_hive_that_beat_at_the_first_millisecond_reads_its_real_age(store):
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     registry.beat(store.redis, "h1", {"heartbeat_at": 1})
 
     (row,) = metrics_service.hive_rows(store, "sw", NOW)
@@ -88,7 +88,7 @@ def test_a_hive_that_beat_at_the_first_millisecond_reads_its_real_age(store):
 
 
 def test_a_heartbeat_after_the_sample_time_reads_age_zero(store):
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     registry.beat(store.redis, "h1", {"heartbeat_at": NOW + 20_000})
 
     (row,) = metrics_service.hive_rows(store, "sw", NOW)
@@ -98,7 +98,7 @@ def test_a_heartbeat_after_the_sample_time_reads_age_zero(store):
 
 def test_record_appends_probe_and_hive_rows_to_the_outbox(store, tmp_path):
     _probe(store)
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     box = metrics_outbox.Outbox(tmp_path / "spool.sqlite", None, send=lambda *args: True)
     try:
         metrics_service.record(box, store, "sw", NOW)
@@ -132,7 +132,7 @@ def quiet_pass(tmp_path, monkeypatch):
 def test_a_swarm_pass_ships_the_probe_and_hive_rows(store, quiet_pass):
     metrics, sent = quiet_pass
     _probe(store)
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     swarm = metrics.metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
 
     assert metrics.record_pass("sw", NOW, 0, ON, swarm) == []
@@ -198,7 +198,7 @@ def test_admission_totals_are_sampled_per_outcome_and_tick(store):
 def test_headroom_exports_host_and_pod_readings_without_clamping(store):
     from scripts.hive import headroom
 
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     reading = {
         "cpus": 8,
         "load5": 10,
@@ -225,7 +225,7 @@ def test_headroom_exports_host_and_pod_readings_without_clamping(store):
             "ts_ms": NOW,
             **metrics_service.PATH,
             "hive": "h1",
-            "name": "anton-1",
+            "name": "hive-ab23",
             "scope": row["scope"],
             "resource": row["resource"],
             "available": row["available"],
@@ -238,7 +238,7 @@ def test_headroom_exports_host_and_pod_readings_without_clamping(store):
 def test_missing_stale_and_unmeasured_pod_headroom_stays_absent(store):
     from scripts.hive import headroom
 
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     assert metrics_service.headroom_rows(store, "sw", NOW) == []
     reading = {
         "cpus": 2,
@@ -264,7 +264,7 @@ def test_a_swarm_pass_ships_admission_and_headroom_rows(store, quiet_pass):
     from scripts.hive import headroom
 
     metrics, sent = quiet_pass
-    registry.update(store.redis, "h1", ["name=anton-1"])
+    registry.update(store.redis, "h1", ["name=hive-ab23"])
     store.redis.hset(store.key("sw", "pending-admission-total"), mapping={"admitted": "2"})
     store.redis.set(
         headroom.key("h1"),
@@ -292,8 +292,8 @@ def test_a_swarm_pass_ships_admission_and_headroom_rows(store, quiet_pass):
 def test_unavailable_readings_do_not_skip_later_hives_or_resources(store):
     from scripts.hive import headroom
 
-    registry.update(store.redis, "h0", ["name=absent"])
-    registry.update(store.redis, "h1", ["name=measured"])
+    registry.update(store.redis, "h0", ["made-as=absent"])
+    registry.update(store.redis, "h1", ["made-as=measured"])
     store.redis.set(
         headroom.key("h1"),
         json.dumps(

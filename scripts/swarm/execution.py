@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Callable, Collection, Iterable
-from dataclasses import asdict, replace
+from dataclasses import replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from uuid import uuid4
 
@@ -11,8 +13,8 @@ from scripts.swarm import fencing, timing
 
 IMMUTABLE = ("execution_id", "generation", "name", "lane", "task", "seat", "started_at", "runtime_backend", "transport")
 EXECUTION_FIELDS = ("execution_id", "generation", "runtime_backend", "runtime_target")
-LAUNCH_DETAILS = ("hive", "transport", "remote_control")
-PROJECTION_OMITTED = (*EXECUTION_FIELDS, "hive", "transport", "remote_control", "desired_route_kind")
+LAUNCH_DETAILS = ("hive", "member", "transport", "remote_control")
+PROJECTION_OMITTED = (*EXECUTION_FIELDS, *LAUNCH_DETAILS, "desired_route_kind")
 LAUNCH_BINDING = (
     "runtime_target",
     "pane_id",
@@ -25,6 +27,24 @@ LAUNCH_BINDING = (
     "overlays",
 )
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort", "overlays", "profile_decision")
+LAUNCH_RECORD = ("pane_id", "member", "launched_at", "conversation_id", "overlays")
+RELAUNCH_RECORD = (
+    *LAUNCH_RECORD,
+    "harness",
+    "profile",
+    "account",
+    "model",
+    "effort",
+    "profile_decision",
+    "model_source",
+    "model_confidence",
+    "placement",
+    "choice",
+    "launch_timings",
+    "route_kind",
+    "remote_control",
+    "desired_route_kind",
+)
 WRITES: dict[str, threading.RLock] = {}
 
 
@@ -111,6 +131,15 @@ class ExecutionRegistry:
         except BaseException:
             self.store.forget_hosts(slug, *names)
             raise
+
+    def _row(self, slug: str, written: AgentRecord, listed_only: bool = False) -> AgentRecord | None:
+        """The record the agent's list row takes, the one its execution holds now; None when the list no longer holds the
+        agent and ``listed_only``, a later write or its archived execution says not to list it again."""
+        listed, row = fencing.listed_row(self.store, slug, written.name, written.execution_id)
+        latest = row == json.loads(json.dumps(written.row()))
+        if not listed and (listed_only or not latest):
+            return None
+        return written if latest or row is None else _record(row)
 
     def records(self, slug: str) -> list[AgentRecord]:
         loaded = fencing.records(self.store, slug).sections(slug, ("executions", "archive"))
@@ -202,6 +231,15 @@ class ExecutionRegistry:
             result.append(_record(row))
         return result
 
+    def current_task(self, slug: str, name: str, seat: str = "") -> str | None:
+        """The task of the agent as its own row holds it now, None once it finished, ended, left or changed seat."""
+        redis: Any = self.store.redis
+        raw = redis.hget(self.store.key(slug, "agents"), name)
+        if raw is None:
+            return None
+        agent = _record(json.loads(raw))
+        return None if agent.state in TERMINAL_STATES or (seat and agent.seat != seat) else agent.task
+
     def put(self, slug: str, agent: AgentRecord) -> None:
         managed = _has_identity(agent) or self.managed(slug, agent.name)
         if managed:
@@ -231,17 +269,17 @@ class ExecutionRegistry:
         written, conflict = _resolve(current, agent)
         if conflict or cast(dict[str, Any], written.runtime_target).get("pod_uid"):
             return False
+        if written != current or _read_before_launch(current, agent):
+            return False
         checked_head = port.record(slug, fencing.BY_SEAT, agent.seat)
         checked_row = port.record(slug, "executions", agent.execution_id)
-        if (
+        return not (
             checked_head is None
             or checked_head.revision != head.revision
             or checked_row is None
             or checked_row.revision != row.revision
             or (held is not None and lease.stale(self.store, slug, held))
-        ):
-            return False
-        return written == current
+        )
 
     def _put(self, slug: str, agent: AgentRecord, managed: bool) -> None:
         if managed or not self.store.project_legacy(slug, agent, lambda: self.named(slug, agent.name)):
@@ -306,7 +344,7 @@ class ExecutionRegistry:
             )
             if current.execution_id in doc["executions"]:
                 self.conflict(slug, "execution identity already exists")
-            doc["executions"][current.execution_id] = asdict(current)
+            doc["executions"][current.execution_id] = current.row()
             if epoch is not None:
                 doc["intents"][current.execution_id] = {
                     "execution_id": current.execution_id,
@@ -347,44 +385,48 @@ class ExecutionRegistry:
             return written, current
 
         written, current = self._fenced(slug, change)
-        if written != current:
-            self._project(slug, (written.name,), written, current)
+        if written != current or _read_before_launch(current, agent):
+            latest = partial(self._row, slug, written, listed_only=written == current)
+            self._project(slug, (written.name,), written, current, latest=latest)
 
-    def _land(self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord) -> AgentRecord:
-        written, conflict = _resolve(current, written, revive=True)
+    def _land(
+        self, slug: str, doc: dict[str, Any], current: AgentRecord, written: AgentRecord, *, taken_back: bool = False
+    ) -> AgentRecord:
+        written, conflict = _resolve(current, written, revive=True, taken_back=taken_back)
         if conflict:
             self.conflict(slug, "runtime target identity is immutable after binding")
         self.check_uid(slug, written, doc)
         if written != current:
-            doc["executions"][written.execution_id] = asdict(written)
+            doc["executions"][written.execution_id] = written.row()
         return written
 
-    def revive(self, slug: str, agent: AgentRecord) -> None:
+    def revive(self, slug: str, agent: AgentRecord, *, taken_back: bool = False) -> None:
         """Land an explicit resume onto its own execution even when that execution is ``ended``, carrying the same
         identity routing store.put_agent uses: a legacy agent with no execution identity still lands through the
         plain projection write; a stale write has no path to this method, only the deliberate revival a seat's own
-        resume constructs."""
+        resume constructs. Only ``taken_back``, a handoff the operator's keep going took back, lets a finished
+        execution work again."""
         managed = _has_identity(agent) or self.managed(slug, agent.name)
         with _writes(slug):
-            timing.timed(self._revive_dispatch, slug, agent, managed)
+            timing.timed(self._revive_dispatch, slug, agent, managed, taken_back)
 
-    def _revive_dispatch(self, slug: str, agent: AgentRecord, managed: bool) -> None:
+    def _revive_dispatch(self, slug: str, agent: AgentRecord, managed: bool, taken_back: bool = False) -> None:
         if managed or not self.store.project_legacy(slug, agent, lambda: self.named(slug, agent.name)):
-            self._revive(slug, agent)
+            self._revive(slug, agent, taken_back)
 
-    def _revive(self, slug: str, agent: AgentRecord) -> None:
+    def _revive(self, slug: str, agent: AgentRecord, taken_back: bool = False) -> None:
         self.validate(slug, agent)
 
         def change(doc: dict[str, Any]) -> tuple[AgentRecord, AgentRecord]:
             current = occupants_of(doc).get(agent.seat)
             if not current or any(getattr(agent, field) != getattr(current, field) for field in IMMUTABLE):
                 self.conflict(slug, "stale or changed execution identity")
-            written = self._land(slug, doc, current, agent)
+            written = self._land(slug, doc, current, agent, taken_back=taken_back)
             return written, current
 
         written, current = self._fenced(slug, change)
         if written != current:
-            self._project(slug, (written.name,), written, current)
+            self._project(slug, (written.name,), written, current, latest=partial(self._row, slug, written))
 
     def set_pane(self, slug: str, execution_id: str, pane_id: str) -> None:
         with _writes(slug):
@@ -399,13 +441,13 @@ class ExecutionRegistry:
                 self.conflict(slug, "unknown execution identity; display labels cannot identify attempts")
             current = _record(raw)
             heads = {head.execution_id for head in occupants_of(doc).values()}
-            updated = replace(current, pane_id=pane_id)
-            doc["executions"][execution_id] = asdict(updated)
+            updated = with_pane(current, pane_id)
+            doc["executions"][execution_id] = updated.row()
             return (updated, current) if execution_id in heads and current.name in listed else None
 
         shown = self._fenced(slug, change, history=True)
         if shown is not None:
-            self.store.project_agent(slug, *shown, listed_only=True)
+            self.store.project_agent(slug, *shown, latest=partial(self._row, slug, shown[0], listed_only=True))
 
     def set_launch(self, slug: str, execution_id: str, decision: dict[str, Any], only_from: str = "") -> bool:
         """Writes a hive's launch decision onto its execution inside the fence; False when the execution no longer
@@ -424,13 +466,13 @@ class ExecutionRegistry:
                 updated = replace(current, **decision)
                 if only_from and current.state != only_from and updated != current:
                     return None
-                doc["executions"][execution_id] = asdict(updated)
+                doc["executions"][execution_id] = updated.row()
                 return updated, current
 
             shown = self._fenced(slug, change)
             if shown is None:
                 return False
-            self.store.project_agent(slug, *shown, listed_only=True)
+            self.store.project_agent(slug, *shown, latest=partial(self._row, slug, shown[0], listed_only=True))
             return True
 
     def reconcile(self, slug: str, runtime: Runtime, now_ms: int) -> list[str]:
@@ -449,7 +491,7 @@ class ExecutionRegistry:
 
     def end_orphan(self, slug: str, agent: AgentRecord, now_ms: int) -> bool:
         listed = self.store.listed(slug)
-        ended = asdict(replace(agent, state="ended"))
+        ended = replace(agent, state="ended").row()
 
         def end(doc: dict[str, Any]) -> Any:
             current = occupants_of(doc).get(agent.seat)
@@ -460,7 +502,7 @@ class ExecutionRegistry:
 
         def undo(doc: dict[str, Any]) -> Any:
             if doc["executions"].get(agent.execution_id) == ended:
-                doc["executions"][agent.execution_id] = asdict(agent)
+                doc["executions"][agent.execution_id] = agent.row()
 
         if not self._fenced(slug, end):
             return False
@@ -524,26 +566,66 @@ def _binding_conflict(previous: dict[str, Any], current: dict[str, Any]) -> bool
     return bool(reasons)
 
 
-def _resolve(current: AgentRecord, agent: AgentRecord, *, revive: bool = False) -> tuple[AgentRecord, bool]:
-    """Resolve an execution write, preserving ended records unless revival is explicit, and keeping the launch
-    decision the execution holds wherever a write lacking both its profile and its profile decision, a copy read
-    before that decision landed, carries it empty."""
+def _resolve(
+    current: AgentRecord, agent: AgentRecord, *, revive: bool = False, taken_back: bool = False
+) -> tuple[AgentRecord, bool]:
+    """Resolve an execution write, preserving ended records unless revival is explicit and finished ones unless
+    their handoff was taken back, keeping the launch decision
+    the execution holds wherever a write lacking both its profile and its profile decision, a copy read before that
+    decision landed, carries it empty, and keeping the recorded launch from a copy read before it."""
     if current.state == "ended":
         if not revive:
             return current, False
     written = agent
-    if current.state == "finished" and written.state != "ended":
+    if current.state == "finished" and written.state != "ended" and not taken_back:
         written = replace(written, state="finished")
     if _read_before_ack(written.runtime_target, current.runtime_target):
         written = replace(written, **{field: getattr(current, field) for field in LAUNCH_BINDING})
-    if current.profile_decision and not (written.profile_decision or written.profile):
+    if (current.profile_decision or (current.profile and not written.harness)) and not (
+        written.profile_decision or written.profile
+    ):
         written = replace(
             written, **{field: getattr(current, field) for field in LAUNCH_DECISION if not getattr(written, field)}
         )
+    written = with_launch(current, agent, written)
     conflict = _binding_conflict(
         cast(dict[str, Any], current.runtime_target), cast(dict[str, Any], written.runtime_target)
     )
     return written, conflict
+
+
+def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
+    """Whether ``agent`` is a copy read before the launch that ``current``, not ended, records: it holds an earlier
+    launch time, or none."""
+    return current.state != "ended" and agent.launched_at < current.launched_at
+
+
+def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) -> AgentRecord:
+    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over its pane, its pod
+    and what the copy has empty when it holds no launch, else over all a launch writes, and over any state that does not
+    end the agent."""
+    if not _read_before_launch(current, agent):
+        return written
+    if agent.launched_at:
+        kept = [*RELAUNCH_RECORD, *(["state"] if written.state not in TERMINAL_STATES else [])]
+    else:
+        kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
+        kept += [field for field in ("pane_id", "member") if getattr(current, field)]
+        kept += ["state"] if written.state == "starting" else []
+    return replace(written, **{field: getattr(current, field) for field in kept})
+
+
+def relaunched_at(agent: AgentRecord, at: int) -> int:
+    """The launch time of a launch or pane that replaces the one ``agent`` records: ``at``, or one step past the recorded
+    time when the clock that gave ``at`` runs behind, so every copy read before it is older."""
+    return max(at, agent.launched_at + 1)
+
+
+def with_pane(agent: AgentRecord, pane_id: str) -> AgentRecord:
+    """The agent in another pane of the launch it records, if any, so every copy read before the move is older."""
+    if agent.pane_id == pane_id or not agent.launched_at:
+        return replace(agent, pane_id=pane_id)
+    return replace(agent, pane_id=pane_id, launched_at=relaunched_at(agent, agent.launched_at))
 
 
 def _read_before_ack(written, stored):
@@ -575,7 +657,7 @@ def _process_gone(store: RedisStore, agent: AgentRecord, runtime: Runtime) -> bo
         return False
     remote = reports.host(agent)
     if remote:
-        report = store.hive_report(remote)
+        report = reports.judged(store.hive_report(remote), agent)
         return report is not None and agent.name not in report["names"]
     if agent.runtime_backend != "local":
         return runtime.observe(agent).state == "dead"

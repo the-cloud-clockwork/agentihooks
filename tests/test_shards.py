@@ -541,7 +541,7 @@ def test_every_pytest_process_imports_the_redis_clients_once_at_start(monkeypatc
     monkeypatch.setattr(importlib, "import_module", imported.append)
     _configured(monkeypatch, 4, workerinput={})
     _configured(monkeypatch, None)
-    assert imported == ["redis.asyncio", "fakeredis"] * 2
+    assert imported == ["redis.asyncio", "scripts.storage.redis_backend"] * 2
 
 
 class _Manager:

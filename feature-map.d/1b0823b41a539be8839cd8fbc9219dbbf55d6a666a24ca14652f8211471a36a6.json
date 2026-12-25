@@ -1,0 +1,10 @@
+{
+  "id": "tick-pass-budget-needs-two-outlier-rounds",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-pass-budget-outlier-hold",
+  "behaviour": "The pass budget hold counts, among the last PASS_WINDOW (10) recorded passes, how many ran above the stage target; it holds new spawns only once 2 or more of them do, and clears once fewer than 2 do, so one slow round among otherwise fast ones never holds the fleet for the length of the window. The notice text names the count, the window size, the stage and its target (e.g. \"holding spawns: 2 of 10 rounds above S1 target 384s\"), and the key, notice identity and duplicate-notification behaviour of update_pass_budget are unchanged.",
+  "seam": "scripts.tick.engine.update_pass_budget, PASS_OUTLIER_ROUNDS, read by scripts.tick.steps.observe.observe and scripts.tick.steps.place through pass_budget_hold",
+  "tests": [
+    "tests/tick/test_engine.py::test_pass_budget_needs_two_outlier_rounds_not_one"
+  ]
+}

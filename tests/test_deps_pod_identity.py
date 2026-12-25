@@ -66,10 +66,10 @@ def test_desktop_legacy_stamp_remains_fresh_without_hive_identity(
 def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     preflight: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     manifest, stamp = preflight
-    state = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler-proof")
+    state = RedisStateStore(StoreDouble(), "scheduler-proof")
     root, units = tmp_path / "home", tmp_path / "units"
     address = "swarm.example:6379"
     dep = deps_preflight.Dep("terminal", "pip", ())

@@ -1,0 +1,19 @@
+{
+  "id": "hook-modules-marked",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3048",
+  "behaviour": "Every hook module and every condition script stands once in the hook modules page with the mark works, fails or unknown and its live refusal or the lack of one, a module that only injects text names in its row the order that keeps it or that no order does, and a new module or condition with no row fails a test. The hook modules deleted for only injecting text are gone: a session start, a prompt and twenty tool calls carry no tool memory, dependency banner, seat notes reminder, effort guidance, MCP hygiene line, MCP tool count warning, delivery requirements line, plan ingest line, repeated project rule or manifesto start text, on the Claude, Codex and Copilot targets.",
+  "seam": "docs/reference/hook-modules.md read against hooks/context, hooks/filters and the condition folders; hooks.hook_manager.EVENT_HANDLERS for SessionStart, SubagentStart, UserPromptSubmit, PreToolUse and PostToolUse",
+  "tests": [
+    "tests/test_no_deleted_injections.py::test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module",
+    "tests/test_no_deleted_injections.py::test_a_deleted_hook_module_is_gone",
+    "tests/test_no_deleted_injections.py::test_an_emptied_hook_module_holds_no_code",
+    "tests/test_docs_hook_modules.py::test_the_check_names_each_fault_of_a_planted_page",
+    "tests/test_docs_hook_modules.py::test_a_condition_is_named_without_its_step_matcher_and_suffix",
+    "tests/test_docs_hook_modules.py::test_an_emptied_module_needs_no_row",
+    "tests/test_docs_hook_modules.py::test_every_hook_module_and_condition_stands_once_with_a_mark",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_passes_on_hooks_without_the_removed_text",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_a_removed_text",
+    "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_nothing"
+  ]
+}

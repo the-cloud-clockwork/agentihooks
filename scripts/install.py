@@ -18,19 +18,20 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from importlib import import_module, metadata
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 import yaml
 
-from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env
+from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
 from scripts.cli_help import USAGE as _USAGE_TEXT
 from scripts.cli_parser import ArgumentParser
-from scripts.profiles import bundles
+from scripts.profiles import binding, bundles, native
 from scripts.routing import envs as _routing_envs
 from scripts.targets import DEFAULT_TARGET, SUPPORTED_TARGETS, get_adapter, resolve_target
 from scripts.targets._common import LEGACY_MCP_SERVER_NAMES, MCP_SERVER_NAME
@@ -1886,10 +1887,10 @@ def _keep_chained_linked_profiles(profile_name: str, previous_record: dict, stat
 def _refuse_inside_rendered_home() -> None:
     from scripts.profiles import render
 
-    homes = (os.environ.get(key) for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"))
-    if not (os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE")) and not any(
-        Path(home).expanduser().resolve().is_relative_to(render.rendered_root().resolve()) for home in homes if home
-    ):
+    roots = (render.rendered_root(), AGENTIHOOKS_STATE_DIR / "claude-ai")
+    found = [os.environ.get(key) or "/" for key in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")]
+    inside = any(Path(at).expanduser().resolve().is_relative_to(root.resolve()) for at in found for root in roots)
+    if not (os.environ.get("AGENTIHOOKS_SWARM") or os.environ.get("AGENTIHOOKS_PROFILE") or inside):
         return
     print(
         "ERROR: agent sessions cannot change the operator's global profile install.\n"
@@ -2176,7 +2177,7 @@ def _update_bashrc_block() -> None:
         f"}}\n"
         f"agentienv\n"
         f'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n'
-        f'command -v agentihooks >/dev/null && eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"\n'
+        f'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi\n'
         f'alias agenti="agentihooks claude"\n'
         f"{_BLOCK_END}\n"
     )
@@ -2211,7 +2212,6 @@ def _discover_user_env_defaults() -> dict[str, str]:
         {
             "CLAUDE_HOOK_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "hooks.log"),
             "AGENT_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "agent.log"),
-            "AGENTICORE_TOOL_MEMORY_PATH": str(Path.home() / ".agenticore_tool_memory.ndjson"),
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
             "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),
@@ -2821,7 +2821,7 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     rendered = native_settings(install_target, profile_dirs, settings_profile)
     last_profile = profile_chain[-1]
 
-    # --- 2 + 3. Personal-key merge, backup, and settings write (target-specific) ---
+    adapter = native.installer(adapter, profile_dirs)
     existing_settings_path = adapter.write_settings(rendered)
 
     # --- 4. Symlink skills/agents/commands/rules (layers: agentihooks → bundle → user bundle → each profile in chain) ---
@@ -2852,21 +2852,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # --- 6. Install MCP servers (target-specific registration) ---
     # Layer 1: the agentihooks MCP server
     adapter.register_hooks_utils(last_profile)
-
-    # Network transport needs a persistent server; stdio does not. Only in
-    # network mode does a systemd artifact appear on the machine at all — and
-    # reverting to stdio tears down a unit left over from a previous run, so a
-    # downgrade cannot orphan a daemon the config no longer points at.
-    if _mcp_transport != "stdio":
-        _install_systemd_user_unit(_mcp_transport)
-        _ensure_mcp_daemon(_mcp_transport)
-    else:
-        # A daemon started under a previous network-mode install keeps serving a
-        # port nothing points at once the client entry reverts to stdio. Removing
-        # the unit does not touch a process started outside systemd.
-        if _mcp_daemon_module().stop():
-            _cprint("  [OK] Stopped the agentihooks MCP daemon (transport reverted to stdio)")
-        _remove_systemd_user_unit()
 
     from hooks.lifecycle.guard import enabled as _gc_enabled
     from hooks.lifecycle.timer import reconcile_units
@@ -2925,6 +2910,9 @@ def _install_global_inner(args: argparse.Namespace) -> None:
     # --- 10. Install agentihooks CLI tool to ~/.local/bin ---
     print()
     _install_cli_tool()
+
+    _install_systemd_user_unit(_mcp_transport)
+    _ensure_mcp_daemon(_mcp_transport)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
     print()
@@ -3176,14 +3164,13 @@ def _state_claim_mcp(names: set[str]) -> None:
 
 
 def _is_legacy_mcp(name: str, config: object) -> bool:
-    """A stdio Serena registered by hand before the router replaced it."""
-    return (
-        name == "serena"
-        and isinstance(config, dict)
-        and config.get("type", "stdio") == "stdio"
-        and config.get("command") == "serena"
-        and (config.get("args") or [])[:1] == ["start-mcp-server"]
-    )
+    """A stdio Serena registered by hand before the router replaced it, or our own server's retired stdio entry."""
+    if not isinstance(config, dict) or config.get("type", "stdio") != "stdio":
+        return False
+    args = config.get("args") or []
+    if name == MCP_SERVER_NAME:
+        return args == ["-m", "hooks.mcp"]
+    return name == "serena" and config.get("command") == "serena" and args[:1] == ["start-mcp-server"]
 
 
 def _merge_mcp_to_user_scope(servers: dict) -> None:
@@ -3264,27 +3251,19 @@ def _remove_mcp_from_user_scope(servers: dict) -> None:
         _cprint(f"  [--] Not found (already removed?)  : {', '.join(missing)}")
 
 
-VALID_MCP_TRANSPORTS = ("stdio", "sse", "streamable-http")
+VALID_MCP_TRANSPORTS = ("sse", "streamable-http")
 
 
 def _resolve_installer_mcp_transport() -> str:
-    """Transport for the ~/.claude.json agentihooks MCP entry. ``stdio`` by default.
+    """Transport of the agentihooks MCP server: streamable HTTP unless the operator names another.
 
     Resolved from ``AGENTIHOOKS_MCP_TRANSPORT`` in the installer's environment,
     then from ``~/.agentihooks/.env`` — the same file the daemon reads at
     runtime, so one operator edit drives both sides.
     """
-    val = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip().lower()
-    if val:
-        return val
-    # Delegated so the installer and the daemon tooling read the env files the
-    # same way. Scanning only `.env` here missed a transport set in a companion
-    # `*.env`, which `hooks/config.py` does load — the installer then wrote a stdio
-    # entry for a daemon that comes up in network mode.
-    from_file = _mcp_daemon_module()._scan_env_file("MCP_TRANSPORT")
-    if from_file:
-        return from_file.strip().lower()
-    return "stdio"
+    daemon = _mcp_daemon_module()
+    named = os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "").strip() or daemon._scan_env_file("MCP_TRANSPORT") or ""
+    return daemon.served_transport(named)
 
 
 def _validate_mcp_transport_or_exit() -> str:
@@ -3345,7 +3324,7 @@ def _resolve_hooks_python() -> Path:
             msg_parts.append(f"  - {p}")
         msg_parts.append(
             "Fix: install agentihooks editable into your venv, e.g.\n"
-            '  uv pip install --python <path-to-python> -e ".[all]"'
+            f'  uv pip install --python <path-to-python> --excludes {tool_deps.SERVER_PACKAGES} -e ".[all]"'
         )
         print("\n".join(msg_parts), file=sys.stderr)
         sys.exit(1)
@@ -3353,39 +3332,25 @@ def _resolve_hooks_python() -> Path:
     return chosen
 
 
-def _build_mcp_config(mcp_categories: str) -> dict:
-    """Build the ~/.claude.json entry for the agentihooks MCP server.
+def _resolve_server_python() -> Path:
+    """The Python the MCP server runs from: the installed command's own, else the one the hooks run from."""
+    return tool_deps.command_python() or _resolve_hooks_python()
 
-    Two shapes, selected by ``_resolve_installer_mcp_transport()``:
 
-    * ``stdio`` (default) — ``command``/``args``/``cwd``/``env``, spawned
-      per-session by Claude Code.
-    * ``sse`` / ``streamable-http`` — a ``url`` entry pointing at a persistent
-      daemon. For clients that filter stdio MCP servers out at load time.
+def _build_mcp_config(target: str = "claude") -> dict:
+    """The agentihooks MCP entry of a harness: the url of this machine's server and the headers that say who calls.
 
-    In url mode *mcp_categories* has no effect: a remote entry carries no per-
-    client ``env`` block, so the daemon's own ``~/.agentihooks/.env`` decides
-    its category set for every client pointing at it.
+    The server's own ``~/.agentihooks/.env`` decides its category set for every client pointing at it.
     """
+    from hooks.mcp._session import registration_headers
+
     transport = _resolve_installer_mcp_transport()
 
-    if transport == "stdio":
-        return {
-            "mcpServers": {
-                MCP_SERVER_NAME: {
-                    "command": str(_resolve_hooks_python()),
-                    "args": ["-m", "hooks.mcp"],
-                    "cwd": str(AGENTIHOOKS_ROOT),
-                    "env": {"MCP_CATEGORIES": mcp_categories},
-                }
-            }
-        }
-
-    if transport not in ("sse", "streamable-http"):
+    if transport not in VALID_MCP_TRANSPORTS:
         print(
             f"ERROR: unknown transport {transport!r} (from AGENTIHOOKS_MCP_TRANSPORT "
             "or ~/.agentihooks/.env MCP_TRANSPORT).\n"
-            "Valid values: stdio, sse, streamable-http.",
+            "Valid values: sse, streamable-http.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -3429,18 +3394,19 @@ def _build_mcp_config(mcp_categories: str) -> dict:
     # message fired on every healthy network-mode install — and it named a
     # systemctl command that cannot work under the pidfile backend. Whether the
     # daemon came up is reported by _ensure_mcp_daemon, which actually knows.
-    return {"mcpServers": {MCP_SERVER_NAME: {"type": client_type, "url": f"{scheme}://{host}:{port}{path}"}}}
+    entry = {"type": client_type, "url": f"{scheme}://{host}:{port}{path}", "headers": registration_headers(target)}
+    return {"mcpServers": {MCP_SERVER_NAME: entry}}
 
 
 _SYSTEMD_UNIT_NAME = "agentihooks-mcp.service"
 
 
-def _mcp_daemon_module():
+def _mcp_daemon_module() -> ModuleType:
     """Lazy import of the daemon lifecycle module.
 
     Same shape as the ``scripts.mcp_reporter`` / ``scripts.status_checker`` imports
     in the CLI dispatch: keeps install-time cost off the common path and avoids a
-    module-level dependency for the stdio case, which never touches a daemon.
+    module-level dependency for the commands that never touch a daemon.
     """
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
     from scripts import mcp_daemon
@@ -3449,18 +3415,20 @@ def _mcp_daemon_module():
 
 
 def _ensure_mcp_daemon(transport: str) -> None:
-    """Bring the daemon onto the config this install just wrote.
-
-    The restart is unconditional. Init has just rewritten the unit, the url, and
-    possibly the port — and a running daemon carries none of that. Comparing every
-    input that could have changed is more failure surface than a sub-second restart
-    costs, and the failure it would guard against is silent.
-    """
+    """Bring the daemon onto the config this install just wrote. A restart cuts the calls of every session, so a server
+    that reports the launch, code, packages and settings of the disk keeps running; any other is restarted."""
     mcp_daemon = _mcp_daemon_module()
-    state = mcp_daemon.ensure_running(transport, str(_resolve_hooks_python()), str(AGENTIHOOKS_ROOT), restart=True)
+    launch = (transport, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT))
+    if mcp_daemon.serves_current(*launch):
+        _cprint("  [OK] Daemon already runs the current code, packages and settings; not restarted")
+        return
+    state = mcp_daemon.ensure_running(*launch, restart=True)
     if state.running:
         pid = f", pid {state.pid}" if state.pid else ""
         _cprint(f"  [OK] Daemon running ({state.backend}, {transport}{pid}) — {state.detail}")
+        return
+    if state.backend == "none":
+        _cprint(f"  [--] MCP daemon: {state.detail}")
         return
     _cprint(f"  [WARN] Daemon did not start ({state.backend}): {state.detail}")
     _cprint("         Retry with: agentihooks mcp start")
@@ -3473,8 +3441,7 @@ def _systemd_user_unit_path() -> Path:
 def _install_systemd_user_unit(transport: str) -> None:
     """Write the agentihooks MCP daemon unit into the user systemd directory.
 
-    Only called when the MCP transport is network-mode, so stdio machines get no
-    systemd artifact at all. Rendering and starting stay separate: this puts the
+    Rendering and starting stay separate: this puts the
     unit on disk and reloads systemd, and ``_ensure_mcp_daemon`` — called straight
     after by the same step — is what brings the process up. Keeping them apart
     means the unit can be re-rendered without touching a running daemon.
@@ -3492,7 +3459,7 @@ def _install_systemd_user_unit(transport: str) -> None:
 
     rendered = (
         template.read_text(encoding="utf-8")
-        .replace("__PYTHON__", str(_resolve_hooks_python()))
+        .replace("__PYTHON__", str(_resolve_server_python()))
         .replace("__CWD__", str(AGENTIHOOKS_ROOT))
         .replace("__TRANSPORT__", transport)
     )
@@ -3541,7 +3508,7 @@ def _install_user_mcp(profile_name: str) -> None:
 
     Builds the agentihooks MCP server config with all categories enabled.
     """
-    mcp_config = _build_mcp_config("all")
+    mcp_config = _build_mcp_config()
     _migrate_legacy_claude_mcp(mcp_config["mcpServers"][MCP_SERVER_NAME].get("url"))
     _merge_mcp_to_user_scope(mcp_config["mcpServers"])
 
@@ -4550,7 +4517,7 @@ def _collect_all_managed_mcp_servers() -> dict:
     merged: dict = {}
 
     # --- 1. agentihooks MCP server ---
-    mcp_config = _build_mcp_config("all")
+    mcp_config = _build_mcp_config()
     merged.update(mcp_config["mcpServers"])
 
     # --- 2. Bundle .mcp.json, root, shared, then user ---
@@ -4604,6 +4571,7 @@ def _collect_all_managed_mcp_servers() -> dict:
     return merged
 
 
+@_sync_lock()
 def uninstall_global(args: argparse.Namespace) -> None:
     """Remove all agentihooks artifacts installed by 'install global'."""
     yes: bool = args.yes
@@ -4756,8 +4724,8 @@ def uninstall_global(args: argparse.Namespace) -> None:
         )
     _remove_systemd_user_unit()
 
-    # --- 4. Remove symlinks in skills, agents, commands ---
     print()
+    native.withdraw()
     for dst_dir, label in [
         (skills_dir, "skill"),
         (agents_dir, "agent"),
@@ -4850,7 +4818,6 @@ def uninstall_global(args: argparse.Namespace) -> None:
     print()
     _uninstall_cli_tool()
 
-    # --- Done ---
     print()
     print("Uninstall complete.")
     print()
@@ -4889,7 +4856,7 @@ def _install_project_inner(args: argparse.Namespace) -> None:
         print(f"Available profiles: {', '.join(available)}", file=sys.stderr)
         sys.exit(1)
 
-    rendered_mcp = _build_mcp_config("all")
+    rendered_mcp = _build_mcp_config()
 
     mcp_dst = project_path / _MCP_JSON_NAME
     if mcp_dst.exists():
@@ -5295,6 +5262,7 @@ def _write_route_report(path: str, **fields: str) -> None:
     os.replace(temporary, target)
 
 
+@binding.names_refused_slot
 def cmd_claude(extra_args: list[str]) -> None:
     from hooks.context.account_sessions import sessions_by_account
     from scripts.claude_quota_balancer import (
@@ -5306,9 +5274,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         select_launch_credential,
     )
     from scripts.master_claude_login import _token_lock
-    from scripts.routing import launch_preference
-    from scripts.routing.bare import launch_claude as _bare
-    from scripts.routing.bare import launch_routed
+    from scripts.routing import bare, launch_preference
 
     extra_args = [argument for argument in extra_args if argument != "--agentihooks-fallback-bare"]
     excluded, extra_args = _extract_internal_values(extra_args, "--agentihooks-exclude")
@@ -5346,7 +5312,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         if automatic:
             print(f"[agenti] router unavailable ({exc}); launching bare Claude", file=sys.stderr, flush=True)
             _write_route_report(report, status="bare", error=str(exc))
-            _bare(claude_bin, extra_args, os.environ)
+            bare.launch_claude(claude_bin, extra_args, os.environ)
         print(f"agentihooks: {exc}", file=sys.stderr)
         if exc.results:
             print(render_table(exc.results, include_fable=include_fable), file=sys.stderr)
@@ -5358,7 +5324,7 @@ def cmd_claude(extra_args: list[str]) -> None:
         f"[agenti] account={decision.account} route=forced" if route else format_selection(decision, include_fable),
         flush=True,
     )
-    launch_routed(claude_bin, extra_args, decision, os.environ)
+    bare.launch_routed(claude_bin, extra_args, decision, os.environ)
 
 
 def cmd_balance(
@@ -6188,8 +6154,8 @@ def main() -> None:
     mcp_p = sub.add_parser("mcp", help="MCP surface area analysis and agentihooks MCP daemon lifecycle")
     mcp_p.add_argument(
         "mcp_action",
-        choices=["report", "start", "stop", "restart", "status"],
-        help="report = surface-area analysis; start/stop/restart/status = agentihooks MCP daemon",
+        choices=["report", "start", "stop", "restart", "status", "probe"],
+        help="report = surface-area analysis; start/stop/restart/status/probe = agentihooks MCP daemon",
     )
     mcp_p.add_argument("--project", default=None, help="Project path to include (report only, default: CWD)")
 
@@ -6454,7 +6420,7 @@ notes:
         else:
             from scripts import mcp_daemon
 
-            sys.exit(mcp_daemon.main(args.mcp_action, str(_resolve_hooks_python()), str(AGENTIHOOKS_ROOT)))
+            sys.exit(mcp_daemon.main(args.mcp_action, str(_resolve_server_python()), str(AGENTIHOOKS_ROOT)))
     elif args.command == "status":
         sys.path.insert(0, str(AGENTIHOOKS_ROOT))
         from scripts.status_checker import format_cli, run_all_checks

@@ -20,11 +20,10 @@ HELP = "Link the host process guard to this checkout, or report its drift"
 
 @pytest.fixture
 def scheduler(monkeypatch):
-    import fakeredis
-
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    live = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    live = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(sync, "_scheduler", lambda: live)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", Mock(return_value=True))
     return live
@@ -395,6 +394,20 @@ def test_scheduling_the_guard_opens_no_redis_of_its_own(
     opened.assert_not_called()
 
 
+@pytest.mark.feature("swarm-without-redis")
+def test_a_host_with_its_keys_in_nats_hands_the_scheduler_no_redis_address(
+    tmp_path: Path, scheduler: Any, calls: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.scheduler import service
+
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL", raising=False)
+    assert sync.install(tmp_path, enable=True) == _installed(tmp_path)
+    started_with: dict[str, str] = service.ensure_running.call_args.args[0]  # pyright: ignore[reportFunctionMemberAccess]
+    assert "AGENTIHOOKS_SWARM_REDIS_URL" not in started_with
+    assert started_with["AGENTIHOOKS_SWARM_STORE"] == "records"
+
+
 def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, scheduler, capsys, calls):
     (tmp_path / "guard-config.json").write_text("{}")
     assert sync.run("check", tmp_path) == 1
@@ -410,12 +423,12 @@ def test_check_exits_one_and_names_the_drift_then_zero_after_install(tmp_path, s
 
 
 def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     started = []
     monkeypatch.setattr(sync.shutil, "which", lambda name: "/usr/bin/timeout" if name == "timeout" else None)
     monkeypatch.setattr(sync.subprocess, "Popen", lambda command, **options: started.append((command, options)))
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     event = {"payload": json.dumps({"script": "/home/me/guard-daemon.sh"})}
     state = RedisStateStore(redis, "scheduler")
     sync.tick(event, "delivery", state)
@@ -434,9 +447,8 @@ def test_tick_runs_the_home_script_once_per_delivery(monkeypatch):
 
 
 def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
-    import fakeredis
-
     from hooks import common
+    from tests.store_double import StoreDouble
 
     started, logged = [], []
     monkeypatch.setattr(sync.shutil, "which", lambda name: None)
@@ -450,7 +462,7 @@ def test_tick_runs_without_timeout_and_logs_a_failed_start(monkeypatch):
     sync.tick(
         {"payload": json.dumps({"script": "/g.sh"})},
         "one",
-        RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"),
+        RedisStateStore(StoreDouble(), "scheduler"),
     )
     assert started == [["/g.sh"]]
     assert logged == [("host guard failed to start", {"error": "denied"})]

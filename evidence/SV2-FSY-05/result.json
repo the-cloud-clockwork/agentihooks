@@ -12,13 +12,12 @@
   "status": "fixture-qualified",
   "package_complete": false,
   "mocked": true,
-  "evidence_class": "Mocked in CI: rendered Pod manifests checked without a cluster, a cache store whose read only mount is simulated through the store's mount probe, and a local artifact directory replaced by a file to model lost shared storage. No NFS mount and no live rollout proof; the one live observation is the network reachability probe from a Pod on a swarm EC2 node in benchmark.wan.",
+  "evidence_class": "Mocked in CI: rendered Pod manifests checked without a cluster, and a local artifact directory replaced by a file to model lost shared storage. No NFS mount and no live rollout proof; the one live observation is the network reachability probe from a Pod on a swarm EC2 node in benchmark.wan.",
   "interfaces": [
     "scripts.swarm_v2.kubernetes.storage.MountChecker().check(pod): refuses shared_runtime, unscoped_shared_write and operator_home with StorageRefused(message, reason); shared_runtime_mount_rejections_total() counts every reason",
     "python -m scripts.swarm_v2.kubernetes.storage <pod.json>: exit 0 when the Pod passes, 1 with the refusal, an unreadable file or a non Pod document on stderr, 64 on usage errors",
     "Pod policy mounts (docs/swarm-v2/schemas/pod-policy.json): seed, artifact and cache with a claim, host_path or nfs source; load_policy refuses repeated names or normalised paths",
     "scripts.swarm_v2.kubernetes.spec.PodTemplate.render: seed and cache render read only, artifact renders writable with subPath set to the execution id; a Pod failing the checker is refused with reason storage; shared_runtime_mount_rejections_total() on the template",
-    "scripts.swarm_v2.cache.Store.read_only (default mounted_read_only, the statvfs read only flag of the nearest existing folder): attach on a read only store writes nothing, publish from it is refused",
     "scripts.swarm_v2.artifacts.publication.publish(store, artifact_id, source) -> Publication(published|paused, ref, reason): the ArtifactStore is bound to its owner from a launch grant at construction; an OSError from the artifact backend pauses publication and leaves the attempt files untouched",
     "scripts.swarm_v2.artifacts.publication.SWITCH (SWARM_ARTIFACT_PUBLISHING=off): pauses artifact publication alone, the attempt keeps its files; any other value publishes",
     "python -m scripts.swarm_v2.artifacts.benchmark <folder> --sizes <MiB,...> --rounds N: put throughput per size through the artifact adapter in a fresh subfolder, then a loss probe on that subfolder (paused, source intact, published after restore); removes only its subfolder"
@@ -81,15 +80,13 @@
   },
   "acceptance": {
     "T-SV2-FSY-05-A": "tests.contracts.storage_layout.cases.case_a, asserted by test_package_cases_pass_on_the_isolated_fixture in the green run",
-    "T-SV2-FSY-05-B": "tests.contracts.storage_layout.cases.case_b, including the node cache seed write refused with the store tree unchanged",
+    "T-SV2-FSY-05-B": "tests.contracts.storage_layout.cases.case_b",
     "T-SV2-FSY-05-C": "tests.contracts.storage_layout.cases.case_c: paused on loss, worktree intact, one commit after restore, identical replay"
   },
   "case_outputs": "a-result.json, b-result.json, c-result.json and manifest.json were refreshed after the Pod renderer moved to the shared account secret. Each case result is copied from the failing assertion output of tests.contracts.storage_layout.test_evidence_record in Proofs run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38930042746 on 92907cf4a5cbf45ec902c8e4a89febd0b9968d8e, the tested commit they name, before any record existed; the manifest holds the sha256 of every input of evidence/SV2-FSY-05/generate_case_results.py at that commit. Proofs run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/38930281923 on 346412af0a10291aa7ff80ed878695164b314480 asserts every result equal to a fresh run of its case and every digest except Swarm-v2.md equal to the current file. To refresh again, dispatch the Proofs tests proof on that test and copy what its failures print.",
   "rollback": "Rehearsed in CI by test_rollback_rehearsal_pauses_then_resumes_publication_with_the_attempt_intact: publishing switched off pauses with the attempt files unchanged, switched back on publishes once. Not rehearsed on a live cluster.",
   "remaining_limitations": [
     "The cloud to on-prem artifact throughput figure is not measured: swarm EC2 nodes carry no NFS client and no on-prem export admits their tailnet addresses (benchmark.wan); opening such an export waits on the operator",
-    "The node cache owner process that publishes seeds into the read only store is named in docs/swarm-v2/storage-policy.md, not built",
-    "Eviction on a store that attempts only read falls back to publish order",
     "The checker is lexical; a node host path that is a symlink into a home passes, node layout and policy authors are trusted"
   ],
   "benchmark": {
@@ -154,5 +151,5 @@
   "rollout_safety": "SWARM_ARTIFACT_PUBLISHING=off disables only artifact publication; a pod policy without mounts keeps the qualified private Pod; the storage checker itself has no off switch",
   "production_path": "KubernetesTransport.apply_operation renders through PodTemplate and its storage checker; an operator home policy answers REFUSED with no create sent, a safe policy creates a Pod with a read only seed and cache and an artifact mount scoped to the execution id (tests.contracts.storage_layout.test_entrypoint)",
   "authority": "Publication scope comes from the registration the launch grant authorization returns; a store whose authorization answers with a seat or task label is refused with the ungranted error; the artifact subPath is the launch execution id, never a Pod label",
-  "data_safety": "Authoritative: committed artifact objects and records, node cache seeds, attempt worktrees. Disposable: attempt private home and tmp volumes and the benchmark's own subfolder. Tested: rollback with publishing off leaves the artifact store byte for byte unchanged and a committed artifact verified; the benchmark leaves pre existing records in its mount unchanged"
+  "data_safety": "Authoritative: committed artifact objects and records, attempt worktrees. Disposable: attempt private home and tmp volumes and the benchmark's own subfolder. Tested: rollback with publishing off leaves the artifact store byte for byte unchanged and a committed artifact verified; the benchmark leaves pre existing records in its mount unchanged"
 }

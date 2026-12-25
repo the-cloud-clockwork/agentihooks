@@ -3,9 +3,8 @@ from collections.abc import Callable
 from dataclasses import asdict
 from threading import Lock
 
-from redis.exceptions import RedisError
-
 from scripts.hive import auth
+from scripts.storage.errors import StoreError
 from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmError
 from scripts.swarm_v2.auth_context import GrantRefused
 from scripts.swarm_v2.kubernetes.failures import CHOICES, RESUME, Recovery
@@ -55,7 +54,7 @@ class RecoveryAPI:
             return status.get(error.error_class, 503), error.detail()
         except SwarmError as error:
             return 409, GrantRefused("recovery_refused", str(error)).detail()
-        except RedisError:
+        except StoreError:
             return 503, GrantRefused("dependency_unavailable", "the recovery store is unavailable").detail()
 
     def _outcome(self, execution_id: str, token: str, body: dict) -> tuple[int, dict]:

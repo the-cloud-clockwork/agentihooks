@@ -1,0 +1,10 @@
+{
+  "id": "dep-recorder-hypothesis-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-read-lists-stored-once",
+  "behaviour": "The test dependency recorder leaves out Hypothesis's own cache folder, hits and misses alike, so a scan of that cache while tests are collected adds no file and no escape reason to any test, while another file read at that time still counts for every test.",
+  "seam": "A nested pytest session under the dependency input recorder whose conftest reads a present and a missing cache file and one repository file while tests are collected",
+  "tests": [
+    "tests/ci/test_dep_recorder.py::test_the_hypothesis_cache_read_while_tests_are_collected_is_no_input_of_any_test"
+  ]
+}

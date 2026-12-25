@@ -25,8 +25,6 @@ MINUTE = 60_000
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNamespace]:
     """One engineer the hub started over the bus, whose hive report shows its pane ended, on a fixed hub wall clock."""
-    import fakeredis
-
     from hooks.context import context_recycle
     from scripts.events import memory
     from scripts.events.config import BusConfig
@@ -35,6 +33,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     from scripts.hub import lease, lifecycle, reconciler
     from scripts.swarm import outage
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     wall = Mock(return_value=NOW)
     monkeypatch.setattr(lease, "wall_ms", wall)
@@ -45,7 +44,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     monkeypatch.setattr(reconciler, "open_bus", lambda _: bus)
     monkeypatch.setattr(bus, "close", lambda: None)
     monkeypatch.setattr(context_recycle, "_used", lambda session: 240_000)
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events", repo_origin="/hive/repo"))
     name = store.next_name("rig", "eng")

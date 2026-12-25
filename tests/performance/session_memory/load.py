@@ -17,7 +17,7 @@ from pathlib import Path
 
 from hooks.memory import archive, chunking
 from hooks.memory.api import search as search_api
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest, stored_identity
 from hooks.memory.catalog import ArchiveEntry, Catalog, Conflict, SessionSource
 from hooks.memory.collector import Collector, read_batch
 from hooks.memory.cursors import CursorConflict, CursorStore
@@ -87,7 +87,7 @@ class HashEmbedder:
 @dataclass
 class Writer:
     name: str
-    uid: str
+    sent: str
     project: str
     path: Path
     rng: random.Random
@@ -95,6 +95,10 @@ class Writer:
     size: int = 0
     completed: dict = field(default_factory=dict)
     markers: list = field(default_factory=list)
+
+    @property
+    def uid(self) -> str:
+        return stored_identity(self.project, self.sent)
 
     def entries(self, tick: int) -> list[dict]:
         marker = f"m{self.uid[-8:]}t{tick}x"
@@ -188,9 +192,10 @@ class Central:
             cursor += len(encoded)
         body = {
             "schema_version": SCHEMA_VERSION,
-            "batch_id": f"capture:{writer.uid}:{start}:{end}",
+            "batch_id": f"capture:{writer.sent}:{start}:{end}",
             "access_domain": self.domain,
-            "session_uid": writer.uid,
+            "owner_project": writer.project,
+            "session_uid": writer.sent,
             "source_generation": GENERATION,
             "events": events,
         }

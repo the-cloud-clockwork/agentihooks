@@ -13,7 +13,13 @@ import pytest
 
 pytestmark = pytest.mark.unit
 
-TESTS = Path(__file__).resolve().parent
+
+def tracked_tests(folder: Path) -> Path:
+    """The tracked tests folder: beside a mutants copy, whose trampolines read as import time writes."""
+    return folder.parent.parent / folder.name if folder.parent.name == "mutants" else folder
+
+
+TESTS = tracked_tests(Path(__file__).resolve().parent)
 ALLOWED = {"ledger_guard.py": [50, 51, 53, 55], "redis_key_guard.py": [14], "swarm_ledger/legacy_page.py": [10]}
 MUTATORS = frozenset({"update", "append", "extend", "insert", "add", "setdefault", "__setitem__"})
 

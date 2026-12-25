@@ -197,6 +197,15 @@ def origin_source_control(root: Path) -> "SourceControl":
     return GitHubSourceControl(origin_key(str(root)).removeprefix("github.com/"), root, "dev")
 
 
+def located_source_control(repo: str) -> "SourceControl":
+    """Return the source control port of a repository given as a checkout path or as an owner and name."""
+    from scripts.tick.adapters.github import GitHubSourceControl
+
+    if Path(repo).is_absolute():
+        return origin_source_control(Path(repo))
+    return GitHubSourceControl(repo, Path.cwd(), "dev")
+
+
 def refusal(exc: Exception) -> str:
     """Return the words a failed port call gives: the provider's error output, else the exception text."""
     if isinstance(exc, subprocess.CalledProcessError):
@@ -380,7 +389,20 @@ def _restack_branch() -> str:
     return branch
 
 
+def _drop_join(saved: dict[str, Any], context: list[str]) -> None:
+    """Undo the pull request join of a restack that failed after it, so the retry replays no predecessor commit."""
+    if saved.get("context") != context:
+        return
+    parents = _out(["git", "rev-list", "--parents", "--max-count=1", "HEAD"], "cannot read the head commit").split()[1:]
+    joined = len(parents) == 2 and parents[1] == saved.get("parked")
+    if joined and shell(["git", "diff", "--quiet", "HEAD^1", "HEAD"]).returncode == 0:
+        _out(["git", "reset", "--keep", "HEAD^1"], "cannot undo the pull request join")
+
+
 def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
+    path = Path(_out(["git", "rev-parse", "--git-path", "agentihooks-restack.json"], "cannot locate restack state"))
+    saved = json.loads(path.read_text()) if path.exists() else {}
+    _drop_join(saved, context)
     ref = f"refs/remotes/origin/{row.get('branch', '')}"
     if shell(["git", "show-ref", "--verify", "--quiet", ref]).returncode != 0:
         ref = f"refs/heads/{row.get('branch', '')}"
@@ -389,22 +411,20 @@ def _restack_base(row: dict, context: list[str]) -> tuple[str, Path]:
         "cannot resolve the stacked base",
     )
     base = _completed(base)
-    path = Path(_out(["git", "rev-parse", "--git-path", "agentihooks-restack.json"], "cannot locate restack state"))
     if (
         shell(["git", "merge-base", "--is-ancestor", base, "HEAD"]).returncode == 0
         and row.get("branch")
         and shell(["git", "merge-base", "--is-ancestor", ref, "HEAD"]).returncode == 0
     ):
         onto = _out(["git", "rev-parse", "origin/dev"], "cannot resolve origin/dev")
-        path.write_text(json.dumps({"context": context, "onto": onto}))
+        parked = _out(["git", "rev-parse", ref], "cannot resolve the parked branch")
+        path.write_text(json.dumps({"context": context, "onto": onto, "parked": parked}))
         return base, path
-    if path.exists():
-        saved = json.loads(path.read_text())
-        if (
-            saved["context"] == context
-            and shell(["git", "merge-base", "--is-ancestor", saved["onto"], "HEAD"]).returncode == 0
-        ):
-            return saved["onto"], path
+    if (
+        saved.get("context") == context
+        and shell(["git", "merge-base", "--is-ancestor", saved["onto"], "HEAD"]).returncode == 0
+    ):
+        return saved["onto"], path
     raise SwarmError("the stacked base is not in this branch; use a worktree cut from the parked branch")
 
 
@@ -455,6 +475,30 @@ def _rebase(base: str) -> None:
         )
 
 
+def _pull_request_branch(root: Path, row: dict[str, Any], state: Path) -> str:
+    from . import publish
+
+    branch = str(row.get("branch", ""))
+    remote = _origin_url(["git"])
+    head = publish.publish_queue.open_head(remote, str(row.get("pr_url", ""))) or publish.continued(root, row, branch)
+    if head != branch:
+        return ""
+    tip = _out(["git", "rev-parse", f"origin/{branch}"], "cannot resolve the pull request branch")
+    if json.loads(state.read_text()).get("parked") != tip:
+        raise SwarmError(
+            f"the pull request branch {branch} changed during the restack; use a worktree cut from it again"
+        )
+    return branch
+
+
+def _keep_pull_branch(pull: str) -> None:
+    if not pull:
+        shell(["git", "branch", "--unset-upstream"])
+        return
+    _out(["git", "merge", "--strategy=ours", "--no-edit", f"origin/{pull}"], "cannot join the pull request branch")
+    _out(["git", "branch", f"--set-upstream-to=origin/{pull}"], "cannot track the pull request branch")
+
+
 def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     rows = {t["id"]: t for t in pass_state(ledger, slug)["tasks"]}
     row = rows.get(agent.task) or {}
@@ -465,13 +509,15 @@ def restack(slug: str, agent: AgentRecord, ledger: LedgerClient) -> dict:
     branch = _restack_branch()
     _fetch_origin(["git"], "", "cannot fetch origin")
     base, path = _restack_base(row, [slug, agent.task, branch, row["stacked_base"]])
-    _rebase(base)
-    shell(["git", "branch", "--unset-upstream"])
     from . import publish
 
     root = Path(_out(["git", "rev-parse", "--show-toplevel"], "cannot locate the worktree"))
+    pull = _pull_request_branch(root, row, path)
+    _rebase(base)
+    _keep_pull_branch(pull)
     fields = {"parked_on": []}
-    update = {**fields, **publish.branch_record(publish.checkout_fields(root), publish.repository_root(root), row)}
+    checkout = {**publish.checkout_fields(root), **({"branch": pull} if pull else {})}
+    update = {**fields, **publish.branch_record(checkout, publish.repository_root(root), row)}
     ledger.update_task(slug, agent.task, update, by=agent.name)
     path.unlink()
     return fields

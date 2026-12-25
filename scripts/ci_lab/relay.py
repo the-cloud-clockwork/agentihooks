@@ -34,9 +34,9 @@ from scripts.ci_lab.remote.post_receive import BRANCH, GRADE_REFS, LAB_URL
 from scripts.ci_lab.scheduler import BATCH, FETCH_MS, MIRROR_STORE, POST_HOLD_MS, REQUIRED, Scheduler, State
 from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Unit
-from scripts.ci_lab.webhooks import HEAD_SUBJECT, NOTICE
 from scripts.ci_lab.worktrees import Mirror
 from scripts.events.bus import Consumer
+from scripts.events.lab_names import RELAY_CONSUMER, RELAY_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
 
 __all__ = [
@@ -62,8 +62,8 @@ __all__ = [
 ]
 
 PENDING = f"{PREFIX}relay"
-DURABLE = "ci-lab-relay"
-SUBJECT = f"{HEAD_SUBJECT}.{NOTICE}"
+DURABLE = RELAY_CONSUMER
+SUBJECT = RELAY_SUBJECT
 PULLS = {"pull_requests": "write"}
 PUSH = {"contents": "write", "workflows": "write"}
 GITHUB = "https://github.com/"
@@ -325,10 +325,11 @@ class PullRequests:
 
 
 def closed(scheduler: Scheduler, head: str) -> list[State]:
-    """Return the closed grades of a head: the runs its evidence markers name that still have a state."""
+    """Return the closed grades of a head: the runs its evidence markers name that still have a state, without the
+    failed grade of a head that could not expand, so its relay waits for a grade of a later push."""
     prefix = evidence.head_prefix(head)
     runs = (key.removeprefix(prefix) for key in scheduler.objects.keys(prefix))
-    return [state for run in runs if (state := scheduler.grade(run)) is not None]
+    return [state for run in runs if (state := scheduler.grade(run)) is not None and not state.error]
 
 
 def build(environ: Mapping[str, str], scheduler: Scheduler, consumer: Consumer) -> Relay:

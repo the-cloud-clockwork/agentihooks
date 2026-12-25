@@ -44,9 +44,9 @@ def test_rate_counts_only_new_bare_done_work_items_and_keeps_history():
 
 
 def test_load_and_report_expose_live_inbox_rate(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     inbox = InboxStore(redis)
     sent = inbox.send("swarm", "eng-1@test", "Fix checks")

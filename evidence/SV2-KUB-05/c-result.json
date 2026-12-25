@@ -36,7 +36,8 @@
       "evicted": 1,
       "image_pull": 0,
       "node_lost": 0,
-      "oom_killed": 1
+      "oom_killed": 1,
+      "restore_refused": 0
     },
     "fence_after_crash": {
       "reason": "oom_killed",

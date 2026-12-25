@@ -5,7 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from scripts.handoff import check
-from scripts.quick import paths, registry
+from scripts.quick import grace, paths, registry
+from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 
 SEAT = "seat:"
@@ -42,5 +43,7 @@ def accept(found: Member, document: Path | None) -> list[str]:
         return list(problems)
     if source != target:
         target.write_text(text)
+    if found.seat.seat == MASTER:
+        grace.keep(found.folder, grace.HANDED)
     registry.set_state(found.folder, found.seat.seat, registry.PENDING)
     return []

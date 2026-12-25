@@ -1,7 +1,6 @@
 """The hub admission's narrow view: which rows it reads, the document its claim seeds read, the ledger's claim gate
 verdict it trusts and the root slots it keeps."""
 
-import time
 from collections.abc import Iterator
 from dataclasses import replace
 from types import SimpleNamespace
@@ -12,9 +11,7 @@ import pytest
 from scripts.swarm import (
     admission_view,
     change_class,
-    claim_hold,
     delivery_week,
-    lab_capacity,
     readiness,
     release_wait,
 )
@@ -34,9 +31,6 @@ WAITING_FIELDS = (
     "claimed_by",
     "contract",
     "depends_on",
-    "enhancement",
-    "enhances",
-    "frozen",
     "group_members",
     "hive",
     "kind",
@@ -63,9 +57,6 @@ RELATED_FIELDS = (
     "depends_on",
     "description",
     "done",
-    "enhancement",
-    "enhances",
-    "frozen",
     "group_members",
     "hive",
     "kind",
@@ -134,13 +125,13 @@ class Recording(DocLedger):
 
 @pytest.fixture
 def narrow() -> Iterator[SimpleNamespace]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc(
         [
-            task("t1", depends_on=["t2"], parked_on=["t3"], group_members=["t4"], enhances="t5"),
+            task("t1", depends_on=["t2"], parked_on=["t3"], group_members=["t4"], merged_into="t5"),
             task("t2", state="done"),
             task("t3", state="done"),
             task("t4"),
@@ -245,7 +236,7 @@ def test_a_plan_task_keeps_the_whole_document_for_its_steering(narrow: SimpleNam
 
 @pytest.mark.feature("hub-admission-narrow-read")
 def test_the_withdrawal_asks_the_ledger_claim_gate_once_the_local_checks_pass(narrow: SimpleNamespace) -> None:
-    narrow.found["freezes"] = [{"verb": "focus", "target": "tasks/t4"}]
+    narrow.found["freezes"] = [{"verb": "focus", "target": "tasks/t4", "by": "operator"}]
     view = narrow.view.task(SLUG, "t8", marks()[1])
     event = SimpleNamespace(key="t8", version=0, data={"lane": "eng"})
 
@@ -314,11 +305,11 @@ def test_the_verdict_names_the_ledgers_hold_reason(found: dict[str, Any] | None,
 
 def test_named_collects_every_listed_and_linked_id() -> None:
     rows = [
-        {"id": "a", "depends_on": ["b"], "parked_on": ["c"], "group_members": ["d"], "enhances": "e"},
+        {"id": "a", "depends_on": ["b"], "parked_on": ["c"], "group_members": ["d"]},
         {"id": "f", "merged_into": "g", "depends_on": None},
     ]
 
-    assert admission_view.named(rows) == {"b", "c", "d", "e", "g"}
+    assert admission_view.named(rows) == {"b", "c", "d", "g"}
 
 
 @pytest.mark.feature("hub-admission-narrow-read")
@@ -352,11 +343,11 @@ def test_pinned_open_rows_over_the_reply_cap_keep_the_same_root_waiting_count(na
 
 
 def root_only_tasks(narrow: SimpleNamespace) -> None:
-    narrow.found["freezes"] = [{"verb": "freeze", "target": "tasks/w3"}]
+    narrow.found["phases"].append({"id": "p3", "title": "cut", "depends_on": [], "out_of_scope": True})
     narrow.found["tasks"] += [
         task("w1", workstation=True),
         task("w2", hive="root"),
-        task("w3", workstation=True),
+        task("w3", phase="p3", workstation=True),
         task("w4", hive="root", depends_on=["t8"]),
     ]
 
@@ -395,6 +386,24 @@ def test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags(
     assert len(asked) == 1
 
 
+@pytest.mark.feature("root-slot-count-one-gate-read")
+def test_the_store_is_asked_who_holds_only_the_root_tasks_that_could_start(
+    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_only_tasks(narrow)
+    assert narrow.store.claim(SLUG, "w2", "sw-eng-1", 60_000)
+    asked: list[str] = []
+    claimant = narrow.store.claimant
+    monkeypatch.setattr(narrow.store, "claimant", lambda slug, key: asked.append(key) or claimant(slug, key))
+
+    assert narrow.view.waiting(SLUG, lambda: []) == 1
+    assert asked == ["w1", "w2"]
+
+    narrow.store.update(SLUG, state="paused")
+    assert narrow.view.waiting(SLUG, lambda: []) == 0
+    assert asked == ["w1", "w2"]
+
+
 def test_a_swarm_with_no_pinned_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
     assert narrow.view.waiting(SLUG, lambda: []) == 0
     assert narrow.ledger.judged == []
@@ -411,15 +420,6 @@ def test_the_branched_rows_carry_only_the_continuation_fields(narrow: SimpleName
 def test_a_continuation_with_no_branch_reads_no_rows(narrow: SimpleNamespace) -> None:
     assert narrow.view.branched(SLUG, ["", ""]) == {}
     assert narrow.ledger.selected == []
-
-
-@pytest.mark.feature("hub-admission-narrow-read")
-def test_a_frozen_root_task_keeps_no_root_slot(narrow: SimpleNamespace) -> None:
-    narrow.found["tasks"].append(task("w1", workstation=True))
-    narrow.found["freezes"] = [{"verb": "freeze", "target": "phases/p1"}]
-
-    assert narrow.view.waiting(SLUG, lambda: []) == 0
-    assert narrow.ledger.judged == ["tasks/w1"]
 
 
 @pytest.mark.feature("hub-admission-narrow-read")
@@ -472,7 +472,7 @@ def test_a_finished_agent_leaves_its_task_unclaimed(narrow: SimpleNamespace, mon
 
 
 @pytest.mark.feature("hub-admission-narrow-read")
-@pytest.mark.parametrize("denied", ["", "state", "released", "applied", "unshared", "lab"])
+@pytest.mark.parametrize("denied", ["", "state", "released", "applied", "unshared"])
 def test_the_admits_gate_needs_a_running_swarm_and_every_wait_clear(
     narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, denied: str
 ) -> None:
@@ -493,19 +493,9 @@ def test_the_admits_gate_needs_a_running_swarm_and_every_wait_clear(
         seen.append(("apply rows", sorted(rows)))
         return gate("applied")
 
-    def lab(store: RedisStore, slug: str, fix: str) -> Any:
-        seen.append(("lab fix", fix))
-
-        def reason(task: dict[str, Any]) -> str:
-            seen.append(("lab", task["id"]))
-            return "held by the lab" if denied == "lab" else ""
-
-        return reason
-
     monkeypatch.setattr(admission_view.release_wait, "checker", released)
     monkeypatch.setattr(admission_view.apply_wait, "checker", applied)
     monkeypatch.setattr(admission_view.fleet_red, "checker", lambda reader: gate("unshared"))
-    monkeypatch.setattr(admission_view.claim_hold, "lab_reason", lab)
     config = replace(narrow.store.config(SLUG), state="paused" if denied == "state" else "running")
 
     admits = admission_view.admits(narrow.store, SLUG, config, {"t1": {"id": "t1"}})
@@ -513,35 +503,3 @@ def test_the_admits_gate_needs_a_running_swarm_and_every_wait_clear(
     assert admits({"id": "t1"}) is (denied == "")
     assert ("release config", SLUG) in seen
     assert ("apply rows", ["t1"]) in seen
-    assert ("lab fix", "") in seen
-
-
-def lab_behind(store: RedisStore, slug: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES", "10")
-    capacity = {
-        "classes": {claim_hold.LAB_CLASS: {"pending": 4, "running": 2, "predicted_wait_s": 900}},
-        "slots": {"total": 2, "busy": 2},
-        "shed": [],
-        "utilisation": 1.0,
-        "budget_fraction": 1.0,
-    }
-    monkeypatch.setattr(lab_capacity, "read", lambda url: capacity)
-    assert lab_capacity.capture(store, slug, "http://lab.invalid", int(time.time() * 1000))
-
-
-@pytest.mark.feature("hub-admission-composed-admits-gate")
-def test_the_composed_admits_gate_holds_eng_behind_a_slow_lab_and_refuses_every_lane_while_paused(
-    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    eng, ci = task("t1"), task("t2", lane="ci")
-    rows = {row["id"]: row for row in (eng, ci)}
-    running = replace(narrow.store.config(SLUG), state="running")
-    clear = admission_view.admits(narrow.store, SLUG, running, rows)
-    lab_behind(narrow.store, SLUG, monkeypatch)
-
-    behind = admission_view.admits(narrow.store, SLUG, running, rows)
-    paused = admission_view.admits(narrow.store, SLUG, replace(running, state="paused"), rows)
-
-    assert (clear(eng), clear(ci)) == (True, True)
-    assert (behind(eng), behind(ci)) == (False, True)
-    assert (paused(eng), paused(ci)) == (False, False)

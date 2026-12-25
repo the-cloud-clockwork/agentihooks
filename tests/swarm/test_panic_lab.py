@@ -38,9 +38,9 @@ class Reply:
 
 
 def _store(monkeypatch: pytest.MonkeyPatch, lab_url: str) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     found = RedisStore(redis)
     found.names.mint = lambda: CODE
     found.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1, lab_url=lab_url))

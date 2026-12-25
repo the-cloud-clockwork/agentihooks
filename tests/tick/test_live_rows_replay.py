@@ -1,4 +1,4 @@
-"""Replay of the 9 November ledger: a tick pass reads at most the live unfrozen tasks, never the whole ledger."""
+"""Replay of the 9 November ledger: a default scope read holds the live tasks, never the whole ledger."""
 
 import copy
 import gzip
@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import freeze, timing
+from scripts.swarm import timing
 from scripts.swarm_ledger.api import routes
 from scripts.swarm_ledger.repository import fragments, hierarchy, live_rows
 from scripts.swarm_ledger.repository.rows import encode
@@ -21,18 +21,6 @@ FIXTURE = Path(__file__).parents[1] / "swarm_ledger" / "fixtures" / "ledger-2026
 def _ledger() -> dict[str, Any]:
     """The 9 November ledger, its ids hashed, as the ledger server holds it."""
     return {**json.loads(gzip.decompress(FIXTURE.read_bytes())), "_meta": {"events": []}}
-
-
-def _live_unfrozen(doc: dict[str, Any]) -> int:
-    """Tasks that are not done and not an open or blocked task a freeze holds, counted by the claim gate's own freeze walk."""
-    graph = hierarchy.project(doc)[0]
-    return sum(
-        task["state"] != "done"
-        and not (
-            task["state"] in ("open", "blocked") and freeze.frozen(task, doc["freezes"], freeze.ancestry(task, graph))
-        )
-        for task in doc["tasks"]
-    )
 
 
 def _reader(
@@ -68,14 +56,17 @@ def test_the_replayed_ledger_holds_far_more_tasks_than_a_pass_may_read() -> None
     doc = _ledger()
     assert len(doc["tasks"]) == 4880
     assert len(doc["freezes"]) == 1332
-    assert _live_unfrozen(doc) == 217
+    assert sum(task["state"] != "done" for task in doc["tasks"]) == 1152
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
-def test_a_default_scope_read_holds_only_the_live_unfrozen_tasks_of_the_replayed_ledger(tmp_path: Path) -> None:
+def test_a_default_scope_read_holds_only_the_live_tasks_of_the_replayed_ledger(tmp_path: Path) -> None:
     doc = _ledger()
-    record, _ = _pass(tmp_path / "view.json", _reader(doc))
-    assert record[view.ROWS_READ] == 217
+    record, held = _pass(tmp_path / "view.json", _reader(doc))
+    assert record[view.ROWS_READ] == 1152
+    assert {task["id"] for task in held.tasks} == {task["id"] for task in doc["tasks"] if task["state"] != "done"}
+    assert not any(task["frozen"] for task in held.tasks)
+    assert held.document[live_rows.FROZEN_IDS] == []
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -90,23 +81,8 @@ def test_a_delta_pass_after_a_task_closes_reads_one_row_fewer(tmp_path: Path) ->
     after["generation"] = doc["generation"] + 1
     changed = {encode(["tasks", ["id", closing["id"], 0], "state"])}
     record, held = _pass(path, _reader(after, changed))
-    assert record[view.ROWS_READ] == 216
+    assert record[view.ROWS_READ] == 1151
     assert closing["id"] not in {task["id"] for task in held.tasks}
-
-
-@pytest.mark.feature("swarm-tick-live-rows")
-def test_the_held_view_names_the_frozen_tasks_it_left_out(tmp_path: Path) -> None:
-    doc = _ledger()
-    held = view.refreshed(tmp_path / "view.json", _reader(doc))
-    graph = hierarchy.project(doc)[0]
-    frozen = {
-        task["id"]
-        for task in doc["tasks"]
-        if task["state"] in ("open", "blocked") and freeze.frozen(task, doc["freezes"], freeze.ancestry(task, graph))
-    }
-    assert held.frozen_ids == frozen
-    assert len(frozen) == 935
-    assert not {task["id"] for task in held.tasks} & frozen
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
@@ -117,15 +93,15 @@ def test_the_tick_scope_pass_still_reads_every_task_until_its_readers_move(tmp_p
 
 
 @pytest.mark.feature("swarm-tick-live-rows")
-def test_the_resolved_flag_matches_the_freeze_walk_for_every_replayed_task() -> None:
+def test_the_focus_rank_matches_what_the_focuses_cover_for_every_replayed_task() -> None:
     doc = _ledger()
     graph = hierarchy.project(doc)[0]
-    marks = live_rows.marks(doc)
-    assert [
-        task["id"]
-        for task in doc["tasks"]
-        if marks[task["id"]][0] is not freeze.frozen(task, doc["freezes"], freeze.ancestry(task, graph))
-    ] == []
+    focused = {record["target"] for record in doc["freezes"] if record["verb"] == "focus"}
+    nodes = {target for target in focused if "/" in target}
+    ranks = live_rows.focus_ranks(doc)
+    chains = {task["id"]: live_rows.ancestry(task, graph) for task in doc["tasks"]}
+    assert nodes == focused
+    assert [name for name, chain in chains.items() if (ranks[name] is not None) is nodes.isdisjoint(chain)] == []
 
 
 @pytest.mark.feature("swarm-tick-live-rows")

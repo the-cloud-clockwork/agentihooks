@@ -633,9 +633,9 @@ class Ledger:
 
 @pytest.fixture
 def merging(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     rows = {
         "t1": {"id": "t1", "state": "pr", "claimed_by": AGENT, "pr_url": URL, "awaiting": "merge"},
         "t2": {"id": "t2", "state": "open", "claimed_by": ""},
@@ -719,7 +719,6 @@ def test_the_merge_pass_squash_merges_without_a_queue_or_tests_workflow(
     monkeypatch.setattr(merge_queue.ledger_events, "view", read_pull)
     client = SimpleNamespace(
         tasks_targeting=lambda slug, url: [merging.rows["t1"]],
-        delivery_siblings=lambda slug, task_id: [merging.rows["t1"]],
     )
     monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(client))
     pull = {
@@ -1199,25 +1198,6 @@ def test_merged_code_with_no_missing_after_proof_still_closes(merging, contract,
     merging.pulls[URL] = MERGED
     assert merging.run()[0] == f"task t1 done, {URL} merged"
     assert merging.rows["t1"]["state"] == "done"
-
-
-def test_post_merge_verification_waits_for_maturity_or_master_reopen(monkeypatch):
-    from scripts.swarm import claim_hold
-
-    monkeypatch.setattr(claim_hold, "time", lambda: 10)
-    task = {"awaiting": "verify", "contract": {"after": "yes", "after_at": "10001"}}
-    assert claim_hold.hold(task, {}, {}, {}, "") == "it waits for its post merge proof window or a master reopen"
-    task["contract"].pop("after_at")
-    assert claim_hold.hold(task, {}, {}, {}, "")
-    task["contract"]["after_at"] = ""
-    assert claim_hold.hold(task, {}, {}, {}, "")
-    task["contract"]["after_at"] = "10000"
-    assert claim_hold.verification(task) == ""
-    task["contract"]["after_at"] = "9999"
-    assert claim_hold.verification(task) == ""
-    task["awaiting"] = ""
-    task["contract"]["after_at"] = "10001"
-    assert claim_hold.verification(task) == ""
 
 
 def test_a_merged_pull_request_of_another_kind_waits_while_its_owner_is_live(merging, monkeypatch):

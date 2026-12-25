@@ -52,7 +52,7 @@ def _github(
     fillers: Mapping[int, int] | None = None,
     copied: Mapping[int, str] | None = None,
 ) -> None:
-    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&event=push&status=completed&per_page=10"
+    listing = f"{ACTIONS}/workflows/test.yml/runs?branch=dev&status=completed&per_page=10"
 
     def api(endpoint: str) -> bytes:
         if endpoint.startswith(listing):
@@ -110,6 +110,20 @@ def test_the_api_reads_through_gh_and_fails_on_an_error(monkeypatch):
     assert calls == [
         ((["gh", "api", "repos/x"],), {"capture_output": True, "check": True, "timeout": 60, "text": False})
     ]
+
+
+@pytest.mark.feature("dev-push-keeps-the-coverage-record")
+def test_a_record_download_gets_the_time_a_slow_runner_needs(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits: list[object] = []
+
+    def run(*args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        limits.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(args[0], 0, stdout=b"{}")
+
+    monkeypatch.setattr(ci_test_plan.subprocess, "run", run)
+    ci_test_plan._api(f"{ACTIONS}/artifacts/1/zip")
+    assert limits == [ci_test_plan.RECORD_S]
+    assert ci_test_plan.RECORD_S >= 27_339_511 / 350_000
 
 
 @pytest.mark.feature("ci-select-reuse-download-failure")
@@ -197,7 +211,7 @@ def test_the_newest_dev_run_whose_unit_shards_passed_and_kept_a_manifest_is_the_
     assert manifest["commit"] == f"{1:040d}"
 
 
-@pytest.mark.feature("dev-push-copies-reused-unit-results-in-one-job")
+@pytest.mark.feature("measured-dev-run-may-have-copied-its-units")
 @pytest.mark.parametrize(("conclusion", "record"), [("success", 2), ("failure", 1)])
 def test_a_dev_run_that_copied_its_queue_units_in_one_job_is_a_record_only_when_the_copy_passed(
     monkeypatch, conclusion, record
@@ -366,6 +380,13 @@ def test_runs_that_are_not_dev_pushes_of_the_tests_workflow_are_no_record(monkey
     assert ci_test_plan.find_record(REPOSITORY, LATER) is None
 
 
+def test_a_gate_run_on_dev_is_a_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    _github(monkeypatch, [_run(1, event="workflow_dispatch")], manifests={1: _manifest(1)})
+    found = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert found is not None
+    assert found[0]["id"] == 1
+
+
 def test_a_manifest_for_another_commit_is_skipped_for_an_older_record(monkeypatch, capsys):
     _github(monkeypatch, [_run(2), _run(1)], manifests={2: _manifest(9), 1: _manifest(1)})
     assert ci_test_plan.find_record(REPOSITORY, LATER)[0]["id"] == 1
@@ -410,6 +431,19 @@ def test_a_usable_record_older_than_ten_cancelled_runs_is_found(monkeypatch):
         "page=2",
         "page=3",
     ]
+
+
+@pytest.mark.feature("dev-push-keeps-the-coverage-record")
+def test_a_record_an_earlier_job_left_is_not_downloaded_again(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("DEP_RECORDS", str(tmp_path / "records"))
+    _github(monkeypatch, [_run(1)], manifests={1: _manifest(1)})
+    requests = _counted(monkeypatch)
+    first = ci_test_plan.find_record(REPOSITORY, LATER)
+    second = ci_test_plan.find_record(REPOSITORY, LATER)
+    assert first is not None and first == second
+    assert first[1] == _manifest(1)
+    assert [endpoint for endpoint in requests if endpoint.endswith("/zip")] == [f"{ACTIONS}/artifacts/1/zip"]
+    assert [path.name for path in (tmp_path / "records").iterdir()] == ["1.zip"]
 
 
 def test_the_search_stops_at_its_request_budget_and_reports_every_read(

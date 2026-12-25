@@ -15,13 +15,15 @@ FOLLOWS = {
     "scripts/swarm_v2/herdr/publications.py": "wrapped by store.following",
 }
 OTHER_DATA = {
-    "hooks/_redis.py": "the hooks' own sessions and positions at REDIS_URL",
-    "hooks/observability/event_relay.py": "its own read positions at REDIS_URL",
+    "hooks/_redis.py": "the client shared_client takes at REDIS_URL while the records are off",
+    "scripts/swarm/fresh_checks.py": "fails a call on purpose at an address where no Redis is, and reads no key",
     "scripts/swarm_v2/api/readiness.py": "asks whether the Redis server answers, and reads no key",
 }
 
 HOOKS_CLIENT = {
-    "scripts/status_checker.py": "shows the hooks' own sessions and positions",
+    "scripts/feature_checks/removed_hook_text.py": "puts none in its place in the process it starts, so it opens none",
+    "scripts/status_checker.py": "shows whether the Redis at REDIS_URL answers",
+    "scripts/swarm/fresh_checks.py": "puts a mock in its place and fails when a hook asks for it, so it opens none",
     "scripts/swarm/store.py": "shared_client, which takes it only while the records are switched off",
 }
 

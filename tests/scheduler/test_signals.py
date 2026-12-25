@@ -6,13 +6,12 @@ pytestmark = pytest.mark.unit
 
 
 def test_timer_signal_survives_restart_and_delivers_once():
-    import fakeredis
-
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.core import Scheduler
     from scripts.scheduler.slots import InboxSlot
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     timer = scheduler.timer(owner="operator", delay=5, payload="time expired", now=100)
     timer.timeout.connect(InboxSlot("session-proof"))

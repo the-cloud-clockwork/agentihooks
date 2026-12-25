@@ -1,0 +1,15 @@
+{
+  "id": "hives-follow-one-dev-chart",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hives-run-dev",
+  "behaviour": "The newest green dev commit with its own hive image is published as one hive chart that carries the image digest, at most once in three hours and outside the version range of the services. Only a dev chart renders that image, for the worker and its rollout hooks. The image reports a development version above the newest release. A failed sync keeps the rollout lease when the hive it found serving is down, so the next hive does not roll.",
+  "seam": "scripts/swarm_dev_images.py",
+  "tests": [
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_hive_batch_needs_a_new_image_and_three_hours",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_hive_batch_takes_the_newest_green_commit_with_its_own_hive_image",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_hive_chart_carries_its_image_and_stays_out_of_the_services_range",
+    "tests/hive/test_rollout.py::test_a_failed_sync_keeps_the_lease_only_when_the_hive_it_found_serving_is_lost",
+    "tests/deployment/test_worker_hive_image.py::test_the_dev_hive_image_is_kept_per_commit_under_a_development_version_above_the_newest_release",
+    "tests/swarm/test_fresh_checks.py::test_the_lost_hive_check_fails_once_a_failed_sync_frees_the_lease_of_a_hive_that_is_down"
+  ]
+}

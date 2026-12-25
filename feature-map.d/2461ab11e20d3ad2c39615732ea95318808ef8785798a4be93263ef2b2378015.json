@@ -1,0 +1,17 @@
+{
+  "id": "service-pod-program-logged",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-service-pod-program-guard",
+  "behaviour": "A Python or shell program started through kubectl exec in a pod of the swarm's services is allowed and leaves one observe row in the swarm gate log and one telemetry event, naming the program, the pod and the allowed way, a separate pod or job with its own memory limit. A plain read, also inside sh -c, and a program in another namespace leave nothing, and a write the guard refuses stays refused.",
+  "seam": "hooks.context.kubectl_mutation_guard.check_kubectl_mutation",
+  "tests": [
+    "tests/context/test_service_pod_program_log.py::test_a_program_leaves_one_observe_row_and_one_event_and_is_allowed",
+    "tests/context/test_service_pod_program_log.py::test_each_way_to_start_a_program_is_logged_once",
+    "tests/context/test_service_pod_program_log.py::test_a_service_is_known_by_the_quick_start_namespace_or_by_its_pod_name",
+    "tests/context/test_service_pod_program_log.py::test_a_plain_read_leaves_nothing",
+    "tests/context/test_service_pod_program_log.py::test_a_program_in_another_namespace_leaves_nothing",
+    "tests/context/test_service_pod_program_log.py::test_a_refused_write_is_still_refused_and_leaves_no_row",
+    "tests/context/test_service_pod_program_log.py::test_outside_a_swarm_only_the_event_is_left",
+    "tests/context/test_service_pod_program_log.py::test_a_log_that_cannot_be_written_never_stops_the_call"
+  ]
+}

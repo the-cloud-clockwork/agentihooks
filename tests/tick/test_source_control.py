@@ -745,6 +745,45 @@ def test_github_graph_returns_the_whole_body_under_the_named_reader(
 
 
 @pytest.mark.feature("swarm-tick-source-control-port")
+@pytest.mark.parametrize("held", [True, False])
+def test_github_backoff_reads_and_holds_the_shared_swarm_backoff(
+    held: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    holds: list[str] = []
+
+    def hold(endpoint: str, deadline: Deadline | None = None) -> float:
+        holds.append(endpoint)
+        return 0.0
+
+    monkeypatch.setattr(github.run_wait, "backing_off", lambda: held)
+    monkeypatch.setattr(github.run_wait, "hold", hold)
+    provider = github.GitHubSourceControl("owner/project", tmp_path, "dev")
+
+    assert provider.backing_off(deadline=_deadline()) is held
+    assert holds == []
+    provider.hold("graphql", deadline=_deadline())
+    assert holds == ["graphql"]
+
+
+@pytest.mark.feature("swarm-tick-source-control-port")
+@pytest.mark.parametrize(("step", "bound"), [(600.0, 20.0), (5.0, 5.0)])
+def test_github_hold_reads_the_reset_within_the_step_deadline_and_twenty_seconds(
+    step: float, bound: float, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[tuple[str, float]] = []
+
+    def hold(endpoint: str, deadline: Deadline) -> float:
+        seen.append((endpoint, deadline.remaining))
+        return 0.0
+
+    monkeypatch.setattr(github.run_wait, "hold", hold)
+    provider = github.GitHubSourceControl("owner/project", tmp_path, "dev")
+
+    provider.hold("graphql", deadline=Deadline.after(step, clock=lambda: 0.0))
+    assert seen == [("graphql", bound)]
+
+
+@pytest.mark.feature("swarm-tick-source-control-port")
 def test_github_graph_outside_a_named_reader_counts_as_the_port(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -798,6 +837,8 @@ def test_github_cancel_run_posts_the_cancel_without_reading_a_body(
         ("workflow_runs", ("test.yml", "push", "success", "2026-10-07T10:06:40Z"), ()),
         ("download", ("repos/owner/project/actions/artifacts/3/zip",), b"PK"),
         ("graph", ("{q}", {"url": "u"}), {"data": {}}),
+        ("backing_off", (), True),
+        ("hold", ("graphql",), None),
     ],
 )
 def test_fake_issue_and_rate_limit_tools_record_and_answer(

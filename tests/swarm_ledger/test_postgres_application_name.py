@@ -107,11 +107,12 @@ def test_the_warm_writer_names_its_connections_by_its_role_and_host(
 ) -> None:
     names: list[str] = []
 
-    def serve(path: object, stopped: object) -> int:
+    def serve(path: object, stopped: object, *, ready: int | None) -> int:
         names.append(serving(sent))
         return 0
 
     monkeypatch.setattr(sys, "argv", ["agentihooks ledger writer", "serve"])
+    monkeypatch.setattr(warm_writer, "revision", lambda root: "")
     monkeypatch.setattr(warm_writer, "serve", serve)
     assert warm_writer.main() == 0
     assert names == ["warm-writer@hive-3"]

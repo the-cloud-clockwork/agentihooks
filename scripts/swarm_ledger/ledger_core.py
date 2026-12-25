@@ -38,7 +38,6 @@ import orjson
 
 from scripts.swarm_ledger import (
     ledger_blockers,
-    ledger_enhancement,
     ledger_freezes,
     ledger_groups,
     ledger_locks,
@@ -99,7 +98,6 @@ EXTENSION_OPS = {
         ledger_notifications,
         ledger_tasks,
         ledger_rank,
-        ledger_enhancement,
         ledger_groups,
         ledger_splits,
         ledger_title,
@@ -328,7 +326,7 @@ def size_warning(text: str) -> bool:
 class Context:
     """One sync's clock, rev, stamps and event log."""
 
-    def __init__(self, meta, at, slug=""):
+    def __init__(self, meta: dict[str, Any], at: int, slug: str = "") -> None:
         self.at, self.rev = at, meta["rev"] + 1
         self.stamps, self.events = meta["stamps"], []
         self.meta, self.dirty, self.refused, self.dropped = meta, False, [], []

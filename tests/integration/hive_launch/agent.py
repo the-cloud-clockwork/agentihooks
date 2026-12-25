@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-from scripts.hive import headroom, registry
+from scripts.hive import headroom, registry, starts
 from scripts.hive.orders import Consumer
 from scripts.swarm import lease
 from scripts.swarm.capacity import Account
@@ -53,7 +53,7 @@ def worker() -> None:
     consumer = Consumer(store.redis, HIVE, LocalHerdrRuntime(scratch))
     try:
         while not store.redis.exists(DONE):
-            hive["heartbeat_at"] = lease.now_ms(store)
+            hive["heartbeat_at"] = hive[starts.FIELD] = lease.now_ms(store)
             with store.redis.pipeline() as pipe:
                 pipe.hset(
                     registry.key(HIVE), mapping={key: registry._encode(key, value) for key, value in hive.items()}
@@ -75,7 +75,8 @@ def worker() -> None:
                 )
                 pipe.set(READY, "ready", ex=10)
                 pipe.execute()
-            consumer.poll()
+            for start in starts.placed(store, SLUG).values():
+                consumer.begin(start)
             time.sleep(0.1)
     finally:
         for child in scratch.children:

@@ -18,8 +18,8 @@ narrowed grading to the files a pull request touches;
 removed the bootstrap path, so a base without the allowlist and a dev without
 the grader both fail.
 [Pull request 9794](https://github.com/the-cloud-clockwork/agentihooks/pull/9794)
-runs the gate a second time in the `Tick equivalence` workflow on every pull
-request that touches a tick input, beside the catalogue check (see
+added the gate to the `Tick equivalence` workflow, beside the catalogue check; that workflow
+runs once a day on the batch pool since 24 December 2026, and on dispatch (see
 [The tick equivalence run](#the-tick-equivalence-run)).
 
 ## What it measures
@@ -239,10 +239,9 @@ cd "$grader"
 python -m scripts.tick_pattern --base "$GITHUB_WORKSPACE/base" --head "$GITHUB_WORKSPACE/head"
 ```
 
-The workflow checks the head out into `head` and the base into `base`. On a
-pull request the base is `github.event.pull_request.base.sha`, the tip of the
-base branch when the event fired; on a manual dispatch it is the `base` input,
-default `dev`. The base copy grades when it carries
+The workflow checks the head out into `head` and the base into `base`, which is
+the `base` input, default `dev`; the daily run takes the newest `dev` head and
+the released `main`. The base copy grades when it carries
 `scripts/tick_pattern.py`, the same rule the catalogue `shrink` step uses for
 `scripts/tick/catalogue.py`. The step has no `if` and no `continue-on-error`,
 so any error from the grader fails the job.
@@ -251,39 +250,26 @@ It differs from the lint job in three ways:
 
 | | Lint job, `Hold the tick step pattern` | Tick equivalence, `Hold the tick step pattern from the base grader copy` |
 | --- | --- | --- |
-| Base tree | Merge base of the head with the event base | Tip of the event base |
+| Base tree | Merge base of the head with the event base | Tip of the `base` input; the released `main` in the daily run |
 | Base without the grader | Fails with `dev carries no scripts/tick_pattern.py` | The head copy grades |
-| Runs on | Every pull request | Pull requests touching a tick input, and manual dispatch |
+| Runs on | Every pull request | Once a day, and on dispatch |
 
 The head fallback does not open a hole: the lint job still refuses a base
-without the grader, and both jobs feed `Gate — Required`.
+without the grader, and it alone feeds `Gate — Required`.
 
 #### When it runs
 
-The `Writer lock` workflow, called by the Tests workflow as its `writer-lock`
-job, selects the run. Its `inputs` job diffs the pull request head against its
-merge base with the base branch and sets `tick` to `true` when any changed
-path matches one entry of `TICK_INPUTS`. Its `tick` job then calls
-`Tick equivalence`. `Gate — Required` needs `writer-lock`, so a red tick
-equivalence run blocks the pull request. The `tick` job runs only on the
-`pull_request` event, so a merge group run does not repeat it.
+Once a day at 05:13 UTC, on the batch pool: it grades the
+newest `dev` head against the released `main` and blocks neither. GitHub fires
+the schedule from `main`, so a change to the workflow file takes effect there
+once a release carries it.
 
-The entries the pattern gate added to `TICK_INPUTS`:
+The scenario replay runs the head's scenarios in both trees. When a scenario
+loads a test helper the base lacks, `tests/swarm/replay_helpers.py` copies that
+helper and the test modules it loads into the base; every other helper stays
+the base's own. A difference in a tick's result still turns the run red.
 
-```
-scripts/tick_pattern.py scripts/size_limits.py tests/TICK_PATTERN_ALLOWLIST.json tests/tick/*
-profiles/package/skills/tick-step/* profiles/package/rules/tick-pattern.md docs/reference/tick-step-catalogue.md
-```
-
-`scripts/size_limits.py` is listed because the grader reads its tracked file
-set through `scripts.size_limits.files`. The list already held
-`scripts/tick/*`, `scripts/swarm/tick*.py`, the tick scenarios and the two
-workflow files. Entries match as bash patterns inside `[[ ]]`, where `*` also
-matches `/`, so `tests/tick/*` selects `tests/tick/steps/test_common.py`.
-A path such as `profiles/package/rules/delivery-tiers.md` or
-`tests/test_tick_pattern_other.py` matches no entry and leaves the run off.
-
-To run it by hand against any base:
+To run it against any base:
 
 ```bash
 gh workflow run tick-equivalence.yml --ref <branch> -f base=dev
@@ -385,8 +371,7 @@ written JSON format; parse failures; a stale record for an untouched file is gre
 and a padded one red; a changed file keeping an offence its base held; and a
 budgets change grading the step files whose measurement it moves.
 
-`tests/test_ci_tick_guards.py` holds the CI wiring: each new `TICK_INPUTS`
-entry selects the tick run and five unrelated paths do not, and the tick
+`tests/test_ci_tick_guards.py` holds the CI wiring: the tick
 equivalence step runs the grader from the base copy with the head fallback,
 next to the catalogue `check` step, with neither step carrying an `if` or
 `continue-on-error`.
@@ -412,5 +397,5 @@ tree, and each printed its error above.
 | `::error::cannot parse <file>` with no summary | Fix the syntax error in that graded file |
 | `TICK_PATTERN_ALLOWLIST.json is missing from the base` | The merge base lacks the allowlist: merge current `dev` into the branch, or restore the allowlist on `dev` through its own pull request first; adding it only on the head does not help |
 | Lint passes the tick pattern step, `Tick equivalence` fails it | The tick equivalence run grades against the tip of the base branch, the lint job against the merge base; merge current `dev` into the branch so both name the same base until `dev` moves again |
-| No `Tick equivalence` run for the pull request | The pull request touched no `TICK_INPUTS` path, so `Writer lock` skipped its `tick` job; the lint job still grades |
+| No `Tick equivalence` run for the pull request | It runs once a day on `dev` and when someone dispatches it; the lint job still grades |
 | `dev carries no scripts/tick_pattern.py, so nothing trusted can grade.` | The protected copy at the pull request base lacks the grader; restore `scripts/tick_pattern.py` on `dev`, then close and reopen the pull request so its base names that `dev` |

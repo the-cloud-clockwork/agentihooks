@@ -239,11 +239,10 @@ def test_agent_record_lookup_failure_reads_as_an_empty_record():
 
 
 def test_agent_record_reads_the_named_agent_from_the_swarm_store(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     live = store.RedisStore(redis)
     redis.hset(live.key("rig", "agents"), mapping={"engineer@1-2": json.dumps(AGENT), "other": "{}"})
     monkeypatch.setattr(store, "connect", lambda: live)

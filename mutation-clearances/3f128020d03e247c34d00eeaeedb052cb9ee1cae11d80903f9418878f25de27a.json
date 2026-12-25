@@ -1,6 +1,0 @@
-{
-  "scripts/swarm/grouping.py:scripts.swarm.grouping.x__owner:cd4e3ac57a664a4f6c299a03e13d554929f05be8c4337238c1989bc2e356ca9f": {
-    "reader": "standards_reader",
-    "reason": "Replaces the empty string default for a missing or empty branch with 'XXXX'. naming.NAME_RE requires an '@', so it matches neither '' nor 'XXXX'; _owner returns '' for every such input either way. No output changes."
-  }
-}

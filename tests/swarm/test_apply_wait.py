@@ -52,12 +52,11 @@ def test_a_tune_task_waits_on_a_dependency_missing_from_the_rows():
 
 @pytest.mark.parametrize(("template", "held"), [("doctor", True), ("", False)])
 def test_the_tick_claims_a_doctor_tune_task_only_after_its_fix_is_applied(tmp_path, template, held):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
     from scripts.swarm.tick import _claimable
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", str(tmp_path), max_eng=0, max_ci=1, template=template))
     found = rows(a={"lane": "eng"})
     found["m"]["lane"] = "ci"

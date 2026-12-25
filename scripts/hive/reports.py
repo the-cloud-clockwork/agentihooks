@@ -2,10 +2,12 @@
 other hives; a hive that stopped beating has no report."""
 
 import json
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.hive import registry
+from scripts.hive import parts, pod_identity, registry
 from scripts.hive.auth import HiveError
+from scripts.swarm import agent_reads
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -14,6 +16,7 @@ if TYPE_CHECKING:
 
 LOST_MS = 10 * 60_000
 STARTUP_MS = 6 * 60_000
+JUDGED = ("names", "panes", "pane_ids", "process_namespace", "observed_at", "started_at")
 
 
 def key(hive: str) -> str:
@@ -46,7 +49,49 @@ def workspace_host(agent: "AgentRecord") -> str:
 
 def pane_key(agent: "AgentRecord") -> str:
     remote = host(agent)
-    return f"{remote}/{agent.pane_id}" if remote else agent.pane_id
+    place = f"{remote}/{agent.member}" if agent.member and pod_identity.enabled() else remote
+    return f"{place}/{agent.pane_id}" if remote else agent.pane_id
+
+
+def joined(found: Mapping[str, parts.Part | None]) -> parts.Part:
+    """The report of a hive from the parts of its live pods, None for one that reported nothing yet. What tells whether
+    an agent is gone stays apart per pod under ``pods``; an execution two pods report is read from the newer part."""
+    told = {pod: part for pod, part in found.items() if part is not None}
+    ordered = sorted(told.values(), key=lambda part: part["observed_at"])
+    whole: parts.Part = {"names": sorted({name for part in ordered for name in part["names"]})}
+    for field in ("panes", "executions", "admitted"):
+        whole[field] = {name: row for part in ordered for name, row in part.get(field, {}).items()}
+    for field in ("observed_at", "started_at"):
+        whole[field] = min(part[field] for part in ordered)
+    if all(isinstance(part.get("pane_ids"), list) for part in ordered):
+        whole["pane_ids"] = sorted({pane for part in ordered for pane in part["pane_ids"]})
+    whole["pods"] = {pod: {field: part[field] for field in JUDGED if field in part} for pod, part in told.items()}
+    whole["silent"] = sorted(found.keys() - told.keys())
+    return whole
+
+
+def pods(report: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """Each pod's own part of a joined report; none in the report of a hive with one pod or while the switch is off."""
+    return (report or {}).get("pods", {}) if pod_identity.enabled() else {}
+
+
+def judged(report: dict[str, Any] | None, agent: "AgentRecord") -> dict[str, Any] | None:
+    """The report ``agent`` is judged by: the part of the pod its record names. None while that pod is live and has
+    reported nothing, an empty part once its own lapsed. An agent that names no pod is judged by all of them, and by
+    none while a live one is silent. A report that tells no pods apart comes from a pod with the switch off, which knows
+    nothing of an agent of another pod."""
+    told = pods(report)
+    if report is None or not told:
+        other = report and pod_identity.enabled() and agent.member and agent.name not in report.get("names", [])
+        return None if other else report
+    if not agent.member:
+        return None if report["silent"] and agent.name not in report["names"] else report
+    if agent.member in told:
+        return {**report, **told[agent.member]}
+    if agent.member in report["silent"]:
+        return None
+    at = report["observed_at"]
+    return {"names": [], "panes": {}, "pane_ids": [], "executions": {}, "observed_at": at, "started_at": at}
 
 
 def unlisted(report: dict[str, Any], agent: "AgentRecord", launched: int) -> bool:
@@ -63,7 +108,7 @@ class Reports:
         self.redis = redis
 
     def read(self, hive: str) -> dict[str, Any] | None:
-        raw = self.redis.get(key(hive))
+        raw = agent_reads.get(self.redis, key(hive))
         return json.loads(raw) if raw else None
 
     def live(self) -> dict[str, dict]:
@@ -89,7 +134,7 @@ class Reports:
         return found.get("binding") if found.get("generation") == agent.generation else None
 
     def gone(self, agent: "AgentRecord") -> bool:
-        report = self.read(host(agent))
+        report = judged(self.read(host(agent)), agent)
         if report is None:
             return False
         launched = agent.launched_at or agent.started_at
@@ -113,13 +158,14 @@ class Reports:
     def vanished(self, agent: "AgentRecord", now_ms: int) -> bool:
         """True past startup when the beating hive that admitted ``agent`` no longer lists it, while it lists others
         or its pod started after the launch, or when that hive left the hive index without a live heartbeat."""
-        raw = self.redis.get(key(agent.hive)) if agent.hive else None
+        raw = agent_reads.get(self.redis, key(agent.hive)) if agent.hive else None
         launched = agent.launched_at or agent.started_at
         if not agent.hive or not launched or now_ms - launched < STARTUP_MS:
             return False
         if not raw:
             return self._unlisted(agent.hive, now_ms)
-        return unlisted(json.loads(cast(str, raw)), agent, launched)
+        report = judged(json.loads(cast(str, raw)), agent)
+        return report is not None and unlisted(report, agent, launched)
 
     def _unlisted(self, hive: str, now_ms: int) -> bool:
         """True when ``hive`` is out of the hive index and its record is gone or no longer beating."""
@@ -178,8 +224,10 @@ class Reports:
         )
 
     def conversations(self) -> dict[str, str]:
+        """Each reported conversation by its hive and pane, and by its pod between them where the pods report apart."""
         return {
-            f"{hive}/{pane}": conversation
+            f"{place}/{pane}": conversation
             for hive, report in self.live().items()
-            for pane, conversation in report["panes"].items()
+            for place, part in ((hive, report), *((f"{hive}/{pod}", part) for pod, part in pods(report).items()))
+            for pane, conversation in part["panes"].items()
         }

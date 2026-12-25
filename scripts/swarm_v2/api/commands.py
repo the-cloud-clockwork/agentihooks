@@ -4,8 +4,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from redis.exceptions import RedisError, WatchError
-
+from scripts.storage.errors import Changed, StoreError
 from scripts.swarm import lease
 from scripts.swarm.store import RedisStore
 from scripts.swarm_v2.api.executions import BEARER, STATUS
@@ -162,7 +161,7 @@ class CommandQueue:
                         pipe.ltrim(samples, -ACK_LAG_SAMPLES, -1)
                     pipe.execute()
                     return _view(record, now)
-                except WatchError:
+                except Changed:
                     continue
         raise GrantRefused("dependency_unavailable", "commands kept changing; nothing was recorded")
 
@@ -200,7 +199,7 @@ class CommandsAPI:
                 return 200, self.act(acted[1], acted[2], acted[3], token, body)
         except GrantRefused as error:
             return STATUSES[error.error_class], error.detail()
-        except RedisError:
+        except StoreError:
             return 503, GrantRefused("dependency_unavailable", "the command store is unavailable").detail()
         return 404, GrantRefused("invalid_request", "no such command endpoint").detail()
 
@@ -231,7 +230,7 @@ class CommandsAPI:
                     pipe.hset(key, execution_id, now)
                     pipe.execute()
                     return
-            except WatchError:
+            except Changed:
                 wait = self.poll_interval_ms
         error = GrantRefused("rate_limited", f"poll again in {wait} ms")
         error.retry = "same_request"

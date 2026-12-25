@@ -2,19 +2,28 @@
 
 import functools
 import json
+import os
 import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from scripts import session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
-from scripts.hive import account_slots, presence
+from scripts.hive import account_slots, pod_identity, presence
 
 if TYPE_CHECKING:
     from scripts.hub.admission import Admission
 
 BUCKETS = ("account-slots", "hive-slot-accounts")
 QUEUE = "hub-slots"
+
+
+def _heartbeat(slots: account_slots.Slots, request: dict[str, Any]) -> dict[str, int]:
+    slots.heartbeat(request["report"], request["executions"])
+    return session_bands.ceiling_answer(os.environ)
+
+
 OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
     "take": lambda slots, request: slots.take(
         request["execution"],
@@ -23,7 +32,7 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
         master=request.get("master", False),
         **({"previous": request["previous"]} if request.get("previous") else {}),
     ),
-    "heartbeat": lambda slots, request: slots.heartbeat(request["report"], request["executions"]),
+    "heartbeat": _heartbeat,
     "release": lambda slots, request: slots.release(
         request["execution"],
         request["harness"],
@@ -33,8 +42,9 @@ OPERATIONS: dict[str, Callable[[account_slots.Slots, dict[str, Any]], Any]] = {
 }
 
 
-def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None"):
-    from scripts.hub import admission
+def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admitter: "Admission | None") -> Any:
+    from scripts.hive.starts import OPERATION as CLAIM_START
+    from scripts.hub import admission, starts
 
     parts = subject.split(".")
     if len(parts) != 3 or parts[0] != SLOTS:
@@ -42,7 +52,8 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
     request = json.loads(data)
     operation = OPERATIONS.get(request.get("op"))
     admit = request.get("op") in admission.OPERATIONS
-    if operation is None and not admit:
+    claimed = admitter if request.get("op") == CLAIM_START else None
+    if operation is None and not admit and claimed is None:
         raise ValueError(f"unknown slot operation {request.get('op')!r}")
     if request["hive"] != parts[2]:
         refusal = (
@@ -50,9 +61,12 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         )
         print(f"hub: refused a {request['op']} in swarm {parts[1]}: {refusal}", file=sys.stderr)
         raise PermissionError(refusal)
+    if claimed is not None:
+        return starts.claim(claimed.store, parts[1], request)
     if admit:
         return getattr(admitter, request["op"])(parts[1], request)
-    return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock), request)
+    pod = pod_identity.named(request)
+    return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock, pod), request)
 
 
 def handle(

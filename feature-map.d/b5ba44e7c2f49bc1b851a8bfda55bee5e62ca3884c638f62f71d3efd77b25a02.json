@@ -1,0 +1,11 @@
+{
+  "id": "orphan-sweep-runs-after-a-cut-reap",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-claim-outlives-agent",
+  "behaviour": "The tick's orphans step, the only one that frees a claimed task whose agent has no store record, is kept, so it runs in a pass whose reap was cut at the end of the critical lane or dropped before it started. It reopens only a row whose claimant has no agent record and no claim key; a recorded agent's row and a held claim stay claimed. The reopen of a retired agent's task names the claimant and claim generation the pass read, so a write that lands late keeps the claim a new holder took.",
+  "seam": "engine.run_graph over the registered reap and orphans steps of scripts.tick.steps.agents, and agents._retire_ended",
+  "tests": [
+    "tests/tick/steps/test_orphans_after_cut_reap.py::test_a_pass_whose_reap_was_lost_still_frees_only_the_claim_of_a_gone_agent",
+    "tests/tick/steps/test_orphans_after_cut_reap.py::test_a_retired_agents_late_reopen_keeps_the_claim_a_new_holder_took"
+  ]
+}

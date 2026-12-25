@@ -29,9 +29,9 @@ API_ROW = {**CLAUDE, "name": "key", "kind": "api", "week_left": None, "week_rese
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    result = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig(SLUG, "/repo", 1, 1))
     return result
 

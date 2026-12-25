@@ -9,6 +9,7 @@ import pytest
 from scripts import ci_wiring, dead_code, size_limits
 from scripts.ci_lab.scheduler import UNIT_JOBS
 from scripts.ci_lab.static_gates import REGISTRY, STATIC_JOBS, WORKFLOW, StaticGate, discover
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,7 +73,7 @@ def test_a_gate_plant_edits_this_tree_once_per_edit(name: str) -> None:
     assert spec["reason"]
     assert spec["edits"]
     for edit in spec["edits"]:
-        assert (ROOT / edit["path"]).read_text().count(edit["before"]) == 1
+        assert tracked(ROOT / edit["path"], ROOT).read_text().count(edit["before"]) == 1
         assert edit["after"] != edit["before"]
 
 

@@ -11,9 +11,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def locked_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     held = lease.acquire(store, "sw", "host")
     return store, held
 

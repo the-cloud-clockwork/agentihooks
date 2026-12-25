@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.inbox.store import InboxStore
@@ -7,9 +9,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(decode_responses=True), session_id="receipt-session")
+    return InboxStore(StoreDouble(), session_id="receipt-session")
 
 
 @pytest.mark.parametrize("receipt", ["read", "confirm"])
@@ -188,24 +190,12 @@ def test_warmed_inbox_indexes_do_not_reload_closed_messages_for_a_settlement_rem
     store.redeliver(0, 0)
     loaded = []
     prefix = store.key("item") + ":"
-    redis_execute = store.redis.execute_command
-    pipeline_type = type(store.redis.pipeline())
-    pipeline_execute = pipeline_type.execute_command
 
-    def record(args):
-        if args[0] == "HGETALL" and args[1].startswith(prefix):
-            loaded.append(args[1])
+    def record(name: str, *rest: Any) -> None:
+        if name == "HGETALL" and rest[0].startswith(prefix):
+            loaded.append(rest[0])
 
-    def counted_redis(*args, **kwargs):
-        record(args)
-        return redis_execute(*args, **kwargs)
-
-    def counted_pipeline(pipe, *args, **kwargs):
-        record(args)
-        return pipeline_execute(pipe, *args, **kwargs)
-
-    monkeypatch.setattr(store.redis, "execute_command", counted_redis)
-    monkeypatch.setattr(pipeline_type, "execute_command", counted_pipeline)
+    store.redis.server.on_command = record
     assert active.id in delivery.pending_context("receipt-session", {"AGENTIHOOKS_AGENT_NAME": "bob"})
     assert loaded == [store.key("item", active.id)]
 

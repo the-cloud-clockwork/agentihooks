@@ -1,0 +1,11 @@
+{
+  "id": "swarm-status-keyed-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-stored-pr-view",
+  "behaviour": "Status asks the store only for the verdict records of the findings just made and the binding records of the seated agents, never for either whole table, and shows the same findings as a whole table read would.",
+  "seam": "scripts.swarm.health.verdicts.VerdictStore.visible and scripts.swarm.live_binding.findings reading through scripts.swarm.hash_pages.picked",
+  "tests": [
+    "tests/swarm/test_status_tick_reads.py::test_showing_findings_reads_only_the_verdict_records_of_those_findings",
+    "tests/swarm/test_status_tick_reads.py::test_binding_findings_read_only_the_records_of_seated_agents"
+  ]
+}

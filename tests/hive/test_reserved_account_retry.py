@@ -13,16 +13,15 @@ SECOND_FULL = "account reservation is full: account=claude:second sessions=6 cap
 
 @pytest.fixture
 def setup() -> SimpleNamespace:
-    import fakeredis
-
     from scripts.hive import admission, headroom, launch, registry
     from scripts.swarm import lease
     from scripts.swarm.capacity import Account
     from scripts.swarm.profile_choice import ProfileDecision
     from scripts.swarm.runtime import HerdrRuntime
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     config = SwarmConfig("fixture", "agentihooks", 1, 1)
     store.create(config)
     held = lease.acquire(store, config.slug, "controller")
@@ -35,6 +34,7 @@ def setup() -> SimpleNamespace:
         ],
         repos=[config.repo],
         heartbeat_at=lease.now_ms(store),
+        starts_claimed_at=lease.now_ms(store),
         max_agents=3,
     )
     store.redis.hset(registry.key("remote"), mapping={k: registry._encode(k, v) for k, v in hive.items()})
@@ -83,6 +83,7 @@ def add_hive(setup: SimpleNamespace, hive_id: str, slots: list[tuple[str, str]])
         slots=[{"harness": harness, "account": account, "kind": "subscription"} for harness, account in slots],
         repos=[setup.config.repo],
         heartbeat_at=lease.now_ms(setup.store),
+        starts_claimed_at=lease.now_ms(setup.store),
         max_agents=3,
     )
     setup.store.redis.hset(registry.key(hive_id), mapping={k: registry._encode(k, v) for k, v in hive.items()})
@@ -96,10 +97,9 @@ def test_a_full_reservation_launches_on_the_next_account_with_room(setup: Simple
     assert setup.launcher.slots.reserve("claude:first", "master", 1, 300000)
     request = request_for(setup)
     assert setup.launcher.spawn(request) == "pending"
-    order = setup.launcher.orders_for("task")
+    order = setup.launcher.start_for("task")
     assert order.slot == "second"
     assert order.harness == "claude"
-    assert len(setup.store.redis.xrange(setup.launcher.orders.stream("remote"))) == 1
     records = sorted(setup.store.execution_registry.records("fixture"), key=lambda record: record.generation)
     assert [(record.account, record.state) for record in records] == [("first", "ended"), ("second", "launching")]
     ending = setup.store.redis.hget(setup.store.key("fixture", "launch-endings"), records[0].execution_id)
@@ -118,8 +118,7 @@ def test_every_account_full_keeps_the_last_refusal(setup: SimpleNamespace) -> No
     assert result.status is Status.UNAVAILABLE
     assert result.detail == SECOND_FULL
     assert result.value == {"harness": "claude"}
-    assert setup.launcher.orders_for("task") is None
-    assert setup.store.redis.xrange(setup.launcher.orders.stream("remote")) == []
+    assert setup.launcher.start_for("task") is None
     assert [record.state for record in setup.store.execution_registry.records("fixture")] == ["ended", "ended"]
     assert setup.store.redis.zrange(admission.key("remote"), 0, -1) == []
 
@@ -144,6 +143,7 @@ def test_a_retry_on_another_hive_spends_that_hive_room(setup: SimpleNamespace) -
             slots=[{"harness": "claude", "account": account, "kind": "subscription"}],
             repos=[setup.config.repo],
             heartbeat_at=lease.now_ms(setup.store),
+            starts_claimed_at=lease.now_ms(setup.store),
             max_agents=3,
         )
         setup.store.redis.hset(registry.key(hive_id), mapping={k: registry._encode(k, v) for k, v in hive.items()})
@@ -154,7 +154,7 @@ def test_a_retry_on_another_hive_spends_that_hive_room(setup: SimpleNamespace) -
     before = {hive["id"]: hive["room"] for hive in setup.launcher.hives()}
     request = request_for(setup)
     assert setup.launcher.spawn(request) == "pending"
-    assert setup.launcher.orders_for("task").hive == "other"
+    assert setup.launcher.start_for("task").hive == "other"
     after = {hive["id"]: hive["room"] for hive in setup.launcher.hives()}
     assert after == {"remote": before["remote"] - 1, "other": before["other"] - 1}
     assert setup.store.redis.zrange(admission.key("remote"), 0, -1) == []
@@ -181,7 +181,7 @@ def test_a_hive_refusal_during_a_retry_keeps_the_refused_account_skipped(
 
     monkeypatch.setattr(setup.launcher, "reserve_room", reserve_room)
     assert setup.launcher.spawn(request_for(setup)) == "pending"
-    order = setup.launcher.orders_for("task")
+    order = setup.launcher.start_for("task")
     assert (order.hive, order.slot) == ("beta", "second")
     assert refused == [("alpha", "second")]
 
@@ -202,7 +202,7 @@ def test_a_retry_keeps_the_harness_its_lane_names(setup: SimpleNamespace) -> Non
     assert setup.launcher.slots.reserve("codex:first", "master", 1, 300000)
     config = replace(setup.config, lanes={"eng": {"agent": "codex"}})
     assert setup.launcher.spawn(request_for(setup, config)) == "pending"
-    order = setup.launcher.orders_for("task")
+    order = setup.launcher.start_for("task")
     assert (order.harness, order.slot) == ("codex", "second")
 
 

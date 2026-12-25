@@ -9,6 +9,14 @@ from .memory import subject_matches
 LEGACY_CONSUMER = re.compile(r"[A-Za-z0-9_-]+")
 
 
+def permits(jwt: str, subject: str) -> bool:
+    """Whether a login's own claims let it publish subject."""
+    permissions = nkey.claims(jwt)["nats"].get("pub", {})
+    allow, deny = permissions.get("allow", []), permissions.get("deny", [])
+    allowed = not allow or any(subject_matches(pattern, subject) for pattern in allow)
+    return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
+
+
 async def existing_stream(js, desired: str, legacy: str) -> str:
     for name in (legacy, desired):
         try:
@@ -21,11 +29,8 @@ async def existing_stream(js, desired: str, legacy: str) -> str:
 
 async def root_stream(js: Any, desired: str, legacy: str, credentials: str | None) -> str:
     if credentials is not None:
-        permissions = nkey.claims(nkey.parse_creds(credentials)[0])["nats"].get("pub", {})
         request = f"{nkey.api_name(credentials)}.STREAM.INFO.{legacy}"
-        allow, deny = permissions.get("allow", []), permissions.get("deny", [])
-        allowed = not allow or any(subject_matches(pattern, request) for pattern in allow)
-        if not allowed or any(subject_matches(pattern, request) for pattern in deny):
+        if not permits(nkey.parse_creds(credentials)[0], request):
             return legacy
     return await existing_stream(js, desired, legacy)
 

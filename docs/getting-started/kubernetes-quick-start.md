@@ -7,13 +7,13 @@ permalink: /docs/getting-started/kubernetes-quick-start/
 
 # Kubernetes Quick Start
 
-Install the swarm hub on a Kubernetes cluster with the `agentihooks-swarm` Helm chart: the ledger, Redis, the controller, the event hub and a bundled NATS server with JetStream. Every release publishes the chart as an OCI artifact on ghcr beside the images, with the chart version equal to the release version. Agents run on hives that join afterwards; see [Add a hive](add-hive-quick-start.md).
+Install the swarm hub on a Kubernetes cluster with the `agentihooks-swarm` Helm chart: the ledger, the controller, the event hub and a bundled NATS server with JetStream, which also keeps the swarm's keys. The chart starts no Redis. Every release publishes the chart as an OCI artifact on ghcr beside the images, with the chart version equal to the release version. Agents run on hives that join afterwards; see [Add a hive](add-hive-quick-start.md).
 
 ## Prerequisites
 
 - A Kubernetes cluster and a `kubectl` context with rights to create a namespace, Deployments, StatefulSets, Services and Secrets.
 - Helm 3.8 or later, which pulls OCI charts.
-- A storage class for the Redis, ledger and JetStream volumes.
+- A storage class for the ledger and JetStream volumes.
 - A namespace for the release:
 
   ```bash
@@ -62,11 +62,11 @@ nats:
   enabled: false
 ```
 
-The server needs JetStream enabled for the hub's durable consumers. A server that signs its users takes the hub's credential from a Secret through `hub.secretEnv`, as `AGENTIHOOKS_BUS_CREDENTIALS`.
+The server needs JetStream enabled with file storage: it holds the hub's durable consumers and, with no Redis named, the swarm's keys. The first process creates the two record buckets, so its login must be allowed to. A server that signs its users takes the hub's credential from a Secret through `hub.secretEnv`, as `AGENTIHOOKS_BUS_CREDENTIALS`.
 
 ### Use your own Redis
 
-Without Redis settings the chart runs a bundled Redis inside the namespace. To point the swarm at a Redis you run, put its full connection URL, credential included, in a Secret and name it:
+With no Redis named the swarm keeps its keys in NATS and needs none. To keep them in a Redis you run instead, put its full connection URL, credential included, in a Secret and name it:
 
 ```yaml
 redis:
@@ -75,7 +75,48 @@ redis:
     key: url
 ```
 
-Create that Secret from your secret manager, for example through an ExternalSecret; never put the URL in values or a shell history. With `existingSecret` set the bundled Redis is not rendered. That URL reaches every swarm container; to give the ledger, the controller and the workers their own least privilege users, set `redis.roles.ledger`, `redis.roles.controller` and `redis.roles.worker` to their own Secrets, all three or none.
+Create that Secret from your secret manager, for example through an ExternalSecret; never put the URL in values or a shell history. That URL reaches every swarm container; to give the ledger, the controller and the workers their own least privilege users, set `redis.roles.ledger`, `redis.roles.controller` and `redis.roles.worker` to their own Secrets, all three or none. `redis.enabled` is refused: it asked for the Redis the chart no longer starts.
+
+### Upgrade a release that ran the chart's own Redis
+
+An older release kept the swarm's keys in a Redis the chart started. `helm upgrade` refuses while that StatefulSet exists, so move its keys to the bundled NATS first. Argo CD renders without reading the cluster and cannot refuse, so do this before you sync. The commands assume the release name `agentihooks-swarm` and that the old release already ran the bundled NATS.
+
+1. Stop everything that writes to the swarm, joined hives included, and leave Redis and NATS running:
+
+   ```bash
+   kubectl -n agentihooks scale statefulset/agentihooks-swarm-ledger deployment/agentihooks-swarm-controller deployment/agentihooks-swarm-hub --replicas=0
+   ```
+
+   Scale the API and the workers to zero too when your values turn them on.
+
+2. Open a shell in the namespace on the image of the new version, with both addresses set. The label lets it through the chart's network policy:
+
+   ```bash
+   kubectl -n agentihooks run records-move --rm -it --restart=Never \
+     --image=ghcr.io/the-cloud-clockwork/agentihooks-swarm:<version> \
+     --labels=app.kubernetes.io/name=agentihooks-swarm,app.kubernetes.io/instance=agentihooks-swarm \
+     --env=AGENTIHOOKS_SWARM_REDIS_URL=redis://agentihooks-swarm-redis:6379/0 \
+     --env=AGENTIHOOKS_BUS=nats --env=AGENTIHOOKS_BUS_URL=nats://agentihooks-swarm-nats:4222 \
+     --command -- bash
+   ```
+
+3. In that shell create the two record buckets, move the keys and count both sides. `--replicas` is the number of NATS servers that keep a copy, 1 for the bundled one:
+
+   ```bash
+   python -m scripts.inbox.records_move provision --replicas 1
+   python -m scripts.inbox.records_move to-nats --apply
+   python -m scripts.inbox.records_move count
+   ```
+
+   The move reads every key back and compares it before it opens the store in NATS. When a key differs or changed meanwhile it says so, leaves the keys in Redis and can be run again. Go on only when `count` prints `"the keys are in": "records"`.
+
+4. Delete the old StatefulSet, which keeps its volume, then upgrade:
+
+   ```bash
+   kubectl -n agentihooks delete statefulset agentihooks-swarm-redis
+   ```
+
+Keep the volume claim `data-agentihooks-swarm-redis-0` until the swarm has run on NATS for as long as you want a way back.
 
 ## Verify
 
@@ -131,10 +172,11 @@ The hub runs no agents. Each machine or worker pod that runs agents joins as a h
 |---|---|
 | `helm upgrade` cannot pull the chart | Check the version exists on the release page; Helm older than 3.8 cannot pull OCI charts |
 | Pods stay `Pending` | `kubectl -n agentihooks describe pod <pod>`; a missing storage class or node capacity holds the volumes or the pods |
-| The ledger or controller cannot reach Redis | `kubectl -n agentihooks logs statefulset/agentihooks-swarm-ledger`; with `existingSecret`, the Secret name or key does not match, or the URL is unreachable from the namespace |
+| The ledger or controller cannot reach the swarm's store | `kubectl -n agentihooks logs statefulset/agentihooks-swarm-ledger`; with no Redis named, check the NATS pod is ready, or `hub.bus.url` for an external one; with `existingSecret`, the Secret name or key does not match, or the URL is unreachable from the namespace |
 | The hub logs bus connection errors | `kubectl -n agentihooks logs deployment/agentihooks-swarm-hub`; with the bundled NATS check its pod is ready, with an external NATS check `hub.bus.url` |
 | The hub rollout does not finish and a hub pod stays `0/1` ready | The pod has not created its serving file, `/tmp/hub.serving` unless `hub.servingFile` names another path, because its hub has not subscribed to slot requests; the old pod keeps serving meanwhile. Read that pod's log and follow [Hub readiness troubleshooting](../reference/deployment-modes.md#hub-readiness-troubleshooting) |
 | `helm upgrade` fails with `hub.servingFile is required` | The values set `hub.servingFile` empty; remove that override or set a path the hub can write |
+| `helm upgrade` fails with `this release keeps its keys in Redis` | The older release ran the chart's own Redis; follow [Upgrade a release that ran the chart's own Redis](#upgrade-a-release-that-ran-the-charts-own-redis) |
 | `helm test` fails | `kubectl -n agentihooks logs agentihooks-swarm-ledger-healthz`; the ledger did not answer its health route |
 | Hive agents get `403 forbidden` with `Host not allowed` on every ledger call, others still write | The address the hives use is not listed; add it to `ledger.allowedHosts`, see [Host names the ledger answers](#host-names-the-ledger-answers) |
 

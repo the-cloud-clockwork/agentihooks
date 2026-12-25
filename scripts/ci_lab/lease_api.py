@@ -37,6 +37,7 @@ __all__ = [
 MAX_WAIT_MS = 30_000
 STALE = 426
 MAX_BODY_BYTES = 65_536
+BACKLOG = 128
 LENGTH = "Content-Length"
 AUTHORIZATION = "Authorization"
 UPLOADS = frozenset({"report", "log"})
@@ -61,11 +62,13 @@ class BadRequest(Exception):
 
 @dataclass(frozen=True)
 class ControlRoutes:
-    """The control routes' lab Redis client, the bearer token they require and the millisecond clock."""
+    """The control routes' lab Redis client, the bearer token they require, the millisecond clock and the reader of
+    the week's flake rows, which the scheduler sets when it binds the control port."""
 
     client: Any
     token: str
     clock: Callable[[], int]
+    flakes: Callable[[], list[dict[str, str]]] = list
 
 
 def _refused() -> Reply:
@@ -104,14 +107,18 @@ def _number(data: dict[str, object], name: str) -> int:
     return value
 
 
-def _texts(data: dict[str, object], name: str) -> frozenset[str]:
+def _listed(data: dict[str, object], name: str) -> list[str]:
     value = data.get(name)
     if not _is_list(value):
         raise BadRequest
     texts = [item for item in value if isinstance(item, str)]
     if len(texts) != len(value):
         raise BadRequest
-    return frozenset(texts)
+    return texts
+
+
+def _texts(data: dict[str, object], name: str) -> frozenset[str]:
+    return frozenset(_listed(data, name))
 
 
 def _grant(grant: Grant) -> dict[str, Any]:
@@ -162,6 +169,17 @@ def _complete(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> R
     return 200, {"completed": True}
 
 
+def _crash(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
+    data = _body(raw)
+    reason = _text(data, "reason")
+    missing = _listed(data, "missing") if "missing" in data else []
+    if not reason:
+        raise BadRequest
+    if not leases.crash(_text(data, "job"), _text(data, "token"), reason, missing):
+        return _refused()
+    return 200, {"recorded": True}
+
+
 def _upload_url(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
     fields = {name: values[0] for name, values in parse_qs(query).items()}
     job = fields.get("job")
@@ -192,6 +210,7 @@ ROUTES: dict[tuple[str, str], Callable[[Leases, UploadSigner, str, bytes], Reply
     ("POST", "/lease"): _lease,
     ("POST", "/heartbeat"): _heartbeat,
     ("POST", "/complete"): _complete,
+    ("POST", "/crash"): _crash,
     ("GET", "/upload-url"): _upload_url,
 }
 BUNDLE_ROUTE = ("POST", "/bundle")
@@ -242,10 +261,15 @@ def _resume(routes: ControlRoutes, raw: bytes) -> Reply:
     return 200, {"resumed": control.resume(routes.client)}
 
 
+def _flakes(routes: ControlRoutes, raw: bytes) -> Reply:
+    return 200, {"flakes": routes.flakes()}
+
+
 CONTROL: dict[str, Callable[[ControlRoutes, bytes], Reply]] = {
     "/priority": _priority,
     "/pause": _pause,
     "/resume": _resume,
+    "/flakes": _flakes,
 }
 
 
@@ -308,7 +332,9 @@ def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
         (BaseHTTPRequestHandler,),
         {"do_GET": handle, "do_POST": handle, "log_request": _log_request},
     )
-    return ThreadingHTTPServer((host, port), handler)
+    server = ThreadingHTTPServer((host, port), handler)
+    server.socket.listen(BACKLOG)
+    return server
 
 
 def serve(

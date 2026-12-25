@@ -10,7 +10,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import prompt
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import masters, slave_seats
+from scripts.swarm_v2 import master_scale, masters, slave_seats
 from scripts.tick.steps import masters as master_steps
 
 pytestmark = pytest.mark.unit
@@ -56,11 +56,10 @@ class Runtime:
 
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
-
     from scripts.swarm import seat_crons
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     store.put_agent(SLUG, AgentRecord("sw-slave-1", SLAVE, SLAVE, seat=SLAVE_FRONT, state="working"))
     store.seats.occupy(SLAVE_FRONT, "sw-slave-1", at=1)
@@ -209,6 +208,69 @@ def test_the_tick_revives_a_numbered_master_seat(swarm: RedisStore, respawns: li
     _pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS)
     assert respawns == [("master-2", START_MS + slave_seats.REVIVE_GRACE_MS)]
     assert "sw-slave-2" in _names(swarm)
+
+
+def _second_seat(swarm: RedisStore) -> Runtime:
+    """A swarm of two master seats, both held by live masters with their slaves beside them."""
+    masters.MasterSeats(swarm.redis).set_count(SLUG, 2)
+    _hold_front(swarm)
+    swarm.put_agent(SLUG, AgentRecord("sw-slave-2", SLAVE, SLAVE, seat=SLAVE_SECOND, state="working"))
+    swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working"))
+    swarm.seats.occupy(SECOND, "sw-master-2", at=1)
+    return Runtime({"sw-slave-1", "sw-slave-2", "sw-master-1", "sw-master-2"})
+
+
+def _ask_to_retire(swarm: RedisStore, asks: dict[str, list[Any]]) -> None:
+    client: Any = swarm.redis
+    client.hset(masters.MasterSeats(client).key(SLUG), master_scale.RETIRING, json.dumps(asks))
+
+
+def _second_master_leaves(swarm: RedisStore, runtime: Runtime) -> None:
+    swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="finished"))
+    runtime.live.discard("sw-master-2")
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+@pytest.mark.parametrize("spent", [[], [START_MS, START_MS + 1, START_MS + 2]])
+def test_a_retiring_seat_whose_master_left_gives_no_wake_no_revive_and_no_alert(
+    swarm: RedisStore, respawns: list[tuple[str, int]], spent: list[int]
+) -> None:
+    runtime, ledger = _second_seat(swarm), Ledger()
+    _spend(swarm, "master-2", spent)
+    _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+    _second_master_leaves(swarm, runtime)
+    actions = _pass(swarm, runtime, START_MS, ledger)
+    actions += _pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS, ledger)
+    assert slave_seats.WOKEN.format(master=SECOND, slave=SLAVE_SECOND) not in actions
+    assert slave_seats.down_records(swarm, SLUG) == {}
+    assert InboxStore(swarm.redis).inbox(SLAVE_SECOND) == []
+    assert respawns == [] and ledger.raised == []
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+@pytest.mark.parametrize("asked", [True, False])
+def test_a_master_that_dies_with_no_open_retire_ask_is_woken_for_and_revived(
+    swarm: RedisStore, respawns: list[tuple[str, int]], asked: bool
+) -> None:
+    runtime = _second_seat(swarm)
+    if asked:
+        _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+        _pass(swarm, runtime, START_MS)
+        _ask_to_retire(swarm, {})
+    _second_master_leaves(swarm, runtime)
+    died = START_MS + MINUTE_MS
+    assert slave_seats.WOKEN.format(master=SECOND, slave=SLAVE_SECOND) in _pass(swarm, runtime, died)
+    _pass(swarm, runtime, died + slave_seats.REVIVE_GRACE_MS)
+    assert respawns == [("master-2", died + slave_seats.REVIVE_GRACE_MS)]
+
+
+@pytest.mark.feature("retiring-master-seat-not-down")
+def test_a_revive_asked_for_a_retiring_seat_answers_so_and_spends_no_respawn(swarm: RedisStore) -> None:
+    _second_seat(swarm)
+    _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+    answer = slave_seats.revive(swarm, SLUG, "master-2", START_MS, lambda: ["respawned"])
+    assert answer == [f"master seat {SECOND} is retiring as the swarm shrinks, so it is not revived"]
+    assert night_watch.read(swarm, SLUG) == {}
 
 
 @pytest.mark.feature("slave-revives-master")
@@ -360,32 +422,30 @@ def test_the_take_bumps_the_night_watch_generation_and_drops_respawns_older_than
 
 
 @pytest.mark.feature("master-revive-shared-budget")
-def test_a_take_that_loses_its_compare_and_set_reads_the_budget_again(
-    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real, lost = swarm.redis.eval, [1]
+def test_a_take_that_loses_its_compare_and_set_reads_the_budget_again(swarm: RedisStore) -> None:
+    lost = [1]
 
-    def racing(*args: Any) -> Any:
-        if lost:
+    def racing(name: str, *_: Any) -> None:
+        if name == "EVAL" and lost:
             lost.pop()
             swarm.redis.set(swarm.key(SLUG, night_watch.KEY), json.dumps({"generation": 7, "respawns": []}))
-            return 0
-        return real(*args)
 
-    monkeypatch.setattr(swarm.redis, "eval", racing)
+    swarm.redis.server.on_command = racing
     assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == 0
     assert night_watch.read(swarm, SLUG) == {"generation": 8, "respawns": [START_MS]}
 
 
 @pytest.mark.feature("master-revive-shared-budget")
-def test_a_take_that_keeps_losing_waits_one_revive_gap(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_take_that_keeps_losing_waits_one_revive_gap(swarm: RedisStore) -> None:
     calls: list[int] = []
 
-    def losing(*args: Any) -> int:
-        calls.append(1)
-        return 0
+    def losing(name: str, *_: Any) -> None:
+        if name == "EVAL":
+            calls.append(1)
+            raced = {"generation": 7 + len(calls), "respawns": []}
+            swarm.redis.set(swarm.key(SLUG, night_watch.KEY), json.dumps(raced))
 
-    monkeypatch.setattr(swarm.redis, "eval", losing)
+    swarm.redis.server.on_command = losing
     assert night_watch.take_respawn(swarm, SLUG, slave_seats.MASTER, START_MS) == START_MS + night_watch.REVIVE_GAP_MS
     assert len(calls) == night_watch.TAKE_ATTEMPTS
 

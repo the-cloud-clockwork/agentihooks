@@ -9,7 +9,7 @@ Package SV2-FSY-05. Shared storage is allowed; shared mutable runtime identity i
 | Native runtime roots: the Pod home `/home/worker` itself, everything under `/home/worker/attempts`, `/tmp` and `/var/run/swarm`, and any `.codex`, `.claude`, `.config`, `.local` or `herdr` folder | Private to the attempt only | Pod `emptyDir`; never a shared writable volume |
 | Read only configuration seed | Yes | Pod policy `mounts` entry with purpose `seed`, rendered read only |
 | Checkpoint and artifact storage | Yes, scoped | Purpose `artifact`, rendered writable with `subPath` set to the execution id |
-| Node cache store | Yes, read only into attempts | Purpose `cache`, rendered read only; only the store owner writes seeds |
+| Node cache store | Yes, read only into attempts | Purpose `cache`, rendered read only |
 | Any host path at or inside an operator home (`/home/<user>`, `/var/home/<user>`, `/root`, `/Users/<user>`, the WSL `/mnt/<drive>/Users/<user>`) or a parent of one (`/`, `/home`, `/var`, `/var/home`, `/Users`, `/mnt`, `/mnt/<drive>`) | Never, not even read only | Refused; a seed comes from a claim, NFS or a host path outside every home |
 
 `scripts.swarm_v2.kubernetes.storage.MountChecker` enforces the table on every rendered Pod. `PodTemplate.render`
@@ -30,11 +30,8 @@ node; node layout and pod policy authors are trusted, and the checker does not r
 
 ## Node cache store
 
-Attempts mount the node cache store read only, so the kernel refuses a seed write whatever the file modes say.
-`cache.attach` performs no write on a read only store: it verifies the entry, counts a corrupt one as a miss and leaves
-it for the owner, and skips the least recently used touch. `cache.publish` from an attempt whose store is read only is
-refused. The store owner, a process with its own writable mount, is the only writer: it publishes, evicts and drops
-corrupt entries. Eviction on a store that attempts only read falls back to publish order.
+A pod policy may mount a node cache store, always read only, so the kernel refuses a write whatever the file modes say.
+No code of this repository fills or reads such a store.
 
 ## Lost shared storage
 
@@ -57,7 +54,7 @@ task label, is refused. The artifact mount is scoped by `subPath` to the launch'
 ## Data safety before rollback
 
 Authoritative objects, never deleted as caches: committed artifact objects and their records in the artifact store,
-seeds published by the node cache owner, and every attempt worktree. Disposable: an attempt's private home and tmp
+and every attempt worktree. Disposable: an attempt's private home and tmp
 volumes, and the benchmark's own subfolder. Rollback pauses publication and leaves the artifact store unchanged; the
 benchmark removes only the subfolder it created.
 

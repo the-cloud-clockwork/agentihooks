@@ -1,4 +1,4 @@
-"""Search chunks are projections of committed events; their ids come from source sequences and the chunker version."""
+"""Search chunks are projections of committed events; ids come from source sequences, piece and chunker version."""
 
 import hashlib
 import json
@@ -64,9 +64,14 @@ REBUILT_DURING_VALIDATION = "the generation was rebuilt while it was validated; 
 class Policy:
     version: str
     max_chars: int
+    max_event_chars: int = 0
+
+    def stored(self) -> dict[str, str | int]:
+        return {key: value for key, value in asdict(self).items() if value}
 
 
-DEFAULT_POLICY = Policy("turn-v1", 2000)
+DEFAULT_POLICY = Policy("turn-v2", 2000, 200_000)
+OVERLAP_SHARE = 10
 
 
 @dataclass(frozen=True)
@@ -146,41 +151,61 @@ class _Unit:
     turn_id: str
 
 
-def _chunk(unit: _Unit, kind: str, events: list[dict], tool: dict | None) -> dict:
-    text = "\n".join(_line(event["record"]) for event in events)
-    preview = text[: unit.policy.max_chars]
+def _bounded(line: str, limit: int) -> str:
+    if not limit or len(line) <= limit:
+        return line
+    tail = (limit - 1) // 2
+    return f"{line[: limit - 1 - tail]}\n{line[len(line) - tail :]}"
+
+
+def _pieces(text: str, limit: int) -> list[str]:
+    overlap = limit // OVERLAP_SHARE
+    return [text[start : start + limit] for start in range(0, max(len(text) - overlap, 1), limit - overlap)]
+
+
+def _chunks(unit: _Unit, kind: str, events: list[dict], tool: dict | None) -> list[dict]:
+    policy, scope = unit.policy, unit.scope
+    lines = [_line(event["record"]) for event in events]
+    chars = len("\n".join(lines))
+    text = "\n".join(_bounded(line, policy.max_event_chars) for line in lines)
+    previews = _pieces(text, policy.max_chars) if policy.max_event_chars else [text[: policy.max_chars]]
     sequences = [event["sequence"] for event in events]
-    scope = unit.scope
-    identity = [unit.policy.version, scope.access_domain, scope.session_uid, unit.generation, kind, sequences]
-    return {
-        "chunk_id": f"chunk-{_digest(identity)[:40]}",
-        "chunker_version": unit.policy.version,
-        "access_domain": scope.access_domain,
-        "session_uid": scope.session_uid,
-        "parent_session_uid": scope.parent_session_uid,
-        "source_generation": unit.generation,
-        "turn_id": unit.turn_id,
-        "kind": kind,
-        "project_ids": sorted({event["project_id"] for event in events if event["project_id"]}),
-        "preview": preview,
-        "truncated": len(text) > len(preview),
-        "omitted_chars": len(text) - len(preview),
-        "content_hash": hashlib.sha256(preview.encode()).hexdigest(),
-        "tool": tool,
-        "evidence": [{key: event[key] for key in EVIDENCE_KEYS} for event in events],
-    }
+    identity = [policy.version, scope.access_domain, scope.session_uid, unit.generation, kind, sequences]
+    return [
+        {
+            "chunk_id": f"chunk-{_digest([*identity, piece] if piece else identity)[:40]}",
+            "chunker_version": policy.version,
+            "access_domain": scope.access_domain,
+            "session_uid": scope.session_uid,
+            "parent_session_uid": scope.parent_session_uid,
+            "source_generation": unit.generation,
+            "turn_id": unit.turn_id,
+            "kind": kind,
+            "project_ids": sorted({event["project_id"] for event in events if event["project_id"]}),
+            "preview": preview,
+            "truncated": chars > len(preview),
+            "omitted_chars": chars - len(preview),
+            "content_hash": hashlib.sha256(preview.encode()).hexdigest(),
+            "tool": tool,
+            "evidence": [{key: event[key] for key in EVIDENCE_KEYS} for event in events],
+            **({"piece": piece} if policy.max_event_chars else {}),
+        }
+        for piece, preview in enumerate(previews)
+    ]
 
 
 def chunk_events(policy: Policy, scope: ChunkScope, generation: str, events: list[dict]) -> list[dict]:
-    if not policy.version or policy.max_chars < 1:
+    if not policy.version or policy.max_chars < 1 or policy.max_event_chars < 0:
         raise ValueError(BAD_POLICY)
     chunks = []
     for turn in _turns(sorted(events, key=lambda event: event["sequence"])):
         identity = [policy.version, scope.access_domain, scope.session_uid, generation, turn[0]["sequence"]]
         unit = _Unit(policy, scope, generation, f"turn-{_digest(identity)[:40]}")
         narrative = [event for event in turn if event["record"]["kind"] in NARRATIVE]
-        chunks += [_chunk(unit, "turn", part, None) for part in _parts(narrative, policy.max_chars)]
-        chunks += [_chunk(unit, "tool", pair, _tool(pair)) for pair in _tools(turn)]
+        for part in _parts(narrative, policy.max_chars):
+            chunks += _chunks(unit, "turn", part, None)
+        for pair in _tools(turn):
+            chunks += _chunks(unit, "tool", pair, _tool(pair))
     return sorted(chunks, key=lambda chunk: chunk["evidence"][0]["sequence"])
 
 
@@ -233,7 +258,7 @@ class ChunkIndex:
             self.catalog.db.execute(INSERT_CHUNK, row)
         found = self._generation(key)
         state = found["state"] if found and not inserted and not superseded else BUILT
-        self.catalog.db.execute(SAVE_GENERATION, (*key, json.dumps(asdict(policy)), state, json.dumps(through)))
+        self.catalog.db.execute(SAVE_GENERATION, (*key, json.dumps(policy.stored()), state, json.dumps(through)))
         self.catalog.db.execute(COUNT, (key[0], REBUILT, rebuilt))
         return {
             "state": "committed",
@@ -258,7 +283,7 @@ class ChunkIndex:
         key = (scope.access_domain, scope.session_uid, policy.version)
         with self.catalog._transaction():
             found = self._generation(key)
-            if found and found["policy"] != asdict(policy):
+            if found and found["policy"] != policy.stored():
                 raise Conflict(POLICY_CONFLICT)
             if found and any(
                 name not in through or through[name] < sequence for name, sequence in found["built_through"].items()

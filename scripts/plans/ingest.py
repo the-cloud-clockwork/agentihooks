@@ -65,15 +65,11 @@ def plan_of(markdown: str) -> str:
     return ledger_plans.plan_id(hashlib.sha256(markdown.encode()).hexdigest())
 
 
-def entries(plan: Normalized, taken: list[str], planning: str = "") -> list[dict[str, Any]]:
-    """The phase entries with their ledger ids, depends resolved and the planning override applied."""
+def entries(plan: Normalized, taken: list[str]) -> list[dict[str, Any]]:
+    """The phase entries with their ledger ids and depends resolved."""
     legacy: Any = ledger_phase_cli
     normalized: Any = plan
-    content: dict[str, Any] = {
-        **normalized.content,
-        "phases": [{**phase, "planning": planning} if planning else phase for phase in normalized.content["phases"]],
-    }
-    return legacy.append_phases(content, taken)
+    return legacy.append_phases(normalized.content, taken)
 
 
 def batch(plan: Normalized, phases: list[dict[str, Any]], links: Links, by: str) -> list[dict[str, Any]]:
@@ -155,7 +151,6 @@ def parser() -> argparse.ArgumentParser:
     found = argparse.ArgumentParser(prog="agentihooks plan ingest", description=__doc__)
     found.add_argument("path", help="plan file, or - for standard input")
     found.add_argument("--ledger", required=True, help="target ledger slug")
-    found.add_argument("--planning", choices=("auto", "manual"), default="", help="planning for every phase")
     found.add_argument("--dry-run", action="store_true", help="print what would be written and write nothing")
     found.add_argument("--repo", default="", help="OWNER/NAME for the plan issue; default the current repo")
     return found
@@ -193,7 +188,7 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     plan_id = plan_of(plan.markdown)
     if any(row["id"] == plan_id for row in doc["plans"]):
         return {**report(doc, plan_id, swarm_state(slug, swarm.connect)), "ingested": False, "note": "already ingested"}
-    phases = entries(plan, [p["id"] for p in doc["phases"]], args.planning)
+    phases = entries(plan, [p["id"] for p in doc["phases"]])
     placeholder = Links(plan_id, {}, "https://ledger.invalid/plan", "https://ledger.invalid/plan")
     ops = batch(plan, phases, placeholder, by.name)
     if args.dry_run:

@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 import pytest
 
 import hooks.config
@@ -21,8 +19,7 @@ def toggles(tmp_path, monkeypatch):
     monkeypatch.delenv("AGENTIHOOKS_DISABLE_BYPASS_LOOKUP", raising=False)
     for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM_TASK"):
         monkeypatch.delenv(name, raising=False)
-    with patch("hooks.context.voice_output.get_redis", return_value=None):
-        yield voice_output
+    return voice_output
 
 
 def is_controls_disabled(session):

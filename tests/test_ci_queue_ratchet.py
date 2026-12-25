@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts import ci_dev_reuse, ci_gate_queue
-from tests.test_ci_dev_reuse import HEAD, REPOSITORY, evidence
+from scripts import ci_gate_queue
 from tests.test_ci_gate_queue import complete
 
 pytestmark = pytest.mark.unit
@@ -40,25 +39,6 @@ def test_a_merge_group_that_stops_testing_a_line_is_refused_before_it_merges() -
     ratchet.update(status="completed", conclusion="failure")
     with pytest.raises(ValueError, match="coverage-ratchet"):
         ci_gate_queue.verify(jobs, [2, 7])
-
-
-@pytest.mark.feature("coverage-ratchet-refuses-a-queue-entry-before-it-merges")
-@pytest.mark.parametrize("conclusion", ["success", "failure", "skipped"])
-def test_a_dev_push_takes_the_queue_verdict_only_for_the_units_it_copies(tmp_path: Path, conclusion: str) -> None:
-    _, _, folder = evidence(tmp_path)
-    jobs = [json.loads(line) for line in (folder / "jobs.jsonl").read_text().splitlines()]
-    jobs = [{**job, "conclusion": conclusion} if job["name"] == "coverage-ratchet" else job for job in jobs]
-    (folder / "jobs.jsonl").write_text("".join(json.dumps(job) + "\n" for job in jobs))
-    source = ci_dev_reuse.select_source(tmp_path, HEAD, REPOSITORY)
-    assert source == (123 if conclusion == "success" else None)
-    steps = {step.get("name"): step for step in _ratchet()["steps"]}
-    copied = {"needs.select.outputs.source": "'123'", "github.event_name": "'push'"}
-    measured = {"needs.select.outputs.source": "''", "github.event_name": "'push'"}
-    for name in ("Restore the exact coverage baseline", "Check out the base grader", "Hold every line the base ran"):
-        assert not _holds(steps[name]["if"], copied)
-        assert _holds(steps[name]["if"], measured)
-    verdict = steps["Take the passed queue run's verdict for this tree"]
-    assert _holds(verdict["if"], copied) and not _holds(verdict["if"], measured)
 
 
 @pytest.mark.feature("coverage-ratchet-refuses-a-queue-entry-before-it-merges")

@@ -297,7 +297,7 @@ def test_the_planner_prompt_plans_with_the_operator_then_registers_the_plan_and_
         "Plan with the operator here. Ask what you need, edit no code, and revise until he accepts the plan. On his "
         "accept, in this order:",
         "1. Write the plan as markdown, giving each phase its own heading whose text is exactly that phase's title, "
-        "and its phases as JSON, the init-swarm content phases shape with planning manual on each phase, in a folder "
+        "and its phases as JSON, the init-swarm content phases shape, in a folder "
         "from agentihooks scratch new.",
         f"2. Join the ledger crew: {led} join.",
         f"3. Append the phases: {led} plan phases <phases file>. Note the phase ids it prints.",
@@ -307,7 +307,7 @@ def test_the_planner_prompt_plans_with_the_operator_then_registers_the_plan_and_
         '--description "<scope and Done when sentence>" --depends-on <ids> --territory <areas>. The ledger takes '
         "tasks only in phases you appended, and each carries the plan link.",
         '6. Tell the master: agentihooks msg send master@sw "<the plan link and the phase and task ids you added; '
-        'the phases wait on plan review before engineers claim them>".',
+        'engineers claim them at once>".',
         f"7. Leave the crew with {led} leave, tell the operator here what you registered, then end this session with "
         "agentihooks swarm sw --as planner@a1b2c3-0001 exit.",
     ]

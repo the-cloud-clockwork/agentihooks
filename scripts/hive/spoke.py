@@ -11,7 +11,7 @@ from scripts.events.bus import Bus, Delivery, StateConflict
 from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_events, headroom, presence
+from scripts.hive import account_slots, admission, execution_events, headroom, pod_identity, presence
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
@@ -62,10 +62,16 @@ class SpokeConfig:
     accounts: Callable[..., list[capacity.Account]] | None = None
     room_at_launch: bool = True
     committed: "Committed | None" = None
+    swarm_room: Callable[[str], tuple[int, int]] | None = None
+    alone: Callable[[], bool] = lambda: True
 
 
 def claim_key(event: Envelope) -> str:
     return hashlib.sha256(json.dumps([event.swarm, event.key, event.version]).encode()).hexdigest()
+
+
+def _pending_key(named: list[str], pod: str) -> str:
+    return hashlib.sha256(json.dumps([*named, pod] if pod else named).encode()).hexdigest()
 
 
 def _holds(spoke: "Spoke") -> bool:
@@ -155,16 +161,17 @@ class Spoke:
         self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
+        self._others: dict[str, int] = {}
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
         self.view = view or (lambda: source.snapshot(config.swarm.slug))
-        self._pending_key = hashlib.sha256(
-            json.dumps([config.swarm.slug, config.lane, config.hive]).encode()
-        ).hexdigest()
+        named = [config.swarm.slug, config.lane, config.hive]
+        self._pending_key = _pending_key(named, pod_identity.name())
+        self._unnamed_key = _pending_key(named, "") if pod_identity.enabled() else ""
 
     def _measure(self) -> dict | None:
-        sample = headroom.measure(0, time.time_ns() // 1_000_000, previous=self._previous)
+        sample = headroom.measure(time.time_ns() // 1_000_000, previous=self._previous)
         if sample is not None:
             self._previous = sample
         return sample
@@ -174,17 +181,19 @@ class Spoke:
         entry = self.bus.state("spoke-pending").get(self._pending_key)
         return entry is not None and bool(json.loads(entry.value))
 
-    def _room(self, take: bool) -> admission.Room:
+    def _room(self, take: bool, launching: str = "") -> admission.Room:
         """The room this spoke's reading allows less, for a spoke sharing its hive's count, the launches still starting
         and before a take also the offers the hive's other spokes hold, with the pod load judged over the hive's
-        trailing minute; that spoke's reading right before a spawn is logged."""
+        trailing minute; that spoke's reading right before a spawn is logged. A swarm at its max agents leaves no room,
+        counted without ``launching``, the agent admission already recorded."""
         measured: dict[str, Any] | None = self.measure()
         pending = 0
         if self.committed:
             measured = self.committed.trailing(measured)
             pending = self.committed.pending(self, take, measured.get("pod_load_since") if measured else None)
         self.checked = self.clock()
-        found = admission.room(measured, pending=pending)
+        running, ceiling = self.config.swarm_room(launching) if self.config.swarm_room else (0, 0)
+        found = admission.room(measured, pending=pending, swarm_running=running, swarm_max_agents=ceiling)
         if self.committed and not take:
             swarm, lane = self.config.swarm.slug, self.config.lane
             print(
@@ -214,7 +223,7 @@ class Spoke:
         heartbeat.check()
         if self._room(take=True).room < 1:
             return recovered or "held"
-        fit = offer_quota.Fit(self.config.swarm, self.config.lane, self.config.fit, self.config.accounts)
+        fit = offer_quota.Fit(self.config.swarm, self.config.lane, self._fits, self.config.accounts)
         if not fit.free():
             return recovered or "held"
         try:
@@ -256,13 +265,40 @@ class Spoke:
     def _clear_pending(self, revision: int) -> None:
         self.bus.state("spoke-pending").update(self._pending_key, b"{}", revision)
 
-    def _waiting(self, prior: dict) -> str | None:
+    def _waiting(self, prior: dict[str, Any]) -> str | None:
         state = prior.get("state")
         if state not in ("claimed", "launching", ASKED):
             return None
-        if presence.lost(self.bus, prior.get("owner"), self.clock()):
+        hive, now = prior.get("owner"), self.clock()
+        if presence.lost(self.bus, hive, now):
             return None
-        return "uncertain" if state == "launching" else "busy"
+        if state == "launching":
+            return "uncertain"
+        pod = pod_identity.named(prior)
+        return None if pod and presence.pod_lost(self.bus, hive or "", pod, now) else "busy"
+
+    def _own(self, claim: dict[str, Any]) -> bool:
+        """Whether this pod wrote the claim, or its hive did before it named its pods."""
+        return claim.get("owner") == self.config.hive and pod_identity.named(claim) in ("", pod_identity.name())
+
+    def _adopt_unnamed(self) -> None:
+        """Moves the launch this hive left pending before it named its pods to this pod, once no other pod is live."""
+        if not self._unnamed_key:
+            return
+        pending = self.bus.state("spoke-pending")
+        left = pending.get(self._unnamed_key)
+        if left is None or not json.loads(left.value):
+            self._unnamed_key = ""
+            return
+        held = pending.get(self._pending_key)
+        if (held and json.loads(held.value)) or not self.config.alone():
+            return
+        if held:
+            pending.update(self._pending_key, left.value, held.revision)
+        else:
+            pending.create(self._pending_key, left.value)
+        pending.update(self._unnamed_key, b"{}", left.revision)
+        self._unnamed_key = ""
 
     def _end_leftover(self, name: str) -> bool:
         found = self.runtime.find(name)
@@ -277,6 +313,7 @@ class Spoke:
         return self._claimed_seen[1]
 
     def _recover(self, heartbeat: presence.Heartbeat) -> str | None:
+        self._adopt_unnamed()
         pending = self.bus.state("spoke-pending").get(self._pending_key)
         if pending is None or not (record := json.loads(pending.value)):
             return None
@@ -284,14 +321,17 @@ class Spoke:
         entry = self.bus.state("spoke-work").get(claim_key(event))
         state = json.loads(entry.value)
         status = state["state"]
+        own = self._own(state)
         if status in (ASKED, "claimed") and state.get("owner") == self.config.hive:
             if (
-                status == "claimed"
+                own
+                and status == "claimed"
                 and self.clock() - self._first_seen(pending.revision) < account_slots.REQUEST_TIMEOUT_MS
             ):
                 return "busy"
-            return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
-        if status == "launching" and state.get("owner") == self.config.hive:
+            if own:
+                return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
+        if status == "launching" and own:
             if not self._end_leftover(state["name"]):
                 return "uncertain"
             if record["attempt"] < self.config.policy.max_deliver:
@@ -335,7 +375,7 @@ class Spoke:
         if entry and prior["state"] not in ("ready", "claimed", "launching", ASKED, "withdrawn"):
             delivery.nak(self.config.policy.ack_wait_ms)
             return "busy"
-        value = json.dumps({"owner": self.config.hive, "state": "claimed"}).encode()
+        value = json.dumps({"owner": self.config.hive, **pod_identity.own(), "state": "claimed"}).encode()
         try:
             revision = claims.update(key, value, entry.revision) if entry else claims.create(key, value)
         except StateConflict:
@@ -349,7 +389,7 @@ class Spoke:
         try:
             spawned = self._spawn(event, key, revision, heartbeat)
         except (admission.Unanswered, admission.Held) as unsettled:
-            delivery.nak(self.config.policy.ack_wait_ms)
+            self._hand_back(delivery, unsettled)
             return self._unsettled(unsettled, pending_revision)
         except Exception as error:
             self._give_back(event, key, pending_revision, delivery.attempt, refusal(error))
@@ -364,6 +404,22 @@ class Spoke:
         delivery.ack()
         self._report_launch(event, launch)
         return "started"
+
+    def _hand_back(self, delivery: Delivery, unsettled: admission.Unanswered | admission.Held) -> None:
+        """Returns an offer the hub admitted nobody for. One it keeps for another hive goes back at once with its
+        delivery unspent, so that hive can take it, and this spoke leaves it alone until its wait ends."""
+        wait_ms = unsettled.wait_ms if isinstance(unsettled, admission.Held) else 0
+        if not wait_ms:
+            delivery.nak(self.config.policy.ack_wait_ms)
+            return
+        now = self.clock()
+        self._others = {offer: until for offer, until in self._others.items() if until > now}
+        self._others[delivery.event.id] = now + wait_ms
+        queue = self.bus.queue(readiness.queue_name(self.config.swarm.slug, self.config.lane), self.config.policy)
+        queue.release(delivery, readiness.UNFIT_NAK_MS)
+
+    def _fits(self, event: Envelope) -> bool:
+        return self._others.get(event.id, 0) <= self.clock() and self.config.fit(event)
 
     def _ended(self, delivery: Delivery) -> str:
         """Terms an offer whose claim at this generation is dead after asking the hub to advance the task's claim
@@ -443,17 +499,18 @@ class Spoke:
             heartbeat.check()
         except Exception as error:
             asked = isinstance(error, admission.Unanswered)
-            unsettled = {"state": ASKED, "owner": self.config.hive} if asked else {"state": "ready"}
+            owner = {"owner": self.config.hive, **pod_identity.own()}
+            unsettled = {"state": ASKED, **owner} if asked else {"state": "ready"}
             claims.update(key, json.dumps(unsettled).encode(), revision)
             raise
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
-        if self.config.room_at_launch and (refused := admission.refusal(self._room(take=False))):
+        if self.config.room_at_launch and (refused := admission.refusal(self._room(False, request.name))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise SpawnUnavailable(f"spawn refused: {refused}", "")
-        intent = json.dumps({"state": "launching", "owner": self.config.hive, "name": request.name}).encode()
-        revision = claims.update(key, intent, revision)
+        intent = {"state": "launching", "owner": self.config.hive, **pod_identity.own(), "name": request.name}
+        revision = claims.update(key, json.dumps(intent).encode(), revision)
         request = replace(
             request,
             task={
@@ -498,6 +555,7 @@ class Spoke:
                 "account": placed.account,
                 "conversation_id": getattr(placed, "conversation_id", ""),
                 "overlays": list(getattr(placed, "overlays", ())),
+                **pod_identity.own(),
             },
             cause=event.id,
         )

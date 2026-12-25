@@ -5,14 +5,14 @@ import os
 import re
 import socket
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from scripts.events import state
-from scripts.hive import hive_state, scope
-from scripts.hive.auth import HiveError
+from scripts.hive import hive_state, names, scope
+from scripts.hive.auth import NAME_ENV, HiveError, member, members
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm_v2.keyspace import INSTALLATION_FILE
 
@@ -40,15 +40,16 @@ JSON_FIELDS = {
     "members": dict,
 }
 DRAINS_KEPT = 20
-INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at")
+STOPPING = "the hive is stopping"
+WANTED, SHORT_SINCE = "members_wanted", "members_short_since"
+INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE)
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
 UNSET = ("max_agents", "excluded")
 KEPT = (*UNSET, "ui", "ephemeral")
-MASTER_NAME = "swarm-master"
-DERIVED_MASTER = re.compile(rf"{re.escape(MASTER_NAME)}-[0-9]+")
 AUTO = "auto"
 INDEX = hive_state.LEGACY_INDEX
+JOINS: dict[tuple[str, str], int] = {}
 
 
 def key(hive_id: str) -> str:
@@ -79,6 +80,10 @@ def _default(hive_id: str, ui: str = "no") -> dict[str, Any]:
 
 
 def _name(setting: str, value: str) -> str:
+    return names.check(value)
+
+
+def _made_as(setting: str, value: str) -> str:
     if not value:
         raise HiveError(f"{setting} must not be empty")
     return value
@@ -146,8 +151,9 @@ SETTINGS = {
     "prefer": ("prefer", _prefer),
     "max-agents": ("max_agents", _cap),
     "capabilities": ("capabilities", _capabilities),
+    "made-as": ("made_as", _made_as),
 }
-CHART = (*(field for field, _ in SETTINGS.values() if field != "draining"), "base", "registered_repos")
+CHART = (*(field for field, _ in SETTINGS.values() if field != "draining"), "registered_repos")
 
 
 def parse(pairs: list[str]) -> dict:
@@ -213,57 +219,69 @@ def _amend(client, hive_id: str, change):
 
 
 def _settle(hive_id: str, record: dict[str, Any]) -> dict[str, Any]:
-    """The hive hosting the operator's interface runs the masters and is named MASTER_NAME or a name derived from it."""
-    settled: dict[str, Any] = {**_default(hive_id, record.get("ui", "no")), **record}
-    return {**settled, "name": _read_name(settled)}
+    return {**_default(hive_id, record.get("ui", "no")), **record}
 
 
-def _read_name(record: dict[str, Any]) -> str:
-    """The name a record reads as: an interface hive keeps a derived MASTER_NAME, else reads as MASTER_NAME."""
-    name = str(record["name"])
-    if record.get("ui") != "yes" or DERIVED_MASTER.fullmatch(name):
+def _delivered(hive_id: str) -> str:
+    """The code this process's credential file carries for its own hive, '' for any other hive or an old name."""
+    name = os.environ.get(NAME_ENV, "") if os.environ.get("AGENTIHOOKS_HIVE_ID") == hive_id else ""
+    return name if names.valid(name) else ""
+
+
+def _holder(client: Any, hive_id: str, name: str) -> str:
+    """The other hive that holds a name, live, stale or removed, or ''; a joined hive reads no member records."""
+    for record in hives(client):
+        if record["id"] != hive_id and name in (record["name"], record["id"]):
+            return f"hive {record['id']}"
+    if scope.member():
+        return ""
+    from scripts.hive import machine
+
+    for member_id, found in members(client).items():
+        if member_id != hive_id and found["name"] == name:
+            return f"hive {member_id}"
+    return "a removed hive" if name in machine.removed(client) else ""
+
+
+def _own_name(client: Any, hive_id: str, stored: dict[str, Any], merged: dict[str, Any]) -> str:
+    """The name a hive keeps for life: the stored one, else the one given now, else the one its credential file
+    carries, else a fresh code for a headed hive; a headless one without any reads as its id."""
+    own, asked = str(stored.get("name", hive_id)), str(merged["name"])
+    if own != hive_id:
+        if asked != own:
+            once = "" if names.valid(own) else "; agentihooks hive code-names changes an old name once"
+            raise HiveError(f"hive {hive_id} keeps its name {own} for life{once}")
+        return own
+    if asked != hive_id:
+        if holder := _holder(client, hive_id, asked):
+            raise HiveError(f"{asked} is already the name of {holder}")
+        return asked
+    if name := _delivered(hive_id):
         return name
-    return MASTER_NAME
+    return _first_name(client, hive_id) if merged.get("ui") == "yes" else hive_id
 
 
-def _held(client: object, hive_id: str) -> set[str]:
-    """The names every other live hive reads as; a stale or never beaten record holds no name."""
-    now = wall_ms()
-    registered: list[dict[str, Any]] = hives(client)
-    return {str(record["name"]) for record in registered if record["id"] != hive_id and live(record, now)}
+def _first_name(client: Any, hive_id: str) -> str:
+    """The name of a hive that has none yet: its member's code, or a fresh one for a hive that is no member; the id
+    where this process cannot tell, or while the member still carries an old name."""
+    if scope.member():
+        return hive_id
+    if found := member(client, hive_id):
+        return str(found["name"]) if names.valid(str(found["name"])) else hive_id
+    from scripts.hive import machine
+
+    return names.fresh(machine.recorded(client))
 
 
-def _base(record: dict[str, Any]) -> str:
-    """The name a hive asks for: MASTER_NAME for an interface hive, else the base kept beside a derived name."""
-    if record.get("ui") == "yes":
-        return MASTER_NAME
-    return str(record.get("base") or record["name"])
+def name_once(client: Any, hive_id: str) -> None:
+    """Names a hive that beats without a name of its own."""
 
+    def write(stored: dict[str, Any] | None) -> object:
+        if not stored or stored.get("name", hive_id) != hive_id:
+            return hive_state.KEEP
+        return {**stored, "name": _first_name(client, hive_id)}
 
-def _named(client: object, hive_id: str, record: dict[str, Any]) -> dict[str, Any]:
-    """The record under its base name, or the first free suffix of it while another live hive holds the base; only a
-    headless hive keeps its base beside a suffix, since an interface hive's base is always MASTER_NAME."""
-    base = _base(record)
-    name = _unique(base, _held(client, hive_id))
-    named = {field: value for field, value in record.items() if field != "base"}
-    if name != _read_name(record):
-        named["name"] = name
-    return named if name == base or record.get("ui") == "yes" else {**named, "base": base}
-
-
-def _healed(client: object, hive_id: str, record: dict[str, Any]) -> dict[str, Any]:
-    """A derived name back at its base once no other live hive holds the base; any other record unchanged."""
-    base = _base(record)
-    if base == _read_name(record) or base in _held(client, hive_id):
-        return record
-    return {**{field: value for field, value in record.items() if field != "base"}, "name": base}
-
-
-def _unique(name: str, held: set[str]) -> str:
-    """The name itself while no other hive holds it, else the name with the first free numeric suffix from 2."""
-    if name not in held:
-        return name
-    return next(candidate for n in range(2, len(held) + 2) if (candidate := f"{name}-{n}") not in held)
+    _amend(client, hive_id, write)
 
 
 @dataclass(frozen=True)
@@ -287,11 +305,33 @@ def _ready(record: dict[str, Any], at: int) -> bool:
     return "heartbeat_at" in record and live(record, at) and record.get("draining") != "yes"
 
 
-def _drained(record: dict[str, Any], stored: dict[str, Any], drain: Drain | None) -> dict[str, Any]:
-    """Appends a drain flag change to the record's retained history, keeping the newest DRAINS_KEPT entries."""
-    if record.get("draining", "no") == stored.get("draining", "no"):
-        return record
+def _drain_reason(stored: dict[str, Any]) -> str:
+    """Why the newest drain flag change a record keeps was made; empty when it keeps none."""
+    drains: list[dict[str, Any]] = stored.get("drains") or [{}]
+    return str(drains[-1].get("reason", ""))
+
+
+def _takes_over(stored: dict[str, Any], drain: Drain) -> bool:
+    """True when a drain asked for on a draining hive gives a new reason. A stopping pod never takes over a drain, so
+    the pod's next start does not lift what a person or hive remove set."""
+    from scripts.hive import pod_identity
+
+    return (
+        pod_identity.enabled()
+        and stored.get("draining") == "yes"
+        and drain.reason not in (STOPPING, _drain_reason(stored))
+    )
+
+
+def _drained(
+    record: dict[str, Any], stored: dict[str, Any], drain: Drain | None, asked: bool = False
+) -> dict[str, Any]:
+    """Appends a drain flag change, or the new reason of a drain ``asked`` for on a draining hive, to the record's
+    retained history, keeping the newest DRAINS_KEPT entries."""
     drain = drain or Drain(drain_owner(), "hive set")
+    unchanged = record.get("draining", "no") == stored.get("draining", "no")
+    if unchanged and not (asked and _takes_over(stored, drain)):
+        return record
     at = wall_ms()
     entry = {
         "at": at,
@@ -311,14 +351,19 @@ def show(client: Any, hive_id: str) -> dict[str, Any] | None:
 
 
 def update(
-    client: object, hive_id: str, pairs: list[str], keep: bool = False, drain: Drain | None = None
+    client: object,
+    hive_id: str,
+    pairs: list[str],
+    keep: bool = False,
+    drain: Drain | None = None,
+    lifts: Collection[str] = (),
 ) -> dict[str, Any]:
+    """Writes the settings in pairs to a hive's record, and ends a drain whose recorded reason is one of ``lifts``."""
     if not HIVE_ID.fullmatch(hive_id):
         raise HiveError(f"hive id {hive_id!r} must be letters, digits, dots, dashes or underscores")
     if not pairs:
         raise HiveError("hive set needs at least one setting")
     parsed = parse(pairs)
-    naming = "name" in parsed or "ui" in parsed
 
     def write(stored: dict | None) -> dict:
         stored = stored or {}
@@ -327,15 +372,14 @@ def update(
             for f, v in parsed.items()
             if not (keep and f in stored and (f in KEPT or (f == "name" and stored[f] != hive_id)))
         }
+        if stored.get("draining") == "yes" and _drain_reason(stored) in lifts:
+            fields["draining"] = "no"
         _check(_settle(hive_id, {**stored, **fields}))
         merged: dict[str, Any] = {**_seeded(hive_id), **stored, **fields}
-        if "name" in fields:
-            merged.pop("base", None)
-        if naming:
-            merged = _named(client, hive_id, merged)
+        merged["name"] = _own_name(client, hive_id, stored, merged)
         if merged.get("max_agents") is None:
             merged.pop("max_agents", None)
-        return _drained(merged, stored, drain)
+        return _drained(merged, stored, drain, asked="draining" in fields)
 
     record = _settle(hive_id, _amend(client, hive_id, write))
     if hive_id != scope.member():
@@ -366,10 +410,20 @@ def beat(client: Any, hive_id: str, fields: dict[str, Any], restore: Mapping[str
 
     def write(stored: dict[str, Any] | None) -> dict[str, Any]:
         held = dict(restore or {}) if stored is None else stored
-        merged = _healed(client, hive_id, {**_seeded(hive_id), **held, **fields})
+        merged = {**_seeded(hive_id), **held, **fields}
+        if merged["name"] == hive_id:
+            merged["name"] = _delivered(hive_id) or hive_id
         if "link_rtt_ms" in fields:
             slow = fields["link_rtt_ms"] > LINK_SLOW_MS
             merged["link_slow_beats"] = (stored or {}).get("link_slow_beats", 0) + 1 if slow else 0
+        if WANTED in fields:
+            at: int = fields["heartbeat_at"]
+            if at - held.get("heartbeat_at", 0) > LIVE_MS:
+                merged.pop(SHORT_SINCE, None)
+            if len({*live_members(merged, at), member_name()}) < fields[WANTED]:
+                merged.setdefault(SHORT_SINCE, at)
+            else:
+                merged.pop(SHORT_SINCE, None)
         registered = merged.get("registered_repos")
         return {**merged, "repos": sorted({*merged["repos"], *registered})} if registered else merged
 
@@ -381,11 +435,27 @@ def register(client: Any, hive_id: str, name: str, repos: list[str]) -> None:
     """Records the name and repos hive create gave a hive; every later heartbeat keeps those repos listed."""
 
     def write(stored: dict[str, Any] | None) -> dict[str, Any]:
-        merged = {**_seeded(hive_id), **(stored or {})}
-        return {**merged, "name": name, "registered_repos": repos, "repos": sorted({*merged["repos"], *repos})}
+        held = stored or {}
+        own = str(held.get("name", hive_id))
+        asked = {**_seeded(hive_id), **held, "name": name if own == hive_id else own}
+        merged = {**asked, "name": _own_name(client, hive_id, held, asked)}
+        return {**merged, "registered_repos": repos, "repos": sorted({*merged["repos"], *repos})}
 
     _amend(client, hive_id, write)
     _index(client, hive_id)
+
+
+def rename(client: Any, hive_id: str, name: str, made_as: str) -> None:
+    """Gives a hive with an old name its code and keeps the name it was made under; no record is made or left."""
+
+    def write(stored: dict[str, Any] | None) -> object:
+        if stored is None:
+            return hive_state.KEEP
+        kept = {"made_as": made_as} if made_as and not stored.get("made_as") else {}
+        merged = {field: value for field, value in stored.items() if field != "base"}
+        return {**merged, "name": names.check(name), **kept}
+
+    _amend(client, hive_id, write)
 
 
 def forget(client: Any, hive_id: str) -> None:
@@ -421,12 +491,21 @@ def quiet(record: Mapping[str, Any], now_ms: int, window_ms: int = QUIET_MS) -> 
 
 
 def touch(client: Any, hive_id: str, now_ms: int) -> None:
-    """Refreshes the heartbeat and seeds the finished beat once, so a first beat that never ends ages out."""
+    """Refreshes the heartbeat and seeds the finished beat once, so a first beat that never ends ages out. While pods
+    are named it refreshes this pod's own heartbeat too, for as long as its last whole beat is within the window."""
+    from scripts.hive import pod_identity
+
+    pod = pod_identity.name()
+    beating = now_ms - JOINS.get((hive_id, pod), now_ms - BEAT_WINDOW_MS - 1) <= BEAT_WINDOW_MS
 
     def refresh(stored: dict[str, Any] | None) -> object:
         if not stored or "heartbeat_at" not in stored:
             return hive_state.KEEP
-        return {"beat_at": now_ms, **stored, "heartbeat_at": now_ms}
+        record = {"beat_at": now_ms, **stored, "heartbeat_at": now_ms}
+        members = stored.get("members", {})
+        if beating and pod in members:
+            record["members"] = {**members, pod: {**members[pod], "heartbeat_at": now_ms}}
+        return record
 
     if "heartbeat_at" in (_amend(client, hive_id, refresh) or {}):
         client.pexpire(f"{key(hive_id)}:sessions", LIVE_MS)
@@ -446,8 +525,11 @@ def member_name() -> str:
     return socket.gethostname()
 
 
-def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = False) -> None:
-    """Records member as live in hive_id, keeping its drain unless it just started, and forgets members gone quiet."""
+def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = False, version: str = "") -> None:
+    """Records member as live in hive_id with the release it names, keeping its drain unless it just started, and
+    forgets members gone quiet."""
+    JOINS[hive_id, member] = now_ms
+    release = {"version": version} if version else {}
 
     def write(stored: dict[str, Any] | None) -> object:
         if not stored:
@@ -455,12 +537,18 @@ def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = Fa
         members = stored.get("members", {})
         kept = {name: entry for name, entry in members.items() if now_ms - entry["heartbeat_at"] <= LIVE_MS}
         draining = "no" if started else members.get(member, {}).get("draining", "no")
-        return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining}}}
+        return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining, **release}}}
 
     _amend(client, hive_id, write)
 
 
-def _serving(members: dict[str, dict[str, Any]], now_ms: int) -> bool:
+def live_members(record: Mapping[str, Any], now_ms: int) -> list[str]:
+    """The pods a hive record lists whose heartbeat is live."""
+    members: dict[str, dict[str, Any]] = record.get("members", {})
+    return sorted(name for name, entry in members.items() if now_ms - entry["heartbeat_at"] <= LIVE_MS)
+
+
+def serving(members: dict[str, dict[str, Any]], now_ms: int) -> bool:
     """True when a live member takes new agents."""
     return any(entry["draining"] != "yes" and now_ms - entry["heartbeat_at"] <= LIVE_MS for entry in members.values())
 
@@ -476,12 +564,12 @@ def leave(client: Any, hive_id: str, member: str, drain: Drain) -> bool:
         members = stored.get("members", {})
         entry = {"heartbeat_at": at, **members.get(member, {}), "draining": "yes"}
         record: dict[str, Any] = {**stored, "members": {**members, member: entry}}
-        if _serving(record["members"], at):
+        if serving(record["members"], at):
             return record
         return _drained({**record, "draining": "yes"}, stored, drain)
 
     written: dict[str, Any] = _amend(client, hive_id, write)
-    return _serving(written["members"], at)
+    return serving(written["members"], at)
 
 
 def member_draining(client: Any, hive_id: str, member: str) -> bool:

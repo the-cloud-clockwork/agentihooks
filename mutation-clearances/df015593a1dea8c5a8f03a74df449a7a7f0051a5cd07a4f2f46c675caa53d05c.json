@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/delivery_week.py:scripts.swarm.delivery_week.x_count_landings:0ccccbaea1b2e4e633f073a952fd7e33ed210908cf65c173042904323d33cf97": {
+    "reader": "standards_reader",
+    "reason": "ThreadPoolExecutor's worker count only bounds how many _adds_note calls run at once; map() returns results in the same order and count regardless of max_workers, so the counted landings are identical whether the pool holds four workers or Python's own default."
+  }
+}

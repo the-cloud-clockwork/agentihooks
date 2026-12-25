@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from inspect import unwrap
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -44,9 +45,9 @@ class Collector:
     def __init__(self) -> None:
         self.tools: dict[str, Callable[..., str]] = {}
 
-    def tool(self) -> Callable[[Callable[..., str]], Callable[..., str]]:
+    def tool(self, **_options: object) -> Callable[[Callable[..., str]], Callable[..., str]]:
         def keep(fn: Callable[..., str]) -> Callable[..., str]:
-            self.tools[fn.__name__] = fn
+            self.tools[fn.__name__] = unwrap(fn)
             return fn
 
         return keep
@@ -73,12 +74,11 @@ def launch(monkeypatch: pytest.MonkeyPatch) -> Mock:
 
 @pytest.fixture
 def scheduler(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
-
     from scripts.inbox import cli as inbox_cli
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
-    found = Scheduler(RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler"), machine="proof")
+    found = Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
     monkeypatch.setattr(commands, "connect", lambda: found)
     monkeypatch.setattr(commands.time, "time", lambda: NOW)
     monkeypatch.setattr(inbox_cli, "registered_name", lambda: "")

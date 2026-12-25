@@ -8,11 +8,18 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_changelog_fragments import expected_name
+from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_mutation.scope import select_tests
+from scripts.ci_prepush import type_proof
+from scripts.module_groups import PAGE, coordination
+from scripts.swarm import hold_expiry
+from scripts.swarm import store as stores
 
 STAMP = "ci_prepush"
+GRADED = "ci_prepush.graded"
 BASE = "origin/dev"
 WORKERS = "2"
 LINTED = ("hooks/", "scripts/", "tests/")
@@ -20,11 +27,26 @@ ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
 GRADER = "scripts/size_limits.py"
 TYPE_GRADER = "scripts/type_gate.py"
 FEATURE_MAP = "feature-map.json"
+FEATURE_FRAGMENTS = "feature-map.d"
 FEATURE_GRADER = "scripts/feature_map.py"
 FRAGMENTS = "changelog.d"
 FRAGMENT_GRADER = "scripts/ci_changelog_fragments.py"
 FRAGMENT_STEP = "changelog fragments"
 PULL_READ_TIMEOUT = 3
+RELEASED = "origin/main"
+EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
+COMMENT_GRADER = "scripts/no_comments.py"
+COMMENT_FREE = "tests/COMMENT_FREE_PATHS.json"
+PACKAGE = "scripts/ci_prepush/"
+WHOLE = frozenset({ALLOWLIST, GRADER, COMMENT_GRADER, COMMENT_FREE})
+SKILL_GRADER = "scripts/ci_prepush/deleted_skills.py"
+GATE_GRADERS = ("scripts/design_rules.py", "scripts/swallowed_exceptions.py", "scripts/ci_prepush/gate_lint.py")
+UNTESTED_GRADER = "scripts/ci_prepush/untested.py"
+WARNED = "::warning::"
+UNTESTED_HOLD = "_untested_step"
+MODULE_PAGE_GRADER = "scripts/module_groups.py"
+MODULE_PAGE_HOLD = "_module_page_step"
+RELEASED_MAP_HOLD = "_released_map_step"
 
 
 def _git(root: Path, *args: str) -> str:
@@ -229,7 +251,20 @@ def _snapshot_sources(root: Path, merge_base: str, grade: Path) -> None:
             target.write_text(shown.stdout)
 
 
-def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _size_files(root: Path, grade: Path, own: set[str]) -> set[str]:
+    """Return the files whose size grade the branch can change: its own, and those of the allowlist entries it edits.
+
+    A list the grader cannot read adds none, since the grader refuses it."""
+    before = json.loads((grade / ALLOWLIST).read_text())
+    try:
+        after = json.loads((root / ALLOWLIST).read_text())
+    except (OSError, ValueError):
+        return own
+    edited = {unit for unit in before.keys() | after.keys() if before.get(unit) != after.get(unit)}
+    return own | {unit.rpartition("::")[0] or unit for unit in edited}
+
+
+def _size_step(root: Path, revision: str, grade: Path, own: set[str]) -> list[tuple[str, list[str]]]:
     for name in (ALLOWLIST, GRADER):
         if not _git(root, "ls-tree", revision, name):
             print(f"ci_prepush: size limits skipped; the merge base {revision[:12]} holds no {name} to grade against.")
@@ -239,7 +274,10 @@ def _size_step(root: Path, revision: str, grade: Path) -> list[tuple[str, list[s
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(_git(root, "show", f"{revision}:{name}") + "\n")
     _snapshot_sources(root, revision, grade)
-    return [("size limits", [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)])]
+    command = [sys.executable, "-I", str(grade / GRADER), "--base", str(grade), "--head", str(root)]
+    if "--files" in (grade / GRADER).read_text():
+        command += ["--files", *sorted(_size_files(root, grade, own))]
+    return [("size limits", command)]
 
 
 def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
@@ -268,14 +306,162 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
 
 
-def plan(root: Path, base: str, grade: Path, branch: str = "") -> list[tuple[str, list[str]]]:
+def _redis() -> Any:
+    """Return the swarm's Redis, or None where none answers or no client is installed, as on the lint runner. Every hold
+    then stays in force."""
+    try:
+        return stores.connect().redis
+    except (stores.Unreachable, ModuleNotFoundError):
+        return None
+
+
+def _deleted_skill_warning(root: Path, base: str) -> list[str]:
+    """Return the command that warns of linked local profiles listing a skill the push deletes, or nothing when it
+    deletes no skill or the repository holds no such check."""
+    if not (root / SKILL_GRADER).is_file():
+        return []
+    gone = _git(root, "diff", "--name-only", "--no-renames", "--diff-filter=D", f"{base}...HEAD", "--", "profiles")
+    manifests = [path for name in gone.splitlines() if (path := Path(name)).name == "SKILL.md"]
+    names = sorted({path.parent.name for path in manifests if path.parent.parent.name == "skills"})
+    return [sys.executable, "-m", "scripts.ci_prepush.deleted_skills", *names] if names else []
+
+
+def _type_proof(root: Path, base: str, branch: str, landing: bool) -> type_proof.Asked | None:
+    """Ask GitHub for the type proof of the pushed tree, or nothing when the push changes no Python file or its origin
+    is not on GitHub. It only warns, so it is no step of the plan, whose steps are holds."""
+    from scripts.swarm import publish_queue
+
+    names = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not any(name.endswith(".py") for name in names):
+        return None
+    repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))
+    if repository is None:
+        return None
+    head, tree = _git(root, "rev-parse", "HEAD", "HEAD^{tree}").split()
+    return type_proof.Asked(type_proof.Push(repository, head, tree, branch or _fragment_branch(root, base), landing))
+
+
+def show_warnings(output: str) -> None:
+    """Show the warning lines of a green check whose output the caller took."""
+    for line in output.splitlines():
+        if line.startswith(WARNED):
+            print(line, file=sys.stderr)
+
+
+def _fetch(root: Path) -> None:
+    """Fetch dev and the last release in one round trip, dev alone where the origin holds no main."""
+    command = ["git", "-C", str(root), "fetch", "--no-tags", "origin", "dev", "main"]
+    if subprocess.run(command, capture_output=True).returncode:
+        _git(root, "fetch", "--no-tags", "origin", "dev")
+
+
+def _release(root: Path) -> str:
+    """Return the dev revision main last released, or nothing when this clone cannot name or read it."""
+    git = ["git", "-C", str(root)]
+    message = subprocess.run([*git, "log", "-1", "--format=%B", RELEASED], capture_output=True, text=True).stdout
+    if not (named := PROMOTED.search(message)):
+        return ""
+    held = subprocess.run([*git, "cat-file", "-e", f"{named[1]}^{{commit}}"], capture_output=True)
+    return named[1] if held.returncode == 0 else ""
+
+
+def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the step that runs the gate's design rules and swallowed exception check over the pushed files, or none
+    when no Python file changed or the repository holds no such graders."""
+    names = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
+    if not any(name.endswith(".py") for name in names) or not all((root / name).is_file() for name in GATE_GRADERS):
+        return []
+    if not (release := _release(root)):
+        print(f"ci_prepush: gate lint skipped; {RELEASED} names no released dev revision this clone holds.")
+        return []
+    snapshot = _snapshot(root, release, grade / "release", EXCEPTIONS, *names)
+    command = [sys.executable, "-m", "scripts.ci_prepush.gate_lint", "--base", str(snapshot), "--head", str(root)]
+    return [("gate lint", [*command, *names])]
+
+
+def _released_map_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
+    """Return the steps over the feature map, or none when the branch leaves the map alone or the repository holds no
+    validator. The entries the branch adds or changes are always checked, and that check does not retire. The comparison
+    with the released map is left out when this clone names no release or the hold is retired. The hold's number is the
+    red dev push runs per landing, a weak sign: a fault the comparison finds turns lint of the full gate red, not a dev
+    push run."""
+    parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
+    touched = _git(root, "diff", "--name-only", "--no-renames", merge_base, "HEAD", "--", *parts)
+    if not touched or not (root / FEATURE_GRADER).is_file():
+        return []
+    grader = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
+    before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
+    steps = [("changed feature entries", [*grader, "--changed", str(before)])]
+    if (release := _release(root)) and hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
+        released = _snapshot(root, release, grade / "released-map", *parts)
+        steps.append(("released feature map", [*grader, "--released", str(released)]))
+    return steps
+
+
+def _untested_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses an added module no test reaches, or none when the branch adds no Python file, the
+    repository holds no such check or the hold is retired. A renamed file is not an added one. Its number is the red dev
+    push runs per landing, which can be red for any cause, not only an untested module."""
+    added = _git(root, "diff", "--name-only", "-z", "--find-renames", "--diff-filter=A", f"{base}...HEAD")
+    names = [name for name in added.split("\0") if name.endswith(".py")]
+    if not names or not (root / UNTESTED_GRADER).is_file() or not hold_expiry.live(_redis(), UNTESTED_HOLD):
+        return []
+    return [("untested modules", [sys.executable, "-m", "scripts.ci_prepush.untested", "--base", base, *names])]
+
+
+def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push whose modules the module groups page does not match, or none when the branch
+    adds, removes and moves no module of that page, the repository holds no such check or page, or the hold is retired.
+    Its number is the red dev push runs per landing, which can be red for any cause, not only the page."""
+    turned = _git(root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=AD", f"{base}...HEAD")
+    if not coordination(turned.split("\0")) or not all((root / name).is_file() for name in (MODULE_PAGE_GRADER, PAGE)):
+        return []
+    if not hold_expiry.live(_redis(), MODULE_PAGE_HOLD):
+        return []
+    return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
+
+
+def _differing(root: Path, older: str, newer: str) -> set[str]:
+    return set(_git(root, "diff", "--name-only", "--no-renames", "-z", older, newer).split("\0")) - {""}
+
+
+def _moved(root: Path, merge_base: str) -> set[str] | None:
+    """Return the files that can grade differently than at the last green head, or None when everything can.
+
+    They differ between the two heads or between the bases the heads are graded against. Everything can grade differently
+    when no green head is recorded or when the check itself, a grader or its list is among them.
+    """
+    record = stamp_path(root).with_name(GRADED)
+    if not record.is_file():
+        return None
+    head, base = record.read_text().split()
+    moved = _differing(root, head, "HEAD") | _differing(root, base, merge_base)
+    if any(name in WHOLE or name.startswith(PACKAGE) for name in moved):
+        return None
+    return moved
+
+
+def _comments_stand(root: Path, moved: set[str], own: set[str]) -> bool:
+    """Whether the comment grade of the last green head holds: no moved file is one the branch changes, none is gone,
+    and the branch leaves the comment free list alone."""
+    return not moved & own and COMMENT_FREE not in own and all((root / name).exists() for name in moved)
+
+
+def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = False) -> list[tuple[str, list[str]]]:
     merge_base = _git(root, "merge-base", base, "HEAD")
     python = sys.executable
+    moved = _moved(root, merge_base) if landing else None
+    own = _differing(root, merge_base, "HEAD")
     steps = _lint_steps(root)
     steps.extend(_feature_step(root, base))
-    steps.extend(_size_step(root, merge_base, grade))
-    steps.extend(_comment_step(root, merge_base, grade))
+    steps.extend(_size_step(root, merge_base, grade, own))
+    if moved is None or not _comments_stand(root, moved, own):
+        steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
+    steps.extend(_gate_lint_step(root, base, grade))
+    steps.extend(_released_map_step(root, merge_base, grade))
+    steps.extend(_untested_step(root, base))
+    steps.extend(_module_page_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():
@@ -296,6 +482,7 @@ def run(
     execute: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     branch: str = "",
     required: bool = False,
+    landing: bool = False,
 ) -> int:
     began = time.monotonic()
     stamp = stamp_path(root)
@@ -303,13 +490,15 @@ def run(
     if _git(root, "status", "--porcelain", "--untracked-files=no"):
         print("ci_prepush: commit or set aside the tracked changes first; the gates grade HEAD.")
         return 1
-    if base == BASE:
-        _git(root, "fetch", "--no-tags", "origin", "dev")
+    if base == BASE and not landing:
+        _fetch(root)
+    merge_base = _git(root, "merge-base", base, "HEAD")
     env = {name: value for name, value in os.environ.items() if "REDIS" not in name and name != "GITHUB_EVENT_NAME"}
     pull_request = {**env, "GITHUB_EVENT_NAME": "pull_request"}
     failed = []
+    asked = _type_proof(root, base, branch, landing)
     with tempfile.TemporaryDirectory() as grade:
-        for name, command in plan(root, base, Path(grade), branch):
+        for name, command in plan(root, base, Path(grade), branch, landing):
             started = time.monotonic()
             requires = name == FRAGMENT_STEP and (required or _pull_request_open(root, command[-1]))
             print(f"ci_prepush: {name}")
@@ -320,12 +509,19 @@ def run(
             elif execute(command, cwd=root, env=pull_request if requires else env).returncode != 0:
                 failed.append(name)
             _took(name, started)
+    if warning := _deleted_skill_warning(root, base):
+        print("ci_prepush: deleted skills")
+        sys.stdout.flush()
+        execute(warning, cwd=root, env=env)
+    if not failed and asked and (line := asked.warning()):
+        print(f"{WARNED}{line}")
     _took("the gate", began)
     if failed:
         print(f"ci_prepush: {', '.join(failed)} failed; fix them, commit and run again before pushing.")
         return 1
     head = _git(root, "rev-parse", "HEAD")
     stamp.write_text(head)
+    stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
     return 0
 
@@ -364,8 +560,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--refresh-types", action="store_true")
     parser.add_argument("--branch", default="")
     parser.add_argument("--require-fragment", action="store_true")
+    parser.add_argument("--landing", action="store_true")
     args = parser.parse_args(argv)
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel"))
     if args.refresh_types:
         return refresh_types(root, args.base)
-    return run(root, args.base, branch=args.branch, required=args.require_fragment)
+    return run(root, args.base, branch=args.branch, required=args.require_fragment, landing=args.landing)

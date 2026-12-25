@@ -36,13 +36,12 @@ class Drill:
         return self.attempt(lambda: cli.run_tick(self.store, "sw", self.ledger, self.runtime, self.runtime))
 
     def attempt(self, call):
-        from redis.exceptions import RedisError
-
+        from scripts.storage.errors import StoreError
         from scripts.swarm.store import SwarmError
 
         try:
             return call()
-        except (RedisError, SwarmError) as exc:
+        except (StoreError, SwarmError) as exc:
             self.errors.append(str(exc))
             return None
 
@@ -110,7 +109,7 @@ class Drill:
                 self.agent = agent
 
             async def send(self, message):
-                params = message.message.root.params
+                params = message.message.params
                 item_id = params["meta"]["item_id"]
                 assert rig.inbox.get(item_id).state == "delivered"
                 rig.inbox.read(item_id, self.agent.name)
@@ -201,8 +200,6 @@ def fake_runtime():
 
 @pytest.fixture
 def drill(memory_path, monkeypatch):
-    import fakeredis
-
     from scripts.inbox import cli as inbox_cli
     from scripts.inbox import outbox
     from scripts.inbox.store import InboxStore, Unreachable
@@ -210,9 +207,10 @@ def drill(memory_path, monkeypatch):
     from scripts.swarm import outage, snapshot
     from scripts.swarm.store import RedisStore, SwarmConfig
     from scripts.swarm_ledger import ledger_link, ledger_server, storage
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    redis = fakeredis.FakeRedis(server=server, decode_responses=True)
+    server = StoreServer()
+    redis = StoreDouble(server)
     store = RedisStore(redis)
     store.create(SwarmConfig("sw", str(memory_path), max_eng=3, max_ci=0))
     ledger, runtime = fake_ledger(), fake_runtime()

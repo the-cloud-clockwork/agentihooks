@@ -31,10 +31,10 @@ class World:
     """A ledger with two phases, a task in each, one follow up and one question, and two live master seats."""
 
     def __init__(self):
-        import fakeredis
+        from tests.store_double import StoreDouble, StoreServer
 
-        self.server = fakeredis.FakeServer()
-        self.redis = fakeredis.FakeRedis(server=self.server, decode_responses=True)
+        self.server = StoreServer()
+        self.redis = StoreDouble(self.server)
         self.store = RedisStore(self.redis)
         self.store.create(SwarmConfig(SLUG, "/repo", 2, 0))
         masters.MasterSeats(self.redis).set_count(SLUG, 2)
@@ -179,7 +179,7 @@ def _refused_naming(warnings, owner, writer):
 
 
 def _recovery(world):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     world.down(LEAD_NAME)
     by_acting_lead = world.decide(SECOND_NAME)
@@ -187,7 +187,7 @@ def _recovery(world):
     successor = world.decide(SUCCESSOR, value=False)
     world.down(SECOND_NAME)
     gone = world.decide(SECOND_NAME, n=1)
-    restarted = fakeredis.FakeRedis(server=world.server, decode_responses=True)
+    restarted = StoreDouble(world.server)
     again = world.write(
         {"op": "set", "id": "set-again", "by": SUCCESSOR, "path": f"{FOLLOWUP}/done", "value": True},
         connect=lambda: restarted,

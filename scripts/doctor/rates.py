@@ -95,13 +95,13 @@ def _merged(pull):
     return pull is not None and pull.state == MERGED
 
 
-def _outcome(records, task_id):
+def _outcome(records: Records, task_id: str) -> bool:
     task = records.tasks[task_id]
     kind = ledger_kinds.kind(task)
     if task.get("out_of_scope") or kind not in ledger_kinds.KINDS:
         return False
     if kind in ("code", "ci"):
-        return _merged(_pull(records, task_id))
+        return _merged(_pull(records, task_id)) or bool(ledger_kinds.landed_commit(task))
     return not ledger_kinds.unmet(task)
 
 

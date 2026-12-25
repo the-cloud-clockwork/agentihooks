@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from scripts.storage.errors import StoreSilent
 from scripts.swarm import automated_gc
 from scripts.swarm import tick as tick_module
 from scripts.tick import engine
@@ -295,6 +296,23 @@ def test_a_step_that_raises_holds_its_exception_and_the_later_steps_not_needing_
     assert box["fallen"] == {"ledger state"}
     with pytest.raises(ConnectionError, match="^sw$"):
         observe.raise_held(box)
+
+
+@pytest.mark.feature("tick-store-timeout-keeps-seats")
+def test_a_store_timeout_in_the_automated_cleanup_shuts_no_later_step(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _Store("running")
+    seen = _observe_fakes(monkeypatch, store)
+    state, box = _state(store)
+    box["config"] = SimpleNamespace(state="running", engine="tick")
+
+    def silent(*args: object) -> list[str]:
+        raise StoreSilent("the store did not answer")
+
+    monkeypatch.setattr(automated_gc, "run", silent)
+    found = actions(engine.run_group("observe", _ctx(state)))
+    assert f"skipped {__name__}.{silent.__qualname__}: its Redis read timed out" in found
+    assert [name for name, _ in seen][-3:] == ["launch checks", "outages", "verify"]
+    assert not {observe.RAISED, "fallen"} & box.keys()
 
 
 def test_raise_held_passes_when_no_step_raised() -> None:

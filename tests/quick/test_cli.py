@@ -354,6 +354,23 @@ def test_stop_forgets_the_swarm_and_its_room_but_keeps_the_seat_folders(quick_en
     assert not paths.room(folder).exists() and paths.plan(folder, "eng-1").is_file()
 
 
+@pytest.mark.feature("quick-room-notice-after-read")
+def test_a_swarm_started_again_in_its_folder_tells_and_reads_its_first_new_line(
+    quick_env: dict[str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = tmp_path / "scratchpad" / "repo" / "quick-d039e169"
+    engineer = {**quick_env, member.DIR_ENV: str(folder), member.SEAT_ENV: "eng-2", "HERDR_PANE_ID": "w1:p2"}
+    for text in ("old plan", "new plan"):
+        assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
+        capsys.readouterr()
+        assert cli.main(["send", "master", text], engineer) == 0
+        assert capsys.readouterr().out == "posted to master: room\n"
+        assert cli.main(["room"], quick_env) == 0
+        assert capsys.readouterr().out == f"eng-2 -> master: {text}\n"
+        assert cli.main(["stop"], quick_env) == 0
+    assert paths.plan(folder, "eng-2").is_file()
+
+
 def test_status_lists_every_seat(quick_env, tmp_path, capsys):
     assert cli.main(["up", "--dir", str(tmp_path)], quick_env) == 0
     capsys.readouterr()

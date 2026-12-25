@@ -1,6 +1,6 @@
 ---
 name: rig-doctor
-description: Starts a Doctor crew on a working ledger, or resets and starts a demo dating app swarm with its Doctor. Use when the operator says "rig-doctor", "rig doctor", "watch this swarm with a Doctor", or "rig doctor stop".
+description: "Starts a Doctor crew on a ledger, or a demo swarm with its Doctor. Use when the operator says \"rig-doctor\", \"rig doctor\", or \"watch this swarm with a Doctor\"."
 argument-hint: "[LEDGER] [stop] [--quote WORDS] [--max-eng-agents N] [--max-ci-agents N]"
 ---
 

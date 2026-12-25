@@ -282,6 +282,47 @@ def test_command_passes_the_started_run_wait(monkeypatch: pytest.MonkeyPatch) ->
     assert calls == [(("owner/repo", "head"), {"attempts": 120, "event": "pull_request", "waits": 120})]
 
 
+@pytest.mark.feature("protected-gate-without-a-pull-request-tests-run")
+@pytest.mark.parametrize(
+    ("on", "event", "waits"),
+    [
+        ({"merge_group": None, "workflow_dispatch": None}, "pull_request", False),
+        ({"pull_request": {"branches": ["dev"]}, "merge_group": None}, "pull_request", True),
+        ({"merge_group": None, "workflow_dispatch": None}, "merge_group", True),
+    ],
+    ids=["no-trigger", "trigger", "other-event"],
+)
+def test_the_start_check_waits_only_for_a_run_the_checked_out_branch_can_start(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    on: dict[str, Any],
+    event: str,
+    waits: bool,
+) -> None:
+    """The protected grade checks out the base branch, so a head that drops its own trigger is still waited for."""
+    from scripts import ci_tests_start
+
+    workflow = tmp_path / ".github/workflows/test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(yaml.safe_dump({"on": on, "jobs": {}}))
+    monkeypatch.chdir(tmp_path)
+    calls: list[str] = []
+
+    def verify(*args: str, **kwargs: object) -> str:
+        calls.append(str(kwargs["event"]))
+        return "Tests run is missing for this head."
+
+    monkeypatch.setattr(ci_tests_start, "verify", verify)
+    assert ci_tests_start.main(["--repository", "owner/repo", "--head", "head", "--event", event]) == int(waits)
+    assert calls == [event] * waits
+    assert capsys.readouterr().out == (
+        "::error::Tests run is missing for this head.\n"
+        if waits
+        else "The Tests workflow does not start on pull requests; there is no run to wait for.\n"
+    )
+
+
 def _replay_grade_job(
     monkeypatch: pytest.MonkeyPatch,
     start: float,

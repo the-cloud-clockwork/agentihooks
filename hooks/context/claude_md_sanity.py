@@ -3,18 +3,14 @@
 import re
 from pathlib import Path
 
-from hooks._redis import SESSION_TTL, get_redis, redis_key
+from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME, CLAUDE_MD_MAXLINES
 from hooks.hook_manager import BlockAction
 
-_LIMIT_TYPE = "claude_md_max_lines"
+_LIMIT_TTL = 86400
 _LIMIT_DIR = AGENTIHOOKS_HOME / "claude_md_limits"
 _LIMIT_SIGNAL = re.compile(r"(?<![\w-])claude-md-max-lines=([1-9]\d*)(?![\w-])", re.IGNORECASE)
-
-
-def _limit_key(session_id: str) -> str:
-    return redis_key(_LIMIT_TYPE, session_id)
 
 
 def _limit_flag(session_id: str) -> Path:
@@ -35,12 +31,6 @@ def set_session_max_lines(session_id: str, max_lines: int) -> int | None:
     if not session_id or max_lines < CLAUDE_MD_MAXLINES:
         return None
     value = str(max_lines)
-    r = get_redis()
-    if r:
-        try:
-            r.setex(_limit_key(session_id), SESSION_TTL, value)
-        except Exception as e:
-            log("claude_md_sanity.set redis failed", {"error": str(e)})
     try:
         flag = _limit_flag(session_id)
         flag.parent.mkdir(parents=True, exist_ok=True)
@@ -54,18 +44,11 @@ def get_max_lines(session_id: str) -> int:
     if not session_id:
         return CLAUDE_MD_MAXLINES
     value = None
-    r = get_redis()
-    if r:
-        try:
-            value = r.get(_limit_key(session_id))
-        except Exception:
-            pass
-    if value is None:
-        try:
-            flag = _limit_flag(session_id)
-            value = flag.read_text().strip() if flag.is_file() else None
-        except Exception:
-            pass
+    try:
+        flag = _limit_flag(session_id)
+        value = flag.read_text().strip() if state_file.live(flag, _LIMIT_TTL) else None
+    except Exception:
+        pass
     try:
         return max(CLAUDE_MD_MAXLINES, int(value)) if value is not None else CLAUDE_MD_MAXLINES
     except (TypeError, ValueError):
@@ -73,12 +56,6 @@ def get_max_lines(session_id: str) -> int:
 
 
 def clear_session_max_lines(session_id: str) -> None:
-    r = get_redis()
-    if r:
-        try:
-            r.delete(_limit_key(session_id))
-        except Exception:
-            pass
     try:
         _limit_flag(session_id).unlink(missing_ok=True)
     except Exception:

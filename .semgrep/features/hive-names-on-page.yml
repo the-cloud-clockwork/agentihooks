@@ -1,0 +1,10 @@
+rules:
+  - id: feature-hive-names-on-page
+    languages: [javascript]
+    severity: ERROR
+    message: The page shows a hive by its name in every text, tooltip and control label; its id is only for requests, row ids and data attributes.
+    paths:
+      include:
+        - /scripts/swarm_ledger/static/
+        - '*.test.js'
+    pattern-regex: '(?:"aria-label"|"data-tip"|\bplaceholder|\btitle|\btext)\s*:[^,\n]*\b(?:hive\.id|a\.hive)\b'

@@ -1,0 +1,12 @@
+{
+  "id": "promotion-red-test-quoting-outage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-red-run-echoed-outage",
+  "behaviour": "A unit shard whose test step failed and whose log names a failed test is a code red that files one fixer per failed test, whatever outage text its annotations quote. Only a pytest result line names a failed test, never a test id printed inside another test's name. An outage text decides only for a job with no failed test: its test step did not fail, its log names none, or its log stayed unreadable for three passes.",
+  "seam": "scripts.swarm.promotion_watch.refresh over the jobs, annotations and job log GitHub returns for a red gate run",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_a_red_shard_whose_annotations_quote_an_outage_files_a_fixer_for_each_failed_test_only",
+    "tests/swarm/test_promotion_watch.py::test_a_lost_runner_with_no_failed_test_stays_an_outage",
+    "tests/swarm/test_fresh_checks.py::test_the_quoted_outage_check_fails_once_a_quote_decides_or_a_lost_runner_is_no_outage"
+  ]
+}

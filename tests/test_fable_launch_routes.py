@@ -287,13 +287,13 @@ def test_unnamed_subagents_keep_parent_model_inheritance(
 def test_swarm_fallback_survives_separate_and_unavailable_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], settings: str, expected: str
 ) -> None:
-    import fakeredis
     from redis.exceptions import ConnectionError
 
     from scripts.swarm import store
+    from tests.store_double import StoreDouble
 
-    general = fakeredis.FakeRedis(decode_responses=True)
-    swarm = fakeredis.FakeRedis(decode_responses=True)
+    general = StoreDouble()
+    swarm = StoreDouble()
     environment = {"CLAUDE_CONFIG_DIR": str(tmp_path), "AGENTIHOOKS_SWARM": "fixture"}
     result = quota.ProbeResult(
         "fixture",

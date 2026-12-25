@@ -85,7 +85,7 @@ def test_model_explicit_path_and_flags(tmp_path, monkeypatch):
 
 
 def test_profile_detection_and_project_data(tmp_path, monkeypatch):
-    from hooks.context import project_bridge, project_sessions
+    from hooks.context import project_sessions
     from hooks.context.broadcast import encode_cwd
     from scripts import install
 
@@ -111,7 +111,6 @@ def test_profile_detection_and_project_data(tmp_path, monkeypatch):
     memory = folder / "memory" / "MEMORY.md"
     memory.write_text("Role memory")
     (folder / "role-session.jsonl").write_text("{}\n")
-    assert project_bridge._memory_file(root) == memory
     assert project_sessions.lookup("role-session").cwd == str(root)
     (home / "rules").mkdir()
     (home / "rules" / "role.md").write_text("Role rule")

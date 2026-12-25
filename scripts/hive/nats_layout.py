@@ -159,10 +159,8 @@ def moved_claims(claims: dict[str, Any], account: Account) -> dict[str, Any]:
     which keeps the login of a member of several swarms within the server's line limit."""
     own = f"{KEYS}{record_names.BUCKET}."
     rules: dict[str, list[str]] = dict(claims["pub"])
-    records = f"{API}STREAM.MSG.GET.KV_{record_names.BUCKET}"
     if "allow" in rules:
-        direct = [f"{API}DIRECT.GET.KV_{record_names.BUCKET}"] if records in rules["allow"] else []
-        rules["allow"] = [one for one in rules["allow"] if not one.startswith(LEFT_OUT)] + direct
+        rules["allow"] = [one for one in rules["allow"] if not one.startswith(LEFT_OUT)]
     published = {
         rule: [here for one in listed for here in ([one] if one.startswith(own) else account.local(one))]
         for rule, listed in rules.items()

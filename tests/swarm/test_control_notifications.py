@@ -20,9 +20,9 @@ class NotificationLedger(Protocol):
 
 @pytest.fixture
 def controls(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", state="running", max_eng=0, max_ci=0))
     master = AgentRecord("demo-master-1", "master", "master", seat="master@demo")
     store.put_agent("demo", master)

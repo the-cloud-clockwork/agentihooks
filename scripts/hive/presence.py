@@ -2,7 +2,8 @@ import json
 import time
 from collections.abc import Callable
 
-from scripts.events.bus import Bus
+from scripts.events.bus import Bus, StateConflict
+from scripts.hive import pod_identity
 from scripts.scheduler import process_interval
 
 BUCKET = "hive-presence"
@@ -14,11 +15,31 @@ def now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
+def pod_key(hive: str, pod: str) -> str:
+    return f"{hive}/{pod}"
+
+
 def beat(bus: Bus, hive: str, at_ms: int) -> int:
+    """Renews the hive's record and, while pods are named, the record of this pod, which the hive's then names as the
+    last to beat."""
+    own = pod_identity.own()
+    if own:
+        _renew(bus, pod_key(hive, own[pod_identity.FIELD]), at_ms, {})
+    return _renew(bus, hive, at_ms, own)
+
+
+def _renew(bus: Bus, key: str, at_ms: int, named: dict[str, str]) -> int:
+    """Renews one record; a conflict means another beat of it landed first, so the record is as fresh."""
     store = bus.state(BUCKET)
-    entry = store.get(hive)
-    value = json.dumps({"heartbeat_ms": at_ms, "expires_ms": at_ms + TTL_MS}).encode()
-    return store.update(hive, value, entry.revision) if entry else store.create(hive, value)
+    entry = store.get(key)
+    value = json.dumps({"heartbeat_ms": at_ms, "expires_ms": at_ms + TTL_MS, **named}).encode()
+    try:
+        return store.update(key, value, entry.revision) if entry else store.create(key, value)
+    except StateConflict:
+        landed = store.get(key)
+        if landed is None:
+            raise
+        return landed.revision
 
 
 def lost(bus: Bus, hive: str | None, at_ms: int) -> bool:
@@ -26,6 +47,17 @@ def lost(bus: Bus, hive: str | None, at_ms: int) -> bool:
         return False
     entry = bus.state(BUCKET).get(hive)
     return entry is not None and json.loads(entry.value)["expires_ms"] <= at_ms
+
+
+def pod_lost(bus: Bus, hive: str, pod: str, at_ms: int) -> bool:
+    """Whether the pod's own record lapsed while another pod keeps the hive's: only a beat that names another pod tells
+    a quiet pod from a hive that names none, so a hive of one pod is judged by ``lost`` alone."""
+    store = bus.state(BUCKET)
+    shared, own = store.get(hive), store.get(pod_key(hive, pod))
+    if not pod or shared is None or own is None:
+        return False
+    last: object = json.loads(shared.value).get(pod_identity.FIELD)
+    return bool(last) and last != pod and json.loads(own.value)["expires_ms"] <= at_ms
 
 
 class Heartbeat:

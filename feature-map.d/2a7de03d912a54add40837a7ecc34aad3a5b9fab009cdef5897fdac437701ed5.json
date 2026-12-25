@@ -1,0 +1,16 @@
+{
+  "id": "direct-fix-waits-without-agent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-direct-fix-waits-without-seat",
+  "behaviour": "swarm done --commit on a task marked as a fix whose registered fresh session check still waits records the landed commit and the proof, leaves the task open, unclaimed and awaiting its fresh check, and ends the agent at once; the merge pass closes the task, its group members and its recorded issue when the receipt for that commit passes. A check nobody registered, a hosted service that does not answer, a commit off dev or of another task, and a claim lost during the close are refused and change nothing, and the tick never gives the waiting task back to the agent that ends.",
+  "seam": "scripts.swarm.cli.cmd_done through ready.wait_fresh, ready.merge_pass, scripts.tick.steps.common._ended and scripts.swarm.linked_issues.settle",
+  "tests": [
+    "tests/swarm/test_done_direct_fix.py::test_a_direct_landing_ends_its_agent_at_once_and_closes_on_its_receipt",
+    "tests/swarm/test_done_direct_fix.py::test_a_direct_landing_whose_receipt_already_passed_closes_at_once",
+    "tests/swarm/test_done_direct_fix.py::test_a_check_nobody_registered_or_confirmed_keeps_the_agent",
+    "tests/swarm/test_done_direct_fix.py::test_a_commit_off_dev_or_of_another_task_never_waits",
+    "tests/swarm/test_done_direct_fix.py::test_a_claim_lost_during_the_close_leaves_the_task_to_its_new_owner",
+    "tests/swarm/test_done_direct_fix.py::test_the_recorded_issue_of_a_direct_landing_closes_with_its_commit",
+    "tests/swarm/test_done_direct_fix.py::test_the_direct_fix_check_fails_once_the_wait_or_its_close_is_gone"
+  ]
+}

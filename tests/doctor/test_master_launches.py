@@ -233,12 +233,11 @@ def test_a_failed_row_without_a_retry_is_timed_from_its_attach_not_its_moving_bi
 
 
 def _store_with_outage():
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     record = outage()
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("rig-grade-swarm", "/repo", 1, 0))
     for row in record["transfers"]:
         store.redis.hset(store.key("rig-grade-swarm", "transfers"), row["id"], json.dumps({**row, "handoff": ""}))
@@ -305,11 +304,10 @@ def test_master_reader_reads_the_journal_from_the_last_live_binding():
 
 
 def test_master_reader_with_no_binding_reads_from_the_first_master_transfer():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     row = {
         "id": "f1",
@@ -637,11 +635,10 @@ def test_a_journal_entry_keeps_its_millisecond_its_pid_and_its_message():
 
 
 def test_master_reader_takes_only_master_outcomes_and_working_masters_as_bindings():
-    import fakeredis
-
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     outcomes = [{"name": "m", "lane": "master", "transfer": "t"}, {"name": "e", "lane": "eng", "transfer": "u"}]
     store.put_restored("sw", outcomes)
@@ -665,11 +662,10 @@ def test_master_reader_takes_only_master_outcomes_and_working_masters_as_binding
 
 
 def test_master_reader_with_no_master_rows_reads_the_whole_journal():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     calls, run = recording()
     spawn_read.master_records(store, "sw", run=run)

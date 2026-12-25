@@ -335,6 +335,23 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
     return [f"task {task_id} done, a fresh session showed its fix", *linked_issues.settle(url, finished, view)]
 
 
+def wait_fresh(
+    ledger: Any, slug: str, row: dict[str, Any], fields: dict[str, Any], name: str, refused: SwarmError
+) -> bool:
+    """Leave the marked fix ``row`` that landed by a commit to its fresh session check with no agent, as the merge pass
+    leaves a merged one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as
+    pending unless a hive sent it, whose check the merge pass registers; any other refusal, or a claim ``name`` no longer
+    holds, leaves the task as it is."""
+    waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
+    if waits not in str(refused) or not fresh_proof.COMMIT_RE.match(fields.get("pr_url", "")):
+        return False
+    waiting = {**fields, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
+    live = ledger.update_task(
+        slug, row["id"], waiting, by=name, if_state=("claimed", "pr"), if_match={"claimed_by": name}
+    )
+    return all(live.get(key) == waiting[key] for key in ("state", "claimed_by", "awaiting", "pr_url"))
+
+
 def _turns(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
     """The rows in ledger order, except that under a building group limit the released rows trade places among their
     own slots: urgent and focused tasks first, then the longest released."""
@@ -425,7 +442,11 @@ def _close_merged(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, 
         return []
     if (intent.Verdicts(run.slug, intent.NAME).read(task_id) or {}).get("verdict") == intent.FAIL:
         return []
-    if waiting := fresh_proof.require(run.store.redis, run.slug, row):
+    try:
+        waiting = fresh_proof.require_landed(run.store.redis, run.slug, row)
+    except SwarmError as exc:
+        return [f"task {task_id} stays open, {exc}"]
+    if waiting:
         run.ledger.update_task(
             run.slug, task_id, {"awaiting": fresh_proof.FRESH}, if_state=("pr",), if_match={"pr_url": url}
         )
@@ -631,7 +652,11 @@ def _finish(
         return [f"task {task_id} awaits its proof, {url} merged", *_remove(found)]
     if row.get("split") and done_gate.refusal(row, url, run.github):
         return _hold(run, row, url, SPLIT)
-    if waiting := fresh_proof.require(run.store.redis, run.slug, {**row, "pr_url": url}):
+    try:
+        waiting = fresh_proof.require_landed(run.store.redis, run.slug, {**row, "pr_url": url})
+    except SwarmError as exc:
+        return [f"task {task_id} stays open, {exc}"]
+    if waiting:
         if not _release(run, row, found, fresh_proof.FRESH):
             return []
         return [f"{waiting}, {url} merged", *_remove(found)]

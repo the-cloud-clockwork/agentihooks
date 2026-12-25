@@ -33,9 +33,9 @@ EXACT = {
 
 @pytest.fixture
 def bindings():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 1, 0))
     return BindingStore(store)
 
@@ -76,13 +76,13 @@ def test_two_executions_cannot_share_one_endpoint(bindings):
 
 
 def test_a_concurrent_change_refuses_the_reservation(bindings, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     attempts = []
 
     def interrupted(self):
         attempts.append(self)
-        raise WatchError("changed")
+        raise Changed("changed")
 
     monkeypatch.setattr(type(bindings.redis.pipeline()), "execute", interrupted)
     with pytest.raises(BindingError, match=EXACT["concurrent launch"]):
@@ -130,7 +130,7 @@ def test_a_change_on_one_attempt_is_retried_and_reserves(bindings, monkeypatch):
     ],
 )
 def test_a_rerun_refuses_what_the_concurrent_launch_reserved(bindings, monkeypatch, concurrent, refusal):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     pipeline = type(bindings.redis.pipeline())
     began, executed = pipeline.multi, pipeline.execute
@@ -145,7 +145,7 @@ def test_a_rerun_refuses_what_the_concurrent_launch_reserved(bindings, monkeypat
     def counted(self, *args, **kwargs):
         try:
             return executed(self, *args, **kwargs)
-        except WatchError:
+        except Changed:
             conflicts.append(1)
             raise
 

@@ -1,47 +1,52 @@
 """Runs Redis commands on the records of one bucket: each step sees its own changes and stores all of them or none."""
 
 import fnmatch
+import json
 import random
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from functools import partial
-from typing import Any, Protocol
-
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError, ResponseError, WatchError
-from redis.exceptions import TimeoutError as RedisTimeout
+from threading import Lock, get_ident
+from typing import Any, Protocol, cast
 
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, ZSET, Items, Parts, Table, View, head_of
+from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
+from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
 
 TRIES = 64
+JOINED_TRIES = 2
 PAUSE_S = 0.002
 LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
+COPIES_BYTES = 32 * 1024 * 1024
+KEPT_READS = ("lrange", "hgetall", "zrange")
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
 
 @contextmanager
 def as_redis() -> Generator[None, None, None]:
-    """A bus failure raised as the Redis error the callers already handle."""
+    """A bus failure raised as the storage error the callers already handle."""
     from nats.errors import Error as BusError
     from nats.errors import TimeoutError as BusTimeout
 
     try:
         yield
     except StateRefused as error:
-        raise NoPermissionError(str(error)) from error
+        raise NotPermitted(str(error)) from error
     except BusTimeout as error:
-        raise RedisTimeout(f"nats did not answer: {error}") from error
+        raise StoreSilent(f"nats did not answer: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
-        raise RedisConnectionError(f"nats is unreachable: {error}") from error
+        raise StoreGone(f"nats is unreachable: {error}") from error
 
 
 class BucketRecords(RecordReader, Protocol):
@@ -75,6 +80,10 @@ class Answering(Records):
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         with as_redis():
             return super().below(root, beside, revision)
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        with as_redis():
+            return super().since(root, after, revision)
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         with as_redis():
@@ -123,22 +132,167 @@ def keys_of(calls: Iterable[Call]) -> list[str]:
     ]
 
 
+@dataclass(frozen=True)
+class Copy:
+    """The elements of a list as they were at one revision of its head, with the edition and the count of rewritten
+    elements that head named."""
+
+    revision: int
+    size: int
+    elements: dict[str, Any]
+    edition: str = ""
+    rewritten: int = 0
+
+
+class Copies:
+    """The split lists, hashes and sorted sets this process read whole, each good while its head keeps the revision it
+    was read at. The one used longest ago goes first once they hold more than COPIES_BYTES."""
+
+    def __init__(self) -> None:
+        self._held: OrderedDict[str, Copy] = OrderedDict()
+        self._size = 0
+        self._lock = Lock()
+
+    def lend(self, body: Items | Table, revision: int) -> bool:
+        """Give body its elements when they were read at revision; whether they were. Of an older copy of a list of the
+        same edition it gives the elements that were not rewritten since, and the others are left to be read."""
+        parts = cast(Parts, body.parts)
+        with self._lock:
+            copy = self._held.get(parts.root)
+            if copy is None or copy.revision > revision:
+                return False
+            if copy.revision < revision and (
+                isinstance(body, Table) or not body.edition or copy.edition != body.edition
+            ):
+                return False
+            self._held.move_to_end(parts.root)
+        parts.held = {**copy.elements}
+        parts.whole = copy.revision == revision
+        if isinstance(body, Items) and not parts.whole:
+            for name in body.rewritten[copy.rewritten :]:
+                parts.held.pop(name, None)
+        return parts.whole
+
+    def older(self, root: str, revision: int) -> Copy | None:
+        """The copy of the value below root when it was read before its head came to revision."""
+        with self._lock:
+            copy = self._held.get(root)
+        return copy if copy is not None and copy.revision < revision else None
+
+    def keep(self, body: Items | Table, revision: int) -> None:
+        """Keep the elements of body when it read them all."""
+        parts = cast(Parts, body.parts)
+        if isinstance(body, Table):
+            if parts.whole:
+                size = sum(len(name) + len(json.dumps(row)) for name, row in parts.held.items())
+                self._put(parts.root, Copy(revision, size, {**parts.held}))
+            return
+        names = map(str, range(body.first, body.after))
+        elements = {name: value for name in names if isinstance(value := parts.held.get(name), str)}
+        if len(elements) == len(body):
+            size = sum(len(value.encode()) for value in elements.values())
+            self._put(parts.root, Copy(revision, size, elements, body.edition, len(body.rewritten)))
+
+    def _put(self, root: str, copy: Copy) -> None:
+        """Hold copy in place of an older one; one larger than all copies may be is not held and drops no other."""
+        with self._lock:
+            if replaced := self._held.pop(root, None):
+                self._size -= replaced.size
+            if copy.size > COPIES_BYTES:
+                return
+            self._size += copy.size
+            self._held[root] = copy
+            while self._size > COPIES_BYTES:
+                self._size -= self._held.popitem(last=False)[1].size
+
+
+@dataclass
+class Joined:
+    """The one step every command of a thread runs in until it is stored. failed is the error of a change that broke
+    halfway, after which nothing of the step may be stored; after holds what waits until it is stored."""
+
+    store: "RecordStore"
+    step: Step
+    view: View
+    thread: int = field(default_factory=get_ident)
+    failed: Exception | None = None
+    after: list[Callable[[], object]] = field(default_factory=list[Callable[[], object]])
+
+
+def joined() -> Joined | None:
+    """The joined step of this thread; a thread started beside it, which has a copy of the context, is in none."""
+    held: Joined | None = JOINED.get()
+    return held if held is not None and held.thread == get_ident() else None
+
+
 class RecordStore:
     """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
 
     def __init__(self, records: RecordReader, bucket: str = "") -> None:
         self.records, self.bucket = records, bucket
+        self._copies = Copies()
+
+    def _joined(self) -> Joined | None:
+        held = joined()
+        return held if held is not None and held.store is self else None
 
     def step(self) -> Step:
-        return Step(self.records)
+        held = self._joined()
+        return Step(self.records) if held is None else held.step
+
+    def as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
+        """What record_step.as_one does. A body inside another one joins the step of that one."""
+        if self._joined() is not None:
+            return body()
+        wanted = [*keys]
+        for _ in range(JOINED_TRIES):
+            step = Step(self.records)
+            held = Joined(self, step, View(step, self.records.now_ms(), bucket=self.bucket))
+            token = JOINED.set(held)
+            try:
+                self.watch(step, wanted)
+                answer = body()
+            except Exception:
+                if checked and self._torn(step):
+                    continue
+                raise
+            finally:
+                JOINED.reset(token)
+            if held.failed is not None:
+                raise held.failed
+            if self._stored(held, checked):
+                for call in held.after:
+                    call()
+                return answer
+        raise Moved(f"the records kept changing over {JOINED_TRIES} joined tries")
+
+    def _stored(self, held: Joined, checked: bool) -> bool:
+        """Whether the joined step is stored now; not when a record moved that it read, or without checked, wrote."""
+        held.view.flush()
+        step = held.step
+        if not step.writes:
+            return True
+        if not checked:
+            step.read = {name: found for name, found in step.read.items() if name in step.writes}
+        try:
+            self.records.commit(step)
+        except TooLarge as error:
+            raise StoreRefused(str(error)) from error
+        except StateConflict:
+            return False
+        return True
 
     def watch(self, step: Step, keys: Iterable[str]) -> None:
         step.prefetch(head_of(key) for key in keys)
 
     def _view(self, step: Step, calls: list[Call]) -> View:
         """What a step sees, with the heads of the keys and the members its calls name already read together."""
-        self.watch(step, keys_of(calls))
         view = View(step, self.records.now_ms(), bucket=self.bucket)
+        self._warm(step, view, calls)
+        return view
+
+    def _warm(self, step: Step, view: View, calls: list[Call]) -> None:
+        self.watch(step, keys_of(calls))
         wanted: list[tuple[Parts, dict[str, str]]] = []
         for name, args, kwargs in calls:
             if members := record_commands.members_in(name, args, kwargs):
@@ -149,7 +303,18 @@ class RecordStore:
             found = step.parts([*dict.fromkeys(names)])
             for parts, missing in wanted:
                 parts.take(missing, found)
-        return view
+
+    def _within(self, held: Joined, calls: list[Call]) -> list[Any]:
+        """The answers to calls on a joined step. A split value nothing changed yet is lent from its copy."""
+        self._warm(held.step, held.view, calls)
+        for name, args, kwargs in calls:
+            if name in KEPT_READS:
+                entry = held.view.entry(record_commands.keys_in(name, args, kwargs)[0])
+                body = entry.body
+                if isinstance(body, Items | Table) and body.parts is not None:
+                    if not entry.changed and not body.parts.whole:
+                        self._copies.lend(body, held.step.read[body.parts.head].revision)
+        return self._apply(held.view, calls)
 
     def _apply(self, view: View, calls: list[Call]) -> list[Any]:
         return [
@@ -159,11 +324,57 @@ class RecordStore:
             for name, args, kwargs in calls
         ]
 
+    def _unlent(self, copies: Copies, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
+        """The split lists, hashes and sorted sets calls read that copies do not answer, each with the revision of its
+        head."""
+        unlent: list[tuple[Items | Table, int]] = []
+        for name, args, kwargs in calls:
+            if name not in KEPT_READS:
+                continue
+            body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
+            if isinstance(body, Items | Table) and body.parts is not None:
+                revision = step.read[body.parts.head].revision
+                if not copies.lend(body, revision):
+                    if isinstance(body, Table):
+                        self._follow(copies, step, body, revision)
+                    unlent.append((body, revision))
+        return unlent
+
+    def _follow(self, copies: Copies, step: Step, body: Table, revision: int) -> None:
+        """Give a sorted set its older copy joined with the parts written since. When the head counts another number of
+        members, as after the mark of an emptied part ended, the set is left to be read whole."""
+        parts = cast(Parts, body.parts)
+        if body.kind != ZSET or (copy := copies.older(parts.root, revision)) is None:
+            return
+        if (found := self.records.since(parts.root, copy.revision, revision)) is None:
+            return
+        written = {
+            name.removeprefix(f"{parts.root}."): None if one.value is None else json.loads(one.value)
+            for name, one in found.items()
+        }
+        held = {name: row for name, row in {**copy.elements, **written}.items() if row}
+        moved = any(one.revision > revision for one in found.values())
+        if moved or sum(map(len, held.values())) == len(body):
+            parts.held, parts.whole, step.split = held, True, True
+
+    def forget(self) -> None:
+        """Drop every copy, so the next read of each value reads all of it. A read under way keeps to the old copies."""
+        self._copies = Copies()
+
+    def _unmoved(self, lists: list[tuple[Items | Table, int]]) -> list[tuple[Items | Table, int]]:
+        """The lists and hashes whose heads are still at the revision they were read at, so a read that runs again asks for the
+        elements of the changed ones alone."""
+        found = self.records.many([cast(Parts, body.parts).head for body, _ in lists]) if lists else {}
+        return [(body, at) for body, at in lists if found[cast(Parts, body.parts).head].revision == at]
+
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
-        changed since watched raises WatchError."""
+        changed since watched raises Changed. In a joined step they are read once, from that step."""
+        if (held := self._joined()) is not None:
+            return self._within(held, calls)
         together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
+        copies = self._copies
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
@@ -171,16 +382,21 @@ class RecordStore:
                 step.read.update({name: watched.read[name] for name in names if name in watched.read})
                 step.moments = watched.moments
             try:
-                answers = self._apply(self._view(step, calls), calls)
+                view = self._view(step, calls)
+                unlent = self._unlent(copies, step, view, calls) if watched is None else []
+                answers = self._apply(view, calls)
             except Exception:
                 if not self._torn(step):
                     raise
             else:
-                if not step.split and not (together and step.moments > 1) or not self._torn(step):
+                whole = not step.split and not (together and step.moments > 1) or not self._torn(step)
+                for body, revision in unlent if whole else self._unmoved(unlent):
+                    copies.keep(body, revision)
+                if whole:
                     return answers
             self._still(watched)
             _pause(attempt)
-        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+        raise StoreGone(f"the records kept changing over {TRIES} tries")
 
     def _torn(self, step: Step) -> bool:
         """Whether a record step read changed since, so what it saw may never have been true at one moment."""
@@ -191,6 +407,12 @@ class RecordStore:
         return False
 
     def transact(self, calls: list[Call], watched: Step | None = None) -> list[Any]:
+        if (held := self._joined()) is not None:
+            try:
+                return self._within(held, calls)
+            except Exception as error:
+                held.failed = error
+                raise
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
@@ -209,20 +431,20 @@ class RecordStore:
                 self.records.commit(step)
                 return answers
             except TooLarge as error:
-                raise ResponseError(str(error)) from error
+                raise StoreRefused(str(error)) from error
             except StateConflict:
                 self._still(watched)
             _pause(attempt)
-        raise RedisConnectionError(f"the records kept changing over {TRIES} tries")
+        raise StoreGone(f"the records kept changing over {TRIES} tries")
 
     def _still(self, watched: Step | None) -> None:
-        """Raise WatchError when a watched key is what changed."""
+        """Raise Changed when a watched key is what changed."""
         if watched is None:
             return
         try:
             self.records.verify(watched, list(watched.read))
         except StateConflict:
-            raise WatchError("Watched variable changed.") from None
+            raise Changed("Watched variable changed.") from None
 
     def scan(self, pattern: str = "*", kind: str | None = None) -> list[str]:
         """The keys that match a Redis glob pattern, of one type when kind names it."""

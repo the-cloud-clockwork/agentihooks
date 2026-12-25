@@ -1,0 +1,15 @@
+{
+  "id": "lab-test-check-failure-report",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-check-output",
+  "behaviour": "The CI lab scheduler puts the stored log of each failed test unit of a gate, secret patterns redacted, on that gate's check run as it does a failed static unit's, so the check shows why the unit failed. A failed static or test unit with no log to show is named in the check summary with the reason: none is stored, the stored one is empty or GitHub no longer served its commit. The scheduler stops reading once the tails read fill the check's log share or 50 units are looked at, and the summary counts the units whose log it did not read.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, the local object store and a recording poster, rendered by scripts.ci_lab.checks.render",
+  "tests": [
+    "tests/ci_lab/test_failed_unit_reports.py::test_a_failed_test_unit_s_gate_check_carries_the_redacted_tail_of_its_log",
+    "tests/ci_lab/test_failed_unit_reports.py::test_a_failed_test_unit_answered_from_the_store_carries_its_log",
+    "tests/ci_lab/test_failed_unit_reports.py::test_a_failed_unit_with_no_readable_log_is_named_with_the_reason",
+    "tests/ci_lab/test_failed_unit_reports.py::test_a_unit_whose_commit_is_no_longer_served_is_named_with_that_reason",
+    "tests/ci_lab/test_failed_unit_reports.py::test_logs_past_the_bound_are_not_read_and_the_check_counts_them"
+  ],
+  "rules": []
+}

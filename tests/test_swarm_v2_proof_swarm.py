@@ -22,9 +22,9 @@ CLEARED = {key: value for key, value in ENV.items() if key != "AGENTIHOOKS_CONTR
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 class Ledger:
@@ -446,6 +446,9 @@ class Recovery:
 
     def pending(self):
         return list(self.waiting)
+
+    def remaining(self, execution_id: str) -> list[dict[str, str]]:
+        return self.checkpoints.list(execution_id)
 
     def decide(self, execution_id, choice):
         self.decided.append((execution_id, choice))

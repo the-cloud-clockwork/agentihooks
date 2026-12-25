@@ -424,6 +424,29 @@ def test_native_exec_preserves_routed_environment_and_literal_wrapper_prefix(tmp
     assert swarm.seats[1].command == command
 
 
+@pytest.mark.feature("claude-ai-slot-links-home")
+@pytest.mark.parametrize(
+    "folder",
+    [
+        "claude-ai/quick_master/claude",
+        "master-login/claude",
+        "master-login-3/claude",
+        "master-token/master_1/claude",
+        "profiles/.homes/native-default-claude/a-1/claude",
+    ],
+)
+def test_a_seat_started_by_a_slot_master_never_inherits_its_login_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str
+) -> None:
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path / "ah")
+    swarm = _swarm(tmp_path, (TOOL,), "claude")
+    login = str(tmp_path / "ah" / folder)
+    base = {"CLAUDE_CONFIG_DIR": login, "CLAUDE_SECURESTORAGE_CONFIG_DIR": login, "PATH": "/bin"}
+    environ = launch.environ(base, tmp_path, swarm, swarm.seats[1])
+    assert "CLAUDE_CONFIG_DIR" not in environ and "CLAUDE_SECURESTORAGE_CONFIG_DIR" not in environ
+    assert environ["PATH"] == "/bin"
+
+
 @pytest.mark.feature("custom-launch-command")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_a_custom_launch_command_wins_over_the_wrapper_seat(tmp_path: Path, harness: str) -> None:

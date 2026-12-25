@@ -1,5 +1,6 @@
 from argparse import Namespace
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -12,9 +13,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def setup():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("proof", "/repo", max_eng=0, max_ci=0))
     name = store.names.next("proof", "master", at=1)
     master = AgentRecord(name, "master", "", seat="master@proof")
@@ -36,17 +37,16 @@ def close(setup, monkeypatch):
     return lambda: cli.cmd_close(store, Namespace(slug="proof", name="operator", now=True, note="Proof ended"))
 
 
-@pytest.mark.parametrize("params", [{}, {"host": "localhost", "port": 6379}])
-def test_setup_reads_no_key_another_fake_client_writes(setup, params):
-    import fakeredis
+@pytest.mark.parametrize("own_server", [False, True], ids=["params0", "params1"])
+def test_setup_reads_no_key_another_fake_client_writes(setup: Any, own_server: bool) -> None:
+    from tests.store_double import StoreDouble, StoreServer
 
     store, _, _ = setup
-    other = fakeredis.FakeRedis(decode_responses=True, **params)
+    other = StoreDouble(StoreServer() if own_server else None)
     other.set("stray", "1")
-    try:
-        assert store.redis.get("stray") is None
-    finally:
-        other.delete("stray")
+    assert store.redis.get("stray") is None
+    StoreDouble(store.redis.server).set("stray", "1")
+    assert store.redis.get("stray") == "1"
 
 
 @pytest.mark.parametrize("action", ["stop", "close"])

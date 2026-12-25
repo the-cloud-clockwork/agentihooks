@@ -156,7 +156,7 @@ class AccountCapacity:
     def _write(
         self, account: str, decide: Callable[..., tuple[list[Slot], list[str], object]], *watched: str
     ) -> object:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         key = account_key(account)
         for _ in range(WRITE_ATTEMPTS):
@@ -176,7 +176,7 @@ class AccountCapacity:
                             cast(Any, pipe).sadd(INDEX, account)
                         pipe.execute()
                     return result
-                except WatchError:
+                except Changed:
                     continue
         raise SwarmError("dependency_unavailable")
 

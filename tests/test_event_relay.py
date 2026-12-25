@@ -49,13 +49,10 @@ class TestResolveEventSessionId:
 
 @pytest.fixture
 def fake_redis(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    fake = fakeredis.FakeStrictRedis(decode_responses=True)
-    monkeypatch.setattr(
-        "hooks.observability.event_relay._get_redis",
-        lambda: fake,
-    )
+    fake = StoreDouble()
+    monkeypatch.setattr("hooks.observability.event_relay._store", lambda: fake)
     return fake
 
 
@@ -263,14 +260,6 @@ class TestPositionTracking:
         _save_position("session-1", 1234)
         assert _load_position("session-1") == 1234
 
-    def test_file_fallback(self, monkeypatch, tmp_path):
-        import hooks.observability.event_relay as mod
-
-        monkeypatch.setattr(mod, "_get_redis", lambda: None)
-        monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
-        mod._save_position("session-x", 999)
-        assert mod._load_position("session-x") == 999
-
 
 class TestReadNewTranscriptEvents:
     def test_reads_new_lines_only(self, fake_redis, tmp_path):
@@ -352,10 +341,9 @@ class TestPublish:
         assert n == 0
         assert fake_redis.exists(_stream_key("corr-3")) == 0
 
-    def test_publish_no_redis_returns_zero(self, monkeypatch):
+    def test_publish_without_a_configured_store_returns_zero(self):
         import hooks.observability.event_relay as mod
 
-        monkeypatch.setattr(mod, "_get_redis", lambda: None)
         n = mod.publish_events("c", "s", [{"event_type": "thinking", "content": "x"}])
         assert n == 0
 

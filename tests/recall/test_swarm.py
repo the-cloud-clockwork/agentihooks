@@ -14,9 +14,9 @@ from scripts.swarm.store import AgentRecord, RedisStore
 
 @pytest.fixture
 def source():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def put_transfer(source, **changes):

@@ -7,10 +7,14 @@ from scripts.gates import Call, Gate, Who
 from scripts.gates.prompts import (
     PromptGuard,
     inline_scripts,
+    quoted_texts,
     refusal,
     removals,
+    screen_refusal,
     script_refusal,
     targets,
+    text_refusal,
+    text_removal,
     variable_programs,
 )
 
@@ -173,7 +177,6 @@ def test_substitutions_up_to_the_cap_pass_and_backticks_count():
         "rm -rf /home/op/x/build 2>&1",
         "rm -f /home/op/x/a.txt 2>/dev/null",
         "rm -f /home/op/x/a.txt > /dev/null",
-        "cat <<'EOF' > s.sh\nrm -rf $X *\nEOF",
         "echo rm -rf '*'",
         "git rm -r --cached build",
         "agentihooks scratch rm /home/op/scratchpad/repo/task",
@@ -186,8 +189,8 @@ def test_a_named_target_passes(command):
 
 def test_the_refusal_names_the_reason_and_both_safe_forms():
     assert refusal("why") == (
-        "The harness stops this rm for a yes or no that nobody in a swarm answers: why. Remove a scratch folder with "
-        "agentihooks scratch rm <dir>; otherwise name each file or directory by its absolute path, with no glob, "
+        "The harness stops this rm for a yes or no that nobody answers: why. Remove a scratch folder with agentihooks "
+        "scratch rm <dir>; otherwise name each file or directory by its absolute path, with no glob, "
         "variable or command output, and no cd before it."
     )
 
@@ -223,8 +226,10 @@ def test_the_home_defaults_to_the_user_home():
     assert PromptGuard().home == str(Path.home())
 
 
-def test_an_unpinned_session_is_never_judged():
-    assert PromptGuard(home=HOME).decide(bash("rm -rf *"), Who(), None).allowed
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_session_without_a_swarm_is_judged_like_any_other():
+    decision = PromptGuard(home=HOME).decide(bash("rm -rf *"), Who(), None)
+    assert decision.reason == refusal("the target '*' is a glob")
 
 
 def test_with_no_working_directory_only_the_dot_paths_stand_for_the_workspace():
@@ -286,8 +291,9 @@ def test_a_variable_outside_command_position_or_outside_a_shell_c_script_passes(
     assert decide(command).allowed
 
 
-def test_an_unpinned_session_runs_a_variable_command_script():
-    assert PromptGuard(home=HOME).decide(bash(SUBAGENT_OBSERVED), Who(), None).allowed
+@pytest.mark.feature("prompt-guard-every-session")
+def test_a_session_without_a_swarm_is_refused_a_variable_command_script():
+    assert PromptGuard(home=HOME).decide(bash(SUBAGENT_OBSERVED), Who(), None).reason == script_refusal("$@")
 
 
 def test_inline_scripts_read_each_shell_c_form():
@@ -315,7 +321,127 @@ def test_variable_programs_skip_keywords_and_assignments():
 
 def test_the_script_refusal_names_the_command_and_both_safe_forms():
     assert script_refusal("$@") == (
-        "The harness stops this shell -c script for a yes or no that nobody in a swarm answers: it runs the command "
+        "The harness stops this shell -c script for a yes or no that nobody answers: it runs the command "
         "'$@', a variable or command output the harness reads as an rm it cannot check. Name each program in the "
         "script literally, or run the commands without a shell -c wrapper."
     )
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'for d in a b; do rm -rf "$TMP/$d"; done',
+        'if true; then rm -rf "$X"; fi',
+        'if false; then :; else rm -f "$X"; fi',
+        "while read f; do rm -f $f; done < list.txt",
+        '{ rm -rf "$X"; }',
+        'if ! rm -rf "$X"; then echo no; fi',
+    ],
+)
+def test_a_removal_after_a_shell_keyword_is_denied(command):
+    decision = decide(command)
+    assert not decision.allowed
+    assert "known only when it runs" in decision.reason
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_removals_read_the_program_after_shell_keywords():
+    assert list(removals("for d in a; do rm -r b; done; if x; then ! rm c; else { rm d; }; fi")) == [
+        (["-r", "b"], False),
+        (["c"], False),
+        (["d"], False),
+    ]
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'X=\'rm -rf "$DIR/$name"\'; echo checker "$X"',
+        'echo "rm -rf $HOME/x"',
+        "cat <<'EOF' > s.sh\nrm -rf $X *\nEOF",
+        'cat > s.sh <<EOF\nset -e\nrm -fr "$(mktemp -d)"\nEOF',
+        'git commit -m "Never run rm -rf \\"$X\\" again"',
+        "echo 'cd /a && rm --recursive `pwd`/x'",
+        'echo "/bin/rm -v -rf $X"',
+        'echo "rm --force $X"',
+        'echo "rm -R $X"',
+    ],
+)
+def test_a_forced_removal_of_a_variable_in_quoted_text_is_denied(command):
+    decision = decide(command)
+    assert not decision.allowed
+    assert "a quoted string or heredoc in it holds the removal" in decision.reason
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "rm -rf /tmp/literal"',
+        'echo "rm $X"',
+        'echo "rm -v $X"',
+        'docker rm -f "$cid"',
+        'grep -rn "rm -rf" docs',
+        'docker run --rm -e "X=$Y" img',
+        'echo "$A" && rm -rf /home/op/x/build',
+        'echo "confirm -rf $X"',
+        'echo "a.rm -rf $X"',
+        'ssh host "ls; docker run --rm -f $X"',
+        'echo "rm -rf /a; echo $X"',
+        'echo "rm -rfx$X"',
+        "echo 'the form -rf $X is refused'",
+        "cat <<'EOF' > notes.md\nrm -rf /home/op/x/build\nEOF",
+    ],
+)
+def test_quoted_text_without_a_forced_removal_of_a_variable_passes(command):
+    assert decide(command).allowed
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_text_removal_returns_the_segment_that_holds_the_removal():
+    assert text_removal('echo "cd /a; rm -R $X | cat"') == "rm -R $X"
+    assert text_removal("echo 'true & rm -f `pwd`\nls'") == "rm -f `pwd`"
+    assert text_removal('echo "rm -rf /a; ls $X"') == ""
+    assert text_removal('echo "rm -rf /a | ls $X"') == ""
+    assert text_removal('echo "rm -rf /a & ls $X"') == ""
+    assert text_removal('echo "rm -rf /a\nls $X"') == ""
+    assert text_removal('echo "$X rm -rf /a"') == ""
+    assert text_removal("rm -rf $X") == ""
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_quoted_texts_yield_heredoc_bodies_then_quoted_strings():
+    command = "cat <<EOF > f\nbody 'kept' $X\nEOF\necho 'one' \"two \\\" three\" ''"
+    assert list(quoted_texts(command)) == ["body 'kept' $X\n", "one", 'two \\" three', ""]
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_the_text_refusal_names_the_removal_and_the_safe_form():
+    assert text_refusal("rm -rf $X") == (
+        "The harness reads the whole command text and stops for a yes or no that nobody answers: a quoted string or "
+        "heredoc in it holds the removal 'rm -rf $X', forced or recursive on a variable or command output. Keep that "
+        "text in a file and pass the file, or describe the command in words."
+    )
+    assert decide('echo "rm -rf $X"').reason == text_refusal("rm -rf $X")
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_the_screen_refusal_judges_a_payload_in_the_hook_process_without_a_swarm(monkeypatch, capsys):
+    for name in ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_GATE_PROMPTS"):
+        monkeypatch.delenv(name, raising=False)
+    payload = {"tool_name": "Bash", "tool_input": {"command": 'for d in a b; do rm -rf "$TMP/$d"; done'}, "cwd": CWD}
+    assert screen_refusal(payload) == refusal(
+        "the target '$TMP/$d' is a variable or command output known only when it runs"
+    )
+    assert screen_refusal({**payload, "tool_input": {"command": "rm -f /home/op/x/a.txt"}}) == ""
+    assert screen_refusal({**payload, "tool_name": "Read"}) == ""
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("prompt-guard-every-session")
+def test_the_screen_refusal_is_silent_while_the_gate_is_off(monkeypatch):
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_GATE_PROMPTS", "off")
+    assert screen_refusal({"tool_name": "Bash", "tool_input": {"command": "rm -rf *"}}) == ""

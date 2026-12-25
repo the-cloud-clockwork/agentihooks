@@ -1,0 +1,29 @@
+{
+  "title": "Name of the plan",
+  "overview": "What the work is for and what done looks like, in plain words for the person who reads the page.",
+  "sources": [],
+  "phases": [
+    {
+      "title": "Short name of the first phase",
+      "description": "What this phase delivers and how anyone can see that it did."
+    }
+  ],
+  "questions": [
+    {
+      "text": "A decision only the user can take, with the choices and what each one costs."
+    }
+  ],
+  "followups": [
+    {
+      "text": "A known gap that is not part of this plan."
+    }
+  ],
+  "tasks": [
+    {
+      "title": "One result, named by what will be true",
+      "description": "Build: the behaviour that will exist and does not today, in two or three sentences, with the input that shows it. Seam: the function or command a test calls to see it. Territory: the folders this task may change. Tests: the failing test to write first and the tests that must stay green. Proof: the command, run or page that shows it working. Done when that proof is recorded on the task.",
+      "phase": "p1",
+      "lane": "eng"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""The push Stop gate through the real hook executor, a real ledger server, a Redis server and a real git origin:
+"""The push Stop gate through the real hook executor, a real ledger server, a NATS server and a real git origin:
 unpushed commits reach origin and are recorded on the task, dirty work is refused with the template, a clean pushed
 worktree with its pull request stops freely.
 """
@@ -7,7 +7,6 @@ import json
 import os
 import subprocess
 import sys
-import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -15,6 +14,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm.keyspace import ROOT as KEY_ROOT
+from tests.inbox.records_process import answered, child_environ, served
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts" / "swarm_ledger"
@@ -62,15 +62,13 @@ def inherited_condition_budget(request: pytest.FixtureRequest, monkeypatch: pyte
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
-    import redis
-    from fakeredis import TcpFakeServer
+    with served(tmp_path) as (client, url):
+        yield from _rig(tmp_path, monkeypatch, ledger_port, client, url)
 
+
+def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, client: Any, url: str) -> Iterator[Any]:
     from tests.scheduler.process_service import start_scheduler, stop_scheduler
 
-    server = TcpFakeServer(("127.0.0.1", 0), server_type="redis")
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    url = f"redis://127.0.0.1:{server.server_address[1]}/0?protocol=3"
-    client = redis.Redis.from_url(url, decode_responses=True)
     ledgers = tmp_path / "ledgers"
     ledgers.mkdir()
     monkeypatch.setattr(core, "LEDGER_DIR", ledgers)
@@ -107,15 +105,13 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> It
         **os.environ,
         "HOME": str(tmp_path),
         "PYTHONPATH": str(ROOT),
-        "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
         "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
         "BROADCAST_ENABLED": "false",
-        "REDIS_URL": url,
-        "AGENTIHOOKS_SWARM_REDIS_URL": url,
+        **child_environ(home, url),
         "LEDGER_DIR": str(ledgers),
         "CONDITIONS_TRUSTED_OWNERS": "*",
         "LEDGER_PORT": str(ledger_port),
@@ -133,15 +129,9 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> It
 
     def stop():
         payload = {"hook_event_name": "Stop", "session_id": SID, "cwd": str(tmp_path), "stop_hook_active": False}
-        return subprocess.run(
-            [sys.executable, "-m", "hooks"],
-            input=json.dumps(payload),
-            capture_output=True,
-            text=True,
-            cwd=ROOT,
-            env=env,
-            timeout=90,
-        )
+        command = [sys.executable, "-m", "hooks"]
+        given = {"input": json.dumps(payload), "capture_output": True, "text": True, "cwd": ROOT, "timeout": 90}
+        return answered(home, lambda: subprocess.run(command, env=env, **given))
 
     def ledger_task():
         from scripts.swarm_ledger.storage import default as default_repository
@@ -185,8 +175,6 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> It
     finally:
         subprocess.run([sys.executable, str(SCRIPTS / "ledger_server.py"), "--stop"], env=env, timeout=30)
         stop_scheduler(scheduler, client)
-        server.shutdown()
-        server.server_close()
 
 
 def test_unpushed_commits_reach_origin_and_the_task_until_the_agent_records_progress(rig):

@@ -35,8 +35,9 @@ from hooks.observability import otel, presence
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from hooks._async import leave
 from hooks.common import log
-from hooks.context import master_checkpoints, seat_notes, tool_end
+from hooks.context import file_read_cache, master_checkpoints, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -310,11 +311,11 @@ def on_session_start(payload: dict) -> None:
     from hooks.lifecycle.guard import session_event
 
     session_event()
-    from hooks.context import keep_going, operator_mode
+    from hooks.context import keep_going, master_question, operator_mode
 
     operator_mode.reset(payload)
+    master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
-    seat_notes.forget(session_id)
     _run_start_conditions(payload)
     try:
         from hooks.lifecycle.deps_kick import kick as deps_kick
@@ -392,19 +393,15 @@ def on_session_start(payload: dict) -> None:
         from hooks.config import PROJECT_BRIDGE_ENABLED
 
         if PROJECT_BRIDGE_ENABLED:
-            from hooks.context.project_bridge import inject_project_context
+            from hooks.context.project_bridge import link_repo_skills
 
-            inject_project_context(payload.get("cwd", ""))
+            link_repo_skills(payload.get("cwd", ""))
     except Exception as e:
         log("project_bridge failed", {"error": str(e)})
 
     from hooks.context.enforcement import inject_at_start
 
     inject_at_start(payload)
-
-    from hooks.context.delivery_requirements import inject_on_session_start as _inject_delivery_requirements
-
-    _inject_delivery_requirements()
 
     try:
         from hooks.context.injection_trace import record_session_start
@@ -413,39 +410,6 @@ def on_session_start(payload: dict) -> None:
         record_session_start(session_id, os.environ, _trace_target())
     except Exception as e:
         log("injection trace session start failed", {"error": str(e)})
-
-    from hooks.config import MCP_HYGIENE_ENABLED
-
-    if MCP_HYGIENE_ENABLED:
-        from hooks.common import inject_context
-        from hooks.targets import current_target as _hygiene_target
-
-        _hygiene = (
-            "TOKEN CONTROL ACTIVE: Multiple MCP servers loaded. "
-            "Disable unused servers via /mcp to reduce per-turn token overhead."
-        )
-        if _hygiene_target() == "claude":
-            _hygiene += (
-                " Model guidance: use Sonnet 4.6 for implementation; reserve Opus 4.6 for plan mode (Shift+Tab)."
-            )
-        inject_context(_hygiene)
-
-    try:
-        from hooks.config import (
-            DEFAULT_EFFORT,
-            EFFORT_POLICY_ENABLED,
-            THINKING_BUDGET_TOKENS,
-        )
-
-        if EFFORT_POLICY_ENABLED:
-            from hooks.common import inject_context as _inject
-            from hooks.context.thinking_policy import get_thinking_guidance
-
-            guidance = get_thinking_guidance(DEFAULT_EFFORT, THINKING_BUDGET_TOKENS)
-            if guidance:
-                _inject(guidance)
-    except Exception as e:
-        log("thinking_policy injection failed", {"error": str(e)})
 
     try:
         from hooks.config import AGENTIHOOKS_FORCE_DEV_BRANCH
@@ -458,18 +422,6 @@ def on_session_start(payload: dict) -> None:
             _auto_dev(payload.get("cwd", ""))
     except Exception as e:
         log("auto_dev_switch session_start failed", {"error": str(e)})
-
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED
-
-        if CI_MANIFESTO_ENABLED:
-            from hooks.context.ci_manifesto import (
-                inject_on_session_start as inject_ci_manifesto,
-            )
-
-            inject_ci_manifesto()
-    except Exception as e:
-        log("ci_manifesto session_start failed", {"error": str(e)})
 
     try:
         from hooks.context.brain_adapter import inject_on_session_start
@@ -510,29 +462,6 @@ def on_session_start(payload: dict) -> None:
     except Exception:
         pass
 
-    try:
-        import importlib.util
-
-        from hooks.config import MCP_SCHEMA_AVG_TOKENS, MCP_TOOL_WARN_THRESHOLD
-
-        _spec = importlib.util.spec_from_file_location(
-            "mcp_reporter",
-            str(Path(__file__).resolve().parent.parent / "scripts" / "mcp_reporter.py"),
-        )
-        if _spec and _spec.loader:
-            _mod = importlib.util.module_from_spec(_spec)
-            _spec.loader.exec_module(_mod)
-
-            servers = _mod.load_all_mcp_configs()
-            if servers:
-                warning = _mod.generate_warning(servers, MCP_TOOL_WARN_THRESHOLD, MCP_SCHEMA_AVG_TOKENS)
-                if warning:
-                    from hooks.common import inject_context as _inject2
-
-                    _inject2(warning)
-    except Exception as e:
-        log("mcp_reporter warning failed", {"error": str(e)})
-
 
 def on_session_end(payload: dict) -> None:
     """Handle SessionEnd event."""
@@ -543,7 +472,6 @@ def on_session_end(payload: dict) -> None:
     from hooks.lifecycle.guard import session_event
 
     forget(payload)
-    seat_notes.forget(session_id)
 
     session_event()
 
@@ -709,7 +637,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
         sys.stdout.flush()
         otel.flush()
     finally:
-        os._exit(0)
+        leave(0)
 
 
 def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
@@ -717,6 +645,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     from hooks.context import keep_going
 
     run = budget.run
+    his = _keep_typed_time(payload)
+    _quick_grace("typed", payload)
     _prompt_secrets(payload)
     typed = bool(_operator_words(payload))
     keep_going.tell(payload, typed)
@@ -728,12 +658,12 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
-    run("seat_notes", seat_notes.inject, session_id)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
-    run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""))
+    run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
+    run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
     run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
@@ -744,7 +674,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     if BROADCAST_ENABLED:
         run("broadcasts", _prompt_broadcasts, session_id)
     run("refocus", _inject_refocus, session_id, "prompt")
-    run("ledger_decision", _inject_ledger_decision, payload)
 
 
 def _prompt_quota_usage(session_id: str) -> None:
@@ -753,9 +682,9 @@ def _prompt_quota_usage(session_id: str) -> None:
 
         if QUOTA_USAGE_INJECTION_ENABLED:
             from hooks.common import inject_context as _inject_quota_usage
-            from hooks.context.quota_usage import quota_banner
+            from hooks.context.quota_usage import banner_on_change
 
-            _quota_banner = quota_banner(session_id)
+            _quota_banner = banner_on_change(session_id)
             if _quota_banner:
                 _inject_quota_usage(_quota_banner, also_log=False, skip_compression=True)
     except Exception as e:
@@ -1013,18 +942,6 @@ def _prompt_controls(payload: dict, session_id: str, typed: bool) -> None:
         log("controls_toggle signal detection failed", {"error": str(e)})
 
 
-def _inject_ledger_decision(payload: dict) -> None:
-    try:
-        from hooks.common import inject_context
-        from hooks.context.ledger_decision import directive
-
-        context = directive(payload)
-        if context:
-            inject_context(context, also_log=False, skip_compression=True, kind="alert")
-    except Exception as e:
-        log("ledger decision failed", {"error": str(e)})
-
-
 def _inbox_blocks(session_id: str, cwd: str = "") -> list[str]:
     try:
         from hooks.context.inbox_delivery import pending_context
@@ -1087,10 +1004,42 @@ def _recycle_directive(session_id: str, agent_id: str = "") -> str | None:
 
 
 def _stop_block_for(payload: dict) -> str | None:
-    """The condition that blocks this Stop."""
-    from hooks.context import conditions
+    from hooks.context import conditions, master_question
 
-    return conditions.stop_block(payload) or None
+    return conditions.stop_block(payload) or master_question.stop(payload) or None
+
+
+def _quota_refresh_blocks(session_id: str, agent_id: str = "") -> list[tuple[str, str]]:
+    """The message that the session's quota was refreshed, for the main conversation alone: it holds the warnings."""
+    from hooks.config import QUOTA_POLICY_ENABLED
+    from hooks.context import quota_refresh
+
+    if agent_id or sys.platform == "win32" or not QUOTA_POLICY_ENABLED:
+        return []
+    try:
+        refreshed = quota_refresh.notice(session_id)
+    except OSError as e:
+        log("quota refresh notice failed", {"session_id": session_id, "error": str(e)})
+        return []
+    return [("alert", refreshed)] if refreshed else []
+
+
+def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str, str]]:
+    """What a tool call tells its session: a refreshed quota, the inbox and the refocus lines."""
+    agent_id = payload.get("agent_id", "")
+    return [
+        *_quota_refresh_blocks(session_id, agent_id),
+        *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
+        *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
+        *(("refocus", b) for b in _wait_nudge_blocks(payload)),
+    ]
+
+
+def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
+    from hooks.common import inject_context
+
+    for kind, refreshed in _quota_refresh_blocks(session_id, agent_id):
+        inject_context(refreshed, also_log=False, skip_compression=True, kind=kind)
 
 
 def _inject_after_tool(payload: dict) -> None:
@@ -1102,6 +1051,7 @@ def _inject_after_tool(payload: dict) -> None:
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
     if not payload.get("agent_id"):
         _inject_inbox(session_id, cwd)
+    _inject_quota_refresh(session_id, payload.get("agent_id", ""))
     _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
@@ -1110,23 +1060,54 @@ def _inject_after_tool(payload: dict) -> None:
         inject_context(quota, also_log=False, skip_compression=True, kind="alert")
 
 
-def _swarm_heartbeat(state: str, prompt: str | None = None, payload: dict | None = None) -> None:
+def _swarm_heartbeat(
+    state: str,
+    prompt: str | None = None,
+    payload: dict[str, Any] | None = None,
+    session: str = "",
+    typed: bool | None = None,
+) -> None:
     if sys.platform == "win32":
         return
+    session = session or (payload or {}).get("session_id", "")
+    if payload is not None:
+        _quick_grace("answered" if state == "idle" else "worked", payload)
     try:
         from hooks.context.swarm_heartbeat import beat, follow_limit, heard, report
         from scripts.swarm.safety_nudge import record
 
         record(os.environ)
-        beat(state)
+        beat(state, session=session)
         if prompt is not None:
-            heard(prompt)
+            heard(prompt, session=session, typed=typed)
         if payload is not None and not payload.get("agent_id"):
             report(payload.get("model", ""))
         if payload is not None:
             follow_limit(payload.get("session_id", ""))
     except Exception as e:
-        log("swarm heartbeat failed", {"error": str(e)})
+        agent = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
+        log("swarm heartbeat failed", {"agent": agent, "session_id": session, "error": str(e)})
+
+
+def _keep_typed_time(payload: dict[str, Any]) -> bool:
+    """Keep the time the operator typed on this machine before any step that can fail, stall or be cut."""
+    if sys.platform == "win32":
+        return False
+    from hooks.context.swarm_heartbeat import keep_typed
+
+    return keep_typed(payload.get("prompt", ""), session=payload.get("session_id", ""))
+
+
+def _quick_grace(moment: str, payload: dict[str, Any]) -> None:
+    """Keep when the operator typed to a quick master, when it last worked and when its turn ended."""
+    if sys.platform == "win32":
+        return
+    try:
+        from hooks.context.quick_swarm import grace
+
+        grace(moment, payload)
+    except (OSError, RuntimeError, ValueError, LookupError, ImportError) as e:
+        log("quick master time not kept", {"moment": moment, "error": str(e)})
 
 
 def _swarm_outcome(payload: dict) -> None:
@@ -1179,6 +1160,15 @@ def _fresh_receipt(payload: dict) -> None:
             log("fresh session receipt", {"task": receipt["task"], "passed": receipt["passed"]})
     except Exception as exc:
         log("fresh session receipt failed", {"error": type(exc).__name__})
+
+
+def _fresh_receipt_retry(payload: dict[str, Any]) -> None:
+    try:
+        from hooks.context.fresh_receipt import retry
+
+        retry(payload)
+    except (ImportError, OSError, ValueError) as exc:
+        log("fresh session receipt retry failed", {"error": type(exc).__name__})
 
 
 def _swarm_ledger(payload: dict) -> None:
@@ -1299,6 +1289,34 @@ def _operator_question(payload: dict) -> str:
     except Exception as e:
         log("operator question check failed", {"error": str(e)})
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
+
+
+def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
+    named = str(tool_input.get("file_path") or tool_input.get("relative_path") or "")
+    if not named.endswith("doctrine.yaml") and tool_name != "mcp__serena__replace_in_files":
+        return
+    try:
+        from hooks.context.sidecar_size import check
+
+        check(payload)
+    except BlockAction:
+        raise
+    except (ImportError, OSError, ValueError, TypeError, AttributeError) as e:
+        log("sidecar size check failed", {"error": str(e)})
+
+
+def _screen_prompt(payload: dict[str, Any]) -> str:
+    """The prompt guard's refusal of a shell call the harness would stop for, in a session of any kind."""
+    if payload.get("tool_name") != "Bash":
+        return ""
+    try:
+        from scripts.gates.prompts import screen_refusal
+
+        return screen_refusal(payload)
+    except (ImportError, OSError, RuntimeError, ValueError) as e:
+        log("prompt guard failed", {"error": str(e)})
+        return ""
 
 
 def _arm_gate_lifts(payload: dict) -> None:
@@ -1537,7 +1555,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     if _quota_policy_block:
         raise BlockAction(_quota_policy_block)
 
-    _question_block = _operator_question(payload)
+    _question_block = _operator_question(payload) or _screen_prompt(payload)
     if _question_block:
         raise BlockAction(_question_block)
 
@@ -1728,14 +1746,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     if tool_name == "Bash":
         try:
-            from hooks.context.dep_banner import check_dep_install
-
-            check_dep_install(payload)
-        except Exception as e:
-            log("dep_banner check failed", {"error": str(e)})
-
-    if tool_name == "Bash":
-        try:
             from hooks.context.prod_lockdown import check_prod_lockdown
 
             check_prod_lockdown(payload)
@@ -1800,10 +1810,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             raise
         except Exception as e:
             log("claude_md_sanity check failed", {"error": str(e)})
-
-    from hooks.tool_memory import inject_memory
-
-    inject_memory(tool_name=tool_name, session_id=session_id)
+    _sidecar_size_guard(payload, tool_name)
 
     from hooks.config import RETRY_BREAKER_ENABLED
 
@@ -1838,7 +1845,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         BRAIN_ENABLED,
         BROADCAST_ENABLED,
         QUOTA_USAGE_INJECTION_ENABLED,
-        QUOTA_USAGE_TOOL_CALLS,
     )
     from hooks.targets.capabilities import can_inject_context
 
@@ -1851,7 +1857,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
     _tool_call_count = 0
-    if BRAIN_ENABLED or QUOTA_USAGE_INJECTION_ENABLED:
+    if BRAIN_ENABLED:
         try:
             from hooks.context.enforcement import increment_and_get_count
 
@@ -1863,11 +1869,11 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         _pretool_blocks.append(("alert", _recycle_ctx))
     if _quota_policy_ctx:
         _pretool_blocks.append(("alert", _quota_policy_ctx))
-    elif QUOTA_USAGE_INJECTION_ENABLED and _tool_call_count % max(1, QUOTA_USAGE_TOOL_CALLS) == 0:
+    elif QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
         try:
-            from hooks.context.quota_usage import quota_banner
+            from hooks.context.quota_usage import banner_on_change
 
-            _quota_banner = quota_banner(session_id)
+            _quota_banner = banner_on_change(session_id)
             if _quota_banner:
                 _pretool_blocks.append(("other", _quota_banner))
         except Exception as e:
@@ -1898,9 +1904,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             log("broadcast pretool failed", {"error": str(e)})
 
     if _can_inject_pretool:
-        _pretool_blocks.extend(("inbox", b) for b in _seat_inbox_blocks(payload, session_id))
-        _pretool_blocks.extend(("refocus", b) for b in _refocus_blocks(session_id, "tool", payload.get("agent_id", "")))
-        _pretool_blocks.extend(("refocus", b) for b in _wait_nudge_blocks(payload))
+        _pretool_blocks.extend(_session_blocks(payload, session_id))
 
     from hooks.context import enforcement as _enforcement
 
@@ -2020,6 +2024,7 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
     _operator_words(payload)
     _scheduled_prompt(payload)
     _swarm_after_tool(payload)
+    _fresh_receipt_retry(payload)
     _conditions = None
     try:
         from hooks.context.conditions import post_effect
@@ -2072,8 +2077,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
             _inject_after_tool(payload)
     except Exception as e:
         log("enforcement posttool fallback failed", {"error": str(e)})
-
-    _inject_ledger_decision(payload)
 
     if tool_name == "AskUserQuestion":
         _trace_mark("ask_user_question_signals", tool_name, _trace_session_id)
@@ -2244,11 +2247,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("file_read_cache mark failed", {"error": str(e)})
 
-    _trace_mark("tool_memory_record_error", tool_name, _trace_session_id)
-    from hooks.tool_memory import record_error
-
-    record_error(payload)
-
     is_error = payload.get("is_error", False)
     exit_code = payload.get("tool_input", {}).get("exitCode")
     if is_error or (exit_code and str(exit_code) != "0"):
@@ -2285,21 +2283,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 record_tool_usage(payload["session_id"], tool_name, output_size)
     except Exception as e:
         log("context_audit record failed", {"error": str(e)})
-
-    if tool_name == "Agent":
-        _trace_mark("thinking_policy", tool_name, _trace_session_id)
-    try:
-        from hooks.config import DEFAULT_EFFORT, EFFORT_POLICY_ENABLED
-
-        if EFFORT_POLICY_ENABLED and tool_name == "Agent":
-            from hooks.common import inject_context as _inject_effort
-            from hooks.context.thinking_policy import check_subagent_effort
-
-            warning = check_subagent_effort(payload.get("tool_input", {}), DEFAULT_EFFORT)
-            if warning:
-                _inject_effort(warning)
-    except Exception as e:
-        log("thinking_policy check failed", {"error": str(e)})
 
     _trace_mark("post_tool_use_done", tool_name, _trace_session_id)
 
@@ -2421,10 +2404,6 @@ def on_stop(payload: dict) -> None:
     except Exception as e:
         log("prod_lockdown.clear_bypass failed", {"error": str(e)})
 
-    from hooks.tool_memory import scan_transcript
-
-    scan_transcript(payload)
-
     if session_id and transcript_path:
         try:
             from hooks._async import fork_and_call
@@ -2535,18 +2514,6 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
             "otel_hooks_enabled": os.environ.get("OTEL_HOOKS_ENABLED", _UNSET),
         },
     )
-
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED
-
-        if CI_MANIFESTO_ENABLED:
-            from hooks.context.ci_manifesto import (
-                inject_on_session_start as inject_ci_manifesto,
-            )
-
-            inject_ci_manifesto()
-    except Exception as e:
-        log("ci_manifesto subagent_start failed", {"error": str(e)})
 
     from hooks.context.enforcement import inject_at_start
 
@@ -2702,6 +2669,7 @@ def on_pre_compact(payload: dict) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
+    file_read_cache.clear_session_cache(session_id)
     try:
         from hooks.context.swarm_refocus import mark_compacted
 
@@ -2714,7 +2682,20 @@ def on_pre_compact(payload: dict) -> None:
         reset_session_delivery(session_id)
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
+    try:
+        from hooks.context.quota_usage import forget_bands
+
+        forget_bands(session_id)
+    except (ImportError, OSError) as e:
+        log("quota band compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
+
+
+def on_instructions_loaded(payload: dict[str, Any]) -> None:
+    """Handle InstructionsLoaded: count one instruction file the harness read into the session."""
+    from hooks.context.instructions_loaded import record
+
+    record(payload)
 
 
 def _request_trace_flush(payload: dict, reason: str) -> None:
@@ -2728,7 +2709,7 @@ def _request_trace_flush(payload: dict, reason: str) -> None:
         log("trace flush request failed", {"error": str(e)})
 
 
-def on_permission_request(payload: dict) -> None:
+def on_permission_request(payload: dict[str, Any]) -> None:
     """Handle PermissionRequest event."""
     tool_name = payload.get("tool_name", "unknown")
     log(f"Permission requested: {tool_name}", {"tool": tool_name})
@@ -2747,6 +2728,10 @@ def on_permission_request(payload: dict) -> None:
             f"Denied {tool_name}: swarm sessions and subagents cannot wait for permission. "
             "Use an allowed tool or report the missing capability through the swarm inbox.",
         )
+    elif payload.get("permission_mode") == "bypassPermissions" and not operator_mode.typed_on(
+        payload.get("session_id")
+    ):
+        emit_permission_decision("PermissionRequest", "deny", operator_mode.UNATTENDED_REFUSAL.format(tool=tool_name))
 
 
 def emit_permission_decision(
@@ -2846,6 +2831,7 @@ EVENT_HANDLERS = {
     "SubagentStop": on_subagent_stop,
     "Notification": on_notification,
     "PreCompact": on_pre_compact,
+    "InstructionsLoaded": on_instructions_loaded,
     "PermissionRequest": on_permission_request,
     "PostToolUseFailure": on_post_tool_use_failure,
 }
@@ -2956,7 +2942,7 @@ def main() -> None:
         otel.flush()
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(2)  # blocks the action — skip Python shutdown (OTEL threads)
+        leave(2)
     except json.JSONDecodeError:
         import re as _re
 
@@ -2975,23 +2961,23 @@ def main() -> None:
                 file=sys.stderr,
                 flush=True,
             )
-            os._exit(2)
+            leave(2)
         log("Failed to parse JSON payload")
     except KeyboardInterrupt:
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(130)  # standard SIGINT exit code
+        leave(130)
     except Exception as e:
         log(f"Hook manager error: {str(e)}")
         otel.flush()
         sys.stdout.flush()
         sys.stderr.flush()
-        os._exit(1)
+        leave(1)
 
     otel.flush()
     sys.stdout.flush()
     sys.stderr.flush()
-    os._exit(0)
+    leave(0)
 
 
 if __name__ == "__main__":

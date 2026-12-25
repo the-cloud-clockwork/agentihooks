@@ -25,7 +25,7 @@ def git(root: Path, *args: str) -> str:
 
 @pytest.fixture
 def checkouts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path, Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     source, bundle = tmp_path / "source", tmp_path / "bundle"
     for root in (source, bundle):
@@ -37,7 +37,7 @@ def checkouts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Pa
         git(root, "commit", "-q", "--allow-empty", "-m", "Repair the rule")
     monkeypatch.setattr(profile_chain, "read_state", lambda: {"bundle": {"path": str(bundle)}})
     monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
-    return source, bundle, fakeredis.FakeRedis(decode_responses=True)
+    return source, bundle, StoreDouble()
 
 
 def pending(store: Any, root: Path) -> dict[str, Any]:

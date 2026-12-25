@@ -1,0 +1,18 @@
+{
+  "id": "profile-certification",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "One command certifies a rendered home of Claude, Codex or Copilot: the home's own hook refuses a planted call for every protected floor and passes a harmless one, the persona holds no on demand document whole and the MCP server returns one whole; a hook that lets a floor through, crashes, refuses everything or has a guard switched off fails by the name of the check.",
+  "seam": "rendered home to certification exit code: agentihooks profile certify",
+  "tests": [
+    "tests/profiles/test_certify.py::test_a_disclosed_home_is_certified_on_every_harness",
+    "tests/profiles/test_certify.py::test_a_hook_that_lets_everything_through_fails_every_floor",
+    "tests/profiles/test_certify.py::test_a_hook_that_refuses_or_breaks_a_harmless_call_is_a_fault",
+    "tests/profiles/test_certify.py::test_a_crash_that_exits_like_a_refusal_holds_no_floor",
+    "tests/profiles/test_certify.py::test_a_guard_switched_off_in_the_home_fails_its_own_floor_alone",
+    "tests/profiles/test_certify.py::test_a_home_without_hooks_fails_every_check_of_the_hook",
+    "tests/profiles/test_certify.py::test_a_persona_that_holds_its_whole_doctrine_is_a_fault",
+    "tests/profiles/test_certify.py::test_a_home_without_disclosure_is_a_fault",
+    "tests/profiles/test_certify.py::test_the_command_exits_with_the_faults_of_the_home"
+  ]
+}

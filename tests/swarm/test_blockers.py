@@ -18,9 +18,9 @@ DAY = blockers.TTL_MS
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=1))
     return found
 

@@ -5,26 +5,21 @@ the host. A login that cannot be read or is refused is left alone as long, by th
 """
 
 import asyncio
-import contextlib
-import hashlib
 import os
 import ssl
-import time
 from collections.abc import Coroutine
 from concurrent.futures import Future
 from dataclasses import replace
 from functools import lru_cache
-from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, Any
 
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import NoPermissionError, RedisError
-from redis.exceptions import TimeoutError as RedisTimeout
-
+from scripts.events.tls_first import opened, recently
+from scripts.events.tls_first import remember as _remember
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Record, Step
+from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
 
 if TYPE_CHECKING:
     from scripts.events.config import BusConfig
@@ -32,26 +27,10 @@ if TYPE_CHECKING:
 CONNECT_S = 0.5
 ANSWER_S = 1.0
 SILENT_S = 15.0
-GREETS_S = 600.0
-
-
-def _mark(what: str) -> Path:
-    home = os.environ.get("AGENTIHOOKS_HOME") or str(Path.home() / ".agentihooks")
-    return Path(home) / "swarm" / f"nats-{hashlib.sha256(what.encode()).hexdigest()[:12]}"
 
 
 def _recently(what: str, life_s: float = SILENT_S) -> bool:
-    try:
-        return 0 <= time.time() - _mark(what).stat().st_mtime < life_s
-    except OSError:
-        return False
-
-
-def _remember(what: str) -> None:
-    with contextlib.suppress(OSError):
-        mark = _mark(what)
-        mark.parent.mkdir(parents=True, exist_ok=True)
-        mark.touch()
+    return recently(what, life_s)
 
 
 class Brief:
@@ -72,9 +51,9 @@ class Brief:
     def get(self, key: str) -> Record:
         try:
             return self.records.get(key)
-        except (RedisTimeout, NoPermissionError) as error:
+        except (StoreSilent, NotPermitted) as error:
             if key == GATE:
-                _remember(self._url if isinstance(error, RedisTimeout) else self._login)
+                _remember(self._url if isinstance(error, StoreSilent) else self._login)
             raise
 
     @property
@@ -89,6 +68,9 @@ class Brief:
 
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         return self.records.below(root, beside, revision)
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        return self.records.since(root, after, revision)
 
     def now_ms(self) -> int:
         return self.records.now_ms()
@@ -130,21 +112,10 @@ def _settings() -> "BusConfig":
     return replace(found.result(ANSWER_S), provision=False, scoped=True, connect_s=CONNECT_S)
 
 
-def _connected(config: "BusConfig", url: str) -> Any:
-    """The connection. Over TLS it starts the handshake at once, because a server that takes that holds its greeting back
-    for a while. One that greets first makes the handshake fail at once, and then the usual way has the rest of the time."""
+def _connected(config: "BusConfig") -> Any:
     from scripts.events.nats import open_bus
 
-    greets = f"{url} greets first"
-    if not url.startswith("tls://") or _recently(greets, GREETS_S):
-        return open_bus(config)
-    begun = time.monotonic()
-    try:
-        return open_bus(replace(config, tls_first=True))
-    except ssl.SSLError:
-        bus = open_bus(replace(config, connect_s=max(CONNECT_S - (time.monotonic() - begun), 0.01)))
-    _remember(greets)
-    return bus
+    return opened(config, open_bus)
 
 
 @lru_cache(maxsize=1)
@@ -153,31 +124,31 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
         config = _settings()
     except Exception as error:
         _remember(login)
-        raise RedisConnectionError(f"this session's NATS login cannot be read: {type(error).__name__}") from error
+        raise StoreGone(f"this session's NATS login cannot be read: {type(error).__name__}") from error
     try:
         with as_redis():
-            return Brief(_connected(config, url), url, login)
-    except (RedisError, ValueError) as error:
+            return Brief(_connected(config), url, login)
+    except (StoreError, ValueError) as error:
         cause = error.__cause__
         _remember(url if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else login)
-        if isinstance(error, RedisError):
+        if isinstance(error, StoreError):
             raise
-        raise RedisConnectionError(f"this session's NATS login is malformed: {type(error).__name__}") from error
+        raise StoreGone(f"this session's NATS login is malformed: {type(error).__name__}") from error
 
 
 def open_briefly() -> Brief:
     """The store's buckets over the one connection of this process, which asks the server for nothing else."""
-    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, URL_ENV, store_environ
+    from scripts.events.config import BACKEND_ENV, CREDENTIALS_ENV, NO_NATS, URL_ENV, store_environ
 
     environ = store_environ()
     if environ.get(BACKEND_ENV) != "nats":
-        raise RedisConnectionError("AGENTIHOOKS_SWARM_STORE is records and this process has no NATS settings")
+        raise StoreGone(NO_NATS)
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
     if _recently(url):
-        raise RedisConnectionError(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
+        raise StoreGone(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
     if _recently(login):
-        raise RedisConnectionError(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
+        raise StoreGone(f"nats refused this session's login less than {SILENT_S:.0f} s ago")
     return _opened(url, login, os.getpid())
 
 

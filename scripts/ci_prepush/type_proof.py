@@ -1,0 +1,89 @@
+"""Ask GitHub, beside the other stages, for the newest type proof of the tree a push holds, and say when none is green."""
+
+from dataclasses import dataclass
+from threading import Thread
+from typing import Any, cast
+
+from scripts.swarm import merge_queue
+from scripts.swarm.store import SwarmError
+
+WAIT_S = 2.0
+READ_S = 15
+GREEN = "green"
+QUERY = """query($url: URI!) { resource(url: $url) { ... on Workflow {
+  runs(first: 100, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { url checkSuite {
+    branch { name } commit { tree { oid } }
+    checkRuns(first: 1, filterBy: {checkName: "branch-type-gate"}) { nodes { status conclusion } }
+  } } } } } }"""
+
+
+@dataclass(frozen=True)
+class Push:
+    repository: tuple[str, str]
+    head: str
+    tree: str
+    branch: str
+    landing: bool
+
+
+def newest(runs: list[dict[str, Any]], push: Push) -> tuple[str, str]:
+    """Return the state and link of the newest finished proof of the pushed tree, of a newer one still running when that
+    one is red or missing, else of the newest green one its branch had on an earlier tree."""
+    unfinished = earlier = ("", "")
+    for run in runs:
+        suite, link = run["checkSuite"], run["url"]
+        for job in suite["checkRuns"]["nodes"]:
+            green = job["conclusion"] == "SUCCESS"
+            if suite["commit"]["tree"]["oid"] != push.tree:
+                if green and not earlier[0] and suite["branch"] == {"name": push.branch}:
+                    earlier = ("earlier", link)
+            elif job["status"] != "COMPLETED":
+                unfinished = unfinished if unfinished[0] else ("unfinished", link)
+            elif job["conclusion"] not in ("SKIPPED", "CANCELLED"):
+                return (GREEN, link) if green else unfinished if unfinished[0] else ("red", link)
+    return unfinished if unfinished[0] else earlier if earlier[0] else ("no", "")
+
+
+class Asked:
+    """One question to GitHub, asked in a thread of its own."""
+
+    def __init__(self, push: Push) -> None:
+        self.push = push
+        self.found: list[tuple[str, str]] = []
+        self.reader = Thread(target=self._read, daemon=True)
+        self.reader.start()
+
+    def _read(self) -> None:
+        url = f"https://github.com/{'/'.join(self.push.repository)}/actions/workflows/proofs.yml"
+        try:
+            workflow = merge_queue.graphql(QUERY, {"url": url}, timeout=READ_S)["resource"]
+            if workflow:
+                self.found.append(newest(workflow["runs"]["nodes"], self.push))
+        except (SwarmError, KeyError, TypeError) as error:
+            print(f"ci_prepush: type proof not read; GitHub did not answer: {error}")
+
+    def warning(self) -> str:
+        """Return the one warning line of a push without a green proof and log it, or nothing when the proof is green or
+        GitHub has not answered WAIT_S seconds after the other stages."""
+        self.reader.join(WAIT_S)
+        if not self.found or self.found[0][0] == GREEN:
+            return ""
+        state, link = self.found[0]
+        _keep(self.push, state, link)
+        named = f"{state} type proof of tree {self.push.tree[:12]}" + (f", {link}" if link else "")
+        command = f"gh workflow run proofs.yml --ref {self.push.branch or 'BRANCH'} -f proof=type-gate"
+        return f"{named}; run it and land on green: {command}"
+
+
+def _keep(push: Push, state: str, link: str) -> None:
+    """Add the push to the gate log of the swarm it is made in, where the pushes without a proof are counted."""
+    from scripts.gates import base, log
+
+    rows, tool = cast(Any, log), "landing" if push.landing else "push"
+    reason = f"{state} head={push.head} tree={push.tree} branch={push.branch} {link}".rstrip()
+    try:
+        who = cast(Any, base).Who.from_env()
+        if who.swarm:
+            rows.append(who.swarm, rows.Row.of("type-proof", "observe", who, tool, reason))
+    except Exception as error:
+        print(f"ci_prepush: type proof notice not logged: {error}")

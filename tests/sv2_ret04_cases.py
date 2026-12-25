@@ -5,11 +5,12 @@ from pathlib import Path
 
 from hooks.memory import archive
 from hooks.memory import catalog as catalog_module
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, ingest, stored_identity
 from hooks.memory.catalog import Catalog
 from hooks.memory.chunking import Policy
 from hooks.memory.embeddings import EmbeddingModel
 from scripts.swarm_v2 import backup
+from tests.sv2_idx02_cases import own
 
 FIXTURE = Path(__file__).parent / "fixtures" / "sv2_ret04" / "fixture.json"
 CASES_MODULE = Path(__file__)
@@ -90,6 +91,7 @@ class World:
         catalog = Catalog(self.catalog_path)
         found = [self.session(catalog, item) for item in self.doc["sessions"]]
         catalog.close()
+        self.doc["query_session"] = stored_identity(self.doc["grant"]["projects"][0], self.doc["query_session"])
         self.lost = [digest for digest in found if digest]
         for digest in self.lost:
             self.objects._path(digest).unlink()
@@ -97,7 +99,9 @@ class World:
         self.checkpoint = tuple(self.objects.put(item["content"].encode()) for item in materials)
 
     def session(self, catalog, item) -> str | None:
-        uid, generation = item["session_uid"], item["source_generation"]
+        owner = self.doc["grant"]["projects"][0]
+        sent, generation = own(item, owner), item["source_generation"]
+        uid = item["session_uid"]
         source = (self.domain, uid, generation, self.doc["provider"], item["origin"], self.doc["retention"])
         catalog.register(catalog_module.SessionSource(*source))
         sequence, cursor, lost = 0, 0, None
@@ -111,8 +115,8 @@ class World:
                 data, cursor = data + encoded, cursor + len(encoded)
             entry = catalog_module.ArchiveEntry(self.domain, uid, generation, start, cursor, self.objects.put(data))
             archive.acknowledge(catalog, self.objects, entry)
-            body = {"schema_version": SCHEMA_VERSION, "batch_id": f"capture:{uid}:{batch}"}
-            body.update({"access_domain": self.domain, "session_uid": uid, "source_generation": generation})
+            body = {"schema_version": SCHEMA_VERSION, "batch_id": f"capture:{sent}:{batch}", "owner_project": owner}
+            body.update({"access_domain": self.domain, "session_uid": sent, "source_generation": generation})
             assert ingest(catalog, grant(self.doc), {**body, "events": events}).get("batch_id") == body["batch_id"]
             if batch == item.get("lost_batch"):
                 lost = entry.object_digest

@@ -1,0 +1,15 @@
+{
+  "id": "waited-run-read-told",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agents-check-polling",
+  "behaviour": "A swarm engineer or CI seat that reads the status of an Actions run its own open checks wait covers is told in the same tool call that the wait covers the run and ends by itself, naming each covered run it read. The read still runs. A log read, a read of the job numbers a log is fetched with, a status read beside a log read, a read of another run, a read with no run wait and a command that cannot be split are not told.",
+  "seam": "hooks.context.swarm_wait_nudge.nudge",
+  "tests": [
+    "tests/context/test_swarm_wait_nudge.py::test_a_worker_that_reads_a_run_its_wait_covers_is_told_the_wait_ends_by_itself",
+    "tests/context/test_swarm_wait_nudge.py::test_a_codex_command_that_reads_a_covered_run_is_told",
+    "tests/context/test_swarm_wait_nudge.py::test_a_read_the_wait_does_not_answer_is_not_told",
+    "tests/context/test_swarm_wait_nudge.py::test_a_status_read_without_a_run_wait_is_not_told",
+    "tests/context/test_swarm_wait_nudge.py::test_a_command_that_cannot_be_split_is_not_told",
+    "tests/context/test_swarm_wait_nudge.py::test_a_tool_that_runs_no_shell_command_is_not_told"
+  ]
+}

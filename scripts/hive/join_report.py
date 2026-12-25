@@ -10,13 +10,11 @@ if TYPE_CHECKING:
 
     from scripts.swarm.store import AgentRecord
 
+STORE_CHECKS = ("redis_claim", "redis_release", "redis_status", "redis_verdict")
 REQUIRED = (
     "ledger_join",
     "ledger_write",
-    "redis_claim",
-    "redis_release",
-    "redis_status",
-    "redis_verdict",
+    *STORE_CHECKS,
     "transcript",
     "github",
     "profile",
@@ -27,6 +25,7 @@ REQUIRED = (
 OPTIONAL = ("brain",)
 HEADED = ("kubectl", "git_identity")
 HEARTBEAT_MS = 180_000
+ENDED_MS = 86_400_000
 LEDGER_RETRY_MS = 30_000
 LEDGER_CHECKS = ("ledger_join", "ledger_write")
 GONE = "agent gone from the swarm"
@@ -35,7 +34,18 @@ ENDED = ("finished", "ended")
 
 
 def key(hive: str) -> str:
+    """The hash of the reports that have not ended, which every beat reads whole."""
     return f"{registry.key(hive)}:join-reports"
+
+
+def ended_key(hive: str, execution: str) -> str:
+    """One ended report, kept ENDED_MS for the readers by execution."""
+    return f"{key(hive)}:ended:{execution}"
+
+
+def by_execution(redis: "Redis", hive: str, execution: str) -> dict[str, Any]:
+    raw = redis.hget(key(hive), execution) or redis.get(ended_key(hive, execution))
+    return json.loads(raw) if raw else {}
 
 
 def epoch(boot_id: "Path", proc: "Path") -> str:
@@ -69,10 +79,18 @@ def graded(report: dict[str, Any]) -> dict[str, Any]:
     return {**report, "grade": grade, "misses": misses}
 
 
-def miss_label(name: str, miss: dict) -> str:
+def reason_label(reason: dict[str, Any]) -> str:
+    """The error class, status, message and duration a failed check kept, those it has."""
+    parts = [str(part) for part in (reason["error"], reason["status"], reason["message"]) if part]
+    if "duration_ms" in reason:
+        parts.append(f"after {reason['duration_ms']} ms")
+    return " ".join(parts)
+
+
+def miss_label(name: str, miss: dict[str, Any]) -> str:
     kind = "required" if miss["required"] else "optional"
     if reason := miss.get("reason"):
-        kind += ": " + " ".join(str(part) for part in (reason["error"], reason["status"], reason["message"]) if part)
+        kind += f": {reason_label(reason)}"
     return f"{name} ({kind})"
 
 
@@ -95,9 +113,28 @@ def host(agent: "AgentRecord") -> str:
 def read(redis: "Redis", agent: "AgentRecord") -> dict[str, Any]:
     if not host(agent) or not agent.execution_id:
         return {}
-    raw = redis.hget(key(host(agent)), agent.execution_id)
-    report = json.loads(raw) if raw else {}
+    report = by_execution(redis, host(agent), agent.execution_id)
     return report if report.get("generation") == agent.generation else {}
+
+
+def read_each(redis: "Redis", agents: list["AgentRecord"]) -> dict[str, dict[str, Any]]:
+    """``read`` of each of ``agents`` by its name, the running reports in one call and the ended ones in another."""
+    found: dict[str, dict[str, Any]] = {agent.name: {} for agent in agents}
+    placed = [agent for agent in agents if host(agent) and agent.execution_id]
+    if not placed:
+        return found
+    with redis.pipeline(transaction=False) as pipe:
+        for agent in placed:
+            pipe.hget(key(host(agent)), agent.execution_id)
+        raws = {agent.name: raw for agent, raw in zip(placed, pipe.execute(), strict=True)}
+    if gone := [agent for agent in placed if not raws[agent.name]]:
+        ended = redis.mget([ended_key(host(agent), agent.execution_id) for agent in gone])
+        raws.update(zip((agent.name for agent in gone), ended, strict=True))
+    for agent in placed:
+        report = json.loads(raws[agent.name] or "{}")
+        if report.get("generation") == agent.generation:
+            found[agent.name] = report
+    return found
 
 
 def listing(redis: "Redis", hive: str) -> list[dict]:
@@ -130,33 +167,33 @@ def start(redis: "Redis", slug: str, agent: "AgentRecord", session: str, checks:
 
 
 def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, status: str | int, at: int) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     while True:
         with redis.pipeline() as pipe:
             try:
-                pipe.watch(key(hive))
-                raw = pipe.hget(key(hive), execution)
-                report = json.loads(raw) if raw else {}
+                pipe.watch(key(hive), ended_key(hive, execution))
+                report = by_execution(pipe, hive, execution)
                 if report.get("session_id") != session:
                     return {}
                 report = {**report, "ended_at": at, "exit_reason": reason, "status": status}
                 pipe.multi()
-                pipe.hset(key(hive), execution, json.dumps(report))
+                pipe.set(ended_key(hive, execution), json.dumps(report), px=ENDED_MS)
+                pipe.hdel(key(hive), execution)
                 pipe.execute()
                 return report
-            except WatchError:
+            except Changed:
                 continue
 
 
-def cheap_checks(redis: "Redis", report: dict) -> dict[str, bool]:
+def cheap_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
     from scripts.hive.join_checks import cheap
 
     return cheap(redis, report)
 
 
 def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> dict:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     with redis.pipeline() as pipe:
         try:
@@ -173,14 +210,13 @@ def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: i
             pipe.hset(key(host(agent)), agent.execution_id, json.dumps(claimed))
             pipe.execute()
             return claimed
-        except WatchError:
+        except Changed:
             return {}
 
 
 def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.hive.join_checks import ledger_checks
+    from scripts.storage.errors import Changed
 
     report = claim_ledger_retry(redis, agent, session, at)
     if not report:
@@ -195,16 +231,15 @@ def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) ->
                 return
             if current.get("status") != "running" or current.get("ledger_checked_at") != at:
                 return
-            errors = checks.get("errors", {})
             recovered = {name: current["checks"].get(name) is True or checks[name] for name in LEDGER_CHECKS}
             merged = {name: value for name, value in current["checks"].items() if name != "errors"} | recovered
-            if kept := {name: error for name, error in errors.items() if not recovered[name]}:
+            if kept := kept_errors(current["checks"], checks, merged):
                 merged["errors"] = kept
             updated = graded({**current, "checks": merged, "ledger_checked_at": at})
             pipe.multi()
             pipe.hset(key(host(agent)), agent.execution_id, json.dumps(updated))
             pipe.execute()
-        except WatchError:
+        except Changed:
             return
 
 
@@ -252,17 +287,56 @@ def end_restarted(redis: "Redis", hive: str, reports: list[dict], at: int) -> li
     return kept
 
 
-def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, bool]:
-    """A check that passed at join stays passed; a check still missing takes the fresh probe."""
+def kept_errors(stored: dict[str, Any], fresh: dict[str, Any], checks: dict[str, Any]) -> dict[str, Any]:
+    """The stored and fresh errors, the fresh one winning, of the checks that still miss."""
+    errors = {**stored.get("errors", {}), **fresh.get("errors", {})}
+    return {name: error for name, error in errors.items() if checks.get(name) is not True}
+
+
+def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+    """A check that passed at join stays passed; a check still missing takes the fresh probe and its error. Once
+    every error recovered the errors are empty, so the caller's merge drops the stored ones."""
     stored: dict[str, Any] = report["checks"]
     fresh = cheap_checks(redis, report)
-    return {name: stored.get(name) is True or passed for name, passed in fresh.items()}
+    held = {name: stored.get(name) is True or passed for name, passed in fresh.items() if name != "errors"}
+    kept = kept_errors(stored, fresh, {**stored, **held})
+    return {**held, "errors": kept} if kept or "errors" in stored else held
+
+
+def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:
+    with redis.pipeline(transaction=False) as pipe:
+        for execution, ended_at in ends.items():
+            if ended_at is not None and (left := ended_at + ENDED_MS - at) > 0:
+                pipe.set(ended_key(hive, execution), rows[execution], px=left, nx=True)
+        pipe.execute()
+
+
+def clear_ended(redis: "Redis", hive: str, at: int) -> None:
+    """Move out the ended rows an older release left, writing the hash anew since a split NATS hash never rejoins."""
+    from scripts.storage.errors import Changed
+
+    with redis.pipeline() as pipe:
+        try:
+            pipe.watch(key(hive))
+            rows: dict[str, str] = pipe.hgetall(key(hive))
+            ends = {execution: json.loads(raw).get("ended_at") for execution, raw in rows.items()}
+            keep_ended(redis, hive, rows, ends, at)
+            pipe.multi()
+            pipe.delete(key(hive))
+            if still_open := {execution: raw for execution, raw in rows.items() if ends[execution] is None}:
+                pipe.hset(key(hive), mapping=still_open)
+            pipe.execute()
+        except Changed:
+            return
 
 
 def heartbeat(redis: "Redis", hive: str, at: int) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
-    reports = [report for report in listing(redis, hive) if report["status"] == "running"]
+    listed = listing(redis, hive)
+    if any("ended_at" in report for report in listed):
+        clear_ended(redis, hive, at)
+    reports = [report for report in listed if report["status"] == "running"]
     for report in end_gone(redis, hive, end_restarted(redis, hive, reports, at), at):
         if at - report["heartbeat_at"] < HEARTBEAT_MS:
             continue
@@ -278,5 +352,5 @@ def heartbeat(redis: "Redis", hive: str, at: int) -> None:
                 pipe.multi()
                 pipe.hset(key(hive), report["execution_id"], json.dumps(updated))
                 pipe.execute()
-            except WatchError:
+            except Changed:
                 continue

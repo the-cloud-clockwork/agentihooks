@@ -113,9 +113,9 @@ def test_several_accounts_go_in_order_and_stop_at_the_first_that_fails(monkeypat
 
 @pytest.fixture
 def admin() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -231,18 +231,22 @@ class Cluster:
         return found
 
     def leader(self) -> str:
+        """The leader all three servers name, once it lists both others, so a push can miss one that stops."""
         until = time.monotonic() + 15
+        metas: dict[str, dict[str, Any]] = {}
         while time.monotonic() < until:
-            said = self.pinged().values()
-            leaders = {stats.get("jetstream", {}).get("meta", {}).get("leader") for stats in said}
-            if len(said) == 3 and len(leaders) == 1 and (leader := leaders.pop()):
-                return leader
+            metas = {name: stats.get("jetstream", {}).get("meta", {}) for name, stats in self.pinged().items()}
+            leaders = {meta.get("leader") for meta in metas.values()}
+            if len(metas) == 3 and len(leaders) == 1 and (leader := leaders.pop()):
+                replicas: list[dict[str, Any]] = metas[leader].get("replicas") or []
+                if {replica["name"] for replica in replicas} == {*NAMES} - {leader}:
+                    return leader
             time.sleep(0.1)
-        raise AssertionError("the servers agreed on no leader")
+        raise AssertionError(f"the servers agreed on no leader that lists both others: {metas}")
 
 
 @pytest.fixture
-def three(tmp_path: Path) -> Iterator[Cluster]:
+def three(memory_path: Path) -> Iterator[Cluster]:
     operator, system, account = nkey.create(nkey.OPERATOR), nkey.create(nkey.ACCOUNT), nkey.create(nkey.ACCOUNT)
     trusted = nkey.encode_jwt(
         operator, operator.public, "op", {"type": "operator", "version": 2, "system_account": system.public}
@@ -259,17 +263,17 @@ def three(tmp_path: Path) -> Iterator[Cluster]:
             "server_name": name,
             "listen": "127.0.0.1:-1",
             "max_control_line": 65536,
-            "ports_file_dir": str(tmp_path),
-            "jetstream": {"store_dir": str(tmp_path / f"{name}-js")},
+            "ports_file_dir": str(memory_path),
+            "jetstream": {"store_dir": str(memory_path / f"{name}-js"), "max_file_store": nats_server.STORE_LIMIT},
             "cluster": {"name": "signed", "listen": listen, "routes": [f"nats://{each}" for each in listens]},
             "operator": trusted,
             "system_account": system.public,
-            "resolver": {"type": "full", "dir": str(tmp_path / f"{name}-jwt")},
+            "resolver": {"type": "full", "dir": str(memory_path / f"{name}-jwt")},
             "resolver_preload": accounts,
         }
-        (tmp_path / f"{name}.conf").write_text(json.dumps(config))
+        (memory_path / f"{name}.conf").write_text(json.dumps(config))
     signer = nats_grant.Signer(operator, account, _user_creds(system, "sys"), "", operator.public)
-    cluster = Cluster(signer, tmp_path, {}, {})
+    cluster = Cluster(signer, memory_path, {}, {})
     try:
         for name in NAMES:
             cluster.start(name)
@@ -280,6 +284,18 @@ def three(tmp_path: Path) -> Iterator[Cluster]:
             hold.close()
         for name in cluster.processes:
             cluster.stop(name)
+
+
+@pytest.mark.feature("account-update-waits-for-every-server")
+def test_the_leader_counts_only_once_it_lists_both_others(offline: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def told(*replicas: str) -> dict[str, dict[str, Any]]:
+        listed = {"leader": "one", "replicas": [{"name": name} for name in replicas]}
+        return {name: {"jetstream": {"meta": listed if name == "one" else {"leader": "one"}}} for name in NAMES}
+
+    rounds = iter([told(), told("two"), told("two", "three")])
+    monkeypatch.setattr(Cluster, "pinged", lambda cluster: next(rounds))
+    assert Cluster(offline[0], Path(), {}, {}).leader() == "one"
+    assert next(rounds, None) is None
 
 
 def login(cluster: Cluster, admin: Any) -> tuple[str, str]:

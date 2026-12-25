@@ -24,7 +24,7 @@ Timing does not change what a write does.
 
 `agentihooks ledger time-writes` measures the comment writes an agent makes from
 the command line. Each write runs in a fresh process, one after another, using
-the timer's Python interpreter and `python -m scripts.install api`. It includes
+the timer's Python interpreter and `python -m scripts.entry api`. It includes
 process startup and the ledger copy work a fresh agent command pays for.
 Pull request [13144](https://github.com/the-cloud-clockwork/agentihooks/pull/13144)
 added this command and command-line request timing.
@@ -323,6 +323,7 @@ The summary covers every request in the window, writes and reads.
 | `writes.other_wall_seconds` | Total remainder, wall minus CPU minus lock wait, per write and never below zero |
 | `slow_days` | Per UTC day, the writes that took 5 seconds or more |
 | `routes` | Per method and route, the request count and total CPU seconds, busiest CPU first |
+| `slowest` | Per method and route, the longest wall time of one request in the window, slowest first |
 | `coverage` | As in the writes view |
 
 The summary's write percentile mixes every write route. Use the writes view to

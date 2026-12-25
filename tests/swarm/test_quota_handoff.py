@@ -7,7 +7,9 @@ from typing import Any, NoReturn
 
 import pytest
 
+from hooks.context import quota_refresh
 from scripts.inbox.store import InboxStore
+from scripts.routing.reservation import SlotGate
 from scripts.swarm import capacity, quota_handoff, quota_notice, runtime
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -64,9 +66,9 @@ def test_warning_must_precede_hard_handoff(environ):
 
 
 def test_a_new_agent_gets_its_own_warning_after_a_reset():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     storage.put_agent("sw", AgentRecord("first", "eng", "e", harness="claude", account="spent"))
     key = storage.key("sw", "quota-capacity")
     storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
@@ -74,17 +76,97 @@ def test_a_new_agent_gets_its_own_warning_after_a_reset():
     storage.redis.set(key, json.dumps({"accounts": [account(week=0).__dict__]}))
     assert quota_handoff.warn("sw", storage, {}) == []
     storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
-    assert quota_handoff.warn("sw", storage, {}) == []
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to first"]
     storage.put_agent("sw", AgentRecord("second", "eng", "f", harness="claude", account="spent"))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to second"]
-    assert len(InboxStore(storage.redis).pending_items("first")) == 1
+    assert [item.state for item in InboxStore(storage.redis).inbox("first")] == ["cancelled", "pending"]
     assert len(InboxStore(storage.redis).pending_items("second")) == 1
 
 
-def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
-    import fakeredis
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_operator_quota_refresh_with_the_same_reset_date_rearms_the_warning():
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key = storage.key("sw", "quota-capacity")
+    reset = 9_000
+    crossed = replace(account(week=91), week_resets_at=reset)
+    healthy = replace(account(week=10), week_resets_at=reset)
+    storage.redis.set(key, json.dumps({"accounts": [crossed.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    periods_key = storage.key("sw", "quota-warning-periods")
+    lives_key = storage.key("sw", "quota-warning-lives")
+    assert storage.redis.hget(periods_key, "same:week") == f"1:{reset}"
+    assert storage.redis.hget(lives_key, "same") == "1"
+    storage.redis.set(key, json.dumps({"accounts": [healthy.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    assert storage.redis.hget(periods_key, "same:week") is None
+    assert storage.redis.hget(lives_key, "same") is None
+    storage.redis.set(key, json.dumps({"accounts": [crossed.__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    assert [item.state for item in InboxStore(storage.redis).inbox("same")] == ["cancelled", "pending"]
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_refresh_withdraws_the_early_warning_and_its_health_proof() -> None:
+    from tests.store_double import StoreDouble
+
+    storage = RedisStore(StoreDouble())
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key, inbox = storage.key("sw", "quota-capacity"), InboxStore(storage.redis, session_id="s1")
+    warned, lives = storage.key("sw", "quota-warnings"), storage.key("sw", "quota-warning-lives")
+
+    def pass_with(five: int, week: int, state: str = "OPEN") -> list[str]:
+        storage.redis.set(key, json.dumps({"accounts": [account(five=five, week=week, state=state).__dict__]}))
+        return quota_handoff.warn("sw", storage, {})
+
+    assert pass_with(96, 91)
+    item = inbox.pending_items("same")[0]
+    assert quota_refresh.order_windows(item.ref) == {"seven_day": (91, 90), "five_hour": (96, 95)}
+    pass_with(0, 0, "UNKNOWN")
+    pass_with(96, 8)
+    assert inbox.get(item.id).state == "pending"
+    inbox.deliver(item.id, "same")
+    pass_with(1, 8)
+    assert (inbox.get(item.id).state, storage.redis.hget(lives, "same")) == ("delivered", "1")
+    inbox.confirm(item.id, "same")
+    pass_with(1, 8)
+    assert inbox.get(item.id).state == "cancelled"
+    assert storage.redis.hget(lives, "same") is None and storage.redis.hget(warned, "same") is None
+
+
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_warning_on_a_reserved_account_is_about_the_worker_line() -> None:
+    held = replace(account(week=31), reserved="reserved master slot")
+    levels = quota_handoff.levels(held, quota_handoff.Thresholds(), ["week"])
+    assert levels == {"seven_day": (31, 30)}
+
+
+@pytest.mark.feature("quota-warning-rearms-after-refresh")
+def test_an_unknown_reading_between_crossings_clears_no_quota_handoff_mark():
+    from tests.store_double import StoreDouble
+
+    storage = RedisStore(StoreDouble())
+    storage.put_agent("sw", AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1))
+    key = storage.key("sw", "quota-capacity")
+    storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to same"]
+    storage.redis.set(key, json.dumps({"accounts": [account(state="UNKNOWN").__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    periods_key = storage.key("sw", "quota-warning-periods")
+    lives_key = storage.key("sw", "quota-warning-lives")
+    assert storage.redis.hget(periods_key, "same:week") == "1:None"
+    assert storage.redis.hget(lives_key, "same") == "1"
+    storage.redis.set(key, json.dumps({"accounts": [account().__dict__]}))
+    assert quota_handoff.warn("sw", storage, {}) == []
+    assert len(InboxStore(storage.redis).pending_items("same")) == 1
+
+
+def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
+    from tests.store_double import StoreDouble
+
+    storage = RedisStore(StoreDouble())
     row = AgentRecord("same", "eng", "a", harness="claude", account="spent", started_at=1)
     storage.put_agent("sw", row)
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": [account().__dict__]}))
@@ -118,13 +200,12 @@ def test_a_restarted_agent_gets_a_new_warning_for_its_new_life():
 def test_a_front_door_master_is_warned_only_at_its_master_floor(
     monkeypatch: pytest.MonkeyPatch, lane: str, seat: str, five: int, week: int, warned: bool
 ) -> None:
-    import fakeredis
-
     from scripts.inbox.seats import seat_address
     from scripts.routing.reservation import PRIMARY_RESERVE_ENV
+    from tests.store_double import StoreDouble
 
     monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     held = seat_address("sw", seat) if seat else ""
     storage.put_agent("sw", AgentRecord("agent", lane, "task", harness="claude", account="login", seat=held))
     rows = [account("login", five=five, week=week).__dict__]
@@ -141,9 +222,9 @@ def test_the_warning_names_quota_left_and_reset_and_a_new_reset_rearms_it(window
     import time
     from datetime import datetime
 
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     harness = "codex" if window == "week" else "claude"
     storage.put_agent("sw", AgentRecord("cx", "eng", "e", harness=harness, account="spent", started_at=1))
     key = storage.key("sw", "quota-capacity")
@@ -169,9 +250,9 @@ def test_the_warning_names_quota_left_and_reset_and_a_new_reset_rearms_it(window
 
 
 def test_each_window_warns_once_per_reset_while_the_other_stays_crossed():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     storage.put_agent("sw", AgentRecord("cx", "eng", "e", harness="claude", account="spent", started_at=1))
     key = storage.key("sw", "quota-capacity")
 
@@ -202,9 +283,9 @@ def test_each_window_warns_once_per_reset_while_the_other_stays_crossed():
 
 
 def test_an_old_warning_does_not_suppress_a_new_lifes_quota_notice():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     row = AgentRecord("same", "eng", "a", harness="claude", account="spent", state="working", started_at=1)
     storage.put_agent("sw", row)
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": [account().__dict__]}))
@@ -225,9 +306,9 @@ def test_unknown_quota_does_not_hide_an_observed_warning_window(five_left, week_
 
 
 def test_tick_warns_once_per_agent_without_retiring_it(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     config = SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0, state="running", code="a1b2c3")
     storage.create(config)
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "e", harness="claude", account="spent", state="working")
@@ -261,9 +342,9 @@ def test_tick_warns_once_per_agent_without_retiring_it(monkeypatch):
 
 
 def test_warning_matches_account_and_harness_and_skips_finished_agents():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     for name, harness, state in [("healthy", "claude", "working"), ("finished", "codex", "finished")]:
         storage.put_agent("sw", AgentRecord(name, "eng", "e", harness=harness, account="spent", state=state))
     storage.redis.set(
@@ -275,9 +356,9 @@ def test_warning_matches_account_and_harness_and_skips_finished_agents():
 
 
 def test_a_finished_agent_on_the_warned_account_does_not_receive_a_directive():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     storage.put_agent("sw", AgentRecord("finished", "eng", "a", harness="claude", account="spent", state="finished"))
     storage.put_agent("sw", AgentRecord("running", "eng", "b", harness="claude", account="spent", state="working"))
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": [account().__dict__]}))
@@ -287,9 +368,9 @@ def test_a_finished_agent_on_the_warned_account_does_not_receive_a_directive():
 
 
 def test_warning_ignores_unknown_state_and_handles_empty_observations():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     storage.put_agent("sw", AgentRecord("first", "eng", "a", harness="claude", account="unobserved"))
     assert quota_handoff.warn("sw", storage, {}) == []
     storage.redis.set(
@@ -798,9 +879,9 @@ def test_api_quota_rows_never_trigger_a_subscription_warning(harness, five, week
 
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_api_agents_receive_no_subscription_warning(harness):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     agent = AgentRecord("api-worker", "eng", "e", harness=harness, account="api", state="working")
     storage.put_agent("sw", agent)
     row = capacity.Account(harness, "api", "OPEN", 1, 0, 0, 3, kind="api")
@@ -878,14 +959,89 @@ def test_handoff_trigger_fires_at_the_ceiling():
 
 
 def test_warn_spares_the_master_lane_on_a_reserved_account():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    storage = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    storage = RedisStore(StoreDouble())
     storage.put_agent("sw", AgentRecord("master@x", "master", "m", harness="claude", account="main"))
     storage.put_agent("sw", AgentRecord("worker", "eng", "w", harness="claude", account="main"))
     reserved = replace(account("main", five=10, week=70), reserved=CEILING_REASON)
     storage.redis.set(storage.key("sw", "quota-capacity"), json.dumps({"accounts": [capacity.record(reserved)]}))
     assert quota_handoff.warn("sw", storage, {}) == ["early quota handoff warning sent to worker"]
+
+
+class Passes:
+    """Tick passes over one worker on ``main`` at the worker line of its week."""
+
+    def __init__(self) -> None:
+        from tests.store_double import StoreDouble
+
+        self.store = RedisStore(StoreDouble())
+        self.store.put_agent("sw", AgentRecord("worker", "eng", "w", harness="claude", account="main", started_at=1))
+
+    def run(self, now_s: int, answered: bool, accounts: frozenset[str], week: int = 70) -> list[str]:
+        gate = SlotGate("claude", accounts, answered=answered)
+        rows = capacity.reserve([account("main", five=10, week=week)], gate)
+        stored = json.dumps({"accounts": [capacity.record(row) for row in rows]})
+        self.store.redis.set(self.store.key("sw", "quota-capacity"), stored)
+        return quota_handoff.warn("sw", self.store, {}, now_s * 1000)
+
+    def mail(self) -> list[str]:
+        return [item.state for item in InboxStore(self.store.redis).inbox("worker")]
+
+
+HELD, FREE = frozenset({"main"}), frozenset[str]()
+SENT = ["early quota handoff warning sent to worker"]
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_failed_look_up_warns_a_worker_only_after_two_minutes() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(1_060, False, HELD) == []
+    assert passes.mail() == []
+    assert passes.run(1_120, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_an_answer_between_failures_starts_the_two_minutes_again() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(1_060, True, FREE) == []
+    assert passes.run(1_120, False, HELD) == []
+    assert passes.run(1_240, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_failed_look_up_withdraws_no_true_warning_and_repeats_none() -> None:
+    passes = Passes()
+    assert passes.run(1_000, True, HELD) == SENT
+    assert passes.run(1_060, False, HELD) == []
+    assert passes.mail() == ["pending"]
+    assert passes.run(1_120, True, HELD) == []
+    assert passes.mail() == ["pending"]
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_spent_week_warns_through_a_failed_look_up() -> None:
+    assert Passes().run(1_000, False, HELD, week=90) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_clock_set_back_does_not_hold_the_warning_longer() -> None:
+    passes = Passes()
+    assert passes.run(1_000, False, HELD) == []
+    assert passes.run(400, False, HELD) == SENT
+
+
+@pytest.mark.feature("tick-warns-no-worker-on-one-failed-look-up")
+def test_a_stored_row_names_a_failed_look_up_only_while_it_is_held() -> None:
+    silent = SlotGate("claude", HELD, answered=False)
+    held, free = capacity.reserve([account("main", week=70), account("spare", week=70)], silent)
+    assert capacity.record(held)["unanswered"] is True
+    assert "unanswered" not in capacity.record(free)
+    (known,) = capacity.reserve([account("main", week=70)], SlotGate("claude", HELD))
+    assert "unanswered" not in capacity.record(known)
+    assert not capacity.unreserved([held])[0].unanswered
 
 
 @pytest.mark.parametrize("five", [None, 0.0, 100.0])

@@ -225,7 +225,7 @@ def child_environment(home: Path, interpreter: Path) -> dict[str, str]:
         "HOME": str(home),
         "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
         "AGENTIHOOKS_PYTHON": str(interpreter),
-        "AGENTIHOOKS_MCP_TRANSPORT": "stdio",
+        "AGENTIHOOKS_MCP_SUPERVISOR": "none",
         **({brain_binding.VARIABLE: managed} if (managed := os.environ.get(brain_binding.VARIABLE)) else {}),
     }
 
@@ -247,6 +247,7 @@ def render(execution: filesystem.Execution, target: str) -> None:
 
 
 def materialize(attempt: Path, target: str) -> None:
+    from scripts.instruction_register import operator_rules
     from scripts.profiles import binding, browser, sources
     from scripts.profiles.render import _bundle, _chain, _features, _is_doc, _settings, claude_environment
     from scripts.swarm_v2 import broadcast_bridge
@@ -287,7 +288,7 @@ def materialize(attempt: Path, target: str) -> None:
     adapter.install_persona(dirs, names, bundle)
     home = adapter.home()
     persona = home / binding.PERSONAS[target]
-    _write(persona, binding.persona(_text(persona)))
+    _write(persona, binding.persona(operator_rules.lapsed(bundle).drop(_text(persona))))
     sources.write(
         home.parent / f"{target}.sources.json", sources.rows(bundle, dirs, _features("rules", _is_doc, bundle, dirs))
     )

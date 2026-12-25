@@ -209,14 +209,18 @@ on.
   master launch takes the same slot as if the session were not there. It runs
   in its own home, `$AGENTIHOOKS_HOME/claude-ai/<name>/claude`, where `<name>` is
   the agent name as an account slug (`s-251025` becomes `s_251025`, and
-  `pid_<pid>` with no agent name), built from its rendered profile and carrying
-  the slot's account. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
+  `pid_<pid>` with no agent name). That folder holds only the slot's account and
+  login files and a real `plans` folder; every other entry is a link to its rendered profile, or to
+  `~/.claude` without one, so a change there shows in the slot at once. A launch
+  from inside a slot or master login folder links to `~/.claude`, never to that
+  folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
   home, so the grant is never copied: every session on that login reads and
   writes one credential store, and a rotated refresh token never leaves a stale
   second copy behind. Whether native Claude serializes two refreshes that start
   at the same moment from different config homes is not yet proven live.
-  The rendered profile's `projects` and `sessions` folders are linked into
-  that home, so conversations are written into the profile's folders.
+  Conversations are written into the linked folders. A slot folder copied by an
+  older version is set aside beside the new one as `copy-<time>`, after its
+  session files moved to the linked folders.
 - **Refusal.** With no usable login the launch prints each login's reason and
   exits 3. Outside [front door masters](#front-door-masters) it never falls
   back to a quota token or bare Claude.
@@ -241,6 +245,7 @@ agentihooks claude login --master --list
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | Week left at or under which the first login in the order is skipped |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of slots read for stored logins |
 | `OPENBAO_URL`, `OPENBAO_TOKEN` | unset | When both are set, a slot whose home holds no login is offered from its OpenBao record |
+| `AGENTIHOOKS_SLOT_SMOKE_NOTIFY` | unset | Address that gets one inbox item when the live smoke test goes red. Set it and the reinstall sweep runs that test after each new commit on the launch files and each new Claude Code version; unset, it never runs by itself |
 
 The five hour and week usage comes from the same source as `--list`: the
 router cache and the quota snapshots of sessions on that login.
@@ -284,10 +289,10 @@ Every other launch follows the rules above.
 
 On a hive (`AGENTIHOOKS_SLOT_HIVE` set) the launch also takes one of that
 hive's account slots for the chosen login, as every routed launch does. A hive
-with no free slot or a failed admission ends the launch with an uncaught
-`Unavailable` error, `No account slot available` or `Account slot admission
-failed`. The `[agenti] account=` line has already printed and the route
-report already says `status=routed`. A swarm successor launched from a hive
+with no free slot or a failed admission ends the launch with exit 3 and
+`agentihooks: No account slot available` or `agentihooks: Account slot
+admission failed`. The `[agenti] account=` line has already printed; the route
+report is rewritten to `status=failed` with that reason. A swarm successor launched from a hive
 spoke passes its saved account as `--route` only while that account has a free
 worker seat, so a full saved account leaves the choice to the routing above;
 see [saved account on a hive launch](../pillars/hives.md#saved-account-on-a-hive-launch).
@@ -312,8 +317,25 @@ ls "$AGENTIHOOKS_HOME/claude-ai"
 ```
 
 The first shows which slots hold a login, their accounts, the master holding
-each and their usage. The second lists one home per standalone session name;
-removing a home only drops that session's rendered copy, never the login.
+each and their usage. The second lists one home per standalone session name.
+The hourly cleanup removes the home of an ended session once its conversations
+are in the main folder; the login stays in its slot. Inside such a session
+`python -m scripts.routing.login_folder_check` names every entry that is not
+the one of the main folder, or of the launch's profile render, and exits 1; the
+fresh session check `login-folder-current` reads the same.
+
+```bash
+./scripts/claude_slot_smoke.sh                    # live, real sessions in a throwaway home
+./scripts/claude_slot_smoke.sh --code ~/checkout  # the same against another checkout
+```
+
+The smoke test needs one stored login, two for the account step, and takes about
+twenty seconds of the smallest model. It checks that a slot session reads the
+main folder, that a restart from inside the slot and a quick engineer of a slot
+master do too, that settings saved in a slot land in the main folder, and that an
+old copied folder is set aside with its conversation resumable. It reaches the
+login through a link and never writes to `~/.claude`. Exit 0 is green, 1 red, 2
+could not run.
 
 ## Codex login
 

@@ -365,7 +365,8 @@ def test_selection_passes_exact_lines_before_generation_and_reloads_source_packa
 
     calls = []
 
-    def selected(filename, source, lines):
+    def selected(filename, source, lines, single):
+        assert single is False
         calls.append((filename, source, lines))
         return header + "observe()\ngenerated = True\n", ["selected"]
 
@@ -440,6 +441,15 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
     )
 
     def cli(args):
+        asked = []
+        monkeypatch.setitem(
+            run_selected.__globals__,
+            "selected_mutants",
+            lambda filename, source, lines, single: asked.append(single) or (source, ["m"]),
+        )
+        stream = __import__("io").StringIO()
+        runner.write_all_mutants_to_file(out=stream, source="x = 1\n", filename=Path("scripts/sample.py"))
+        assert asked == [mode != "reuse"]
         if mode == "reuse":
             assert runner.collect_or_load_stats(test_runner) is None
             assert seen == []
@@ -466,7 +476,7 @@ def test_selection_collects_one_stats_part_or_reuses_the_shared_stats(tmp_path, 
         raise SystemExit(7)
 
     runner.cli = cli
-    monkeypatch.setattr("scripts.ci_mutation.selection.collect_test_ids", lambda value, files: files)
+    monkeypatch.setattr("scripts.ci_mutation.selection.collect_test_ids", lambda value, files, workers: files)
     monkeypatch.setattr("scripts.ci_mutation.selection.run_stats_buckets", buckets)
     monkeypatch.setattr("scripts.ci_mutation.selection.stats_shards", bucket_split)
     monkeypatch.setitem(sys.modules, "mutmut", SimpleNamespace(__main__=runner))
@@ -1012,8 +1022,8 @@ def test_stats_shards_balance_by_duration_and_keep_xdist_groups_together(tmp_pat
     (tmp_path / ".test_durations").write_text(json.dumps(durations))
     assert stats_shards(tmp_path, files, 3) == [
         ["tests/test_a.py"],
-        ["tests/test_c.py"],
-        ["tests/test_b.py", "tests/test_d.py", "tests/test_e.py", "tests/test_f.py"],
+        ["tests/test_c.py", "tests/test_f.py"],
+        ["tests/test_b.py", "tests/test_d.py", "tests/test_e.py"],
     ]
     assert stats_shards(tmp_path, files, 1) == [files]
     assert stats_shards(tmp_path, files[:1], 8) == [["tests/test_a.py"]]
@@ -1181,8 +1191,8 @@ def test_statistics_parts_split_one_file_without_losing_new_parameter_cases(tmp_
         assert json.loads(output.read_text())["results"][0]["tests"]["sample"] == parts[index]
         assert config.source_paths == [Path("scripts")]
     assert parts == [
-        [f"{test}::test_slow"],
-        [f"{test}::test_middle", f"{test}::test_new[1]", f"{test}::test_new[2]", f"{test}::test_short"],
+        [f"{test}::test_middle", f"{test}::test_slow"],
+        [f"{test}::test_new[1]", f"{test}::test_new[2]", f"{test}::test_short"],
     ]
 
 

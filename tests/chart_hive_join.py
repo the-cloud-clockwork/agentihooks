@@ -32,8 +32,6 @@ def redis_env(values: dict, fullname: str) -> dict | None:
         return {"name": name, "valueFrom": {"secretKeyRef": dict(secret)}}
     if redis["url"]:
         return {"name": name, "value": redis["url"]}
-    if redis["enabled"]:
-        return {"name": name, "value": f"redis://{fullname}-redis:6379/0"}
     return None
 
 

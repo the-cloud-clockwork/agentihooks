@@ -38,8 +38,6 @@ def _herdr_live(name: str) -> Any:
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNamespace]:
     """An events swarm with one engineer started through next_name and start_execution on the root hive."""
-    import fakeredis
-
     from scripts.events import memory
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
@@ -48,11 +46,12 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNames
     from scripts.inbox.store import InboxStore
     from scripts.swarm import commands
     from scripts.swarm.store import EVENTS_ENGINE, AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(commands, "hive_id", lambda: HIVE)
     clock = Mock(return_value=1_000_000)
     bus: Any = memory.open_bus(BusConfig())
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     inbox = InboxStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, engine=EVENTS_ENGINE))

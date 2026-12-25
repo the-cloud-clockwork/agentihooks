@@ -3,20 +3,20 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-import fakeredis
 import pytest
 
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2.auth_context import LaunchAuthority, LaunchKey
 from scripts.swarm_v2.authority import TaskAuthority
 from scripts.swarm_v2.controller import Controller
+from tests.store_double import StoreDouble
 
 FIXTURE = Path(__file__).parent / "fixtures/swarm_v2/task-authority.json"
 
 
 def build(monkeypatch):
     inputs = json.loads(FIXTURE.read_text(encoding="utf-8"))
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(inputs["swarm"], "agentihooks", 2, 0))
     clock = [inputs["clock_ms"]]
     monkeypatch.setattr("time.time", lambda: clock[0] / 1000)

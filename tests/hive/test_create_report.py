@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 NOW = 1_800_000_000
-STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ hive create swarm-hive-009: step (\d): stub (\d) done\n")
+STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ hive create hive-jk92: step (\d): stub (\d) done\n")
 CHILD = """
 import sys
 from scripts.hive import create
@@ -34,7 +34,7 @@ def stub(n):
 create.STEPS = tuple((f"step {n}", stub(n)) for n in range(3))
 create._placing = lambda tools: None
 create._signer_path = lambda environ: ""
-create._start = lambda tools, options: {"name": "swarm-hive-009"}
+create._start = lambda tools, options: {"name": "hive-jk92"}
 create.create(create.Tools(None, None, {}, "root", "redis://"), create.Options(dry_run=True))
 """
 
@@ -81,9 +81,9 @@ def test_each_step_line_reaches_a_pipe_before_the_next_step_is_released() -> Non
 def test_the_report_stamps_the_line_with_its_utc_time_and_flushes_it() -> None:
     held = Flushes()
     with mock.patch.object(sys, "stdout", held):
-        create.report("hive create swarm-hive-009: invite: invited", clock=lambda: NOW)
+        create.report("hive create hive-jk92: invite: invited", clock=lambda: NOW)
 
-    assert held.flushed == ["2027-01-15T08:00:00Z hive create swarm-hive-009: invite: invited\n"]
+    assert held.flushed == ["2027-01-15T08:00:00Z hive create hive-jk92: invite: invited\n"]
 
 
 def test_the_report_reads_the_clock_when_it_writes(capsys: pytest.CaptureFixture[str]) -> None:

@@ -176,7 +176,6 @@ CRITICAL_STEPS = frozenset(
         "run window",
         "size pass",
         "grouping release",
-        "dispatcher group",
         "rank pass",
         "bottleneck remedy",
         "master down",

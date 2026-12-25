@@ -7,7 +7,7 @@ import pytest
 from scripts.gates import log as gate_log
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, dispatcher, grouping, metrics, priority_sweep
+from scripts.swarm import capacity, dispatcher, metrics, priority_sweep
 from scripts.swarm.ledger_client import LedgerRefused
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 
@@ -72,9 +72,9 @@ def rank_pass(slug: str, config: Any, store: Any, ledger: Any, doc: dict[str, An
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 
@@ -152,7 +152,7 @@ def test_leverage_order_breaks_ties_by_the_bottleneck_lane_then_the_focus():
         task("w", phase="", depends_on=["x", "y", "z"]),
         task("v", phase="", depends_on=["x", "y", "z"]),
     ]
-    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}, {"id": "f2", "verb": "freeze", "target": "tasks/x"}]
+    focus = [{"id": "f1", "verb": "focus", "target": "tasks/z"}]
     found = doc(tasks, phases=[], freezes=focus)
     assert dispatcher.ordered(found, "ci", dispatcher.leverage(found)) == ["y", "z", "x", "w", "v"]
     assert dispatcher.ordered(found, "engineering", dispatcher.leverage(found)) == ["z", "x", "y", "w", "v"]
@@ -308,18 +308,21 @@ def test_focus_weight_below_the_cap_still_leads_with_the_focused_task():
     assert order["open-hot"] < order["open-plain"]
 
 
-def focus_split(holders=1):
+def focus_split(holders: int = 1) -> dict[str, Any]:
     tasks = [task(f"c{i}", phase="", state="claimed", kind="hot") for i in range(holders)]
     tasks += [task("a", phase=""), task("h", phase="", kind="hot")]
     tasks += [task("a2", phase="", depends_on=["a"]), task("h2", phase="", depends_on=["h"])]
-    return doc(tasks, phases=[], freezes=[{"verb": "focus", "target": "kind:hot"}])
+    return doc(tasks, phases=[], freezes=[{"verb": "focus", "target": "kind:hot", "by": "operator"}])
 
 
 def focused_plan() -> dict[str, Any]:
     """Two open plan tasks, each unblocking one engineer task, with the second plan task focused ahead of the first."""
     tasks = [task("p1", phase="", lane="plan"), task("p2", phase="", lane="plan")]
     tasks += [task("q1", phase="", depends_on=["p1"]), task("q2", phase="", depends_on=["p2"])]
-    focus = [{"verb": "focus", "target": "tasks/p2"}, {"verb": "focus", "target": "tasks/p1"}]
+    focus = [
+        {"verb": "focus", "target": "tasks/p2", "by": "operator"},
+        {"verb": "focus", "target": "tasks/p1", "by": "operator"},
+    ]
     return doc(tasks, phases=[], freezes=focus)
 
 
@@ -327,7 +330,7 @@ def held_plan() -> dict[str, Any]:
     """The focused plan work with a claimed focused plan task that fills a plan lane share of one."""
     found = focused_plan()
     found["tasks"].append(task("p0", phase="", lane="plan", state="claimed"))
-    found["freezes"].append({"verb": "focus", "target": "tasks/p0"})
+    found["freezes"].append({"verb": "focus", "target": "tasks/p0", "by": "operator"})
     return found
 
 
@@ -448,7 +451,7 @@ def test_at_delegate_the_queue_holds_only_focused_work_at_any_focus_weight(
     head: list[str],
 ) -> None:
     config = store.update(SLUG, autonomy="delegate", **fields)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": seats}))
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": seats, "autoscale": {}}))
     ledger = Ledger()
     rank_pass(SLUG, config, store, ledger, found(), NOW)
     assert [comment[0] for comment in ledger.comments] == head
@@ -574,7 +577,9 @@ def test_the_rank_pass_holds_tasks_the_applied_check_refuses(store, home, shippe
     assert [a for a in actions if "head of" in a] == [] and ledger.comments == []
 
 
-def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comment_per_change(store, home, shipped):
+def test_the_queue_head_follows_claims_operator_ranks_and_waits_with_one_comment_per_change(
+    store: RedisStore, home: Any, shipped: list[Any]
+) -> None:
     store.update(SLUG, autonomy="full", max_eng=2)
     tasks = [*deep_and_wide(), task("w1", phase="", depends_on=["l1"])]
     found = doc(tasks, phases=[])
@@ -597,7 +602,7 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
         ledger.comments[0][1]
         == f"The dispatcher moved this task out of the head of the eng claim queue: {OUTRANKED_BY_TWO}."
     )
-    found["freezes"] = [{"verb": "freeze", "target": "tasks/s"}]
+    tasks[1]["depends_on"] = ["h1"]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW + 180_000)
     unready = "it is no longer a claimable task in focus"
@@ -605,9 +610,10 @@ def test_the_queue_head_follows_claims_operator_ranks_and_freezes_with_one_comme
     assert ledger.ranks == []
 
 
-def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store, home, shipped):
+def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store: RedisStore, home: Any, shipped: Any) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=4, max_ci=1)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 1, "ci": 1, "plan": 0}}))
+    decision = {"effective": {"eng": 1, "ci": 1, "plan": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
     tasks = [*ladder(), task("k", lane="ci"), task("j", lane="ci", depends_on=["k"])]
     ledger = Ledger()
     rank_pass(SLUG, store.config(SLUG), store, ledger, doc(tasks), NOW)
@@ -618,11 +624,12 @@ def test_the_queue_head_takes_the_seats_quota_leaves_each_lane(store, home, ship
     assert json.loads(store.redis.get(store.key(SLUG, "dispatch-head"))) == {"eng": ["a"], "ci": ["k"], "plan": []}
 
 
-def test_a_lane_with_no_seats_keeps_its_head_and_writes_nothing(store, home, shipped):
+def test_a_lane_with_no_seats_keeps_its_head_and_writes_nothing(store: RedisStore, home: Any, shipped: Any) -> None:
     store.update(SLUG, autonomy="delegate", max_eng=2)
     found = doc(ladder())
     rank_pass(SLUG, store.config(SLUG), store, Ledger(), found, NOW)
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 0, "ci": 0, "plan": 0}}))
+    decision = {"effective": {"eng": 0, "ci": 0, "plan": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
     ledger = Ledger()
     assert rank_pass(SLUG, store.config(SLUG), store, ledger, found, NOW + 60_000) == []
     assert ledger.comments == []
@@ -680,10 +687,40 @@ def test_a_head_task_whose_waiters_finish_leaves_the_head_naming_no_open_work(st
     assert json.loads(store.redis.get(store.key(SLUG, "dispatch-head")))["eng"] == ["b"]
 
 
-def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision():
+def test_the_default_caps_are_the_lane_maximums_without_a_quota_decision() -> None:
     config = SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=3, max_plan=2)
     assert capacity.caps({}, config) == {"eng": 5, "ci": 3, "plan": 2, "review": 0}
-    assert capacity.caps({"effective": {"eng": 1}}, config) == {"eng": 1}
+    assert capacity.caps({"effective": {"eng": 1}, "autoscale": {}}, config) == {"eng": 1}
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+@pytest.mark.parametrize(
+    ("scaling", "decision"),
+    [
+        ("manual", {"effective": {"eng": 1}, "autoscale": {}}),
+        ("manual", {"effective": {"eng": 1}}),
+        ("auto", {"effective": {"eng": 1}}),
+    ],
+    ids=["automatic decision under manual", "manual decision under manual", "manual decision under automatic"],
+)
+def test_the_configured_caps_are_in_force_over_a_decision_of_another_mode_and_over_any_under_manual(
+    scaling: str, decision: dict[str, Any]
+) -> None:
+    config = SwarmConfig(SLUG, "/repo", max_eng=5, max_ci=3, max_plan=2, scaling=scaling)
+    assert capacity.caps(decision, config) == {"eng": 5, "ci": 3, "plan": 2, "review": 0}
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_the_manual_queue_head_takes_the_configured_caps_and_the_plan_seat_of_claimable_plan_work(
+    store: RedisStore, home: Any, shipped: Any
+) -> None:
+    config = store.update(SLUG, autonomy="delegate", scaling="manual", max_eng=2, max_plan=0)
+    decision = {"effective": {"eng": 1, "ci": 0, "plan": 0, "review": 0}, "autoscale": {}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(decision))
+    tasks = [*ladder(), task("p", lane="plan"), task("q", lane="plan", depends_on=["p"])]
+    rank_pass(SLUG, config, store, Ledger(), doc(tasks), NOW)
+    head = json.loads(store.redis.get(store.key(SLUG, "dispatch-head")))
+    assert head == {"eng": ["a", "b"], "ci": [], "plan": ["p"], "review": []}
 
 
 def test_a_rank_decision_takes_no_step_until_it_is_applied(store, home, shipped):
@@ -897,7 +934,7 @@ def held_fix_chain(freezes=()):
     return doc(tasks, phases=phases, freezes=list(freezes), _meta={"stamps": stamps})
 
 
-FOCUS = [{"verb": "focus", "target": "phases/p1"}]
+FOCUS = [{"verb": "focus", "target": "phases/p1", "by": "operator"}]
 
 
 def test_the_critical_chain_counts_only_work_no_focus_holds_unless_the_fix_phase_exempts_it():
@@ -989,6 +1026,104 @@ def test_the_claim_key_positions_the_doctor_fix_chain_before_watched_work(store)
     assert key(known["g"])[1] < key(known["b"])[1]
 
 
+def _claim_order_fixture() -> dict[str, Any]:
+    tasks = [
+        task("a", phase="", state="done"),
+        task("urgent1", phase="", rank="urgent", depends_on=["a"]),
+        task("ranked1", phase="", rank="high", depends_on=["a"]),
+        task("focus1", phase="p1", depends_on=["a"]),
+        task("followup1", phase="", follow_up=True, depends_on=["a"]),
+        task("plain1", phase="", depends_on=["a"]),
+        task("plain2", phase="", depends_on=["a"]),
+    ]
+    found = doc(
+        tasks,
+        phases=[{"id": "p1", "depends_on": []}],
+        freezes=[{"verb": "focus", "target": "phases/p1", "by": "operator"}],
+        _meta={"stamps": {"tasks/ranked1/rank": {"by": "operator"}}},
+    )
+    return found
+
+
+@pytest.mark.feature("quota-step-claim-order-once-per-document")
+def test_the_claim_order_sets_are_each_computed_once_and_the_order_is_unchanged(store, monkeypatch):
+    found = _claim_order_fixture()
+    config = store.update(SLUG, autonomy="delegate")
+    fix = dispatcher.freeze.fix_phase(config)
+    known = {t["id"]: t for t in found["tasks"]}
+    ids = [task_id for task_id in known if task_id != "a"]
+
+    back_ref = dispatcher.claim_order.deferred(found)
+    fixed_ref = dispatcher._banded(found)
+    guard_ref = dispatcher.guarded(found, fix)
+    lined_ref = dispatcher.queue(found, fix)
+    position_ref = {task_id: index for index, task_id in enumerate(lined_ref)}
+    expected = sorted(
+        ids,
+        key=lambda task_id: (
+            dispatcher._band(known[task_id], fixed_ref, guard_ref, back_ref),
+            position_ref.get(task_id, len(lined_ref)),
+        ),
+    )
+
+    counts = {"banded": 0, "guarded": 0, "deferred": 0}
+    real_banded, real_guarded, real_deferred = dispatcher._banded, dispatcher.guarded, dispatcher.claim_order.deferred
+
+    def counted_banded(*args, **kwargs):
+        counts["banded"] += 1
+        return real_banded(*args, **kwargs)
+
+    def counted_guarded(*args, **kwargs):
+        counts["guarded"] += 1
+        return real_guarded(*args, **kwargs)
+
+    def counted_deferred(*args, **kwargs):
+        counts["deferred"] += 1
+        return real_deferred(*args, **kwargs)
+
+    monkeypatch.setattr(dispatcher, "_banded", counted_banded)
+    monkeypatch.setattr(dispatcher, "guarded", counted_guarded)
+    monkeypatch.setattr(dispatcher.claim_order, "deferred", counted_deferred)
+
+    key = dispatcher.claim_key(config, found)
+    order = sorted(ids, key=lambda task_id: key(known[task_id]))
+
+    assert order == expected
+    assert counts == {"banded": 1, "guarded": 1, "deferred": 1}
+
+
+@pytest.mark.feature("quota-step-claim-order-once-per-document")
+def test_a_rank_pass_computes_the_claim_order_sets_once_and_lines_the_queue_by_the_focus_weight(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = store.update(SLUG, autonomy="delegate", focus_weight=30)
+    found = dispatcher.rank_gather(SLUG, config, store, _claim_order_fixture(), NOW)
+    calls: list[str] = []
+    weights: list[int | None] = []
+    banded, deferred, queue = dispatcher._banded, dispatcher.claim_order.deferred, dispatcher.queue
+
+    def counted_banded(*args: Any) -> set[str]:
+        calls.append("banded")
+        return banded(*args)
+
+    def counted_deferred(*args: Any) -> set[str]:
+        calls.append("deferred")
+        return deferred(*args)
+
+    def weighed_queue(doc: dict[str, Any], fix: str, caps: Any, weight: int | None = None, **sets: Any) -> list[str]:
+        weights.append(weight)
+        return queue(doc, fix, caps, 50 if weight is None else weight, **sets)
+
+    monkeypatch.setattr(dispatcher, "_banded", counted_banded)
+    monkeypatch.setattr(dispatcher.claim_order, "deferred", counted_deferred)
+    monkeypatch.setattr(dispatcher, "queue", weighed_queue)
+
+    dispatcher.rank_plan(found)
+
+    assert sorted(calls) == ["banded", "deferred"]
+    assert weights == [30]
+
+
 def test_a_master_urgent_fix_phase_leaf_outside_the_focus_gets_no_rank_write_and_no_head_comment(store, home, shipped):
     from scripts.doctor import loop, priming
 
@@ -1071,31 +1206,6 @@ def test_below_delegate_an_own_rank_is_never_lowered(store, home, shipped):
     assert [a.split(":")[0] for a in actions] == [f"proposed rank high for task {t} to the master" for t in "pbq"]
 
 
-def test_grouping_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
-    calls = []
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: calls.append(a) or ["grouped tasks b under a"])
-    config = store.config(SLUG)
-    found = doc([task("a")])
-    assert dispatcher.group(SLUG, config, store, "L", found, NOW) == ["grouped tasks b under a"]
-    assert calls == [(SLUG, config, store, "L", found)]
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["gate"], row["tool"], row["reason"], row["task"]) == (
-        "dispatcher",
-        "grouping",
-        "grouped tasks b under a",
-        "",
-    )
-    assert [(r["rule"], r["action"]) for r in shipped[0][1]] == [("grouping", "grouped tasks b under a")]
-
-
-def test_a_refused_grouping_is_returned_but_not_logged_as_an_action(store, home, shipped, monkeypatch):
-    skipped = "skipped grouping under task a: the ledger refused its write"
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: [skipped, "grouped tasks d under c"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [skipped, "grouped tasks d under c"]
-    assert [r["reason"] for r in gate_log.recent(SLUG, None, home)] == ["grouped tasks d under c"]
-    assert [r["action"] for r in shipped[0][1]] == ["grouped tasks d under c"]
-
-
 def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shipped, monkeypatch):
     calls = []
     monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: calls.append(a) or ["cleared one"])
@@ -1106,10 +1216,10 @@ def test_the_priority_sweep_runs_unchanged_and_logs_its_actions(store, home, shi
 
 
 def test_a_failed_metrics_write_is_reported_as_an_action(store, home, monkeypatch):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped"])
+    monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: ["cleared one"])
     monkeypatch.setattr(metrics, "record", lambda table, rows, now_ms: ["metrics outbox failed: boom"])
-    assert dispatcher.group(SLUG, store.config(SLUG), store, "L", doc([]), NOW) == [
-        "grouped",
+    assert dispatcher.priorities(store, SLUG, doc([]), "L", "V", NOW) == [
+        "cleared one",
         "metrics outbox failed: boom",
     ]
 
@@ -1122,7 +1232,7 @@ def test_the_tick_runs_the_dispatcher_steps(monkeypatch: pytest.MonkeyPatch) -> 
     from scripts.tick.steps import place, report, tasks
 
     source = inspect.getsource(tick.tick) + inspect.getsource(tasks) + inspect.getsource(place)
-    assert "grouping.group_pass" not in source and "dispatcher.group" in source
+    assert "dispatcher.group" not in source
     placing = [step.name for step in engine.group_steps(place.PLACEMENT)]
     assert "rank pass" in placing
     steps = inspect.getsource(report)
@@ -1174,17 +1284,6 @@ def test_the_dispatch_row_carries_the_task_path_or_empty_strings():
     )
 
 
-@pytest.mark.parametrize(
-    ("autonomy", "mode"), [("delegate", "apply"), ("full", "apply"), ("assist", "propose"), ("manual", "propose")]
-)
-def test_grouping_rows_name_the_mode_its_autonomy_gives(store, home, shipped, monkeypatch, autonomy, mode):
-    monkeypatch.setattr(grouping, "group_pass", lambda *a: ["grouped tasks b under a"])
-    dispatcher.group(SLUG, store.update(SLUG, autonomy=autonomy), store, "L", doc([]), NOW)
-    (row,) = gate_log.recent(SLUG, None, home)
-    assert (row["kind"], row["at"]) == (mode, NOW)
-    assert [(r["mode"], r["ts_ms"]) for r in shipped[0][1]] == [(mode, NOW)]
-
-
 def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, home, shipped, monkeypatch):
     monkeypatch.setattr(priority_sweep, "priority_pass", lambda *a: ["cleared one", "cleared two"])
     dispatcher.priorities(store, SLUG, doc([]), "L", "V", NOW)
@@ -1196,15 +1295,13 @@ def test_priority_sweep_rows_carry_each_cleared_text_and_the_tick_time(store, ho
 
 
 def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     seen = []
-    monkeypatch.setattr(dispatcher, "group", lambda *a: seen.append(("group", a[-1])) or [])
 
     def rank_gather(*args, **named):
         seen.append(("rank", args[4]))
@@ -1213,7 +1310,7 @@ def test_the_tick_hands_its_clock_to_the_dispatcher_steps(monkeypatch):
     monkeypatch.setattr(dispatcher, "rank_gather", rank_gather)
     with pytest.raises(SwarmError, match="gathered"):
         tick.tick(SLUG, saved, FakeLedger([{"id": "a"}]), FakeRuntime(), now_ms=4_321)
-    assert seen == [("group", 4_321), ("rank", 4_321)]
+    assert seen == [("rank", 4_321)]
 
 
 @pytest.mark.parametrize("author", [MASTER_NAME, "swarm", "operator", dispatcher.AUTHOR])

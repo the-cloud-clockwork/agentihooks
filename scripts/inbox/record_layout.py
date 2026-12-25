@@ -17,10 +17,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Protocol, cast
 
-from redis.exceptions import ResponseError
-
 from scripts.events.record_names import HEADS, PARTS, bucket_of, token
 from scripts.inbox.records import key_of
+from scripts.storage.errors import StoreRefused
 
 STRING, HASH, LIST, SET, ZSET, STREAM, NONE = "string", "hash", "list", "set", "zset", "stream", "none"
 WRONG_TYPE = "WRONGTYPE Operation against a key holding the wrong kind of value"
@@ -35,6 +34,7 @@ BUCKETS = 256
 LONGEST_TOKEN = 120
 DROPPED_AT_ONCE = 100
 READ_WHOLE = 1000
+REWRITTEN_KEPT = 64
 
 
 class Source(Protocol):
@@ -224,16 +224,24 @@ class Table:
 
 
 class Items:
-    """The elements of a list or stream in order."""
+    """The elements of a list or stream in order.
+
+    While its head names the same edition, an element of a split one never got another value, except the elements the
+    head names as rewritten, in order. A name that may be used for another element begins a new edition. An older
+    release leaves the edition out of the heads it writes, so the next change begins one."""
 
     def __init__(self, source: Source, key: str, state: Mapping[str, Any]) -> None:
         self.source, self.key = source, key
         self.inline: list[Any] | None = [*state["v"]] if "v" in state else None
         self.first, self.after = int(state.get("a", 0)), int(state.get("z", 0))
         self.parts = Parts(source, key, state["g"]) if self.inline is None else None
+        self.edition, *self.rewritten = cast(list[str], state.get("e") or [""])
 
     def __len__(self) -> int:
         return len(self.inline) if self.inline is not None else self.after - self.first
+
+    def _new_edition(self) -> None:
+        self.edition, self.rewritten = secrets.token_hex(4), []
 
     def cut(self, start: int, stop: int) -> list[Any]:
         """The elements from start up to stop, both counted from the first. Many of them are read in one listing, which
@@ -241,9 +249,9 @@ class Items:
         start, stop = max(start, 0), min(stop, len(self))
         if self.parts is None:
             return (self.inline or [])[start:stop]
-        if stop - start > max(READ_WHOLE, len(self) // 2):
-            self.parts.load_all()
         names = [f"{self.first + index}" for index in range(start, stop)]
+        if len(self.parts.missing(names)) > max(READ_WHOLE, len(self) // 2):
+            self.parts.load_all()
         self.parts.load(names)
         return [self.parts.held.get(name) for name in names]
 
@@ -259,6 +267,7 @@ class Items:
         if self.inline is not None:
             self.inline = [*values, *self.inline]
             return self._split_if_large()
+        self._new_edition()
         self.first -= len(values)
         for offset, value in enumerate(values):
             cast(Parts, self.parts).write(f"{self.first + offset}", value)
@@ -268,6 +277,9 @@ class Items:
             self.inline[index] = value
             return self._split_if_large()
         cast(Parts, self.parts).write(f"{self.first + index}", value)
+        self.rewritten.append(f"{self.first + index}")
+        if len(self.rewritten) > REWRITTEN_KEPT:
+            self._new_edition()
 
     def keep(self, start: int, stop: int) -> None:
         """Leave only the elements from start up to stop. Few dropped parts go now, many are left for the sweep."""
@@ -276,6 +288,8 @@ class Items:
             self.inline = (self.inline or [])[start:stop]
             return
         first, after = self.first + start, self.first + max(stop, start)
+        if after < self.after:
+            self._new_edition()
         dropped = [*range(self.first, first), *range(after, self.after)]
         for index in dropped if len(dropped) <= DROPPED_AT_ONCE else ():
             self.parts.write(f"{index}", None)
@@ -296,7 +310,9 @@ class Items:
     def state(self) -> dict[str, Any]:
         if self.parts is None:
             return {"v": self.inline}
-        return {"g": self.parts.generation, "a": self.first, "z": self.after}
+        if not self.edition:
+            self._new_edition()
+        return {"g": self.parts.generation, "a": self.first, "z": self.after, "e": [self.edition, *self.rewritten]}
 
 
 class Text:
@@ -363,7 +379,7 @@ class View:
     def entry(self, key: str) -> Entry:
         if key not in self.entries:
             if self.bucket and bucket_of(key) != self.bucket:
-                raise ResponseError(TWO_BUCKETS)
+                raise StoreRefused(TWO_BUCKETS)
             self.entries[key] = self._read(key)
         return self.entries[key]
 
@@ -378,7 +394,7 @@ class View:
         """The body under key, None when there is none; a key of another type is refused."""
         entry = self.entry(key)
         if entry.kind not in (NONE, kind):
-            raise ResponseError(WRONG_TYPE)
+            raise StoreRefused(WRONG_TYPE)
         return entry.body
 
     def opened(self, key: str, kind: str) -> Any:

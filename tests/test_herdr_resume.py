@@ -13,15 +13,71 @@ PLACEHOLDER = ["echo", "agentihooks", "swarm", "rig", "reopens", NAME]
 
 
 class Recorder:
-    def __init__(self, returncode=0, stdout="", raises=None):
+    def __init__(self, returncode=0, stdout="", raises=None, server='{"version":"0.9.5"}'):
         self.calls = []
-        self.returncode, self.stdout, self.raises = returncode, stdout, raises
+        self.asked = []
+        self.returncode, self.stdout, self.raises, self.server = returncode, stdout, raises, server
 
     def __call__(self, command, **kwargs):
+        if command[1] == "status":
+            self.asked.append((command, kwargs))
+            return subprocess.CompletedProcess(command, 0, self.server, "")
         self.calls.append((command, kwargs))
         if self.raises is not None:
             raise self.raises
         return subprocess.CompletedProcess(command, self.returncode, self.stdout, "")
+
+
+class Herdr095:
+    """Answers as a herdr 0.9.5 client does: refuses a command until its server detected the agent, wants a rising
+    sequence, and gets an ok that keeps nothing from a server older than 0.9.2."""
+
+    REFUSAL = '{"error":{"code":"resume_not_accepted","message":"resume_argv requires the reporter to hold the pane"}}'
+
+    def __init__(self, server: str = "0.9.5", undetected: int = 0) -> None:
+        self.server, self.undetected = server, undetected
+        self.sequences: list[int] = []
+        self.commands: list[list[str]] = []
+        self.sessions: list[str] = []
+        self.pauses: list[float] = []
+
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[1:] == ["status", "server", "--json"]:
+            return subprocess.CompletedProcess(command, 0, f'{{"running":true,"version":"{self.server}"}}', "")
+        self.sequences.append(int(command[command.index("--seq") + 1]))
+        if "--" not in command:
+            self.sessions.append(command[command.index("--agent-session-id") + 1])
+        elif self.server == "0.9.5":
+            if len(self.sequences) <= self.undetected:
+                return subprocess.CompletedProcess(command, 1, self.REFUSAL, "")
+            self.commands.append(command[command.index("--") + 1 :])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+class Herdr091:
+    """Answers report-agent-session as herdr 0.9.1 does: refuses every option it does not know, two dashes included,
+    and keeps a session only under its own source."""
+
+    KNOWN = {"--source", "--agent", "--seq", "--agent-session-id", "--agent-session-path", "--session-start-source"}
+
+    def __init__(self) -> None:
+        self.reports: list[list[str]] = []
+        self.kept: list[dict[str, str]] = []
+
+    def __call__(self, command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.reports.append(command)
+        given: dict[str, str] = {}
+        args = iter(command[3:])
+        for arg in args:
+            if not arg.startswith("-"):
+                given["pane"] = arg
+            elif arg in self.KNOWN:
+                given[arg] = next(args)
+            else:
+                return subprocess.CompletedProcess(command, 2, "", f"unknown option: {arg}\n")
+        if given["--source"] == f"herdr:{given['--agent']}" and given.get("--agent-session-id"):
+            self.kept.append(given)
+        return subprocess.CompletedProcess(command, 0, "", "")
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -29,7 +85,8 @@ def test_a_routed_claude_pane_resumes_through_the_router():
     assert herdr_resume.resume_argv(ROUTED, SESSION, "claude") == [
         "agentihooks",
         "claude",
-        "--agentihooks-fallback-bare",
+        "--route",
+        "work",
         "--resume",
         SESSION,
     ]
@@ -53,6 +110,8 @@ def test_a_routed_codex_pane_resumes_through_the_router():
         "CODEX_HOME=/home/u/.codex",
         "agentihooks",
         "codex",
+        "--route",
+        "work",
         "resume",
         SESSION,
     ]
@@ -148,7 +207,13 @@ def test_a_swarm_codex_pane_reports_its_placeholder_as_codex():
 @pytest.mark.feature("herdr-native-resume")
 @pytest.mark.parametrize("marker", ["AH_ROUTE_API", "AH_ROUTE_INTERACTIVE_work"])
 def test_a_session_the_router_sent_to_the_api_or_a_login_resumes_through_it(marker):
-    assert (herdr_resume.resume_argv({**PANE, marker: "1"}, SESSION, "claude") or [""])[0] == "agentihooks"
+    assert herdr_resume.resume_argv({**PANE, marker: "1"}, SESSION, "claude") == [
+        "agentihooks",
+        "claude",
+        "--agentihooks-fallback-bare",
+        "--resume",
+        SESSION,
+    ]
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -178,8 +243,10 @@ def test_the_report_hands_herdr_the_routed_command_for_this_pane():
     assert command[:5] == ["/opt/herdr", "pane", "report-agent-session", "w6:p5", "--source"]
     assert command[5:8] == ["agentihooks", "--agent", "claude"]
     assert command[8] == "--seq" and command[9].isdigit()
-    assert command[10:] == ["--", "agentihooks", "claude", "--agentihooks-fallback-bare", "--resume", SESSION]
-    assert kwargs == {"capture_output": True, "text": True, "timeout": herdr_resume.TIMEOUT_S}
+    assert command[10:] == ["--", "agentihooks", "claude", "--route", "work", "--resume", SESSION]
+    options = {"capture_output": True, "text": True, "timeout": herdr_resume.TIMEOUT_S}
+    assert kwargs == options
+    assert run.asked == [(["/opt/herdr", "status", "server", "--json"], options)]
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -188,7 +255,7 @@ def test_a_codex_session_reports_as_codex():
     environ = {**PANE, "AH_CX_TOKEN_work": "x", "AGENTIHOOKS_TARGET": "codex"}
     assert herdr_resume.report({"session_id": SESSION}, environ, run) is True
     assert run.calls[0][0][7] == "codex"
-    assert run.calls[0][0][-4:] == ["agentihooks", "codex", "resume", SESSION]
+    assert run.calls[0][0][-6:] == ["agentihooks", "codex", "--route", "work", "resume", SESSION]
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -203,8 +270,8 @@ def test_an_unrouted_session_never_calls_herdr():
     "run, error",
     [
         (
-            Recorder(returncode=1, stdout=' {"error":{"code":"resume_not_accepted"}} '),
-            '{"error":{"code":"resume_not_accepted"}}',
+            Recorder(returncode=1, stdout=' {"error":{"code":"pane_not_found"}} '),
+            '{"error":{"code":"pane_not_found"}}',
         ),
         (Recorder(returncode=1, stdout="x" * 300), "x" * 200),
         (Recorder(raises=OSError("gone")), "OSError"),
@@ -216,6 +283,130 @@ def test_a_refused_or_failed_report_is_logged_and_dropped(monkeypatch, run, erro
     monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append((message, data)))
     assert herdr_resume.report({"session_id": SESSION}, ROUTED, run) is False
     assert logged == [(herdr_resume.FAILED, {"error": error})]
+    assert len(run.calls) == 1
+    assert run.asked == []
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize("environ", [ROUTED, SWARM])
+def test_a_command_is_offered_again_until_herdr_sees_the_agent(environ: dict[str, str]) -> None:
+    herdr = Herdr095(undetected=2)
+    assert herdr_resume.report({"session_id": SESSION}, environ, herdr, herdr.pauses.append) is True
+    assert herdr.commands == [herdr_resume.resume_argv(environ, SESSION, "claude")]
+    assert herdr.sequences == sorted(set(herdr.sequences)) and len(herdr.sequences) == 3
+    assert herdr.pauses == [herdr_resume.RETRY_S] * 2
+    assert herdr.sessions == []
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_a_pane_herdr_never_sees_an_agent_in_is_given_up_and_logged(monkeypatch: pytest.MonkeyPatch) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append((message, data)))
+    herdr = Herdr095(undetected=1000)
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, herdr, herdr.pauses.append) is False
+    assert len(herdr.sequences) == herdr_resume.TRIES
+    assert logged == [(herdr_resume.FAILED, {"error": Herdr095.REFUSAL})]
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_an_old_server_under_a_new_client_keeps_the_session_id() -> None:
+    herdr = Herdr095(server="0.9.1")
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, herdr) is True
+    assert herdr.commands == []
+    assert herdr.sessions == [SESSION]
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_an_old_server_under_a_new_client_never_gets_a_swarm_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append(data))
+    herdr = Herdr095(server="0.9.1")
+    assert herdr_resume.report({"session_id": SESSION}, SWARM, herdr) is False
+    assert herdr.sessions == []
+    assert logged == [{"error": herdr_resume.NO_COMMAND}]
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize("server", ["", "null", "{}", '{"version":null}', '{"version":"next"}', '{"version":"0.9.2"}'])
+def test_a_server_that_names_no_older_version_keeps_the_command(server: str) -> None:
+    run = Recorder(server=server)
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, run) is True
+    assert len(run.calls) == 1
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize("error", [OSError("gone"), subprocess.TimeoutExpired("herdr", 3)])
+def test_a_server_that_cannot_be_asked_keeps_the_command(error: Exception) -> None:
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if command[1] == "status":
+            raise error
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, run) is True
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize(
+    ("environ", "target"),
+    [
+        (ROUTED, "claude"),
+        ({**PANE, "AH_CX_TOKEN_work": "x", "AGENTIHOOKS_TARGET": "codex"}, "codex"),
+    ],
+)
+def test_a_herdr_that_takes_no_command_keeps_the_session_id(
+    monkeypatch: pytest.MonkeyPatch, environ: dict[str, str], target: str
+) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append(data))
+    herdr = Herdr091()
+    assert herdr_resume.report({"session_id": SESSION, "source": "clear"}, environ, herdr) is True
+    (kept,) = herdr.kept
+    assert kept.pop("--seq").isdigit()
+    assert kept == {
+        "pane": "w6:p5",
+        "--source": f"herdr:{target}",
+        "--agent": target,
+        "--agent-session-id": SESSION,
+        "--session-start-source": "clear",
+    }
+    assert logged == []
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize("payload", [{}, {"source": ""}, {"source": 7}])
+def test_a_start_without_a_source_names_none(payload: dict[str, object]) -> None:
+    herdr = Herdr091()
+    assert herdr_resume.report({"session_id": SESSION, **payload}, ROUTED, herdr) is True
+    assert "--session-start-source" not in herdr.reports[-1]
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_a_swarm_pane_never_leaves_its_session_id_with_herdr(monkeypatch: pytest.MonkeyPatch) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append(data))
+    herdr = Herdr091()
+    assert herdr_resume.report({"session_id": SESSION}, {**SWARM, "AH_CC_TOKEN_work": "x"}, herdr) is False
+    assert len(herdr.reports) == 1
+    assert herdr.kept == []
+    assert logged == [{"error": "unknown option: --"}]
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_a_command_herdr_refuses_for_another_reason_is_not_reported_again() -> None:
+    run = Recorder(returncode=1, stdout='{"error":{"code":"invalid_resume_argv"}}')
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, run) is False
+    assert len(run.calls) == 1
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_a_session_id_herdr_refuses_too_is_logged_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append((message, data)))
+    run = Recorder(returncode=2, stdout="unknown option: --")
+    assert herdr_resume.report({"session_id": SESSION}, ROUTED, run) is False
+    assert len(run.calls) == 2
+    assert all(kwargs["timeout"] == herdr_resume.TIMEOUT_S for _, kwargs in run.calls)
+    assert logged == [(herdr_resume.FAILED, {"error": "unknown option: --"})]
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -233,7 +424,9 @@ def test_the_kick_detaches_the_report(monkeypatch):
     ((func, args, kwargs),) = jobs
     assert func is herdr_resume.report
     assert args == ({"session_id": SESSION}, ROUTED)
-    assert kwargs == {"timeout_sec": 10, "task_name": "herdr-resume-report"}
+    assert kwargs == {"timeout_sec": 90, "task_name": "herdr-resume-report"}
+    slowest = herdr_resume.TRIES * (herdr_resume.RETRY_S + herdr_resume.TIMEOUT_S) + 2 * herdr_resume.TIMEOUT_S
+    assert slowest < kwargs["timeout_sec"]
 
 
 @pytest.mark.feature("herdr-native-resume")

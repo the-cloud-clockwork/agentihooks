@@ -42,7 +42,7 @@ runs:
       run: docker build --pull --platform linux/amd64 --file docker/ci-lab/Dockerfile --tag "$CANDIDATE" .
     - name: Smoke the candidate with no network
       shell: bash -e {0}
-      run: bash docker/ci-lab/smoke.sh "$CANDIDATE" "$(sha256sum .github/test-requirements.lock | cut -d ' ' -f 1)"
+      run: bash docker/ci-lab/smoke.sh "$CANDIDATE" "$(cat .github/test-requirements.lock .github/test-excludes.txt | sha256sum | cut -d ' ' -f 1)"
     - name: Publish the dev tags
       if: github.ref == 'refs/heads/dev'
       shell: bash -e {0}

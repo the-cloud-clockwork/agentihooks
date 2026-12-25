@@ -7,6 +7,7 @@ import json
 import sys
 import threading
 from collections.abc import Mapping, Sequence
+from importlib.readers import FileReader
 from pathlib import Path
 from types import CodeType, ModuleType
 from typing import Any, cast
@@ -29,6 +30,7 @@ CODE_DIRS = (
             "hive",
             "codex_session",
             "scheduler",
+            "storage",
             "events",
             "hub",
             "workflows",
@@ -135,6 +137,10 @@ class Source(importlib.abc.SourceLoader):
         if Path(path).suffix == ".py":
             self.files[str(Path(path).resolve())] = hashlib.sha256(source).hexdigest()
         return source
+
+    def get_resource_reader(self, name: str | None = None) -> FileReader:
+        """The reader of the package's own data files; an installed copy loads third party packages here too."""
+        return self.loader.get_resource_reader(name)
 
 
 class LoadedCode(importlib.abc.MetaPathFinder):

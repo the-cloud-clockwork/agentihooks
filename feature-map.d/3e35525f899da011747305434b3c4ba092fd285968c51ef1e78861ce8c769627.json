@@ -1,0 +1,23 @@
+{
+  "id": "slave-mail-flood",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-mail-flood",
+  "behaviour": "A new slave gets only the mail that needs an answer. When a slave leaves, the repeating notices its seat holds, read or unread, end with it: deliveries of a scheduled cron, the duty reminder of the tick, the rises of the health counts and the swarm's own information items. Mail of agents, masters and the operator and the swarm's one time notices wait for the next slave, whose own notices the sweep leaves open. A slave seat closed for good, its master seat retired or its swarm stopping or stopped, ends its notices the same way with no further notice, and the sender of each other message there is told once. A seat holds one open item per cron, since a new firing closes the older one. A progress email that is not sent 30 minutes after the due check that should have sent it gives the front door master, never its slave, one inbox item per missed email, whichever computer reads the email state.",
+  "seam": "scripts.inbox.exits.settle, scripts.inbox.exits.sweep, scripts.inbox.exits.replace_cron, scripts.scheduler.slots.InboxSlot, scripts.swarm.seat_crons.serve",
+  "tests": [
+    "tests/inbox/test_exits.py::test_the_next_slave_gets_the_mail_that_needs_an_answer_and_none_of_the_pile",
+    "tests/inbox/test_exits.py::test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live_one",
+    "tests/inbox/test_exits.py::test_a_slave_seat_closed_for_good_ends_its_notices_and_answers_its_work_mail_once",
+    "tests/inbox/test_exits.py::test_a_notice_left_at_an_empty_slave_seat_ends_with_the_seat",
+    "tests/inbox/test_exits.py::test_a_cron_item_at_a_lane_seat_still_waits_for_its_next_occupant",
+    "tests/inbox/test_exits.py::test_the_registered_check_fails_once_a_slave_stop_keeps_its_cron_notice",
+    "tests/scheduler/test_seat_relay.py::test_a_seat_keeps_one_open_item_per_cron",
+    "tests/scheduler/test_seat_relay.py::test_the_next_slave_gets_the_email_check_that_follows_a_hand_over",
+    "tests/swarm/test_email_overdue.py::test_an_email_overdue_by_thirty_minutes_reaches_the_front_door_master_once",
+    "tests/swarm/test_email_overdue.py::test_each_missed_email_raises_its_own_item",
+    "tests/swarm/test_email_overdue.py::test_an_email_never_sent_counts_from_the_time_it_was_set_up",
+    "tests/swarm/test_email_overdue.py::test_an_email_that_is_off_raises_nothing",
+    "tests/swarm/test_email_overdue.py::test_a_computer_without_the_email_files_and_a_stopped_swarm_raise_nothing",
+    "tests/swarm/test_email_overdue.py::test_the_email_state_is_read_once_a_minute"
+  ]
+}

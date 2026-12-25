@@ -49,6 +49,11 @@ class TestRefusal:
     def test_own_name_passes(self):
         assert refusal(ME, Who.from_env(SWARM_ENV)) == ""
 
+    @pytest.mark.feature("ledger-name-from-warm-writer")
+    def test_own_name_passes_without_a_names_store_lookup(self) -> None:
+        with patch("scripts.swarm.naming.resolve_name", side_effect=AssertionError("looked up")):
+            assert refusal(ME, Who.from_env(SWARM_ENV)) == ""
+
     def test_no_name_passes(self):
         assert refusal("", Who.from_env(SWARM_ENV)) == ""
 

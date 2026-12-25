@@ -38,11 +38,11 @@ def test_live_marker_keeps_export_enabled_regardless_of_name(tmp_path, monkeypat
     monkeypatch.setattr(metrics_outbox, "post", lambda *args: sent.append(args) or True)
     monkeypatch.setattr(metrics.metrics_ledger, "record", lambda *args: None)
     monkeypatch.setattr(metrics, "_collect", lambda *args: None)
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     store = SimpleNamespace(
         config=lambda value: SimpleNamespace(scratch=False),
-        redis=fakeredis.FakeRedis(decode_responses=True),
+        redis=StoreDouble(),
         key=lambda slug, name: f"{slug}:{name}",
     )
     swarm = metrics_swarm.TickInput(store, {}, [], lambda url: None, None)
@@ -63,24 +63,22 @@ def test_live_marker_keeps_export_enabled_regardless_of_name(tmp_path, monkeypat
 
 @pytest.mark.parametrize("scratch", [False, True])
 def test_scratch_marker_survives_config_and_snapshot_round_trip(scratch):
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0, scratch=scratch))
     assert store.config("sw").scratch is scratch
-    restored = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    restored = RedisStore(StoreDouble())
     restored.restore("sw", store.export("sw"))
     assert restored.config("sw").scratch is scratch
 
 
 def test_legacy_live_swarm_config_without_marker_keeps_export_enabled():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     store.redis.hdel(store.key("sw", "config"), "scratch")
     assert store.config("sw").scratch is False

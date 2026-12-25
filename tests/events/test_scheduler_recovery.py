@@ -34,11 +34,10 @@ def history(count: int) -> dict[str, Any]:
 
 
 def store() -> "RedisStateStore":
-    import fakeredis
-
     from scripts.events.redis_state import RedisStateStore
+    from tests.store_double import StoreDouble
 
-    return RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler", prefix="proof")
+    return RedisStateStore(StoreDouble(), "scheduler", prefix="proof")
 
 
 def stored(state: "RedisStateStore") -> dict[str, Any]:

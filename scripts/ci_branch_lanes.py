@@ -56,7 +56,6 @@ GATE_CONCURRENCY = {
 PATH_FILTERS = ("paths", "paths-ignore")
 DEV_PUSH = "github.event_name == 'push' && github.ref == 'refs/heads/dev'"
 OWN = r"[a-z0-9-]+"
-EXECUTOR_DIGEST = "0bbb04beff00ce6705a61f04662174a08bf34392216e331f012c82d01a5aee06"
 
 
 def git(*args: str) -> str:
@@ -132,7 +131,8 @@ def deletes_path_filters(base: object, head: object) -> bool:
 
 
 def same_events(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
-    if events(baseline) == events(workflow) or drops_dev_push(baseline, workflow):
+    allowed = (drops_dev_push, drops_pull_request, takes_head)
+    if events(baseline) == events(workflow) or any(change(baseline, workflow) for change in allowed):
         return True
     # Deleting a pull request path filter from an otherwise identical workflow only runs it on more pull requests.
     return without_path_filters(baseline) == without_path_filters(workflow) and all(
@@ -147,6 +147,32 @@ def drops_dev_push(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
         baseline.get("name") == "Tests"
         and old.get("push") == {"branches": ["dev"]}
         and new == {event: value for event, value in old.items() if event != "push"}
+    )
+
+
+def drops_pull_request(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Tests workflow only stops running on pull requests, which starts fewer runs."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    return (
+        baseline.get("name") == "Tests"
+        and "pull_request" in old
+        and "merge_group" in old
+        and new == {event: value for event, value in old.items() if event != "pull_request"}
+    )
+
+
+def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
+    """Whether the Tests workflow only gains the optional dispatch input that names the commit the gate grades."""
+    old, new = (mapping(found[0]) if len(found) == 1 else {} for found in (events(baseline), events(workflow)))
+    dispatch = mapping(new.get("workflow_dispatch"))
+    inputs = mapping(dispatch.get("inputs"))
+    head = mapping(inputs.get("head"))
+    kept = {name: value for name, value in inputs.items() if name != "head"}
+    return (
+        baseline.get("name") == "Tests"
+        and head.get("required") is False
+        and head.get("default") == ""
+        and {**new, "workflow_dispatch": {**dispatch, "inputs": kept}} == old
     )
 
 
@@ -258,7 +284,7 @@ def protected_executor(workflow: object) -> bool:
         canonical = json.dumps(shape, sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):
         return False
-    return hashlib.sha256(canonical.encode()).hexdigest() in (EXECUTOR_DIGEST, CANDIDATE_DIGEST, PREVIOUS_DIGEST)
+    return hashlib.sha256(canonical.encode()).hexdigest() in (CANDIDATE_DIGEST, PREVIOUS_DIGEST)
 
 
 def problems(workflow: object, baseline: object = None, ancestor: object = None) -> list[str]:

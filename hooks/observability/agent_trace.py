@@ -12,10 +12,14 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME
 from hooks.memory.records import is_inbox_delivery
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace.export import SpanExporter
 
 CURSOR_DIR = AGENTIHOOKS_HOME / "agent_trace"
 SYSTEM = "anthropic"
@@ -540,30 +544,39 @@ def _log_failure(status: object, reason: str) -> None:
 
 
 def _save_progress(session_id: str, state: dict) -> None:
+    """Replace the progress file at once; a killed process keeps it, a power cut only after _sync_progress."""
     import tempfile
 
     path = _cursor_path(session_id)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
         temporary = Path(handle.name)
         json.dump(state, handle, ensure_ascii=False)
-        handle.flush()
-        os.fsync(handle.fileno())
     try:
         temporary.replace(path)
-        descriptor = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
     finally:
         temporary.unlink(missing_ok=True)
 
 
+def _sync_progress(session_id: str) -> None:
+    path = _cursor_path(session_id)
+    for target in (path, path.parent):
+        descriptor = os.open(target, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+
+
 def _progress(session_id: str) -> dict:
+    fresh = {"version": 2, "records": {}, "accepted": {}, "pending": [], "source": {}}
     path = _cursor_path(session_id)
     if not path.exists():
-        return {"version": 2, "records": {}, "accepted": {}, "pending": [], "source": {}}
-    state = json.loads(path.read_text())
+        return fresh
+    try:
+        state = json.loads(path.read_text())
+    except (json.JSONDecodeError, UnicodeDecodeError) as error:
+        _log_failure(None, f"unreadable progress, reading the transcript again: {error}")
+        return fresh
     if state.get("version") == 2:
         return state
     if "version" in state:
@@ -866,7 +879,7 @@ def _json_acknowledged(acknowledgement: object) -> bool:
     ) and isinstance(acknowledgement.get("data"), dict)
 
 
-def _send_pending(session_id: str, state: dict, exporter) -> None:
+def _send_pending(session_id: str, state: dict, exporter: SpanExporter) -> None:
     trace = trace_id(session_id)
     specs = [SpanSpec(**record) for record in state["pending"]]
     for batch in _batches(specs):
@@ -1055,7 +1068,10 @@ def export_session(session_id: str, transcript_path: str, identity: Identity | N
                 _prepare_pending(session_id, state, identity or identity_from_env(session_id))
             _accept_source(state)
             _save_progress(session_id, state)
-            _send_pending(session_id, state, exporter)
+            try:
+                _send_pending(session_id, state, exporter)
+            finally:
+                _sync_progress(session_id)
     except Exception as error:  # noqa: BLE001
         _log_failure(None, f"{type(error).__name__}: {error}")
     finally:

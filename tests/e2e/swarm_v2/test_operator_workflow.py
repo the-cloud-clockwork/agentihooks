@@ -12,6 +12,7 @@ browser = chromium_browser
 
 
 @pytest.mark.parametrize("case", ["a", "b", "c"])
+@pytest.mark.browser
 def test_package_cases_match_their_committed_evidence(browser, case):
     first = sv2_ux05_cases.run_case(case, browser)
     assert first["state"] == "passed", json.dumps(first, indent=2, sort_keys=True)

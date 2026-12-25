@@ -211,7 +211,7 @@ added JSON quoted keys.
 | 16 | `agents` | global: written as Codex custom agents `~/.codex/agents/<name>.toml` (`name`, `description`, body as `developer_instructions`), tracked by `~/.codex/agents/.agentihooks-manifest.json`; an operator's own file of the same name wins. A rendered profile home writes them under `agents/` the same way |
 | 17 | `rules` (global) | no auto-loaded rules dir; compiled into `AGENTS.md` |
 | 17a | hand-placed `~/.claude` entries | Claude Code loads every file in `~/.claude/rules`, `skills`, `commands` and `agents`, including ones no layer ships. Entries not in the managed-link ledger, under names no layer ships, reach codex too: rules compiled into `AGENTS.md` labelled `local`, skills symlinked into `~/.agents/skills`, commands copied as skills (manifest `.agentihooks-codex-local-commands.json`), agents written as custom agents |
-| 18 | `rules` (repo) | no loader at all; `hooks/context/project_bridge.py` injects every `<repo>/.claude/rules/*.md` body plus the project `MEMORY.md` at SessionStart |
+| 18 | `rules` (repo) | no loader at all; agentihooks adds none, so a repo states what Codex must read in its `AGENTS.md` |
 
 ## §4 Target abstraction
 
@@ -288,10 +288,13 @@ of the render stamp, so a fetch that adds one re-renders the home.
 `-c permissions.planner={extends=":read-only", network={enabled=true}, filesystem={…}}`
 and `-c default_permissions="planner"`. The filesystem grants write the ledger
 folder, `~/.agentihooks/swarm`, `~/scratchpad`, the ledger exports folder, the
-launch checkout's git common dir, the worktree root (`WORKTREE_ROOT`, default
+message outbox folder (`inbox-outbox` of the AgentiHooks home, created before the
+launch), the launch checkout's git common dir, the worktree root (`WORKTREE_ROOT`, default
 `~/dev/worktrees`) and the launch temp folder only. The checkout working tree stays
 read only while `agentihooks ledger` (which locks a file in the ledger folder),
-Redis calls, `wt.sh new` and temp files succeed. The managed agentibrain server
+Redis calls, `wt.sh new`, temp files and messages queued during a store outage
+succeed; `gh workflow run proofs.yml --ref <branch> -f proof=planner-sandbox` proves
+the outbox under the real sandbox. The managed agentibrain server
 carries `default_tools_approval_mode = "approve"`, so its tools answer under
 approval `never`. This overrides the role's `sandbox_mode = "danger-full-access"`
 for that launch only; every other role keeps it.
@@ -304,14 +307,12 @@ cumulative total, so the line pairs `context-used` with `context-window-size` an
 leaves the cumulative item out (codex-cli 0.160.0, `StatusLineItem`).
 
 **Project bridge.** `hooks/context/project_bridge.py` runs at SessionStart
-(flag `PROJECT_BRIDGE_ENABLED`, budget `PROJECT_BRIDGE_MAX_BYTES`, 0 = whole).
+(flag `PROJECT_BRIDGE_ENABLED`) and adds no text to the session.
 It is the only part of agentihooks that writes **inside a repo**, and it writes
 exactly two things: the symlink `<repo>/.agents/skills -> .claude/skills`, and a
 `/.agents/` line in `<repo>/.git/info/exclude` (never `.gitignore`, which is
 committed). An existing non-symlink at that path is left alone. The exclude goes
-into the **common** git dir so a linked worktree writes where git reads. The
-rules and project memory it injects ride the ordinary `inject_context` path, so
-they join the single stdout envelope.
+into the **common** git dir so a linked worktree writes where git reads.
 
 **Context spilling.** Every handler in `hooks.json` carries
 `additionalContextLimit: 0`. Unset, codex spills any `additionalContext` over

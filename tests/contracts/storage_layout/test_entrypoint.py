@@ -16,9 +16,9 @@ from tests.contracts.storage_layout.test_pod_storage import (
     policy,
 )
 from tests.contracts.storage_layout.test_publication import DATA
+from tests.contracts.storage_layout.tree_state import stamped
 from tests.sv2_kub02_cases import ApiServer
 from tests.test_swarm_v2_artifacts import Authority, bound
-from tests.test_swarm_v2_cache import stamped
 
 pytestmark = pytest.mark.unit
 

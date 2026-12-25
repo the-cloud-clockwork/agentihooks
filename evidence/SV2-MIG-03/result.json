@@ -4,7 +4,7 @@
     "B",
     "C"
   ],
-  "compatibility": "hooks.memory.importer is unchanged; the backfill reuses its transcript reader and its raw source generation, so a raw session imported earlier by the importer is replayed by the catalog with the same events and recorded once, and ingest validation, grant checks and catalog conflicts are the accepted SV2-IDX ingest behavior",
+  "compatibility": "the backfill reads transcripts through hooks.memory.importer.read_source and names a raw source generation import:<raw sha256>, so a raw session committed earlier under that generation is replayed by the catalog with the same events and recorded once, and ingest validation, grant checks and catalog conflicts are the accepted SV2-IDX ingest behavior",
   "dependencies": "SV2-MIG-02: the backfill selects each session's source by the audit fidelity class and refuses a raw source whose bytes do not match its recorded digest with the audit's own raw_hash_mismatch check",
   "evidence_class": "mocked: the legacy previews, vector rows and transcript folders are fixture data shaped like the retired transcript service's stores, and temporary SQLite files stand in for the session catalog and backfill ledger; no live corpus, legacy Redis or workstation folder was read or written",
   "fixture_inputs": {
@@ -16,7 +16,7 @@
   },
   "interfaces": [
     "hooks.memory.legacy_backfill.backfill groups legacy sources by provider, installation and native session id and imports each session once from its highest fidelity source as classified by hooks.memory.source_audit.audit_source: full_raw through hooks.memory.importer.read_source, preview_only and vector_only as lossy and fragment records with their original timestamps",
-    "session_uid is corpus:provider:installation:native_session_id, so equal native ids from different machines stay separate sessions; a raw source uses the importer's source_generation and batch_id import:<raw sha256>, so a session the importer already committed replays without a second copy",
+    "session_uid is owner:corpus:provider:installation:native_session_id with the owner the plan names, so equal native ids from different machines stay separate sessions; a raw source uses the source_generation and batch_id import:<raw sha256>, so a session already committed under it replays without a second copy",
     "every imported session is recorded in BackfillLedger with its migration run, importer version, source digest, all source references holding that content, fidelity, first and last event time, verified alias projects and unknown attribution events",
     "BackfillLedger.open binds a run id to a digest of its planned work; BackfillLedger.advance moves the batch checkpoint only from the expected batch; BackfillLedger.projection lists the active backfilled sessions of a corpus with their catalog events, and BackfillLedger.deactivate removes one run's sessions from that projection without deleting catalog events or source files",
     "the report counts legacy_import_remaining_records, lists remaining, missing and quarantined sessions, counts verified alias events apart from unknown attribution events, and a finished run with missing or quarantined sessions reports completed_with_gaps rather than completed",
@@ -51,6 +51,6 @@
     "replay": "a second run over the same sources records already_imported for every session and changes no catalog event; a completed run replays as a no op; a source committed before its mark replays through the catalog batch"
   },
   "status": "fixture_verified",
-  "tested_commit": "183df0a5c83bea32738c405593f56df726f81755",
+  "tested_commit": "bc8b7320ce8d30e04235b33b38652e5fd981426b",
   "timing_and_cleanup": "the backfill reads no clock and holds no lease, so no fake clock applies; each case writes only under its own temporary folder, and no fixture source file is changed"
 }

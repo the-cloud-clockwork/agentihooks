@@ -267,6 +267,46 @@ def test_start_without_an_exporter_launches_the_agent_after_herdr_alone(supervis
     assert "exporter" not in supervisor.children
 
 
+@pytest.mark.feature("worker-start-survives-a-slow-mcp-server")
+def test_an_mcp_server_that_uses_its_whole_window_leaves_the_agent_its_startup_time(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [0.0]
+
+    def ready(role: str, deadline: float) -> bool:
+        clock[0] += 0.5
+        return clock[0] < deadline
+
+    def hang(command: list[str], timeout: float, **_: object) -> None:
+        clock[0] += timeout
+        raise subprocess.TimeoutExpired(command, timeout)
+
+    monkeypatch.setattr(runtime.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(runtime.mcp_daemon, "resolve_backend", lambda: "pidfile")
+    monkeypatch.setattr(runtime.subprocess, "run", hang)
+    monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
+    monkeypatch.setattr(supervisor, "ready", ready)
+    monkeypatch.setattr(runtime, "native_command", Mock(return_value=supervisor.launch.agent))
+    monkeypatch.setattr(supervisor, "herdr", Mock(return_value={"result": {"root_pane": {"pane_id": "pane"}}}))
+
+    assert supervisor.start() is None
+    assert (supervisor.root / "running.json").exists()
+
+
+@pytest.mark.feature("worker-start-survives-a-slow-mcp-server")
+def test_a_stop_during_the_mcp_server_start_launches_no_agent(
+    supervisor: runtime.Supervisor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)
+    monkeypatch.setattr(supervisor, "ready", lambda role, deadline: True)
+    monkeypatch.setattr(supervisor, "tools", lambda deadline: supervisor.signal(signal.SIGTERM, None))
+    herdr = Mock()
+    monkeypatch.setattr(supervisor, "herdr", herdr)
+
+    assert supervisor.start() == "termination"
+    herdr.assert_not_called()
+
+
 def started(supervisor, monkeypatch, ready=True):
     monkeypatch.setattr(runtime.time, "monotonic", lambda: 0)
     monkeypatch.setattr(supervisor, "spawn", lambda role, command: None)

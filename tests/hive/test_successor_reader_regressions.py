@@ -8,7 +8,7 @@ from hooks.context import account_sessions
 from scripts import launch_admission as guard
 from scripts.hive import account_slots
 from scripts.swarm import capacity, local_slots
-from scripts.swarm.store import AgentRecord
+from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.hive.test_controller_launch import setup as setup
 
 
@@ -147,7 +147,7 @@ def test_failed_successor_release_retries_a_conflicting_transaction(
 @pytest.mark.feature("successor-launch-holds-agent-caps")
 def test_auto_successor_without_a_pinned_flag_uses_the_effective_cap(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Mock()
-    store.config.return_value = SimpleNamespace(scaling="auto", max_eng=2, max_agents=0)
+    store.config.return_value = SwarmConfig("mine", "/repo", max_eng=2, max_ci=0, max_agents=0)
     monkeypatch.setattr(capacity, "read", lambda store, slug: {"configured": {"eng": 4}})
     scope = guard.Scope("host", "mine", "eng", "next")
     assert guard._lane_limits(store, scope, []) == [guard.Limit("eng lane", 0, 4)]

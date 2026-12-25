@@ -19,7 +19,7 @@ from scripts.swarm import brain_binding
 from scripts.swarm_v2 import filesystem, supervision_runtime, worker_home, workspaces
 from scripts.swarm_v2.broadcast_bridge import API_URL, AUTHORIZATION, GRANT_NAME, JSON_HEADERS
 from scripts.swarm_v2.checkpoints import runtime as checkpoint_runtime
-from scripts.swarm_v2.checkpoints.restore import Restored
+from scripts.swarm_v2.checkpoints.restore import REFUSED_EXIT, CheckpointRefused, Restored
 from scripts.swarm_v2.supervision import SCHEMA_VERSION, LaunchRefused, checked_authority
 
 TEMPLATES = Path("/opt/agentihooks/templates")
@@ -276,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         record = prepare(Path(args[0]), Path(args[1])) or {}
     except (OSError, ValueError, KeyError, TypeError, SubprocessError) as refused:
         print(f"ERROR worker start refused: {refused}", file=sys.stderr)
-        return 64
+        return REFUSED_EXIT if isinstance(refused, CheckpointRefused) else 64
     shown = {key: record[key] for key in ("chains", "checkout") if record.get(key)}
     print(json.dumps({"worker_start": "prepared", "attempt": Path(args[0]).name, "uid": os.getuid(), **shown}))
     return supervision_runtime.main(args)

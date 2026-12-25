@@ -70,7 +70,7 @@ def test_template_accepts_custom_profile_name():
 )
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 def test_runtime_forwards_and_records_profile(tmp_path, lane, profile, harness):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     calls = []
 
@@ -97,7 +97,7 @@ def test_runtime_forwards_and_records_profile(tmp_path, lane, profile, harness):
     assert argv[argv.index("--profile") + 1] == profile
     assert (placed.profile, placed.model, placed.effort) == (profile, "chosen", "low")
     record = tick.placed_record(store.AgentRecord("a", lane, "t"), placed)
-    saved = store.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = store.RedisStore(StoreDouble())
     saved.create(config)
     saved.put_agent("sw", record)
     assert record.transport == ("legacy" if harness == "codex" else "")
@@ -120,9 +120,9 @@ def test_resume_preserves_profile_or_defaults_for_old_record(tmp_path, profile, 
 
 
 def test_status_displays_profile_column_and_record_fields(monkeypatch, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = store.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = store.RedisStore(StoreDouble())
     saved.create(store.SwarmConfig("sw", "/r", 1, 0))
     for name, lane, profile, model in [
         ("m", "master", "master", "sonnet"),
@@ -172,9 +172,9 @@ def test_status_displays_profile_column_and_record_fields(monkeypatch, capsys):
 
 
 def test_create_set_and_save_preserve_master_profile(monkeypatch, tmp_path, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = store.RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = store.RedisStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: saved)
     ledger = FakeLedger([])
     ledger.say = lambda *args, **kwargs: None

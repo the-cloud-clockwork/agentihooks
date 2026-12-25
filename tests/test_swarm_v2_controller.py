@@ -55,11 +55,11 @@ class Transport:
 
 @pytest.fixture
 def fixture(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    first = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
-    second = RedisStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    server = StoreServer()
+    first = RedisStore(StoreDouble(server))
+    second = RedisStore(StoreDouble(server))
     first.create(SwarmConfig("fixture", "agentihooks", 1, 0))
     clock = [1000]
     monkeypatch.setattr("time.time", lambda: clock[0] / 1000)

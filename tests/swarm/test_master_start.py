@@ -1,9 +1,11 @@
+import json
 from dataclasses import replace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
-from scripts.swarm.store import MASTER
+from scripts.swarm.store import MASTER, RedisStore, SwarmError
 from scripts.swarm.tick import tick
 from tests.swarm.test_tick import FakeRuntime, masters, store, tasks  # noqa: F401
 
@@ -389,3 +391,123 @@ def test_withdraw_puts_back_the_start_a_refused_launch_began_from(store, pending
     master_start.withdraw(store, "sw", pending)
     assert master_start.read(store, "sw") == pending
     assert master_start.read(store, "other") == {"name": "engineer@other-1", "at": 9}
+
+
+def _cannot_say() -> set[str]:
+    raise SwarmError("the message store timed out")
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+def test_an_automatic_start_that_raises_after_its_session_opened_keeps_its_master_and_starts_no_second(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import master_start
+
+    runtime: Any = StartupRuntime()
+    ledger, spawn = tasks(), runtime.spawn
+
+    def opened(*launch: Any) -> None:
+        spawn(*launch)
+        raise SwarmError("the message store timed out")
+
+    monkeypatch.setattr(runtime, "spawn", opened)
+    store.put_handoff("sw", MASTER, "Original handoff")
+    store.redis.hset(store.key("sw", "launch-assignments"), MASTER, json.dumps({"harness": "claude"}))
+    tick("sw", store, ledger, runtime, 1)
+    [record] = masters(store)
+    assert (record.state, record.seat, {record.name}) == ("starting", "master@sw", runtime.live)
+    assert master_start.read(store, "sw")["name"] == record.name
+    assert not store.redis.hexists(store.key("sw", "launch-assignments"), MASTER)
+    actions = tick("sw", store, ledger, runtime, 2)
+    assert not [action for action in actions if "master spawn failed" in action]
+    assert [name for name, _ in runtime.masters] == [record.name]
+    runtime.registered.add(record.name)
+    tick("sw", store, ledger, runtime, 3)
+    assert [(a.name, a.state) for a in masters(store)] == [(record.name, "working")]
+    assert (master_start.read(store, "sw"), store.handoff("sw", MASTER)) == ({}, "")
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+def test_a_kept_master_that_never_reports_is_ended_at_its_start_deadline_and_the_seat_is_filled_again(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm.master_tick_launch import LIFETIME_MS
+
+    runtime: Any = StartupRuntime()
+    ledger, spawn = tasks(), runtime.spawn
+
+    def opened(*launch: Any) -> None:
+        spawn(*launch)
+        raise SwarmError("the message store timed out")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(runtime, "spawn", opened)
+        tick("sw", store, ledger, runtime, 1)
+    [kept] = masters(store)
+    tick("sw", store, ledger, runtime, LIFETIME_MS + 1)
+    assert kept.name in runtime.killed
+    assert [a.name for a in masters(store)] == [runtime.masters[1][0]]
+    assert len(runtime.masters) == 2
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+def test_a_failed_automatic_start_keeps_its_master_while_the_runtime_cannot_say_whether_it_lives(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import master_start
+    from scripts.swarm.tick import _master
+
+    runtime: Any = StartupRuntime()
+
+    def lost(*_: Any) -> None:
+        monkeypatch.setattr(runtime, "live_names", _cannot_say)
+        raise SwarmError("herdr down")
+
+    monkeypatch.setattr(runtime, "spawn", lost)
+    [said] = _master("sw", store.config("sw"), store, runtime, 1)
+    [record] = masters(store)
+    assert (record.state, master_start.read(store, "sw")["name"]) == ("starting", record.name)
+    assert record.name in said and "herdr down" in said
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+def test_an_automatic_start_whose_session_never_opened_leaves_no_master_and_the_next_pass_fills_the_seat(
+    store: RedisStore,  # noqa: F811
+) -> None:
+    runtime: Any = StartupRuntime()
+    ledger = tasks()
+    runtime.crash = SwarmError("herdr down")
+    tick("sw", store, ledger, runtime, 1)
+    assert masters(store) == []
+    runtime.crash = None
+    tick("sw", store, ledger, runtime, 2)
+    assert [a.name for a in masters(store)] == [name for name, _ in runtime.masters]
+    assert len(runtime.masters) == 1
+
+
+@pytest.mark.feature("tick-master-start-keeps-opened-session")
+@pytest.mark.parametrize("reached", [False, True])
+def test_an_automatic_start_that_opened_no_session_leaves_no_master_even_when_the_runtime_cannot_say(
+    store: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    reached: bool,
+) -> None:
+    from scripts.swarm import affinity
+    from scripts.swarm.tick import SpawnError, _master
+
+    runtime: Any = StartupRuntime()
+    room = "no hive for master has room: remote cpu: five minute load 1.17 on 8 CPUs, fits 0 more"
+
+    def refused(*_: Any) -> None:
+        monkeypatch.setattr(runtime, "live_names", _cannot_say)
+        raise SpawnError(room, "unavailable") if reached else SwarmError("the order could not be closed")
+
+    if reached:
+        monkeypatch.setattr(runtime, "spawn", refused)
+    else:
+        monkeypatch.setattr(affinity, "handed_off", refused)
+    _master("sw", store.config("sw"), store, runtime, 1)
+    assert (masters(store), runtime.masters) == ([], [])

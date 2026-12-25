@@ -7,9 +7,9 @@ from scripts.swarm_ledger import ledger_freezes
 
 @pytest.fixture
 def swarms(monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("demo", "/repo", 1, 0))
     store.update("demo", autonomy="full")
     monkeypatch.setattr(swarm_store, "connect", lambda: store)
@@ -25,10 +25,10 @@ def test_autonomy_of_a_ledger_without_a_swarm_is_empty(swarms):
 
 
 def test_autonomy_is_empty_when_redis_fails(monkeypatch):
-    from redis import RedisError
+    from scripts.storage.errors import StoreError
 
     def down():
-        raise RedisError("down")
+        raise StoreError("down")
 
     monkeypatch.setattr(swarm_store, "connect", down)
     assert ledger_freezes.autonomy("demo") == ""

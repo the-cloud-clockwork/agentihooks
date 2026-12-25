@@ -8,11 +8,10 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from redis.exceptions import RedisError
-
 from hooks import config as hooks_config
 from scripts import master_claude_login as login
 from scripts.inbox import store
+from scripts.storage.errors import StoreError
 
 WARN_MS = 3 * 24 * 3600 * 1000
 WARNING = "expiry-warning.json"
@@ -56,7 +55,7 @@ def notify(environ: Mapping[str, str]) -> None:
         )
     except store.DuplicateItem:
         pass
-    except (OSError, RedisError, store.InboxError):
+    except (OSError, StoreError, store.InboxError):
         print("[agenti] master login expiry alert could not be delivered", file=sys.stderr)
 
 
@@ -83,7 +82,7 @@ def _item(text: str, key: str, environ: Mapping[str, str]) -> bool:
         )
     except store.DuplicateItem:
         return True
-    except (OSError, RedisError, store.InboxError) as exc:
+    except (OSError, StoreError, store.InboxError) as exc:
         print(f"[agenti] master login warning not delivered: {exc}", file=sys.stderr)
         return False
     return True

@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from scripts.ci_prepush.gate_lint import LINE_LIMITS
 from scripts.swarm import cli
 
 pytestmark = pytest.mark.unit
@@ -60,9 +61,9 @@ def _refusal(parser: argparse.ArgumentParser, argv: list[str]) -> dict[str, Any]
 
 def _stale_builder(builder: str) -> str:
     return builder.replace(
-        'frozen.add_argument("--lock", choices=("on", "off"), default="")',
-        'frozen.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
-        '            frozen.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
+        'focus.add_argument("--lock", choices=("on", "off"), default="")',
+        'focus.add_argument("--as-by", default="", help=argparse.SUPPRESS)\n'
+        '    focus.add_argument("--as-at", type=int, default=0, help=argparse.SUPPRESS)',
     )
 
 
@@ -217,7 +218,7 @@ def _tracked_cli(root: Path) -> Path:
 @pytest.mark.feature("swarm-parser-extraction")
 def test_parser_is_separate_and_cli_has_size_headroom() -> None:
     assert cli.build_parser.__module__ == "scripts.swarm.cli_parser"
-    assert len(_tracked_cli(ROOT).read_text().splitlines()) < 2850
+    assert len(_tracked_cli(ROOT).read_text().splitlines()) < LINE_LIMITS["scripts/swarm/cli.py"]
 
 
 @pytest.mark.feature("swarm-parser-extraction")

@@ -17,9 +17,9 @@ pytestmark = pytest.mark.unit
 def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_and_keeps_other_swarms(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     store = RedisStore(redis)
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(cli.activity, "default_root", lambda: tmp_path)
@@ -38,22 +38,21 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
     scans: list[tuple[str | None, int | None]] = []
     deleted: list[int] = []
     monkeypatch.setattr(restore_parts, "KEYS_AT_ONCE", page)
-    scan, script = redis.scan_iter, redis.eval
+    scan = redis.scan_iter
 
     def paged(match: str | None = None, count: int | None = None, **kwargs: Any) -> Any:
         scans.append((match, count))
         return scan(match=match, count=count, **kwargs)
 
-    def chunked(text: str, count: int, *rest: Any) -> Any:
-        if text == restore_parts.DROP:
-            deleted.append(count - 2)
-        return script(text, count, *rest)
+    def chunked(name: str, *rest: Any) -> None:
+        if name == "EVAL" and rest[0] == restore_parts.DROP:
+            deleted.append(rest[1] - 2)
 
     def listed(*args: Any, **kwargs: Any) -> list[str]:
         raise AssertionError("removing a swarm scans in pages and never lists keys")
 
     monkeypatch.setattr(redis, "scan_iter", paged)
-    monkeypatch.setattr(redis, "eval", chunked)
+    monkeypatch.setattr(redis.server, "on_command", chunked)
     monkeypatch.setattr(redis, "keys", listed)
     assert cli.main(["sw", "remove"]) == 0
     assert [key for key in copies.values() if redis.exists(key)] == [copies["h1", "swx"], copies["h2", "swx"]]

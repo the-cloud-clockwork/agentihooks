@@ -14,6 +14,8 @@ from scripts.ci_lab import plant_proofs, plant_publish
 from scripts.ci_lab.digests import GradeInputs, grade_key
 from scripts.ci_lab.remote.checkout import at
 
+NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+
 
 @dataclass(frozen=True)
 class Ports:
@@ -68,13 +70,12 @@ def _verdict(rows: list[Mapping[str, Any]], pair: plant_proofs.Pair, planted: bo
     required = checks.pop("required")
     gate = pair.gate.partition("/")[0]
     expected = "failure" if planted else "success"
-    failed = {gate for gate, check in checks.items() if check["conclusion"] != "success"}
+    failed = {gate for gate, check in checks.items() if check["conclusion"] not in NOT_FAILED}
     if (
         required["conclusion"] != expected
         or gate not in checks
         or failed != ({gate} if planted else set())
-        or planted
-        and checks[gate]["conclusion"] != "failure"
+        or checks[gate]["conclusion"] != expected
     ):
         raise ValueError(f"{pair.name} {'plant' if planted else 'twin'} grade has the wrong verdict: {failed}")
     if planted:
@@ -155,5 +156,6 @@ def main(argv: Sequence[str], environ: Mapping[str, str], ports: Ports | None = 
         print(json.dumps(row))
         return 0
     except (ValueError, OSError, subprocess.SubprocessError) as error:
-        print(str(error), file=sys.stderr)
+        refusal = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+        print(f"{error} {refusal or ''}".strip(), file=sys.stderr)
         return 1

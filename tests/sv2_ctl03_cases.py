@@ -33,9 +33,9 @@ def policy(data, global_cap=None, swarm_cap=None):
 
 
 def fresh_store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def build(data, slots=None, **caps):

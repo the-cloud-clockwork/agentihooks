@@ -1,4 +1,5 @@
 import new_ledger
+import pytest
 
 from tests.swarm_ledger.ledger_page import ledger_state, shell_html, show
 from tests.swarm_ledger.test_comment_author_lines import browser as browser
@@ -24,6 +25,7 @@ ReadableStream.prototype.pipeThrough = function (...args) {
 """
 
 
+@pytest.mark.browser
 def test_the_shared_wait_returns_only_after_the_first_ledger_state_renders(browser):
     doc = new_ledger.build_doc({"title": "Wait", "overview": "o", "phases": [{"title": "one"}, {"title": "two"}]})
     with browser.new_context() as context:

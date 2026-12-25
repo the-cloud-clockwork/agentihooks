@@ -1,4 +1,4 @@
-"""A pytest plugin that runs a test file with every fake Redis it opens kept in NATS records.
+"""A pytest plugin that runs a test file with every fake Redis and store double it opens kept in NATS records.
 
 The records live at AGENTIHOOKS_TEST_RECORDS_URL; no key may be left in a fake Redis when a test ends.
 """
@@ -87,6 +87,7 @@ def records_client() -> Iterator[None]:
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, StorePipeline
     from scripts.inbox.record_layout import HEADS
     from scripts.inbox.record_store import Answering
+    from tests.store_double import StoreServer
 
     if not URL:
         yield
@@ -106,15 +107,20 @@ def records_client() -> Iterator[None]:
 
         flushdb = flushall
 
-    def fake(*args: Any, server: Any = None, **kwargs: Any) -> Any:
-        server = server or fakeredis.FakeServer()
+    def kept(server: Any) -> Answering:
         if server not in stores:
             buckets.append(f"swarm-{os.getpid()}-{next(_numbers)}")
             stores[server] = Answering(_bus(URL), buckets[-1], f"{buckets[-1]}-logins")
             stores[server].provision()
             stores[server].run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+        return stores[server]
+
+    def fake(*args: Any, server: Any = None, **kwargs: Any) -> Any:
+        server = server or fakeredis.FakeServer()
+        if server not in stores:
             plain.append(opened(server=server, decode_responses=True))
-        return Client(opened(*args, server=server, **kwargs), lambda: stores[server])
+        records = kept(server)
+        return Client(opened(*args, server=server, **kwargs), lambda: records)
 
     def stack(pipe: StorePipeline) -> list[Any]:
         return [((name.upper(), *args), options) for name, args, options in pipe.calls]
@@ -122,6 +128,7 @@ def records_client() -> Iterator[None]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(fakeredis, "FakeRedis", fake)
         patch.setattr(fakeredis, "FakeStrictRedis", fake)
+        patch.setattr(StoreServer, "records", kept)
         patch.setattr(StorePipeline, "command_stack", property(stack), raising=False)
         patch.setattr(records, "boot_s", lambda: time.time())
         patch.setattr(records, "CLOCK_S", float("inf"))

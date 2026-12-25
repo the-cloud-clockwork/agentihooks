@@ -6,6 +6,8 @@ from types import ModuleType
 
 import pytest
 
+from tests.swarm.hold_discovery import tracked
+
 
 @pytest.mark.feature("node-caps-named-import")
 def test_a_host_gate_dispatch_imports_only_its_gate(tmp_path: Path) -> None:
@@ -104,7 +106,7 @@ def test_every_decide_call_of_the_entry_passes_what_the_type_of_its_gate_declare
         return found[0] if found else -1
 
     takes = {"Gate": arguments(base, "Gate"), "ModeGate": arguments(entry, "ModeGate")}
-    tree = ast.parse(Path(str(entry.__file__)).read_text(encoding="utf-8"))
+    tree = ast.parse(tracked(Path(str(entry.__file__)).resolve()).read_text(encoding="utf-8"))
     calls: list[tuple[int, str, int, int]] = []
     for function in ast.walk(tree):
         if not isinstance(function, ast.FunctionDef):

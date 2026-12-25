@@ -1,5 +1,8 @@
 import hashlib
 import json
+import time
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 
@@ -12,15 +15,15 @@ from scripts.swarm.naming import NameRegistry
 
 @pytest.fixture
 def server():
-    import fakeredis
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
 def fresh(server):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return InboxStore(fakeredis.FakeRedis(server=server, decode_responses=True))
+    return InboxStore(StoreDouble(server))
 
 
 @pytest.fixture
@@ -115,18 +118,25 @@ def test_released_recipient_takes_legacy_claim_again(store, dispatcher):
     assert [shown.id for shown in claim(store, "bob")] == [item.id]
 
 
-@pytest.fixture
-def clock(monkeypatch):
-    import time
+@pytest.fixture(autouse=True)
+def clock(monkeypatch: pytest.MonkeyPatch) -> Callable[[float], None]:
+    """Hold the wall clock still from before the owner is taken; only the returned call moves it."""
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
 
-    real = time.time
-    offset = [0.0]
-    monkeypatch.setattr(time, "time", lambda: real() + offset[0])
-
-    def advance(seconds):
-        offset[0] += seconds
+    def advance(seconds: float) -> None:
+        now[0] += seconds
 
     return advance
+
+
+@pytest.mark.feature("inbox-owner-lifetime-read-on-a-still-clock")
+def test_the_clock_moves_only_when_a_test_moves_it(clock: Callable[[float], None]) -> None:
+    started = time.time()
+    time.sleep(0.01)
+    assert time.time() == started
+    clock(10)
+    assert time.time() == started + 10
 
 
 def test_the_owner_expiry_defaults_to_thirty_seconds():
@@ -271,7 +281,10 @@ def test_a_renewing_bridge_keeps_its_recipient_past_the_first_expiry(store, disp
     assert claim(store, "bob") == []
 
 
-def test_renew_by_another_bridge_changes_nothing(store, dispatcher, clock):
+@pytest.mark.feature("inbox-owner-lifetime-read-on-a-still-clock")
+def test_renew_by_another_bridge_changes_nothing(
+    store: InboxStore, dispatcher: Dispatcher, clock: Callable[[float], None]
+) -> None:
     clock(10)
     assert dispatcher.renew("bob", "bridge-2") is False
     assert dispatcher.owner("bob") == "bridge-1"
@@ -853,17 +866,9 @@ def test_a_transaction_that_keeps_changing_is_refused(store, dispatcher, monkeyp
 
 
 @pytest.fixture
-def watched(monkeypatch):
-    from redis.client import Pipeline
-
-    keys = []
-    real = Pipeline.watch
-
-    def watch(self, *names):
-        keys.extend(names)
-        return real(self, *names)
-
-    monkeypatch.setattr(Pipeline, "watch", watch)
+def watched(store: Any) -> list[str]:
+    keys: list[str] = []
+    store.redis.server.on_command = lambda name, *rest: keys.extend(rest) if name == "WATCH" else None
     return keys
 
 

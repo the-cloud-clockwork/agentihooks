@@ -1,0 +1,19 @@
+{
+  "id": "memory-sessions-kept-per-owner",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-memory-ingest-registered",
+  "behaviour": "Session memory stores each session and batch under the project its writer names as owner, so two owners sending the same identity keep two sessions and neither answer shows the other. A batch or an import with no granted owner is refused with nothing written, and a reader whose grant lacks the owner is answered as for an unknown session, also when the events name no project.",
+  "seam": "ingest, POST /v2/sessions/ingest, archive.evidence, session tools, backfill",
+  "tests": [
+    "tests/test_memory_archive.py::test_a_session_owned_outside_the_grant_is_refused_like_an_unknown_one",
+    "tests/test_memory_ingest.py::test_a_batch_that_names_no_owner_is_refused_and_changes_nothing",
+    "tests/test_memory_ingest.py::test_an_owner_outside_the_grant_is_refused_without_naming_it",
+    "tests/test_memory_ingest.py::test_owners_and_identities_holding_separators_stay_apart",
+    "tests/test_memory_ingest.py::test_two_owners_sending_one_identity_keep_two_sessions_and_learn_nothing",
+    "tests/test_memory_legacy_backfill.py::test_an_import_without_a_granted_owner_is_refused_before_any_write",
+    "tests/test_memory_legacy_backfill.py::test_history_with_no_known_project_is_imported_under_the_owner_the_plan_names",
+    "tests/test_memory_service.py::test_http_ingest_keeps_equal_identities_of_two_owners_apart",
+    "tests/test_memory_service.py::test_http_ingest_refuses_a_batch_that_names_no_owner",
+    "tests/test_memory_session_tools.py::test_a_session_owned_outside_the_grant_is_hidden_though_its_events_name_a_granted_project"
+  ]
+}

@@ -16,18 +16,16 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from redis.exceptions import RedisError
-
 from scripts.hive import registry
 from scripts.hive.reports import key
-from scripts.swarm import master_critical
+from scripts.storage.errors import StoreError
+from scripts.swarm import master_critical, master_move
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
 DEFAULT_MINUTES = 20.0
 INTERVAL_S = 60
 PASS_TIMEOUT_S = 50
-FORCE_TIMEOUT_S = 240
 SYSTEMCTL_TIMEOUT_S = 60
 MODULE = "scripts.swarm.master_fallback"
 UNIT = "agentihooks-master-fallback"
@@ -87,9 +85,10 @@ def force(slug: str, at: int) -> int:
 
 
 def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
-    """Run master up --replace for a critical swarm, bounded by a timeout, and record its exit status and last
-    output against the forced start made at `at`; a record that Redis or the record lock refuses is printed instead,
-    and the pass fails that start at its next retry."""
+    """Run master up --replace for a critical swarm, bounded above the launch ceiling, and record its exit status and
+    last output against the forced start made at `at`; a launch error that carries output logs what the launch
+    printed first, and a record that Redis or the record lock refuses is printed instead, and the pass fails that
+    start at its next retry."""
     from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
 
     try:
@@ -97,19 +96,30 @@ def forced(slug: str, at: int, environ: Mapping[str, str]) -> None:
             master_up(slug, "--replace"),
             capture_output=True,
             text=True,
-            timeout=FORCE_TIMEOUT_S,
+            timeout=master_critical.RUNNER_BOUND_S,
             env=launch_env(environ),
             check=False,
         )
         code, output = done.returncode, f"{done.stdout}\n{done.stderr}"
     except (OSError, subprocess.SubprocessError) as error:
+        printed = carried(error)
+        if printed:
+            print(json.dumps({"swarm": slug, "forced_at": at, "printed": printed}), flush=True)
         code, output = -1, f"{type(error).__name__}: {error}"
     try:
         store: Any = connect()
         line = master_critical.ended(store, slug, at, code, output, int(time.time() * 1000))
-    except RedisError as error:
+    except StoreError as error:
         line = json.dumps({"swarm": slug, "forced_at": at, "error": f"{type(error).__name__}: {error}"})
     print(line)
+
+
+def carried(error: BaseException) -> str:
+    """The output a launch error carries from what the launch printed before it ended, decoded, or empty; a timeout
+    carries bytes even when the launch ran in text mode."""
+    parts = (getattr(error, "stdout", None), getattr(error, "stderr", None))
+    printed = [part.decode(errors="replace") if isinstance(part, bytes) else part for part in parts if part]
+    return "\n".join(printed).strip()
 
 
 def critical(store: Any, ledger: Any, environ: Mapping[str, str], live: set[str], now_ms: int) -> list[str]:
@@ -201,13 +211,17 @@ def check(
     down_since: dict[str, int],
     launch: Callable[[str], int] = start,
 ) -> list[str]:
-    """One fallback pass over every watched swarm; returns one line per master it started."""
+    """One fallback pass over every watched swarm; returns one line per master it started. The window runs from the later
+    of the last live sighting and the last beat of the front door master's own hooks, so a slow master that still
+    reports keeps its seat, and the start itself takes the seat from the silent master before it places another."""
     limit_ms, live = int(minutes(environ) * 60 * 1000), live_names()
     lines: list[str] = []
     for slug in swarms(environ):
         if store.config(slug).state in QUIET or master_critical.active(store, slug):
             down_since.pop(slug, None)
             continue
+        if slug in down_since:
+            down_since[slug] = max(down_since[slug], min(master_move.reported_at(store, slug), now_ms))
         if step(slug, master_live(store, slug, live), now_ms, down_since, limit_ms):
             code = launch(slug)
             lines.append(json.dumps({"swarm": slug, "master_up": code, "at": now_ms}))

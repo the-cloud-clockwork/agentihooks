@@ -423,9 +423,11 @@ def test_terminal_profile_prepares_model_and_environment_once(profile, monkeypat
     env = {"HOME": str(tmp_path)}
     assert init_agent.main(["--profile", "qa", "--agent", "codex", "--dir", str(tmp_path), "--dry-run"], env) == 0
     chosen = {**env, "AGENTIHOOKS_BUNDLE_REVISION": "", "AGENTIHOOKS_PROFILE": "qa"}
+    launched = launch.call_args.args[4]
+    assert int(launched.pop("AGENTIHOOKS_LAUNCH_UNTIL")) > 0
+    assert launched == chosen
     prepare.assert_called_once_with("qa", "codex", "", "", [], chosen, [])
     assert launch.call_args.args[3] == ["-m", "selected", "-c", 'model_reasoning_effort="low"']
-    assert launch.call_args.args[4] == chosen
 
 
 def test_installer_help_has_exact_selector_entry(monkeypatch, capsys):

@@ -144,17 +144,23 @@ def test_a_judged_shard_log_is_not_read_again(monkeypatch):
 
 def test_stage_budget_needs_every_graded_job_so_its_completion_means_all_settled():
     jobs = _jobs()
-    assert _gate_needs(jobs) - {"stage-budget", "queue-fail-fast"} <= set(jobs["stage-budget"]["needs"])
+    beside = {"mutation-plan", "mutation-stats", "mutation"}
+    assert _gate_needs(jobs) - {"stage-budget", "queue-fail-fast"} - beside <= set(jobs["stage-budget"]["needs"])
+    assert not beside & set(jobs["stage-budget"]["needs"])
 
 
 def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
     jobs = _jobs()
-    push_only = {
+    gate_only = {
         job_id
         for job_id, job in jobs.items()
-        if "github.event_name == 'push'" in str(job.get("if", "")) and "merge_group" not in str(job.get("if", ""))
+        if "github.event_name == 'workflow_dispatch'" in str(job.get("if", ""))
+        and "merge_group" not in str(job.get("if", ""))
+        and job_id != "admission"
     }
-    queued = set(jobs) - push_only - {"admission", "gate-required", "test-summary"}
+    assert "github.event_name == 'workflow_dispatch'" in jobs["admission"]["if"]
+    assert "needs.admission.result == 'success'" in jobs["type-gate-tree"]["if"]
+    queued = set(jobs) - gate_only - {"admission", "gate-required", "test-summary", "type-gate-tree"}
     expected = {
         "promote",
         "promotion-ready",
@@ -176,14 +182,18 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "hierarchy-cpu",
         "tick-scale",
         "tick-pattern-tree",
-        "type-gate-tree",
         "launch-hotfix",
+        "mutation-plan",
+        "mutation-stats",
+        "mutation-refine",
+        "mutation-shard",
+        "mutation",
     }
     if (_ROOT / ".github/workflows/count-record.yml").exists():
         expected.remove("count-record")
     if "install-smoke" in jobs:
         expected.add("install-smoke")
-    assert push_only == expected
+    assert gate_only == expected
     wiring = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     declared = {key.removeprefix("test.yml/") for key in wiring["not_gates"] if key.startswith("test.yml/")}
     assert queued - declared <= _gate_needs(jobs)

@@ -149,6 +149,36 @@ def test_no_pull_request_tests_run_holds_gate_required_pending(monkeypatch: pyte
     assert _report(monkeypatch, runs, pull_runs=0).state() == "pending"
 
 
+@pytest.mark.feature("protected-gate-without-a-pull-request-tests-run")
+@pytest.mark.parametrize(
+    ("protected", "aggregator", "pull_runs", "state"),
+    [
+        ("success", None, 0, "success"),
+        ("failure", None, 0, "failure"),
+        ("success", None, 1, "pending"),
+        ("success", "failure", 1, "failure"),
+        ("success", "success", 1, "success"),
+    ],
+    ids=["no-run", "refused-grade", "run-without-aggregator", "failed-run", "green-run"],
+)
+def test_the_protected_grade_decides_alone_only_when_no_pull_request_run_can_exist(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    protected: str,
+    aggregator: str | None,
+    pull_runs: int,
+    state: str,
+) -> None:
+    workflow = tmp_path / ".github/workflows/test.yml"
+    workflow.parent.mkdir(parents=True)
+    workflow.write_text(yaml.safe_dump({"on": {"merge_group": None, "workflow_dispatch": None}, "jobs": {}}))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(gate_required_status.ci_jobs, "protected_job", lambda *args: None)
+    runs = [_run("Gate — Required", 9, conclusion=aggregator)] if aggregator else []
+    github = _report(monkeypatch, runs, "--protected", protected, pull_runs=pull_runs)
+    assert github.state() == state
+
+
 @pytest.mark.feature("gate-required-waits-for-aggregator")
 def test_the_status_workflow_waits_for_a_running_protected_grade(monkeypatch: pytest.MonkeyPatch) -> None:
     protected = _run("Gate — Protected", 2, "in_progress", None)

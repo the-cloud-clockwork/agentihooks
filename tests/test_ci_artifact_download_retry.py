@@ -30,7 +30,6 @@ def test_every_tests_job_downloading_artifacts_is_covered():
     jobs = {job for job, _, _ in _first_attempts()}
     assert {
         "select",
-        "split",
         "unit",
         "unit-rerun",
         "unit-selected",

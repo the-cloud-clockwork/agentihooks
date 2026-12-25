@@ -5,7 +5,12 @@ server: an explicit argument is the only identity a daemon serving many
 sessions from one process can trust.
 """
 
+import os
+from collections.abc import Callable
+
 import pytest
+
+from tests.mcp_doubles import serve as serve
 
 # build_server loads the MCP SDK, so hooks.mcp is imported inside the tests and one worker runs every file that loads it.
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -43,7 +48,7 @@ class TestResolveSessionId:
         assert resolve_session_id("explicit-id") == "explicit-id"
 
     def test_falls_back_to_claude_code_session_id(self, monkeypatch):
-        """This is the var Claude Code actually injects into a stdio MCP subprocess."""
+        """This is the var Claude Code sets in the processes of its session."""
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "from-env")
 
         assert resolve_session_id() == "from-env"
@@ -90,24 +95,32 @@ class TestEnvFallbackDisabled:
         assert resolve_session_id("real-caller") == "real-caller"
 
 
-class TestBuildServerSetsFallbackPolicy:
-    """build_server decides the policy once, so tool bodies never branch."""
+class TestServeSetsFallbackPolicy:
+    """serve decides the policy once, so tool bodies never branch."""
 
-    def test_stdio_keeps_env_fallback(self, monkeypatch):
+    def test_building_a_server_keeps_the_env_fallback(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from hooks.mcp import build_server
 
-        monkeypatch.delenv("MCP_TRANSPORT", raising=False)
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "stdio-session")
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "own-session")
         build_server()
 
-        assert resolve_session_id() == "stdio-session"
+        assert resolve_session_id() == "own-session"
 
     @pytest.mark.parametrize("transport", ["sse", "streamable-http"])
-    def test_network_transports_disable_env_fallback(self, monkeypatch, transport):
-        from hooks.mcp import build_server
+    def test_serving_drops_the_identity_of_the_shell_that_started_it(
+        self, monkeypatch: pytest.MonkeyPatch, transport: str, serve: Callable[[], None]
+    ) -> None:
+        from fastmcp import FastMCP
 
+        from hooks.mcp import network_settings
+
+        runs = []
+        monkeypatch.setattr(FastMCP, "run", lambda self, **options: runs.append(options))
         monkeypatch.setenv("MCP_TRANSPORT", transport)
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "inherited-from-shell")
-        build_server()
+        monkeypatch.setenv("AGENTIHOOKS_SWARM", "shells-swarm")
+        serve()
 
         assert resolve_session_id() == ""
+        assert not {"CLAUDE_CODE_SESSION_ID", "AGENTIHOOKS_SWARM"} & os.environ.keys()
+        assert runs == [{"transport": transport, "show_banner": False, **network_settings(transport)}]

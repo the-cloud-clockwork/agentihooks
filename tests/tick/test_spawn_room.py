@@ -9,7 +9,6 @@ import pytest
 from scripts.tick import engine, pool, registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain, Lane, Result
-from scripts.tick.steps import budgets
 
 pytestmark = pytest.mark.unit
 
@@ -284,17 +283,52 @@ def test_spawn_starts_when_its_needs_are_cut_while_a_step_it_does_not_need_still
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
-def test_a_pass_reserves_the_critical_lane_after_the_spawn_start_bound_for_spawn() -> None:
+def test_a_pass_reserves_the_last_three_seconds_of_the_critical_lane_for_dispatch_seat() -> None:
     with pool.running() as found:
-        assert dict(found.reserves) == {"spawn": budgets.CRITICAL_S - budgets.SPAWN_START_S}
-    assert budgets.SPAWN_START_S == 40.0
+        assert dict(found.reserves) == {"dispatch seat": pytest.approx(3.0)}
 
 
 @pytest.mark.feature("swarm-tick-spawn-reserve")
-def test_a_shorter_critical_lane_reserves_the_same_share_for_spawn() -> None:
+def test_a_shorter_critical_lane_reserves_the_same_share_for_dispatch_seat() -> None:
     with pool.running(critical_s=3.0) as found:
-        assert dict(found.reserves) == {"spawn": 1.0}
-    assert dict(pool.reserved(0.6)) == {"spawn": pytest.approx(0.2)}
+        assert dict(found.reserves) == {"dispatch seat": pytest.approx(0.15)}
+    assert dict(pool.reserved(0.6)) == {"dispatch seat": pytest.approx(0.03)}
+
+
+@pytest.mark.feature("swarm-tick-spawn-reserve")
+def test_every_reserved_step_is_registered_and_dispatch_seat_waits_on_the_quota_notice() -> None:
+    named = {step.name: step for step in registry.steps()}
+    assert named.keys() >= pool.RESERVES.keys()
+    assert "quota notice" in named["dispatch seat"].needs
+
+
+@pytest.mark.feature("swarm-tick-spawn-reserve")
+def test_dispatch_seat_runs_in_its_reserve_after_a_quota_notice_that_uses_up_its_lane() -> None:
+    release, seen, now = Event(), [], [0.0]
+
+    def clock() -> float:
+        return now[0]
+
+    def slow(ctx: Context) -> Result:
+        now[0] = ctx.deadline.expires_at
+        release.wait()
+        return Result()
+
+    steps = (
+        Step("quota notice", "placement notices", slow, budget_s=70.0),
+        Step("dispatch seat", "dispatch seat", _left(seen), frozenset({"quota notice"})),
+    )
+    try:
+        with pool.running(workers=2) as found:
+            now[0] = found.critical.expires_at - 60.0
+            found.critical.clock = clock
+            ctx = Context(View(), Deadline.after(100.0, clock=clock))
+            records = {record.name: record for record in engine.run_graph(steps, ctx)}
+    finally:
+        release.set()
+    assert records["quota notice"].cut
+    assert records["dispatch seat"].outcome == engine.OK
+    assert seen == [pytest.approx(3.0)]
 
 
 def critical_pass(lane: Deadline) -> pool.Pass:

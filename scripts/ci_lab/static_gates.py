@@ -33,6 +33,8 @@ __all__ = [
     "discover",
     "gate_commit_ids",
     "main",
+    "ungradable",
+    "within",
 ]
 
 COMMIT_ID_FIELDS: tuple[str, ...] = (
@@ -46,6 +48,7 @@ LEASE_FIELDS: frozenset[str] = frozenset(
         "github.sha",
         "github.event.pull_request.head.sha",
         "github.event.pull_request.base.sha",
+        "github.event.inputs.head",
         "github.event_name",
         "github.run_id",
         "github.run_attempt",
@@ -348,7 +351,7 @@ def discover(
         for label, body in _jobs(job, jobs[job], reusable or {}):
             if "uses" in body:
                 continue
-            steps, held = body["steps"], _matrix(body)
+            steps, held = body.get("steps", ()), _matrix(body)
             for index, step in enumerate(steps):
                 found = _workers(label, step, registry or {}, steps[:index], held)
                 single = None if found else _gate(label, step, registry or {}, steps[:index], held)
@@ -357,6 +360,24 @@ def discover(
                         raise ValueError(f"{gate.name} names two gate steps")
                     gates[gate.name] = gate
     return tuple(gates.values())
+
+
+def ungradable(root: Path, listed: Mapping[str, Sequence[str]]) -> list[str]:
+    """Return one line per authority list of listed and job it names that holds a static gate the lab cannot grade,
+    naming each such gate of the tree at root with its missing context names. Lists keep their order; jobs and gates
+    are sorted. A tree with no Tests workflow holds no static gate."""
+    path = root / WORKFLOW
+    if not path.is_file() or not any(set(STATIC_JOBS).intersection(jobs) for jobs in listed.values()):
+        return []
+    lacking: dict[str, list[str]] = {}
+    for gate in discover(path.read_text(), reusable=ci_wiring.load(root)):
+        if gate.missing:
+            lacking.setdefault(gate.job.partition("/")[0], []).append(f"{gate.name} ({', '.join(gate.missing)})")
+    return [
+        f"{key} names {job}, but the lab cannot grade {', '.join(sorted(lacking[job]))}."
+        for key, jobs in listed.items()
+        for job in sorted(lacking.keys() & set(jobs))
+    ]
 
 
 def commit_ids(graded_commit: str, head: str, base: str) -> dict[str, str]:
@@ -371,6 +392,14 @@ def gate_commit_ids(gate: StaticGate, graded_commit: str, head: str, base: str) 
     COMMIT_ID_FIELDS it reads; empty for a gate that reads none."""
     resolved = commit_ids(graded_commit, head, base)
     return {name: resolved[name] for name in COMMIT_ID_FIELDS if name in gate.reads}
+
+
+def within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
+    """Return the files under the paths, each a file or a folder; `.` names the whole tree."""
+    if "." in paths:
+        return dict(files)
+    folders = tuple(path.removesuffix("/") + "/" for path in paths)
+    return {path: blob for path, blob in files.items() if path in paths or path.startswith(folders)}
 
 
 def ci_only(workflow_text: str, reusable: Mapping[str, Any] | None = None) -> tuple[CiOnly, ...]:

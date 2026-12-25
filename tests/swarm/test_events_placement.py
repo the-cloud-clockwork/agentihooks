@@ -3,8 +3,9 @@
 from collections.abc import Iterator
 from copy import deepcopy
 from dataclasses import replace
+from threading import Event
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -225,9 +226,9 @@ def test_a_take_releases_each_unfit_offer_and_ends_when_one_comes_round_again() 
 
 @pytest.fixture
 def rig() -> Iterator[SimpleNamespace]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     swarm = RedisStore(redis)
     swarm.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc(deepcopy(PINNED))
@@ -351,6 +352,70 @@ def test_root_with_one_free_slot_holds_the_unpinned_task_for_another_hive_and_ad
     ]
 
 
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_slots_root_keeps_are_counted_while_the_withdrawal_check_still_runs(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    counting = Event()
+    during: list[bool] = []
+    count, check = rig.admitter.view.waiting, admission.admission_view.withdrawal
+
+    def waiting(*args: Any) -> int:
+        counting.set()
+        return count(*args)
+
+    def withdrawal(*args: Any) -> str:
+        during.append(counting.wait(10))
+        return check(*args)
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", waiting)
+    monkeypatch.setattr(admission.admission_view, "withdrawal", withdrawal)
+
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+    assert during == [True]
+
+
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+@pytest.mark.parametrize("age_ms, live", [(0, 0), (119_999, 0), (120_000, 1)])
+def test_a_root_claim_takes_the_count_of_kept_slots_the_hub_read_beforehand_while_it_is_fresh(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, age_ms: int, live: int
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    counted: list[str] = []
+    count = rig.admitter.view.waiting
+
+    def waiting(slug: str, capabilities: Any) -> int:
+        counted.append(slug)
+        return count(slug, capabilities)
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", waiting)
+    rig.admitter.count_waiting()
+    assert counted == [SLUG]
+    counted.clear()
+    monkeypatch.setattr(rig.admitter, "clock", lambda: 7_000 + age_ms)
+
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+    assert counted == [SLUG] * live
+
+
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+def test_a_count_of_kept_slots_that_fails_leaves_a_line_and_the_claim_counts_itself(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    count = rig.admitter.view.waiting
+
+    def refused(slug: str, capabilities: Any) -> int:
+        raise SystemExit("the ledger refused the credential")
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", refused)
+    rig.admitter.count_waiting()
+    assert "hub: waiting root tasks not counted: SystemExit: the ledger refused" in capsys.readouterr().err
+    monkeypatch.setattr(rig.admitter.view, "waiting", count)
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+
+
 @pytest.mark.feature("root-keeps-slots-for-pinned-tasks")
 @pytest.mark.parametrize("capabilities, held", [((), False), (("gpu",), True)])
 def test_root_keeps_a_slot_only_for_a_workstation_task_it_can_place(
@@ -451,7 +516,9 @@ def test_a_lane_spoke_skips_an_offer_pinned_to_another_hive_without_asking_the_h
     monkeypatch.setattr(spoke.Spoke, "_measure", lambda self: {"cpus": 32, "load5": 0})
     readiness.publish(scoped.for_swarm(SLUG), snapshot(doc([task("pinned", hive="hive-b")])), NOW)
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=lambda _slug: [],
     )
 
     assert lanes.run_once(configs, scoped, Mock(), "hive-a", ("eng",), 0, {}) == ["empty"]
@@ -500,7 +567,9 @@ def test_a_workstation_task_under_events_is_offered_admitted_and_launched_on_the
     found = doc([task("desk", workstation=True)])
     assert readiness.publish(scoped.for_swarm(SLUG), snapshot(found), NOW) == [f"ready:{SLUG}:desk:0:{ROOT}"]
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
     )
     runtime = _launching()
 
@@ -547,7 +616,9 @@ def test_root_with_one_free_slot_launches_the_workstation_task_on_the_poll_after
     found = doc([task("plain"), task("desk", workstation=True)])
     readiness.publish(scoped.for_swarm(SLUG), snapshot(found), NOW)
     configs = SimpleNamespace(
-        slugs=lambda: [SLUG], config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events")
+        slugs=lambda: [SLUG],
+        config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
     )
     runtime = _launching()
 
@@ -575,6 +646,7 @@ def test_a_task_whose_offer_dead_lettered_at_its_current_generation_is_placed_on
     configs = SimpleNamespace(
         slugs=lambda: [SLUG],
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
         redis=rig.redis,
     )
     runtime = Mock()
@@ -622,6 +694,7 @@ def test_a_workstation_task_whose_claim_was_withdrawn_at_its_current_generation_
     configs = SimpleNamespace(
         slugs=lambda: [SLUG],
         config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events"),
+        agents=rig.store.agents,
         redis=rig.redis,
     )
     runtime = Mock()

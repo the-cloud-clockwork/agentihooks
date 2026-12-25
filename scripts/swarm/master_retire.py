@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from typing import Any, cast
 
 from scripts.inbox import exits
 from scripts.inbox.store import CLOSED, Contended, InboxError, InboxStore
@@ -66,6 +67,12 @@ def forget(store: RedisStore, slug: str, name: str, why: str = "the master hande
             pass
         break
     return True
+
+
+def asked(store: RedisStore, slug: str, names: list[str]) -> set[str]:
+    """The names that were asked to retire for a reason, read in one request."""
+    raws: list[str | None] = cast(Any, store).redis.hmget(_key(store, slug), names) if names else []
+    return {name for name, raw in zip(names, raws, strict=True) if raw and json.loads(raw)["reason"]}
 
 
 def reason(store: RedisStore, slug: str, name: str) -> str:

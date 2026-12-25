@@ -16,8 +16,6 @@ LAUNCHED = 900_000
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
-    import fakeredis
-
     from hooks.context import context_recycle
     from scripts.events import memory
     from scripts.events.config import BusConfig
@@ -25,6 +23,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iter
     from scripts.hive import execution_events, registry, reports
     from scripts.hub import lifecycle, reconciler
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
     clock = Mock(return_value=NOW)
     bus = cast(Any, memory.open_bus(BusConfig()))
@@ -32,7 +31,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iter
     monkeypatch.setattr(reconciler, "open_bus", lambda _: bus)
     monkeypatch.setattr(bus, "close", lambda: None)
     monkeypatch.setattr(context_recycle, "_used", lambda session: 240_000)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("rig", "/repo", max_eng=1, max_ci=0, engine="events", repo_origin="/hive/repo"))
     name = store.next_name("rig", "eng")
     assert store.claim("rig", "task", name, 600_000)
@@ -567,11 +566,13 @@ def test_the_resume_attempt_cap_hands_the_task_to_a_fresh_agent(rig: SimpleNames
 @pytest.mark.feature("hub-conversation-overlays")
 def test_a_hub_admitted_agent_resumes_the_conversation_and_overlays_its_start_recorded(rig: SimpleNamespace) -> None:
     from scripts.hub.claims import Claims
+    from scripts.swarm import fencing
     from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.base import Outcome, Recovery, Status
 
     admitted = replace(rig.agent, state="starting", pane_id="", launched_at=0, conversation_id="", overlays=[])
-    rig.store.execution_registry.update("rig", admitted)
+    fencing.write(rig.store, "rig", lambda doc: doc["executions"].update({admitted.execution_id: admitted.row()}))
+    assert rig.store.execution("rig", admitted.execution_id) == admitted
     fields = {"pane_id": "pane", "launched_at": LAUNCHED, "conversation_id": "thread-a", "overlays": ["tuner"]}
     Claims(rig.store).handle(replace(rig.started, data={**rig.started.data, **fields}))
     [recorded] = rig.store.agents("rig")

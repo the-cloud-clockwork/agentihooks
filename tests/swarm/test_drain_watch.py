@@ -19,9 +19,9 @@ def _read(account: dict, at: float = 100.0) -> dict:
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def _drain_swarm(
@@ -211,7 +211,7 @@ def test_swarm_status_prints_the_capacity_decision_and_the_drain_finding(
     store, ledger, _ = env
     run("sw", "create", "--repo", "/repo")
     _drain_swarm(store=store, slug="sw")
-    read = {**DECISION, "accounts": [_read(row("alpha", "CLOSED", 1, 40.0, 7.5), 1_660.0)]}
+    read = {**DECISION, "accounts": [_read(row("alpha", "CLOSED", 1, 40.0, 7.5), 1_660.0)], "autoscale": {}}
     store.redis.set(store.key("sw", "quota-capacity"), json.dumps(read))
     ledger.rows["t1"].update(state="claimed", claimed_by="engineer@abc-0001", title="Fold the chat panel")
     monkeypatch.setattr(cli, "now_ms", lambda: 1_000_000 + 12 * MINUTE)

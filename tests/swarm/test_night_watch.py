@@ -66,9 +66,9 @@ def decision_execution(request: pytest.FixtureRequest, monkeypatch: pytest.Monke
 
 @pytest.fixture
 def store(monkeypatch, tmp_path):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, max_plan=0, scaling=MANUAL_SCALING))
     saved.update(SLUG, state="running")
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
@@ -711,11 +711,10 @@ def test_the_respawn_runs_the_tick_master_launch_and_the_watch_gets_the_tick_inp
 
 
 def test_every_tick_runs_the_night_watch_with_its_ledger_and_sleep(monkeypatch):
-    import fakeredis
-
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
-    swarm = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    swarm = RedisStore(StoreDouble())
     swarm.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     seen = []
     monkeypatch.setattr(tick, "_night_watch", lambda *args: seen.append(args) or [])

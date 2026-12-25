@@ -5,9 +5,6 @@ image:
 ledger:
   tls:
     secretName: swarm-ledger-tls
-redis:
-  image:
-    repository: mirror.gcr.io/library/redis
 controller:
   startupProbe:
     periodSeconds: 1
@@ -32,4 +29,14 @@ controller:
   env:
     AGENTIHOOKS_CONTROLLER_TICK_SECONDS: "5"
 nats:
-  enabled: false
+  container:
+    image:
+      registry: mirror.gcr.io/library
+    startupProbe:
+      initialDelaySeconds: 1
+      periodSeconds: 1
+    readinessProbe:
+      initialDelaySeconds: 1
+      periodSeconds: 1
+  reloader:
+    enabled: false

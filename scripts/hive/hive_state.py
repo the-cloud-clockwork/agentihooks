@@ -40,6 +40,10 @@ def _copy(bucket: str) -> StateStore:
     return _OPENED[bucket]
 
 
+def forget() -> None:
+    _OPENED.clear()
+
+
 def _chosen(bucket: str, held: RedisStateStore) -> StateStore:
     if bucket in both_stores.buckets():
         leads = both_stores.nats_leads()

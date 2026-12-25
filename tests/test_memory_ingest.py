@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.memory import archive
 from hooks.memory import catalog as catalog_module
 from hooks.memory.api import ingest as ingest_module
 from hooks.memory.api.ingest import RECORD_KINDS, SCHEMA_VERSION, Grant, event_identity, ingest
@@ -16,9 +17,13 @@ pytestmark = pytest.mark.unit
 
 EVIDENCE = Path(__file__).parent.parent / "evidence" / "SV2-SES-04"
 GRANT = Grant("collector", "corpus-a", frozenset({"project-a", "project-b"}))
+UID = "corpus-a:claude:host:s1"
+STORED = f"project-a:{UID}"
+PROJECT_A = Grant("collector-a", "corpus-a", frozenset({"project-a"}))
+PROJECT_B = Grant("collector-b", "corpus-a", frozenset({"project-b"}))
 
 
-def event(sequence, start=None, end=None, project="project-a", text=None):
+def event(sequence, start=None, end=None, project: str | None = "project-a", text=None):
     start = sequence * 10 if start is None else start
     end = start + 10 if end is None else end
     return {
@@ -35,7 +40,8 @@ def request(events, batch_id="batch-1", **overrides):
         "schema_version": SCHEMA_VERSION,
         "batch_id": batch_id,
         "access_domain": "corpus-a",
-        "session_uid": "corpus-a:claude:host:s1",
+        "owner_project": "project-a",
+        "session_uid": UID,
         "source_generation": "gen-1",
         "events": events,
     }
@@ -114,19 +120,19 @@ def test_a_major_two_schema_version_and_an_empty_byte_range_are_accepted_and_per
     assert response["state"] == "committed"
     rows = catalog.snapshot()
     assert rows["session_ingest_batch"][0][-1] == version
-    assert rows["session_watermark"] == [("corpus-a", "corpus-a:claude:host:s1", "gen-1", 1, version)]
+    assert rows["session_watermark"] == [("corpus-a", STORED, "gen-1", 1, version)]
 
 
 def test_an_event_without_a_project_is_stored_unattributed(catalog):
     body = request([{key: value for key, value in event(1).items() if key != "project_id"}])
     assert ingest(catalog, GRANT, body)["state"] == "committed"
-    assert catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")[0]["project_id"] is None
+    assert catalog.events("corpus-a", STORED, "gen-1")[0]["project_id"] is None
 
 
 def test_the_largest_sqlite_integer_is_accepted_for_sequence_and_range(catalog):
     response = ingest(catalog, GRANT, request([event(2**63 - 1, 2**63 - 1, 2**63 - 1)]))
     assert response["state"] == "committed"
-    assert catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")[0]["byte_end"] == 2**63 - 1
+    assert catalog.events("corpus-a", STORED, "gen-1")[0]["byte_end"] == 2**63 - 1
 
 
 def test_a_refusal_carries_an_operation_id_retry_class_and_schema_version(catalog):
@@ -162,11 +168,111 @@ def test_one_event_outside_the_grant_rejects_the_whole_batch_by_index_only(catal
 def test_unattributed_and_every_granted_project_are_accepted(catalog):
     response = ingest(catalog, GRANT, request([event(1, project=None), event(2, project="project-b"), event(3)]))
     assert response["state"] == "committed"
-    assert [item["project_id"] for item in catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")] == [
+    assert [item["project_id"] for item in catalog.events("corpus-a", STORED, "gen-1")] == [
         None,
         "project-b",
         "project-a",
     ]
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+@pytest.mark.parametrize(
+    ("sequence", "project", "generation"),
+    [(3, "project-b", "gen-1"), (3, None, "gen-1"), (1, "project-b", "gen-1"), (1, "project-b", "gen-2")],
+    ids=["event-of-writers-project", "event-without-project", "occupied-sequence", "other-generation"],
+)
+def test_a_session_of_another_project_is_refused_without_a_trace_of_what_it_holds(
+    catalog: Catalog, sequence: int, project: str | None, generation: str
+) -> None:
+    shared = {"owner_project": "project-b"}
+    assert ingest(catalog, GRANT, request([event(1), event(2)], **shared))["state"] == "committed"
+    before = catalog.snapshot()
+    body = request([event(sequence, project=project)], batch_id="batch-2", source_generation=generation, **shared)
+    assert ingest(catalog, PROJECT_B, body) == {
+        "schema_version": SCHEMA_VERSION,
+        "operation_id": f"ingest:{ingest_module.digest(body)[:16]}",
+        "state": "rejected",
+        "error": {"class": "evidence_unavailable", "retry": "never", "detail": archive.UNAVAILABLE},
+    }
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+def test_a_replay_into_a_session_that_gained_another_project_is_refused(catalog: Catalog) -> None:
+    shared = {"owner_project": "project-b"}
+    body = request([event(1, project="project-b")], **shared)
+    assert ingest(catalog, PROJECT_B, body)["state"] == "committed"
+    assert ingest(catalog, GRANT, request([event(2)], batch_id="batch-2", **shared))["state"] == "committed"
+    before = catalog.snapshot()
+    assert error(ingest(catalog, PROJECT_B, body)) == ("evidence_unavailable", archive.UNAVAILABLE)
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-ingest-refuses-foreign-session")
+@pytest.mark.parametrize("first", ["project-b", None], ids=["attributed", "unattributed"])
+def test_a_writer_appends_to_its_own_session_beside_a_foreign_one(catalog: Catalog, first: str | None) -> None:
+    shared = {"owner_project": "project-b"}
+    foreign = {"batch_id": "foreign", "session_uid": "corpus-a:claude:host:s2"}
+    ingest(catalog, GRANT, request([event(1)], **foreign, **shared))
+    assert ingest(catalog, PROJECT_B, request([event(1, project=first)], **shared))["state"] == "committed"
+    response = ingest(catalog, PROJECT_B, request([event(2, project="project-b")], batch_id="batch-2", **shared))
+    assert response["state"] == "committed" and response["durable_through"] == 2
+    assert len(catalog.events("corpus-a", f"project-b:{UID}", "gen-1")) == 2
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+@pytest.mark.parametrize("named", [True, False], ids=["events-name-a-project", "events-name-no-project"])
+def test_two_owners_sending_one_identity_keep_two_sessions_and_learn_nothing(
+    catalog: Catalog, tmp_path: Path, named: bool
+) -> None:
+    def batch(owner: str, *events: tuple[int, str]) -> dict:
+        project = owner if named else None
+        return request([event(sequence, project=project, text=text) for sequence, text in events], owner_project=owner)
+
+    first, second = batch("project-a", (1, "one"), (2, "two")), batch("project-b", (1, "other"))
+    committed = ingest(catalog, PROJECT_A, first)
+    held = catalog.events("corpus-a", committed["stored_session_uid"], "gen-1")
+    unused = Catalog(tmp_path / "unused.sqlite3")
+    answer = ingest(catalog, PROJECT_B, second)
+    assert answer == ingest(unused, PROJECT_B, second)
+    unused.close()
+    assert answer["state"] == "committed" and answer["durable_through"] == 1
+    assert answer["session_uid"] == committed["session_uid"] and answer["batch_id"] == committed["batch_id"]
+    assert len(held) == 2 and catalog.events("corpus-a", committed["stored_session_uid"], "gen-1") == held
+    assert ingest(catalog, PROJECT_A, first) == {**committed, "state": "replayed"}
+    [own] = catalog.events("corpus-a", answer["stored_session_uid"], "gen-1")
+    assert own["record"]["text"] == "other"
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_owners_and_identities_holding_separators_stay_apart(catalog: Catalog) -> None:
+    pairs = [("a", "b:c"), ("a:b", "c"), ("a%3Ab", "c"), ("a%253Ab", "c")]
+    writer = Grant("collector", "corpus-a", frozenset(owner for owner, _ in pairs))
+    answers = [
+        ingest(catalog, writer, request([event(1, project=None)], owner_project=owner, session_uid=uid, batch_id=uid))
+        for owner, uid in pairs
+    ]
+    assert [answer["state"] for answer in answers] == ["committed"] * len(pairs)
+    assert len({answer["stored_session_uid"] for answer in answers}) == len(pairs)
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+@pytest.mark.parametrize("fields", [{}, {"owner_project": ""}, {"owner_project": None}, {"owner_project": 7}])
+def test_a_batch_that_names_no_owner_is_refused_and_changes_nothing(catalog: Catalog, fields: dict) -> None:
+    body = {key: value for key, value in request([event(1)]).items() if key != "owner_project"}
+    before = catalog.snapshot()
+    refused = ingest(catalog, GRANT, {**body, **fields})
+    assert error(refused) == ("invalid_request", "owner_project must be a non-empty string")
+    assert catalog.snapshot() == before
+
+
+@pytest.mark.feature("memory-sessions-kept-per-owner")
+def test_an_owner_outside_the_grant_is_refused_without_naming_it(catalog: Catalog) -> None:
+    before = catalog.snapshot()
+    response = ingest(catalog, PROJECT_B, request([event(1, project=None)], owner_project="project-a"))
+    assert error(response) == ("forbidden_scope", "the grant does not cover the owning project")
+    assert "project-a" not in json.dumps(response)
+    assert catalog.snapshot() == before
 
 
 def test_record_kinds_are_the_normalized_transcript_kinds():
@@ -194,15 +300,13 @@ def test_record_kinds_are_the_normalized_transcript_kinds():
 def test_an_unsupported_record_is_quarantined_while_the_rest_commits(catalog, record, reason):
     bad = {**event(2), "record": record}
     response = ingest(catalog, GRANT, request([event(1), bad, event(3)]))
-    identity = event_identity("corpus-a:claude:host:s1", "gen-1", bad)
+    identity = event_identity(STORED, "gen-1", bad)
     assert response["state"] == "committed"
     assert response["rejected"] == [{"sequence": 2, "event_id": identity, "reason": reason}]
     assert response["accepted"]["first_sequence"] == 1 and response["accepted"]["last_sequence"] == 3
     assert response["durable_through"] == 3
-    assert catalog.quarantined("corpus-a", "corpus-a:claude:host:s1", "gen-1") == [
-        {"sequence": 2, "event_id": identity, "reason": reason}
-    ]
-    assert [item["sequence"] for item in catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")] == [1, 3]
+    assert catalog.quarantined("corpus-a", STORED, "gen-1") == [{"sequence": 2, "event_id": identity, "reason": reason}]
+    assert [item["sequence"] for item in catalog.events("corpus-a", STORED, "gen-1")] == [1, 3]
 
 
 def test_every_supported_kind_is_stored_once_exactly_as_submitted(catalog):
@@ -210,18 +314,19 @@ def test_every_supported_kind_is_stored_once_exactly_as_submitted(catalog):
         {**event(index + 1), "record": {"kind": kind, "n": index}} for index, kind in enumerate(sorted(RECORD_KINDS))
     ]
     response = ingest(catalog, GRANT, request(events))
-    stored = catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")
+    stored = catalog.events("corpus-a", STORED, "gen-1")
     assert response["rejected"] == []
     assert [item["record"] for item in stored] == [item["record"] for item in events]
 
 
 def test_a_committed_response_names_the_batch_range_watermark_and_indexing_state(catalog):
     response = ingest(catalog, GRANT, request([event(2), event(1)]))
-    ids = [event_identity("corpus-a:claude:host:s1", "gen-1", event(sequence)) for sequence in (1, 2)]
+    ids = [event_identity(STORED, "gen-1", event(sequence)) for sequence in (1, 2)]
     assert response == {
         "schema_version": SCHEMA_VERSION,
         "batch_id": "batch-1",
-        "session_uid": "corpus-a:claude:host:s1",
+        "session_uid": UID,
+        "stored_session_uid": STORED,
         "source_generation": "gen-1",
         "accepted": {"first_sequence": 1, "last_sequence": 2, "event_ids": ids},
         "duplicates": [],
@@ -234,9 +339,9 @@ def test_a_committed_response_names_the_batch_range_watermark_and_indexing_state
 
 def test_stored_events_keep_their_identity_range_project_and_hash(catalog):
     ingest(catalog, GRANT, request([event(1, 3, 9, text="日本")]))
-    [stored] = catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")
+    [stored] = catalog.events("corpus-a", STORED, "gen-1")
     assert stored == {
-        "event_id": event_identity("corpus-a:claude:host:s1", "gen-1", event(1, 3, 9)),
+        "event_id": event_identity(STORED, "gen-1", event(1, 3, 9)),
         "sequence": 1,
         "byte_start": 3,
         "byte_end": 9,
@@ -254,24 +359,24 @@ def test_a_batch_of_only_unsupported_records_has_an_empty_accepted_range(catalog
 
 def test_a_gap_holds_the_watermark_until_the_missing_sequence_arrives(catalog):
     assert ingest(catalog, GRANT, request([event(1), event(3)]))["durable_through"] == 1
-    assert catalog.watermark("corpus-a", "corpus-a:claude:host:s1", "gen-1") == 1
+    assert catalog.watermark("corpus-a", STORED, "gen-1") == 1
     assert ingest(catalog, GRANT, request([event(2)], batch_id="batch-2"))["durable_through"] == 3
-    assert catalog.watermark("corpus-a", "corpus-a:claude:host:s1", "gen-1") == 3
+    assert catalog.watermark("corpus-a", STORED, "gen-1") == 3
 
 
 def test_a_batch_starting_after_a_gap_leaves_the_watermark_at_zero(catalog):
     assert ingest(catalog, GRANT, request([event(2)]))["durable_through"] == 0
-    assert catalog.watermark("corpus-a", "corpus-a:claude:host:s1", "gen-1") == 0
+    assert catalog.watermark("corpus-a", STORED, "gen-1") == 0
 
 
 def test_overlapping_batches_count_duplicates_and_store_one_copy(catalog):
     ingest(catalog, GRANT, request([event(1), event(2)]))
     response = ingest(catalog, GRANT, request([event(2), event(3)], batch_id="batch-2"))
-    assert response["duplicates"] == [event_identity("corpus-a:claude:host:s1", "gen-1", event(2))]
+    assert response["duplicates"] == [event_identity(STORED, "gen-1", event(2))]
     assert response["accepted"]["event_ids"] == [
-        event_identity("corpus-a:claude:host:s1", "gen-1", event(sequence)) for sequence in (2, 3)
+        event_identity(STORED, "gen-1", event(sequence)) for sequence in (2, 3)
     ]
-    assert len(catalog.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")) == 3
+    assert len(catalog.events("corpus-a", STORED, "gen-1")) == 3
     assert catalog.duplicate_events_total("corpus-a") == 1
 
 
@@ -284,7 +389,7 @@ def test_a_replayed_batch_returns_its_result_with_the_current_watermark(tmp_path
     replayed = ingest(replacement, GRANT, request([event(1), event(2)]))
     assert replayed == {**committed, "state": "replayed", "durable_through": 3}
     assert replacement.duplicate_events_total("corpus-a") == 2
-    assert len(replacement.events("corpus-a", "corpus-a:claude:host:s1", "gen-1")) == 3
+    assert len(replacement.events("corpus-a", STORED, "gen-1")) == 3
     replacement.close()
 
 
@@ -329,7 +434,7 @@ def test_a_repeated_quarantine_from_another_batch_is_kept_once(catalog):
     ingest(catalog, GRANT, request([bad]))
     response = ingest(catalog, GRANT, request([bad], batch_id="batch-2"))
     assert response["state"] == "committed"
-    assert len(catalog.quarantined("corpus-a", "corpus-a:claude:host:s1", "gen-1")) == 1
+    assert len(catalog.quarantined("corpus-a", STORED, "gen-1")) == 1
 
 
 @pytest.mark.parametrize(
@@ -400,9 +505,9 @@ def test_access_domains_and_generations_keep_separate_batches_events_and_counter
     generation = ingest(catalog, GRANT, request([event(1)], batch_id="batch-2", source_generation="gen-2"))
     assert response["state"] == "committed" and generation["state"] == "committed"
     assert catalog.duplicate_events_total("corpus-a") == 0 and catalog.duplicate_events_total("corpus-b") == 0
-    assert len(catalog.events("corpus-b", "corpus-a:claude:host:s1", "gen-1")) == 1
-    assert catalog.watermark("corpus-a", "corpus-a:claude:host:s1", "gen-2") == 1
-    assert catalog.watermark("corpus-a", "corpus-a:claude:host:s1", "gen-3") == 0
+    assert len(catalog.events("corpus-b", STORED, "gen-1")) == 1
+    assert catalog.watermark("corpus-a", STORED, "gen-2") == 1
+    assert catalog.watermark("corpus-a", STORED, "gen-3") == 0
     catalog.close()
 
 
@@ -425,9 +530,8 @@ def test_the_catalog_creates_its_folder_and_commits_with_full_sync_in_wal_mode(t
 
 def test_a_failure_inside_the_transaction_rolls_back_and_releases_the_lock(tmp_path):
     first = Catalog(tmp_path / "c.sqlite3")
-    batch = BatchCommit(
-        "corpus-a", "b", "d", "s", "g", [StoredEvent("e", 1, 0, 1, None, {"kind": "meta"}, "h")], [], "2.0"
-    )
+    events = [StoredEvent("e", 1, 0, 1, None, {"kind": "meta"}, "h")]
+    batch = BatchCommit("corpus-a", "b", "d", "s", "g", events, [], "2.0", frozenset())
     with pytest.raises(Conflict):
         with first._transaction():
             first._apply(batch)

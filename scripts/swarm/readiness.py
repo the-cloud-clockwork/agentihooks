@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
-from scripts.swarm.store import EVENTS_ENGINE, RedisStore, SwarmError, connect
+from scripts.swarm.store import EVENTS_ENGINE, SLAVE, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "readiness"
@@ -57,17 +57,21 @@ class Snapshot:
     @cached_property
     def admitted(self) -> frozenset[str] | None:
         """The focus queue of the snapshot's document, worked out once for every claimable check over it."""
-        admitted = freeze.admitted(self.doc, self.graph)
-        if admitted and all(
-            task_id in self.rows and self.classes.band(self.rows[task_id])[0] == FOLLOWUP for task_id in admitted
-        ):
-            return None
-        return admitted
+        return admitted_queue(self.doc, self.graph, self.rows, self.classes)
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
     """Class tasks with the shared claim priority decision."""
     return claim_order.priority(doc)
+
+
+def admitted_queue(doc: dict[str, Any], graph: dict, rows: dict[str, Any], classes: Classes) -> frozenset[str] | None:
+    """The admitted focus queue ``ready`` and ``claim_hold.holds`` take, or None when every queued task is a follow up
+    with no further precedence over the rest, the one case where passing the queue would hold nothing extra."""
+    admitted = freeze.admitted(doc, graph)
+    if admitted and all(task_id in rows and classes.band(rows[task_id])[0] == FOLLOWUP for task_id in admitted):
+        return None
+    return admitted
 
 
 def _on_events(store: RedisStore, slug: str) -> bool:
@@ -117,7 +121,6 @@ class Source:
         applied = apply_wait.checker(config, rows)
         unshared = fleet_red.checker(fleet_red.saved_reader(self._store, slug))
         fix = freeze.fix_phase(config)
-        lab = claim_hold.lab_reason(self._store, slug, fix)
         return Snapshot(
             slug,
             rows,
@@ -125,9 +128,7 @@ class Source:
             hierarchy.project(doc)[0],
             fix,
             lambda task_id: task_id in owned or self._store.claimant(slug, task_id) is not None,
-            lambda task: (
-                config.state == "running" and released(task) and applied(task) and unshared(task) and not lab(task)
-            ),
+            lambda task: config.state == "running" and released(task) and applied(task) and unshared(task),
         )
 
 
@@ -136,6 +137,7 @@ def ready(
 ) -> bool:
     return (
         task.get("state") == "open"
+        and task.get("lane") != SLAVE
         and not task.get("out_of_scope")
         and not task.get("merged_into")
         and not claim_hold.holds(task, rows, doc, graph, fix, admitted_queue, slug)  # pyright: ignore[reportUnknownArgumentType]

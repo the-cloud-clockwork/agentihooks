@@ -1,0 +1,6 @@
+{
+  "scripts/ci_frozen.py:scripts.ci_frozen.x_announce:13472a417b6dd21f4fddf5125e8d89f9df6b2ab307e5eee2594db176377b00d3": {
+    "reader": "standards-reader",
+    "reason": "Only the registry indentation changes from two to three spaces. The parsed mapping, returned blob and stored candidate bytes are identical, and no reader or formatter checks the registry bytes."
+  }
+}

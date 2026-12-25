@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, the baked lockfile digest, the venv imports
-# and a trampoline of one file from the image's own working directory, then a start of the worker as the lab chart runs it,
-# on a full work root that belongs to another user, up to its first lease call.
+# Offline smoke of a CI lab worker image: the entrypoint self test, no sudo, bwrap, semgrep, helm, the baked lockfile digest,
+# the venv imports and a trampoline of one file from the image's own working directory, then a start of the worker as the
+# lab chart runs it, on a full work root that belongs to another user, up to its first lease call.
 set -euo pipefail
 
 image="${1:?usage: smoke.sh IMAGE LOCK_DIGEST}"
@@ -21,6 +21,9 @@ if [[ -e /etc/sudoers || -e /etc/sudoers.d ]]; then
 fi
 bwrap --version
 /usr/bin/tini --version
+unit=(env "HOME=$(mktemp -d)" SEMGREP_ENABLE_VERSION_CHECK=0 PATH=/opt/agentihooks-venv/bin:/usr/local/bin:/bin:/usr/bin)
+"${unit[@]}" semgrep --version
+"${unit[@]}" helm version
 if [[ "$(cat /opt/agentihooks-venv/lockfile.sha256)" != "$LOCK_DIGEST" ]]; then
   echo "the baked lockfile digest is not the digest of the lock this image was built from" >&2
   exit 1
@@ -35,7 +38,7 @@ CHECKS
 docker run --rm -i --network none --user 1001:1001 --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 8g --tmpfs /work:mode=0777 --tmpfs /tmp:mode=1777 \
   -e CI_LAB_SCHEDULER_URL=http://127.0.0.1:9 -e CI_LAB_SLOTS=1 -e CI_LAB_GIT_MIRROR=/cache/git/agentihooks.git \
-  -e UV_CACHE_DIR=/cache/uv -e CI_LAB_WORK_ROOT=/work -e CI_LAB_MANIFEST=/work/manifest.json \
+  -e UV_CACHE_DIR=/cache/uv -e CI_LAB_WORK_ROOT=/work \
   -e CI_LAB_FLAKES=/work/flakes.jsonl -e CI_LAB_MUTATION_CACHE=/work/mutation-cache -e CI_LAB_KILLERS=/work/killers \
   -e CI_LAB_MUTATION_BUDGET=1800 -e CI_LAB_MUTATION_CAP=1 --entrypoint bash "$image" -s <<'START'
 set -euo pipefail

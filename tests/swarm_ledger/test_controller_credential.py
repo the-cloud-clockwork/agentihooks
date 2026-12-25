@@ -26,9 +26,9 @@ UNPINNED = ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "AGENTIHOOKS_LEDGER_A
 
 @pytest.fixture
 def hive():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     with patch("scripts.swarm.store.redis_client", return_value=redis):
         yield redis
 

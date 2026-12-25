@@ -16,6 +16,7 @@ from scripts.seat_brief import sources
 from scripts.swarm import cli, learned_cli, prompt
 from scripts.swarm.store import SwarmError
 from tests.helpers.seat import SLUG, seat_agent
+from tests.swarm.hold_discovery import tracked
 from tests.swarm.test_cli import env, run  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -95,10 +96,11 @@ def _age_readers(source: str) -> dict[str, bool]:
 def _readers_under(*roots: str, read: Callable[[str], dict[str, bool]] = _age_readers) -> dict[str, bool]:
     """Each reader of a note's age in the Python sources under the roots, by path and function name. A source
     that never names the note age module holds no reader, so only the sources that name it are handed on."""
+    top = tracked(ROOT, ROOT)
     return {
-        f"{path.relative_to(ROOT).as_posix()}::{name}": takes
+        f"{path.relative_to(top).as_posix()}::{name}": takes
         for root in roots
-        for path in sorted((ROOT / root).rglob("*.py"))
+        for path in sorted((top / root).rglob("*.py"))
         for source in [path.read_text()]
         if "note_age" in source
         for name, takes in read(source).items()

@@ -73,7 +73,7 @@ def test_a_plugin_skill_the_front_door_names_stays_in_the_catalogue(
     _commit(doctrine_world["bundle"], "a plugin skill on the front door")
     home = render.render_claude("engineer")
     assert home is not None
-    assert (home / "skills" / "to-spec").is_symlink() and (home / "skills" / "to-spec" / "SKILL.md").is_file()
+    assert not (home / "skills" / "to-spec").is_symlink() and (home / "skills" / "to-spec" / "SKILL.md").is_file()
     assert doctrine.read(home, "skill/to-spec") == PLUGIN
 
 

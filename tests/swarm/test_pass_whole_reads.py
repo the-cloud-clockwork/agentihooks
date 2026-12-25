@@ -22,9 +22,9 @@ DAY_MS = 86_400_000
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig("sw", ".", 0, 0, state="paused"))
     return saved
 

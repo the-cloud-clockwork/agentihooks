@@ -37,11 +37,10 @@ def hold(found, task_id, fix=""):
 
 @pytest.fixture
 def store():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore, SwarmConfig
+    from tests.store_double import StoreDouble
 
-    saved = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    saved = RedisStore(StoreDouble())
     saved.create(SwarmConfig(SLUG, "/repo", max_eng=0, max_ci=0))
     return saved
 
@@ -73,7 +72,6 @@ def test_only_claimable_unclaimed_urgent_tasks_raise_a_finding(store):
         [
             task("dependency", state="claimed"),
             task("waiting", rank="urgent", depends_on=["dependency"]),
-            task("phase", phase="p2", rank="urgent"),
             task("ready", rank="urgent"),
         ]
     )
@@ -82,23 +80,39 @@ def test_only_claimable_unclaimed_urgent_tasks_raise_a_finding(store):
     assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == ["urgent-unclaimable/ready"]
     rows = urgent_hold.read(store, SLUG)["tasks"]
     assert rows["waiting"]["why"] == "it waits on task dependency"
-    assert rows["phase"]["why"] == "its phase later is waiting on an earlier phase"
 
 
-@pytest.mark.feature("swarm-lab-behind-hold")
-def test_an_urgent_eng_task_the_lab_holds_names_the_lab_and_raises_no_finding(store, monkeypatch):
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_an_urgent_fix_awaiting_its_fresh_check_names_that_wait_and_raises_no_finding(store: RedisStore) -> None:
     from scripts.swarm.health import urgent_hold
-    from tests.swarm.test_claim_hold import lab
 
-    store.redis.set(store.key(SLUG, "lab-capacity"), json.dumps(lab(35 * 60)))
-    found = doc([task("held", rank="urgent"), task("grading", rank="urgent", lane="ci")])
+    found = doc(
+        [
+            task("waiting", rank="urgent", awaiting="fresh", fresh_check="probe"),
+            task("ready", rank="urgent"),
+        ]
+    )
     urgent_hold.observe(store, SLUG, found, 0)
     urgent_hold.observe(store, SLUG, found, 11 * MINUTE)
-    assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == ["urgent-unclaimable/grading"]
+    assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == ["urgent-unclaimable/ready"]
     rows = urgent_hold.read(store, SLUG)["tasks"]
-    assert rows["held"]["why"] == "the lab is 35 minutes behind on pull request grading"
-    monkeypatch.setattr("scripts.swarm.freeze.fix_phase", lambda _: "p1")
-    assert not urgent_hold.observe(store, SLUG, found, 12 * MINUTE)["held"]["why"]
+    assert rows["waiting"]["why"] == ("it waits for a session started after its release to show its fix check probe")
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_the_urgent_fresh_wait_check_fails_once_the_wait_is_unnamed_or_every_task_is_silent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import urgent_fresh_wait
+    from scripts.swarm import claim_hold, fresh_proof
+
+    check = fresh_proof.CHECKS["urgent-fresh-wait-named"]
+    assert check is urgent_fresh_wait.named
+    assert check()
+    for answer in ("", "held"):
+        with monkeypatch.context() as broken:
+            broken.setattr(claim_hold, "urgent", lambda *args, answer=answer: answer)
+            assert not check()
 
 
 @pytest.mark.feature("swarm-urgent-hold-hive-admission")
@@ -181,16 +195,13 @@ def test_stacking_on_a_live_dependency_is_claimable_but_parked_work_waits(
             task("dependency", state="claimed", branch="feature"),
             task("stackable", rank="urgent", depends_on=["dependency"], repositories=[published_remote.repository]),
             task("parked", rank="urgent", parked_on=["dependency"]),
-            task("frozen", rank="urgent"),
-        ],
-        freezes=[{"verb": "freeze", "target": "tasks/frozen"}],
+        ]
     )
     urgent_hold.observe(store, SLUG, found, 0)
     urgent_hold.observe(store, SLUG, found, 11 * MINUTE)
     assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == ["urgent-unclaimable/stackable"]
     rows = urgent_hold.read(store, SLUG)["tasks"]
     assert rows["parked"]["why"] == "it waits on task dependency"
-    assert rows["frozen"]["why"] == "the freeze on task title frozen holds it"
 
 
 def test_a_blocked_urgent_task_is_held_with_its_claimant_block_and_raises_no_finding(store):
@@ -212,27 +223,12 @@ def test_an_out_of_scope_urgent_task_is_never_held(store):
     assert list(urgent_hold.read(store, SLUG)["tasks"]) == ["stuck"]
 
 
-def test_a_task_in_a_waiting_phase_is_held_by_its_phase():
-    assert hold(doc([task("a", phase="p2")]), "a") == "its phase later is waiting on an earlier phase"
-
-
-def test_a_frozen_task_is_held_by_the_freeze_that_covers_it():
-    found = doc([task("a"), task("b")], freezes=[{"verb": "freeze", "target": "tasks/a"}])
-    assert hold(found, "a") == "the freeze on task title a holds it"
-    assert hold(found, "b") == ""
-
-
 def test_a_focus_elsewhere_holds_a_normal_task_and_an_urgent_one_only_while_it_has_open_work():
-    focus = [{"verb": "focus", "target": "lane:ci"}]
+    focus = [{"verb": "focus", "target": "lane:ci", "by": "operator"}]
     work = task("c", lane="ci")
     assert hold(doc([task("a"), work], freezes=focus), "a") == "a focus elsewhere holds it"
     assert hold(doc([task("a", rank="urgent"), work], freezes=focus), "a") == "a focus elsewhere holds it"
     assert hold(doc([task("a", rank="urgent"), {**work, "state": "done"}], freezes=focus), "a") == ""
-
-
-def test_an_urgent_task_is_still_held_by_a_freeze():
-    found = doc([task("a", rank="urgent")], freezes=[{"verb": "freeze", "target": "phases/p1"}])
-    assert hold(found, "a") == "the freeze on phase build holds it"
 
 
 def test_a_task_with_an_open_dependency_names_it():
@@ -245,7 +241,7 @@ def test_the_tick_ready_check_agrees_with_the_hold():
     from scripts.swarm import readiness
     from scripts.swarm_ledger.repository import hierarchy
 
-    found = doc([task("a"), task("b", phase="p2"), task("c", state="claimed"), task("d", out_of_scope=True)])
+    found = doc([task("a"), task("b", depends_on=["a"]), task("c", state="claimed"), task("d", out_of_scope=True)])
     rows = {t["id"]: t for t in found["tasks"]}
     graph = hierarchy.project(found)[0]
     assert [t for t in rows if readiness.ready(rows[t], rows, found, graph, "")] == ["a"]
@@ -254,7 +250,7 @@ def test_the_tick_ready_check_agrees_with_the_hold():
 def test_an_urgent_claimable_task_unclaimed_ten_minutes_raises_a_finding(store):
     from scripts.swarm.health import urgent_hold
 
-    found = doc([task("a", rank="urgent"), task("b", phase="p2", rank="urgent")])
+    found = doc([task("a", rank="urgent"), task("b", rank="urgent", depends_on=["a"])])
     urgent_hold.observe(store, SLUG, found, 0)
     urgent_hold.observe(store, SLUG, found, 10 * MINUTE)
     assert urgent_hold.findings(store, SLUG) == []
@@ -283,11 +279,6 @@ def test_a_focus_never_holds_a_doctor_fix_task_either():
     assert hold(found, "a") == ""
 
 
-def test_a_lane_freeze_is_named_by_its_lane():
-    found = doc([task("a")], freezes=[{"verb": "freeze", "target": "lane:eng"}])
-    assert hold(found, "a") == "the freeze on the eng lane holds it"
-
-
 def test_only_the_open_dependencies_are_named():
     found = doc([task("a", state="done"), task("b"), task("c", depends_on=["a", "b"])])
     assert hold(found, "c") == "it waits on task b"
@@ -301,7 +292,7 @@ def test_an_urgent_wait_resets_the_unclaimed_clock(store):
     from scripts.swarm.health import urgent_hold
 
     ready = doc([task("a", rank="urgent")])
-    held = doc([task("a", phase="p2", rank="urgent")])
+    held = doc([task("dependency"), task("a", rank="urgent", depends_on=["dependency"])])
     urgent_hold.observe(store, SLUG, ready, 0)
     urgent_hold.observe(store, SLUG, held, 5 * MINUTE)
     urgent_hold.observe(store, SLUG, held, 60 * MINUTE)
@@ -334,11 +325,6 @@ def test_no_observation_means_no_finding(store):
     assert urgent_hold.findings(store, SLUG) == []
 
 
-def test_the_first_covering_freeze_names_the_hold():
-    freezes = [{"verb": "freeze", "target": "phases/p1"}, {"verb": "freeze", "target": "tasks/a"}]
-    assert hold(doc([task("a")], freezes=freezes), "a") == "the freeze on phase build holds it"
-
-
 def test_a_watched_swarm_focus_holds_a_task_its_own_focus_covers():
     found = doc([task("a")], freezes=[{"verb": "focus", "target": "lane:eng"}], watched_focus=["the focus elsewhere"])
     assert hold(found, "a") == "a focus elsewhere holds it"
@@ -358,29 +344,13 @@ def test_swarm_status_reports_the_urgent_hold(store):
 def test_an_untitled_phase_is_named_by_its_id():
     found = doc([task("a", phase="p2")])
     del found["phases"][1]["title"]
-    assert hold(found, "a") == "its phase p2 is waiting on an earlier phase"
+    found["phases"][1]["out_of_scope"] = True
+    assert hold(found, "a") == "its phase p2 is out of scope"
 
 
 def test_a_task_waiting_on_several_tasks_names_each_once_parked_first():
     found = doc([task("a"), task("b"), task("c", depends_on=["a", "b"], parked_on=["b"])])
     assert hold(found, "c") == "it waits on tasks b, a"
-
-
-def test_a_planned_phase_holds_its_build_tasks_until_review():
-    found = doc([task("a"), task("plan", kind="plan", lane="plan", state="done")])
-    found["phases"][0]["planning"] = "auto"
-    assert hold(found, "a") == "its phase build is waiting for its plan review"
-
-
-def test_an_urgent_refusal_reads_a_task_without_a_state_as_open():
-    from scripts.swarm_ledger import ledger_rank
-
-    found = doc([])
-    assert ledger_rank.urgent_refusal({"id": "a", "phase": "p2", "rank": "urgent"}, found) == (
-        "task a cannot be urgent: its phase later is waiting on an earlier phase" + ledger_rank.HELD
-    )
-    assert ledger_rank.urgent_refusal({"id": "a", "phase": "p2", "rank": "high"}, found) == ""
-    assert ledger_rank.urgent_refusal({"id": "a", "phase": "p1", "rank": "urgent"}, found) == ""
 
 
 def test_an_untitled_urgent_task_is_named_by_its_id(store):
@@ -410,8 +380,7 @@ def test_an_urgent_task_waiting_on_a_release_is_reported(store, monkeypatch):
 def held_tick_env(env):
     store, ledger, rt = env
     run("sw", "create", "--repo", "/repo")
-    ledger.phases = [{"id": "p1", "depends_on": []}, {"id": "p2", "title": "later", "depends_on": ["p1"]}]
-    ledger.rows["t1"].update(phase="p2", rank="urgent", title="fix quota")
+    ledger.rows["t1"].update(depends_on=["t2"], rank="urgent", title="fix quota")
     return store, ledger, rt
 
 
@@ -423,9 +392,7 @@ def test_the_tick_records_an_urgent_task_its_phase_holds(env):
     store, ledger, rt = held_tick_env(env)
     cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))
     held = urgent_hold.read(store, "sw")["tasks"]
-    assert {task_id: row["why"] for task_id, row in held.items()} == {
-        "t1": "its phase later is waiting on an earlier phase"
-    }
+    assert {task_id: row["why"] for task_id, row in held.items()} == {"t1": "it waits on task t2"}
 
 
 def test_the_tick_hands_an_urgent_hold_past_ten_minutes_to_the_findings_pass(env, monkeypatch):
@@ -493,7 +460,7 @@ def test_a_doctor_fix_task_under_a_focus_elsewhere_is_recorded_as_claimable(stor
     store.update(SLUG, template=priming.TEMPLATE)
     found = doc(
         [task("fix", phase=loop.FIX_PHASE, rank="urgent"), task("plain", rank="urgent"), task("c", lane="ci")],
-        freezes=[{"verb": "focus", "target": "lane:ci"}],
+        freezes=[{"verb": "focus", "target": "lane:ci", "by": "operator"}],
     )
     found["phases"] = [
         {"id": "p1", "title": "build", "depends_on": []},

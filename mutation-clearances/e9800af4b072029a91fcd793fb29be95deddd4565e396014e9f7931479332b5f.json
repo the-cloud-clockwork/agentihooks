@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x__github_states:b985f9e3c8bc75225b970ee79ec99cf18c375ea5689f409bb870f22b367d60c6": {
+    "reader": "standards-reader (code-reviewer sub agent)",
+    "reason": "Independent Standards ruling on Tests 47179011799 at 32e33ca92: when stdout is None, empty text or empty bytes the original parses an empty object whose data is missing and returns no pulls, while the mutant raises ValueError on the invalid text and the except branch returns no pulls; non empty stdout is unchanged, so no output or side effect differs."
+  }
+}

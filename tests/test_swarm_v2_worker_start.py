@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -690,15 +691,20 @@ def test_a_checkpoint_restore_without_a_store_refuses_the_start_and_registers_no
     assert (attempt / "run" / GRANT_NAME).exists()
 
 
-def test_a_refused_restore_is_a_refused_start(tmp_path, monkeypatch, capsys):
+@pytest.mark.feature("restore-retry-older-checkpoint")
+def test_only_a_refused_checkpoint_ends_the_start_with_the_restore_exit_code(monkeypatch, capsys):
+    refusals = [restore.CheckpointRefused("corrupt_object"), restore.RestoreRefused(restore.STORE_MISSING)]
+
     def refused(attempt, launch):
-        raise restore.RestoreRefused("version_changed")
+        raise refusals.pop(0)
 
     monkeypatch.setattr(start.os, "umask", lambda mask: 0o022)
     monkeypatch.setattr(start, "prepare", refused)
     monkeypatch.setattr(start.supervision_runtime, "main", lambda argv: pytest.fail("supervisor ran"))
+    assert start.main(["a", "b"]) == 65
+    assert capsys.readouterr().err == "ERROR worker start refused: corrupt_object\n"
     assert start.main(["a", "b"]) == 64
-    assert capsys.readouterr().err == "ERROR worker start refused: version_changed\n"
+    assert capsys.readouterr().err == f"ERROR worker start refused: {restore.STORE_MISSING}\n"
 
 
 def test_the_start_runs_the_supervisor_on_the_prepared_attempt_under_a_private_umask(tmp_path, monkeypatch):
@@ -910,11 +916,12 @@ class Bootstrap(Boot):
         return record
 
 
-@pytest.fixture
-def umask():
-    previous = os.umask(0o022)
+@pytest.fixture(autouse=True)
+def umask() -> Iterator[None]:
+    change = os.umask
+    previous = change(0o022)
     yield
-    os.umask(previous)
+    change(previous)
 
 
 def test_the_started_supervisor_loads_a_prepared_attempt_only_the_worker_can_read(tmp_path, monkeypatch, capsys, umask):

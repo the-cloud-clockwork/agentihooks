@@ -180,12 +180,12 @@ def test_an_unknown_id_is_refused_with_the_nearest_ids(disclosed: Path) -> None:
 
 
 @pytest.mark.feature("profile-disclosure-skills")
-def test_only_front_door_skills_are_linked_and_the_rest_keep_their_scripts(disclosed: Path) -> None:
+def test_only_front_door_skills_are_listed_and_the_rest_keep_their_scripts(disclosed: Path) -> None:
     from scripts.profiles import doctrine, render
 
-    linked = sorted(path.name for path in (disclosed / "skills").iterdir() if path.is_symlink())
-    assert linked == ["eng-skill", "swarm-engineer"]
-    assert sorted(path.parent.name for path in (disclosed / "skills").glob("*/SKILL.md")) == linked
+    listed = sorted(path.parent.name for path in (disclosed / "skills").glob("*/SKILL.md"))
+    assert listed == ["eng-skill", "swarm-engineer"]
+    assert not [path for path in (disclosed / "skills").iterdir() if path.is_symlink()]
     kept = disclosed / "doctrine" / "skills"
     assert sorted(path.name for path in kept.iterdir()) == ["bundle-skill", "pkg-skill"]
     assert (kept / "pkg-skill" / "scripts" / "run.sh").is_file()

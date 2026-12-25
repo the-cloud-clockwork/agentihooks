@@ -1,4 +1,4 @@
-"""Inject enabled CI manifestos at session start.
+"""Read the operator's typed signals with the vocabulary of the enabled CI manifestos.
 
 Publication requires release dance. Legacy fenced signal blocks supply hotfix,
 branch creation and PR vocabulary.
@@ -8,7 +8,6 @@ Configuration: CI_MANIFESTO_ENABLED, AGENTIHOOKS_SKIP_MANIFESTO.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from pathlib import Path
@@ -227,70 +226,3 @@ def contains_branch_signal(text: str) -> bool:
 
 def contains_pr_signal(text: str) -> bool:
     return _signal_match(text, get_pr_signals())
-
-
-_INJECTION_TRAILER_TEMPLATE = (
-    "\n[TRUNCATED — the full doctrine is at: {path}]\n"
-    "Read that path with the Read tool when you need section details.\n"
-    "=== END CI MANIFESTO ===\n"
-)
-_INJECTION_HEADER_TEMPLATE = "=== CI MANIFESTO (auto-injected doctrine — source of truth) ===\nSource: {path}\n\n"
-
-
-def _injection_budget_bytes() -> int:
-    """Read budget from env each call so operators can dial via .env edits
-    without a session restart. 0 = no cap."""
-    from hooks.config import CI_MANIFESTO_MAX_BYTES
-
-    return CI_MANIFESTO_MAX_BYTES
-
-
-def _build_injection() -> str:
-    data = _load()
-    content = data["content"]
-    if not content:
-        return ""
-    path_str = str(data["path"])
-    header = _INJECTION_HEADER_TEMPLATE.format(path=path_str)
-    full_trailer = "\n=== END CI MANIFESTO ===\n"
-    full_payload = header + content + full_trailer
-
-    budget = _injection_budget_bytes()
-    if budget <= 0 or len(full_payload.encode("utf-8")) <= budget:
-        return full_payload
-    trailer = _INJECTION_TRAILER_TEMPLATE.format(path=path_str)
-    overhead = len((header + trailer).encode("utf-8"))
-    body_budget = max(0, budget - overhead)
-    body_bytes = content.encode("utf-8")[:body_budget]
-    body = body_bytes.decode("utf-8", errors="ignore")
-    return header + body + trailer
-
-
-def inject_on_session_start() -> None:
-    """Emit manifesto as additionalContext at SessionStart.
-
-    Default OFF — the manifesto is now appended to ~/.claude/CLAUDE.md by
-    agentihooks init (memory channel, no 2KB hook cap, zero per-session
-    cost). Set CI_MANIFESTO_RUNTIME_INJECT=true to restore legacy runtime
-    injection. Codex and Copilot parse hook stdout as one JSON object, so their payload
-    is queued for the single end-of-process flush.
-    """
-    try:
-        from hooks.config import CI_MANIFESTO_ENABLED, CI_MANIFESTO_RUNTIME_INJECT
-
-        if not CI_MANIFESTO_ENABLED or not CI_MANIFESTO_RUNTIME_INJECT:
-            return
-        payload = _build_injection()
-        if not payload:
-            log("ci_manifesto: empty payload (file missing?)", {"paths": [str(path) for path in _manifesto_paths()]})
-            return
-
-        from hooks.targets import buffers_single_envelope, emitter
-
-        if buffers_single_envelope() or emitter.forced():
-            emitter.buffer_context(payload)
-            return
-
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": payload}}))
-    except Exception as e:
-        log("ci_manifesto inject_on_session_start failed", {"error": str(e)})

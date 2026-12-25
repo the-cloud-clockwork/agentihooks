@@ -151,9 +151,11 @@ def reserve_refusal(command: list[str], value: str) -> str | None:
 def signed(command: list[str], base: Mapping[str, str]) -> tuple[list[str], dict[str, str]] | None:
     """Return the gh client the wrapper runs and the caller's environment signed with this process's cached token.
 
-    None leaves the call to the gh wrapper, which answers a token this process cannot mint or a read below the shared
-    reserve exactly as before.
+    None leaves the call to the gh wrapper, which answers a host without that client, a token this process cannot mint
+    or a read below the shared reserve exactly as before.
     """
+    if not (Path(CLIENT).is_file() and os.access(CLIENT, os.X_OK)):
+        return None
     try:
         env = environment(base)
     except (OSError, KeyError, ValueError, jwt.PyJWTError, requests.RequestException):

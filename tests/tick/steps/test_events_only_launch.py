@@ -16,11 +16,11 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCH_STEPS = frozenset({"spawn", "spawn due", "preempt"})
 STEP_TYPES = frozenset({"CallStep", "WriteStep"})
+RETIRED_ACKS = frozenset({"hive_ack_later", "ACK_LATER", "ACKNOWLEDGING", "_acknowledging"})
 SPAWN_HELPERS = frozenset(
     {
         ("scripts/hive/spoke.py", "Spoke._spawn"),
         ("scripts/swarm/controller.py", "FencedRuntime._spawn"),
-        ("scripts/swarm/dispatch_seat.py", "_spawn"),
         ("scripts/swarm/delivery_week.py", "_spawn"),
         ("scripts/swarm/hold_expiry.py", "_spawn"),
     }
@@ -52,12 +52,18 @@ PLANTED = (
     ("scripts/swarm/tick.py", "with engines(engine='legacy') as chosen:\n    pass\n", "legacy engine"),
     ("scripts/swarm/tick.py", "try:\n    pass\nexcept refused(engine='legacy'):\n    pass\n", "legacy engine"),
     ("scripts/swarm/cli.py", REFUSED_LEGACY, "legacy engine"),
+    ("scripts/hive/launch.py", "late = request.task.get('hive_ack_later')\n", "launch acknowledgement"),
+    ("scripts/hive/launch.py", "from scripts.swarm.tick import ACK_LATER\n", "launch acknowledgement"),
+    ("scripts/doctor/detect.py", "waits = row['state'] == ACKNOWLEDGING\n", "launch acknowledgement"),
+    (STEP_FILE, "def _acknowledging(slug, store, agent):\n    return False\n", "launch acknowledgement"),
+    (STEP_FILE, "skipped = tick._acknowledging(slug, store, agent)\n", "launch acknowledgement"),
 )
 CLEAN = (
     (STEP_FILE, "def _reap(tick, get):\n    return []\n"),
     (STEP_FILE, "STEPS = (CallStep('rank pass', PLACEMENT, run), CallStep(PLACEMENT, name=NAME))\n"),
     ("scripts/hive/spoke.py", "class Spoke:\n    def _spawn(self, event):\n        return None\n"),
     ("scripts/swarm/engine_migration.py", "BUSY = 'skipped: live legacy agents'\n"),
+    ("scripts/swarm/engine_migration.py", "COLLECTING = ('acknowledging', 'launching')\n"),
     ("scripts/swarm/store.py", "TRANSPORT = 'legacy'\n"),
     ("scripts/swarm/cli.py", "def refuse():\n    '''Refuses engine=legacy from an old config.'''\n"),
     ("scripts/swarm/store.py", REFUSED_LEGACY),
@@ -138,6 +144,8 @@ def _findings(rel: str, text: str) -> Iterator[str]:
             yield f"{rel}:{line}: step {_step_name(node)}"
         if (rel, scope) != REFUSAL and _legacy_engine(node, docs):
             yield f"{rel}:{line}: legacy engine"
+        if RETIRED_ACKS & {getattr(node, field, None) for field in ("id", "attr", "name", "value")}:
+            yield f"{rel}:{line}: launch acknowledgement"
 
 
 def launch_findings(root: Path) -> list[str]:
@@ -198,13 +206,12 @@ def test_no_registered_tick_step_launches_an_agent() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_tick_pass_over_an_open_claimable_task_spawns_no_agent_and_writes_no_claim() -> None:
-    import fakeredis
-
     from scripts.swarm import capacity
     from scripts.swarm.tick import tick
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     ledger, runtime = tasks(("t1", "eng")), FakeRuntime()
     tick("sw", store, ledger, runtime, now_ms=1_000)
@@ -224,9 +231,9 @@ def test_a_config_built_without_an_engine_runs_on_events() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_stored_config_without_an_engine_field_reads_as_events() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hdel(store.key("sw", "config"), "engine")
     assert store.config("sw").engine == EVENTS_ENGINE
@@ -241,9 +248,9 @@ def test_a_config_naming_the_legacy_engine_is_refused() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_a_stored_legacy_engine_reads_as_events() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hset(store.key("sw", "config"), "engine", "legacy")
     assert store.config("sw").engine == EVENTS_ENGINE
@@ -251,11 +258,10 @@ def test_a_stored_legacy_engine_reads_as_events() -> None:
 
 @pytest.mark.feature("swarm-events-only-launch")
 def test_the_hub_reads_a_swarm_stored_with_the_legacy_engine_as_events() -> None:
-    import fakeredis
-
     from scripts.hub import reconciler
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     store.redis.hset(store.key("sw", "config"), "engine", "legacy")
     assert reconciler.event_slugs(store) == ["sw"]

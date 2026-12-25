@@ -111,9 +111,9 @@ def test_a_pass_box_shares_the_names_of_the_steps_its_pass_left() -> None:
     [(["reboot pass", "page relay", "reboot pass"], "reboot pass, page relay"), ([], "no recorded step")],
 )
 def test_an_early_end_names_each_left_step_once_and_counts_the_missing_value(left: list[str], named: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     found = report.early_end(store, "sw", Left("agents"), left)
     assert found == [f"pass ended early: no step stored agents, the pass left {named}"]
     assert early_ends.read(store, "sw") == {"value": "agents", "count": 1}

@@ -43,11 +43,10 @@ def test_mcp_declarations_follow_every_layer_and_native_install_path(
 @pytest.mark.feature("hive-compiled-inventory")
 @pytest.mark.parametrize("remaining", [121, 150, 179])
 def test_a_failed_probe_refreshes_above_the_short_interval(monkeypatch: pytest.MonkeyPatch, remaining: int) -> None:
-    import fakeredis
-
     from scripts.hive import registry
+    from tests.store_double import StoreDouble
 
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    redis: Any = StoreDouble()
     key = f"{registry.key('probe')}:config"
     redis.set(key, json.dumps({"probe_errors": {"herdr": "failed"}}), ex=remaining)
     monkeypatch.setattr(config, "snapshot", lambda *args: {"herdr": ["server=answers"]})

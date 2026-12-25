@@ -8,16 +8,15 @@ import math
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from redis.exceptions import DataError, ResponseError
-
 from scripts.inbox.record_layout import HASH, LIST, NONE, SET, STREAM, STRING, ZSET, Entry, Items, Table, Text, View
+from scripts.storage.errors import BadValue, StoreRefused
 
 NO_KEY = "no such key"
 
 
 def _text(value: Any) -> str:
     if value is None or isinstance(value, bool):
-        raise DataError(f"Invalid input of type: {type(value).__name__!r}")
+        raise BadValue(f"Invalid input of type: {type(value).__name__!r}")
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
@@ -60,7 +59,7 @@ def kind_of(view: View, key: str) -> str:
 def _held(view: View, key: str) -> Entry:
     entry = view.entry(key)
     if entry.kind == NONE:
-        raise ResponseError(NO_KEY)
+        raise StoreRefused(NO_KEY)
     return entry
 
 
@@ -205,7 +204,7 @@ def _whole(text: str | None) -> int:
     try:
         return 0 if text is None else int(text)
     except ValueError:
-        raise ResponseError("value is not an integer or out of range") from None
+        raise StoreRefused("value is not an integer or out of range") from None
 
 
 def incrby(view: View, name: str, amount: int = 1) -> int:
@@ -255,7 +254,7 @@ def hset(
         pairs[_text(key)] = _text(value)
     pairs |= {_text(field): _text(text) for field, text in (mapping or {}).items()}
     if not pairs:
-        raise DataError("'hset' with no key value pairs")
+        raise BadValue("'hset' with no key value pairs")
     return view.opened(name, HASH).update(pairs)
 
 
@@ -347,9 +346,9 @@ def llen(view: View, name: str) -> int:
 def lset(view: View, name: str, index: int, value: Any) -> bool:
     size = llen(view, name)
     if not size:
-        raise ResponseError(NO_KEY)
+        raise StoreRefused(NO_KEY)
     if not -size <= index < size:
-        raise ResponseError("index out of range")
+        raise StoreRefused("index out of range")
     view.opened(name, LIST).change(index % size, _text(value))
     return True
 
@@ -426,7 +425,7 @@ def zadd(
     view: View, name: str, mapping: Mapping[Any, Any], nx: bool = False, xx: bool = False, ch: bool = False
 ) -> int:
     if not mapping:
-        raise DataError("ZADD requires at least one element/score pair")
+        raise BadValue("ZADD requires at least one element/score pair")
     given = {_text(member): float(score) for member, score in mapping.items()}
     held = _some(view, name, ZSET, given)
     written = {
@@ -542,7 +541,7 @@ def xadd(
     last_ms, last = _id(marks.get("last", "0-0"))
     given = _id(id) if id != "*" else (view.now, 0) if view.now > last_ms else (last_ms, last + 1)
     if given <= (last_ms, last):
-        raise ResponseError("The ID specified in XADD is equal or smaller than the target stream top item")
+        raise StoreRefused("The ID specified in XADD is equal or smaller than the target stream top item")
     marks["last"] = f"{given[0]}-{given[1]}"
     held.append([[marks["last"], {_text(field): _text(value) for field, value in fields.items()}]])
     if maxlen is not None and len(held) - marks.get("gone", 0) > maxlen:

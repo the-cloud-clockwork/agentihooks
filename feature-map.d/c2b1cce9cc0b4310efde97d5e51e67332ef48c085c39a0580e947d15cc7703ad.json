@@ -1,0 +1,15 @@
+{
+  "id": "tick-warns-no-worker-on-one-failed-look-up",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2314",
+  "behaviour": "A tick whose look up of the live masters failed stores the rows it holds as unanswered. A quota warning that rests only on such a row waits until no look up has answered for two minutes. Meanwhile an earlier true warning is neither withdrawn nor sent again, and an account past its own week line is warned at once.",
+  "seam": "scripts.swarm.capacity.reserve and scripts.swarm.quota_handoff.warn over the quota-silence hash",
+  "tests": [
+    "tests/swarm/test_quota_handoff.py::test_a_failed_look_up_warns_a_worker_only_after_two_minutes",
+    "tests/swarm/test_quota_handoff.py::test_an_answer_between_failures_starts_the_two_minutes_again",
+    "tests/swarm/test_quota_handoff.py::test_a_failed_look_up_withdraws_no_true_warning_and_repeats_none",
+    "tests/swarm/test_quota_handoff.py::test_a_spent_week_warns_through_a_failed_look_up",
+    "tests/swarm/test_quota_handoff.py::test_a_clock_set_back_does_not_hold_the_warning_longer",
+    "tests/swarm/test_quota_handoff.py::test_a_stored_row_names_a_failed_look_up_only_while_it_is_held"
+  ]
+}

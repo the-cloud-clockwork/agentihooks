@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from scripts.ci_mutation import beside, kept
 from scripts.ci_mutation.clearances import load_clearances
 from scripts.ci_mutation.report import evaluate, survivor_text
 
@@ -28,6 +29,26 @@ def merge_units(reports: list[dict], cleared: dict) -> list[dict]:
         evaluate(path, [combined_grade(rows) for _, rows in sorted(unit["rows"].items())], unit["lines"], cleared)
         for path, unit in sorted(units.items())
     ]
+
+
+def whole_files(reports: list[dict[str, Any]], missing: bool) -> dict[str, list[dict[str, Any]]]:
+    """Return one row per mutant of each file no shard left short. With a measured plan that is a file whose planned
+    rows all arrived, else one that every shard reported and none refused."""
+    planned: dict[str, int] = {}
+    refused: set[str] = set()
+    found: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for report in reports:
+        planned.update(report.get("planned", {}))
+        refused.update(entry["path"] for entry in report["not_mutated"])
+        for entry in [*report.get("graded", []), *report.get("units", [])]:
+            names = found.setdefault(entry["path"], {})
+            for row in entry["rows"]:
+                names.setdefault(row["name"], []).append(row)
+    return {
+        path: [combined_grade(rows) for _, rows in sorted(names.items())]
+        for path, names in found.items()
+        if (sum(map(len, names.values())) == planned[path] if path in planned else not missing and path not in refused)
+    }
 
 
 def merge_reports(reports: list[dict], cleared: dict | None = None) -> dict:
@@ -74,10 +95,12 @@ def main(argv: list[str] | None = None) -> int:
     short = short_shards(present)
     reports = list(present.values())
     cleared = load_clearances(Path.cwd()) if any(report.get("units") for report in reports) else {}
-    merged = merge_reports(reports, cleared)
+    merged: dict[str, Any] = merge_reports(reports, cleared)
     merged["failed"] = merged["failed"] or bool(missing) or bool(short)
     args.output.mkdir(parents=True, exist_ok=True)
     (args.output / "report.json").write_text(json.dumps(merged) + "\n")
+    kept.save(args.output / kept.RECORD, reports, whole_files(reports, bool(missing)))
+    beside.summarize(beside.describe(merged))
     print(f"Merged {args.shards - len(missing)} of {args.shards} mutation shard reports")
     if missing:
         print(f"missing mutation shard reports: {', '.join(missing)}")

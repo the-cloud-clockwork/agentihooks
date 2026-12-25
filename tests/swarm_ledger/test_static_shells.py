@@ -289,6 +289,7 @@ def rendered_elements(browser, doc):
         page.close()
 
 
+@pytest.mark.browser
 def test_the_rendered_page_stays_bounded_as_history_doubles(chromium_browser):
     once = rendered_elements(chromium_browser, history(2))
     twice = rendered_elements(chromium_browser, history(4))
@@ -306,6 +307,7 @@ def test_the_rendered_page_stays_bounded_as_history_doubles(chromium_browser):
         page.close()
 
 
+@pytest.mark.browser
 def test_a_deep_link_past_the_first_page_of_a_closed_fold_reveals_its_target(chromium_browser):
     page = chromium_browser.new_page(viewport={"width": 1920, "height": 1080})
     try:

@@ -7,17 +7,19 @@ is what WATCH, MULTI and EXEC are on Redis.
 
 import asyncio
 import json
+import math
 import re
 import secrets
 import time
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
 from typing import Any, Protocol
 
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
 from nats.js.errors import APIError
@@ -26,14 +28,17 @@ from scripts.events import nats_batch, nats_payload, nats_replicas, nkey
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.nats import publishes
 from scripts.events.record_names import CHECKS, token
+from scripts.inbox import store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
-OVERLAP = 1000
 GATE = "_gate"
 TOGETHER = 500
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
+PAGE = 10_000
+REPEATS = 5
+REPEAT_S = 0.3
 LAGS = 64
 LAG_S = 0.01
 UP_TO, SEQUENCE, SUBJECT, LEFT = "Nats-UpTo-Sequence", "Nats-Sequence", "Nats-Subject", "Nats-Num-Pending"
@@ -85,6 +90,8 @@ class RecordReader(Protocol):
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]: ...
 
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]: ...
+
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None: ...
 
     def now_ms(self) -> int: ...
 
@@ -203,6 +210,12 @@ class Records:
         self._consumers = self._api == nkey.DEFAULT_API
 
     @property
+    def _by_consumer(self) -> bool:
+        """Whether records are listed by a consumer, which only a login without direct answers does: for a consumer with
+        several filters the server searches the rest of a large stream in one hold of its lock."""
+        return self._consumers and not self._direct
+
+    @property
     def bus(self) -> Any:
         return self._bus
 
@@ -222,7 +235,8 @@ class Records:
     def _run(self, call: Any) -> Any:
         since = time.monotonic()
         try:
-            return (self._run_call or self._bus._loop.run)(call)
+            with store_calls.request():
+                return (self._run_call or self._bus._loop.run)(call)
         except BusTimeout as error:
             self._name_refusal(since, error)
             raise
@@ -245,6 +259,8 @@ class Records:
         """Each of keys as the stream's leader holds it, and whether all are of one moment. One key comes from the
         leader, more of them in one answer of a server that holds everything the leader held when this began. No write
         lands within one such answer, not even a part of a step."""
+        if not keys:
+            return {}, True
         found, one = self._run(self._last_all(keys))
         return {key: _record(last) for key, last in zip(keys, found)}, one
 
@@ -255,11 +271,13 @@ class Records:
         if len(keys) <= 1 or not self._direct:
             return await self._from_leader(keys), len(keys) <= 1
 
+        leader = asyncio.ensure_future(self._newest())
+
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-            return await self._together([*{self._prefix + key: None for key in (*page, GATE)}])
+            return await self._caught_up([*{self._prefix + key: None for key in (*page, GATE)}], leader)
 
         pages = [[*page] for page in batched(keys, TOGETHER)]
-        newest, answers = await asyncio.gather(self._newest(), asyncio.gather(*map(answer, pages)))
+        newest, answers = await asyncio.gather(leader, asyncio.gather(*map(answer, pages)))
         found: dict[str, Any] = {}
         one = len(pages) == 1
         for page, (held, upto, left) in zip(pages, answers):
@@ -289,24 +307,42 @@ class Records:
 
     async def _newest(self) -> int:
         """The sequence of the last message the stream's leader stored."""
-        return int((await self._info())["state"]["last_seq"])
+        return (await nats_batch.newest(self._bus._js, self._stream))[0]
 
-    async def _together(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
-        """The last messages of subjects in one answer, the last sequence its server had stored then, and how many more
-        there are, because an answer ends once it holds ANSWER_BYTES. Each message names the one sent before it, so an
-        answer that lost one on the way fails.
+    async def _caught_up(
+        self, subjects: list[str], leader: asyncio.Future[int], **start: int
+    ) -> tuple[dict[str, nats_batch.Last], int, int]:
+        """The last messages of subjects in one answer, asked for again, at most REPEATS times, while the server that
+        answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
+        Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
+        once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
+        its whole read."""
+        found = await self._together(subjects, **start)
+        ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
+        for turn in range(REPEATS):
+            _, upto, left = found
+            if left or not 0 <= upto < await leader or time.monotonic() > ends:
+                break
+            await asyncio.sleep(LAG_S * 2**turn)
+            found = await self._together(subjects, **start)
+        return found
+
+    async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
+        """The last messages of subjects in one answer, with seq those from that sequence on, the last sequence its
+        server had stored then, and how many more there are, because an answer ends once it holds ANSWER_BYTES. Each
+        message names the one sent before it, so an answer that lost one on the way fails.
 
         Any server that holds the stream may answer, one that lags too, so the caller compares that sequence with the
         leader's. It is -1 when there is no such answer: too many subjects match, or none does. ANSWERS of them run at
         once on a connection, so that they and one paced listing stay below what the server lets wait."""
         async with nats_batch.room(self._bus._nc, "answers", ANSWERS):
-            return await self._answer(subjects)
+            return await self._answer(subjects, **start)
 
-    async def _answer(self, subjects: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
+    async def _answer(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
-            asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES}).encode()
+            asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES, **start}).encode()
             direct = f"{self._api}.DIRECT.GET.{self._stream}"
             nats_payload.validate(nc, direct, asked)
             await nc.publish(direct, asked, reply=answers.subject)
@@ -342,14 +378,31 @@ class Records:
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
 
+    def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
+        """The records below the stored name root written after the sequence after, a dropped one with no value, as a
+        server holds them that holds revision. None when no single answer can tell, or this login may not ask for one."""
+        found = self._run(self._since(f"{self._prefix}{root}.>", after, revision))
+        if found is None:
+            return None
+        return {subject.removeprefix(self._prefix): _record(last) for subject, last in found.items()}
+
+    async def _since(self, wanted: str, after: int, revision: int) -> dict[str, nats_batch.Last] | None:
+        if not self._direct:
+            return None
+        needed: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+        needed.set_result(revision)
+        found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
+        return found if upto >= revision and not left else None
+
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
         if self._direct:
-            (found, upto, left), newest = await asyncio.gather(self._together(subjects), self._newest())
+            leader = asyncio.ensure_future(self._newest())
+            (found, upto, left), newest = await asyncio.gather(self._caught_up(subjects, leader), leader)
             if upto >= newest and not left:
                 found.pop(self._prefix + beside, None)
                 return found
-        if not self._consumers:
+        if not self._by_consumer:
             return await self._by_name(await self._subjects(self._prefix + wanted))
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
@@ -368,13 +421,18 @@ class Records:
             if last.headers.get(OPERATION) is None
         }
 
-    async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
-        if not self._consumers:
-            return await self._by_name(await self._subjects(wanted))
+    async def _mark(self) -> str:
+        """The subject of a message stored now, behind every one the server was sent before it."""
         mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
         answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
         if error := json.loads(answer.data).get("error"):
             raise APIError.from_error(error)
+        return mark
+
+    async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
+        if not self._by_consumer:
+            return await self._by_name(await self._subjects(wanted))
+        mark = await self._mark()
         found, held = await asyncio.gather(
             nats_batch.headers_up_to(self._bus._js, self._stream, [wanted], mark), self._subjects(wanted)
         )
@@ -388,7 +446,7 @@ class Records:
     def written(self, names: list[str]) -> dict[str, int]:
         """When each part of names that is held was written, read without its value."""
         subjects = [self._prefix + name for name in names]
-        if self._consumers:
+        if self._by_consumer:
             js = self._bus._js
             read = nats_batch.last_per_subject(js, self._stream, subjects, headers_only=True, paced=True)
         else:
@@ -421,6 +479,21 @@ class Records:
             raise APIError.from_error(error)
         return found
 
+    def stored(self, begin: int) -> tuple[dict[str, int], int]:
+        """The names of at most PAGE records with their sequences, in the order they were stored from the sequence begin
+        on, and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
+
+        It asks for every name of the bucket, because for a narrower wildcard the server matches the names of a block
+        again for each message."""
+        read = nats_batch.page_from(self._bus._js, self._stream, f"{self._prefix}>", max(begin, 1), PAGE)
+        found, after = self._run(read)
+        names = {
+            subject.removeprefix(self._prefix): last.seq
+            for subject, last in found.items()
+            if last.headers.get(OPERATION) is None
+        }
+        return names, after
+
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
         root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
@@ -429,22 +502,7 @@ class Records:
         return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
 
     async def _subjects(self, wanted: str) -> list[str]:
-        """The subjects of the stream that match wanted, page by page as the server lists them. Each page begins OVERLAP
-        names before the end of the last one, because a name that goes meanwhile moves the ones after it forward."""
-        found: dict[str, int] = {}
-        begin = 0
-        while True:
-            asked = json.dumps({"subjects_filter": wanted, "offset": begin}).encode()
-            answer = await self._bus._nc.request(f"{self._api}.STREAM.INFO.{self._stream}", asked, timeout=COMMIT_S)
-            page = json.loads(answer.data)
-            if error := page.get("error"):
-                raise APIError.from_error(error)
-            listed: dict[str, int] = page["state"].get("subjects") or {}
-            found |= listed
-            end = begin + len(listed)
-            if not listed or end >= page.get("total", 0):
-                return list(found)
-            begin = max(end - OVERLAP, begin + 1)
+        return await nats_batch.subjects_under(self._bus._js, self._stream, wanted)
 
     def run[T](self, body: Callable[[Step], T]) -> T:
         """Run body and commit what it staged, again on fresh reads while another writer changed what it read."""
@@ -548,8 +606,9 @@ class Records:
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
-        """A lost answer is settled by reading one written record back: it names the step that wrote it. So is a refusal,
-        which may be one of another thread that came while the answer was lost."""
+        """A lost answer is settled by reading the written records back: any of them names the step that wrote it, also
+        when another step replaced the others. So is a refusal, which may be one of another thread that came while the
+        answer was lost."""
         try:
             yield
         except APIError as error:
@@ -557,9 +616,16 @@ class Records:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
         except (BusTimeout, StateRefused):
-            if not step.writes:
+            if not step.writes or not (self._holds(step, name) or self._holds_after_all(step, name)):
                 raise
-            [found], _ = self._run(self._last_all([next(iter(step.writes))]))
-            headers: dict[str, str] = (found and found.headers) or {}
-            if headers.get(STEP) != name:
-                raise
+
+    def _holds(self, step: Step, name: str) -> bool:
+        found: list[nats_batch.Last | None] = self._run(self._last_all([*step.writes]))[0]
+        return any(last is not None and last.headers.get(STEP) == name for last in found)
+
+    def _holds_after_all(self, step: Step, name: str) -> bool:
+        """Whether step is stored once the server took every message sent before now, the last of step's too: it takes
+        those of a stream in turn and answers the mark after them."""
+        with suppress(NatsError, StateRefused):
+            self._run(self._mark())
+        return self._holds(step, name)

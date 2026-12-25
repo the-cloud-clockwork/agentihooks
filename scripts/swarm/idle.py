@@ -7,12 +7,17 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 import json
 from typing import Any
 
+from scripts.swarm import agent_reads
 from scripts.swarm.delivery import READY
 from scripts.swarm.store import PREFIX, SwarmError
 
 WORKING, WAITING, IDLE = "working", "waiting", "idle"
 STALE_MS = 20 * 60_000
 BEAT_TTL_S = 24 * 3600
+WORD_TTL_S = 30 * BEAT_TTL_S
+Word = tuple[int, str]
+NO_WORD: Word = (0, "")
+KEEP, HANDOFF = "keep", "handoff"
 
 
 def key(slug: str, kind: str, name: str, prefix: str = PREFIX) -> str:
@@ -24,6 +29,8 @@ def _resolved(redis: Any, slug: str, name: str) -> tuple[str, str]:
     from scripts.swarm import timing
     from scripts.swarm.naming import NameRegistry
 
+    if found := agent_reads.resolution(redis, slug, name):
+        return found
     name = timing.timed(NameRegistry(redis).resolve, name)
     return name, timing.timed(scope.readings, redis, slug, name)
 
@@ -35,7 +42,7 @@ def beat(redis, slug, name, state, at):
 
 def heartbeat(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "heartbeat", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "heartbeat", name, prefix))
     return json.loads(raw) if raw else None
 
 
@@ -46,7 +53,7 @@ def prompted(redis, slug, name, at):
 
 def last_prompt(redis: Any, slug: str, name: str) -> int | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "prompt", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "prompt", name, prefix))
     return int(raw) if raw else None
 
 
@@ -61,9 +68,35 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
-def begin_turn(redis, slug, name):
+def said(text: str | None) -> Word:
+    """A kept word as its time and what it was; no word when there is none or it cannot be read."""
+    at, _, word = (text or "").partition(" ")
+    return (int(at), word) if at.isdigit() else NO_WORD
+
+
+def order(redis: Any, slug: str, name: str, word: Word) -> None:
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "word", name, prefix), f"{word[0]} {word[1]}", ex=WORD_TTL_S)
+
+
+def last_order(redis: Any, slug: str, name: str) -> Word:
+    name, prefix = _resolved(redis, slug, name)
+    return said(redis.get(key(slug, "word", name, prefix)))
+
+
+def begin_turn(redis: Any, slug: str, name: str, at: int = 0) -> None:
     name, prefix = _resolved(redis, slug, name)
     redis.incr(key(slug, "turn", name, prefix))
+    redis.set(key(slug, "turn-at", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def past_first_prompt(redis: Any, slug: str, name: str) -> bool:
+    """False while name's session has only its first prompt, with no tool call after it."""
+    beat = heartbeat(redis, slug, name) or {}
+    name, prefix = _resolved(redis, slug, name)
+    count = int(redis.get(key(slug, "turn", name, prefix)) or 0)
+    began = int(redis.get(key(slug, "turn-at", name, prefix)) or 0)
+    return count > 1 or beat.get("at", 0) > began
 
 
 def turn(redis, slug, name):
@@ -114,10 +147,39 @@ def named(entry):
     return bool(entry.get("on") or entry.get("reason", "").strip())
 
 
-def wait(redis, slug, name):
+def wait(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "wait", name, prefix))
+    raw = agent_reads.get(redis, key(slug, "wait", name, prefix))
     return json.loads(raw) if raw else None
+
+
+def _raws(redis: Any, slug: str, kind: str, names: list[str]) -> dict[str, str | None]:
+    """The stored ``kind`` value of each of ``names``, with their current names, hosts and values read in one call
+    each."""
+    from scripts.hive import scope
+    from scripts.swarm.naming import NameRegistry
+
+    if not names:
+        return {}
+    current = NameRegistry(redis).resolve_many(names)
+    prefixes = scope.all_readings(redis, slug, list(dict.fromkeys(current.values())))
+    raws = redis.mget([key(slug, kind, current[name], prefixes[current[name]]) for name in names])
+    return dict(zip(names, raws, strict=True))
+
+
+def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+    """``wait`` of each of ``names``, with their current names, hosts and waits read in one call each."""
+    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "wait", names).items()}
+
+
+def heartbeats(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+    """``heartbeat`` of each of ``names``, read together as ``waits`` reads waits."""
+    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "heartbeat", names).items()}
+
+
+def last_prompts(redis: Any, slug: str, names: list[str]) -> dict[str, int | None]:
+    """``last_prompt`` of each of ``names``, read together as ``waits`` reads waits."""
+    return {name: int(raw) if raw else None for name, raw in _raws(redis, slug, "prompt", names).items()}
 
 
 def waited(redis, slug, name):
@@ -157,6 +219,12 @@ def verdict(pane, heartbeat, wait, now_ms):
     if wait and wait.get("until", 0) > now_ms:
         return WAITING
     return IDLE
+
+
+def working(redis: Any, slug: str, name: str, now_ms: int) -> bool:
+    """True while name's heartbeat alone says it works: the rule by which the tick and the hub keep an agent that
+    failed its launch check."""
+    return verdict(IDLE, heartbeat(redis, slug, name), None, now_ms) == WORKING
 
 
 def of(store, runtime, slug, agent, now_ms):

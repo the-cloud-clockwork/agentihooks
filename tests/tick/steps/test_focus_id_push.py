@@ -32,9 +32,9 @@ HEADING = "Focused, urgent and operator ordered task ids. A seat holding a claim
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    found = RedisStore(StoreDouble())
     found.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     for name in LIVE:
         found.put_agent(SLUG, AgentRecord(name, "eng", ""))
@@ -61,9 +61,15 @@ def _step() -> Any:
 
 
 def run(
-    store: RedisStore, doc: dict[str, Any], at: int, monkeypatch: pytest.MonkeyPatch, deadline: Deadline | None = None
+    store: RedisStore,
+    doc: dict[str, Any],
+    at: int,
+    monkeypatch: pytest.MonkeyPatch,
+    deadline: Deadline | None = None,
+    box: dict[str, Any] | None = None,
 ) -> list[str]:
-    """One pass of the registered step at time ``at`` over the ledger ``doc``, its ports over the store."""
+    """One pass of the registered step at time ``at`` over the ledger ``doc``, its ports over the store, holding what
+    it raises in ``box``."""
     monkeypatch.setattr(cli, "now_ms", lambda: at)
     ports = replace(
         fake_tools(),
@@ -76,7 +82,7 @@ def run(
         "doc": doc,
         "tools": ports.for_effects(EFFECTS),
         "deadline": deadline or Deadline.after(5),
-        "box": {},
+        "box": {} if box is None else box,
     }
     found: list[str] = _step().call(None, state.__getitem__)
     return found
@@ -212,6 +218,71 @@ def test_a_deadline_expiring_during_the_cadence_checkpoint_keeps_all_recipients(
     ]
     run(store, focused_doc(), START + 2 * MINUTE, monkeypatch)
     assert [len(texts(store, name)) for name in LIVE] == [1, 1]
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+def test_a_deadline_expiring_between_two_sends_leaves_the_pass_successful_and_the_rest_for_the_next(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = [0.0]
+    box: dict[str, Any] = {}
+    send = InboxStore.send
+
+    def slow(self: InboxStore, sender: str, address: str, text: str, **fields: Any) -> Any:
+        clock[0] = 10.0
+        return send(self, sender, address, text, **fields)
+
+    monkeypatch.setattr(InboxStore, "send", slow)
+    lines = run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]), box)
+    assert box == {}
+    assert lines == ["left focus id push unfinished: its deadline expired; the next pass resumes it"]
+    assert capsys.readouterr().err == f"{lines[0]}\n"
+    assert [len(texts(store, name)) for name in LIVE] == [1, 0]
+    monkeypatch.setattr(InboxStore, "send", send)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[(body("t1 t2 t3"), True)]] * 2
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+@pytest.mark.parametrize("last_write", [2, 3])
+def test_a_deadline_expiring_between_the_kept_push_write_and_the_send_loses_no_recipient(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, last_write: int
+) -> None:
+    clock = [0.0]
+    writes: list[object] = []
+    mark = StoreCoordination.mark
+
+    def slow(self: StoreCoordination, name: str, value: object, *, deadline: Deadline) -> bool:
+        result = mark(self, name, value, deadline=deadline)
+        if name == "focus-push-pending":
+            writes.append(value)
+            if len(writes) == last_write:
+                clock[0] = 10.0
+        return result
+
+    monkeypatch.setattr(StoreCoordination, "mark", slow)
+    run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
+    assert [len(texts(store, name)) for name in LIVE] == [last_write - 2, 0]
+    monkeypatch.setattr(StoreCoordination, "mark", mark)
+    run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    run(store, {"tasks": []}, START + 2 * MINUTE, monkeypatch)
+    assert [texts(store, name) for name in LIVE] == [[(body("t1 t2 t3"), True)]] * 2
+    assert store.redis.get(store.key(SLUG, "focus-push-pending")) is None
+
+
+@pytest.mark.feature("swarm-focus-id-push")
+@pytest.mark.parametrize("error", [RuntimeError("down"), TimeoutError("no answer")])
+def test_an_error_of_the_push_with_time_left_still_fails_the_pass(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    box: dict[str, Any] = {}
+
+    def failing(self: InboxStore, *args: Any, **fields: Any) -> Any:
+        raise error
+
+    monkeypatch.setattr(InboxStore, "send", failing)
+    assert run(store, focused_doc(), START, monkeypatch, box=box) == []
+    assert box["raised"] is error
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -471,8 +542,9 @@ def test_a_push_started_after_an_off_then_on_set_resumes_its_remaining_agents(
     run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
     assert [len(texts(store, name)) for name in LIVE] == [1, 0]
     monkeypatch.setattr(InboxStore, "send", send)
-    assert run(store, {"tasks": []}, START + MINUTE, monkeypatch) == ["pushed the focus ids to engineer@two"]
-    assert texts(store, "engineer@two") == [(body("t1 t2 t3"), True)]
+    lines = run(store, {"tasks": []}, START + MINUTE, monkeypatch)
+    assert lines == [f"pushed the focus ids to {name}" for name in LIVE]
+    assert [texts(store, name) for name in LIVE] == [[(body("t1 t2 t3"), True)]] * 2
 
 
 @pytest.mark.feature("swarm-focus-id-push")
@@ -517,9 +589,7 @@ def test_a_kept_push_keeps_the_three_fields_the_release_before_reads_and_its_off
     run(store, focused_doc(), START, monkeypatch, Deadline(5.0, lambda: clock[0]))
     kept = store.redis.get(store.key(SLUG, "focus-push-pending"))
     assert kept is not None
-    assert focus_push.PendingPush(**json.loads(kept)) == focus_push.PendingPush(
-        START, ["t1", "t2", "t3"], ["engineer@two"]
-    )
+    assert focus_push.PendingPush(**json.loads(kept)) == focus_push.PendingPush(START, ["t1", "t2", "t3"], list(LIVE))
     assert store.redis.get(store.key(SLUG, "focus-push-pending-off")) == "1"
 
 

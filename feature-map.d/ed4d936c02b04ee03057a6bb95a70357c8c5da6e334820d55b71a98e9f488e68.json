@@ -1,0 +1,13 @@
+{
+  "id": "chaos-restore-drill-records-set",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/drill-restore-live",
+  "behaviour": "The restore drill loads a kept set of the swarm's record streams into its own empty server, with one copy of each stream and never with a login the process holds, and verifies it only when the keys and parts of every stream equal the set less the records whose own end passed; a lost record or a refused load is not verified.",
+  "seam": "tests.chaos.restore LoadedRestore.before_fleet against a real nats-server, read through the drill's journal",
+  "tests": [
+    "tests/chaos/test_restore_records_nats.py::test_a_kept_set_is_loaded_with_one_copy_and_its_counts_equal",
+    "tests/chaos/test_restore_records_nats.py::test_a_record_that_ended_after_the_backup_is_told_apart_from_a_lost_one",
+    "tests/chaos/test_restore_records_nats.py::test_a_lost_record_is_not_verified",
+    "tests/chaos/test_restore_records_nats.py::test_a_refused_load_is_journalled_as_a_failed_restore"
+  ]
+}

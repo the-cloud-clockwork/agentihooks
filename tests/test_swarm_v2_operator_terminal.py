@@ -41,9 +41,9 @@ NAMESPACE = fixture()["namespace"]
 
 @pytest.fixture
 def store() -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    made = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    made = RedisStore(StoreDouble())
     made.create(SwarmConfig(SWARM, "/repo", 1, 0))
     made.put_agent(SWARM, AgentRecord(MASTER, "master", "master", seat=f"master@{SWARM}"))
     made.put_agent(SWARM, AgentRecord(ENGINEER, "eng", "t1"))

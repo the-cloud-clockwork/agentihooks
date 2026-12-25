@@ -59,9 +59,9 @@ def _run(calls, upstream="", remote=(0, HEAD), raises=()):
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     return store
 
@@ -379,7 +379,7 @@ def _git(*args, cwd=None):
 
 
 def _hive(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     for key, value in {"NAME": "hive", "EMAIL": "hive@example.com"}.items():
         monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
@@ -394,7 +394,7 @@ def _hive(tmp_path, monkeypatch):
     _git("commit", "--allow-empty", "-m", "task work", cwd=worktree)
     _git("push", "-u", "origin", "engineer-a1b2c3-0000", cwd=worktree)
     monkeypatch.setenv("HIVE_REPO_ROOT", str(tmp_path / "dev"))
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", str(tmp_path / "workstation" / "agentihooks"), 1, 1))
     return store, worktree, _git("rev-parse", "HEAD", cwd=worktree)
 

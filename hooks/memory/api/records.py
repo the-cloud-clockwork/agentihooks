@@ -8,12 +8,14 @@ lifetime or a changed listing expires them explicitly instead of returning a mis
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from datetime import datetime
+from typing import Any
 
 from hooks.memory import archive
 from hooks.memory import search as core
 from hooks.memory.api import search as search_api
-from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest
+from hooks.memory.api.ingest import SCHEMA_VERSION, Grant, Rejected, digest, shown
 from hooks.memory.catalog import COUNT, COUNTER, Catalog
 from hooks.memory.embeddings import Embedder
 
@@ -22,12 +24,12 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS session_cursor (
     position INTEGER NOT NULL, fingerprint TEXT NOT NULL, expires_at REAL NOT NULL,
     PRIMARY KEY (access_domain, cursor_id))"""
 VISIBLE = (
-    "SELECT r.session_uid, r.provider FROM session_record r WHERE r.access_domain = ? AND r.state = 'retained' "
+    "SELECT r.session_uid, r.provider, EXISTS (SELECT 1 FROM session_event e WHERE e.access_domain = r.access_domain "
+    "AND e.session_uid = r.session_uid AND e.project_id IS NOT NULL) FROM session_record r "
+    "WHERE r.access_domain = ? AND r.state = 'retained' "
     "AND (? IS NULL OR r.session_uid = ?) AND NOT EXISTS (SELECT 1 FROM session_event e "
     "WHERE e.access_domain = r.access_domain AND e.session_uid = r.session_uid AND e.project_id IS NOT NULL "
-    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) AND EXISTS (SELECT 1 FROM session_event e "
-    "WHERE e.access_domain = r.access_domain AND e.session_uid = r.session_uid "
-    "AND e.project_id IN (SELECT value FROM json_each(?))) ORDER BY r.session_uid"
+    "AND e.project_id NOT IN (SELECT value FROM json_each(?))) ORDER BY r.session_uid"
 )
 CHUNK = "SELECT record FROM search_chunk WHERE access_domain = ? AND session_uid = ? AND chunk_id = ?"
 ISSUE = "INSERT OR IGNORE INTO session_cursor VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -161,11 +163,10 @@ class SessionTools:
             raise Rejected("forbidden_scope", core.SCOPE_REFUSED)
         return sorted(projects or grant.projects)
 
-    def _visible(self, domain: str, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
-        allowed = json.dumps(projects)
-        return [
-            tuple(row) for row in self.catalog.db.execute(VISIBLE, (domain, session_uid, session_uid, allowed, allowed))
-        ]
+    def _visible(self, grant: Grant, projects: list[str], session_uid: str | None = None) -> list[tuple[str, str]]:
+        asked = (grant.corpus, session_uid, session_uid, json.dumps(projects))
+        rows: Iterable[tuple[str, str, bool]] = self.catalog.db.execute(VISIBLE, asked)
+        return [(uid, provider) for uid, provider, named in rows if shown(uid, named, grant, projects)]
 
     def _summary(self, domain: str, session_uid: str, provider: str) -> dict:
         found = {
@@ -225,13 +226,13 @@ class SessionTools:
         _envelope(request, LIST_FIELDS)
         projects = self._allowed(grant, request)
         limit = _bounded(request, "limit", LIST_DEFAULT, 1, MAX_LIST)
-        visible = self._visible(grant.corpus, projects)
+        visible = self._visible(grant, projects)
         page, cursor = self._paged(grant, request, [list(item) for item in visible], limit, now)
         sessions = [self._summary(grant.corpus, uid, provider) for uid, provider in page]
         return {"total": len(visible), "sessions": sessions, "next_cursor": cursor}
 
     def _resolve(self, grant: Grant, projects: list[str], session_uid: str) -> dict:
-        found = self._visible(grant.corpus, projects, session_uid)
+        found = self._visible(grant, projects, session_uid)
         if not found:
             raise Unresolved(UNAVAILABLE)
         return self._summary(grant.corpus, *found[0])
@@ -331,7 +332,9 @@ def _target(tools: SessionTools, grant: Grant, name: str, now: float) -> tuple[s
     return ALIASES[name], {"name": name, "target": ALIASES[name], "owner": ALIAS_OWNER, "expires": ALIAS_EXPIRES}
 
 
-def _answer(tools: SessionTools, grant: Grant, name: str, request: dict, now: float, embedder: Embedder | None):
+def _answer(
+    tools: SessionTools, grant: Grant, name: str, request: dict[str, Any], now: float, embedder: Embedder | None
+) -> dict[str, Any]:
     target, alias = _target(tools, grant, name, now)
     if target == "session_search":
         answer = tools.session_search(grant, request, embedder)
@@ -343,8 +346,8 @@ def _answer(tools: SessionTools, grant: Grant, name: str, request: dict, now: fl
 
 
 def call(
-    tools: SessionTools, name: str, grant: Grant, request: dict, now: float, embedder: Embedder | None = None
-) -> dict:
+    tools: SessionTools, name: str, grant: Grant, request: dict[str, Any], now: float, embedder: Embedder | None = None
+) -> dict[str, Any]:
     operation = f"{name}:{digest(request)[:16]}"
     try:
         answer = _answer(tools, grant, name, request, now, embedder)

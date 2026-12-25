@@ -16,11 +16,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def store():
-    import fakeredis
-
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def journal(path, pending, since=1000):

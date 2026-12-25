@@ -61,6 +61,7 @@ def test_planner_grants_the_client_export_directory(
                     "/launch/.agentihooks/swarm": "write",
                     "/launch/scratchpad": "write",
                     exports: "write",
+                    str(Path(exports).with_name("inbox-outbox")): "write",
                     "/repo/.git": "write",
                     "/launch/dev/worktrees": "write",
                     "/launch-tmp": "write",

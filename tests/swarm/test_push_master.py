@@ -69,9 +69,9 @@ def test_each_execution_advertises_capabilities_from_its_harness_and_transport(h
     ],
 )
 def test_the_waker_skips_a_recipient_whose_transport_owns_delivery(harness, transport, typed):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    inbox = InboxStore(fakeredis.FakeRedis(decode_responses=True))
+    inbox = InboxStore(StoreDouble())
     worker = AgentRecord("sw-eng-1", "eng", "t1", pane_id="p1", harness=harness, transport=transport)
     assert wake.typed_wake(inbox, worker) is typed
     assert wake.typed_wake(inbox, replace(worker, lane=MASTER)) is False
@@ -172,9 +172,9 @@ def test_a_claude_master_prompt_carries_no_codex_waiting_line():
 
 @pytest.fixture
 def seat():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     old = AgentRecord("sw-master-1", MASTER, MASTER, seat="master@sw", state="finished")
     store.put_agent("sw", old)

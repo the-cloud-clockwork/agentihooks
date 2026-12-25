@@ -1,0 +1,11 @@
+{
+  "id": "lab-venv-doc-drift",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-venv-doc-drift",
+  "behaviour": "The CI lab reference section on head venv builds gives the uv commands and the offline uv variables a build really uses, and its Build failures table lists exactly the messages the venv build and its uv cache copy can raise, so a changed, added or dropped command, variable or message fails a check until the page says the same.",
+  "seam": "docs/reference/ci-lab.md: the Commands and Environment rows under Head venv builds against what scripts.ci_lab.venvs venv_for hands uv, and the Message column under Build failures against the CannotRun messages of scripts.ci_lab.venvs and scripts.ci_lab.uv_cache",
+  "tests": [
+    "tests/ci_lab/test_venvs.py::test_the_reference_page_gives_the_commands_and_offline_variables_of_a_build",
+    "tests/ci_lab/test_venvs.py::test_the_reference_page_lists_every_message_a_failed_build_raises"
+  ]
+}

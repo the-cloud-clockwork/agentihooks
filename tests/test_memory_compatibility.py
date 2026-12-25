@@ -39,7 +39,7 @@ def test_aliased_tools_classify_as_alias_to_their_session_tool(name):
         ("list_plans", "agentihooks plan read"),
         ("get_plan", "agentihooks plan read"),
         ("mcp_tool_grant", "hooks.mcp.sessions"),
-        ("postgres_history", "hooks.memory.importer"),
+        ("postgres_history", "hooks.memory.legacy_backfill"),
     ],
 )
 def test_a_replaced_capability_names_its_agentihooks_target(use, target):

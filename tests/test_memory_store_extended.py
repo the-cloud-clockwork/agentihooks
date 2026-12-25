@@ -1,7 +1,5 @@
 """Extended tests for hooks.memory.store — file fallback, to_dict, from_dict, CRUD."""
 
-from unittest.mock import patch
-
 import pytest
 
 pytestmark = pytest.mark.unit
@@ -149,9 +147,6 @@ class TestMemoryStoreFileFallback:
 
         store = MemoryStore()
         store._file_path = tmp_path / "memories.jsonl"
-        # Ensure Redis is not used
-        store._redis = None
-        store._redis_checked = True
         return store
 
     def test_save_creates_file(self, tmp_path):
@@ -311,23 +306,3 @@ class TestMemoryStoreFileFallback:
             f.write('{"id":"2","content":"also valid"}\n')
         entries = store._file_read_all()
         assert len(entries) == 2
-
-
-# =============================================================================
-# MemoryStore — Redis path (mocked)
-# =============================================================================
-
-
-class TestMemoryStoreRedisPath:
-    """Test that MemoryStore tries Redis first."""
-
-    def test_get_redis_catches_import_error(self):
-        """_get_redis() handles import failure gracefully."""
-        from hooks.memory.store import MemoryStore
-
-        store = MemoryStore()
-        store._redis_checked = False
-        with patch("hooks.memory.store.MemoryStore._get_redis") as mock_get:
-            mock_get.return_value = None
-            result = mock_get()
-            assert result is None

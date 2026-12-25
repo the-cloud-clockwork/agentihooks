@@ -566,7 +566,6 @@ def test_an_ended_agent_whose_drop_the_store_refuses_is_kept_without_settling_it
 
 def _reaping(monkeypatch: pytest.MonkeyPatch, calls: Calls, live: set[str], **answers: Any) -> Any:
     """Patch the seams one reap judgement reads and return the pass it judges against."""
-    monkeypatch.setattr(tick, "_acknowledging", calls.fn("acknowledging", answers.get("acknowledging", False)))
     monkeypatch.setattr(tick, "_remote_gone_reason", calls.fn("gone", ""))
     monkeypatch.setattr(tick, "_ended", calls.fn("ended", False))
     monkeypatch.setattr(tick, "_elsewhere", calls.fn("elsewhere", False))
@@ -592,10 +591,12 @@ def test_an_agent_awaiting_a_decision_or_a_starting_master_is_not_judged(
     monkeypatch: pytest.MonkeyPatch, state: str, lane: str, skipped: bool
 ) -> None:
     calls = Calls()
-    judging = _reaping(monkeypatch, calls, set(), acknowledging=True)
+    judging = _reaping(monkeypatch, calls, set(), pending=True)
     agent = _agent(state=state, lane=lane)
+    monkeypatch.setattr(agents.operator_grace, "due", calls.fn("due", agent))
     assert agents._reap_agent(judging, agent) == []
-    assert calls == ([] if skipped else [("acknowledging", ("sw", judging.store, agent))])
+    assert calls[0] == ("due", (judging.store, "sw", agent, False, NOW))
+    assert (len(calls) == 1) is skipped
 
 
 @pytest.mark.feature("swarm-tick-agents-reap")

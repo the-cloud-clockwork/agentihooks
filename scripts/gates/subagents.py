@@ -24,6 +24,7 @@ CONTINUATIONS = 8
 REVIEW_READERS = 2
 REVIEWS = "reviews"
 REVIEWER = re.compile(r"reader|critic")
+REVIEW_HELPER = "code-reviewer"
 
 
 def refusal(slug: str, task: str, counter: str, cap: int) -> str:
@@ -69,6 +70,17 @@ def reviewing(call: Call) -> bool:
     """Whether a launch names a reader or critic sub agent by its type or its name."""
     named = (call.tool_input.get("subagent_type"), call.tool_input.get("name"))  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
     return call.tool in LAUNCH_TOOLS and any(isinstance(n, str) and REVIEWER.search(n) for n in named)
+
+
+def unlisted_reader(call: Call) -> list[str]:
+    """The name of a launched reader, critic or code reviewer helper that is not one of the two in READERS."""
+    if call.tool not in LAUNCH_TOOLS:
+        return []
+    arguments = cast("dict[str, object]", call.tool_input)
+    named = [name for name in (arguments.get("name"), arguments.get("subagent_type")) if isinstance(name, str)]
+    if any(name in READERS for name in named):
+        return []
+    return [name for name in named if name == REVIEW_HELPER or REVIEWER.search(name)][:1]
 
 
 def _count(environ: Mapping[str, str], name: str, default: int) -> int:
@@ -134,6 +146,7 @@ class SubagentBudget:
             record_on_ledger(who, readers)
         if not (allowed or owed):
             return Decision.deny(refusal(who.swarm, who.task, counter, cap))
+        record_on_ledger(who, unlisted_reader(call))
         if reviewed:
             budget.spend(who.task, REVIEWS, self.readers)
         reason = owed_reason(who.task, owed) or f"sub-agent {counter} {spent} of {cap} for task {who.task}"
@@ -182,6 +195,8 @@ def record_on_ledger(who: Who, readers: list[str]) -> None:
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.store import SwarmError
 
+    if not readers:
+        return
     ledger = LedgerClient()
     for reader in readers:
         try:

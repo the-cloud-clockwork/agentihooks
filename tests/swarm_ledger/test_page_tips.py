@@ -6,7 +6,7 @@ import pytest
 
 from hooks.context import profile_chain
 from scripts.gates import quiet, reruns
-from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_life, ledger_phases, page_tips
+from scripts.swarm_ledger import ledger_artifacts, ledger_bin, ledger_life, page_tips
 from scripts.swarm_ledger import ledger_server as server
 from tests.swarm_ledger.ledger_page import MODULES, served
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
@@ -19,7 +19,6 @@ NUMBER_WORDS = r"\b(two|three|four|five|ten|twenty|thirty|sixty)\b"
 @pytest.mark.feature("log-only-gates-removed")
 def test_the_tip_values_are_the_numbers_the_rules_enforce() -> None:
     assert page_tips.values() == {
-        "send_backs": ledger_phases.ROUND_CAP,
         "reruns": reruns.RERUN_CAP,
         "quiet_minutes": quiet.QUIET_MINUTES,
         "overlays": profile_chain.OVERLAY_CAP,
@@ -72,6 +71,7 @@ def tab(browser):
     context.close()
 
 
+@pytest.mark.browser
 def test_a_tip_waits_for_its_values_and_then_quotes_them(tab):
     read = "(id) => window.ledgerTip(document.querySelector(id))"
     assert tab.evaluate(read, "#bin-fab") is None

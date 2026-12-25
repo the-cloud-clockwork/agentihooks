@@ -1,0 +1,77 @@
+"""Whether the running MCP server still matches the disk: the code it loaded, its packages, its settings, its launch.
+
+Every session of the machine shares the server, so a restart cuts each call in flight. `agentihooks init` asks this
+before it restarts one.
+"""
+
+import hashlib
+import importlib.metadata
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from scripts import mcp_daemon
+
+if TYPE_CHECKING:
+    from fastmcp import FastMCP
+    from starlette.requests import Request
+    from starlette.responses import JSONResponse
+
+STARTED = time.time()
+PROJECT = ("hooks", "scripts")
+
+
+def _packages() -> dict[str, str]:
+    """Each installed version, less our own, which an editable install renames with every commit."""
+    return {found.name: found.version for found in importlib.metadata.distributions() if found.name != "agentihooks"}
+
+
+def _settings() -> dict[str, str]:
+    """A digest of each file the server takes settings from, since init rewrites some with the same content."""
+    files = [*mcp_daemon.state_dir().glob("*.env"), mcp_daemon.unit_path()]
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if path.is_file()}
+
+
+def _rewritten(file: str) -> bool:
+    try:
+        return Path(file).stat().st_mtime > STARTED
+    except OSError:
+        return True
+
+
+def watch(transport: str) -> Callable[[], dict[str, Any]]:
+    """A report of how the server was launched and which loaded modules, packages or settings changed since."""
+    packages, settings = _packages(), _settings()
+
+    def report() -> dict[str, Any]:
+        loaded = [
+            (name, module.__file__)
+            for name, module in list(sys.modules.items())
+            if name.partition(".")[0] in PROJECT and getattr(module, "__file__", None)
+        ]
+        changed = sorted(name for name, file in loaded if file and _rewritten(file))
+        changed += ["packages"] if _packages() != packages else []
+        changed += ["settings"] if _settings() != settings else []
+        return {"python": sys.executable, "transport": transport, "root": str(Path.cwd()), "changed": changed}
+
+    return report
+
+
+def serve_state(mcp: "FastMCP[Any]", transport: str) -> None:
+    """Answer the state question and the reload request beside the MCP endpoint."""
+    from starlette.responses import JSONResponse
+
+    from scripts.mcp_serving.watch import refresh
+
+    report = watch(transport)
+
+    async def state(_request: "Request") -> "JSONResponse":
+        return JSONResponse(report())
+
+    async def reload(_request: "Request") -> "JSONResponse":
+        return JSONResponse({"changed": await refresh(mcp)})
+
+    mcp.custom_route(mcp_daemon.STATE_PATH, methods=["GET"])(state)
+    mcp.custom_route(mcp_daemon.RELOAD_PATH, methods=["POST"])(reload)

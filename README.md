@@ -43,7 +43,7 @@ opens its agent panes in.
 git clone https://github.com/The-Cloud-Clockwork/agentihooks
 cd agentihooks
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[all]"
+uv pip install --python .venv/bin/python --excludes scripts/packaging/hooks-env-excludes.txt -e ".[all]"
 
 .venv/bin/agentihooks init                  # Claude Code, ~/.claude
 .venv/bin/agentihooks init --target codex   # Codex, ~/.codex
@@ -109,7 +109,6 @@ include:
 | Production lockdown | Only CI creates releases and merges promotion pull requests |
 | Retry breaker | Directs research after 5 identical failures, blocks at 10 |
 | Kubernetes mutation guard | Blocks live behavior changes such as `kubectl edit`, `patch` and `set`, and Helm upgrades outside CI |
-| Dependency banner | Prints a banner on every package install |
 | Version guard | Blocks agent edits to version fields |
 
 Operator controls sit beside the guards: **enforcements** tell a rule once at
@@ -185,7 +184,7 @@ its own git worktree and herdr pane.
 |---|---|
 | Master | The one agent you talk to. Keeps the ledger, turns requests into tasks, troubleshoots read only. Never edits code. |
 | Planner | Slices a phase into pull request sized tasks with their seams, territory and proof contract. |
-| Dispatcher | Settles what the tick could not: ranking, grouping and stale priorities. |
+| Dispatcher | Settles what the tick could not: ranking and stale priorities. |
 | Engineer | Works one code task end to end and closes it with one landing. |
 | CI engineer | Owns red pipelines and CI speed, one change per task. |
 | QA | Reads proofs, gate, mutation and smoke results against their contracts. Never edits. |
@@ -256,7 +255,7 @@ accounts and repositories and opens the agents the controller places on it.
 ### Kubernetes
 
 Enterprises run the swarm in distributed mode with the Helm chart in
-`deploy/helm/agentihooks-swarm`: the ledger, Redis and the lease holding
+`deploy/helm/agentihooks-swarm`: the ledger, NATS and the lease holding
 controller as cluster services, engineer and CI agents as worker Pods sized by
 an approved Pod policy, and secrets through External Secrets. The master and
 planning seats stay on workstation hives. Private bundles reach workers through

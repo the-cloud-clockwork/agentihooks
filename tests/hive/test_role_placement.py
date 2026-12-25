@@ -255,8 +255,6 @@ def test_a_refused_hive_lane_stays_refused_when_the_workstation_herdr_answers(se
 
 
 def test_master_fill_spawns_a_refused_seat_two_master_on_the_workstation_herdr_server(monkeypatch):
-    import fakeredis
-
     from scripts.swarm import controller, lease
     from scripts.swarm.profile_choice import ProfileDecision
     from scripts.swarm.store import RedisStore, SwarmConfig
@@ -265,9 +263,10 @@ def test_master_fill_spawns_a_refused_seat_two_master_on_the_workstation_herdr_s
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
+    from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=1))
     MasterSeats(store.redis).set_count("sw", 2)
     herdr = FakeRuntime()
@@ -424,5 +423,5 @@ def test_ui_roles_prefer_ui_hives_and_never_fall_back_to_a_headless_hive():
         assert choose(role, "claude", "acct", "subscription", REPO, hives, NOW) == Choice("ws")
     beside_a_master_pc = [host("pc", "yes", excluded=["qa", "frontend", "eng", "ci", "plan", "dispatch"]), hives[1]]
     assert choose("qa", "claude", "acct", "subscription", REPO, beside_a_master_pc, NOW) == Wait(
-        "no live swarm-master takes qa"
+        "no live UI hive takes qa"
     )

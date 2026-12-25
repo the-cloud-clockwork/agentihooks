@@ -17,7 +17,6 @@ def test_native_rate_limits_render_requested_banner(monkeypatch, tmp_path):
     import hooks.context.quota_usage as quota_usage
 
     monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
-    monkeypatch.setattr(quota_usage, "QUOTA_USAGE_TOOL_CALLS", 5)
     now = time.time()
     quota_usage.record_rate_limits(
         "session-1",
@@ -32,30 +31,7 @@ def test_native_rate_limits_render_requested_banner(monkeypatch, tmp_path):
     assert "ATTENTION TO QOUTA USAGE" in banner
     assert "5H REMAINING: 69%" in banner
     assert "7D REMAINING: 28%" in banner
-    assert "Shown every 5 tool calls" in banner
     assert "used" not in banner
-
-
-def test_banner_renders_requested_cadence_after_injection_tests_patch_it(tmp_path):
-    leaker = "tests/context/test_injection_kinds.py::test_tool_call_blocks_rank_by_kind"
-    banner_test = f"tests/test_quota_usage.py::{test_native_rate_limits_render_requested_banner.__name__}"
-    script = (
-        "import sys, pytest\n"
-        "args = ['-q', '-p', 'no:xdist', '-p', 'no:cacheprovider']\n"
-        "codes = [int(pytest.main([*args, node])) for node in sys.argv[1:]]\n"
-        "print('CODES', codes)\n"
-    )
-    env = {k: v for k, v in os.environ.items() if k != "PYTEST_ADDOPTS"} | {"AGENTIHOOKS_HOME": str(tmp_path)}
-    result = subprocess.run(
-        [sys.executable, "-c", script, leaker, banner_test],
-        cwd=_PROJECT_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-
-    assert "CODES [0, 0]" in result.stdout, result.stdout[-3000:] + result.stderr[-2000:]
 
 
 def test_stale_native_snapshot_is_not_injected(monkeypatch, tmp_path):
@@ -118,7 +94,6 @@ def _hook_env(tmp_path):
         "BROADCAST_ENABLED": "false",
         "ENFORCEMENT_INJECTION_ENABLED": "false",
         "QUOTA_USAGE_INJECTION_ENABLED": "true",
-        "QUOTA_USAGE_TOOL_CALLS": "5",
     }
 
 
@@ -204,11 +179,10 @@ def test_statusline_snapshot_reaches_user_prompt_hook(tmp_path):
     assert "ATTENTION TO QOUTA USAGE" in result.stdout
     assert "5H REMAINING: 79%" in result.stdout
     assert "7D REMAINING: 37%" in result.stdout
-    assert "Shown every 5 tool calls" in result.stdout
     assert "used" not in result.stdout
 
 
-def test_pretool_banner_fires_on_every_fifth_tool_call(tmp_path):
+def test_pretool_banner_fires_once_while_the_band_holds(tmp_path):
     env = _hook_env(tmp_path)
     now = time.time()
     quota_dir = tmp_path / "quota_usage"
@@ -237,12 +211,11 @@ def test_pretool_banner_fires_on_every_fifth_tool_call(tmp_path):
     assert len(results) == 5
 
     assert all(result.returncode == 0 for result in results)
-    assert all("ATTENTION TO QOUTA USAGE" not in result.stdout for result in results[:4])
-    assert "ATTENTION TO QOUTA USAGE" in results[4].stdout
-    assert "5H REMAINING: 65%" in results[4].stdout
-    assert "7D REMAINING: 52%" in results[4].stdout
-    assert "Shown every 5 tool calls" in results[4].stdout
-    assert "used" not in results[4].stdout
+    assert "ATTENTION TO QOUTA USAGE" in results[0].stdout
+    assert "5H REMAINING: 65%" in results[0].stdout
+    assert "7D REMAINING: 52%" in results[0].stdout
+    assert "used" not in results[0].stdout
+    assert all("ATTENTION TO QOUTA USAGE" not in result.stdout for result in results[1:])
 
 
 def _limits(five: float, week: float) -> dict:

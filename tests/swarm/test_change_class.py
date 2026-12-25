@@ -17,12 +17,17 @@ def fresh_verdict() -> None:
     change_class._cached.clear()
 
 
-def verdict(merged: int | None, complete: bool = True) -> Any:
-    import fakeredis
+def week(landed: int | None, complete: bool = True) -> Any:
+    from tests.store_double import StoreDouble
 
-    store = fakeredis.FakeRedis(decode_responses=True)
-    if merged is not None:
-        delivery_week.save(store, {"week": "2026-12-07", "merged": merged, "complete": complete})
+    store = StoreDouble()
+    if landed is not None:
+        delivery_week.save(store, {"week": "2026-12-07", "landings": landed, "complete": complete})
+    return store
+
+
+def verdict(landed: int | None, complete: bool = True) -> Any:
+    store = week(landed, complete)
     return lambda: delivery_week.recovered(store)
 
 
@@ -68,6 +73,17 @@ def test_an_unreadable_verdict_fails_closed_and_is_cached() -> None:
     assert change_class.recovered(broken, now=0.0) is False
     assert change_class.recovered(verdict(400), now=10.0) is False
     assert change_class.recovered(verdict(400), now=float(change_class.VERDICT_TTL_S)) is True
+
+
+@pytest.mark.parametrize(("landed", "recovered"), [(300, False), (301, True)])
+def test_the_verdict_is_read_from_the_swarm_store_when_no_reader_is_given(
+    monkeypatch: pytest.MonkeyPatch, landed: int, recovered: bool
+) -> None:
+    from scripts.swarm import store as stores
+
+    held = stores.RedisStore(week(landed))
+    monkeypatch.setattr(stores, "connect", lambda: held)
+    assert change_class.recovered(now=0.0) is recovered
 
 
 @pytest.mark.feature("swarm-feature-freeze-throughput")
@@ -141,6 +157,18 @@ def test_a_feature_the_operator_ordered_itself_or_by_its_open_phase_is_not_held(
     monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
     task = {"id": "t1", "phase": "p1", "territory": AREAS[:1], "claimed_by": "", **task_mark}
     doc = {"phases": [{"id": "p1", "done": phase_done, **phase_mark}, {"id": "p2", "ordered": {"at": 5}}]}
+    assert bool(change_class.reason(task, doc)) is held
+    assert bool(ledger_tasks.class_refusal(task, {"claimed_by": "e"}, "e", doc)) is held
+
+
+@pytest.mark.feature("swarm-feature-freeze-throughput")
+@pytest.mark.parametrize(
+    ("phase", "held"), [("p-doc-replies", False), ("p-doc-22-december", False), ("p-docs", True), ("", True)]
+)
+def test_a_task_of_the_operators_doc_is_never_held(monkeypatch: pytest.MonkeyPatch, phase: str, held: bool) -> None:
+    monkeypatch.setattr(change_class, "recovered", lambda read=None, now=None: False)
+    task = {"id": "t1", "phase": phase, "territory": AREAS[:1], "claimed_by": ""}
+    doc = {"phases": [{"id": phase, "done": False}]}
     assert bool(change_class.reason(task, doc)) is held
     assert bool(ledger_tasks.class_refusal(task, {"claimed_by": "e"}, "e", doc)) is held
 

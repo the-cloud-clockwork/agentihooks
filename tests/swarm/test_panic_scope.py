@@ -24,9 +24,9 @@ COMMANDS = ("git push", "git push origin HEAD", "gh run rerun 5", "gh workflow r
 
 @pytest.fixture
 def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    redis = fakeredis.FakeRedis(decode_responses=True)
+    redis = StoreDouble()
     found = RedisStore(redis)
     for slug, code in CODES.items():
         found.names.mint = lambda code=code: code

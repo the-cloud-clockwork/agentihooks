@@ -1,0 +1,12 @@
+{
+  "id": "lab-scheduler-first-start-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-first-start",
+  "behaviour": "The fresh session check lab-scheduler-first-start passes when the live CI lab scheduler pod never restarted and was ready within a minute of its container's start. Without kubectl, a cluster login, an answer or a scheduler pod it raises that it cannot tell.",
+  "seam": "scripts.swarm.lab_start_check.started_at_first_try, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_start_check.py::test_the_check_needs_no_restart_and_a_ready_scheduler_within_a_minute_of_its_start",
+    "tests/swarm/test_lab_start_check.py::test_the_check_only_reads_the_scheduler_pods_of_the_lab",
+    "tests/swarm/test_lab_start_check.py::test_a_machine_that_cannot_see_the_lab_says_it_cannot_tell"
+  ]
+}

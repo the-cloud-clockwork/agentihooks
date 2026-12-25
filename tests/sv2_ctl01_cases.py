@@ -1,4 +1,7 @@
 from dataclasses import asdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 from scripts.swarm import lease
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
@@ -7,10 +10,10 @@ from scripts.swarm_v2.runtime.operations import Phase
 from tests.test_swarm_v2_controller import agent, fixture, request
 
 
-def _process_admission(address, barrier, outcomes):
-    from redis import Redis
+def _process_admission(url: str, barrier: Any, outcomes: Any) -> None:
+    from tests.inbox.records_process import client
 
-    store = RedisStore(Redis(host=address[0], port=address[1], decode_responses=True, protocol=3, socket_timeout=2))
+    store = RedisStore(client(url))
     controller = Controller(store, "fixture", [], lambda: True)
     barrier.wait(timeout=10)
     won = controller.acquire()
@@ -20,31 +23,21 @@ def _process_admission(address, barrier, outcomes):
     outcomes.put(won)
 
 
-def process_race():
-    import multiprocessing
-    from threading import Thread
+def process_race() -> dict[str, Any]:
+    from tests.inbox.records_process import served
 
-    from fakeredis import TcpFakeServer
-    from redis import Redis
+    with TemporaryDirectory() as folder, served(Path(folder)) as (client, url):
+        return _raced(RedisStore(client), url)
+
+
+def _raced(store: RedisStore, url: str) -> dict[str, Any]:
+    import multiprocessing
 
     from scripts.swarm import fencing
 
-    server = TcpFakeServer(("127.0.0.1", 0))
-    thread = Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    client = Redis(
-        host=server.server_address[0],
-        port=server.server_address[1],
-        decode_responses=True,
-        protocol=3,
-        socket_timeout=2,
-    )
-    store = RedisStore(client)
     context = multiprocessing.get_context("spawn")
     barrier, outcomes = context.Barrier(2), context.Queue()
-    processes = [
-        context.Process(target=_process_admission, args=(server.server_address, barrier, outcomes)) for _ in range(2)
-    ]
+    processes = [context.Process(target=_process_admission, args=(url, barrier, outcomes)) for _ in range(2)]
     try:
         store.create(SwarmConfig("fixture", "agentihooks", 1, 0))
         for process in processes:
@@ -74,10 +67,6 @@ def process_race():
             process.close()
         outcomes.close()
         outcomes.join_thread()
-        client.close()
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
 
 
 def case_a():

@@ -14,9 +14,9 @@ ID = "0f8e6d4c-1111-2222-3333-444455556666"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    return RedisStore(StoreDouble())
 
 
 def agent(**changes):

@@ -1,10 +1,13 @@
 """Health finding verdicts: who judged a finding, how, and whether it shows again after its cooldown."""
 
 import json
+from collections.abc import Callable
 from math import inf
 from typing import Any
 from uuid import uuid4
 
+from scripts.swarm import hash_pages
+from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import SwarmError
 
 VERDICTS = ("false-positive", "early-real", "established", "insufficient-evidence", "resolved")
@@ -28,12 +31,19 @@ class VerdictStore:
         self.redis, self.key = redis, key
         self.event_key = event_key
 
-    def visible(self, found, now_ms, cooldown_ms, new_evidence=False, growth=None):
-        stored = self.redis.hgetall(self.key)
+    def visible(
+        self,
+        found: list[Finding],
+        now_ms: int,
+        cooldown_ms: int,
+        new_evidence: bool = False,
+        growth: Callable[[Finding, dict[str, Any], Any], Any] | None = None,
+    ) -> list[dict[str, Any]]:
+        stored = hash_pages.picked(self.redis, self.key, [finding.id for finding in found])
         shown = []
         for finding in found:
-            before = json.loads(stored[finding.id]) if finding.id in stored else None
-            record = {**(before or {"seen_at": now_ms, "verdict": None, "returned": False})}
+            before: Any = json.loads(stored[finding.id]) if finding.id in stored else None
+            record: dict[str, Any] = {**(before or {"seen_at": now_ms, "verdict": None, "returned": False})}
             record.update(
                 evidence=list(finding.evidence),
                 measure=finding.measure,

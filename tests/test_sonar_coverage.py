@@ -33,7 +33,7 @@ def test_sonar_uses_all_shards_without_running_tests_again() -> None:
     assert scan["needs"] == [
         "select",
         "admission",
-        "lab-verdict",
+        "lab-authority",
         "unit",
         "unit-selected",
         "sonar-prepare",
@@ -103,12 +103,12 @@ def test_a_dev_push_analyses_sonar_only_after_every_unit_leg() -> None:
     select = SimpleNamespace(result="success", outputs=SimpleNamespace(sonar="", scope="full"))
     needs = {"select": select, "unit": SimpleNamespace(result="failure")}
     events = ("push", "pull_request", "merge_group", "workflow_dispatch")
-    assert [event for event in events if enabled(after["if"], event, needs)] == ["push"]
+    assert [event for event in events if enabled(after["if"], event, needs)] == ["workflow_dispatch"]
     assert after["name"] == (
-        "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}"
+        "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'sonar' || 'sonar-after-unit' }}"
     )
     assert sonar["name"] == (
-        "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
+        "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'sonar hand off' || 'sonar' }}"
     )
     assert {key: ci_budget.BUDGETS[key] for key in ("sonar", "sonar-after-unit")} == {
         "sonar": 240,
@@ -121,7 +121,8 @@ def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> Non
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     assert {"unit", "unit-selected"} <= set(jobs["sonar"]["needs"])
     assert (
-        jobs["sonar"]["env"]["SONAR_HAND_OFF"] == "${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}"
+        jobs["sonar"]["env"]["SONAR_HAND_OFF"]
+        == "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
     )
     steps, names = _sonar_steps()
     assert steps[0]["uses"] == "actions/checkout@v4"
@@ -140,9 +141,9 @@ def test_promotion_reads_the_dev_push_analysis_after_the_unit_legs() -> None:
             need: SimpleNamespace(result="success", outputs=SimpleNamespace(analysis="", promote="false"))
             for need in job["needs"]
         }
-        assert not enabled(job["if"], "push", graded)
+        assert not enabled(job["if"], "workflow_dispatch", graded)
         graded["sonar-after-unit"].outputs.analysis = "A1"
-        assert enabled(job["if"], "push", graded)
+        assert enabled(job["if"], "workflow_dispatch", graded)
 
 
 def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -> None:
@@ -168,26 +169,6 @@ def test_the_coverage_wait_outlasts_its_own_deadline_inside_the_sonar_budget() -
     sonar_push, sonar_pull = (int(value) for value in sonar_matched.groups())
     assert sonar_push - push_minutes >= 10
     assert sonar_pull - pull_minutes >= 10
-
-
-@pytest.mark.feature("sonar-queue-watch-dev-push-bound-token")
-def test_the_queue_watch_token_stays_under_its_one_hour_lifetime() -> None:
-    spec = importlib.util.spec_from_file_location("queue_watch", ROOT / ".github/coverage/queue_watch.py")
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    assert "actions" not in (jobs["sonar"].get("permissions") or {})
-    steps, names = _sonar_steps()
-    watch = steps[names.index("Watch whether this run's shard jobs have started")]
-    assert watch["if"] == (
-        "github.event_name == 'push' && github.ref == 'refs/heads/dev' "
-        "&& needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'"
-    )
-    mint = steps[names.index("Mint the token that reads this run's job states")]
-    assert mint["if"] == watch["if"]
-    assert watch["env"]["GH_APP_TOKEN"] == "${{ steps.jobs-token.outputs.token }}"
-    assert module.BOUND < 60 * 60
 
 
 @pytest.mark.feature("pr-sonar-acquires-runner-after-unit-coverage")

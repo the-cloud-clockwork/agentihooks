@@ -6,9 +6,11 @@ import json
 import os
 import re
 import shlex
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from scripts.aicode_tokens import atomic_write
 from scripts.gates.base import Call, Decision, Gate, Who
 
 REASON = (
@@ -27,6 +29,7 @@ TRANSPORT_HEADER = re.compile(
 CODEX_TOOL_OUTPUT_TOKENS = 10000
 CODEX_BYTES_PER_TOKEN = 4
 SESSION = re.compile(r"[A-Za-z0-9_-]+")
+SESSION_KEYS = ("CODEX_SESSION_ID", "CLAUDE_CODE_SESSION_ID")
 CODEX_TRUNCATION = re.compile(r"\AWarning: truncated output \(original token count: \d+\)\nTotal output lines: \d+\n\n")
 BRIEF_HEADER = re.compile(r"Seat \S+(?: of quick swarm quick-[0-9a-f]{8})?\.")
 CONDITION = re.compile(
@@ -298,9 +301,32 @@ def _codex_truncated(parts: list[Any]) -> bool:
     return any(isinstance(part, str) and CODEX_TRUNCATION.match(part) is not None for part in parts)
 
 
+def save_brief(content: str, environ: Mapping[str, str]) -> None:
+    session = next((environ[key] for key in SESSION_KEYS if environ.get(key)), "")
+    if not SESSION.fullmatch(session):
+        return
+    side = _briefs_path(session)
+    with contextlib.suppress(OSError):
+        side.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(side, content.encode(), 0o600)
+
+
+def _command_brief(session: str) -> Path | None:
+    side, pending = _briefs_path(session).resolve(), _pending_path(session)
+    content = _brief_contents(side)
+    if content is None or not _brief_output(content):
+        return None
+    if pending.exists() and side.stat().st_mtime_ns <= pending.stat().st_mtime_ns:
+        return None
+    return side
+
+
 def _written_brief(session: str) -> Path | None:
     from scripts import seat_brief
 
+    saved = _command_brief(session)
+    if saved is not None:
+        return saved
     output = io.StringIO()
     with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
         code = seat_brief.main(["brief"])

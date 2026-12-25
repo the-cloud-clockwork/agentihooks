@@ -8,7 +8,7 @@ from http.server import ThreadingHTTPServer
 from typing import Any
 from urllib.parse import urlsplit
 
-from scripts.ci_lab import lease_api
+from scripts.ci_lab import lease_api, loads
 from scripts.ci_lab.capacity import Load, document
 
 __all__ = ["GRADES", "Routes", "serve"]
@@ -20,16 +20,21 @@ SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 @dataclass(frozen=True)
 class Routes:
-    """What the scheduler port answers from: the lease API, the load snapshot and the grades of a commit."""
+    """What the scheduler port answers from: the lease API, the load snapshot, the grades of a commit and the loads a
+    node's warmer asks for, from a call's method, query and body."""
 
     lease: lease_api.Answer
     snapshot: Callable[[], Load | None]
     grades: Callable[[str], Sequence[Mapping[str, Any]]]
+    loads: Callable[[str, str, bytes], lease_api.Reply] | None = None
 
     def respond(self, method: str, target: str, raw: bytes, authorization: str | None) -> lease_api.Reply:
-        """Answer GET /capacity and GET /grades/<sha> here and every other request through the lease API; capacity
-        answers 503 before the first load snapshot is built."""
-        path = urlsplit(target).path
+        """Answer GET /capacity, GET /grades/<sha> and GET and POST /loads here and every other request through the
+        lease API; capacity answers 503 before the first load snapshot is built."""
+        url = urlsplit(target)
+        path = url.path
+        if self.loads is not None and path == loads.PATH and method in ("GET", "POST"):
+            return self.loads(method, url.query, raw)
         if method == "GET" and path == CAPACITY:
             load = self.snapshot()
             if load is None:

@@ -10,9 +10,9 @@ WORKER = "engineer@323133-0256"
 
 @pytest.fixture
 def client():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def test_issuing_a_token_never_reads_a_whole_member_map(client):

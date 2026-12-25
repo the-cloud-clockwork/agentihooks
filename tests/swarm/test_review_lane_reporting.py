@@ -13,9 +13,9 @@ REVIEWER = "reviewer@abcdef-0001"
 
 @pytest.mark.feature("swarm-review-lane-reporting")
 def test_status_counts_reviewer_talk_after_an_outcome() -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     marks = Progress(store.redis, "sw")
     marks.outcome(REVIEWER, "reviewed", 5)
     marks.talk(REVIEWER)

@@ -1,0 +1,11 @@
+{
+  "id": "trace-paging-off-the-runner-disk",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-timing-flakes",
+  "behaviour": "The trace paging tests keep the exporter's progress in memory, so the disk syncs of its many pages never add up to the test time limit on a runner whose disk is stalled, and repeated streamed generations page without a lost or doubled observation.",
+  "seam": "hooks.observability.agent_trace.export_session and its progress file, in the folder the tests of tests/observability/test_trace_paging.py give it",
+  "tests": [
+    "tests/observability/test_trace_paging.py::test_the_paging_tests_sync_their_progress_without_the_runner_disk",
+    "tests/observability/test_trace_paging.py::test_repeated_streamed_generations_page_without_lost_or_doubled_observations"
+  ]
+}

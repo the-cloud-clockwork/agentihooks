@@ -213,6 +213,15 @@ def test_the_committed_dispatcher_carries_every_job_composite() -> None:
 
 
 @pytest.mark.feature("protected-execution-job-carrier")
+def test_the_carrier_proof_waits_for_the_artifact_it_just_uploaded() -> None:
+    steps = carriers.discover(ROOT)["protected-execution-proof/carrier"]["runs"]["steps"]
+    uses = [step.get("uses") for step in steps]
+    sent = uses.index("actions/upload-artifact@v4")
+    assert uses[sent + 1] == "./.github/actions/await-download"
+    assert steps[sent + 1]["with"]["name"] == steps[sent]["with"]["name"]
+
+
+@pytest.mark.feature("protected-execution-job-carrier")
 def test_the_dispatcher_passes_a_job_only_the_secrets_it_declares() -> None:
     jobs = {
         "test/sonar": {"inputs": {"context": {}, "SONAR_TOKEN": {}}, "outputs": {"analysis": {}}},
@@ -398,7 +407,11 @@ def test_every_carried_call_names_a_composite_its_context_and_secrets_feed() -> 
     }
     for (workflow, name), job in calls.items():
         given = context(job)
-        assert given["job"].split("/")[0] == workflow, name
+        shared = {"proofs/focused-tests", "swarm-image/publish", "swarm-node-image/image"}
+        shared |= {"hive-worker/kind", "hive-worker/contracts"}
+        borrowed = workflow in ("dev-push", "dev-short") and given["job"] in shared
+        home = "dev-push" if workflow == "dev-short" else workflow
+        assert borrowed or given["job"].split("/")[0] == home, name
         assert carriers.minutes(json.dumps(given)) == given["minutes"], (workflow, name)
         action = composites[given["job"]]
         held = ci_executor.CARRIERS[job["with"]["recipe"]].secrets

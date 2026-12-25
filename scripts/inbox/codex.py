@@ -301,12 +301,12 @@ class Pump:
             raise DispatchError(LOST_OWNER.format(binding.owner, binding.recipient))
 
     def _degrade(self, failure: Exception) -> None:
-        from redis.exceptions import RedisError
+        from scripts.storage.errors import StoreError
 
         self.log(DEGRADED_LOG.format(self.binding.recipient, type(failure).__name__, failure))
         try:
             self.binding.transport.mark(state=DEGRADED, last_error_class=type(failure).__name__)
-        except (RedisError, StaleExecution):
+        except (StoreError, StaleExecution):
             pass
 
     def _reconnect(self) -> None:

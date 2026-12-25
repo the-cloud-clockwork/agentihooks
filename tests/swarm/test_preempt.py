@@ -12,9 +12,9 @@ SLUG = "sw"
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    s = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    s = RedisStore(StoreDouble())
     s.create(SwarmConfig(SLUG, "/repo", max_eng=2, max_ci=1))
     return s
 
@@ -193,6 +193,19 @@ def test_reserved_lanes_holds_an_unclaimed_task_once_its_lane_has_room(store: Re
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
     preempt.step(SLUG, store, ROWS, doc(), {}, 3)
     assert preempt.reserved_lanes(store, SLUG, 3) == frozenset({"eng"})
+
+
+@pytest.mark.feature("swarm-preempt-seat-reserve")
+def test_reserved_lanes_takes_two_requests_however_many_tasks_wait(store: RedisStore) -> None:
+    for task_id, lane, at in (("a", "eng", 5), ("b", "ci", 5), ("c", "plan", 5 - preempt.ANSWER_MS)):
+        store.redis.sadd(store.key(SLUG, preempt.WAITING), task_id)
+        store.redis.set(store.key(SLUG, preempt.EPISODE, task_id), at)
+        store.redis.set(store.key(SLUG, preempt.LANE, task_id), lane)
+    store.redis.sadd(store.key(SLUG, preempt.WAITING), "gone")
+    asked: list[str] = []
+    store.redis.server.on_command = lambda *command: asked.append(command[0])
+    assert preempt.reserved_lanes(store, SLUG, 5) == frozenset({"eng", "ci"})
+    assert asked == ["SMEMBERS", "MGET"]
 
 
 @pytest.mark.feature("repeated-subject-notices-pass-the-seen-claim")
@@ -530,7 +543,7 @@ def test_run_captures_every_lane_before_send(
 
     monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
     caps = {"eng": 2, "ci": 2, "plan": 0, "review": 1}
-    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": caps}))
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": caps, "autoscale": {}}))
     for name, task, lane in (
         ("e1", "t1", "eng"),
         ("e2", "t2", "eng"),
@@ -555,7 +568,7 @@ def test_run_captures_every_lane_before_send(
         pytest.fail("Decision state was read after send")
 
     def send(inbox: InboxStore, *args: Any, **kwargs: Any) -> Any:
-        store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 99}}))
+        store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({"effective": {"eng": 99}, "autoscale": {}}))
         store.put_agent(SLUG, holder("late", "t5"))
         monkeypatch.setattr(capacity, "read", forbidden)
         monkeypatch.setattr(store, "agents", forbidden)
@@ -571,6 +584,62 @@ def test_run_captures_every_lane_before_send(
         "review": {"held": 0, "cap": 1},
     }
     assert [json.loads(action.split(" decision=", 1)[1])["lanes"] for action in actions] == [expected] * len(waiting)
+
+
+AUTO_DECISION = {
+    "configured": {"eng": 2, "ci": 7, "plan": 1, "review": 0},
+    "effective": {"eng": 2, "ci": 7, "plan": 1, "review": 0},
+    "autoscale": {"ceilings": {"eng": 2, "ci": 7, "plan": 1}},
+}
+
+
+def lane_seats(waiting: dict[str, Any]) -> preempt.Seats:
+    rows = {**ROWS, waiting["id"]: waiting}
+    return preempt.Seats(rows, lambda *a: False, lambda *a: True, lambda *a: [waiting], preempt.Placement())
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_below_its_configured_cap_asks_nobody_to_hand_off_over_an_old_automatic_decision(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(AUTO_DECISION))
+    config = store.update(SLUG, scaling="manual", max_eng=30, max_ci=30, max_plan=2)
+    for row in HOLDERS:
+        store.put_agent(SLUG, row)
+    seats = lane_seats(ROWS["t3"])
+    assert [preempt.run(SLUG, config, store, doc(), now, seats) for now in (1, 2)] == [[], []]
+    assert asks(store, "e1") == asks(store, "e2") == []
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_at_its_configured_cap_asks_a_holder_whatever_an_old_automatic_decision_allowed(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    roomy = {**AUTO_DECISION, "effective": {"eng": 9, "ci": 9, "plan": 9, "review": 9}}
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps(roomy))
+    config = store.update(SLUG, scaling="manual", max_eng=2, max_ci=30, max_plan=2)
+    for row in HOLDERS:
+        store.put_agent(SLUG, row)
+    seats = lane_seats(ROWS["t3"])
+    assert [len(preempt.run(SLUG, config, store, doc(), now, seats)) for now in (1, 2)] == [0, 1]
+    assert len(asks(store, "e2")) == 1
+
+
+@pytest.mark.feature("swarm-caps-in-force")
+def test_a_manual_swarm_with_a_zero_plan_cap_preempts_on_the_one_plan_seat_its_open_plan_work_holds(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.redis.set(store.key(SLUG, "quota-capacity"), json.dumps({**AUTO_DECISION, "effective": {"eng": 2}}))
+    config = store.update(SLUG, scaling="manual", max_plan=0)
+    store.put_agent(SLUG, holder("p1", "t2", lane="plan"))
+    waiting = {**ROWS["t3"], "lane": "plan"}
+    found = {**doc(), "tasks": [ROWS["t1"], ROWS["t2"], waiting]}
+    seats = lane_seats(waiting)
+    assert [len(preempt.run(SLUG, config, store, found, now, seats)) for now in (1, 2)] == [0, 1]
+    assert len(asks(store, "p1")) == 1
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
@@ -640,7 +709,7 @@ def test_multiple_asks_keep_their_own_selected_metadata(store: RedisStore) -> No
 
 
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
-def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
+def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -> None:
     document = doc({"verb": "freeze", "target": "tasks/t2"})
     ready = full("t3")
     assert preempt.step(SLUG, store, ROWS, document, ready, 1) == []
@@ -656,3 +725,84 @@ def test_a_freeze_does_not_mark_the_selected_holder_focused(store: RedisStore) -
         "holder_rank": None,
         "waiting_rank": "urgent",
     }
+
+
+MINUTE_MS = 60_000
+PUSHED_AT = 1_000
+
+
+def pushed_by(*names: str) -> preempt.Placement:
+    return preempt.Placement(pushed=lambda task, agent: PUSHED_AT if agent.name in names else None)
+
+
+def asked(
+    store: RedisStore,
+    placement: preempt.Placement,
+    at: int,
+    rows: dict[str, Any] = ROWS,
+    holders: list[AgentRecord] = HOLDERS,
+    document: dict[str, Any] | None = None,
+) -> list[str]:
+    ready = {"eng": ([rows["t3"]], holders)}
+    found = document or {**doc(), "tasks": list(rows.values())}
+    preempt.step(SLUG, store, rows, found, ready, at - 1, placement)
+    preempt.step(SLUG, store, rows, found, ready, at, placement)
+    return [agent.name for agent in holders if asks(store, agent.name)]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_holder_with_pushed_work_is_spared_for_45_minutes_even_as_the_only_lower_one(store: RedisStore) -> None:
+    only = [HOLDERS[1]]
+    last = PUSHED_AT + 45 * MINUTE_MS - 1
+    assert asked(store, pushed_by("e2"), last, holders=only) == []
+    assert asked(store, pushed_by("e2"), last + 1, holders=only) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_the_next_lower_holder_is_asked_in_place_of_the_one_with_pushed_work(store: RedisStore) -> None:
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2) == ["e1"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_deferred_follow_up_with_pushed_work_is_spared(store: RedisStore) -> None:
+    rows = {**ROWS, "t2": {**ROWS["t2"], "follow_up": True}}
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2, rows) == ["e1"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_urgent_work_asks_a_focused_holder_when_every_unfocused_one_has_pushed_work(store: RedisStore) -> None:
+    focused = doc({"verb": "focus", "target": "tasks/t1"})
+    assert asked(store, pushed_by("e2"), PUSHED_AT + 2, document=focused) == ["e1"]
+    assert asks(store, "e2") == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_a_focused_holder_with_pushed_work_is_spared(store: RedisStore) -> None:
+    focused = doc({"verb": "focus", "target": "tasks/t1"}, {"verb": "focus", "target": "tasks/t2"})
+    assert asked(store, pushed_by("e1", "e2"), PUSHED_AT + 2, document=focused) == []
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_an_outage_task_still_moves_a_holder_with_pushed_work(store: RedisStore) -> None:
+    rows = {**ROWS, "t3": {**ROWS["t3"], "critical": True}}
+    assert asked(store, pushed_by("e1", "e2"), PUSHED_AT + 2, rows) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+@pytest.mark.parametrize(
+    ("setting", "minutes"), [("10", 10), ("0", 0), ("", 45), ("soon", 45), ("-5", 45), ("2.5", 45), ("²", 45)]
+)
+def test_the_setting_moves_the_time_and_a_bad_value_keeps_the_default(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, setting: str, minutes: int
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PREEMPT_PUSHED_MINUTES", setting)
+    only = [HOLDERS[1]]
+    if minutes:
+        assert asked(store, pushed_by("e2"), PUSHED_AT + minutes * MINUTE_MS - 1, holders=only) == []
+    assert asked(store, pushed_by("e2"), PUSHED_AT + minutes * MINUTE_MS + 1, holders=only) == ["e2"]
+
+
+@pytest.mark.feature("swarm-preempt-spares-pushed-work")
+def test_no_holder_is_asked_for_a_task_every_hive_refuses(store: RedisStore) -> None:
+    refused = preempt.Placement(probe=lambda lane, task: "no live hive takes it")
+    assert asked(store, refused, 2) == []

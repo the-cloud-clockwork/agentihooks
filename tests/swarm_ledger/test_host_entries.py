@@ -2,6 +2,9 @@
 recorded row changes instead of loading every row."""
 
 import json
+import threading
+import tracemalloc
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -112,7 +115,7 @@ def test_a_whole_load_writes_the_host_entry(tmp_path: Path) -> None:
 def test_a_warm_repository_rewrites_the_host_entry_once_it_refreshed_far_enough_past_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(host_entries, "BEHIND", 2)
+    monkeypatch.setattr(host_entries, "behind", 2)
     first = kept(tmp_path)
     first.create("ledger", CONTENT)
     first.current("ledger")
@@ -159,7 +162,7 @@ def test_a_host_that_cannot_store_the_entry_keeps_no_copy(tmp_path: Path) -> Non
 def test_the_host_entry_is_rewritten_only_once_the_adopted_copy_is_far_enough_behind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, behind: int, rewritten: bool
 ) -> None:
-    monkeypatch.setattr(host_entries, "BEHIND", behind)
+    monkeypatch.setattr(host_entries, "behind", behind)
     first = kept(tmp_path)
     first.create("ledger", CONTENT)
     start = first.current("ledger").generation
@@ -228,8 +231,54 @@ def test_a_repository_without_host_copies_keeps_no_host_entry(tmp_path: Path, lo
 
 def test_a_refreshed_entry_never_kept_by_this_process_is_not_written(tmp_path: Path) -> None:
     copies = host_entries.Copies(tmp_path / "entries", ADDRESS)
-    copies.keep("ledger", Entry(host_entries.BEHIND, json.dumps(STATE), STATE), False)
+    copies.keep("ledger", Entry(host_entries.behind, json.dumps(STATE), STATE), False)
     assert not (tmp_path / "entries").exists()
+
+
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
+def test_a_read_with_nothing_to_save_waits_for_no_save_of_another_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copies = host_entries.Copies(tmp_path, ADDRESS)
+    copies.keep("ledger", Entry(1, json.dumps(STATE), STATE), True)
+    saving, finish = threading.Event(), threading.Event()
+    write = host_entries.write
+
+    def slow(file: Path, generation: int, text: Iterable[str]) -> None:
+        saving.set()
+        finish.wait(10)
+        write(file, generation, text)
+
+    monkeypatch.setattr(host_entries, "write", slow)
+    due = Entry(1 + host_entries.behind, json.dumps(STATE), STATE)
+    saver = threading.Thread(target=copies.keep, args=("ledger", due, False), daemon=True)
+    saver.start()
+    assert saving.wait(10)
+    reader = threading.Thread(
+        target=copies.keep, args=("ledger", Entry(2, json.dumps(STATE), STATE), False), daemon=True
+    )
+    reader.start()
+    reader.join(5)
+    waited = reader.is_alive()
+    finish.set()
+    saver.join(10)
+    assert not waited
+    adopted = copies.adopt("ledger", due.generation)
+    assert adopted is not None and adopted.generation == due.generation
+
+
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
+def test_copies_are_saved_every_given_number_of_generations_until_the_block_ends(tmp_path: Path) -> None:
+    copies = host_entries.Copies(tmp_path, ADDRESS)
+    copies.keep("ledger", Entry(1, json.dumps(STATE), STATE), True)
+    before = host_entries.behind
+    with pytest.raises(RuntimeError), host_entries.saved_every(20):
+        copies.keep("ledger", Entry(20, json.dumps(STATE), STATE), False)
+        assert copies.generations == {"ledger": 1}
+        copies.keep("ledger", Entry(21, json.dumps(STATE), STATE), False)
+        assert copies.generations == {"ledger": 21}
+        raise RuntimeError
+    assert host_entries.behind == before
 
 
 def test_a_copy_is_adopted_only_by_its_own_database_and_ledger(tmp_path: Path) -> None:
@@ -240,6 +289,64 @@ def test_a_copy_is_adopted_only_by_its_own_database_and_ledger(tmp_path: Path) -
     assert (adopted.generation, adopted.mutable(), json.loads(adopted.text)) == (3, STATE, STATE)
     assert host_entries.Copies(tmp_path, "postgresql://other/ledgers").adopt("ledger", 3) is None
     assert copies.adopt("other", 3) is None
+
+
+def read_entry(folder: Path, state: dict[str, object]) -> Entry:
+    """The entry the reader makes of a copy holding state as one JSON text."""
+    file = folder / "read.entry"
+    file.write_text(f"7\n{json.dumps(state)}")
+    copy = host_entries.read(file, 7)
+    assert copy is not None
+    return copy[1]
+
+
+def copy_text(state: dict[str, object]) -> bytes:
+    return b"7\n" + json.dumps(state, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_a_written_copy_holds_the_whole_ledger_text_and_reads_back_equal(tmp_path: Path) -> None:
+    state: dict[str, object] = {
+        "title": 'Sé "quoted"',
+        "tasks": [{"id": "t1", "comments": [{"text": "日本\n"}]}, {"id": "t2", "done": None}],
+        "chat": [],
+        "options": {},
+        "_meta": {"rev": 7, "events": [{"seq": 1}, {"seq": 2}], "stamps": {"a é": {"at": 1.5}, "b": {}}, "members": {}},
+    }
+    copies = host_entries.Copies(tmp_path / "entries", ADDRESS)
+    copies.keep("ledger", read_entry(tmp_path, state), True)
+    assert host_entries.path(copies.held, (ADDRESS, "ledger")).read_bytes() == copy_text(state)
+    adopted = copies.adopt("ledger", 7)
+    assert adopted is not None
+    assert (adopted.generation, adopted.state) == (7, state)
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_saving_a_large_ledger_peaks_at_a_small_part_of_its_text(tmp_path: Path) -> None:
+    tasks = [{"id": f"t{index}", "text": f"Recorded evidence {index} " * 150} for index in range(2000)]
+    stamps = {f"tasks/t{index}": {"at": index} for index in range(2000)}
+    entry = read_entry(tmp_path, {"tasks": tasks, "_meta": {"rev": 7, "stamps": stamps}})
+    copies = host_entries.Copies(tmp_path / "entries", ADDRESS)
+    tracemalloc.start()
+    try:
+        copies.keep("ledger", entry, True)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    size = host_entries.path(copies.held, (ADDRESS, "ledger")).stat().st_size
+    assert size > 5_000_000
+    assert peak < size // 10, f"saving a copy of {size} bytes peaked at {peak} bytes"
+
+
+@pytest.mark.feature("ledger-host-copy-in-pieces")
+def test_a_save_cut_midway_keeps_the_earlier_copy_and_leaves_no_staged_file(tmp_path: Path) -> None:
+    copies = host_entries.Copies(tmp_path / "entries", ADDRESS)
+    earlier: dict[str, object] = {"title": "Whole", "_meta": {"rev": 7}}
+    copies.keep("ledger", read_entry(tmp_path, earlier), True)
+    cut: dict[str, object] = {"title": "Cut", "tasks": [{"id": "t1", "text": "\ud800"}], "_meta": {"rev": 7}}
+    with pytest.raises(UnicodeEncodeError):
+        copies.keep("ledger", read_entry(tmp_path, cut), True)
+    assert [file.read_bytes() for file in copies.held.iterdir()] == [copy_text(earlier)]
 
 
 def test_a_host_entry_is_named_by_a_hash_of_its_database_address_and_slug(tmp_path: Path) -> None:

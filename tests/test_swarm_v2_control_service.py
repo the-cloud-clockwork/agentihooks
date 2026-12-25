@@ -34,9 +34,9 @@ def _environ(tmp_path, secret=SECRET, key_id="launch-1"):
 
 
 def _store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "agentihooks", 2, 0))
     return store
 
@@ -117,9 +117,9 @@ def test_the_service_holds_the_controller_and_renews_it_each_tick(tmp_path):
 
 
 def test_the_service_serves_and_waits_while_its_swarm_does_not_exist(tmp_path, capsys):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     service = _cs().ControlService(store, SLUG, _cs().launch_key(_environ(tmp_path)), lambda: True)
     service.listen, service.api_url = ("127.0.0.1", 0), "http://controller:8780"
     try:
@@ -138,11 +138,11 @@ def test_the_service_serves_and_waits_while_its_swarm_does_not_exist(tmp_path, c
 
 
 def test_the_wait_line_is_flushed_for_the_pod_log(tmp_path, monkeypatch):
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     printed = []
     monkeypatch.setattr(_cs(), "print", lambda *args, **kwargs: printed.append((args, kwargs)), raising=False)
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     service = _cs().ControlService(store, SLUG, _cs().launch_key(_environ(tmp_path)), lambda: True)
     service.listen, service.api_url = ("127.0.0.1", 0), "http://controller:8780"
     try:

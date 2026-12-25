@@ -10,15 +10,39 @@ The Mutation workflow runs beside Tests for pull requests into dev. It discovers
 
 Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A branch push alone runs no mutation; where a pull request exists, its Tests run grades mutation on the pull request head. Tests and mutation runs execute in CI only.
 
+To refresh a stored clearance outside the lines a branch changes, name the code in the `tests` input as files, directories or dotted modules, separated by spaces:
+
+```bash
+gh workflow run proofs.yml --ref dev -f proof=mutation -f tests="scripts.ci_mutation.identity hooks/context/sample.py"
+gh run download RUN_ID -n mutation-survivors -D EVIDENCE_DIR
+python -m scripts.ci_mutation.clearances write EVIDENCE_DIR/report.json MUTANT_NAME --reader READER --reason "REASON"
+```
+
+A named run mutates every line of that code. It passes when every file was graded, survivors included, and the `mutation-survivors` artifact holds each survivor's hunk. It fails when a file was not graded within the budget of 1080 seconds or a mutant did not finish, so name a small set. With no name the run grades the lines changed against `base` and fails on an uncleared survivor. Set `browser` to true when the tests of the named code drive a page.
+
 When the base branch's `delivery.yaml` names `mutation` under `lab.authoritative`, the Tests `mutation` job is skipped on pull request runs and the `lab-verdict` job waits for the lab's mutation check run instead ([Lab authority and back pressure](delivery-tiers.md#lab-authority-and-back-pressure)).
 
 The lab builds mutation units for pull request, hotfix, plant pull request, promotion and backfill heads: one unit per function the head changes on the lines this gate grades, and one stats unit per test file that runs such a function ([CI lab mutation units](ci-lab.md#mutation-units)). A plant pull request, a push under `diffcheck/lab-plant-`, grades its mutation units beside its test units.
 
+## Beside the release
+
+Surviving mutants are worked off beside a release and hold none. The operator decided it on 24 December 2026, and `delivery.yaml` records it as a demotion of control T9 to `report`. The mutation jobs run in every full gate and keep their own colour: a survivor, a killed shard or a file left over is red in the run.
+
+`Gate — Required` still needs `mutation-plan`, `mutation-stats` and `mutation`, so it is red with them, on a pull request and in the full gate. In the full gate it no longer decides the release. `Promotion ready` does: the job runs the same check on every other need of `Gate — Required`, `promote` needs it, and `.github/scripts/promote.cjs` reads it as the grade. The `EXEMPT` list of that script names the mutation jobs and `Gate — Required`; every other job holds a release by its name, a new and unknown one too. `stage-budget` does not wait for mutation, or it would hold the release.
+
+Two releases at most may go out beside a red `Gate — Required`, by the operator's answer of 24 December 2026. The first step of `Promotion ready` after it reads its needs asks GitHub for the number of commits on `main` since the last release before the decision, `47dfe22480`, and each release is one commit there. The job is red at two or more, and red when the number cannot be read. After one release it passes only a head whose `scripts/gate_protected.py` holds the exact bytes announced as blob `4f007b194d`, because the landing that ends the exception needs that grader on `main`; an ordinary head is held until then, and the error line says that it is no fault of the head. The landing that takes the mutation jobs out of `Gate — Required` removes that step and the exception with it.
+
+`Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
+
+The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
+
+A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
+
 ## Required gate proof
 
 `mutation-plan`, `mutation-stats` and `mutation` are needs of `Gate — Required`
-in Tests, and `Gate — Required` is the required status check of both dev
-rulesets (`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
+in Tests. The dev rules require no status check
+(`.github/rulesets/dev-history.json`, `dev-no-delete.json`). On a pull
 request into dev `mutation-plan` must succeed; `mutation-stats` must succeed
 unless the plan forwards its result; `mutation` must succeed unless the
 plan grades inline in `mutation-stats`.
@@ -764,7 +788,7 @@ The batch pool holds six runners (`BATCH_RUNNERS` in `scripts.ci_mutation.plan`)
 
 Only a plan whose slowest shard still overruns at the ceiling fails at plan time with **Mutation plan over budget**. When one mutant, or one unit of a split mutant, alone needs more than a shard holds, the message names that mutant and asks for its covering tests to be shortened or split, since no shard count or pull request split can grade it. Otherwise the message names the twelve shards in two waves of six runners and asks for at least the change's worker seconds divided by what those twelve shards hold, and never fewer than two, pull requests.
 
-When the plan holds mutants of changed functions no test calls in process, either over budget message, at plan time or after the early stage, ends by naming those functions with how many of the change's mutants they hold and how many of its worker seconds those mutants carry. The measured plan prices each such mutant as if it ran the slowest tested function's tests, or sixty seconds of tests when those take less, while mutmut grades it `no tests` without running a test. On the ledger cutover, [pull request 11561](https://github.com/the-cloud-clockwork/agentihooks/pull/11561), the `mutation-measured-plan` artifact of Tests run 43943313510 priced 58 such mutants, in three functions, at 64698 of its 93282 worker seconds. The plan records the functions under its `untested` key, which the replan keeps.
+When the plan holds mutants of changed functions no test calls in process, either over budget message, at plan time or after the early stage, ends by naming those functions with how many of the change's mutants they hold and how many of its worker seconds those mutants carry. The measured plan prices each such mutant at `MUTANT_SECONDS` alone, since mutmut grades it `no tests` without running a test; it still counts as a failure on a changed line. Until 24 December 2026 the plan priced it as if it ran the slowest tested function's tests, or sixty seconds of tests when those took less, and full gate 51678106793 refused its whole batch for 909 such mutants at 341,485 of 403,951 worker seconds. On the ledger cutover, [pull request 11561](https://github.com/the-cloud-clockwork/agentihooks/pull/11561), the `mutation-measured-plan` artifact of Tests run 43943313510 priced 58 such mutants, in three functions, at 64698 of its 93282 worker seconds. The plan records the functions under its `untested` key, which the replan keeps.
 
 | Measured worker seconds at three workers | Shards | Result |
 |---|---|---|
@@ -777,7 +801,7 @@ When the plan holds mutants of changed functions no test calls in process, eithe
 | Planner call | Step | Effect of fewer workers |
 |---|---|---|
 | `shard_count` | **Size mutation shards from stored timings** (`plan`, target 120 s) and **Refine mutation shards from measured statistics** (`refine`, target 240 s) | Shards = `ceil(worker seconds / (workers * target))`, capped by the shard limit of ten and the mutant count, so more shards are planned for the same work |
-| `slowest_bucket` and `stats_part_count` | **Size mutation shards from stored timings** | Each statistics part forks one bucket per worker; the slowest bucket grows, so the step can choose more `Stats parts` to stay within the 60 s statistics target |
+| `slowest_bucket` and `stats_part_count` | **Size mutation shards from stored timings** | Each statistics part forks one bucket per worker; the slowest bucket grows, so the step can choose more `Stats parts` to stay within the 60 s statistics target. Past the limit of ten it adds parts, up to 24, while the slowest bucket is still above 240 s |
 | `plan_shards` | **Refine mutation shards from measured statistics** | The measured plan records the count in its `workers` field |
 
 For example, a measured plan of 2880 worker seconds with the 240 second
@@ -818,6 +842,7 @@ described under
 
 ### Inspect a plan
 
+At most twelve statistics parts run at once, so a gate leaves main pool runners to pushes to dev.
 The plan step prints `Mutation shards: N` and `Stats parts: P`; the
 `mutation-refine` job prints `Measured mutation worker seconds` and `Measured mutation shards`.
 The measured plan carries the worker count it was sized with:
@@ -996,7 +1021,7 @@ statistics cache entries. This happens automatically in the pull request
 | Recorded dev coverage | The planner reads a record before estimating changed files and passes the manifest into selection. Job lookup requests 100 jobs per page, reducing pagination on large dev runs | One planner invocation; a read failure can trigger the [coverage retry](#unreadable-coverage-record). More than 100 jobs still require another page |
 | Test import index | `mentions` caches Unicode-normalized tokens and relative import detection. `imported_names` caches parsed imports by test text and package. `select_tests` parses a file only when it names a reached module's last component or contains a relative import; its import walk visits statements | In-process reuse by content and package, including repeated selection for changed sources. Each selection still reads test text; unrelated files avoid AST parsing |
 | Test duration map | `stats_part_count` computes `file_seconds` once, then passes the same map to every candidate part count and worker bucket. `partition` splits the files using that map without rereading durations | One statistics part sizing calculation. A new plan reads its current duration input |
-| Statistics dependency fingerprints | `StatsInputs.for_test` retains a test file's dependency trace when multiple selectors name that file, and the import closure of each distinct measured dependency list; `StatsInputs.discovery` retains the digest of each distinct input set. Test ids with equal measured lists cost one closure walk when their records are saved and one when they are checked for reuse. `test_inputs` materializes each module's AST walk once while recording its dependencies | One `StatsInputs` instance, separately for measured and unmeasured dependencies. Recorded coverage and dynamically loaded inputs still participate in validation |
+| Statistics dependency fingerprints | `StatsInputs.for_test` retains a test file's dependency trace when multiple selectors name that file, and the import closure of each distinct measured dependency list; `StatsInputs.discovery` retains the digest of each distinct input set. Test ids with equal measured lists cost one closure walk when their records are saved and one when they are checked for reuse. `StatsInputs.every_module` walks the closure of every module once and merges it into each unmeasured test file that reaches a module loaded under a computed name, so the lab scheduler keys 3,333 test files in 75 seconds where each file walked 7,313 files again. `test_inputs` materializes each module's AST walk once while recording its dependencies | One `StatsInputs` instance, separately for measured and unmeasured dependencies. Recorded coverage and dynamically loaded inputs still participate in validation |
 | Statistics cache input digests | `collect_cached_stats` passes one path to digest map to every `StoredStats.load` call of a cache lookup, so each input file the cached records list is read and hashed once, and every other record that lists the file reuses that digest | One cache lookup. The next lookup hashes its inputs again, so a changed or deleted input still misses; a `load` call without a map hashes every input it checks |
 
 These in-memory values reduce repeated planning work. The persisted statistics
@@ -1281,8 +1306,8 @@ rest of the unit suite in CI:
 | Test | Contract |
 |---|---|
 | `test_suite_never_runs_the_real_deps_preflight` | Under the suite, the dependency preflight finds no manifest even when the linked bundle holds `deps.json` |
-| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` loads neither `fakeredis` nor `redis` |
-| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` carries an `xdist_group` mark in its module `pytestmark` |
+| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` or `store_double` loads neither `fakeredis` nor `redis` |
+| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` or `store_double` carries an `xdist_group` mark in its module `pytestmark` |
 
 A broken contract fails the unit suite with the test name above. Move the
 `fakeredis` or `redis` import into a fixture or test, or remove the module's
@@ -1376,7 +1401,7 @@ There is no setting for the ratio, and no log line prints it. Compare `Measured 
 
 ### Early stage and shards sized after it
 
-A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
+A plan with split mutants runs two stages. In the early stage (`mutation-probe`), each split mutant runs only its head tests once. The shards then skip the head and run only what the early stage left. A mutant no selected test covers (`no tests`) goes whole to one shard, which grades it like a survivor: a failure on a changed line unless it is cleared; a timeout or any other ungraded result still fails the early stage. Each stage is sized for its own work, so neither stage is sized for the worst case of the other.
 
 | Stage | Job count | Work priced |
 |---|---|---|
@@ -1850,12 +1875,13 @@ Nothing is appended when `failing_tests` is absent or empty, so a run with no cl
 
 ### Reading the names from a run
 
-Open the run page to read the job summary, or download the evidence. Every artifact below holds the complete `.mutation-gate/` folder on failure, including each group's `run.log`:
+Open the run page to read the job summary, or download the evidence. On failure each group's `run.log` is in the artifact named below:
 
 | Workflow | Failed job | Artifact |
 |---|---|---|
 | Tests, on a pull request | `mutation-stats` part | `mutation-evidence-stats-<part>` |
-| Tests, on a pull request | `mutation` shard, or the inline step of a single shard `mutation-stats` job | `mutation-report-<shard>` |
+| Tests | `mutation-shard` part that failed or was cancelled | `mutation-log-<shard>` for the logs; `mutation-report-<shard>` holds only `report.json`, the file the `mutation` job joins |
+| Tests | Inline step of a single shard `mutation-plan` or `mutation-stats` job | `mutation-report-0`, the complete `.mutation-gate/` folder |
 
 For example, for a failed statistics part:
 
@@ -1865,7 +1891,7 @@ jq -r '.failing_tests[]?' mutation-evidence/report.json
 jq -r '.not_mutated[] | "\(.path): \(.reason)"' mutation-evidence/report.json
 ```
 
-The `see` path at the end of the reason is the absolute path on the runner, shown above with `WORKSPACE` for the job checkout; its last two parts, the group folder and `run.log`, locate the log inside the artifact. Read it for the full traceback.
+The `see` path at the end of the reason is the absolute path on the runner, shown above with `WORKSPACE` for the job checkout; its last two parts, the group folder and `run.log`, locate the log inside the artifact, which is `mutation-log-<shard>` for a `mutation-shard` part. Read it for the full traceback.
 
 ### Clean baseline troubleshooting
 
@@ -1877,6 +1903,55 @@ The `see` path at the end of the reason is the absolute path on the runner, show
 | The same failing test is listed for several files | All files in one mutation group share one clean baseline run | Expected; one fix clears every file in the group |
 
 The behavior is pinned by `tests/test_ci_mutation_runner.py`, which feeds a planted pytest summary through `run_gate` and checks the reason, the printed red message and `report.json`, and by `tests/test_ci_mutation_main.py`, which checks the job summary block and that a run without failing tests leaves the summary untouched.
+
+## Results kept between release gates
+
+The release gate on dev grades every line changed since the last promoted revision, which holds more mutants than one gate can run. A gate therefore keeps the raw rows of every file it graded completely, and the next gate mutates only files without a kept result. The code is `scripts/ci_mutation/kept.py`. Only a Tests run dispatched on `dev` uses it: the plan step sets `MUTATION_KEPT` for that run alone, so a pull request run, a plant branch and a focused proof plan and grade as if nothing was kept.
+
+### One gate
+
+1. The plan computes the key of every changed file with a function and reads the kept rows whose key matches.
+2. It takes the other files in order of their number of selected tests, fewest first, and stops at the first one the shards or the statistics parts have no room for. Filling the rest of the room with later files would save one gate in fifteen and make the first one depend on 1,392 test files instead of 50. A file no gate has room for goes last and alone.
+3. Every file left over is named in each report as not mutated, `left for the next gate`.
+4. Shard 0 repeats the kept rows. Clearances and changed lines are applied to them as to new rows, so a kept survivor keeps the mutation job red until a test or a clearance covers it.
+5. The merge writes the kept rows and the newly completed files to the artifact `mutation-kept`, also when the gate is red.
+
+The mutation jobs stay red while a file is left, a survivor is uncleared, a shard is missing or a mutant has no settled result, and a file left over is never reported as passed. Kept rows stay out of the shard measurements. The plan and the merge each print one line:
+
+```text
+Mutation files kept from earlier gates: 190; graded by this gate: 41; left for the next gate: 330
+```
+
+A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant grades the file again.
+
+### The key of a file
+
+Any difference in one of these grades the file again:
+
+| Part | What it holds |
+|---|---|
+| The file | Its path, its content and its changed lines |
+| Its tests | The selected entries, the content of their test files, of every module under `tests/` they import at any depth, and of their conftests |
+| The grading code | `runner`, `selection`, `report` and `identity` in `scripts/ci_mutation` and every module of this repository that loads with them |
+| The tools | The mutmut and Python versions, `pyproject.toml`, `uv.lock`, `.github/test-requirements.lock`, `.github/test-excludes.txt` and `.github/test-constraints.txt` |
+
+Known limit: a change in other product code, or in a data file a test reads, does not break the key. A kept result can therefore be older than the code its tests also run. Imports inside a function of the grading code are outside the key too, because through them it reaches the whole repository.
+
+### Where kept results come from
+
+The plan reads the five newest `mutation-kept` artifacts of completed Tests runs on `dev`, checked by `_recorded` in `scripts/ci_test_plan.py`. A run of a pull request, a fork, another branch or another workflow is never read. The newest record wins when two hold the same key. A record that cannot be read keeps nothing, and a store that cannot be reached keeps nothing at all: the gate then grades from the start and passes no file for it. Both print a `Kept mutation results` warning. Artifacts live seven days.
+
+### Size of one gate
+
+`plan_rest` in `scripts/ci_mutation/plan.py` prices a mutant at `MUTANT_SECONDS` plus 1.25 times its selected test seconds, capped at the 20 seconds the early tests get when the file has direct tests. The shards are full at 48 shards of a 1,080 second budget, less the shard setup and `EARLY_STAGE_SECONDS`, which the replan takes from every shard; the slowest early job of run 51409572628 took 202 seconds. The statistics parts are full at 24 parts whose buckets hold `STATS_BUCKET_SECONDS` each.
+
+### Troubleshooting
+
+| Symptom | Meaning and action |
+|---|---|
+| The kept count falls to zero | Something every key holds changed: the grading code, a dependency file, the root conftest or a helper it imports |
+| Two gates grade the same batch | The first one kept nothing. Read its merge job: a red statistics part or a plan over budget ends a gate before the merge, and the kept count then does not grow |
+| `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades these files again |
 
 ## Planner tests that check behaviour
 

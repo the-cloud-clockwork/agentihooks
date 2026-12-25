@@ -1,9 +1,12 @@
+import pytest
+
 from tests.swarm_ledger.ledger_page import fulfill_events
 from tests.swarm_ledger.test_tabs import SWARM, browser, tab
 
 __all__ = ["browser", "tab"]
 
 
+@pytest.mark.browser
 def test_handoff_outcomes_survive_initial_layout_and_resizes(tab):
     errors = []
     tab.on("pageerror", lambda error: errors.append(str(error)))
@@ -34,6 +37,7 @@ def test_handoff_outcomes_survive_initial_layout_and_resizes(tab):
     assert errors == []
 
 
+@pytest.mark.browser
 def test_the_binding_cell_shows_when_the_successor_bound_after_the_handoff(tab):
     handed, bound = 1_791_322_279_893, 1_791_322_399_893
     row = {"seat": "master@proof", "at": handed, "reason": "recycle", "continuity": "pending"}

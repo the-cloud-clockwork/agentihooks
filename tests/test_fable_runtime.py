@@ -55,6 +55,34 @@ def test_refusal_is_cached_reported_once_and_blocks_repeated_requests(
     assert quota.model_eligibility("fixture", "opus", env, now=2000)[0] is True
 
 
+@pytest.mark.feature("quota-message-keeps-its-record")
+def test_a_live_probe_lifts_the_stored_refusal_and_a_second_refusal_with_the_same_reset_is_stored_again(
+    refusal: tuple[dict[str, Any], dict[str, str], list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    payload, env, messages = refusal
+    transcript = Path(payload["transcript_path"])
+    event = json.loads(transcript.read_text())
+
+    def refused_at(second: int) -> None:
+        stamp = f"1970-01-01T00:{second // 60:02d}:{second % 60:02d}.000Z"
+        transcript.write_text(json.dumps({**event, "timestamp": stamp}) + "\n")
+
+    refused_at(1900)
+    assert quota_usage.model_limit_block(payload, env)
+    week, fable = quota.QuotaWindow(5, 5000), quota.QuotaWindow(2, 5000)
+    room = quota.ProbeResult("fixture", "allowed", "OPEN", 95, quota.QuotaWindow(), week, fable, model="fable")
+    monkeypatch.setattr(quota, "probe_credentials", lambda *args: [room])
+    credential = quota.Credential("AH_CC_TOKEN_fixture", "fixture")
+    quota.collect_results([credential], include_fable=True, refresh=True, environ=env, now=2000)
+    assert quota.model_eligibility("fixture", "fable", env, now=2000)[0] is True
+    assert quota_usage.model_limit_block(payload, env) is None
+    refused_at(2100)
+    monkeypatch.setattr(quota_usage.time, "time", lambda: 2200.0)
+    assert quota_usage.model_limit_block(payload, env)
+    assert len(messages) == 2
+    assert quota.model_eligibility("fixture", "fable", env, now=2200)[0] is False
+
+
 @pytest.mark.feature("fable-runtime-observations")
 def test_a_long_transcript_and_an_unset_model_marker_warn_about_nothing_and_a_broken_line_does(
     refusal: tuple[dict[str, Any], dict[str, str], list[str]], caplog: pytest.LogCaptureFixture

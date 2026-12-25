@@ -90,7 +90,7 @@ def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
 
 @dataclass(frozen=True)
 class Watch:
-    store: object
+    store: RedisStore
     slug: str
     ledger: object
     view: Callable
@@ -122,6 +122,7 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
         watch.store.redis.hdel(_key(watch, ANSWERED), *ended)
     for task in held:
         if _waiting(watch, task, rows):
+            _keep_alerted(watch, task, marks, seen)
             continue
         actions += _pull_request(watch, mail, task, limit, marks, seen)
     actions += _unclaimed(watch, mail, rows, limit, marks, seen)
@@ -129,6 +130,25 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
     if seen:
         watch.store.redis.hset(_key(watch, SEEN), mapping=seen)
     return actions + _escalate(watch, rows)
+
+
+def _keep_alerted(watch: Watch, task: dict[str, Any], marks: dict[str, Any], seen: dict[str, int]) -> None:
+    """Keep the start of a waiting task's stall that already alerted and still lasts; a start later than the alert is
+    a new stall."""
+    store, tid = watch.store, task["id"]
+    raw = store.redis.hget(store.key(watch.slug, ALERTS), tid) or store.redis.hget(store.key(watch.slug, ANSWERED), tid)
+    row = json.loads(raw or "{}")
+    mark = f"{tid}:{row.get('case')}"
+    if mark not in marks or int(marks[mark]) > row["at"]:
+        return
+    pull: PullRequest | None = watch.view(task["pr_url"])
+    if pull is not None and _stall(watch, task, pull, marks, {}, _owner_record(watch, task))[0] == row["case"]:
+        seen[mark] = int(marks[mark])
+
+
+def _owner_record(watch: Watch, task: dict[str, Any]) -> AgentRecord | None:
+    agents = watch.store.agents(watch.slug)
+    return next((a for a in agents if a.name == task.get("claimed_by") and a.task == task["id"]), None)
 
 
 def _waiting(watch, task, rows):
@@ -208,10 +228,7 @@ def _pull_request(
     if pull.state != "OPEN":
         watch.store.redis.srem(_key(watch, QUEUED), task["id"])
         return []
-    agent = next(
-        (a for a in watch.store.agents(watch.slug) if a.name == task.get("claimed_by") and a.task == task["id"]),
-        None,
-    )
+    agent = _owner_record(watch, task)
     case, since = _judged(watch, task, pull, marks, seen, agent)
     if case is None or _minutes(watch, since) < getattr(limit, case):
         return []
@@ -345,9 +362,9 @@ def _unclaimed(
     return actions
 
 
-def _open(inbox, item_id):
+def _open(inbox: InboxStore, item_id: str) -> bool:
     try:
-        return inbox.get(item_id).state not in CLOSED
+        return inbox.receiving(item_id).state not in CLOSED
     except InboxError:
         return False
 
@@ -371,7 +388,7 @@ def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
         moot = _unclaimed_moot(watch, rows, row, task, decision) if row["case"] == UNCLAIMED else ""
         is_open = _open(inbox, row["item"])
         if moot and is_open:
-            inbox.settle(row["item"], SENDER, DONE, moot)
+            inbox.settle_everywhere(row["item"], SENDER, DONE, moot)
         if moot or not is_open:
             watch.store.redis.hdel(key, tid)
             if row["case"] != UNCLAIMED:

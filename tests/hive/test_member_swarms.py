@@ -286,7 +286,7 @@ def _scoped_line(fake):
 
 def test_invite_lists_the_new_member_in_a_backfilled_signer_record_and_marks_the_invite_scoped(admin):
     fake = Bao({SIGNER: {"account_seed": "kept", "member_swarms": {"m0": ["old"]}}})
-    request = invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
     invite.invite(admin, _bao(fake), request, PUBLIC)
     (member,) = auth_members(admin)
     assert fake.records[SIGNER] == {"account_seed": "kept", "member_swarms": {"m0": ["old"], member: ["rig"]}}
@@ -300,7 +300,7 @@ def _bus_lines(fake: Bao) -> list[str]:
 
 def test_invite_carries_the_published_bus_address_of_the_signer_record_when_no_address_is_given(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
-    request = invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
     invite.invite(admin, _bao(fake), request, PUBLIC)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=tls://bus.example.test:4222"]
 
@@ -308,7 +308,7 @@ def test_invite_carries_the_published_bus_address_of_the_signer_record_when_no_a
 def test_an_explicit_bus_address_wins_over_the_signer_record(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"url": "tls://bus.example.test:4222", "member_swarms": {}}})
     request = invite.Request(
-        "lab", RECORD, url=URL, redis_url=PUBLIC, bus_url="nats://flag.example.test:4222", signer_path=SIGNER
+        "hive-ab23", RECORD, url=URL, redis_url=PUBLIC, bus_url="nats://flag.example.test:4222", signer_path=SIGNER
     )
     invite.invite(admin, _bao(fake), request, PUBLIC)
     assert _bus_lines(fake) == ["AGENTIHOOKS_BUS=nats", "AGENTIHOOKS_BUS_URL=nats://flag.example.test:4222"]
@@ -322,7 +322,7 @@ def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_min
             raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
         return fake(request, timeout)
 
-    request = invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER)
+    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER)
     with pytest.raises(auth.HiveError) as refused:
         invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed_signer), request, PUBLIC)
     assert str(refused.value) == "OpenBao HTTP 503: sealed"
@@ -333,7 +333,7 @@ def test_an_unreadable_signer_record_refuses_the_invite_before_any_member_is_min
 @pytest.mark.feature("hive-mint-refuses-unscoped-signer")
 def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_minting(admin: "Redis") -> None:
     fake = Bao({SIGNER: {"account_seed": "kept"}})
-    request = invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",))
     with pytest.raises(auth.HiveError) as refused:
         invite.invite(admin, _bao(fake), request, PUBLIC)
     assert str(refused.value) == (
@@ -347,14 +347,14 @@ def test_invite_against_a_signer_record_without_member_swarms_is_refused_before_
 
 def test_invite_without_a_signer_record_leaves_member_swarms_alone(admin):
     fake = Bao({SIGNER: {"account_seed": "kept", "member_swarms": {}}})
-    invite.invite(admin, _bao(fake), invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC), PUBLIC)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC), PUBLIC)
     assert fake.records[SIGNER] == {"account_seed": "kept", "member_swarms": {}}
     assert _scoped_line(fake) == []
 
 
 def test_an_invite_whose_member_swarms_write_fails_revokes_the_new_member(admin):
     fake = Bao({SIGNER: {"member_swarms": {}}})
-    request = invite.Request("lab", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("bad.name",))
+    request = invite.Request("hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("bad.name",))
     with pytest.raises(auth.HiveError) as error:
         invite.invite(admin, _bao(fake), request, PUBLIC)
     assert str(error.value).startswith("member_swarms contains an invalid swarm name")
@@ -456,21 +456,21 @@ def test_the_cli_invite_names_the_signer_record_and_its_swarms(monkeypatch, admi
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
     monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: PUBLIC)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
-    assert cli.main(["invite", "lab", "--url", URL]) == 0
-    assert cli.main(["invite", "lab", "--url", URL, "--swarm", "named"]) == 0
+    assert cli.main(["invite", "hive-ab23", "--url", URL]) == 0
+    assert cli.main(["invite", "hive-ab23", "--url", URL, "--swarm", "named"]) == 0
     assert [(args[2].signer_path, args[2].swarms) for args in seen] == [(SIGNER, ("rig",)), (SIGNER, ("named",))]
 
 
-def test_the_cli_invite_with_a_file_signer_stays_unscoped(monkeypatch):
+def test_the_cli_invite_with_a_file_signer_stays_unscoped(admin, monkeypatch):
     seen = []
     monkeypatch.setenv(openbao_kv.URL_ENV, BAO_URL)
     monkeypatch.setenv(openbao_kv.TOKEN_ENV, BAO_TOKEN)
     monkeypatch.setenv(nats_grant.SIGNER_ENV, "file:/run/signer")
-    monkeypatch.setattr(cli, "redis_client", lambda: "redis")
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
     monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: PUBLIC)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
-    assert cli.main(["invite", "lab", "--url", URL]) == 0
+    assert cli.main(["invite", "hive-ab23", "--url", URL]) == 0
     assert [(args[2].signer_path, args[2].swarms) for args in seen] == [(None, ())]
 
 
