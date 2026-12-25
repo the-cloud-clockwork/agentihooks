@@ -14,7 +14,7 @@ from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from fastmcp.tools import ToolResult
 
 from hooks import config
-from hooks.common import log
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.mcp import _current
 
 RESTARTING = (

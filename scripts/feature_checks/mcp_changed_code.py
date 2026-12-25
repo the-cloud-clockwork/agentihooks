@@ -12,6 +12,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 
 from scripts import mcp_daemon, tool_deps
 
@@ -41,7 +42,8 @@ def pull(root: Path) -> None:
 
 def called(port: int) -> str:
     """The text channel_list answers, or an empty one while the server is not there."""
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "channel_list", "arguments": {}}}
+    params: dict[str, Any] = {"name": "channel_list", "arguments": {}}
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     asked = urllib.request.Request(f"http://{HOST}:{port}/mcp", data=json.dumps(body).encode(), headers=headers)
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
