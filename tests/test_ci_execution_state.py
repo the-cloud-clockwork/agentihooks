@@ -505,9 +505,10 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         *("execute_" + carrier for carrier in _api().CARRIERS),
     ]
     names = {name for outputs in PRODUCERS.values() for name in outputs}
-    assert len(PRODUCERS) == 18
-    assert names == set(_api().OUTPUTS)
-    for name in names:
+    assert len(PRODUCERS) == 17
+    assert set(_api().OUTPUTS) - names == {"promote"}
+    assert names < set(_api().OUTPUTS)
+    for name in _api().OUTPUTS:
         chain = " || ".join(f"jobs.{job}.outputs.{name}" for job in jobs)
         assert calls[name] == {"value": "${{ " + chain + " }}"}, name
         for job in jobs:
