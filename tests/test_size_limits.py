@@ -12,6 +12,8 @@ import pytest
 import yaml
 
 from scripts import size_limits
+from scripts.feature_checks import size_scan_pool
+from scripts.swarm import fresh_proof
 
 _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
@@ -395,6 +397,14 @@ def test_the_measure_pool_holds_four_processes(tmp_path: Path, monkeypatch: pyte
     tree = _tree(tmp_path, {"long.py": long})
     assert size_limits.measure(tree) == {"long.py::method": {"function-lines": size_limits.FUNCTION_LINES + 1}}
     assert held == [4]
+
+
+@pytest.mark.feature("size-measure-pool-holds-four")
+def test_the_fresh_check_of_the_scan_fails_once_its_pool_has_no_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["size-scan-four-processes"] is size_scan_pool.held
+    assert size_scan_pool.held()
+    monkeypatch.setattr(size_limits, "PARSERS", None)
+    assert not size_scan_pool.held()
 
 
 class _SerialPool:

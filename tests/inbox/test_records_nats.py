@@ -20,12 +20,12 @@ from scripts.inbox.records import ANSWERS, WRITTEN, Record, Records, Step, Write
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
-stores_more_than_memory_holds = pytest.mark.parametrize("url", [True], indirect=True, ids=["on-disk"])
+lets_4_mib_wait = pytest.mark.parametrize("url", [{"max_pending": 4 << 20}], indirect=True, ids=["4-mib"])
 
 
 @pytest.fixture
 def url(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
-    with running(tmp_path / "nats", on_disk=getattr(request, "param", False)) as found:
+    with running(tmp_path / "nats", **getattr(request, "param", {})) as found:
         yield found
 
 
@@ -318,10 +318,10 @@ def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) 
 
 
 @pytest.mark.feature("swarm-record-store")
-@stores_more_than_memory_holds
+@lets_4_mib_wait
 def test_more_records_than_the_server_lets_wait_are_read(records: Records) -> None:
-    """The server closes the connection of a reader for which more than 64 MiB wait."""
-    names = [key_of("many", str(number)) for number in range(75_000)]
+    """The server closes the connection of a reader for which more than its limit waits, here 4 MiB."""
+    names = [key_of("many", str(number)) for number in range(15_000)]
     records.load(dict.fromkeys(names, Write(b"." * 1000)))
     assert records.under("many").keys() == {*names} and records.bus._nc.stats["reconnects"] == 0
 

@@ -105,6 +105,73 @@ def read_again(
     return value, asked
 
 
+def quick_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Make each sleep of the reader move its clock at once; return the seconds of every sleep."""
+    slept: list[float] = []
+    monkeypatch.setattr(verdict.time, "monotonic", lambda: 100.0 + sum(slept))
+    monkeypatch.setattr(verdict.time, "sleep", slept.append)
+    return slept
+
+
+@pytest.mark.feature("lab-late-read-outlasts-a-fault")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        subprocess.CalledProcessError(1, ["gh"], stderr="gh: API rate limit exceeded (HTTP 403)"),
+        subprocess.CalledProcessError(1, ["gh"], stderr="gh: Bad Gateway (HTTP 502)"),
+        subprocess.CalledProcessError(1, ["gh"], stderr="error connecting to api.github.com"),
+        subprocess.TimeoutExpired(["gh"], 30),
+    ],
+    ids=["rate limit", "server", "network", "timeout"],
+)
+@pytest.mark.parametrize(("conclusion", "code"), [("success", 0), ("failure", 1)])
+def test_a_read_github_did_not_answer_is_repeated_and_the_grade_then_read_decides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: Exception, conclusion: str, code: int
+) -> None:
+    event, needs, flags = gate_needs("success")
+    faults = [fault, fault]
+
+    def fetch(name: str) -> list[dict[str, Any]]:
+        if faults:
+            raise faults.pop()
+        return check(name.removeprefix("lab/"), conclusion, "b" * 40)
+
+    def fetcher(repo: str, sha: str) -> verdict.Fetch:
+        return fetch
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    slept = quick_clock(monkeypatch)
+    output = tmp_path / "output"
+    environ = {"GITHUB_OUTPUT": str(output), "NEEDS": json.dumps(needs)}
+    assert verdict.main(["current", str(ROOT), "org/repo", HEAD, APP], environ) == 0
+    assert slept == [10.0, 10.0]
+    assert summed(event, output.read_text().removeprefix("needs=").strip(), flags) == code
+
+
+@pytest.mark.feature("lab-late-read-outlasts-a-fault")
+@pytest.mark.parametrize(
+    ("stderr", "slept"), [("gh: Not Found (HTTP 404)", []), ("gh: Bad Gateway (HTTP 502)", [10.0] * 6)]
+)
+def test_a_refused_read_fails_at_once_and_a_lasting_fault_after_a_minute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stderr: str, slept: list[float]
+) -> None:
+    _, needs, _ = gate_needs("success")
+
+    def fetch(name: str) -> list[dict[str, Any]]:
+        raise subprocess.CalledProcessError(1, ["gh", "api", name], stderr=stderr)
+
+    def fetcher(repo: str, sha: str) -> verdict.Fetch:
+        return fetch
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    waited = quick_clock(monkeypatch)
+    environ = {"GITHUB_OUTPUT": str(tmp_path / "output"), "NEEDS": json.dumps(needs)}
+    with pytest.raises(subprocess.CalledProcessError):
+        verdict.main(["current", str(ROOT), "org/repo", HEAD, APP], environ)
+    assert waited == slept
+    assert not (tmp_path / "output").exists()
+
+
 @pytest.mark.feature("lab-gate-reads-late-grades")
 def test_a_grade_that_turns_green_after_the_wait_is_read_as_green(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -136,6 +203,53 @@ def test_the_late_read_changes_only_the_lab_grades(tmp_path: Path, monkeypatch: 
     expected["lab-verdict"]["outputs"] |= {f"lab_{gate}": "success" for gate in GATES}
     assert json.loads(current) == expected
     assert summed(event, current, flags) == 1
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("ran", ["failure", "cancelled"])
+def test_a_green_lab_grade_never_replaces_a_red_github_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: str, ran: str
+) -> None:
+    event, needs, flags = gate_needs("success")
+    assert summed(event, json.dumps(needs), flags) == 0
+    needs[gate]["result"] = ran
+    current, _ = read_again(tmp_path, monkeypatch, needs, "success")
+    assert summed(event, current, flags) == 1
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+@pytest.mark.parametrize(("state", "code"), [("success", 0), ("failure", 1), ("missing", 1)])
+def test_a_lab_grade_still_decides_beside_a_green_github_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, code: int
+) -> None:
+    event, needs, flags = gate_needs("success")
+    needs["lint"]["result"] = "success"
+    current, _ = read_again(tmp_path, monkeypatch, needs, state)
+    assert summed(event, current, flags) == code
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+def test_gate_required_reads_the_lab_grades_through_the_reviewed_steps() -> None:
+    from scripts import gate_protected
+
+    steps = ci_wiring.load(ROOT)["test.yml"]["jobs"]["gate-required"]["steps"]
+    [aggregate] = getattr(gate_protected, "_without_lab_refresh")(steps)
+    assert len(steps) == 6
+    assert aggregate["name"] == "Require every gate to succeed"
+
+
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+def test_the_fresh_session_check_fails_once_a_green_lab_grade_replaces_a_red_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import lab_grade_skipped_only
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["lab-grade-skipped-only"] is lab_grade_skipped_only.kept
+    assert lab_grade_skipped_only.kept() is True
+    monkeypatch.setattr(verdict, "PASSED", (*verdict.PASSED, "failure"))
+    assert lab_grade_skipped_only.kept() is False
 
 
 @pytest.mark.feature("lab-gate-reads-late-grades")
@@ -211,8 +325,10 @@ def test_a_rate_limited_late_read_fails_and_names_the_unread_checks(
         return limited
 
     monkeypatch.setattr(verdict, "fetcher", fetcher)
+    slept = quick_clock(monkeypatch)
     environ = {"GITHUB_OUTPUT": str(output), "NEEDS": json.dumps(needs)}
     assert verdict.main(["current", str(ROOT), "org/repo", HEAD, APP], environ) == 0
+    assert slept == [10.0] * 6
     assert summed(event, output.read_text().removeprefix("needs=").strip(), flags) == 1
     assert capsys.readouterr().out.splitlines()[1:] == [
         f"::error::The GitHub API rate limit kept lab/{gate} unread, so its gate counts as failed." for gate in GATES

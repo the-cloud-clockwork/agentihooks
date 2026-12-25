@@ -20,6 +20,8 @@
     "tests/context/test_refusal_trace.py::test_refusals_are_counted_per_guard_with_the_last_time",
     "tests/context/test_refusal_trace.py::test_trace_refusals_lists_each_guard_with_its_count_and_last_time",
     "tests/context/test_refusal_trace.py::test_trace_refusals_keeps_only_the_last_hours",
-    "tests/test_hook_manager.py::TestBlockActionIntegration::test_a_blocked_call_leaves_one_refusal_row_naming_its_guard"
+    "tests/test_hook_manager.py::TestBlockActionIntegration::test_a_blocked_call_leaves_one_refusal_row_naming_its_guard",
+    "tests/context/test_refusal_trace.py::test_a_record_that_breaks_in_any_way_leaves_the_refusal_as_it_was",
+    "tests/context/test_refusal_trace.py::test_two_conditions_that_refuse_one_call_are_two_rows_and_the_block_that_carries_them_none"
   ]
 }

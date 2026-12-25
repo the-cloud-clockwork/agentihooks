@@ -67,6 +67,7 @@ PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "brain-smoke",
     "writer-lock",
     "ledger-load",
+    "ledger-equivalence",
     "hierarchy-cpu",
     "tick-scale",
     "tick-pattern-tree",
@@ -269,7 +270,7 @@ def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_p
     assert "queue-baseline" not in jobs
     assert not any("queue-baseline" in job.get("needs", []) for job in jobs.values())
     options = {"consolidated": True} if DURATION_JOB == "select" else {}
-    steps: Any = gate_protected._mutation_read(jobs["gate-required"]["steps"])
+    steps: Any = gate_protected._mutation_read(gate_protected._without_lab_refresh(jobs["gate-required"]["steps"]))
     if "sonar-prepare" in jobs["gate-required"]["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None

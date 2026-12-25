@@ -153,6 +153,7 @@ def test_missing_catalog_never_publishes_an_equal_snapshot(
         "AGENTIHOOKS_BUS",
         "AGENTIHOOKS_BUS_URL",
         "AGENTIHOOKS_BUS_SWARMS",
+        "AGENTIHOOKS_SWARM_STORE",
         "AGENTIHOOKS_SWARM_URL",
         "AGENTIHOOKS_DEPLOYMENT",
     ],

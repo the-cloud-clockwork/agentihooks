@@ -43,6 +43,9 @@ UNREAD = "::error::The GitHub API rate limit kept {check} unread, so its gate co
 POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
+AGAIN_S = 60.0
+RETRY_S = 10.0
+FAULT = re.compile(r"HTTP 5\d\d|error connecting|dial tcp|connection re(?:set|fused)|timeout|\bEOF\b", re.IGNORECASE)
 AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
 NAMED = re.compile(r"(?:[0-9a-f]{40})?")
 
@@ -118,6 +121,31 @@ def gate_base(grader_root: Path, environ: Mapping[str, str]) -> str:
 def against(fetch: Fetch, base: str) -> Fetch:
     """Return a fetch that lists only the check runs graded against the base, or every run without a base."""
     return lambda check: [run for run in fetch(check) if not base or graded_base(run) == base]
+
+
+def unanswered(error: subprocess.SubprocessError) -> bool:
+    """Whether GitHub gave a read no answer: a timeout, a network or server fault, or the API rate limit."""
+    limited = scripts.ci_budget.rate_limit.LIMITED
+    stderr = str(getattr(error, "stderr", ""))
+    return isinstance(error, subprocess.TimeoutExpired) or bool(FAULT.search(stderr) or limited.search(stderr))
+
+
+def persistent(fetch: Fetch, wait: float) -> Fetch:
+    """Return a fetch that repeats an unanswered read until the wait, one for all checks, ends."""
+    deadline = time.monotonic() + wait
+
+    def read(check: str) -> list[dict[str, Any]]:
+        """Return the listing of the check."""
+        while True:
+            try:
+                return fetch(check)
+            except subprocess.SubprocessError as error:
+                left = deadline - time.monotonic()
+                if left <= 0 or not unanswered(error):
+                    raise
+                time.sleep(min(RETRY_S, left))
+
+    return read
 
 
 def remembering(fetch: Fetch, seen: dict[str, list[dict[str, Any]]]) -> Fetch:
@@ -196,10 +224,13 @@ def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, w
 
 def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str) -> dict[str, Any]:
     """Return the needs of the job that sums up the gate with each authoritative lab grade as it stands now, read once
-    without a wait; a grade that is missing or pending now is a failure."""
+    without a wait; a grade that is missing or pending now is a failure. The grade of a gate whose Actions job ran and
+    did not pass is emptied, so that job's own result decides."""
     job: Mapping[str, Any] = needs["lab-verdict"]
     outputs: Mapping[str, str] = job["outputs"]
     grades = lab_outputs(grader_root, outputs["authoritative"], fetch, app, 0.0)
+    red = {f"lab_{gate}" for gate, ran in needs.items() if ran is not job and ran["result"] not in PASSED}
+    grades = {name: "" if name in red else grade for name, grade in grades.items()}
     return {**needs, "lab-verdict": {**job, "outputs": {**outputs, **grades}}}
 
 
@@ -229,6 +260,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         seen: dict[str, list[dict[str, Any]]] = {}
         fetch = remembering(against(fetcher(repo, graded_commit(sha, environ)), gate_base(Path(grader), environ)), seen)
         if needs:
+            fetch = persistent(fetch, AGAIN_S)
             outputs = {"needs": json.dumps(current(Path(grader), needs, fetch, app))}
         else:
             outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)

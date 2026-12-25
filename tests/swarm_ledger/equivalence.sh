@@ -47,27 +47,35 @@ for path, needle, planted in (
 PY
 }
 
+declared() {
+  python -I "$replays/expected_changes.py" "$PWD/base" "$PWD/head" "$@"
+}
+
 store() {
   replay base python "$replays/repository_replay.py" "$PWD/base" "$RUNNER_TEMP/base-ledger" base.json &
   replay head python "$replays/repository_replay.py" "$PWD/head" "$RUNNER_TEMP/head-ledger" head.json &
   replay fault python "$replays/repository_replay.py" "$PWD/fault-store" "$RUNNER_TEMP/fault-ledger" fault.json &
   settle
-  cmp base.json head.json
-  if cmp -s base.json fault.json; then
+  cmp base.json head.json || echo "The stored answers differ; only declared changes may."
+  declared stored base.json head.json
+  verdict=0
+  declared stored base.json fault.json > /dev/null || verdict=$?
+  if [[ "$verdict" != 3 ]]; then
     echo 'FAIL: planted checkbox fault escaped the equivalence check'
     exit 1
   fi
-  echo 'PASS: identical base and head; planted checkbox fault rejected'
+  echo 'PASS: identical base and head but for declared changes; planted checkbox fault rejected'
 }
 
 page() {
-  contract=scripts/swarm_ledger/expected_page_change.json
+  contract="$RUNNER_TEMP/expected-page-change.json"
   remove=()
   add=()
-  if [[ -f "head/$contract" ]] && ! diff -q "head/$contract" "base/$contract" > /dev/null 2>&1; then
-    remove=(--remove "$PWD/head/$contract")
-    add=(--add "$PWD/head/$contract")
-    echo "::notice::The head changes the expected page change contract;" \
+  declared page "$contract"
+  if [[ -f "$contract" ]]; then
+    remove=(--remove "$contract")
+    add=(--add "$contract")
+    echo "::notice::The head declares page changes the base lacks;" \
       "the base page replay hides what it removes and the head and fault page replays hide what it adds."
   fi
   replay base-page python -I "$replays/page_replay.py" "$PWD/base" "$RUNNER_TEMP/base-page" base-page.json \

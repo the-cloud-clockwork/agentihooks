@@ -73,7 +73,7 @@ def counted() -> bool:
         CalledProcessError=subprocess.CalledProcessError,
         TimeoutExpired=subprocess.TimeoutExpired,
     )
-    sink = {metrics_outbox.URL_ENV: "http://probe.invalid", metrics_outbox.USER_ENV: "probe"}
+    sink = {metrics_outbox.URL_ENV: "https://probe.invalid", metrics_outbox.USER_ENV: "probe"}
     with (
         patch.dict(os.environ, sink),
         patch.object(ci_storage, "subprocess", github),

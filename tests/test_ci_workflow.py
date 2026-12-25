@@ -978,7 +978,9 @@ def test_equivalence_runs_only_on_ledger_pull_requests_without_a_body_marker():
 def test_mutation_gate_plants_itself_whenever_its_code_changes():
     steps = _workflow()["jobs"]["lint-actions"]["steps"]
     [changed] = [step for step in steps if step.get("id") == "self-plant"]
-    assert changed["if"] == "${{ !cancelled() && github.event_name == 'pull_request' }}"
+    assert changed["if"] == (
+        "${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') }}"
+    )
     listed = changed["run"].split("for path in ", 1)[1].split("; do", 1)[0].replace("\\\n", " ").split()
     assert {"scripts/ci_mutation", "tests/mutation_self_plant", "hooks/context/conditions.py", "pyproject.toml"} <= set(
         listed
@@ -990,6 +992,7 @@ def test_mutation_gate_plants_itself_whenever_its_code_changes():
     assert 'exit "$failed"' in grade["run"]
     later = steps[steps.index(changed) + 1 : steps.index(grade) + 1]
     assert all("steps.self-plant.outputs.changed == 'true'" in step["if"] for step in later)
+    assert all(re.search(r"\btimeout \d+ (uv|python) ", step["run"]) for step in later)
     names = [step.get("name") for step in steps]
     assert names.index("Check out the protected grader") < names.index(changed["name"])
 

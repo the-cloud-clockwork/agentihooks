@@ -1,0 +1,11 @@
+{
+  "id": "swarm-tab-tables-asked-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The page asks the swarm config, tasks, agents and quota before any ledger section, and on the Swarm tab it asks the hives at once, so the quota, hives and agents tables fill while no ledger section has answered. A page opened on the Ledger tab never asks the hives.",
+  "seam": "start in static/js/main.js, loadSwarm in static/js/events.js",
+  "tests": [
+    "tests/swarm_ledger/test_page_section_loads.py::test_the_swarm_tables_fill_while_no_ledger_section_has_answered",
+    "tests/swarm_ledger/test_page_section_loads.py::test_a_page_opened_on_the_ledger_tab_never_asks_the_hives"
+  ]
+}

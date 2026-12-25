@@ -1,0 +1,13 @@
+{
+  "id": "profile-disclosure-overlay-skills",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-profile-lists-overlay-skill",
+  "behaviour": "In a chain that declares disclosure, the skills an overlay ships are listed beside the skills the profiles name, in a rendered home and in an install into the harness's own home. A named skill nobody ships is still refused, and an overlay that ships a skill never turns disclosure on.",
+  "seam": "scripts.profiles.render.render_claude, render_codex and native_plan over a chain that wears an overlay",
+  "tests": [
+    "tests/profiles/test_overlay_skills.py::test_the_skill_of_a_worn_overlay_is_listed_beside_the_named_ones",
+    "tests/profiles/test_overlay_skills.py::test_an_install_into_the_harness_home_lists_the_skill_of_an_allowed_overlay",
+    "tests/profiles/test_overlay_skills.py::test_a_named_skill_nobody_ships_is_refused_with_an_overlay_worn",
+    "tests/profiles/test_overlay_skills.py::test_an_overlay_with_a_skill_leaves_an_inline_chain_inline"
+  ]
+}

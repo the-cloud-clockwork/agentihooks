@@ -6,7 +6,7 @@ proof_port="${HERDR_PROOF_PORT:-22488}"
 proof_herdr="${HERDR_PROOF_BINARY:-$(command -v herdr)}"
 proof_python="${HERDR_PROOF_PYTHON:-python3}"
 proof_repo="$(git rev-parse --show-toplevel)"
-proof_lock="$proof_repo/docker/swarm-node/versions.lock"
+proof_pin="$proof_repo/scripts/packaging/herdr.json"
 proof_user="$(id -un)"
 proof_nonce="$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 
@@ -20,7 +20,7 @@ record() {
         "$1" "$2" "$3" >> "$results"
 }
 
-pinned="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["tools"]["herdr"]["sha256"])' "$proof_lock")"
+pinned="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["artifact"]["sha256"])' "$proof_pin")"
 actual="$(sha256sum "$proof_herdr" | cut -d' ' -f1)"
 record binary_checksum "$([[ "$pinned" == "$actual" ]] && echo 0 || echo 1)" "pinned=$pinned actual=$actual"
 [[ "$pinned" == "$actual" ]] || { echo "herdr binary is not the pinned build" >&2; exit 1; }

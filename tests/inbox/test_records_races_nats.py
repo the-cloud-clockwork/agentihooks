@@ -294,10 +294,10 @@ def test_a_lagging_server_is_not_believed(
     together = records._together
     old: dict[str, Any] = {}
 
-    async def lagging(subjects: list[str]) -> Any:
-        name = " ".join(subjects)
+    async def lagging(subjects: list[str], **start: int) -> Any:
+        name = f"{' '.join(subjects)} {start}"
         if name not in old:
-            old[name] = await together(subjects)
+            old[name] = await together(subjects, **start)
         return old[name]
 
     monkeypatch.setattr(records, "_together", lagging)

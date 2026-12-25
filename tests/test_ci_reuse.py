@@ -263,7 +263,7 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     policy = json.loads((root / ".github/workflows/trusted-actors.json").read_text())
     gate = workflow["jobs"]["gate-required"]
     assert not gate_protected.MUTATION_NEEDS & set(gate["needs"])
-    steps: Any = gate_protected._mutation_read(gate["steps"])
+    steps: Any = gate_protected._mutation_read(gate_protected._without_lab_refresh(gate["steps"]))
     if "sonar-prepare" in workflow["jobs"]["gate-required"]["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
@@ -320,6 +320,8 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     released = {key: value for key, value in pair[0]["with"].items() if key != "filter"}
     if reuse["steps"][0] == {"uses": "actions/checkout@v4", "with": released}:
         reuse["steps"][:1] = pair
+    if reuse["timeout-minutes"] == 5:
+        reuse["timeout-minutes"] = ci_reuse.reuse_job()["timeout-minutes"]
     assert reuse in gate_protected.reuse_jobs(policy)
 
 

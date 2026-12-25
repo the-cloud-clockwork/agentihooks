@@ -3,10 +3,13 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 from scripts.ci_lab import plant_names, plant_proofs
+from scripts.feature_checks import plant_name_refused
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 
@@ -74,3 +77,16 @@ def test_the_plan_command_runs_with_the_standard_library_alone(tmp_path: Path) -
     )
     assert (result.returncode, result.stderr) == (0, "")
     assert output.read_text() == 'matrix={"plant": ["lint.lint-check"]}\n'
+
+
+@pytest.mark.feature("lab-plants-proof-job")
+def test_the_fresh_session_check_fails_once_an_unknown_name_passes_or_the_default_changes() -> None:
+    check = plant_name_refused.refused_by_name
+    assert fresh_proof.CHECKS["lab-plant-unknown-name-refused"] is check
+    assert check()
+    with patch.object(plant_names, "main", return_value=0):
+        assert not check()
+    with patch.object(plant_names, "main", return_value=1):
+        assert not check()
+    with patch.object(plant_names, "STATIC", ("lint",)):
+        assert not check()

@@ -326,9 +326,17 @@ instruction files of the repository, added together, and cuts what is over it.
 The global `AGENTS.md` does not count toward it and always loads whole. An
 install into `~/.codex` writes at least 65536 whatever the size of the persona;
 that value keeps repository instructions of up to 64 KiB whole, so a short
-persona is no reason to remove it. A rendered profile home that keeps doctrine
-on demand gets the raise only when its `AGENTS.md` is over 32 KiB; without it,
-repository instructions over 32 KiB are cut there.
+persona is no reason to remove it. A limit you set there yourself stays, through
+installs and an uninstall: `~/.codex/.agentihooks-managed.json` holds the number
+an install wrote, or `null` for yours, and only a line that still holds the
+recorded number is raised or removed. Delete your line to get the install's
+limit back. A line an older install left without a record counts as the
+install's when it equals what that install computed from `AGENTS.md`. A rendered
+profile home that keeps doctrine on demand gets the raise only when its
+`AGENTS.md` is over 32 KiB; without it, repository instructions over 32 KiB are
+cut there. `agentihooks doctor --target codex` adds up the files Codex reads
+from the repository root to the folder it runs in and reports them when they are
+over the limit.
 
 ## §6 Transcript format
 
@@ -380,8 +388,6 @@ startup, so it never fails with AuthRequired. The operator signs in with
 
 ## §8 Known gaps
 
-- **Uninstall.** `uninstall_global()` removes Claude artifacts only; nothing
-  tears down `~/.codex`. Tracked in the defer log.
 - **Hook trust** cannot be verified from outside codex — `doctor()` says so
   rather than implying a green check covers it.
 - **Agents** carry no model or tool list: a custom agent file cannot narrow the session's sandbox (§3 row 16).

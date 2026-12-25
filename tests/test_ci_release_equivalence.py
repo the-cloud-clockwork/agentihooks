@@ -1,0 +1,134 @@
+import os
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from tests.contracts.ci_tiers.test_workflow import enabled
+from tests.helpers.workflow_yaml import load_yaml
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOWS = ROOT / ".github/workflows"
+CALLED = "./.github/workflows/release-equivalence.yml"
+
+
+def _gate_jobs() -> dict[str, dict[str, Any]]:
+    return load_yaml(WORKFLOWS / "test.yml")["jobs"]
+
+
+def _steps() -> list[dict[str, Any]]:
+    return load_yaml(WORKFLOWS / "release-equivalence.yml")["jobs"]["compare"]["steps"]
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+def test_only_the_gate_run_compares_the_released_ledger_with_the_graded_head() -> None:
+    job = _gate_jobs()["ledger-equivalence"]
+    assert job["uses"] == CALLED
+    assert job["needs"] == "admission"
+    assert job["with"] == {"base": "${{ inputs.base }}"}
+    assert enabled(job["if"], "workflow_dispatch", {})
+    for event in ("push", "pull_request", "merge_group"):
+        assert not enabled(job["if"], event, {})
+    assert set(load_yaml(WORKFLOWS / "release-equivalence.yml")[True]) == {"workflow_call"}
+    for push in ("dev-push.yml", "dev-short.yml"):
+        assert CALLED not in {called.get("uses") for called in load_yaml(WORKFLOWS / push)["jobs"].values()}
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize("consumer", ["promotion-ready", "promote"])
+@pytest.mark.parametrize("result", ["success", "failure", "skipped", "cancelled"])
+def test_only_a_successful_comparison_lets_the_release_out(consumer: str, result: str) -> None:
+    job = _gate_jobs()[consumer]
+    needs = {
+        name: SimpleNamespace(result="success", outputs=SimpleNamespace(analysis="A1", sonar="run"))
+        for name in job["needs"]
+    }
+    needs["ledger-equivalence"].result = result
+    assert enabled(job["if"], "workflow_dispatch", needs) == (result == "success")
+
+
+def _git(folder: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=folder,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize(
+    ("path", "changed"),
+    [
+        ("scripts/swarm_ledger/static/js/chat.js", "true"),
+        ("tests/swarm_ledger/page_replay.json", "true"),
+        (".github/workflows/release-equivalence.yml", "true"),
+        ("scripts/swarm/tick.py", "false"),
+    ],
+)
+def test_the_comparison_starts_when_a_ledger_file_changed_since_the_release(
+    tmp_path: Path, path: str, changed: str
+) -> None:
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    _git(origin, "init", "-q", "-b", "dev")
+    (origin / path).parent.mkdir(parents=True)
+    (origin / path).write_text("released")
+    _git(origin, "add", ".")
+    _git(origin, "commit", "-qm", "released")
+    released = _git(origin, "rev-parse", "HEAD")
+    (origin / path).write_text("changed")
+    _git(origin, "commit", "-qam", "changed")
+    _git(tmp_path, "clone", "-q", "--depth=1", origin.as_uri(), "head")
+    output = tmp_path / "output"
+    [select] = [step for step in _steps() if step.get("id") == "base"]
+    subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", select["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "BASE": released, "GITHUB_OUTPUT": str(output)},
+        check=True,
+    )
+    assert output.read_text() == f"sha={released}\nchanged={changed}\n"
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_change() -> None:
+    steps = _steps()
+    [select] = [index for index, step in enumerate(steps) if step.get("id") == "base"]
+    assert all("steps.base.outputs.changed == 'true'" in step["if"] for step in steps[select + 1 :])
+    assert not any(step.get("continue-on-error") for step in steps)
+    assert [step["run"] for step in steps if "equivalence.sh" in step.get("run", "")] == [
+        f'bash "$GRADER/tests/swarm_ledger/equivalence.sh" {part}' for part in ("plant", "store", "page")
+    ]
+    assert [step["id"] for step in steps if "GITHUB_ENV" in step.get("run", "")] == ["grader"]
+    assert {step["with"]["path"]: step["with"]["ref"] for step in steps if "checkout@" in step.get("uses", "")} == {
+        "head": "${{ github.event.inputs.head || github.sha }}",
+        "base": "${{ steps.base.outputs.sha }}",
+    }
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize(("released", "grader"), [(True, "base"), (False, "head")])
+def test_the_head_grades_only_while_the_release_lacks_the_declared_changes(
+    tmp_path: Path, released: bool, grader: str
+) -> None:
+    tool = tmp_path / "base/tests/swarm_ledger/expected_changes.py"
+    tool.parent.mkdir(parents=True)
+    if released:
+        tool.touch()
+    [pick] = [step for step in _steps() if step.get("id") == "grader"]
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_ENV": str(tmp_path / "env")},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (tmp_path / "env").read_text() == f"GRADER={tmp_path}/{grader}\n"
+    assert ("::warning::" in result.stdout) != released

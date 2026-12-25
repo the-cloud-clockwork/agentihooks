@@ -1573,6 +1573,20 @@ def test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry
         assert not check()
 
 
+@pytest.mark.feature("herdr-native-resume")
+def test_the_own_login_check_fails_once_a_pane_names_a_pool_account_or_a_master_login_opens_an_agent() -> None:
+    from hooks.lifecycle import herdr_resume
+
+    check = fresh_proof.CHECKS["herdr-pane-own-login"]
+    assert check()
+    with patch.object(herdr_resume, "login_route", return_value=""):
+        assert not check()
+    with patch.object(herdr_resume, "own_route", return_value=[]):
+        assert not check()
+    with patch.object(herdr_resume, "outside_login", dict):
+        assert not check()
+
+
 @pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
 def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_reopens() -> None:
     from scripts.swarm import prerequisite_wait

@@ -154,7 +154,8 @@ agentihooks hive list                                 # the hive shows live once
   the check.
 - A pane on a worker pod runs as the worker user, so `pane run` prints the pod hostname.
 - The `hive.env` that `hive add` delivers holds exactly the four `AGENTIHOOKS_HIVE_` keys and no `AGENTIHOOKS_BUS_`
-  lines; bus credentials arrive only through a later `hive refresh` against a hub that signs them. The
+  lines; the bus settings arrive only through a later `hive refresh`, see
+  [What the answer carries](#what-the-answer-carries). The
   `AGENTIHOOKS_HIVE_ID` value is the member id `hive add` printed.
 - The hive appears in `hive list` only after `agentihooks hive run` (or the worker pod's start script) beats with
   the delivered credential.
@@ -520,6 +521,20 @@ service; no flag or environment variable changes one.
 
 The answer names the member and carries its bus login, the swarms it may work for and the store settings of the
 deployment. It holds an empty `redis_url`: a host on an older release fails without that field. Nothing reads it any more.
+
+### What the answer carries
+
+| Join endpoint | Store and bus settings in the answer |
+|---|---|
+| With a NATS signer | The signer's NATS address and a login signed for this member, scoped to its swarms |
+| Without a signer, on NATS records | `AGENTIHOOKS_SWARM_STORE=records`, the endpoint's own `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_BIND=1`, `AGENTIHOOKS_BUS_SCOPED=1` when the endpoint has it, and `AGENTIHOOKS_BUS_CREDENTIALS` when it is an `openbao:` reference |
+| Without a signer, and its address holds a login or its credentials are a file or inline | None. `hive serve` names the setting at start and never its value; set the member's bus by hand |
+| On Redis, or with no NATS settings of its own | None |
+
+The member saves them in `hive.env`. The address of the invite (`hive invite --bus-url`) or of an earlier `hive.env`
+replaces the sent one, so name it there when the stack's own address, such as a cluster service name, does not reach the
+member. When the host's `.env` names `AGENTIHOOKS_BUS_URL` itself, the member saves none of the sent settings. A member
+that gets an `openbao:` reference needs its own OpenBao address and token to read it.
 
 A hive sends its pod name in `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is
 on. It is off by default. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
@@ -2485,8 +2500,12 @@ The same fill reads the notes of every seat and the swarm's ended agents, the li
 now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
 Then it reads only the elements that were added or rewritten since, which the head names: until 24 December one more
 ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
-wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way
-and read again whole once its head changed.
+wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way.
+Once its head changed, a process that holds it, such as the hub, the controller or the hive service, is sent only the rows
+written since; until 25 December it was sent the whole table again after every change of one agent. It reads the hash
+whole once when it starts, after its connection to the message servers was lost, and when the kept and the changed rows
+are not as many as the head counts. A hash of more than 1,024 names is always read whole, because no server answers for
+the changes of so many.
 
 The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
 read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two

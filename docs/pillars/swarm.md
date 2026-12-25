@@ -671,6 +671,12 @@ Renew the private login with `agentihooks claude login --master`; see
 
 ### Master outage and promotion
 
+The slave of a down master seat brings its master back first: the slave seats step sends it one urgent wake item that
+names `agentihooks swarm <id> master revive`, and revives the seat itself two minutes later. A seat is down when its
+master left it, and also when its master was killed in it: a working master past its start deadline (two minutes, or
+the launch budget it carries) whose session no longer runs on this host, or that the report of its own hive leaves
+out. A hive that sends no report never makes a master down.
+
 When a swarm has had no live master (none whose hook reported) for `AGENTIHOOKS_MASTER_DOWN_MINUTES` (default 5),
 the tick forces a master launch through its own master launch path, even after the startup retry gave up, and
 forces another every window while the outage lasts. When the forced launch fails, or its master reports no hook
@@ -4362,11 +4368,16 @@ five quiet minutes and the successor. Then it
 asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
 question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
-server. Its masters start on the stored claude ai login that is valid longest, an hour at least, without the part that
-renews it, and never reach the secret store, so a run cannot renew or publish a login a live master holds. Without such
-a login it plays nothing, says so and tries again later. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
-new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
-check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
+server. Its masters start on the stored claude ai login that is valid longest, an hour at least, and that no live master
+holds, on this host or on any hive, without the part that renews it. No program of the run gets the secret store's
+address or token, so a run cannot renew or publish a login. The run holds its login alone, by the lock the masters of
+the host take a login with, from before its start until its end or the death of its process, so a master that starts
+meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
+to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
+says why and tries again later. It keeps its record in the swarm and
+tells the front door master when it is red. A hive plays it once for each new image it runs on, never from a checkout,
+and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
+green run of both kinds on the code the session loaded.
 
 `python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, usually in
 about eight minutes: `master up` is killed once its session runs, and the hive that runs the session has to make the
@@ -5579,6 +5590,12 @@ A loop over GitHub check status polls what the swarm already waits on. Run agent
 ```
 
 The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a loop that only lists runs to find a run number and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
+
+Two forms of a counted loop still run and leave one row in the swarm's gate log, kind `observe`, with the agent, its task and the wait to use instead. Gate `run-list-loop` stands for a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`; `gh workflow run` prints the link of the run it starts, so no loop has to look for it. Gate `quoted-check-loop` stands for a loop that repeats a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`. List the rows with:
+
+```bash
+jq -r 'select(.gate? == "run-list-loop" or .gate? == "quoted-check-loop") | [.gate, .agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+```
 
 ##### Full `gh run view` refusal
 

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 SLUG = "probe"
-READING: dict[str, Any] = {"url": "http://lab:8800", "at": 1, "capacity": {"classes": {}}, "error": "", "error_at": 0}
+READING: dict[str, Any] = {"url": "https://lab:8800", "at": 1, "capacity": {"classes": {}}, "error": "", "error_at": 0}
 
 
 def kept() -> bool:

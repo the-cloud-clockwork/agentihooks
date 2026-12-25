@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -205,15 +206,65 @@ def test_a_swarm_codex_pane_reports_its_placeholder_as_codex():
 
 
 @pytest.mark.feature("herdr-native-resume")
-@pytest.mark.parametrize("marker", ["AH_ROUTE_API", "AH_ROUTE_INTERACTIVE_work"])
-def test_a_session_the_router_sent_to_the_api_or_a_login_resumes_through_it(marker):
-    assert herdr_resume.resume_argv({**PANE, marker: "1"}, SESSION, "claude") == [
-        "agentihooks",
-        "claude",
-        "--agentihooks-fallback-bare",
-        "--resume",
-        SESSION,
-    ]
+@pytest.mark.parametrize(
+    ("marker", "route"),
+    [
+        ("AH_ROUTE_API", "api"),
+        ("AH_ROUTE_INTERACTIVE_work", "interactive"),
+        ("AH_ROUTE_INTERACTIVE_default", "interactive"),
+    ],
+)
+@pytest.mark.parametrize(("target", "resume"), [("claude", "--resume"), ("codex", "resume")])
+def test_a_pane_on_an_api_key_or_an_interactive_login_names_that_login(
+    marker: str, route: str, target: str, resume: str
+) -> None:
+    named = ["agentihooks", target, "--route", route, resume, SESSION]
+    assert herdr_resume.resume_argv({**PANE, marker: "1"}, SESSION, target) == named
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize(("target", "prefix"), [("claude", "AH_CC_TOKEN_"), ("codex", "AH_CX_TOKEN_")])
+def test_a_pool_token_of_the_same_name_never_replaces_an_interactive_login(target: str, prefix: str) -> None:
+    environ = {**PANE, "AH_ROUTE_INTERACTIVE_work": "1", f"{prefix}work": "x"}
+    argv = herdr_resume.resume_argv(environ, SESSION, target) or []
+    assert argv[2:4] == ["--route", "interactive"]
+
+
+@pytest.mark.feature("herdr-native-resume")
+def test_an_interactive_pane_keeps_its_profile_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(tmp_path))
+    home = str(tmp_path / "profiles" / ".homes" / "engineer" / "a1" / "claude")
+    environ = {**PANE, "AH_ROUTE_INTERACTIVE_work": "1", "CLAUDE_CONFIG_DIR": home}
+    kept = ["env", f"CLAUDE_CONFIG_DIR={home}", "agentihooks", "claude", "--route", "interactive"]
+    assert (herdr_resume.resume_argv(environ, SESSION, "claude") or [])[:6] == kept
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize(
+    "folders",
+    [
+        {"CLAUDE_CONFIG_DIR": "master-login/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login/claude"},
+        {"CLAUDE_CONFIG_DIR": "master-login-3/claude"},
+        {"CLAUDE_CONFIG_DIR": "claude-ai/pid-7/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login-2/claude"},
+        {"CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login/claude"},
+    ],
+)
+def test_a_pane_on_a_stored_master_login_comes_back_without_an_agent_and_says_why(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folders: dict[str, str]
+) -> None:
+    logged: list[object] = []
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append(data))
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(tmp_path))
+    stored = {name: str(tmp_path / folder) for name, folder in folders.items()}
+    environ = {**PANE, "AH_ROUTE_INTERACTIVE_work": "1", "AH_CC_TOKEN_work": "x", **stored}
+    argv = herdr_resume.resume_argv(environ, SESSION, "claude") or [""]
+    said = " ".join(argv[1:])
+    assert argv[0] == "echo"
+    assert "no agent" in said and "master" in said and SESSION in said and str(tmp_path) not in said
+    old = Herdr091()
+    assert herdr_resume.report({"session_id": SESSION}, environ, old) is False
+    assert old.kept == []
+    assert logged == [{"error": "unknown option: --"}]
 
 
 @pytest.mark.feature("herdr-native-resume")

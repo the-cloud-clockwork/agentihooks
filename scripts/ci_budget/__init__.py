@@ -53,6 +53,7 @@ BUDGETS = {
     "swarm-image": 180,
     "semgrep": 120,
     "ledger-load": 240,
+    "ledger-equivalence": 480,
     "feature-suite": 180,
     "hierarchy-cpu": 15 * 60,
     "tick-scale": 30 * 60,
