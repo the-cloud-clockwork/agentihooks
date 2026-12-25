@@ -51,23 +51,35 @@ def spec() -> dict[str, Any]:
     return {"command": str(python), "args": ["-I", "-m", __name__]}
 
 
-def missing_builds() -> list[str]:
-    """The Pythons whose playwright names a Chromium build that is not installed, of the one this server starts from
-    and the system one other tools use; one without playwright is passed over."""
-    pythons = (spec()["command"], "python3")
+def _has_build(python: tuple[str, ...]) -> bool | None:
+    try:
+        build = tool_deps.call([*python, "-c", NAMED_BUILD])
+    except (OSError, RuntimeError) as exc:
+        print(f"deps browser: {exc}", file=sys.stderr)
+        return False
+    return Path(build).is_file() if build else None
+
+
+def missing_builds() -> list[tuple[str, ...]]:
+    """The Pythons whose playwright names a Chromium build that is not installed or cannot be read, of the one this
+    server starts from, isolated as it starts, and the system one other tools use; one without playwright is passed
+    over."""
+    pythons = ((spec()["command"], "-I"), ("python3",))
     with ThreadPoolExecutor() as pool:
-        named = pool.map(tool_deps.call, [[python, "-c", NAMED_BUILD] for python in pythons])
-        builds = dict(zip(pythons, named, strict=True))
-    if not any(builds.values()):
-        raise RuntimeError(f"neither {pythons[0]} nor python3 has the playwright package")
-    return [python for python, build in builds.items() if build and not Path(build).is_file()]
+        builds = dict(zip(pythons, pool.map(_has_build, pythons), strict=True))
+    if all(found is None for found in builds.values()):
+        raise RuntimeError(f"neither {pythons[0][0]} nor python3 has the playwright package")
+    return [python for python, found in builds.items() if found is False]
 
 
 def install_missing_builds() -> None:
     """Install each missing build from the Python that names it. Playwright's clean up stays off: it deletes a build
     another Python still uses once that Python's playwright has moved."""
     for python in missing_builds():
-        tool_deps.call(["env", "PLAYWRIGHT_SKIP_BROWSER_GC=1", python, "-m", "playwright", "install", "chromium"])
+        try:
+            tool_deps.call(["env", "PLAYWRIGHT_SKIP_BROWSER_GC=1", *python, "-m", "playwright", "install", "chromium"])
+        except RuntimeError as exc:
+            print(f"deps browser: {exc}", file=sys.stderr)
 
 
 def configure(servers: dict[str, Any], chain: list[str]) -> dict[str, Any]:

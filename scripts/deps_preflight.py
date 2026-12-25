@@ -339,11 +339,11 @@ def browser_build(*, check: bool) -> int:
         if not check:
             browser.install_missing_builds()
         missing = browser.missing_builds()
-    except (OSError, RuntimeError) as exc:
+    except RuntimeError as exc:
         print(f"deps browser: {exc}", file=sys.stderr)
         return 1
     for python in missing:
-        print(f"deps browser: {python} lacks its Chromium build")
+        print(f"deps browser: {python[0]} lacks its Chromium build")
     return 1 if missing else 0
 
 

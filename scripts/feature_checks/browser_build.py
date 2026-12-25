@@ -1,9 +1,8 @@
 """Live check that the Chromium build of the browser server is judged and installed in the environment that starts it."""
 
 import os
-import shlex
-import sys
 import tempfile
+import venv
 from pathlib import Path
 from unittest.mock import patch
 
@@ -32,21 +31,17 @@ BUILD.touch()
 """
 
 
-def stand_in(python: Path, build: Path | None) -> Path:
-    """A Python whose only package is a playwright that names this build and installs it, or that has no package."""
-    packages = python.with_name("packages")
-    packages.mkdir(parents=True)
+def stand_in(root: Path, build: Path | None) -> Path:
+    """The Python of an environment whose only package is a playwright that names this build and installs it, or that
+    has no package."""
+    venv.create(root, symlinks=True)
     if build is not None:
-        (packages / "playwright").mkdir()
-        (packages / "playwright" / "__init__.py").touch()
-        (packages / "playwright" / "sync_api.py").write_text(NAMES.format(build=str(build)))
-        log = str(python.with_name(INSTALLS))
-        (packages / "playwright" / "__main__.py").write_text(INSTALLER.format(log=log))
-    python.write_text(
-        f'#!/bin/sh\nPYTHONPATH={shlex.quote(str(packages))} exec {shlex.quote(sys.executable)} -S "$@"\n'
-    )
-    python.chmod(0o755)
-    return python
+        package = next(root.glob("lib/python*/site-packages")) / "playwright"
+        package.mkdir()
+        (package / "__init__.py").touch()
+        (package / "sync_api.py").write_text(NAMES.format(build=str(build)))
+        (package / "__main__.py").write_text(INSTALLER.format(log=str(root / INSTALLS)))
+    return root / "bin" / "python"
 
 
 def judged() -> bool:
@@ -58,11 +53,15 @@ def judged() -> bool:
         root = Path(folder)
         present = root / "present"
         present.touch()
-        command = stand_in(root / "command" / "python", root / "missing")
-        system = stand_in(root / "system" / "python3", present)
+        command = stand_in(root / "command", root / "missing")
+        system = stand_in(root / "system", present)
         path = f"{system.parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
         with patch.object(tool_deps, "command_python", return_value=command), patch.dict(os.environ, PATH=path):
             before = browser.missing_builds()
             browser.install_missing_builds()
             after = browser.missing_builds()
-        return before == [str(command)] and after == [] and not system.with_name(INSTALLS).exists()
+        return (
+            [python[0] for python in before] == [str(command)]
+            and not after
+            and not (root / "system" / INSTALLS).exists()
+        )
