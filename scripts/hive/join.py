@@ -69,7 +69,8 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
     if grant["id"] != selected["AGENTIHOOKS_HIVE_ID"]:
         raise auth.HiveError("the hive answered for a different invited member")
     home = registry.home(environ)
-    bus = grant if grant.get("nats_credentials") else auth.kept_bus(home, grant["id"]) or {}
+    unsigned = grant if grant.get("swarm_store") else {}
+    bus = grant if grant.get("nats_credentials") else auth.kept_bus(home, grant["id"]) or unsigned
     if values.get(SCOPED) == "1" and bus and not bus.get("bus_scoped"):
         raise auth.HiveError("the hive offered an unscoped bus credential; ask its hub to list this member's swarms")
     grant = own_bus.kept(grant, selected, environ, cli._saved_env(environ))

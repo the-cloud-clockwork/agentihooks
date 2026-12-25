@@ -25,7 +25,6 @@ Answer = Callable[..., dict[str, Any]]
 
 @pytest.fixture
 def answer(monkeypatch: pytest.MonkeyPatch) -> Answer:
-    """The answer of an endpoint whose process holds the given settings, as the member reads it."""
     monkeypatch.setattr(server.auth, "refresh", lambda redis, credential: {"id": "m1", "name": "hive-m1"})
     monkeypatch.setattr(server.auth, "member_of", lambda redis, credential: None)
     monkeypatch.setattr(server.auth, "masters", lambda redis: frozenset())
@@ -135,6 +134,24 @@ def test_the_address_of_an_invite_is_the_only_one_saved(
     lines = (tmp_path / auth.ENV_FILE).read_text().splitlines()
     assert {line for line in lines if line.startswith(f"{config.URL_ENV}=")} == {f"{config.URL_ENV}={outside}"}
     assert f"{config.STORE_ENV}=records" in lines
+
+
+@pytest.mark.feature("join-answer-own-bus")
+def test_an_invite_to_a_scoped_bus_refuses_an_unscoped_stack(
+    answer: Answer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    invite, environ = tmp_path / "invite", {"AGENTIHOOKS_HOME": str(tmp_path / "home")}
+    text = auth.env_text("https://hub.example.test", {"id": "m1", "ledger_credential": "led", "bus_scoped": True})
+    invite.write_text(text)
+    scoped, unscoped = answer({**OWN, config.SCOPED_ENV: "1"}), answer(OWN)
+
+    monkeypatch.setattr(cli, "_post", lambda *args: unscoped)
+    with pytest.raises(auth.HiveError, match="offered an unscoped bus"):
+        join.enroll(invite, environ)
+    assert not (tmp_path / "home" / auth.ENV_FILE).exists()
+
+    monkeypatch.setattr(cli, "_post", lambda *args: scoped)
+    assert join.enroll(invite, environ) == "m1"
 
 
 @pytest.mark.feature("join-answer-own-bus")

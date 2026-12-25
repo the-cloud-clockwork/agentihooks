@@ -17,7 +17,6 @@ SAVED = {**STACK, "AGENTIHOOKS_BUS_BIND": "1"}
 
 
 def _saved(settings: dict[str, str]) -> dict[str, str | None]:
-    """The store and bus lines a member saves from the answer of an endpoint with these settings."""
     from dotenv import dotenv_values
 
     from scripts.hive import auth, cli, server
