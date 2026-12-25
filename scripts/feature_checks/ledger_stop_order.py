@@ -43,18 +43,18 @@ def play() -> None:
     must end this process with the code of the signal handler."""
     from scripts.swarm import ledger_client
 
-    ledger = cast(Any, ledger_client)._ledger()
+    ledger, client = cast(Any, ledger_client)._ledger(), cast(Any, ledger_client.LedgerClient())
     signal.signal(signal.SIGTERM, _stop)
     with patch.object(ledger, "request", _refuse):
         try:
-            ledger_client.LedgerClient().state(SLUG)
+            client.state(SLUG)
         except ledger_client.LedgerRefused as refused:
             if str(refused) != f"ledger {SLUG}: server refused: 409 moved":
                 raise
         else:
             sys.exit("the ledger refusal was lost")
     with patch.object(ledger, "request", _cut):
-        ledger_client.LedgerClient().state(SLUG)
+        client.state(SLUG)
 
 
 def ended(code: str = PLAY) -> int:
