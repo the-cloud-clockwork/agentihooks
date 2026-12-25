@@ -432,6 +432,8 @@ def test_a_connection_reads_one_large_listing_at_a_time_whatever_the_bucket(
 ) -> None:
     other = Records(records.bus, "another-bucket")
     other.provision()
+    for held in (records, other):
+        monkeypatch.setattr(held, "_direct", False)
     rows = {key_of("row", str(number)): Write(b"x") for number in range(3000)}
     records.load(rows)
     other.load(rows)

@@ -193,7 +193,10 @@ buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only `python -m scripts.inb
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 A state admin and the hive join endpoint may also publish on `$JS.API.DIRECT.GET.KV_<bucket>` for both buckets, so the
-record client reads up to 500 keys in one request. Any other hive login in the swarm account reads them one by one.
+record client reads up to 500 keys in one request and lists records without a consumer. Any other hive login in the swarm
+account reads them one by one and lists them through a consumer. With several filters such a consumer makes the server
+search the rest of the stream in one hold of its lock, once the bucket holds over a million names, and every other read
+of it waits meanwhile.
 
 The hub and the controllers, which sign in as `swarm-controller`, and the ledger and its API, which sign in as
 `swarm-ledger`, read both buckets and write every record of `swarm-records` but `_gate`. Of the login keys each writes

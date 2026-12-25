@@ -209,6 +209,12 @@ class Records:
         self._consumers = self._api == nkey.DEFAULT_API
 
     @property
+    def _by_consumer(self) -> bool:
+        """Whether records are listed by a consumer, which only a login without direct answers does: for a consumer with
+        several filters the server searches the rest of a large stream in one hold of its lock."""
+        return self._consumers and not self._direct
+
+    @property
     def bus(self) -> Any:
         return self._bus
 
@@ -395,7 +401,7 @@ class Records:
             if upto >= newest and not left:
                 found.pop(self._prefix + beside, None)
                 return found
-        if not self._consumers:
+        if not self._by_consumer:
             return await self._by_name(await self._subjects(self._prefix + wanted))
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
@@ -415,7 +421,7 @@ class Records:
         }
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
-        if not self._consumers:
+        if not self._by_consumer:
             return await self._by_name(await self._subjects(wanted))
         mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
         answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
@@ -434,7 +440,7 @@ class Records:
     def written(self, names: list[str]) -> dict[str, int]:
         """When each part of names that is held was written, read without its value."""
         subjects = [self._prefix + name for name in names]
-        if self._consumers:
+        if self._by_consumer:
             js = self._bus._js
             read = nats_batch.last_per_subject(js, self._stream, subjects, headers_only=True, paced=True)
         else:

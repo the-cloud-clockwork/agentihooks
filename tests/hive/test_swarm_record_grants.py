@@ -305,6 +305,12 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
         credentials = _signed(signer, name, claims)
         return nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=credentials, provision=not allowed))
 
+    def listed(bus: Any) -> set[str]:
+        """The names a login without direct answers lists, since only that one reads through a consumer."""
+        found = Answering(bus, bucket)
+        monkeypatch.setattr(found, "_direct", False)
+        return {*found.under("row")}
+
     names = [key_of("row", str(number)) for number in range(12_000)]
     owner = login("owner")
     reader, refused = login("reader", f"$JS.FC.KV_{bucket}.>"), login("refused", "$JS.FC.KV_other.>")
@@ -319,13 +325,13 @@ def test_a_large_read_needs_the_right_to_confirm_it_and_names_that_right_when_it
             await publish(subject, *args, **kwargs)
 
         monkeypatch.setattr(reader._nc, "publish", noted)
-        assert Answering(reader, bucket).under("row").keys() == {*names}
+        assert listed(reader) == {*names}
         confirms = [subject for subject in confirmed if subject.startswith("$JS.FC.")]
         assert confirms and all(
             re.fullmatch(rf"\$JS\.FC\.KV_{bucket}\.[A-Za-z0-9]+\.[A-Za-z0-9]+", subject) for subject in confirms
         ), confirms
         with pytest.raises(NotPermitted, match=re.escape(f'publish to "$js.fc.kv_{bucket}.')):
-            Answering(refused, bucket).under("row")
+            listed(refused)
     finally:
         for bus in (refused, reader, owner):
             bus.close()

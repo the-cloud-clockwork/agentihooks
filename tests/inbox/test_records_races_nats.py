@@ -139,8 +139,12 @@ def test_keys_that_came_in_one_answer_are_not_asked_for_again(
 
 
 @pytest.fixture
-def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[Any], Awaitable[object]]], None]:
-    """Has a listing sent only a second after it was asked for, and runs something in that second."""
+def listing(
+    records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[Callable[[Any], Awaitable[object]]], None]:
+    """Has a listing of a login without direct answers sent only a second after it was asked for, and runs something in
+    that second."""
+    monkeypatch.setattr(records, "_direct", False)
     body, consumer = nats_batch._body, nats_batch._consumer
 
     def paused(*args: Any) -> bytes:
