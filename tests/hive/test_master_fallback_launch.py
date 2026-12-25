@@ -203,12 +203,13 @@ def test_controller_routes_an_unpinned_primary_master_through_hive_placement(set
     )
 
 
-def test_controller_keeps_only_the_front_door_off_hive_placement_on_the_workstation(setup):
+def test_controller_keeps_only_the_front_door_off_hive_placement_on_the_workstation(setup, monkeypatch):
     from scripts.swarm import controller
     from scripts.swarm_v2 import masters
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
+    monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: True)
     masters.MasterSeats(setup.store.redis).set_count(setup.config.slug, 3)
     task = master(setup)
     assert controller._master_seats(setup.store, setup.config.slug) == frozenset({"master-2", "master-3"})
@@ -238,6 +239,9 @@ def test_a_controller_in_a_pod_places_the_login_front_door_on_a_hive(setup, monk
     )
     assert fenced.runtime.router.placed_backend("master", task) == "hive"
     monkeypatch.setenv(controller.POD_NAME, "")
+    monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: False)
+    assert controller._master_seats(setup.store, setup.config.slug) == frozenset({"master", "master-2"})
+    monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: True)
     assert controller._master_seats(setup.store, setup.config.slug) == frozenset({"master-2"})
 
 

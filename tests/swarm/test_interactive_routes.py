@@ -182,7 +182,7 @@ def test_a_master_successor_leaves_the_spent_reserved_account_for_an_open_one(tm
         ("master", "claude", {"seat": "master-3@proof"}, "subscription"),
         ("master", "claude", {"seat": "master@proof"}, "interactive"),
         ("master", "claude", {}, "interactive"),
-        ("master", "", {"seat": "master@proof"}, "interactive"),
+        ("master", "", {"seat": "master@proof"}, "subscription"),
         ("master", "codex", {"seat": "master@proof"}, "subscription"),
         ("eng", "claude", {}, "subscription"),
         ("master", "claude", {"seat": "master@proof", "route_kind": "subscription"}, "interactive"),
@@ -193,6 +193,38 @@ def test_a_master_successor_leaves_the_spent_reserved_account_for_an_open_one(tm
 def test_only_the_front_door_master_seat_takes_the_native_login_route(tmp_path, lane, harness, task, kind):
     runtime = HerdrRuntime(home=tmp_path, run=lambda *_, **__: pytest.fail("the route choice ran a command"))
     assert runtime._route_kind(lane, harness, task, "proof") == kind
+
+
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize(
+    "stored,chosen,harness,kind",
+    [
+        ({}, "codex", "codex", "subscription"),
+        ({}, "claude", "claude", "interactive"),
+        ({1: "main"}, "codex", "claude", "interactive"),
+    ],
+)
+def test_a_front_door_with_no_harness_set_takes_the_login_only_as_a_claude_master(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stored: dict[int, str],
+    chosen: str,
+    harness: str,
+    kind: str,
+) -> None:
+    from scripts import agent_choice, master_claude_login
+
+    def run(argv: list[str], **_: object) -> SimpleNamespace:
+        return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
+
+    monkeypatch.setattr(master_claude_login, "logins", lambda: stored)
+    reason = agent_choice.ALL_FULL if chosen == "claude" else "open"
+    runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: (chosen, reason))
+    config = SimpleNamespace(
+        slug="proof", repo=str(tmp_path), code="a1b2c3", compact_limit=0, lanes={}, autonomy="delegate"
+    )
+    placed = runtime.spawn(config, "master", "agent", {"id": "master", "title": "proof", "seat": "master@proof"})
+    assert (placed.harness, placed.route_kind) == (harness, kind)
 
 
 @pytest.mark.feature("slave-lane-quota-route-parity")

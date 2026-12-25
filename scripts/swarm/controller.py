@@ -352,12 +352,12 @@ def _hive_lane(lane: str, task: dict, kubernetes_proof: bool) -> bool:
 
 def _master_seats(store: RedisStore, slug: str) -> frozenset[str]:
     """The master seats placed on hives. The claude ai login front door stays local only where local is the
-    workstation; a controller in a pod has no workstation checkout, so every seat goes to hive placement there."""
+    workstation; a controller in a pod or with no herdr beside it has none, so every seat goes to hive placement."""
     from scripts.inbox.seats import seat_address
     from scripts.swarm_v2 import front_door, masters
 
     seats = (masters.seat(index) for index in range(1, masters.MasterSeats(store.redis).count(slug) + 1))
-    if os.environ.get(POD_NAME):
+    if os.environ.get(POD_NAME) or not _workstation_herdr():
         return frozenset(seats)
     return frozenset(seat for seat in seats if not front_door.holds(slug, seat_address(slug, seat)))
 

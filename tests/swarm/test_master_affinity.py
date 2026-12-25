@@ -295,6 +295,7 @@ def test_a_handoff_successor_launches_on_the_desired_harness_with_the_original_p
     new = OTHER[old]
     task = {
         "id": MASTER,
+        "seat": "master-2@sw",
         "peer": "",
         "handoff": "# Handoff\n<!-- handoff complete -->",
         "handoff_envelope": {

@@ -624,7 +624,7 @@ def test_a_live_booting_front_door_master_inside_its_launch_ceiling_is_never_rep
     name = front_door(store, state="starting", started_at=CRITICAL_AT - 4 * MINUTE - 30_000)
 
     watch(store, CRITICAL_AT, forced, {name})
-    watch(store, CRITICAL_AT + 6 * MINUTE, forced, {name})
+    watch(store, CRITICAL_AT + 5 * MINUTE, forced, {name})
 
     assert master_critical.active(store, "sw")
     assert forced.calls == []
@@ -1046,7 +1046,7 @@ def test_the_forced_runner_runs_master_up_replace_bounded_with_the_launch_env(
     assert options == {
         "capture_output": True,
         "text": True,
-        "timeout": 720,
+        "timeout": 660,
         "env": master_fallback.launch_env(environ),
         "check": False,
     }
