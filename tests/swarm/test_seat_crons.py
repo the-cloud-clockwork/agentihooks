@@ -371,8 +371,9 @@ def test_ensure_holds_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPa
 
 
 @pytest.fixture
-def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """The sleeps so far, on a clock that moves only while something sleeps."""
+def slept(env: Env, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The sleeps since the swarm was created, on a clock that moves only while something sleeps."""
+    created()
     sleeps: list[float] = []
     wall, up = time.time(), time.monotonic()
     monkeypatch.setattr(time, "sleep", sleeps.append)
@@ -386,7 +387,6 @@ def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
 def test_a_join_after_a_master_died_holding_the_lock_ensures_the_seat_crons_once_it_ran_out(
     env: Env, monkeypatch: pytest.MonkeyPatch, slept: list[float], state: str
 ) -> None:
-    created()
     on = seat_crons.scheduler(SLUG)
     acquire(on.state, on.name(seat_crons.LOCK))
     sleep = time.sleep
@@ -406,7 +406,6 @@ def test_a_join_after_a_master_died_holding_the_lock_ensures_the_seat_crons_once
 def test_a_join_gives_up_with_a_warning_when_the_lock_stays_held(
     env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slept: list[float]
 ) -> None:
-    created()
     on = seat_crons.scheduler(SLUG)
     live = acquire(on.state, on.name(seat_crons.LOCK))
     sleep = time.sleep
@@ -427,11 +426,10 @@ def test_a_join_gives_up_with_a_warning_when_the_lock_stays_held(
 def test_a_start_never_waits_for_a_second_try_because_the_tick_runs_it(
     env: Env, capsys: pytest.CaptureFixture[str], slept: list[float]
 ) -> None:
-    created()
     on = seat_crons.scheduler(SLUG)
     acquire(on.state, on.name(seat_crons.LOCK))
 
-    assert run(SLUG, "start") == 0
+    seat_crons.on_start(env[0], SLUG)
 
     assert "warning: the master seat crons of sw were not ensured: " in capsys.readouterr().err
     assert sum(slept) <= seat_crons.WAIT_S + 1
