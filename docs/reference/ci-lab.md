@@ -3049,6 +3049,14 @@ step stays, even emptied, is graded and fails on the missing file. A removed ste
 graded, and every other pull request or hotfix grade runs each step of its base. A gate head whose workflow files
 do not have the shape GitHub reads cannot be expanded and gets a failed check.
 
+The same two grades also run each step the graded commit adds, or writes with another command, env, condition,
+earlier step or matrix value (`scripts.ci_lab.head_steps`), beside every step of the base, so a commit adds to its
+grading and never loosens it. Such a unit is named `<job>/<step>@head`, its worker reads the step from the graded
+commit's tree, its key holds a digest of the step's text, and the check text names it. A step of the commit that
+reads a secret or a context name the lab has not, or that the catalog of the base or of the commit excludes, is not
+run: it is named as left to GitHub's own run. In a group the lab decides GitHub skips that run, so there the unit
+stays, the worker refuses it and the group ends without a verdict, which `lab-verdict` reads as a failure.
+
 Before it expands such a grade, the scheduler resolves the merge through `scripts.ci_lab.merges`: one GitHub
 read of the pull request and a git read of the merge's parents, run off the scheduler pass and bound in time,
 each held under `merges.Background`. A finished resolution, whether it found a merge, found none or failed, waits

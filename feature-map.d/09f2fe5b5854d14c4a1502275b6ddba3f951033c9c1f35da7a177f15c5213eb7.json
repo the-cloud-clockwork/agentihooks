@@ -1,0 +1,16 @@
+{
+  "id": "lab-gate-runs-added-steps",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-steps-of-graded-head",
+  "behaviour": "On a gate run and on the release pull request the CI lab also runs each step the graded commit adds or writes differently, beside every step of its base, names it in the check text and keys its verdict on its own text. A step of the commit that reads a secret or a name the lab has not, or that a catalog excludes, never runs in the lab: it is named as left to GitHub, and in a group the lab decides its unit ends without a verdict. An ordinary pull request runs the steps of its base alone.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git repository, scripts.ci_lab.executors.static over a lease, and the check text Scheduler.tick posts",
+  "tests": [
+    "tests/ci_lab/test_head_steps.py::test_a_gate_and_a_release_run_the_steps_the_graded_commit_writes_beside_every_step_of_its_base",
+    "tests/ci_lab/test_head_steps.py::test_an_ordinary_pull_request_runs_the_steps_of_its_base_alone",
+    "tests/ci_lab/test_head_steps.py::test_an_added_step_the_lab_cannot_run_is_left_to_github_or_holds_the_group_the_lab_decides",
+    "tests/ci_lab/test_head_steps.py::test_a_step_of_the_graded_commit_is_keyed_on_its_own_text",
+    "tests/ci_lab/test_head_steps.py::test_the_worker_reads_a_step_of_the_graded_commit_from_its_tree_and_every_other_from_the_grader",
+    "tests/ci_lab/test_head_steps.py::test_the_worker_refuses_a_step_of_the_graded_commit_the_lab_cannot_run",
+    "tests/ci_lab/test_head_steps.py::test_the_check_text_names_each_step_run_as_the_graded_commit_writes_it"
+  ]
+}

@@ -147,9 +147,9 @@ def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, s
 
     The step finds the grader and base trees at $RUNNER_TEMP/grader and $RUNNER_TEMP/base and the head at
     $GITHUB_WORKSPACE, so a step that changes into the grader runs the grader's copy of its module and reads the
-    head only as data. The caller passes a gate discovered from the grader tree's workflow, never the head's. A step
-    whose if condition is false under settings.context is skipped without running, as CI skips it. The step's env,
-    its ${{ }} expressions read from settings.context, joins the whitelist; neither can replace the tree variables,
+    head only as data. The caller passes a gate discovered from the grader tree's workflow, or one
+    scripts.ci_lab.head_steps reads from the head, which gets no secret. A step whose if condition is false under
+    settings.context is skipped without running, as CI skips it. The step's env, its ${{ }} expressions read from settings.context, joins the whitelist; neither can replace the tree variables,
     and the run folders stay under settings.root. A condition or env expression outside the subset that
     scripts.ci_lab.expressions reads raises ValueError before the step runs.
 
