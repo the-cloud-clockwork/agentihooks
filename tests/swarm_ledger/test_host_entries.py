@@ -2,7 +2,9 @@
 recorded row changes instead of loading every row."""
 
 import json
+import threading
 import tracemalloc
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -231,6 +233,52 @@ def test_a_refreshed_entry_never_kept_by_this_process_is_not_written(tmp_path: P
     copies = host_entries.Copies(tmp_path / "entries", ADDRESS)
     copies.keep("ledger", Entry(host_entries.BEHIND, json.dumps(STATE), STATE), False)
     assert not (tmp_path / "entries").exists()
+
+
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
+def test_a_read_with_nothing_to_save_waits_for_no_save_of_another_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copies = host_entries.Copies(tmp_path, ADDRESS)
+    copies.keep("ledger", Entry(1, json.dumps(STATE), STATE), True)
+    saving, finish = threading.Event(), threading.Event()
+    write = host_entries.write
+
+    def slow(file: Path, generation: int, text: Iterable[str]) -> None:
+        saving.set()
+        finish.wait(10)
+        write(file, generation, text)
+
+    monkeypatch.setattr(host_entries, "write", slow)
+    due = Entry(1 + host_entries.BEHIND, json.dumps(STATE), STATE)
+    saver = threading.Thread(target=copies.keep, args=("ledger", due, False), daemon=True)
+    saver.start()
+    assert saving.wait(10)
+    reader = threading.Thread(
+        target=copies.keep, args=("ledger", Entry(2, json.dumps(STATE), STATE), False), daemon=True
+    )
+    reader.start()
+    reader.join(5)
+    waited = reader.is_alive()
+    finish.set()
+    saver.join(10)
+    assert not waited
+    adopted = copies.adopt("ledger", due.generation)
+    assert adopted is not None and adopted.generation == due.generation
+
+
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
+def test_copies_are_saved_every_given_number_of_generations_until_the_block_ends(tmp_path: Path) -> None:
+    copies = host_entries.Copies(tmp_path, ADDRESS)
+    copies.keep("ledger", Entry(1, json.dumps(STATE), STATE), True)
+    before = host_entries.BEHIND
+    with pytest.raises(RuntimeError), host_entries.saved_every(20):
+        copies.keep("ledger", Entry(20, json.dumps(STATE), STATE), False)
+        assert copies.generations == {"ledger": 1}
+        copies.keep("ledger", Entry(21, json.dumps(STATE), STATE), False)
+        assert copies.generations == {"ledger": 21}
+        raise RuntimeError
+    assert host_entries.BEHIND == before
 
 
 def test_a_copy_is_adopted_only_by_its_own_database_and_ledger(tmp_path: Path) -> None:

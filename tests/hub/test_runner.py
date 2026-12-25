@@ -1727,6 +1727,26 @@ def test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_i
     assert ledger.reads == both
 
 
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
+def test_a_running_hub_saves_its_ledger_copy_every_200_changes_and_leaves_the_default_behind(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    from scripts.swarm_ledger.repository import host_entries, sqlite
+
+    running: list[int] = []
+
+    def run(hub: runner.HubRunner, once: bool) -> int:
+        running.append(host_entries.BEHIND)
+        raise Stop
+
+    monkeypatch.setattr(runner, "_run", run)
+    before = host_entries.BEHIND
+    _copied_hub(monkeypatch, hive, ReadLedger())
+    assert running == [200]
+    assert running[0] < sqlite.CHANGES_KEPT
+    assert host_entries.BEHIND == before
+
+
 @pytest.mark.feature("root-slots-counted-before-the-claim")
 def test_a_hub_counts_the_waiting_root_tasks_of_every_swarm_on_an_interval_it_ends(
     monkeypatch: pytest.MonkeyPatch, hive: Any
