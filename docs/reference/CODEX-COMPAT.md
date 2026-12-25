@@ -328,7 +328,9 @@ install into `~/.codex` writes at least 65536 whatever the size of the persona;
 that value keeps repository instructions of up to 64 KiB whole, so a short
 persona is no reason to remove it. A rendered profile home that keeps doctrine
 on demand gets the raise only when its `AGENTS.md` is over 32 KiB; without it,
-repository instructions over 32 KiB are cut there.
+repository instructions over 32 KiB are cut there. `agentihooks doctor --target
+codex` adds up the files Codex reads from the repository root to the folder it
+runs in and reports them when they are over the limit.
 
 ## §6 Transcript format
 

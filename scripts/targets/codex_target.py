@@ -449,6 +449,24 @@ def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | N
     return entry, ""
 
 
+def repository_limit(cwd: Path, config: Mapping[str, Any]) -> tuple[bool, str] | None:
+    """Whether the instruction files Codex reads from the repository root down to *cwd* fit project_doc_max_bytes
+    together, or None when there are none."""
+    from hooks.context.conditions import repo_root
+
+    names = ("AGENTS.override.md", "AGENTS.md", *config.get("project_doc_fallback_filenames", ()))
+    root = repo_root(cwd) or cwd
+    folders = [folder for folder in (cwd, *cwd.parents) if folder.is_relative_to(root)]
+    found = [next((folder / name for name in names if (folder / name).is_file()), None) for folder in folders]
+    files = [path for path in found if path is not None]
+    if not files:
+        return None
+    size = sum(path.stat().st_size for path in files)
+    limit = int(config.get("project_doc_max_bytes", 32768))
+    sign = "<=" if size <= limit else ">"
+    return size <= limit, f"repository instruction files {size}B {sign} project_doc_max_bytes {limit}"
+
+
 class CodexAdapter:
     """
     CODEX_HOOK_EVENTS: events supported by both codex hooks.json and our hook_manager dispatch.
@@ -781,9 +799,9 @@ class CodexAdapter:
 
     def write_instructions(self, text: str, profile_chain: list[str]) -> None:
         """
-        Codex caps the combined instruction doc (project_doc_max_bytes, default 32 KiB). The ceiling is raised so
-        the global AGENTS.md always loads whole — a silently truncated persona is the worst
-        failure mode this file can have.
+        Codex applies project_doc_max_bytes (default 32 KiB) to the instruction files of a repository, added together,
+        and cuts what is over it. The global AGENTS.md written here does not count toward it and always loads whole.
+        The raised limit keeps repository files of up to 64 KiB whole.
         """
         _i = _install_module()
         dst = self.home() / "AGENTS.md"
@@ -797,7 +815,7 @@ class CodexAdapter:
         self._dump_toml(config_path, doc)
         _i._cprint(
             f"[OK] Wrote {dst} ({size} bytes; {len(profile_chain)} profile(s), "
-            f"{len(self._pending_rules)} rule(s); project_doc_max_bytes={ceiling})"
+            f"{len(self._pending_rules)} rule(s)); project_doc_max_bytes={ceiling} for repository instruction files"
         )
 
     def register_hooks_utils(self, profile_name: str) -> None:
@@ -1026,12 +1044,12 @@ class CodexAdapter:
 
         agents_md = home / "AGENTS.md"
         if agents_md.exists():
-            size = len(agents_md.read_bytes())
-            ceiling = int((doc or {}).get("project_doc_max_bytes", 32768) or 32768)
-            checks.append((size < ceiling, f"AGENTS.md {size}B < project_doc_max_bytes {ceiling}"))
             checks.append((_MANAGED_HEADER in agents_md.read_text(), "AGENTS.md is agentihooks-managed"))
         else:
             checks.append((False, "AGENTS.md missing"))
+        limit_check = repository_limit(Path.cwd(), doc or {})
+        if limit_check is not None:
+            checks.append(limit_check)
 
         skills = agents_skills_home()
         n_skills = len(list(skills.iterdir())) if skills.is_dir() else 0
