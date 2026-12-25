@@ -1,12 +1,17 @@
 """The quiet claim gate: a worker holding a claim with no progress signal for 30 minutes must say what it is doing.
 
-The tick raises the flag as the verdict file gates/quiet/<agent>, which a bash shim tests on every tool call. While it
-stands every call is refused except the ledger, swarm and msg commands, until `swarm <slug> progress` clears it.
+The tick raises the flag on the agent's shared progress mark. The hive that runs the agent, or the tick for an agent of
+its own machine, copies it to the verdict file gates/quiet/<agent>, which a bash shim tests on every tool call. While it
+stands every call is refused except the ledger, swarm and msg commands, until `swarm <slug> progress` clears it. In log
+only mode, the default, the call is recorded and let through. A copy nobody renews lapses, so a machine that cannot
+reach the store refuses nothing.
 """
 
+import time
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from scripts.gates import log
@@ -19,6 +24,7 @@ from scripts.swarm_ledger import ledger_workspace
 NAME = "quiet"
 QUIET_MINUTES = 30
 MINUTE_MS = 60_000
+COPY_LASTS_MS = 3 * MINUTE_MS
 STATUS = "status line"
 WORKERS = frozenset({"eng", "ci", "review"})
 HELD = frozenset({"claimed", "pr"})
@@ -33,7 +39,10 @@ def written_at(slug, task_id):
 
 
 def last_signals(redis: Any, slug: str, agents: list[Any]) -> dict[str, int]:
-    """Latest progress signal of each agent: its outcome, progress file, start, launch or the end of its last wait."""
+    """Latest progress signal of each agent: its outcome, progress line, start, launch or the end of its last wait. The
+    line of an agent on another hive has the time that hive read, because the copy of the file here is rewritten on
+    every status publish."""
+    from scripts.hive import reports
     from scripts.swarm import idle
 
     names = [agent.name for agent in agents]
@@ -41,7 +50,7 @@ def last_signals(redis: Any, slug: str, agents: list[Any]) -> dict[str, int]:
     return {
         agent.name: max(
             marks[agent.name].outcome_at,
-            written_at(slug, agent.task),
+            marks[agent.name].wrote_at if reports.workspace_host(agent) else written_at(slug, agent.task),
             agent.started_at,
             agent.launched_at,
             waited[agent.name],
@@ -103,21 +112,42 @@ def _flagged(slug, home):
     return {path.name for path in folder.iterdir() if not path.name.startswith(".")} if folder.is_dir() else set()
 
 
-def quiet_pass(store, slug, rows, now_ms, home=None):
-    agents, flags, actions = {a.name: a for a in store.agents(slug)}, Verdicts(slug, NAME, home), []
+def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Path | None = None) -> None:
+    """Bring the shared marks and this machine in line for the agents it runs, each named with its task: the time of
+    its progress line goes to its mark, its flag comes to the file its gate reads, and a copy with no flag goes."""
+    marks, flags = Progress(redis, slug), Verdicts(slug, NAME, home)
+    found = marks.read_each(sorted(tasks))
+    for name, mark in found.items():
+        wrote = written_at(slug, tasks[name])
+        if wrote > mark.wrote_at:
+            marks.wrote(name, wrote)
+        if mark.quiet:
+            flags.write(name, NAME, mark.quiet, mark.quiet_at, seen=now_ms)
+    for name in _flagged(slug, home) - {name for name, mark in found.items() if mark.quiet}:
+        flags.clear(name)
+
+
+def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:
+    """Raise the flag of each agent quiet for ``QUIET_MINUTES`` and clear the others, on the shared marks, then copy
+    those of the agents this machine runs."""
+    from scripts.hive import reports
+
+    agents: dict[str, Any] = {agent.name: agent for agent in store.agents(slug)}
+    marks, actions = Progress(store.redis, slug), list[str]()
     quiet = quiet_minutes(store.redis, slug, agents.values(), rows, now_ms)
     standing = {name for name, minutes in quiet.items() if minutes >= QUIET_MINUTES}
-    for name in sorted(standing):
-        if flags.read(name) is not None:
-            continue
+    flagged = {name for name, mark in marks.read_each(sorted(agents)).items() if mark.quiet}
+    for name in sorted(standing - flagged):
         agent, minutes = agents[name], quiet[name]
         reason = refusal(slug, agent.task, minutes)
-        flags.write(name, NAME, reason, now_ms)
+        marks.flag(name, reason, now_ms)
         log.append(slug, log.Row.of(NAME, "count", Who(name=name, task=agent.task), reason=reason, now_ms=now_ms), home)
         actions.append(f"raised the quiet flag on {name}: {minutes} minutes with no progress on task {agent.task}")
-    for name in sorted(_flagged(slug, home) - standing):
-        flags.clear(name)
+    for name in sorted(flagged - standing):
+        marks.unflag(name)
         actions.append(f"cleared the quiet flag on {name}")
+    here = {name: agent.task for name, agent in agents.items() if not reports.workspace_host(agent)}
+    deliver(store.redis, slug, here, now_ms, home)
     return actions
 
 
@@ -133,7 +163,9 @@ class Status:
 
 def report(store, ledger, slug, agent, status, now_ms, home=None):
     line = status.line
-    Progress(store.redis, slug).outcome(agent.name, STATUS, now_ms)
+    marks = Progress(store.redis, slug)
+    marks.outcome(agent.name, STATUS, now_ms)
+    marks.unflag(agent.name)
     ledger.comment(slug, agent.task, line, agent.name)
     path = ledger_workspace.folder(slug, agent.task) / "progress.md"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -150,7 +182,7 @@ def allowed(call):
 
 class QuietClaim:
     name = NAME
-    default_mode = "enforce"
+    default_mode = "observe"
 
     def matches(self, call):
         return bool(call.tool)
@@ -159,6 +191,6 @@ class QuietClaim:
         if not who.pinned:
             return Decision()
         flag = state.read(who.name)
-        if flag is None or allowed(call):
+        if flag is None or allowed(call) or time.time() * 1000 - flag["seen"] > COPY_LASTS_MS:
             return Decision()
         return Decision.deny(flag["reason"])

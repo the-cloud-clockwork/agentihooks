@@ -14,6 +14,8 @@
     "tests/gates/test_quiet_hives.py::test_a_declared_wait_is_never_flagged_on_a_hive",
     "tests/gates/test_quiet_hives.py::test_a_later_reviewer_of_the_task_never_takes_the_flag_from_its_holder",
     "tests/gates/test_quiet_hives.py::test_a_hive_takes_only_the_flags_of_the_live_agents_it_runs",
-    "tests/gates/test_quiet_hives.py::test_a_flag_that_cannot_be_written_never_ends_the_beat"
+    "tests/gates/test_quiet_hives.py::test_a_flag_that_cannot_be_written_never_ends_the_beat",
+    "tests/swarm/test_quiet_flag_hives.py::test_the_quiet_flag_check_fails_once_a_flag_stays_behind_or_a_copy_hides_the_agent",
+    "tests/swarm/test_quiet_flag_hives.py::test_the_quiet_flag_check_fails_once_an_old_copy_still_refuses"
   ]
 }
