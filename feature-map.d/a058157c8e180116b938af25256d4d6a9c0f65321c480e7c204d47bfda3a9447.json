@@ -23,6 +23,7 @@
     "tests/inbox/test_record_commands.py::test_a_stream_answers_as_redis_does",
     "tests/inbox/test_record_commands.py::test_a_key_past_its_end_is_gone_and_a_rewrite_keeps_the_end",
     "tests/inbox/test_on_records.py::test_the_inbox_tests_hold_on_records",
+    "tests/inbox/test_on_records.py::test_a_listed_file_that_stores_a_record_fails_by_its_name",
     "tests/inbox/test_records_move_nats.py::test_every_key_moves_to_nats_and_back_as_it_was",
     "tests/inbox/test_records_move_nats.py::test_a_process_that_does_not_follow_the_gate_stops_the_move",
     "tests/inbox/test_records_move_nats.py::test_a_lease_renewed_between_the_copies_keeps_its_new_end",

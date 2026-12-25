@@ -1,5 +1,8 @@
 """The inbox's own tests, run again with every key in NATS records instead of Redis."""
 
+import re
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -78,3 +81,32 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 @pytest.mark.parametrize("name", FILES)
 def test_the_inbox_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
     hold(url, name, tmp_path / "stored", [f"tests/inbox/{test}" for test in LEFT_OUT])
+
+
+STORES = """
+def test_planted():
+    from tests.store_double import StoreDouble
+
+    assert StoreDouble().set("a", 1)
+"""
+READS = """
+def test_planted():
+    from tests.store_double import StoreDouble
+
+    assert StoreDouble().get("a") is None
+"""
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_listed_file_that_stores_a_record_fails_by_its_name(tmp_path: Path) -> None:
+    planted = {"test_note_age.py": STORES, "test_store_calls.py": READS, "test_store.py": STORES}
+    assert planted.keys() & NO_STORE == {"test_note_age.py", "test_store_calls.py"}
+    for name, source in planted.items():
+        (tmp_path / name).write_text(source)
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:xdist"]
+    command += ["-p", "tests.inbox.conftest", str(tmp_path)]
+    found = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    said = found.stdout + found.stderr
+    assert "3 passed, 1 error" in said, said
+    named = re.findall(r"^E +AssertionError: tests/inbox/(\S+) is listed in NO_STORE", said, re.MULTILINE)
+    assert named == ["test_note_age.py"], said
