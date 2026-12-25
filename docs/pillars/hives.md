@@ -5589,6 +5589,15 @@ with a newline, and values with a single quote or backslash, which python-dotenv
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.
 `agentihooks hive setup` never copies this file into the hive settings record.
 
+**Claude version.** The image ships the claude that `docker/swarm-node/versions.lock` pins, at `/usr/local/bin/claude`.
+It is the floor: a hive with an empty home folder starts on it. After that claude updates itself into
+`~/.local/share/claude/versions`, and `~/.local/bin` comes first on the `PATH`, so agents run the updated copy, which
+stays over image changes. The image sets `DISABLE_AUTOUPDATER=1` for its own processes. The setting does not reach an
+agent: agents run in herdr panes below the ssh server, which starts each session with a new environment, the `SetEnv`
+line of `deploy/worker/start.sh` names only `PATH`, `NPM_CONFIG_PREFIX` and `AGENTIHOOKS_HOME`, and
+`hive-container.env` does not carry it. Adding it to either would stop the updates. The fresh session check
+`hive-image-claude-names-opus` fails while the shipped claude does not hold the name `claude-opus-5-6`.
+
 **Publishing the port.** The chart names the container port `ssh` and creates no Service for it. Publish it from the
 deployment overlay, for example with a LoadBalancer on a LAN address:
 
