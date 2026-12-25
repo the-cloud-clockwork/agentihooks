@@ -101,3 +101,20 @@ def test_the_switch_off_leaves_one_hive_without_pods(redis: Any, monkeypatch: py
     assert pod_owner.elsewhere(redis, HIVE, "", runtime, "agent") is False
     assert pod_owner.asked({"hive": HIVE, "member": "pod-0"}, {"hive": HIVE, "member": "pod-1"})
     runtime.find.assert_not_called()
+
+
+@pytest.mark.feature("hive-pod-owner-acts")
+@pytest.mark.parametrize("fault", ["", "acts for a sibling", "never settles", "always on"])
+def test_the_fresh_session_check_fails_once_a_pod_acts_for_its_sibling_or_leaves_a_stop_forever(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    if fault == "acts for a sibling":
+        monkeypatch.setattr(pod_owner, "elsewhere", lambda *args: False)
+    if fault == "never settles":
+        monkeypatch.setattr(pod_owner, "elsewhere", lambda *args: pod_identity.enabled())
+    if fault == "always on":
+        monkeypatch.setattr(pod_identity, "enabled", lambda *args: True)
+
+    assert fresh_proof.CHECKS["hive-pod-owner-acts"]() is not bool(fault)
