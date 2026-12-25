@@ -49,6 +49,18 @@ def changed_paths(connection: Connection, slug: str, since: int, generation: int
     return {path for paths in recorded for path in paths}
 
 
+def part_names(paths: set[str]) -> set[str] | None:
+    """The top level parts that paths lie in, those of `_meta` as `_meta.name`; None when a path is above them. The
+    events log keeps no paths, so it always counts as touched."""
+    names = {"_meta.events"}
+    for path in paths:
+        parts = json.loads(path)
+        if not parts or parts == ["_meta"]:
+            return None
+        names.add(f"_meta.{parts[1]}" if parts[0] == "_meta" else parts[0])
+    return names
+
+
 def touched(paths: set) -> set:
     above = set(paths)
     for path in paths:

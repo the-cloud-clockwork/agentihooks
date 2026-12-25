@@ -13,7 +13,7 @@ from weakref import WeakKeyDictionary
 
 from scripts.swarm_ledger import ledger_closed, models, ports, request_metrics
 
-from ..repository import hierarchy, live_rows
+from ..repository import hierarchy, kept_parts, live_rows
 from ..repository.fragments import Fragment, exported, members
 from ..repository.rows import children, encode
 from . import resources, schemas, summary, task_list
@@ -199,8 +199,7 @@ def swarm_read(services: Services, slug: str, path: str, query: dict[str, Any]) 
 
 
 def collection(services: Services, slug: str, path: str) -> list[Any]:
-    found: dict[str, Any] = services.repository.read(slug, path)
-    return found.get(path) or []
+    return kept_parts.read(services.repository, slug, path).get(path) or []
 
 
 def focus_read(services: Services, slug: str, path: str) -> dict[str, Any]:

@@ -792,6 +792,21 @@ class SQLiteLedgerRepository:
             raise Missing(slug)
         return row[0]
 
+    def touched_parts(self, slug: str, since: int) -> tuple[int, set[str] | None]:
+        """The ledger's generation and the top level parts written after generation since, those of `_meta` by their own
+        names; None in place of the parts when the change log does not tell."""
+        self._adopt(slug)
+        with self._reader() as connection, connection:
+            connection.execute(BEGIN)
+            row = connection.execute(GENERATION, (slug,)).fetchone()
+            if row is None:
+                raise Missing(slug)
+            if row[0] == since:
+                return since, set()
+            known = since < row[0]
+            paths = refresh.changed_paths(connection, slug, since, row[0], CHANGES_KEPT) if known else None
+        return row[0], None if paths is None else refresh.part_names(paths)
+
     def task_rows(self, slug: str, since: tuple | None = None) -> tuple:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
         write reached; since is a tuple this returned earlier."""
