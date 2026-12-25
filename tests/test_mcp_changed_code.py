@@ -13,7 +13,6 @@ import pytest
 from hooks import config
 from hooks.mcp import _current
 from scripts.feature_checks import mcp_changed_code
-from scripts.mcp_serving import restart
 from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
@@ -59,6 +58,8 @@ def test_a_copy_that_keeps_its_old_date_and_a_removed_file_are_changes(
 def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
 
+    from scripts.mcp_serving import restart
+
     logged: list[Any] = []
     monkeypatch.setattr(restart, "log", lambda *entry: logged.append(entry))
     monkeypatch.setattr(_current, "changed_modules", lambda: ["scripts.events.config"])
@@ -83,6 +84,8 @@ def test_a_restart_that_fails_is_logged_and_the_next_call_tries_again(monkeypatc
 @pytest.mark.feature("mcp-server-one-code-state")
 def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastmcp import Client, FastMCP
+
+    from scripts.mcp_serving import restart
 
     changed: list[str] = []
     replaced: list[int] = []
@@ -127,6 +130,8 @@ def test_the_server_restarts_once_and_only_after_the_calls_in_flight(monkeypatch
 def test_the_new_process_runs_the_same_command_without_the_values_read_from_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.mcp_serving import restart
+
     ran: list[tuple[str, list[str], dict[str, str]]] = []
     monkeypatch.setattr(os, "execve", lambda *call: ran.append(call))
     monkeypatch.setattr(sys, "orig_argv", ["python", "-m", "hooks.mcp"])
