@@ -125,3 +125,69 @@ def test_unterminated_reference_is_still_a_literal(ending: str) -> None:
     assert scan(text, mode="standard") == ["generic_secret"]
     assert "[REDACTED:generic_secret]" in redact(text, mode="standard")
     assert contains_generic_secret(text)
+
+
+NAME = "CI_APP_PRI" + "VATE_KEY"
+OTHER = "CLIENT_SEC" + "RET"
+LITERAL = "7fJk29sLq0pXv8Rt"
+REFERENCE = f"${{{{ secrets.{NAME} }}}}"
+DECLARED = f"    secrets:\n      {NAME}:\n        required: true\n"
+
+
+@pytest.mark.feature("guardrails.workflow-secret-names")
+@pytest.mark.parametrize("mode", ["standard", "strict"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        DECLARED,
+        DECLARED.replace("true", "false"),
+        DECLARED.replace("\n", "\r\n"),
+        DECLARED.rstrip("\n"),
+        f"{DECLARED}      {OTHER}:\n        required: false\n\njobs:\n  build:\n    runs-on: x\n",
+        f"      {NAME}: {REFERENCE}\n      {OTHER}: '{REFERENCE}'\n",
+        f"{DECLARED}jobs:\n  build:\n    secrets:\n      {NAME}: {REFERENCE}\n",
+        f"{NAME}: ${{{{ secrets.{NAME} || secrets.{OTHER} }}}}\n",
+        f"curl -d {OTHER}={REFERENCE}&grant_type=client_credentials",
+    ],
+)
+def test_a_workflow_line_that_only_names_a_secret_passes(text: str, mode: str) -> None:
+    assert scan(text, mode=mode) == []
+    assert redact(text, mode=mode) == text
+    assert not contains_generic_secret(text)
+
+
+@pytest.mark.feature("guardrails.workflow-secret-names")
+@pytest.mark.parametrize("mode", ["standard", "strict"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"{DECLARED}      {OTHER}: {LITERAL}\n",
+        f"      {OTHER}: {LITERAL}\n{DECLARED}",
+        f"      {NAME}: {REFERENCE}\n      {OTHER}: {LITERAL}\n",
+        f"{{{NAME}: {REFERENCE}, {OTHER}: {LITERAL}}}",
+        f"      {NAME}: {REFERENCE}{LITERAL}\n",
+        f"      {NAME}: {LITERAL}{REFERENCE}\n",
+        f'      {NAME}: "{REFERENCE}{LITERAL}"\n',
+        f"      {NAME}: ${{{{ secrets.{NAME} || '{LITERAL}' }}}}\n",
+        f"      {NAME}: ${{{{ secrets.{NAME} || secrets.{OTHER} || '{LITERAL}' }}}}\n",
+        f"{DECLARED}        default: {LITERAL}\n",
+        f"{DECLARED}\n        default: {LITERAL}\n",
+        f"      {NAME}:\n        required: {LITERAL}\n",
+        f"      {NAME}:\n        required: true{LITERAL}\n",
+        f"      {NAME}:\n        required:{LITERAL}\n",
+        f"      {NAME}: required:{LITERAL}\n",
+        f"      {NAME}:\n        {LITERAL}\n",
+        f"      {NAME}=\n        required: true\n",
+        f"      {NAME}:\n      required: true\n",
+    ],
+)
+def test_a_value_beside_a_named_secret_stays_refused(text: str, mode: str) -> None:
+    assert scan(text, mode=mode) == ["generic_secret"]
+    assert "[REDACTED:generic_secret]" in redact(text, mode=mode)
+    assert contains_generic_secret(text)
+
+
+@pytest.mark.feature("guardrails.workflow-secret-names")
+@pytest.mark.parametrize("text", [f"{NAME}: {REFERENCE}{LITERAL}", f"{NAME}: ${{{{ secrets.{NAME} || '{LITERAL}' }}}}"])
+def test_a_value_on_the_line_of_a_reference_is_hidden(text: str) -> None:
+    assert LITERAL not in redact(text, mode="standard")

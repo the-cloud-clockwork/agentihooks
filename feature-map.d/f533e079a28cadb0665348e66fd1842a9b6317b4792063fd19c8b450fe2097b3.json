@@ -1,0 +1,14 @@
+{
+  "id": "guardrails.workflow-secret-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-secret-guard-workflow-names",
+  "behaviour": "The generic credential scan passes a workflow line that only declares a secret or passes it by its secrets reference, and refuses every line that holds a value, also beside such a line, glued to the reference or as its fallback.",
+  "seam": "scan, redact and contains_generic_secret, and the fresh session check workflow-secret-names",
+  "tests": [
+    "tests/test_secret_references.py::test_a_workflow_line_that_only_names_a_secret_passes",
+    "tests/test_secret_references.py::test_a_value_beside_a_named_secret_stays_refused",
+    "tests/test_secret_references.py::test_a_value_on_the_line_of_a_reference_is_hidden",
+    "tests/test_workflow_secret_names_check.py::test_the_check_passes_on_the_guard_as_it_is",
+    "tests/test_workflow_secret_names_check.py::test_the_check_refuses_a_guard_that_gets_a_side_wrong"
+  ]
+}
