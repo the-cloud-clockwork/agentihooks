@@ -490,6 +490,7 @@ kubectl create secret generic swarm-ledger-tls --from-file="$ledger_tls/tls.crt"
 rm -rf "$ledger_tls"
 helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --wait --timeout 5m
 helm test "$release" --logs --timeout 2m
+wait "$terminal"
 if ! bash "$chart/ci/redis-readiness-proof.sh" "$release"; then
   kubectl get events --field-selector "involvedObject.name=$release-redis-0" --sort-by=.metadata.creationTimestamp \
     -o custom-columns=CREATED:.metadata.creationTimestamp,LAST:.lastTimestamp,REASON:.reason,MESSAGE:.message || true
@@ -1171,7 +1172,6 @@ if [[ $kept != *"refused {}"* ]]; then
   exit 1
 fi
 printf 'the controller start pass reached the herdr client and refused nothing\n'
-wait "$terminal"
 bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image" "$release" "$slug"
 bash "$chart/ci/startup-refusal-proof.sh" "$image" "$release" "$slug"
 wait "$route"
