@@ -14,7 +14,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2.runtime.base import Outcome, Status, Unqualified
 from tests.helpers.hive_pods import Pods
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-gone-pod-fence")]
+pytestmark = pytest.mark.unit
 HIVE, SLUG = "host", "fixture"
 BEAT_MS = registry.BEAT_SECONDS * 1000
 OK = Outcome("terminate", Status.OK, "local")
@@ -65,6 +65,7 @@ def watch(hive: SimpleNamespace, acts: Any, span_ms: int, sign: Callable[[], Non
 
 
 @pytest.mark.parametrize("answer", [OK, FOREIGN])
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_the_pod_that_stays_clears_the_fence_of_a_gone_pod_and_takes_starts_again(
     hive: SimpleNamespace, answer: Outcome
 ) -> None:
@@ -84,6 +85,7 @@ def test_the_pod_that_stays_clears_the_fence_of_a_gone_pod_and_takes_starts_agai
 
 
 @pytest.mark.parametrize("sign", ["headroom", "hook beat"])
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_a_pod_that_is_only_slow_keeps_its_fence(hive: SimpleNamespace, sign: str) -> None:
     def headroom_read() -> None:
         reading = json.dumps({"measured_at": hive.pods.now})
@@ -103,6 +105,7 @@ def test_a_pod_that_is_only_slow_keeps_its_fence(hive: SimpleNamespace, sign: st
 
 
 @pytest.mark.parametrize("between", ["the pod came back", "nobody watched"])
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_the_quiet_time_counts_again_from_a_return_or_a_gap_in_the_watch(hive: SimpleNamespace, between: str) -> None:
     acts = runtime(OK)
     hive.pods.lose("pod-1")
@@ -120,6 +123,7 @@ def test_the_quiet_time_counts_again_from_a_return_or_a_gap_in_the_watch(hive: S
     assert not fenced(hive)
 
 
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_an_agent_of_a_gone_pod_that_runs_here_is_ended_here(hive: SimpleNamespace) -> None:
     acts = runtime(OK, runs=hive.agent.name)
     hive.pods.lose("pod-1")
@@ -138,6 +142,7 @@ def test_an_agent_of_a_gone_pod_that_runs_here_is_ended_here(hive: SimpleNamespa
         ("false", FOREIGN, Status.OK, False),
     ],
 )
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_a_pod_back_under_its_name_clears_the_fence_of_its_former_agent_once_nothing_runs_under_that_name(
     hive: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -156,6 +161,7 @@ def test_a_pod_back_under_its_name_clears_the_fence_of_its_former_agent_once_not
 
 
 @pytest.mark.parametrize(("answer", "cleared"), [(OK, True), (FOREIGN, False)])
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_the_switch_off_leaves_the_answer_of_the_runtime_alone(
     hive: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, answer: Outcome, cleared: bool
 ) -> None:
@@ -171,6 +177,7 @@ def test_the_switch_off_leaves_the_answer_of_the_runtime_alone(
 
 
 @pytest.mark.parametrize("fault", ["", "never clears", "clears at once", "always on"])
+@pytest.mark.feature("hive-gone-pod-fence")
 def test_the_fresh_session_check_fails_once_a_fence_stays_or_goes_too_early(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
