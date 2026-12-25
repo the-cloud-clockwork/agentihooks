@@ -226,7 +226,7 @@ def _attempt(
     )
 
 
-def decide(store: RedisStore, slug: str, name: str, choice: str, runtime: Any, now_ms: int, ledger: Any) -> Outcome:
+def decide(store: Any, slug: str, name: str, choice: str, runtime: Any, now_ms: int, ledger: Any) -> Outcome:
     agent = next((a for a in store.agents(slug) if a.name == name), None)
     if agent is None or agent.state != AWAITING:
         raise SwarmError("This agent is not awaiting a restore decision")
