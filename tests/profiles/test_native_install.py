@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import threading
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -330,3 +331,44 @@ def test_the_doctrine_command_finds_an_installed_home(
     capsys.readouterr()
     assert doctrine.main(["read", "ci#2.1"]) == 0
     assert capsys.readouterr().out.startswith("## 2.1 Fast Lane")
+
+
+@pytest.mark.feature("install-record-lock")
+def test_an_uninstall_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(machine, "codex")
+    project = tmp_path / "project"
+    project.mkdir()
+    arguments = argparse.Namespace(path=str(project), profile="engineer")
+    beside = threading.Thread(target=machine.install_project, args=(arguments,), daemon=True)
+    save = machine._save_state
+
+    def save_after_the_install_had_its_chance(state: dict[str, Any]) -> None:
+        if beside.ident is None:
+            beside.start()
+            beside.join(2)
+        save(state)
+
+    monkeypatch.setattr(machine, "_save_state", save_after_the_install_had_its_chance)
+    _uninstall(machine)
+    beside.join(30)
+
+    assert not beside.is_alive()
+    targets = json.loads(machine.STATE_JSON.read_text())["targets"]
+    assert list(targets.get("projects", {})) == [str(project.resolve())]
+    assert targets["global"] == {}
+
+
+@pytest.mark.feature("install-persona-same-bytes")
+@pytest.mark.parametrize("mine", ["", "\n## My notes\n\nMINE\n", "MINE, no blank line above\n"])
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+def test_a_repeated_install_leaves_the_same_bytes(machine: Any, target: str, mine: str) -> None:
+    _install(machine, target)
+    persona = _persona(target)
+    persona.write_text(persona.read_text() + mine)
+    before = persona.read_bytes()
+
+    for _ in range(2):
+        _install(machine, target)
+        assert persona.read_bytes() == before
