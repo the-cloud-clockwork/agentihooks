@@ -50,7 +50,7 @@ def last_signals(redis: Any, slug: str, agents: list[Any]) -> dict[str, int]:
     }
 
 
-def declared_wait(redis, slug, name, now_ms):
+def declared_wait(redis: Any, slug: str, name: str, now_ms: int) -> bool:
     from scripts.swarm import idle
 
     return declared(idle.wait(redis, slug, name), now_ms)
