@@ -333,12 +333,8 @@ def test_the_doctrine_command_finds_an_installed_home(
     assert capsys.readouterr().out.startswith("## 2.1 Fast Lane")
 
 
-@pytest.mark.feature("install-record-lock")
-def test_an_uninstall_beside_an_install_loses_no_entry(
-    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    _install(machine, "codex")
-    project = tmp_path / "project"
+def _install_beside_the_first_save(machine: Any, monkeypatch: pytest.MonkeyPatch, project: Path) -> threading.Thread:
+    """A project install that starts right before the first write of the install record and has two seconds to end."""
     project.mkdir()
     arguments = argparse.Namespace(path=str(project), profile="engineer")
     beside = threading.Thread(target=machine.install_project, args=(arguments,), daemon=True)
@@ -351,6 +347,16 @@ def test_an_uninstall_beside_an_install_loses_no_entry(
         save(state)
 
     monkeypatch.setattr(machine, "_save_state", save_after_the_install_had_its_chance)
+    return beside
+
+
+@pytest.mark.feature("install-record-lock")
+def test_an_uninstall_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(machine, "codex")
+    project = tmp_path / "project"
+    beside = _install_beside_the_first_save(machine, monkeypatch, project)
     _uninstall(machine)
     beside.join(30)
 
@@ -372,3 +378,51 @@ def test_a_repeated_install_leaves_the_same_bytes(machine: Any, target: str, min
     for _ in range(2):
         _install(machine, target)
         assert persona.read_bytes() == before
+
+
+@pytest.mark.feature("install-persona-text-above")
+@pytest.mark.parametrize("below", ["", "\n## My notes\n\nBELOW\n"])
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+def test_a_repeated_install_replaces_only_its_own_part(machine: Any, target: str, below: str) -> None:
+    _install(machine, target)
+    persona = _persona(target)
+    managed = persona.read_text()
+    persona.write_text(f"# Mine\n\nABOVE\n\n{managed.replace('TWO MARKER', 'STALE')}{below}")
+
+    for _ in range(2):
+        _install(machine, target)
+        assert persona.read_text() == f"# Mine\n\nABOVE\n\n{managed}{below}"
+
+
+@pytest.mark.feature("install-persona-text-above")
+@pytest.mark.parametrize("below", ["", "\n## My notes\n\nBELOW\n"])
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+def test_an_uninstall_removes_only_its_own_part(machine: Any, target: str, below: str) -> None:
+    _install(machine, target)
+    persona = _persona(target)
+    persona.write_text(f"# Mine\n\nABOVE\n{persona.read_text()}{below}")
+
+    _uninstall(machine)
+
+    assert persona.read_text() == f"# Mine\n\nABOVE\n{below}"
+
+
+@pytest.mark.feature("update-record-lock")
+def test_an_update_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _install(machine, "codex")
+    project = tmp_path / "project"
+    beside = _install_beside_the_first_save(machine, monkeypatch, project)
+    monkeypatch.setattr("scripts.updater.run_update", lambda **_k: 0)
+    monkeypatch.setattr("scripts.updater.version_after_upgrade", lambda: "9.9.9")
+    monkeypatch.setattr(sys, "argv", ["agentihooks", "update"])
+    with pytest.raises(SystemExit) as ended:
+        machine.main()
+    beside.join(30)
+
+    assert ended.value.code == 0
+    assert not beside.is_alive()
+    state = json.loads(machine.STATE_JSON.read_text())
+    assert list(state["targets"].get("projects", {})) == [str(project.resolve())]
+    assert state["version"] == "9.9.9"

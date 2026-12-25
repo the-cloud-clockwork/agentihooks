@@ -1,0 +1,10 @@
+{
+  "id": "update-record-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-text-and-update-lock",
+  "behaviour": "The update command holds the lock every install takes from its read of the install record to its write, so an install that starts beside it waits and the record then holds the entry of that install and the new version.",
+  "seam": "scripts.install.main update beside scripts.install.install_project on one state.json",
+  "tests": [
+    "tests/profiles/test_native_install.py::test_an_update_beside_an_install_loses_no_entry"
+  ]
+}
