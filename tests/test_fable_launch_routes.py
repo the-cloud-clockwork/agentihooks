@@ -61,6 +61,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     commands: list[list[str]] = []
     monkeypatch.setattr(os, "execvpe", lambda binary, argv, env: commands.append(argv))
 
+    report = str(tmp_path / "launch.route")
+
     def run(route: str, args: list[str]) -> list[str]:
         environment.update(os.environ)
         found = {"native": "default", "bare": "unrouted"}.get(route, account)
@@ -78,14 +80,17 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
 
                 monkeypatch.setattr(quota, "select_launch_credential", unavailable)
             try:
-                install.cmd_claude([*(["--route", "fixture"] if route == "named" else []), *args])
+                named = ["--route", "fixture"] if route == "named" else []
+                install.cmd_claude(["--agentihooks-report", report, *named, *args])
             except SystemExit:
                 if route != "bare" or not commands:
                     raise
         elif route in ("claude-ai", "slot", "front"):
             if route == "front":
                 monkeypatch.setattr(claude_ai.front_door_route, "check", lambda *args: True)
-            claude_ai.launch_claude("claude", [*(["--slot", "1"] if route == "slot" else []), *args], environment, "")
+            claude_ai.launch_claude(
+                "claude", [*(["--slot", "1"] if route == "slot" else []), *args], environment, report
+            )
         elif route in ("subagent", "agent"):
             from hooks import hook_manager
 
@@ -103,7 +108,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
                 "master": login.launch_claude,
                 "token": login.launch_token,
             }[route]
-            target("claude", args, environment, "")
+            target("claude", args, environment, report)
         return commands[-1]
 
     return run
@@ -129,10 +134,16 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
 )
 @pytest.mark.parametrize("arguments", [["--model", "fable"], ["--model=fable"], []])
 def test_exhausted_model_falls_back_at_every_launch_boundary(
-    launch: Callable[[str, list[str]], list[str]], route: str, arguments: list[str], capsys: pytest.CaptureFixture[str]
+    launch: Callable[[str, list[str]], list[str]],
+    route: str,
+    arguments: list[str],
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
 ) -> None:
     command = launch(route, arguments)
     assert quota.requested_model(command) == "sonnet"
+    if route not in ("subagent", "agent"):
+        assert "model_swap=fable to sonnet: Fable week exhausted; reset " in (tmp_path / "launch.route").read_text()
     output = capsys.readouterr()
     reason = [line for line in (output.out + output.err).splitlines() if "Fable" in line]
     assert len(reason) == 1
