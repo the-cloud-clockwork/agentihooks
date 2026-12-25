@@ -1,0 +1,15 @@
+{
+  "id": "hub-admission-swarm-max-agents",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-max-agents-hub-admission",
+  "behaviour": "The hub holds an events offer, before any claim, execution, seat or ledger write, once the swarm's live workers across every hive, starting ones included and masters and slaves left out, reach its max agents, naming the count and the cap; the count and the claim up to the started execution run under one swarm lock every hub pod shares, so two hives never take the last slot twice and no hive waits for the rest of another's claim. A cap of zero counts nothing and takes no lock.",
+  "seam": "Admission.admit for a hive spoke request",
+  "tests": [
+    "tests/hub/test_admission_swarm_cap.py::test_an_offer_at_the_swarm_cap_is_held_before_any_claim",
+    "tests/hub/test_admission_swarm_cap.py::test_below_the_swarm_cap_admits_and_leaves_out_masters_slaves_ended_agents_and_other_swarms",
+    "tests/hub/test_admission_swarm_cap.py::test_a_swarm_cap_of_zero_counts_nothing_and_takes_no_lock",
+    "tests/hub/test_admission_swarm_cap.py::test_two_hubs_racing_across_two_hives_never_claim_the_last_swarm_slot_twice",
+    "tests/hub/test_admission_swarm_cap.py::test_another_hive_counts_an_admission_still_claiming_once_its_execution_started",
+    "tests/hub/test_admission_swarm_cap.py::test_a_failed_claim_frees_the_swarm_lock_and_a_lapsed_one_leaves_the_next_owner_its_lock"
+  ]
+}
