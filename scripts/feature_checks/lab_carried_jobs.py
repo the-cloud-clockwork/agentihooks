@@ -33,6 +33,7 @@ def held_only() -> bool:
     lab.queue = Queue(client)
     lab.client.transaction.side_effect = transaction
     lab.grade.return_value = lab._merge_group.return_value = None
+    lab.builds.wait.return_value = None
     lab._supersede.return_value = {"static:running": "running", "static:lost": "lost"}
     lab._replace_others.return_value = {}
     lab._merge_resolution.side_effect = resolution
