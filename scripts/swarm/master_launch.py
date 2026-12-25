@@ -324,7 +324,9 @@ def _start_fresh(
         count = master_seats.MasterSeats(store.redis).count(slug)
         if _free_seat(store, slug, live) > count:
             raise SwarmError(STARTING.format(name=leads[0].name, state=leads[0].state, count=count))
+        _on_master_hive(store, slug, at, False)
         return _beside(store, slug, runtime, at, live)
+    _on_master_hive(store, slug, at, True)
     operator_grace.refuse(store, slug, front, live, at)
     take_master.retired(store, slug, runtime, front + [a for a in starting if a.name not in live])
     seat = seat_address(slug, MASTER)
@@ -340,8 +342,8 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
-def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
-    """Refuse to start a master on this host unless it is the first live hive of the swarm's master hive list."""
+def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
+    """Refuse to start a master on this host unless the swarm's master hive list gives it to that master's seat."""
     listed = store.config(slug).master_hives
     if not listed:
         return
@@ -349,7 +351,7 @@ def _on_master_hive(store: RedisStore, slug: str, at: int) -> None:
     from scripts.hive.launch import loaded_hives
     from scripts.swarm.commands import hive_id
 
-    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at):
+    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at, front):
         raise SwarmError(refused)
 
 
@@ -365,7 +367,6 @@ def up(
     """Launch the chosen master; ask last or new when no choice is given. Refuses beside a live master only when
     every counted master seat is held: a new master takes a free counted seat beside a live front door, and a
     replacing one retires the front door first. A forced one replaces and launches where no quota floor refuses it."""
-    _on_master_hive(store, slug, at)
     replace_live = choice in (REPLACE, FORCED)
     forced = choice == FORCED
     choice = NEW if replace_live else choice
@@ -381,6 +382,7 @@ def up(
     front = _front_doors(store, slug, live)
     why = _why(previous, store.config(slug), live) or (front and f"the front door master {front[0].name} is live")
     if not why:
+        _on_master_hive(store, slug, at, front_door.holds(slug, previous.agent.seat))
         try:
             with master_move.restored(store, slug, previous.agent, at):
                 return _resume(store, slug, runtime, at, previous)

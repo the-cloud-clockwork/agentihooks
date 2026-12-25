@@ -81,7 +81,8 @@ def target(
 ) -> str | placement.Wait:
     from scripts.hive.launch import _by_origin, loaded_hives
 
-    hives = placement.master_hosts(placement.for_swarm(loaded_hives(store), config.slug), config.master_hives, now_ms)
+    known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
     if isinstance(hives, placement.Wait):
         return hives
     hives = _by_origin([hive for hive in hives if to in ("", hive["id"])], config.repo)
@@ -251,11 +252,11 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
     """The other admitted hive that can take the master now, on a claude ai login when it runs on one, else empty."""
     from scripts.hive.launch import _by_origin, loaded_hives
 
-    hives = placement.master_hosts(placement.for_swarm(loaded_hives(store), config.slug), config.master_hives, now_ms)
+    known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
     if isinstance(hives, placement.Wait):
         return ""
     others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)
-    front = masters.is_lead(config.slug, master)
     if front and master.route_kind in placement.LOGIN_ROUTES:
         others = [hive for hive in others if placement.hosts_login(hive)]
     placed = placement.place_master(master.harness, "", config.repo, others, now_ms, front)

@@ -442,8 +442,8 @@ class HiveLaunch:
     ) -> tuple[list[dict[str, Any]], placement.Wait | None]:
         """The hives a lane may place on, with the wait when the swarm's master hive list has no live hive.
 
-        A master may place only on the first open hive of the master hive list, and a slave pinned to a listed hive
-        only on that one, because its master runs there. A front door moved off a claude ai login passes a listed hive
+        The front door may place only on the first open hive of the master hive list, every other master on the next
+        one, and a slave pinned to a listed hive only on that one, because its master runs there. A front door moved off a claude ai login passes a listed hive
         that offers none while another listed hive offers one."""
         hives, listed = self.hives(), config.master_hives
         if lane == SLAVE and task.get("hive") in listed:
@@ -451,7 +451,8 @@ class HiveLaunch:
         elif task.get(placement.LOGIN_ONLY):
             signed_in = {hive["id"] for hive in hives if placement.live(hive, now) and placement.hosts_login(hive)}
             listed = [name for name in listed if name in signed_in] or listed
-        hosts = placement.master_hosts(hives, listed, now) if lane in (placement.MASTER, SLAVE) else hives
+        front = lane != placement.MASTER or front_door.holds(self.slug, task.get("seat", ""))
+        hosts = placement.master_hosts(hives, listed, now, front) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
     def _select(

@@ -153,22 +153,26 @@ def for_swarm(hives: list[dict], slug: str) -> list[dict]:
     ]
 
 
-def master_hosts(hives: list[dict[str, Any]], listed: list[str], now: int) -> list[dict[str, Any]] | Wait:
+def master_hosts(
+    hives: list[dict[str, Any]], listed: list[str], now: int, front: bool = True
+) -> list[dict[str, Any]] | Wait:
     """The hives a master may take: all of them with no list, else only the first live listed hive that is not
-    draining, or the first live one when they all drain, master admitted."""
+    draining, or the first live one when they all drain, master admitted. A master other than the front door reads
+    the list from its second entry and comes to the first entry last."""
     if not listed:
         return hives
     found = {hive["id"]: hive for hive in hives}
-    beating = [found[name] for name in listed if name in found and live(found[name], now)]
+    order = listed if front else [*listed[1:], *listed[:1]]
+    beating = [found[name] for name in order if name in found and live(found[name], now)]
     if not beating:
         return Wait(NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
     chosen = next((hive for hive in beating if hive.get("draining") != YES), beating[0])
     return [{**chosen, "excluded": [role for role in chosen["excluded"] if role != MASTER]}]
 
 
-def master_home_refusal(hives: list[dict[str, Any]], listed: list[str], host: str, now: int) -> str:
+def master_home_refusal(hives: list[dict[str, Any]], listed: list[str], host: str, now: int, front: bool = True) -> str:
     """Why a master may not start on this host under the master hive list, empty when it may."""
-    chosen = master_hosts(hives, listed, now)
+    chosen = master_hosts(hives, listed, now, front)
     if isinstance(chosen, Wait):
         return chosen.reason
     if listed and chosen[0]["id"] != host:

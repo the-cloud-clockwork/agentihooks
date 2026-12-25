@@ -14,11 +14,15 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
     """One finding for the longest master wait while the master hive list is set."""
     if not config.master_hives:
         return []
-    waits = [row for row in placement_waits.read(store, slug).values() if row["lane"] == MASTER and row["reason"]]
+    waits = [
+        (row, seat == MASTER)
+        for seat, row in placement_waits.read(store, slug).items()
+        if row["lane"] == MASTER and row["reason"]
+    ]
     if not waits:
         return []
-    row = min(waits, key=_started)
-    hive = _blocking(store, config.master_hives, now)
+    row, front = min(waits, key=lambda wait: _started(wait[0]))
+    hive = _blocking(store, config.master_hives, now, front)
     return [
         Finding(
             KIND,
@@ -31,12 +35,12 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
     ]
 
 
-def _blocking(store: RedisStore, listed: list[str], now: int) -> str:
-    """The listed hive the master waits on: the first live one, else every listed hive."""
+def _blocking(store: RedisStore, listed: list[str], now: int, front: bool) -> str:
+    """The listed hive the master's seat waits on while one is live, else every listed hive."""
     from scripts.hive import placement
     from scripts.hive.launch import loaded_hives
 
-    chosen = placement.master_hosts(loaded_hives(store), listed, now)
+    chosen = placement.master_hosts(loaded_hives(store), listed, now, front)
     return ", ".join(listed) if isinstance(chosen, placement.Wait) else chosen[0]["id"]
 
 

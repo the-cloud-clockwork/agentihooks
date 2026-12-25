@@ -112,10 +112,10 @@ class FencedRuntime:
         return "" if getattr(router, "placement", None) is not None else NO_KUBERNETES
 
     def placement_refusal(self, lane: str, task: dict) -> str:
-        refused = self._master_home(lane, self._refusal(lane, task))
+        refused = self._master_home(lane, self._refusal(lane, task), task)
         return "" if _to_workstation(lane, refused, self._pass_memo()) else refused
 
-    def _master_home(self, lane: str, refused: str) -> str:
+    def _master_home(self, lane: str, refused: str, task: dict[str, Any] | None = None) -> str:
         """The refusal, or the master hive list wait when this master would start on this machine."""
         here = (self.deployment == LOCAL and not refused) or _to_workstation(lane, refused, self._pass_memo())
         listed = self.store.config(self.slug).master_hives if lane == "master" and here else []
@@ -124,11 +124,14 @@ class FencedRuntime:
         from scripts.hive import placement, placement_waits
         from scripts.hive.launch import loaded_hives
         from scripts.swarm.commands import hive_id
+        from scripts.swarm_v2 import front_door
 
         now = lease.now_ms(self.store)
-        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now)
+        master = _master_task(lane, task or {})
+        front = front_door.holds(self.slug, master.get("seat", ""))
+        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now, front)
         if found:
-            placement_waits.observe(self.store, self.slug, lane, "master", found, now)
+            placement_waits.observe(self.store, self.slug, lane, master["id"], found, now)
         return found or refused
 
     def _pass_memo(self) -> dict | None:
@@ -275,7 +278,7 @@ class FencedRuntime:
 
     def _spawn(self, config: SwarmConfig, lane: str, name: str, task: dict[str, Any]) -> "Placed":
         with timing.step(f"{__name__}.FencedRuntime._refusal", report=False):
-            refused = self._master_home(lane, self._refusal(lane, task, name))
+            refused = self._master_home(lane, self._refusal(lane, task, name), task)
         workstation = _to_workstation(lane, refused, self._pass_memo())
         from scripts.hive.placement import LOCAL_FULL, MASTER_HIVE_WAIT
 
