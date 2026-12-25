@@ -1554,6 +1554,31 @@ def test_a_sonar_failure_not_explained_by_the_named_failing_test_keeps_its_fixer
     assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added)
 
 
+@pytest.mark.feature("sonar-security-without-coverage")
+@pytest.mark.parametrize(("red_gate", "filed"), [(False, 1), (True, 2)])
+def test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate(
+    store: RedisStore, red_gate: bool, filed: int
+) -> None:
+    ledger = Ledger()
+    steps = failed_steps(*["SonarQube Quality Gate"] * red_gate, "Require every shard's coverage")
+    refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], steps=steps))
+    assert len(ledger.added) == filed
+    assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added) == red_gate
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+@pytest.mark.parametrize("red_gate", [False, True])
+def test_an_outage_never_hides_a_red_quality_gate(store: RedisStore, red_gate: bool) -> None:
+    ledger = Ledger()
+    steps = failed_steps(*["SonarQube Quality Gate"] * red_gate, "Require every shard's coverage")
+    found = [
+        ("unit (3.12, 2)", failed_steps("Set up job"), DOWNLOAD),
+        ("sonar", steps, ["Missing coverage for shard 2"]),
+    ]
+    refresh(store, ledger, outage_run(found))
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"] * red_gate
+
+
 def test_a_failed_unit_job_without_named_tests_keeps_its_job_cause(store):
     ledger = Ledger()
     refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], tests=()))

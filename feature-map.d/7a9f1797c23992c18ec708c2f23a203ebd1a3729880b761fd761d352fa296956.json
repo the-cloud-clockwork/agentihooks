@@ -1,0 +1,15 @@
+{
+  "id": "sonar-security-without-coverage",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-security-without-coverage",
+  "behaviour": "When a unit shard hands over no coverage, the Sonar job still scans and reports the security conditions with coverage left ungraded, hands no analysis to the promotion, and ends red naming every missing shard; the promotion watch files its own fixer only when the quality gate is red.",
+  "seam": "the shared Sonar steps from the coverage merge to the final coverage requirement, and the causes the promotion watch reads from them",
+  "tests": [
+    "tests/test_ci_sonar_speed.py::test_missing_coverage_still_grades_security_and_ends_red",
+    "tests/test_ci_sonar_speed.py::test_a_scan_with_every_shard_keeps_grading_coverage",
+    "tests/test_ci_sonar_speed.py::test_the_missing_coverage_verdict_follows_the_security_conditions",
+    "tests/test_sonar_coverage.py::test_the_merge_names_every_missing_shard_with_its_own_exit_code",
+    "tests/swarm/test_promotion_watch.py::test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate",
+    "tests/swarm/test_promotion_watch.py::test_an_outage_never_hides_a_red_quality_gate"
+  ]
+}
