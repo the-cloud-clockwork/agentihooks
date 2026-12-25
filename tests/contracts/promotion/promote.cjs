@@ -1026,7 +1026,3 @@ test('never promotes on a lookalike grade beside the failed plain one', async ()
   await assert.rejects(promote(f), /Graded run jobs did not pass: Promotion ready failure$/);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
-  await promote(f);
-  assert.equal(f.now(), 0);
-  assert.equal(f.outputs.main, 'rebased');
-});
