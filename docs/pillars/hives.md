@@ -794,6 +794,11 @@ without the variable keeps the stored list; an empty list removes every master g
 - **Master pool.** A member pools mail across live masters only while every live master's inbox sits in the same
   keys as the sender's. When their inboxes span the controller and a member, or two members, the item goes to its
   address unpooled.
+- **List of another seat.** `agentihooks msg inbox --of ADDRESS` reads the main store, the store of the hive the
+  address's agent is placed on and the store of the hive the command runs on. It leaves out the copies the relay
+  withdrew, shows each message once and names the stores it read in one line on stderr. When the login may not read
+  one of them, one line says so and no message is listed. On a hive it only reads the other stores and writes nothing
+  there.
 
 The flow for an engineer that a member runs and the master on the swarm host:
 

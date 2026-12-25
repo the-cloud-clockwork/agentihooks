@@ -1,7 +1,7 @@
 """agentihooks msg: durable messages between any two sessions.
 
 agentihooks msg send ADDRESS [--fyi] TEXT...  everything after the address is the text
-agentihooks msg inbox [--of ADDRESS]          this session's items with their state, or another seat's
+agentihooks msg inbox [--of ADDRESS]          this session's items with their state, or another seat's and the stores read
 agentihooks msg read ID                       show an item with its history, mark it read
 agentihooks msg reply ID [--fyi] TEXT...      answer the item's sender and close the item done
 agentihooks msg close ID done|handoff ADDRESS|blocked WHAT|cancel [WHY]
@@ -28,6 +28,7 @@ from scripts.inbox.store import (
     DuplicateItem,
     InboxError,
     InboxStore,
+    Item,
     Unreachable,
     close_reason,
     connect,
@@ -106,11 +107,25 @@ def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     submit(store, outbox.record("send", me, {"address": args.address, "text": text, "fyi": fyi}))
 
 
+def of_another(store: InboxStore, address: str) -> list[Item]:
+    """The items of address from every store that can hold them, which one line on stderr names."""
+    from scripts.storage.errors import NotPermitted
+
+    try:
+        stores = store.holders(address)
+        items = store.mailbox_across(address, stores)
+    except NotPermitted as exc:
+        raise InboxError(f"this login may not read the messages of {address}, so none are listed") from exc
+    names = ", ".join(f"hive {held.world}" if held.world else "the main store" for held in stores)
+    print(f"messages of {address} read from: {names}", file=sys.stderr)
+    return items
+
+
 def cmd_inbox(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     refuse_replaced(store, me)
     if args.of:
         links.check_observe(store, me, args.of)
-    items = store.mailbox(args.of or me)
+    items = of_another(store, args.of) if args.of else store.mailbox(me)
     if args.page:
         items = items[(args.page - 1) * args.size : args.page * args.size]
     for item in items:

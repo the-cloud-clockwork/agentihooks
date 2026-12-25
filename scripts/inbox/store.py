@@ -199,9 +199,23 @@ class InboxStore:
 
         if not scope.joined(self.redis):
             return ""
-        receiver = self.names.resolve(self.seats.occupant(address).occupant if is_seat(address) else address)
-        slug = self.names.slug_of(receiver)
+        slug, receiver = self._receiver(address)
         return scope.host(self.redis, slug, receiver) if slug else ""
+
+    def _receiver(self, address: str) -> tuple[str, str]:
+        """The swarm, '' for none, and the current name of the agent that receives address's mail."""
+        receiver = self.names.resolve(self.seats.occupant(address).occupant if is_seat(address) else address)
+        return self.names.slug_of(receiver), receiver
+
+    def holders(self, address: str) -> list["InboxStore"]:
+        """The inboxes that can hold address's mail: the controller's, the one of the hive its receiver is placed on
+        and this one, where mail waits to be passed on."""
+        from scripts.hive import scope
+
+        slug, receiver = self._receiver(address)
+        placed = scope.placement(self.redis, slug, receiver) if slug else ""
+        worlds = dict.fromkeys(("", placed, self.world))
+        return [InboxStore(self.redis, persist=self.persist, world=world) for world in worlds]
 
     def homes(self, addresses: list[str]) -> dict[str, str]:
         """``home`` of each of ``addresses``, in reads whose number does not grow with them."""
@@ -546,7 +560,12 @@ class InboxStore:
         return items
 
     def drop_gone(self, address: str, gone: list[str]) -> None:
-        """Drop ids whose record is gone from every index of address."""
+        """Drop ids whose record is gone from every index of address; a hive leaves them in a store that is not its
+        own, which its login may only read."""
+        from scripts.hive import scope
+
+        if scope.member() not in ("", self.world):
+            return
         self._report_gone(address, gone)
         self._drop_missing(dict.fromkeys(gone, address))
 
@@ -629,8 +648,19 @@ class InboxStore:
                 lost += [item_id for item_id, ends in zip(batch, pipe.execute()) if ends is None]
         _report_dropped(self.key("address", address), lost)
 
-    def mailbox(self, me):
+    def mailbox(self, me: str) -> list[Item]:
         return self._with_seat(me, self.inbox)
+
+    def mailbox_across(self, address: str, stores: list["InboxStore"]) -> list[Item]:
+        """address's items in stores, one per id with the earlier store winning, without the copies passed on."""
+        from scripts.inbox.relay import RELAYED
+
+        items: dict[str, Item] = {}
+        for held in stores:
+            for item in held.mailbox(address):
+                if item.reason != RELAYED:
+                    items.setdefault(item.id, item)
+        return sorted(items.values(), key=_order)
 
     def unsettled(self, receiver: str, before: int) -> list[Item]:
         return [

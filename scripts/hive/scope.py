@@ -35,17 +35,21 @@ def root(world: str) -> str:
     return registry.key(world) if world else ROOT
 
 
-def host(redis: "Redis", slug: str, name: str) -> str:
-    """The joined member that runs name; a missing host projection uses the legacy registry."""
+def placement(redis: "Redis", slug: str, name: str) -> str:
+    """The hive name is placed on, found by this process or not; a missing host projection uses the legacy registry."""
     from scripts.swarm.store import RedisStore
 
+    store = RedisStore(redis)
+    placed = redis.hget(store.key(slug, "hosts"), name) if _projected() else None
+    return store.execution_registry.hive(slug, name) if placed is None else placed
+
+
+def host(redis: "Redis", slug: str, name: str) -> str:
+    """The joined member that runs name."""
     hosts = joined(redis)
     if not hosts:
         return ""
-    store = RedisStore(redis)
-    placed = redis.hget(store.key(slug, "hosts"), name) if _projected() else None
-    if placed is None:
-        placed = store.execution_registry.hive(slug, name)
+    placed = placement(redis, slug, name)
     return placed if placed in hosts else ""
 
 
