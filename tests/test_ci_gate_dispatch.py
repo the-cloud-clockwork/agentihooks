@@ -285,17 +285,18 @@ def _listed(monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]]) -> tupl
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
 def test_a_gate_starts_the_mutation_run_of_its_own_head_and_base(
-    commits: list[str], monkeypatch: pytest.MonkeyPatch
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     other = {"status": "in_progress", "conclusion": None, "display_title": "Proofs"}
     asked, ran = _listed(monkeypatch, [other])
-    assert gate.start_mutation(REPOSITORY, commits[1], commits[2]) == (
-        f"Started the mutation run on {commits[2]} for everything since {commits[1]}"
-    )
+    said = f"Started the mutation run on {commits[2]} for everything since {commits[1]}"
+    command = ["start-mutation", "--repository", REPOSITORY, "--base", commits[1], "--head", commits[2]]
+    assert gate.main(command) == 0
+    assert capsys.readouterr().out == f"{said}\n"
     assert asked == ["repos/o/r/actions/workflows/proofs.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"]
-    command = ("gh", "workflow", "run", "proofs.yml", "--repo", REPOSITORY, "--ref", "dev")
+    started = ("gh", "workflow", "run", "proofs.yml", "--repo", REPOSITORY, "--ref", "dev")
     named = ("-f", "proof=mutation-gate", "-f", f"base={commits[1]}", "-f", f"head={commits[2]}")
-    assert ran == [(*command, *named)]
+    assert ran == [(*started, *named)]
 
 
 @pytest.mark.feature("mutation-run-beside-the-next-gate")
