@@ -1,11 +1,10 @@
-"""Record each test's CPU seconds into the JSON file `--cpu-path` names, so queue shards can balance on CPU work.
+"""Append the wall and CPU seconds of each completed test attempt to the JSON lines file `--cpu-path` names.
 
-Loaded with `-p tests.cpu_record`. A test's CPU seconds are its worker process's own plus those of the child processes
-it waited for, from the start of its setup to the end of its teardown, summed over its reruns. The worker attaches them
-to the teardown report, which xdist carries to the controller that writes the file.
+Loaded with `-p tests.cpu_record`. An attempt's CPU seconds are its worker process's own plus those of the child
+processes it waited for, from the start of its setup to the end of its teardown. The worker attaches them to the
+teardown report, which xdist carries to the controller that writes the file.
 """
 
-import json
 import resource
 import time
 from collections.abc import Generator
@@ -33,11 +32,10 @@ def time_limit(item: pytest.Item) -> float | None:
 
 
 class CpuRecord:
-    """Measure each test in the process that runs it and total what the teardown reports carry."""
+    """Measure each test in the process that runs it and append what the teardown reports carry."""
 
     def __init__(self, path: Path | None) -> None:
         self.path = path
-        self.totals: dict[str, float] = {}
         self.durations: dict[str, float] = {}
 
     @pytest.hookimpl(tryfirst=True)
@@ -60,21 +58,15 @@ class CpuRecord:
         self.durations[report.nodeid] = self.durations.get(report.nodeid, 0.0) + report.duration
         for name, value in report.user_properties:
             if name == PROPERTY and isinstance(value, (int, float)):
-                self.totals[report.nodeid] = self.totals.get(report.nodeid, 0.0) + value
                 seconds = self.durations.pop(report.nodeid)
                 if self.path is not None:
                     limits = [value for name, value in report.user_properties if name == LIMIT]
                     limit = next((value for value in limits if isinstance(value, float)), None)
-                    append_completed(self.path.with_suffix(".jsonl"), report.nodeid, seconds, value, limit)
-
-    def pytest_sessionfinish(self) -> None:
-        if self.path is not None:
-            spent = {node: round(seconds, 6) for node, seconds in sorted(self.totals.items())}
-            self.path.write_text(json.dumps(spent, indent=4) + "\n")
+                    append_completed(self.path, report.nodeid, seconds, value, limit)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--cpu-path", metavar="PATH", help="write each test's CPU seconds to this JSON file")
+    parser.addoption("--cpu-path", metavar="PATH", help="append each test attempt's seconds to this JSON lines file")
 
 
 def pytest_configure(config: pytest.Config) -> None:
