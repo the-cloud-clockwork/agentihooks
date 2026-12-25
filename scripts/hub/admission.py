@@ -34,7 +34,7 @@ from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.master_start import DEADLINE_MS
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError, connect
 from scripts.swarm_ledger.ledger_workspace import WORK_FOLDER
 
 ADMITTED = "spoke-admission"
@@ -135,15 +135,6 @@ def refused(slug: str, request: dict[str, Any], reason: str) -> None:
         f"hub: events admission swarm={slug} task={request['task']} hive={request['hive']} refused: {reason}",
         file=sys.stderr,
     )
-
-
-def no_harness(config: SwarmConfig, lane: str, task: dict[str, Any]) -> str:
-    """Why no harness may take the task, by its lane when that is set to another harness than the task requires."""
-    agent: str = cast(Any, config).lanes.get(lane, {}).get("agent") or "auto"
-    required: str = task.get("requires_harness") or agent
-    if agent in ("auto", required):
-        return NO_HARNESS
-    return f"lane {lane} is set to {agent} and cannot run a task that requires {required}"
 
 
 def turn_key(hive: str) -> str:
@@ -516,7 +507,7 @@ class Admission:
         harnesses = offer_quota.permitted(config, lane, task)
         if admission_seats.available(record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
-        return "no free account seat on the asking hive" if harnesses else no_harness(config, lane, task)
+        return "no free account seat on the asking hive" if harnesses else offer_quota.refusal(config, lane, task)
 
     def _refusal_held(self, slug: str, request: dict[str, Any]) -> str:
         """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity or release or

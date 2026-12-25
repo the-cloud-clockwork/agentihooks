@@ -2373,7 +2373,7 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `rows` | Reading the rows it names and the running rows |
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
-| `placement` | Whether the asking hive may run the task and has a free account seat for it. The held answer names the lane and both harnesses when the lane is set to another harness than the task requires, so no seat is missing then |
+| `placement` | Whether the asking hive may run the task and has a free account seat for it. When no harness is permitted at all, the held answer names the lane, the harness it is set to and the one the task requires |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
 | `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, what is left of the check for a free account seat, which starts beside `turn`, then waiting for the swarm's admission lock |

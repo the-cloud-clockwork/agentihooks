@@ -3,7 +3,7 @@
   "origin": "regression",
   "rules": ["hub-admission-skips-account-seats"],
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-admit-account-seat",
-  "behaviour": "Hub admission holds before claiming when the asking hive has no free permitted account seat, preserves the offer for another hive, accepts hives without slot records, and names the lane, the harness it is set to and the required one when they differ instead of a full account.",
+  "behaviour": "Hub admission holds before claiming when the asking hive has no free permitted account seat, preserves the offer for another hive, accepts hives without slot records, and names the lane and both harnesses when no harness is permitted.",
   "seam": "Admission.admit and admission_seats.available over hive registry slots and account slot occupancy",
   "tests": [
     "tests/hub/test_admission.py::test_full_hive_accounts_hold_without_spending_a_claim_or_writing",

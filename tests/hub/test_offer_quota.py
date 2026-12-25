@@ -14,6 +14,7 @@ from tests.hub.test_admission import rig as rig
 from tests.hub.test_admission import seat_bus as seat_bus
 
 FULL = "no free account seat on the asking hive"
+UNFIT = "no harness fits the task and its profile"
 
 
 @pytest.fixture(autouse=True)
@@ -144,13 +145,9 @@ def test_an_offer_no_harness_may_take_is_refused_before_any_account_read_or_clai
 @pytest.mark.parametrize(
     ("agent", "task", "words"),
     [
-        (
-            "claude",
-            {"requires_harness": "codex"},
-            "lane eng is set to claude and cannot run a task that requires codex",
-        ),
-        ("codex", {"profile": "claude-only"}, "the lane agent, required harness and profile permit no harness"),
-        ("auto", {"requires_harness": "other"}, "the lane agent, required harness and profile permit no harness"),
+        ("claude", {"requires_harness": "codex"}, f"{UNFIT}: lane eng is set to claude, the task requires codex"),
+        ("codex", {"profile": "claude-only"}, f"{UNFIT}: lane eng is set to codex, the task requires any harness"),
+        ("auto", {"requires_harness": "other"}, f"{UNFIT}: lane eng is set to any harness, the task requires other"),
         ("auto", {"requires_harness": "codex"}, FULL),
         ("codex", {"requires_harness": "codex"}, FULL),
     ],
