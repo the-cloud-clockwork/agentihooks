@@ -3,8 +3,8 @@ command killed once the session runs, then the record made whole by the hive tha
 page.
 
 It runs on the throwaway computer of ``seat_words_smoke``, with its own home, herdr server, store, ledger server and hive
-daemon, so no live swarm, pane or setting is touched, and without the mail, brain and secret store settings, so its
-slave reaches nobody. A stage that does not come in its rounds makes the run red.
+daemon, so no live swarm, pane or setting is touched, and without the mail, brain, secret store and hook store settings,
+so its slave reaches nobody. A stage that does not come in its rounds makes the run red.
 """
 
 import argparse
@@ -29,7 +29,7 @@ RECORDED = ("state", "harness", "model", "effort", "hive", "pane_id", "execution
 FIELDS = ("name", "seat", *RECORDED, "started_at", "launched_at")
 GONE = ("finished", "ended")
 HIVE_ROUNDS, TICKS = 1, 2
-WITHHELD = ("SMTP_", "SENDER_", "BRAIN_", "KB_", "OPENBAO_")
+WITHHELD = ("SMTP_", "SENDER_", "BRAIN_", "KB_", "OPENBAO_", "REDIS_")
 LOCK_S, STEP_S = 420, 2
 RED_SHOWN = 1500
 
@@ -174,16 +174,19 @@ class Play:
         return not locked
 
     def rounds(self, what: str, allowed: int, count: Callable[[], int], found: Callable[[], bool]) -> None:
-        """Wait until ``found``; Red once ``allowed`` whole rounds ended without it. The round that was running when the
-        wait began does not count, and each count is read before the look it judges."""
+        """Wait until ``found``; Red once ``allowed`` whole rounds ended without it, or when the rounds stop. The round
+        that was running when the wait began does not count, and each count is read before the look it judges."""
         first, ended = count(), set[int]()
-        while True:
-            ended |= {count()} - {first}
+
+        def judged() -> bool:
+            ended.update({count()} - {first})
             if found():
-                return
+                return True
             if len(ended) > allowed:
                 raise Red(f"not within {allowed} whole rounds: {what}")
-            time.sleep(STEP_S)
+            return False
+
+        wait(what, LOCK_S, judged, every=STEP_S)
 
     def run(self) -> None:
         """Every stage in order; Red at the first that does not come."""

@@ -83,7 +83,7 @@ class Scene(cut.Swarm):
             page = {cut.HIVE: 1, "worker-9": 1}
         return {
             "locked": self.now < LOCK_ENDS,
-            "round": int(self.now // BEAT),
+            "round": 0 if self.wrong == "the hive hangs: never" else int(self.now // BEAT),
             "page": page,
             "master": masters,
             "slave": slaves,
@@ -116,6 +116,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("the lock is ignored", "lock of the cut launch ended"),
         ("the record comes: one round late", "record whole"),
         ("the record comes: never", "record whole"),
+        ("the hive hangs: never", "record whole"),
         ("no effort is written", "record whole"),
         ("another launch writes it", "record whole"),
         ("no slave comes", "slave seated"),
@@ -168,7 +169,8 @@ def test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting(monke
         raise smoke.Red("stop here")
 
     monkeypatch.setattr(smoke, "computer", computer)
-    base = {"PATH": "/bin", "SMTP_SERVER": "mail", "SENDER_EMAIL": "x", "BRAIN_URL": "b", "OPENBAO_TOKEN": "t"}
+    withheld = ("SMTP_SERVER", "SENDER_EMAIL", "BRAIN_URL", "KB_URL", "OPENBAO_TOKEN", "REDIS_URL")
+    base = {"PATH": "/bin", **dict.fromkeys(withheld, "live")}
     record = cut.play(base, lambda text: None)
     assert given == [{"PATH": "/bin"}]
     assert (record["passed"], record["stage"], record["why"]) == (False, "throwaway computer", "stop here")
