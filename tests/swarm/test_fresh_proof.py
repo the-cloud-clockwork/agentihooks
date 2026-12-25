@@ -80,7 +80,7 @@ def test_every_failing_check_is_named_past_one_that_raises() -> None:
 def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.feature_checks import chart_refuses_redis
-    from scripts.hive import hive_state, join_report, registry
+    from scripts.hive import headroom, hive_state, join_report, registry
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
@@ -113,6 +113,9 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     registry.beat(rounds, "hive-ab23", {"heartbeat_at": int(time.time() * 1000), "version": "2.17.1582"})
     hive_state.indexed(rounds, "hive-ab23", True)
+    node = {"cpus": 8, "load5": 1.0, "available_mb": 9000, "total_mb": 16000, "pending": 0}
+    reading = {**node, "sessions": {"claude": [""]}, "measured_at": int(time.time() * 1000)}
+    rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())

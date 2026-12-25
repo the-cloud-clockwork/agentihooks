@@ -120,6 +120,18 @@ def test_a_hive_with_no_fresh_reading_shows_its_triggered_agents_in_all_three_pl
 
 
 @pytest.mark.feature("one-agent-count-per-hive")
+def test_a_hive_held_in_a_long_beat_keeps_its_open_sessions_in_all_three_places(
+    store: Any, places: Places, now: int
+) -> None:
+    store.redis.hset(registry.key(BOX), "beat_at", now - registry.BEAT_WINDOW_MS - 1)
+    record: Any = registry.show(store.redis, BOX)
+    assert not registry.live(record, now)
+    report(store, now, [agent(store, "eng"), ""], [])
+
+    assert places() == (2, 2, 2)
+
+
+@pytest.mark.feature("one-agent-count-per-hive")
 def test_the_home_total_and_its_split_count_the_sessions_outside_the_swarm(store: RedisStore, now: int) -> None:
     report(store, now, [agent(store, "eng"), ""], ["dash-critic"])
 
