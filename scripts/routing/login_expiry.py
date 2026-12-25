@@ -76,9 +76,11 @@ def _send(text: str, key: str, slug: str) -> bool:
     from scripts.swarm_v2 import front_door
     from scripts.swarm_v2.masters_channel import SWARM
 
-    item = "login-warning-" + hashlib.sha256(repr((socket.gethostname(), slug, key)).encode()).hexdigest()
+    host = socket.gethostname()
+    item = "login-warning-" + hashlib.sha256(repr((host, slug, key)).encode()).hexdigest()
+    ref = f"inbox-escalation:login-warning:{host}:{key}"
     try:
-        store.connect(os.environ).send(SWARM, front_door.seat(slug), text, ref=f"inbox-escalation:{item}", item_id=item)
+        store.connect(os.environ).send(SWARM, front_door.seat(slug), text, ref=ref, item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:

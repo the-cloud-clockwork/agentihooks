@@ -84,6 +84,7 @@ def test_a_login_nobody_renewed_is_raised_again_once_it_has_ended(
     first, second = item.call_args_list
     assert "ends at" in first.args[2] and "ended at" in second.args[2]
     assert first.kwargs["item_id"] != second.kwargs["item_id"]
+    assert first.kwargs["ref"] != second.kwargs["ref"]
 
 
 @pytest.mark.feature("master-login-expiry-warning")
