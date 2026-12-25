@@ -78,10 +78,9 @@ DROPPED = (
 )
 LOGIN_S = 3600
 NO_LOGIN = "nothing was played: no stored claude ai login is valid for an hour more; the hive tries again later"
-HELD = (
-    "nothing was played: every stored claude ai login valid for an hour more, {logins}, is held by a live master or "
-    "may be held by one that is starting; the hive tries again later"
-)
+HELD = "{login} is held by a live master or may be held by one that is starting"
+LAST = "{login} is the last login with room for a master"
+NONE_FREE = "nothing was played: {whys}; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
 STORE = """
 import sys
@@ -317,32 +316,76 @@ def _furnish(rig: Rig) -> None:
 
 
 def held(store: Any) -> set[str]:
-    """The accounts whose claude ai login a live master holds, by the login slots of this host and by the swarm store
-    for every hive; an empty name stands for a master whose login is not known yet."""
-    here = {login.login_account(number) for number in login.numbers() if login.holders(login.root(number))}
+    """The accounts whose claude ai login a live master holds, by the swarm store for every hive; an empty name stands
+    for a master whose login is not known yet."""
     agents: list[Any] = [agent for slug in store.slugs() for agent in store.agents(slug)]
     masters = [agent for agent in agents if agent.lane == login.LANE and agent.state not in TERMINAL_STATES]
-    return here | {str(agent.account) for agent in masters if agent.harness in ("", "claude")}
+    return {str(agent.account) for agent in masters if agent.harness in ("", "claude")}
 
 
-def seed(environ: Mapping[str, str], now: float, taken: set[str]) -> dict[str, dict[str, Any]]:
-    """The stored claude ai login that stays valid longest, for an hour at least, and that no account of ``taken``
-    names, without the part that renews it, so no session of the run can renew or publish it; Refused when none is."""
-    bao, valid = openbao_kv.from_env(environ), list[tuple[int, str, dict[str, dict[str, Any]]]]()
-    for copy in (login.stored(bao, number) for number in login.numbers()):
+@dataclass(frozen=True)
+class Seed:
+    """One stored login a run could play on, the slots a master of this host takes it by and whether it is the last
+    one with room for a master."""
+
+    account: str
+    ends: int
+    slots: tuple[int, ...]
+    last: bool
+    login: dict[str, dict[str, Any]]
+
+
+def _account(copy: Mapping[str, str]) -> str:
+    """The account of a stored login; empty when the copy holds no login or does not name it."""
+    email = json.loads(copy.get("account") or "{}").get("emailAddress")
+    return aicode_tokens.slug(email) if email and copy.get("grant") else ""
+
+
+def seeds(environ: Mapping[str, str], now: float) -> list[Seed]:
+    """The stored claude ai logins valid for an hour at least, the longest first, without the part that renews them, so
+    no session of the run can renew or publish one."""
+    bao, here = openbao_kv.from_env(environ), login.logins()
+    copies = {number: login.stored(bao, number) for number in login.numbers()}
+    names = {number: {here.get(number, ""), _account(copy)} - {""} for number, copy in copies.items()}
+    known = {name for number, found in names.items() if not login.failed(number) for name in found}
+    roomy = {name for name in known if not login.drained(name, now)}
+    valid = list[Seed]()
+    for copy in copies.values():
         grant: dict[str, Any] = json.loads(copy.get("grant") or "{}")
-        account: dict[str, Any] = json.loads(copy.get("account") or "{}")
-        ends = int(grant.get("expiresAt") or 0)
-        if grant.get("accessToken") and account.get("emailAddress") and ends >= (now + LOGIN_S) * 1000:
+        name, ends = _account(copy), int(grant.get("expiresAt") or 0)
+        if name and grant.get("accessToken") and ends >= (now + LOGIN_S) * 1000:
             short = {key: value for key, value in grant.items() if not key.startswith("refreshToken")}
-            name = aicode_tokens.slug(account["emailAddress"])
-            valid.append((ends, name, {login.GRANT: short, login.ACCOUNT: account}))
-    if not valid:
+            seeded = {login.GRANT: short, login.ACCOUNT: json.loads(copy["account"])}
+            slots = tuple(number for number, found in names.items() if name in found)
+            valid.append(Seed(name, ends, slots, not roomy - {name}, seeded))
+    return sorted(valid, key=lambda one: -one.ends)
+
+
+@contextlib.contextmanager
+def lent(store: Any, environ: Mapping[str, str], now: float) -> Generator[dict[str, dict[str, Any]]]:
+    """The free login that stays valid longest, held alone by the lock the masters of this host take a login with until
+    the block ends or this process dies; Refused, with the reason for each login, when none is free."""
+    offered = seeds(environ, now)
+    if not offered:
         raise Refused(NO_LOGIN)
-    free = [(ends, one) for ends, name, one in valid if not taken & {"", name}]
-    if not free:
-        raise Refused(HELD.format(logins=", ".join(sorted({name for _, name, _ in valid}))))
-    return max(free, key=lambda one: one[0])[1]
+    taken, whys = held(store), list[str]()
+    for one in offered:
+        if taken & {"", one.account}:
+            whys.append(HELD.format(login=one.account))
+            continue
+        if one.last:
+            whys.append(LAST.format(login=one.account))
+            continue
+        with contextlib.ExitStack() as locks:
+            try:
+                for number in one.slots:
+                    locks.enter_context(login.holding(KEY, os.getpid(), alone=True, number=number))
+            except login.LoginRefused:
+                whys.append(HELD.format(login=one.account))
+                continue
+            yield one.login
+            return
+    raise Refused(NONE_FREE.format(whys="; ".join(whys)))
 
 
 def sign_in(rig: Rig, seeded: Mapping[str, dict[str, Any]]) -> None:
@@ -723,12 +766,12 @@ def command(store: Any, args: argparse.Namespace) -> None:
     from scripts.swarm.store import SwarmError
 
     try:
-        seeded = seed(os.environ, time.time(), held(store))
+        with lent(store, os.environ, time.time()) as seeded:
+            record = played(args.kind or KINDS, seeded)
     except Refused as why:
         store.redis.delete(store.key(args.slug, KEY, image()))
         print(why)
         return
-    record = played(args.kind or KINDS, seeded)
     print(json.dumps(record, indent=1))
     report(store, args.slug, record)
     if not record["passed"]:

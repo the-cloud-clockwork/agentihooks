@@ -4364,8 +4364,11 @@ question while keep going stands has to find the limit lifted and the first mast
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
 server. Its masters start on the stored claude ai login that is valid longest, an hour at least, and that no live master
 holds, on this host or on any hive, without the part that renews it. No program of the run gets the secret store's
-address or token, so a run cannot renew or publish a login. When no such login is free, or while a master is starting
-and its login is not known yet, it plays nothing, says why and tries again later. It keeps its record in the swarm and
+address or token, so a run cannot renew or publish a login. The run holds its login alone, by the lock the masters of
+the host take a login with, from before its start until its end or the death of its process, so a master that starts
+meanwhile takes another one; a master of another hive is seen only when the run starts. The last login with room is left
+to the masters. When no login is free, or while a master is starting and its login is not known yet, it plays nothing,
+says why and tries again later. It keeps its record in the swarm and
 tells the front door master when it is red. A hive plays it once for each new image it runs on, never from a checkout,
 and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
 green run of both kinds on the code the session loaded.
