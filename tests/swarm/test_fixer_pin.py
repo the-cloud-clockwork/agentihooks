@@ -17,6 +17,14 @@ SHA, SLUG, Ledger, filed, refresh = shared.SHA, shared.SLUG, shared.Ledger, shar
 FIX, OTHER, OLDER = "1" * 40, "2" * 40, "3" * 40
 FAILED_TEST = "tests/swarm/test_a.py::test_the_claim[one two]"
 PATCH = "@@ -10,3 +10,4 @@ def test_the_claim(value):\n     a = 1\n+    assert a == value"
+DECORATOR = (
+    "@@ -1,6 +1,7 @@ import pytest\n @pytest.mark.unit\n @pytest.mark.parametrize(\n     'value',\n"
+    "+    ['three'],\n )\n def test_the_claim(value):"
+)
+NEIGHBOUR_BEFORE = (
+    "@@ -1,5 +1,6 @@ def test_before():\n     a = 1\n+    assert a\n \n \n def test_the_claim(value):\n     b = 1"
+)
+NEIGHBOUR_AFTER = "@@ -9,2 +9,6 @@ def test_the_claim(value):\n     a = 1\n+\n+\n+def test_new():\n+    pass"
 NOW = 10_000_000
 Files = dict[str, list[dict[str, Any]]]
 
@@ -95,6 +103,7 @@ LOST = "Hold every line the base ran; 3 lines the base ran are no longer run by 
     [
         ("lint", "Hold dead code in hooks and scripts; scripts/a.py:8: unused method", "the check that found it"),
         ("sonar", GATE, "the check that found it"),
+        ("sonar hand off", GATE, "the check that found it"),
         ("type-gate-tree", "no runner with the label anton-oss took it in 69 minutes", "no runner took the job"),
     ],
 )
@@ -132,7 +141,7 @@ def test_lost_coverage_and_every_other_kind_stay_open_without_a_test(store: Redi
     assert "stays open" in ledger.comments[0][2]
 
 
-@pytest.mark.feature("promotion-fixer-closes-pinned")
+@pytest.mark.feature("promotion-fixer-carries-contract")
 def test_a_filed_fixer_carries_the_regression_flag(store: RedisStore) -> None:
     ledger: Any = Ledger()
     refresh(store, ledger, red_run)
@@ -209,6 +218,9 @@ def test_a_test_changed_before_the_red_run_pins_nothing(store: RedisStore) -> No
         (changed("tests/swarm/test_a.py"), True),
         (changed("tests/swarm/test_a.py", "@@ -1 +1,2 @@ def test_another():\n+    pass"), False),
         (changed("tests/swarm/test_a.py", "@@ -1,2 +1,2 @@\n-def test_the_claim(value):\n+def test_new():"), False),
+        (changed("tests/swarm/test_a.py", DECORATOR), True),
+        (changed("tests/swarm/test_a.py", NEIGHBOUR_BEFORE), False),
+        (changed("tests/swarm/test_a.py", NEIGHBOUR_AFTER), False),
         ({"filename": "tests/swarm/test_a.py"}, False),
         (changed("tests/swarm/test_b.py"), False),
     ],
@@ -236,9 +248,16 @@ def test_a_fixer_filed_before_the_contract_closes_without_a_test_and_reads_no_co
 
 @pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_failed_read_closes_no_fixer_and_the_run_is_judged_again_at_most_three_passes(
-    store: RedisStore, capsys: pytest.CaptureFixture[str]
+    store: RedisStore, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ledger, task = filed_fixer(store)
+    announced: list[int] = []
+
+    def announce(_mail: Any, _config: Any, run_id: int, _url: str) -> list[str]:
+        announced.append(run_id)
+        return []
+
+    monkeypatch.setattr(watch.release_wait, "announce", announce)
     answer = github([(FIX, f"task {task['id']}"), (SHA, "The red one")], {FIX: [changed("tests/swarm/test_b.py")]})
 
     def broken(argv: list[str], **kwargs: Any) -> Any:
@@ -250,6 +269,7 @@ def test_a_failed_read_closes_no_fixer_and_the_run_is_judged_again_at_most_three
         green(store, ledger, broken, at)
         assert (task["state"], ledger.comments, store_seen(store)) == ("open", [], "900")
         assert list(filed(store)) == [task["id"]]
+        assert announced == [901] * (at - 1)
     assert "gh: rate limited" in capsys.readouterr().err
     green(store, ledger, broken, 4)
     assert (task["state"], store_seen(store)) == ("open", "901")
@@ -278,6 +298,15 @@ def test_the_commits_are_read_once_for_all_fixers_and_no_further_than_the_bound(
     page = [(f"{n:040x}", "Other work") for n in range(100)]
     green(store, ledger, github(page, calls=calls))
     assert len([url for url in calls if "/commits?" in url]) == 10
+
+
+@pytest.mark.feature("promotion-fixer-closes-pinned")
+def test_two_failed_tests_of_one_file_read_its_commits_once(store: RedisStore) -> None:
+    ledger, task = filed_fixer(store, f"unit test {FAILED_TEST}")
+    ledger.tasks.append({**task, "id": "promo-900-1"})
+    calls: list[str] = []
+    green(store, ledger, github([(OTHER, "Other work"), (SHA, "The red one")], calls=calls))
+    assert len([url for url in calls if "&path=" in url]) == 1
 
 
 @pytest.mark.feature("promotion-fixer-closes-pinned")

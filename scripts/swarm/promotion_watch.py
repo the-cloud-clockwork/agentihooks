@@ -533,9 +533,9 @@ def _refresh(
         site = last["html_url"].partition("/actions/")[0]
         pins = fixer_pin.Pins(last["head_sha"], site, lambda url, jq, pages: _read(repo, url, jq, run, pages))
         actions = _recover(slug, redis, ledger, doc, last, config.repo, pins)
+        actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
         if pins.unread and redis.hincrby(key(slug, "unread-logs"), f"{last['id']}:pins", 1) < UNREAD_PASSES:
             return actions
-        actions += release_wait.announce(Mail(InboxStore(redis), store, slug), config, last["id"], last["html_url"])
     redis.set(key(slug, "seen"), last["id"])
     redis.delete(key(slug, "unread-logs"))
     return actions

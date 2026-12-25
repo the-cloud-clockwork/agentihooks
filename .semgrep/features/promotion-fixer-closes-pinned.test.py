@@ -31,6 +31,20 @@ def closes_only_the_pinned(ledger, slug, tasks, pins):
         ledger.update_task(slug, task["id"], dict(done_gate.DONE), by="swarm")
 
 
+def closes_another_after_the_check(ledger, slug, tasks, pins, other):
+    for task in tasks:
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            continue
+        # ruleid: promotion-fixer-closes-pinned
+        ledger.update_task(slug, other["id"], dict(done_gate.DONE), by="swarm")
+
+
+def closes_by_a_bare_id(ledger, slug, task_id):
+    # ruleid: promotion-fixer-closes-pinned
+    ledger.update_task(slug, task_id, dict(done_gate.DONE), by="swarm")
+
+
 def files_without_the_contract(ledger, slug):
     # ruleid: promotion-fixer-carries-contract
     fields = {"task": "promo-1-0", "lane": "ci", "kind": "ci", "rank": "urgent"}

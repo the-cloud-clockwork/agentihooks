@@ -3,18 +3,25 @@ rules:
     languages: [python]
     severity: ERROR
     message: Ordered 2026-12-25, a green dev run closes a promotion fixer only when a test pins the failure. Ask Pins.judge for the fixer and leave it open with continue when it does not close, before the write that marks it done.
-    patterns:
-      - pattern-either:
-          - pattern: $LEDGER.update_task($SLUG, $ID, dict(done_gate.DONE), ...)
-          - pattern: $LEDGER.update_task($SLUG, $ID, done_gate.DONE, ...)
-          - pattern: '$LEDGER.update_task($SLUG, $ID, {..., "state": "done", ...}, ...)'
-      - pattern-not-inside: |
-          $VERDICT = $PINS.judge($TASK)
-          ...
-          if not $VERDICT.closes:
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $LEDGER.update_task($SLUG, $TASK["id"], dict(done_gate.DONE), ...)
+              - pattern: $LEDGER.update_task($SLUG, $TASK["id"], done_gate.DONE, ...)
+              - pattern: '$LEDGER.update_task($SLUG, $TASK["id"], {..., "state": "done", ...}, ...)'
+          - pattern-not-inside: |
+              $VERDICT = $PINS.judge($TASK)
               ...
-              continue
-          ...
+              if not $VERDICT.closes:
+                  ...
+                  continue
+              ...
+      - patterns:
+          - pattern-either:
+              - pattern: $LEDGER.update_task($SLUG, $ID, dict(done_gate.DONE), ...)
+              - pattern: $LEDGER.update_task($SLUG, $ID, done_gate.DONE, ...)
+              - pattern: '$LEDGER.update_task($SLUG, $ID, {..., "state": "done", ...}, ...)'
+          - pattern-not: $LEDGER.update_task($SLUG, $TASK["id"], ...)
     paths:
       include: [/scripts/swarm/promotion_watch.py, '*.test.py']
   - id: promotion-fixer-carries-contract

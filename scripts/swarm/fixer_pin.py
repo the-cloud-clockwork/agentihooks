@@ -18,6 +18,7 @@ from scripts.swarm import dev_red, done_gate
 CONTRACT = {"regression": "yes"}
 UNIT_TEST = "unit test "
 TEST_FILE = re.compile(r"tests/(?:.+/)?test_[^/]+\.py")
+DEFINED = re.compile(r"(?:async )?def (\w+)|\s+(?:async )?def (test\w*)")
 FAILED_IN = re.compile(r"failed in the job (.+?) at commit ([0-9a-f]{40}): ")
 PER_PAGE = 100
 PAGES = 10
@@ -34,7 +35,7 @@ MISSING = (
 CHANGED_TEST = "a change to the test that failed, {link}, or a commit naming this task that brings another test"
 NAMED_TEST = "a commit naming this task that adds or changes a test for {job}"
 
-LINT, SONAR = "lint", "sonar"
+LINT, SONAR = "lint", ("sonar", "sonar hand off")
 SONAR_FINDING = "Quality Gate has FAILED"
 COVERAGE = "coverage"
 UNTAKEN = "Its cause: no runner with the label "
@@ -67,11 +68,13 @@ class Pins:
         self._at: dict[str, int] = {}
         self._page = 1
         self._files: dict[str, list[dict[str, Any]]] = {}
+        self._touched: dict[str, list[dict[str, Any]]] = {}
 
     def judge(self, task: dict[str, Any]) -> Verdict:
         """Judge one fixer. An open one gets the words that name its missing test, or none when GitHub did not answer;
         after one failed read no other fixer of the run is read."""
-        if (task.get("contract") or {}).get("regression") != CONTRACT["regression"]:
+        contract: dict[str, Any] = task.get("contract") or {}
+        if contract.get("regression") != CONTRACT["regression"]:
             return Verdict(True)
         text = task.get("description") or ""
         found = FAILED_IN.search(text)
@@ -104,10 +107,11 @@ class Pins:
             return False
         path, _, name = test.partition("::")
         after = {commit["sha"] for commit in since}
-        touched = self.read(TOUCHED.format(head=self.head, path=path), TOUCHED_JQ, ())
+        if path not in self._touched:
+            self._touched[path] = self.read(TOUCHED.format(head=self.head, path=path), TOUCHED_JQ, ())
         return any(
-            row["filename"] == path and _holds(row.get("patch") or "", name.rpartition("::")[2])
-            for commit in touched
+            row["filename"] == path and _changes(row.get("patch") or "", name.rpartition("::")[2])
+            for commit in self._touched[path]
             if commit["sha"] in after
             for row in self._changed(commit["sha"])
         )
@@ -132,11 +136,27 @@ def _needs_none(job: str, cause: str) -> str:
     """Why a green run closes this failure without a new test, or '' for one that needs it and one it cannot tell."""
     if UNTAKEN in cause:
         return NO_RUNNER
-    finding = job == SONAR and SONAR_FINDING in cause and COVERAGE not in cause.lower()
+    finding = job in SONAR and SONAR_FINDING in cause and COVERAGE not in cause.lower()
     return STANDING if job == LINT or finding else ""
 
 
-def _holds(patch: str, name: str) -> bool:
-    """Whether the patch keeps, adds or changes the named test; a line it removes is no pin."""
-    kept = "\n".join(line for line in patch.splitlines() if not line.startswith("-"))
-    return bool(re.search(rf"\b{re.escape(name)}\b", kept)) if name else True
+def _changes(patch: str, name: str) -> bool:
+    """Whether the patch adds a line to the named test or its decorators; no name stands for the whole file."""
+    inside, added, decorated = "", False, False
+    for line in patch.splitlines():
+        if line.startswith("-"):
+            continue
+        hunk = line.startswith("@@")
+        text = line.split("@@", 2)[2][1:] if hunk else line[1:]
+        if hunk:
+            inside, added, decorated = "", False, False
+        elif text.lstrip().startswith("@") and not decorated:
+            inside, added, decorated = "", False, True
+        elif text[:1].strip() and text[0] not in ")]}" and not decorated:
+            inside, added = "", False
+        if found := DEFINED.match(text):
+            inside, added, decorated = found[1] or found[2], added and decorated, False
+        added = added or (line.startswith("+") and bool(text.strip()))
+        if added and name in ("", inside):
+            return True
+    return False
