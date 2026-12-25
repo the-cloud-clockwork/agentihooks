@@ -135,9 +135,8 @@ evidence that a real process or pane exists.
 ## Limits and migration scope
 
 The helper uses a test readiness snapshot instead of the production
-`readiness.Source`. It bypasses the running swarm state and the release,
-apply and fleet red readiness waits. Use it to establish ownership for another
-feature, not to prove those readiness gates or hive session startup.
+`readiness.Source`. It bypasses the running swarm state check. Use it to establish ownership for another
+feature, not to prove that gate or hive session startup.
 
 A custom ledger must support `task`, `state` and guarded `update_task` calls
 with `if_state` and `if_match`. Admission still checks the task and its claim;

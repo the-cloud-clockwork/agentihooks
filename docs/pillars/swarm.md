@@ -1600,7 +1600,7 @@ Agent commands take the agent name from `--as` or `AGENTIHOOKS_AGENT_NAME`:
 | `agentihooks swarm <id> wait [MINUTES] [--on checks PR_URL\|RUN_URL\|merge PR_URL\|reply ITEM\|task ID\|lab CHECK_RUN_URL] [--reason TEXT]` | Declare a wait. While it holds, the tick counts no idle tick for you, so you are neither nudged nor retired. A checked wait (`--on`) lasts until the tick sees its thing resolve (the checks finish or the pull request closes or merges, a queued pull request merges or leaves the merge queue, an Actions run completes, is cancelled or is missing, a lab check run completes or is missing, the inbox item closes, the task is done or blocked), or until it expires after MINUTES, or 12 hours when MINUTES is omitted. When the thing resolves the tick ends the wait and sends you an inbox item; expiry sends none. For a red Actions run the item names its conclusion and each failed, timed out or cancelled job, or says its jobs could not be read. A lab wait takes any check run, such as that of a `lab/<gate>` or `lab-shadow/<gate>` check, as `https://github.com/<owner>/<repo>/runs/<id>` or a pull request checks link with `check_run_id=<id>`; its item reads `lab check <url>, now green`, or `lab check <url>, now red; gate <gate> concluded <conclusion>`, and a running check run holds the wait. [When a checks wait ends](#when-a-checks-wait-ends) gives the green and red rule for pull request checks. Repeat `--on checks RUN_URL` to [wait on several Actions runs at once](#when-a-wait-on-actions-runs-ends). A bare wait lasts MINUTES, at most 60. An accepted checked wait prints a `next` field telling the agent to finish its turn; [Wait notice and end of turn](#wait-notice-and-end-of-turn) covers it and the notice a worker gets for an undeclared wait. The `claim-stop` gate (`python -m scripts.gates claim-stop`, run from a Stop condition) refuses an eng or ci agent's stop while it holds a claimed or pr task with work owed: its pull request merged (run `done`), checks failed (fix or block) or green (merge), or no pull request and no live wait. Pending checks pass the stop and record a checked wait on them, unless a live wait on a reply or a task already holds, which is kept with its reason. The third block in a row with no outcome between blocks the task. The `push-stop` gate, beside it in the engineer, cicd and qa roles, pushes the agent's task branches itself (any worktree `~/dev/worktrees/<repo>/<agent>[-N]` on its own branch, never `dev` or `main`), writes the branch and head as a ledger comment on the task, and refuses the stop with one fixed message, also sent to the agent's inbox, over uncommitted changes, a push origin refused, or pushed work with no pull request and no ledger line since the push. Planners, plan tasks, the master and the operator's sessions pass. The `one-push` gate, in the same roles on Bash calls running `git` or `gh`, keeps a pull request to one push: an eng or ci agent's `gh pr create` or `gh pr ready` is refused until one reader sub-agent, `standards-reader` or `spec-reader`, ran for its task (Claude sessions only) and its checkout is committed and on origin, with `--draft` open for the block path; a `git push` to the task branch is refused while the task's open pull request has checks running or waits in the merge queue, unless a check is red; a required check that has not reported yet counts as running. A reader counts once launched; the gate cannot see a review close. See [One push per pull request](#one-push-per-pull-request) for the refusals, configuration and troubleshooting. |
 | `agentihooks swarm <id> progress --doing TEXT --ends-when TEXT` | Say what you are doing and when it ends: a ledger line on your task, a line in its work folder `progress.md` and an outcome on the progress signal. The tick raises a quiet flag (`gates/quiet/<agent>`, a gate log `count` row) on an eng or ci agent holding a claimed or pr task with no progress signal (last outcome, work folder progress line, start) for 30 minutes and no live checked wait. While it stands the `quiet` gate (`python -m scripts.gates quiet`, behind a bash flag test on every tool call) refuses every call except `agentihooks ledger`, `swarm` and `msg` commands; `progress` clears it. The stale claim finding reads the same quiet minutes, and each idle tick is a gate log `count` row (`idle-ticks`) for `doctor rates`. |
 | `agentihooks swarm <id> handoff DOC [--recap FILE]` | Finish the session but keep the task: the next tick spawns a successor with the document in its prompt. `--recap` adds the recap (what you did, where you stopped, what you promised) to your seat; older recaps are kept. A hook asks for it when the session reaches `AGENTIHOOKS_COMPACT_LIMIT` thousand tokens (default 600). An expert's document is held to the expert handoff instead of Handoff v2: the line `# Expert handoff`, then Mission, Done, Pending, Assumptions, Tests, Validation, Stopped at, Decisions and promises, Next and Read first, once each and in that order. Mission opens with the mission line that `expert mission` prints, every deliverable of the mission is named once by a Done or a Pending bullet that starts `D` and its number, and every Done, Tests and Validation bullet carries evidence or the word hypothesis. At the context limit an expert is told that form and may still run `expert mission`. |
-| `agentihooks swarm <id> park DOC` | Park a stacked task whose dependency is still open. Refuses unless the task's `branch` is on origin at the worktree head, the worktree holds no uncommitted changes or untracked files and, where the repo has issues, the task has an issue. Checks the document like `handoff`, writes `parked_on` (the open dependencies) and `stacked_base` (where the branch left the newest dependency branch; for a dependency whose `branch_repo` is another repository, whose branch is never fetched, whose recorded branch origin answers it does not hold, or whose pull request already merged into `dev`, and when no open dependency records a branch, the task's own fork from `origin/dev`, see [Parking on a dependency already merged into dev](#parking-on-a-dependency-already-merged-into-dev)), comments the ledger task with the blocker, comments the issue with the branch, records those other repositories in `parked_repos` (see [Park fetch and note across repositories](#park-fetch-and-note-across-repositories)), stores the handoff, ends the session and removes the worktree with `wt.sh done --pushed`, which keeps the pushed branch, since the next engineer cuts its own from the pushed branch. The tick reopens the task, which waits until its blockers are done. A read only task, any kind other than `code` or `ci`, parks without a branch or worktree: park writes only `parked_on`, the dependencies not yet done and, in a Doctor swarm, the code fixes it measures that carry no `applied_at`, comments the ledger task and stores the handoff carrying its recorded window. |
+| `agentihooks swarm <id> park DOC` | Park a stacked task whose dependency is still open. Refuses unless the task's `branch` is on origin at the worktree head, the worktree holds no uncommitted changes or untracked files and, where the repo has issues, the task has an issue. Checks the document like `handoff`, writes `parked_on` (the open dependencies) and `stacked_base` (where the branch left the newest dependency branch; for a dependency whose `branch_repo` is another repository, whose branch is never fetched, whose recorded branch origin answers it does not hold, or whose pull request already merged into `dev`, and when no open dependency records a branch, the task's own fork from `origin/dev`, see [Parking on a dependency already merged into dev](#parking-on-a-dependency-already-merged-into-dev)), comments the ledger task with the blocker, comments the issue with the branch, records those other repositories in `parked_repos` (see [Park fetch and note across repositories](#park-fetch-and-note-across-repositories)), stores the handoff, ends the session and removes the worktree with `wt.sh done --pushed`, which keeps the pushed branch, since the next engineer cuts its own from the pushed branch. The tick reopens the task, which waits until its blockers are done. A read only task, any kind other than `code` or `ci`, parks without a branch or worktree: park writes only `parked_on`, the dependencies not yet done, comments the ledger task and stores the handoff carrying its recorded window. |
 | `agentihooks swarm <id> restack` | After the parked blockers finish, fetch origin and rebase task work from `stacked_base` onto `origin/dev`. Run in a clean branch cut from the parked branch. Success clears `parked_on`; a conflict lists the files and retains the parked list. Resolve the files, run `git rebase --continue`, then run restack again to finish. |
 | `agentihooks swarm <id> learned TEXT [--maturity data\|note\|insight\|canon] [--warrant TEXT]` | Add a lesson to your seat's learned notes through the instruction register. Superseded notes retire in place and keep their numbers. A lower maturity cannot retire canon, and gateway failure retains the new note. The maturity defaults to `note`; only the master or its slave writes `canon`, and only with `--warrant TEXT`, the operator's quoted words or the evidence that earned the note. A warrant on any lower maturity is refused. A note is one line: a text with a tab or any line break, every character `str.splitlines` breaks a line on, is refused before any write. |
 | `agentihooks swarm <id> learned --prune` | Master or operator only: apply the learned cap once to every seat with stored notes in this swarm and print retired counts per seat. Canon and note numbers are preserved; note text, `--all` and nondefault `--maturity` are refused. |
@@ -8292,7 +8292,6 @@ not live case counts from the first tick of an unbroken run that saw it and igno
 
 The watchdog skips a task, for every case, while:
 
-- the task names an `after_release` tag and its repository has no newer release (see below),
 - any task it depends on is not done,
 - its ready record, or its owner's declared wait, names a dependency that is not yet met.
 
@@ -8369,20 +8368,6 @@ stale failure and decision time read safeguards. Its
 automated proof. They do not establish a measured reduction in live false owner stops; compare equal exposure
 windows using the same false stop classification before and after the running controller loads the correction.
 
-#### Holding a finished pull request for the next release
-
-A green pull request kept unqueued on purpose, for example to ship with the next release, needs a release wait;
-otherwise the watchdog reads it as green and not queued. Set the release it waits after on the task:
-
-```bash
-agentihooks api --slug <slug> task set <task> after_release=v2.17.1
-```
-
-While the task is not done, the watchdog skips it and no lane claims it, until the swarm repository's GitHub tags
-include a stable release newer than `v2.17.1`. Clear the wait with `after_release=` (an empty value). Accepted
-values, how the tags are read and the alert raised when the read fails are described in
-[Waiting for a newer release](#waiting-for-a-newer-release).
-
 #### Alerts and escalation
 
 Every case past its limit sends an inbox item from `swarm` to the master seat that owns the task, naming the task,
@@ -8398,9 +8383,6 @@ A pull request case past its limit sends the alert only; its action reads `alert
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A green pull request held for the next release is reopened | No `after_release` on the task | `task set <task> after_release=<current release>` |
-| A task with `after_release` never resumes after the release | The new tag is not newer, or is not three dotted numbers | Compare the task's tag with the GitHub tags: [Waiting for a newer release](#waiting-for-a-newer-release) |
-| A `release` alert names held tasks | The tag lookup fails | Fix the swarm repository's GitHub origin or `gh` access, then close the alert |
 | The green limit seems to restart | A push, a new owner session, the tick ending the owner's wait, or a pass that skipped or did not see the case restarted the clock | Queue the pull request once its checks pass |
 | A requeued request is reported as dropped | The decision may use an older installation or GitHub state different from the observed queue entry | Compare queue events, current head and required check state with the alert; verify the running controller includes the safeguards from #4597 |
 | A red alert follows a reopen or requeue | A failing check started after the latest event, its start time is unknown, or the controller predates the correction | Compare the current head's check start times with the latest reopen or queue entry, then fix any fresh failure |
@@ -8730,131 +8712,6 @@ swarm's status, including its lane caps.
 | `no Doctor watches <slug>; start one with agentihooks doctor <slug> start` on `stop` | No Doctor swarm exists for that ledger | Nothing to stop; use `start` to create one |
 | The Doctor started but no notice appears on either ledger | The caller was the operator, who writes no relay notice | Expected; only a master's relayed order is noted |
 
-## Doctor measurement task readiness
-
-A measurement task uses kind `tune` and lists the fixes it measures in
-`depends_on`. A title containing “measurement” or “after window” does not set
-its kind. When a dependency is `code` or `ci`, the tune task waits for that
-dependency's ledger state to become `done`. A claimed fix with a pushed branch,
-an open pull request and a pull request in the merge queue all leave the tune
-task waiting. This rule applies to every swarm; it prevents a measurement from
-taking a seat before its fix finishes.
-
-A swarm using template `doctor` also requires an `applied_at` value on each
-code or CI dependency. The tick and the dispatcher's queue head apply this
-additional check. A merged pull request alone does not supply that value.
-Other claim requirements, including phase, focus, lane and capacity, still
-apply after both conditions pass.
-
-| Fix dependency | Tune task in any swarm | Additional Doctor requirement |
-|---|---|---|
-| `claimed` or `pr`, with or without a branch | Wait for `done` | Still waiting |
-| `done`, without `applied_at` | Dependency is ready | Wait for application to be recorded |
-| `done`, with `applied_at` | Dependency is ready | Application check passes |
-
-The special measurement rule applies only to `tune` tasks measuring `code` or
-`ci` dependencies. Dependencies of other kinds follow the usual dependency
-rules. There is no separate enable flag or measurement delay setting.
-
-To count Doctor verdicts over a window, including repeated judgments of one finding, use `agentihooks doctor <slug> verdict-log`; see [Doctor verdict history](../reference/doctor-verdicts.md).
-
-### Configure and inspect a measurement task
-
-For example, a master can create an after window task for an existing fix
-`t42` in phase `p2`. Replace these example identifiers with the ledger's own:
-
-```bash
-agentihooks api --slug <doctor-ledger> --as <master-name> task add - \
-  'Measure the fix over an equal active hour' --phase p2 --kind tune \
-  --depends-on t42 \
-  --description 'Compare the same counter before and after application over equal active hours' \
-  --must 'The before and after counts use the same command and equal active windows' \
-  --check 'Record the command, output, application time and both window bounds' \
-  --judge 'Doctor master'
-```
-
-Inspect the recorded task fields without claiming the measurement:
-
-```bash
-agentihooks ledger --slug <doctor-ledger> show | jq \
-  '.tasks[] | select(.id == "t42" or ((.depends_on // []) | index("t42"))) |
-   {id, kind, state, depends_on, applied_at, parked_on, claimed_by}'
-```
-
-### Record when the fix is applied
-
-The Doctor's `pull-dev` intervention pulls the watched swarm's main checkout,
-which must be on `dev`. Before pulling it selects done code or CI fixes that
-an unfinished tune task in the Doctor ledger measures and that have no
-`applied_at`. It excludes fixes whose recorded `branch_repo` identifies another
-repository. After a successful pull it stamps the selected fixes with the
-current UTC time, preserving existing stamps.
-
-Use the intervention against the watched swarm:
-
-```bash
-agentihooks doctor <watched-ledger> intervene pull-dev
-```
-
-When application needs another action, such as a service restart or an update
-in another repository, verify that action before recording its actual time by
-hand on the fix task in the Doctor ledger:
-
-```bash
-agentihooks api --slug <doctor-ledger> --as <master-name> task set t42 \
-  applied_at=2026-10-18T16:26:29Z
-```
-
-The ledger accepts UTC timestamps in `YYYY-MM-DDTHH:MM:SSZ` format, or an empty
-value (`applied_at=`) to clear a mistaken stamp. The claim check reads the
-recorded value; it does not verify service health or impose an elapsed window.
-Keep the deployment or restart evidence and the measurement bounds with the
-task proof. A pull stamp records the pull's completion time, so a measurement
-that needs a later runtime change must use that later verified boundary.
-
-### Release a read only measurement seat
-
-An engineer already holding a read only task can use `swarm park` when a
-dependency is unfinished, or when a Doctor tune task's code or CI dependency
-has no application stamp. Here “read only” means any task kind except `code`
-and `ci`; parking requires no branch, worktree or GitHub issue for those kinds.
-
-Write a Handoff v2 document using the installed `handoff` skill, with the recorded before window,
-command and output, the remaining application or measurement boundary, and
-the successor's next action. Then run:
-
-```bash
-agentihooks swarm <doctor-ledger> park <handoff-document>
-```
-
-Park validates the handoff, comments on the task, records its blocking
-dependency identifiers in `parked_on`, stores the handoff and releases the
-seat. In a Doctor swarm that list includes measured code or CI fixes without
-`applied_at`, even when they are already done. The tick reopens the task for
-a successor after its blockers are done and its application check passes.
-The measurement window lives in the handoff; park does not validate the
-measurement's substantive proof.
-
-A window still running after every dependency is done and applied has no
-dependency to park on. Use a declared `swarm wait` while holding it, or the
-normal handoff path to transfer it. `swarm block` on an unfinished dependency
-blocks the task and releases the claim. The tick reopens it after the
-dependency is done only when the block note names that dependency by its task id
-or its full title; park when the next engineer must continue from a handoff.
-
-| Symptom | Check and action |
-|---|---|
-| Tune task stays open while its fix is queued | Expected: wait for the fix task to be `done`, then verify application |
-| Fix is done but Doctor does not claim the tune task | Inspect the fix's `applied_at`; apply the fix and record its time, then check other claim constraints |
-| `pull-dev` did not stamp a fix | Check for an unfinished tune dependent, the fix's done state and its recorded repository; another repository needs its own verified application |
-| Timestamp write is refused | Use the UTC format above, without an offset or fractional seconds |
-| Park says the task waits on no open dependency | Finish it, declare the remaining window as a wait, or hand it off; park needs a dependency blocker |
-| Park asks for a pushed branch | Inspect the task kind: `code` and `ci` retain the [stacked work parking requirements](#parking-on-a-dependency-already-merged-into-dev) |
-
-This behavior shipped in [pull request 4523](https://github.com/the-cloud-clockwork/agentihooks/pull/4523),
-after three Doctor seats were taken by measurements of unmerged fixes on
-18 October. That observation is the baseline, not a measured after result.
-
 ## Hold a task for a slave seat
 
 Some work belongs to the slave of a master, such as watching for an image to roll out. Put the task in the lane
@@ -8882,84 +8739,6 @@ the slave lane holds a task for a slave seat, so only a slave agent claims it
 
 A task an agent still holds is released first: set `claimed_by=` and `state=open` in the same command as the lane.
 
-## Waiting for a newer release
-
-A task whose work needs a release that does not exist yet, such as a proof that measures the next release, names
-the release it must come after. The tick holds its claim until the swarm repository carries a newer release tag,
-so no agent takes a seat only to find nothing to measure. This was added after release proofs were claimed while
-no release after `v2.17.1` existed and their agents spent their seats on zero qualifying releases.
-
-### Set and clear the wait
-
-```bash
-agentihooks api --slug <slug> task set <task> after_release=v2.17.1
-agentihooks api --slug <slug> task set <task> after_release=
-```
-
-The value is three dotted numbers with or without a leading `v`, such as `v2.17.1` or `2.17.1`, or empty to clear
-the wait. Any other value, a non string included, is refused on every ledger write that carries it:
-
-```text
-after_release must be a release tag such as v2.17.1, or empty to clear it
-```
-
-### When the task becomes claimable
-
-Each pass reads the repository's tags once and holds every task whose `after_release` has no newer tag. A tag
-counts only when it is three dotted numbers with or without a leading `v`; `v2.18.0-rc1`, `latest` and other
-names are ignored. Versions compare number by number, so `v2.17.10` is newer than `v2.17.9`, and `2.17.2` releases
-a task waiting on `v2.17.1`. A tag equal to the floor does not.
-
-While it is held, the task:
-
-- is not claimable in any lane, and an `events` swarm's hub readiness reactor does not offer it,
-- is not a dispatcher queue candidate,
-- is skipped by every [stall watchdog](#stall-watchdog) case,
-- raises no `urgent unclaimable` health finding when it is `urgent`; the urgent hold record names it as held
-  because `it waits on a release newer than v2.17.1`.
-
-Its rank, dependencies and every other claim rule still apply once the tag exists. On the first pass that reads a
-newer tag the task is claimable with no further write; the `after_release` value stays on the task.
-
-### Where the tags come from
-
-The tags are read through the GitHub API, `repos/<owner>/<repo>/git/matching-refs/tags`, with no local `git`
-call. The owner and name come from the swarm's stored repository origin, else the `origin` remote of the swarm's
-checkout. Each read has a 15 second deadline, and a failed read is tried once more.
-
-A read that fails twice, or a swarm repository that is not on `github.com`, yields no tags, so every waiting task
-stays held. Check the tags the tick sees with:
-
-```bash
-gh api repos/<owner>/<repo>/git/matching-refs/tags --jq '.[].ref'
-```
-
-### Release alert
-
-So that a held task never stays held silently, a tick that finds an unfinished task with `after_release` set, no
-open ledger alert from source `release` and a failed lookup raises one alert for the master and logs
-`raised the release alert: the tag lookup for <repo> failed`. A swarm whose checkout has no GitHub origin raises:
-
-```text
-The release tag lookup for /home/me/dev/project failed: /home/me/dev/project names no GitHub repository. Tasks t834 stay held for a newer release until it works.
-```
-
-A failed API read names the error it returned in place of the reason. No second release alert is raised while one
-stays open. Close it once the lookup works again.
-
-### Troubleshooting
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `task set` refuses the value | It is not three dotted numbers with an optional `v` | Use a tag such as `v2.17.1`, or an empty value to clear |
-| The task stays unclaimed after the release | The new tag is a prerelease or other non stable name, or equals the floor | List the tags with the `gh api` command above and compare them with `after_release` |
-| A `release` alert names held tasks | The repository is not on GitHub, or the API read fails | Point the swarm checkout's `origin` at GitHub or restore `gh` access, then close the alert |
-| The task is unclaimed after the tag and no alert is open | Another rule holds it: a dependency or an ordered focus | Check its dependencies and the [claim holds](#why-a-task-cannot-be-claimed) in `agentihooks swarm <slug> status` |
-
-Delivered in [pull request 3979](https://github.com/the-cloud-clockwork/agentihooks/pull/3979). The test
-`test_a_task_waiting_on_a_release_is_unclaimable_until_a_newer_tag_exists` holds a task waiting on `v2.17.1` out of
-the claimable set while only `v2.17.1` exists and admits it once `v2.17.2` does.
-
 ## Queue rank
 
 Every task carries a queue rank: `urgent`, `high`, `normal` or `low`. A task without one, every task written
@@ -8973,7 +8752,7 @@ Phase order is never used, and ledger order breaks the remaining ties. Capacity 
 hub's offers on the `events` engine sort by focus, then rank band, then focus record position, with neither the
 critical path rule nor the S task rule above; see [Offer order](hives.md#offer-order). The tick then applies the usual
 rules: lane, phase, open dependencies and live claims still decide whether a task is claimable, so an
-urgent task never skips a dependency that is not done and never takes a task another agent holds. A `tune` task never stacks on a `code` or `ci` dependency that is claimed or in pull request: it waits until that dependency is done. In a Doctor swarm it also waits until the dependency carries `applied_at`, which the Doctor's `pull-dev` intervention records on each merged fix an open tune task measures, or `ledger task set <id> applied_at=<UTC time>` records by hand; the dispatcher's queue head reads the same rule. A territory
+urgent task never skips a dependency that is not done and never takes a task another agent holds. A `tune` task never stacks on a `code` or `ci` dependency that is claimed or in pull request: it waits until that dependency is done. A territory
 another agent holds moves a task back within its rank without blocking it (see
 [Shared areas in the opening prompt](#shared-areas-in-the-opening-prompt)).
 Among open tasks whose territories overlap, the higher rank claims first. The rank is read from the ledger on every

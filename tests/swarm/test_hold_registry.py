@@ -51,9 +51,6 @@ PATHS_PREDATE_RULE = {
     "claim": STANDING_ORDERS["claim"]
     | frozenset(
         {
-            "released",
-            "applied",
-            "unshared",
             "_outdated",
             "admission_view.withdrawal",
             "_kept",

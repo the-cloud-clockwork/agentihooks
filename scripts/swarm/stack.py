@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.handoff import check as handoff_check
 from scripts.handoff.resolve import Resolver
-from scripts.swarm import apply_wait, git_https
+from scripts.swarm import git_https
 from scripts.swarm.ledger_client import LedgerClient, pass_state
 from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds
@@ -360,9 +360,8 @@ def _read_only_note(open_):
 
 def park_read_only(store, slug: str, agent, text: str, ledger, rows: dict) -> dict:
     row = rows[agent.task]
-    held = apply_wait.waiting(store.config(slug), row, rows)
     deps = row.get("depends_on") or []
-    open_ = [rows.get(d, {"id": d}) for d in deps if d in held or rows.get(d, {}).get("state") != "done"]
+    open_ = [rows.get(d, {"id": d}) for d in deps if rows.get(d, {}).get("state") != "done"]
     if not open_:
         raise SwarmError("the task waits on no open dependency; finish it, or hand it off for its window")
     found = handoff_check.problems(text, Resolver(slug, store.redis, ledger.item))

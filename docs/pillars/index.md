@@ -40,8 +40,6 @@ See [Inbox receiver read](swarm.md#inbox-receiver-read) for how the inbox detect
 
 See [Information only items](swarm.md#information-only-items) for which inbox wakes, seat holds, escalations and Doctor findings skip items sent with `--fyi`, how to send and inspect them, troubleshooting and delivery evidence.
 
-See [Doctor measurement task readiness](swarm.md#doctor-measurement-task-readiness) for tune dependencies, application timestamps, configuration examples and releasing a read only seat with its recorded window.
-
 See [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout) for the lease and grant timing that keeps an Anton worker alive through a release, and why a worker exits 70.
 
 See [one push per pull request](swarm.md#one-push-per-pull-request) for when a worker may open a pull request in a repository that takes them, when a push is refused while checks run, gate modes and troubleshooting.

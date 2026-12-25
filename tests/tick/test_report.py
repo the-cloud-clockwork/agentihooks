@@ -21,7 +21,6 @@ from scripts.swarm import (
     overrun,
     ready,
     reaper,
-    release_wait,
     snapshot_job,
     stall_watch,
     tick_heartbeat,
@@ -102,7 +101,6 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
     monkeypatch.setattr(stall_watch, "Watch", lambda *args, **kwargs: ("stall watch", args, kwargs))
     monkeypatch.setattr(stall_watch, "ready_lanes", lambda *args: ("lanes", *args))
-    monkeypatch.setattr(release_wait, "checker", lambda repo: ("checker", repo))
     monkeypatch.setattr(overrun, "Watch", lambda *args: ("overrun watch", *args))
     monkeypatch.setattr(metrics.metrics_swarm, "TickInput", lambda *args: ("input", *args))
     monkeypatch.setattr(wake, "window_ms", lambda environ: ("window", environ is os.environ))
@@ -267,7 +265,7 @@ def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest
     assert name == "stall watch"
     assert args[:5] == (STORE, "sw", "ledger", "view", frozenset({"a", "b"}))
     assert args[6:] == (("lanes", "sw", STORE, "ledger", DOC, 7), 7)
-    assert kwargs == {"released": ("checker", CONFIG), "reread": REREAD}
+    assert kwargs == {"reread": REREAD}
     assert (overrun_call[0], overrun_call[1], overrun_call[3]) == ("skip", overrun.overrun_pass, DOC)
     watch = overrun_call[2]
     assert watch[:5] == ("overrun watch", STORE, "sw", "ledger", frozenset({"a", "b"}))

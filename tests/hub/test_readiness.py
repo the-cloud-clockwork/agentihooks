@@ -1,4 +1,3 @@
-import json
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -97,8 +96,6 @@ def test_hub_offers_are_taken_once_and_withdrawn_when_held_or_claimed(
 ) -> None:
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend(kind, tmp_path) as bus:
@@ -136,8 +133,6 @@ def test_hub_readiness_pass_tolerates_a_withdraw_delete_answering_sequence_gone(
 ) -> None:
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("nats", tmp_path) as bus:
@@ -168,70 +163,9 @@ def test_configured_hub_has_a_singleton_readiness_reactor():
         assert callable(reactor.poll)
 
 
-def test_snapshot_uses_live_owners_and_release_and_apply_admission(monkeypatch):
-    row, store, ledger = source()
-    released, applied = Mock(return_value=True), Mock(return_value=True)
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: released)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: applied)
-    provider = readiness.Source(store, ledger)
-    view = provider.snapshot("rig")
-    assert readiness.claimable(row, "eng", view)
-    released.return_value = False
-    assert not readiness.claimable(row, "eng", view)
-    released.return_value = True
-    applied.return_value = False
-    assert not readiness.claimable(row, "eng", view)
-    applied.return_value = True
-    store.agents.return_value = [SimpleNamespace(task="task-a", state="idle")]
-    assert not readiness.claimable(row, "eng", provider.snapshot("rig"))
-    store.agents.return_value = [SimpleNamespace(task="task-a", state="finished")]
-    assert readiness.claimable(row, "eng", provider.snapshot("rig"))
-    store.config.return_value = SimpleNamespace(**{**vars(store.config.return_value), "state": "paused"})
-    assert not readiness.claimable(row, "eng", provider.snapshot("rig"))
-
-
-def test_snapshot_holds_a_task_red_only_from_checks_failing_across_its_repository(monkeypatch):
-    from datetime import UTC, datetime
-
-    from scripts.swarm import fleet_red
-    from scripts.tick.ports.source_control import OpenChange, RollupCheck
-
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
-    row, store, ledger = source()
-    row["pr_url"] = "https://github.com/x/y/pull/1"
-    at = datetime.now(UTC).isoformat()
-
-    def listing(conclusion: str) -> list[OpenChange]:
-        others = [(RollupCheck("Tests", conclusion, at),)] * 3
-        mine = (RollupCheck("Tests", "FAILURE", at),)
-        return [
-            OpenChange(f"https://github.com/x/y/pull/{n}", checks) for n, checks in enumerate([mine, *others], start=1)
-        ]
-
-    saved: dict[str, str] = {}
-
-    def save(conclusion: str) -> None:
-        rows = [[p.url, [[c.name, c.result, c.at] for c in p.checks]] for p in listing(conclusion)]
-        saved["rig:fleet-red-pulls:x/y"] = json.dumps(rows)
-
-    reads = []
-    monkeypatch.setattr(fleet_red, "read", lambda repo: reads.append(repo) or listing("FAILURE"))
-    store.key.side_effect = lambda slug, name: f"{slug}:{name}"
-    store.redis.get.side_effect = saved.get
-    provider = readiness.Source(store, ledger)
-    save("FAILURE")
-    assert not readiness.claimable(row, "eng", provider.snapshot("rig"))
-    save("SUCCESS")
-    assert readiness.claimable(row, "eng", provider.snapshot("rig"))
-    assert reads == []
-
-
 def test_readiness_passes_export_a_large_ledger_once_per_revision(monkeypatch):
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     rows = [task(f"done-{n}", state="done") for n in range(950)] + [task("task-a")]
     ledger = CountingLedger(doc(rows))
     _, store, _ = source()
@@ -276,8 +210,6 @@ def test_the_source_forgets_the_export_of_a_swarm_that_left_the_events_engine():
 def test_hub_respects_its_lease_and_passes_clock_to_ready_offers(monkeypatch):
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("memory", None) as bus:
@@ -299,8 +231,6 @@ def test_each_readiness_pass_prints_one_line_per_swarm_with_its_offer_count(
 ) -> None:
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     _, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("memory", None) as bus:
@@ -372,8 +302,6 @@ def test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers(
 def test_a_hold_while_hive_waits_withdraws_the_delivered_offer(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hub.readiness import Readiness
 
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     _, store, ledger = source()
     provider = readiness.Source(store, ledger)
     with backend("memory", None) as bus:
@@ -401,8 +329,6 @@ def test_default_source_connects_once_and_reads_fresh_shared_state(monkeypatch):
     connect, client = Mock(return_value=store), Mock(return_value=ledger)
     monkeypatch.setattr(readiness, "connect", connect)
     monkeypatch.setattr(readiness, "LedgerClient", client)
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     provider = readiness.Source()
     connect.assert_not_called()
     assert provider.slugs() == ["rig"]
@@ -473,23 +399,15 @@ def test_unconfigured_memory_hub_does_not_open_shared_services(monkeypatch):
     factory.assert_not_called()
 
 
-def test_snapshot_preserves_swarm_scope_and_admission_arguments(monkeypatch):
+def test_snapshot_preserves_swarm_scope_and_admission_arguments():
     row, store, ledger = source()
-    released, applied = Mock(return_value=True), Mock(return_value=True)
-    release_factory, apply_factory = Mock(return_value=released), Mock(return_value=applied)
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", release_factory)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", apply_factory)
     view = readiness.Source(store, ledger).snapshot("rig")
     store.config.assert_called_once_with("rig")
     store.agents.assert_called_once_with("rig")
-    release_factory.assert_called_once_with(store.config.return_value)
-    apply_factory.assert_called_once_with(store.config.return_value, {"task-a": row})
     assert view.fix == ""
     assert view.claimed("task-a") is False
     store.claimant.assert_called_once_with("rig", "task-a")
     assert view.admits(row)
-    released.assert_called_once_with(row)
-    applied.assert_called_once_with(row)
 
 
 def test_configured_readiness_publishes_through_its_bus_and_clock(monkeypatch):
@@ -499,8 +417,6 @@ def test_configured_readiness_publishes_through_its_bus_and_clock(monkeypatch):
     provider = readiness.Source(store, ledger)
     monkeypatch.setattr(readiness, "Source", lambda: provider)
     monkeypatch.setattr(hub_readiness.BusConfig, "from_environ", lambda: BusConfig(backend="nats"))
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
     with backend("memory", None) as bus:
         reactor = next(r for r in registry.configured(bus, clock=lambda: 73) if r.name == "readiness")
         assert reactor.subject == "swarm.*.readiness.requested"

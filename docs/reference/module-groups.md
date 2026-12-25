@@ -234,7 +234,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `apply_wait`, `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
+- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
@@ -270,7 +270,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Dev and promotion watch
 
-- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `fleet_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
+- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
 
 ### Weekly delivery report
 

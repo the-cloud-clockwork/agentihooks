@@ -6,7 +6,6 @@ import pytest
 
 from scripts.handoff import envelope
 from scripts.swarm import (
-    apply_wait,
     bottleneck,
     capacity,
     claim_hold,
@@ -16,7 +15,6 @@ from scripts.swarm import (
     metrics,
     metrics_swarm,
     readiness,
-    release_wait,
     stages,
 )
 from scripts.swarm.health import focus_check, focus_unclaimed, order_check, order_waiting, urgent_hold
@@ -182,22 +180,14 @@ def test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set(
         calls.append(args)
         raise Stop
 
-    def released(task: dict[str, Any]) -> bool:
-        return True
-
-    def applied(task: dict[str, Any]) -> bool:
-        return True
-
     monkeypatch.setattr(dispatcher, "_claimable", claimable)
     monkeypatch.setattr(bottleneck, "read", lambda redis_store, slug: {})
-    monkeypatch.setattr(release_wait, "checker", lambda config: released)
-    monkeypatch.setattr(apply_wait, "checker", lambda config, known: applied)
     redis_store = SimpleNamespace(redis=SimpleNamespace(get=lambda key: None), key=lambda slug, name: name)
     doc: dict[str, Any] = {"tasks": [], "phases": []}
     with pytest.raises(Stop):
         dispatcher.rank_plan(dispatcher.rank_gather("sw", CONFIG, redis_store, doc, 0))
     assert configs == [CONFIG]
-    assert calls == [({}, doc, hierarchy.project(doc)[0], "fx", set(), (released, applied), "sw")]
+    assert calls == [({}, doc, hierarchy.project(doc)[0], "fx", set(), "sw")]
 
 
 @pytest.mark.feature("swarm-stacked-claim-real-branch")
@@ -283,7 +273,6 @@ def test_the_urgent_hold_finding_judges_urgent_tasks_under_the_swarm_name(
     work, rows, doc = ledger()
     work["rank"] = "urgent"
     monkeypatch.setattr(urgent_hold, "read", lambda redis_store, slug: {})
-    monkeypatch.setattr(release_wait, "checker", lambda config: lambda task: True)
     monkeypatch.setattr(claim_hold, "urgent", urgent)
     slugs: list[str] = []
     with pytest.raises(Stop):

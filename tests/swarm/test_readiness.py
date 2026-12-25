@@ -98,7 +98,7 @@ def test_claimable_needs_the_lane_readiness_and_no_claim():
     assert [t for t in view.rows if readiness.claimable(view.rows[t], "ci", view)] == ["b"]
 
 
-def test_claimable_needs_the_tick_admission_for_release_and_apply_waits():
+def test_claimable_needs_the_tick_admission_gate():
     seen = []
     view = snapshot(doc([task("a"), task("b")]), admits=lambda t: seen.append(t["id"]) or t["id"] == "b")
     assert [t for t in view.rows if readiness.claimable(view.rows[t], "eng", view)] == ["b"]
@@ -746,7 +746,7 @@ def test_an_offer_is_withdrawn_once_its_task_is_waiting_claimed_moved_or_gone() 
     assert readiness.withdrawal(event, snapshot(doc([task("a", state="done")]))) == "it is done"
     assert readiness.withdrawal(event, snapshot(doc([task("a", out_of_scope=True)]))) == "it is not ready"
     held = snapshot(doc([task("a")]), admits=lambda t: False)
-    assert readiness.withdrawal(event, held) == "a release or apply wait holds it"
+    assert readiness.withdrawal(event, held) == "the swarm is not running"
 
 
 def test_withdrawal_judges_readiness_holds_and_admission_on_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:

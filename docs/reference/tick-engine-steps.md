@@ -37,7 +37,7 @@ written pass.
 Every `CallStep` runs in lane `tick` unless it is given `lane=SLOW`
 (`scripts.tick.engine.SLOW`), with a declared budget and interval from
 `scripts.tick.steps.budgets.timing_of(name)`. Dependencies default to empty;
-`settle`, `fleet red notice` and `retire idle master` declare the
+`settle` and `retire idle master` declare the
 [judge prerequisites](#the-judge-prerequisites-and-the-forty-second-bound). The `CallStep` constructor takes the step name, group and the
 call, `call(tick_module, get)`, where `get(key)` reads one value of the pass
 state. The call looks up the tick module's functions at run time, so tests
@@ -65,9 +65,8 @@ minutes. The stream stays the record.
 | `reap` | 22 s | 60 s |
 | `night watch` | 22 s | 120 s |
 | `metrics record` | 29 s | 600 s |
-| [`fleet red notice`](fleet-red-notice.md#the-notice-step-budget) | 30 s | 60 s |
 
-The four heavy rows keep their earlier measured budgets as floors. Every row that
+The three heavy rows keep their earlier measured budgets as floors. Every row that
 measured under one second, and every row that was never measured, has a two
 second floor. The [Tick step catalogue](tick-step-catalogue.md) lists the floor
 and interval of every registered step. `scripts.tick.registry.latest_start` adds
@@ -223,7 +222,7 @@ included, are dropped with the result. A step that finishes past its budget
 before the engine abandons it is recorded late and keeps its writes. A step
 abandoned on every pass never saves its cache, so every pass repeats the work
 the cache was meant to skip.
-The [fleet red notice](fleet-red-notice.md#the-notice-step-budget) step
+The fleet red notice step, since cut along with the fleet red hold, once
 did this with its fifteen second unmeasured budget until it was measured.
 This delivery allows the next pass to start the same step while
 the earlier worker remains active. Do not interpret `late` as proof that the
@@ -236,7 +235,7 @@ error when it declares write domains beyond its own `actions:<name>` domain.
 The tick journal (`TZ=UTC journalctl --user -u agentihooks-swarm.service --since "-1h" --until now`) keeps it:
 
 ```json
-{"event": "swarm_tick_step_abandoned", "slug": "rig-grade-swarm", "step": "fleet red notice", "budget_s": 30.0, "writes": ["fleet red", "fleet red lifted", "fleet red listings"]}
+{"event": "swarm_tick_step_abandoned", "slug": "rig-grade-swarm", "step": "rank pass", "budget_s": 7.0, "writes": ["rank"]}
 ```
 
 | Field | Value |
@@ -259,8 +258,8 @@ A step dropped before it starts, because a step it needs was dropped or its
 lane had already expired, writes no line: it never ran, so it had no writes to
 lose. A `CallStep` declares only its `actions:<name>` domain unless it is given
 more, so an abandoned call step with no extra writes also writes no line. A
-`WriteStep` such as `rank pass`, `size pass`, `grouping release` or
-`fleet red notice` always names the domains its writes would have changed.
+`WriteStep` such as `rank pass`, `size pass` or `grouping release` always names the domains its writes would have
+changed.
 
 Find the lines of the last twelve hours and count them per step:
 
@@ -366,7 +365,7 @@ These steps declare the slow lane:
 | `scripts.tick.steps.observe` | `observe` | pane evidence, lab capacity |
 | `scripts.tick.steps.agents` | `agents` | strays, failed panes |
 | `scripts.tick.steps.masters` | `masters` | retire idle master, master stall, prompt stall |
-| `scripts.tick.steps.tasks` | `reopen passes` | promotion refresh, release alert, [fleet red notice](fleet-red-notice.md#the-slow-lane), autoscaler alert |
+| `scripts.tick.steps.tasks` | `reopen passes` | promotion refresh, autoscaler alert |
 | `scripts.tick.steps.place` | `placement notices` | lost runner, time left |
 | `scripts.tick.steps.masters` | `master watch` | night watch, master alarm |
 | `scripts.tick.steps.agents` | `close` | conversations, session models |
@@ -386,10 +385,8 @@ those caches once a minute ([Quota prober](quota-prober.md)).
 
 No step needs a slow lane step of `reopen passes` or `placement notices`.
 `lost runner` and `time left` have no dependents, so the pass moves from
-`placement notices` straight to `placement acks` while they run. `fleet red
-notice` has none either: in a parallel pass it is handed off and starts once
-its [judge prerequisites](#the-judge-prerequisites-and-the-forty-second-bound)
-end, while the rest of `reopen passes`, all of `task passes`, the placement
+`placement notices` straight to `placement acks` while they run, while the rest of `reopen passes`, all of
+`task passes`, the placement
 acks, the master seats, `rank pass` and `bottleneck remedy` run without
 waiting. When the notice step is abandoned at its 30 second budget, only its
 own writes are dropped.
@@ -448,15 +445,14 @@ lane `tick`:
 
 ```python
 from scripts.tick.engine import SLOW
-from scripts.tick.steps import budgets
 from scripts.tick.steps.tasks import WriteStep
 
 WriteStep(
-    "fleet red notice",
+    "example",
     REOPENS,
-    held(_fleet_red_notice),
-    writes=frozenset({FLEET_RED, FLEET_RED_LIFTED, fleet_red.LISTINGS}),
-    needs=budgets.SPAWN_NEEDS,
+    held(_example),
+    writes=frozenset({EXAMPLE}),
+    needs=RESUMED,
     reads=pass_domains("rows"),
     lane=SLOW,
 )
@@ -728,10 +724,9 @@ the pass raised or returned before its end.
 
 `budgets.SPAWN_NEEDS` holds the judge steps of `budgets.JUDGE` (`verify`,
 `reap`, `launch checks`, `track outages`, `overrun pass` and `quiet pass`)
-plus `orphans`. Three steps need exactly that set:
+plus `orphans`. Two steps need exactly that set:
 
 - `settle`, in the `close` group.
-- `fleet red notice`, in `reopen passes`, on the slow lane.
 - `retire idle master`, in `masters`, on the slow lane.
 
 `registry.latest_start(name, steps)` follows the longest needs path to a step
@@ -940,7 +935,7 @@ The delivered writers of each key:
 | --- | --- | --- |
 | `config` | `config load`, then `stopped branch` and `drained resume` | `master wake`, `master stall`, `strays`, `orphans`, placement notices |
 | `finished` | `stopped branch` | The `start` group site in `scripts.swarm.tick`, which ends the pass |
-| `doc`, `rows` | `ledger state` | `automated cleanup`, `launch checks`, `sleeping`, `orphans`, `fleet red notice` |
+| `doc`, `rows` | `ledger state` | `automated cleanup`, `launch checks`, `sleeping`, `orphans` |
 | `sleeping` | `sleeping` | `drained resume`, `dispatch seat`, `night watch`, `codex hook order` |
 | `agents` | `page relay` | `live agents`, `inbox wake` |
 | `view` | `tick view` | The slow lane event steps, `health findings`, `metrics record`, `status publish` |
@@ -1236,7 +1231,7 @@ and placement steps are in bold; the others hold steps from other changes.
 | 5 | `masters` | After the agents | master wake, retire idle master, master stall, prompt stall |
 | 6 | `drained resume` | After the masters | sleeping, drained resume |
 | 7 | `tasks` | After `drained resume` | orphans |
-| 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, release alert, [fleet red notice](fleet-red-notice.md) (slow lane), autoscaler alert (slow lane) |
+| 8 | `reopen passes` | After `tasks` | dev red reopen, prerequisite reopen, promotion refresh, autoscaler alert (slow lane) |
 | 9 | **`task passes`** | After `reopen passes` | run window, size pass, grouping release |
 | 10 | `place` | First line inside the placing lock | |
 | 11 | `placement notices` | After `place`, inside the placing lock | quota notice, lost runner (slow lane), time left (slow lane) |
@@ -1421,16 +1416,12 @@ lands only while what the step read still holds the value it saw.
 | `value` | The change to make |
 | `expected` | The guard: what the step read. Defaults to `None`, which the size applier reads as no fields to compare and the group applier as an expected empty member list |
 
-These steps return writes. Every domain constant except `fleet_red.LISTINGS`
-lives in `scripts.tick.steps.tasks`.
+These steps return writes. Every domain constant lives in `scripts.tick.steps.tasks`.
 
 | Step (group) | Domain | Key | Guard (`expected`) | Applier and what it does on a match |
 | --- | --- | --- | --- | --- |
 | size pass (`task passes`) | `sizes` | task id | `{"difficulty": ""}`: the task is still unsized | `task_writer`: `ledger.update_task` with the guard as `if_match` |
 | grouping release (`task passes`) | `groups` | lead task id | `{"group_members": [...]}`: the lead still holds the members the step read | `group_writer`: `ledger.ungroup_tasks` with the guard as `if_match` |
-| fleet red notice (`reopen passes`, slow lane) | `fleet red` | task id | `{"state": "open", "pr_url": url, "claimed_by": ""}` | `fleet_red_writer`: posts the hold notice only while no seat claimed the task |
-| fleet red notice | `fleet red lifted` | swarm | none | `lifted_writer`: deletes the hold marks the write names, one per line |
-| fleet red notice | `fleet red listings` | listing key | no listing saved under the key (Redis `nx`) | `fleet_red.saver`: saves the open pull request listing for ten minutes; a Redis timeout also drops it |
 | rank pass (`placement`) | `rank` | swarm | the saved claim queue heads the pass read | `rank_writer`: `dispatcher.apply_ranking`; a pass that lands no heads only proposes ranks and takes no guard |
 | planning and phase pass (`wrapper phases`) | `phases` | phase id | `not change.done`: the done state the step read | `phase_writer`: marks the pass box and sets the checkbox through `phases.apply_change` |
 | master stall (`masters`) | `master stall` | master name | the master name the step read | `stall_writer`: `master_stall.apply_stall` while that master is still the live master |
@@ -1452,7 +1443,7 @@ document with no ledger read (see
    the step and before the next. A slow lane step's writes are applied through
    the group's appliers on the slow lane thread.
 2. For each write whose domain has an applier, the applier compares its guard.
-   The task, group, fleet red and phase appliers read the record from the
+   The task, group and phase appliers read the record from the
    pass's held ledger view (`scripts.tick.view.current()`) as it stands after
    the pass's latest write. The rank applier reads the saved heads from Redis;
    the stall applier reads the live master name.
@@ -1464,11 +1455,8 @@ document with no ledger read (see
    writes, which does not hold the written value, as moved.
 4. Each of these raises `RevisionConflict`: a guarded value that moved, a
    ledger call the task, group or phase applier finds refused
-   (`LedgerRefused`), a fleet red task a seat claimed since the read
-   (`_post_hold`), a failed fleet red notice, a listing another pass already
-   saved, or a write whose value is not the expected type. The rank and stall
-   appliers do not catch `LedgerRefused`. A failed fleet red notice first
-   deletes its hold mark, so the next pass posts it again.
+   (`LedgerRefused`), or a write whose value is not the expected type. The rank and stall
+   appliers do not catch `LedgerRefused`.
 5. The engine catches `RevisionConflict`, adds the write to the step record's
    `dropped` and the reason to `conflicts`, and goes on with the next write.
    Any other exception from an applier is not caught. Action lines an applier
@@ -1476,8 +1464,7 @@ document with no ledger read (see
 
 `tasks.appliers(state)` builds the map for a group site. With no `ledger` or no
 `slug` in the pass state it returns nothing. With both it maps `sizes` and
-`groups`; with a `store` also `fleet red`, `fleet red lifted`,
-`fleet red listings` and `rank`; with `now_ms` as well, `master stall`; with an
+`groups`; with a `store` also `rank`; with `now_ms` as well, `master stall`; with an
 `inbox` and a `box` as well, `phases`. `swarm.tick.run_group`, the masters
 group run and the `wrapper` group runs of the swarm command all pass this map.
 
@@ -1591,7 +1578,7 @@ though its write was dropped, so read both lines together.
 The next pass reads the ledger again and runs the step on the new state. A task
 another writer sized is no longer unsized, so the size pass skips it; a task
 still unsized gets a fresh size. A lead whose members changed is judged on its
-new members. A rank pass, phase checkbox, fleet red hold or stall decision is
+new members. A rank pass, phase checkbox or stall decision is
 decided again from the new state. No queue of dropped writes is kept.
 
 ### Conflict scenario
@@ -1653,10 +1640,10 @@ as described above.
 ### Limits
 
 - The held view compare sees only changes up to the view's latest refresh.
-  Without a held view the task, group, fleet red and phase appliers skip that
+  Without a held view the task, group and phase appliers skip that
   compare; a task the view lacks compares as empty, and a phase it lacks as
   not done. The size and group writes are still compared on the server
-  through `if_match`; the fleet red, phase, rank and stall writes are not.
+  through `if_match`; the phase, rank and stall writes are not.
 - A dropped write waits a whole pass for its recompute.
 - `LedgerRefused` in the task, group or phase applier is a dropped write with
   a `dropped write` line, where the old in-step calls produced a
@@ -1800,8 +1787,8 @@ The delivered proof and limitations are recorded in
 | Test | What it holds |
 | --- | --- |
 | `tests/tick/test_step_isolation.py` | The 300 second predecessor scenario, completed results, abandoned wall time and daemon worker, budget calculation, undeclared timing refusal, registered timings, longest needs path start bound, slow lane declarations and site barriers holding no critical step on a slow step |
-| `tests/tick/test_budgets.py` | Live budgets from the p95 with headroom above each floor, the four heavy floors and two seconds elsewhere, and `settle` starting by the forty second bound on floors whatever the live budgets |
-| `tests/tick/test_tasks.py` | The task passes and close steps make the old calls in order, a held exception skips the rest and is raised at the site, `fleet red notice` sits in lane `slow` with every other task step in lane `tick`, and a `WriteStep` keeps the lane it is given |
+| `tests/tick/test_budgets.py` | Live budgets from the p95 with headroom above each floor, the three heavy floors and two seconds elsewhere, and `settle` starting by the forty second bound on floors whatever the live budgets |
+| `tests/tick/test_tasks.py` | The task passes and close steps make the old calls in order, a held exception skips the rest and is raised at the site, `promotion refresh` sits in lane `slow` with every other task step in lane `tick`, and a `WriteStep` keeps the lane it is given |
 | `tests/tick/test_place.py` | Group membership and orders; `lost runner` and `time left` in lane `slow` and every other placement step in lane `tick`; the placement notices calls with the pass state; rank pass and bottleneck remedy running under a panic; a held exception skipping every placement step |
 | `tests/tick/test_abandoned_writes.py` | A write step abandoned at its budget, and one abandoned when its lane expired, each journal one `swarm_tick_step_abandoned` line with the swarm, step, budget and sorted write domains; a call step abandoned with only its actions domain journals nothing |
 | `tests/tick/test_apply.py` | The dropped write and its recompute, sequential and parallel; writes without an applier pass through; both appliers write while their guard holds, drop a moved guard and turn a refused ledger call into a conflict; appliers need a ledger and a swarm; the size pass and grouping release return guarded writes and leave the document as read; a write step keeps every attribute of its call step |

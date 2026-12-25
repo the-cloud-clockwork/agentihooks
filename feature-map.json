@@ -2582,7 +2582,7 @@
         "tests/swarm/test_admission_view.py::test_the_snapshot_holds_the_rows_the_view_read_under_its_swarm_and_fix_phase",
         "tests/hub/test_admission_gates.py::test_an_admission_hands_the_continuation_the_rows_on_its_task_branch",
         "tests/hub/test_admission_gates.py::test_an_admission_reads_a_plan_task_steering_through_its_readiness_source",
-        "tests/swarm/test_admission_view.py::test_the_admits_gate_needs_a_running_swarm_and_every_wait_clear"
+        "tests/swarm/test_admission_view.py::test_the_admits_gate_needs_a_running_swarm"
       ]
     },
     {
@@ -11536,41 +11536,6 @@
       ]
     },
     {
-      "id": "fleet-red-claim-view-cache-only",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2440",
-      "behaviour": "The claim view admits an open task with a pull request whenever the fleet red listing of its repository is not yet saved, instead of listing it live, so spawn due never blocks its budget on a GitHub round trip; a saved listing, saved or failed, still judges the task exactly as before.",
-      "seam": "the claim view's fleet red reader through scripts.swarm.fleet_red.saved_reader",
-      "tests": [
-        "tests/swarm/test_fleet_red.py::test_the_claim_view_admits_a_task_on_a_cold_cache_without_listing_live"
-      ]
-    },
-    {
-      "id": "events-admission-saved-fleet-red-listing",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-events-admission-saved-listing",
-      "behaviour": "The events readiness snapshot judges an open task with a pull request only from the fleet red listing the tick saved for that events swarm, admitting it when nothing is saved, so a hub admission never lists GitHub live and answers inside the hive's wait; the tick's fleet red notice step keeps the listing of every repository with a pull request task that is not done saved, claimed and in review ones included, for an events swarm too, warming at most one such repository live per pass and only when its waiting tasks needed no live listing, so the step stays inside its budget.",
-      "seam": "scripts.hub.admission.Admission.admit through scripts.swarm.readiness.Source.snapshot and scripts.swarm.fleet_red.saved_reader, and scripts.swarm.fleet_red.holds in the fleet red notice step of the tick on an events swarm",
-      "tests": [
-        "tests/hub/test_admission.py::test_an_admission_of_a_task_with_a_pull_request_answers_inside_the_wait_while_a_live_listing_is_slow",
-        "tests/swarm/test_fleet_red.py::test_holds_save_the_listing_of_every_repository_with_a_pull_request_task_not_done",
-        "tests/swarm/test_fleet_red.py::test_a_pass_that_lists_a_waiting_repository_live_warms_no_other_one",
-        "tests/swarm/test_fleet_red.py::test_the_events_snapshot_admits_an_open_task_with_a_pull_request_without_listing_live",
-        "tests/swarm/test_fleet_red.py::test_the_events_snapshot_holds_a_task_from_the_saved_listing_without_listing_live",
-        "tests/swarm/test_fleet_red.py::test_the_tick_saves_the_fleet_red_listing_of_an_events_swarm"
-      ]
-    },
-    {
-      "id": "fleet-red-notice-starts-with-its-group",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2517",
-      "behaviour": "The fleet red notice step needs only the drained resume step, like its slow lane siblings promotion refresh and release alert, and waits on no spawn chain step, so it starts early in a slow pass and the live listing it runs once the ten minute listing save expires ends before the slow deadline; a cut would drop the listing save and make every later pass list live again and be cut again.",
-      "seam": "the needs of the fleet red notice step in scripts.tick.steps.tasks, read through the registry waves",
-      "tests": [
-        "tests/swarm/test_fleet_red.py::test_the_notice_step_waits_on_no_spawn_chain_step_so_a_slow_pass_cannot_cut_its_live_listing"
-      ]
-    },
-    {
       "id": "placement-lock-steps-on-one-placement-worker",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2522",
@@ -15387,9 +15352,6 @@
       "seam": "slots.serve answering Admission.admit for LaneTasks.request from Spoke.poll over NATS",
       "tests": [
         "tests/events_smoke/test_launch_path.py::test_a_pull_request_task_is_admitted_well_under_the_hive_wait_with_no_live_github_listing"
-      ],
-      "rules": [
-        "fleet-red-checker-without-saved-reader"
       ]
     },
     {
@@ -15468,7 +15430,7 @@
       "id": "events-smoke-pull-request-tier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-events-smoke-guard",
-      "behaviour": "Every pull request touching the hub, the hive, the tick, the events bus or the swarm readiness, execution, tick, engine migration and fleet red modules runs the events launch smoke on a real nats-server and a Redis service container through the writer lock workflow, which feeds Gate Required, and the smoke must pass exactly its six seam tests.",
+      "behaviour": "Every pull request touching the hub, the hive, the tick, the events bus or the swarm readiness, execution, tick and engine migration modules runs the events launch smoke on a real nats-server and a Redis service container through the writer lock workflow, which feeds Gate Required, and the smoke must pass exactly its seam tests.",
       "seam": "writer-lock.yml events selection and caller, events-smoke.yml smoke job",
       "tests": [
         "tests/test_ci_events_smoke_pr.py::test_events_smoke_selection",
@@ -17704,8 +17666,7 @@
         "tests/swarm/test_urgent_hold.py::test_an_urgent_task_while_no_live_hive_has_admission_room_names_the_hive_and_raises_no_finding",
         "tests/swarm/test_urgent_hold.py::test_the_panic_call_reads_each_full_hive_by_its_name_or_as_unnamed_and_never_by_its_id",
         "tests/swarm/test_urgent_hold.py::test_the_hold_names_check_fails_once_the_reason_prints_an_id_or_drops_the_limit",
-        "tests/swarm/test_urgent_hold.py::test_the_hive_admission_hold_stands_only_while_every_live_hive_is_read_at_zero_room",
-        "tests/swarm/test_urgent_hold.py::test_a_release_wait_is_named_ahead_of_the_hive_admission_hold"
+        "tests/swarm/test_urgent_hold.py::test_the_hive_admission_hold_stands_only_while_every_live_hive_is_read_at_zero_room"
       ]
     },
     {
@@ -18731,6 +18692,26 @@
     "feature-stale-nudge-recorded"
   ],
   "retired": [
+    {
+      "id": "fleet-red-claim-view-cache-only",
+      "reason": "The operator cut the fleet red hold: no filter holds an open task whose pull request is red only from checks failing on most other open ones, so scripts.swarm.fleet_red and its saved listing cache are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "events-admission-saved-fleet-red-listing",
+      "reason": "The operator cut the fleet red hold: no filter holds an open task whose pull request is red only from checks failing on most other open ones, so scripts.swarm.fleet_red and its saved listing cache are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "fleet-red-notice-starts-with-its-group",
+      "reason": "The operator cut the fleet red hold: the fleet red notice tick step and its needs no longer exist.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
+    {
+      "id": "release-tags-once-per-pass",
+      "reason": "The operator cut the release wait hold: no filter holds a task's claim until a newer release tag exists, so release_wait.tags and its one-pass cache are gone; release_wait.repository, release_wait.lookup and release_wait.announce still serve the master's release item.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3044"
+    },
     {
       "id": "engineer-grades-coverage-before-ready",
       "reason": "The engineer skill no longer asks for a full Tests run on the head before ready: finished work goes to dev at once and the coverage ratchet and the tree type gate hold the release instead.",

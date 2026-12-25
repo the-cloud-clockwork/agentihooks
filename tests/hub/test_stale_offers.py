@@ -16,11 +16,6 @@ from tests.hub.test_readiness import backend, source
 from tests.swarm.test_readiness import doc, task
 
 
-def admit_all(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-    monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
-
-
 def offered(key: str, generation: int, lane: str = "eng") -> Envelope:
     return Envelope(
         id=f"ready:rig:{key}:{generation}",
@@ -40,7 +35,6 @@ def offered(key: str, generation: int, lane: str = "eng") -> Envelope:
 def test_a_lane_stream_with_withdrawn_offers_ahead_delivers_the_fresh_offer_first(
     kind: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    admit_all(monkeypatch)
     row, store, ledger = source()
     gone = [task(f"done-{n}", state="done") for n in range(5)]
     ledger.state.return_value = doc([row, *gone])
@@ -114,7 +108,6 @@ def test_a_swarm_scoped_queue_withdraws_through_its_lane_queue() -> None:
 def test_publish_withdraws_the_stale_offers_of_every_lane_and_keeps_a_waiting_fresh_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    admit_all(monkeypatch)
     row, store, ledger = source()
     ledger.state.return_value = doc([row, task("ci-done", lane="ci", state="done")])
     view = readiness.Source(store, ledger).snapshot("rig")
@@ -137,7 +130,6 @@ def test_publish_withdraws_the_stale_offers_of_every_lane_and_keeps_a_waiting_fr
 def test_an_offer_whose_task_turned_workstation_is_withdrawn_and_offered_again_to_the_root_hive(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    admit_all(monkeypatch)
     row, store, ledger = source()
     provider = readiness.Source(store, ledger)
     view = provider.snapshot("rig")

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import claim_hold, fleet_red, freeze, release_wait
+from scripts.swarm import claim_hold, freeze
 from scripts.swarm import tick as tick_module
 from scripts.swarm_ledger.repository import hierarchy
 from tests.swarm import test_tick
@@ -31,12 +31,6 @@ def counted(monkeypatch: pytest.MonkeyPatch, name: str) -> list[Any]:
     real = getattr(tick_module, name)
     monkeypatch.setattr(tick_module, name, lambda *args: calls.append(args) or real(*args))
     return calls
-
-
-def offline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the claim filters off the network: no release tags and no open pull request listings."""
-    monkeypatch.setattr(release_wait, "tags", lambda config: [])
-    monkeypatch.setattr(fleet_red, "read", lambda repo, *args, **kwargs: ())
 
 
 def scanned(records: list[dict[str, Any]], task: dict[str, Any], chain: list[str]) -> bool:

@@ -17,7 +17,6 @@ from scripts.swarm import (
     overrun,
     ready,
     reaper,
-    release_wait,
     stall_watch,
     tick_heartbeat,
     timing,
@@ -112,7 +111,6 @@ def _stall_watch(cli: Any, get: Get) -> Any:
             lambda agent: runtime.retire(agent, homes=reaper.scratch_homes(slug, agent.task)),  # pyright: ignore[reportUnknownArgumentType, reportUnknownLambdaType, reportUnknownMemberType]
             stall_watch.ready_lanes(slug, store, ledger, get("doc"), cli.now_ms()),
             cli.now_ms(),
-            released=release_wait.checker(get("config")),  # pyright: ignore[reportUnknownMemberType]
             reread=_reread(get),
         ),
         get("doc"),

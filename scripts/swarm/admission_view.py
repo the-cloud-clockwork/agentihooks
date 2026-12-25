@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
-from scripts.swarm import apply_wait, change_class, fleet_red, freeze, readiness, release_wait
+from scripts.swarm import change_class, freeze, readiness
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -15,8 +15,6 @@ RUNNING = ("claimed", "pr")
 BRANCH_FIELDS = ("branch", "branch_repo", "pr_url")
 RUNNING_FIELDS = ("state", "claimed_by", "awaiting", "done", "territory", "branch", "branch_repo", "pr_url")
 WAITING_FIELDS = (
-    "after_release",
-    "applied_at",
     "awaiting",
     "branch",
     "claimed_by",
@@ -66,11 +64,8 @@ def claimed(store: Any, slug: str) -> Callable[[str], bool]:
 
 
 def admits(store: RedisStore, slug: str, config: SwarmConfig, rows: dict[str, Any]) -> Callable[[dict[str, Any]], bool]:
-    """The running swarm's release, apply and fleet red checks on one task."""
-    released = release_wait.checker(config)
-    applied: Callable[[dict[str, Any]], bool] = apply_wait.checker(config, rows)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    unshared = fleet_red.checker(fleet_red.saved_reader(store, slug))
-    return lambda task: config.state == "running" and released(task) and applied(task) and unshared(task)
+    """Whether the running swarm admits one task."""
+    return lambda task: config.state == "running"
 
 
 def verdict(found: dict[str, Any] | None, task_id: str) -> str:
