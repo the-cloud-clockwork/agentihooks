@@ -420,7 +420,7 @@ def _commanded(
 
 
 def _claimed(monkeypatch: pytest.MonkeyPatch, number: int) -> int:
-    """A master of this host, in a process of its own, takes login ``number``."""
+    """A master of this host takes login ``number``, in another process: the lock never refuses its own holder's."""
     monkeypatch.setenv(login.SLOT_ENV, str(number))
     return login.claim("master@5ea700-0002", os.getppid())
 
@@ -463,7 +463,11 @@ def test_a_killed_run_leaves_its_login_free_for_the_next_master(
     assert _claimed(monkeypatch, 2)
 
 
-@pytest.mark.parametrize("other", [None, "drained"], ids=["the only login", "the other one is used up"])
+@pytest.mark.parametrize(
+    "other",
+    [None, _stored(-1, "drained"), _stored(-1, "over", refreshTokenExpiresAt=-1)],
+    ids=["the only login", "the other one is used up", "the other one can not be renewed"],
+)
 @pytest.mark.feature("master-seat-words-smoke")
 def test_the_last_login_with_room_is_left_to_the_masters(
     store: Any,
@@ -471,11 +475,11 @@ def test_the_last_login_with_room_is_left_to_the_masters(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    other: str | None,
+    other: dict[str, str] | None,
 ) -> None:
     kept[login.creds(1)] = _stored(5 * HOUR_MS)
     if other:
-        kept[login.creds(2)] = _stored(-1, other)
+        kept[login.creds(2)] = other
     monkeypatch.setattr(login, "drained", lambda account, _now: account == "drainedatexample_com")
     assert _commanded(store, tmp_path, monkeypatch) == []
     said = capsys.readouterr().out
