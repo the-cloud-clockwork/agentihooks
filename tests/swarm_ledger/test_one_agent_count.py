@@ -14,7 +14,6 @@ from scripts.swarm import commands
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import hives, monitor
 
-pytestmark = pytest.mark.feature("one-agent-count-per-hive")
 SLUG, BOX = "sw", "box"
 NODE = {"cpus": 16, "load5": 2.0, "available_mb": 40_000, "total_mb": 64_000, "pending": 0}
 Places = Callable[[], tuple[int, int, int]]
