@@ -899,53 +899,14 @@ for (const context of [
   });
 }
 
-function hotfixRun(f, hotfixConclusion = 'success', confirmed = 'success') {
+test('never promotes past a red promotion check', async () => {
+  const f = fixture();
   f.jobs[1].conclusion = 'failure';
-  f.jobs.push({ id: 73, run_id: 42, name: 'Launch hotfix grade', status: 'completed', conclusion: hotfixConclusion,
-    steps: [{ name: 'Confirm the launch hotfix route', conclusion: confirmed }] },
-    { id: 74, run_id: 42, name: 'coverage-baseline', status: 'completed', conclusion: 'failure' });
-}
-
-test('promotes a launch hotfix past an unrelated red promotion check', async () => {
-  const f = fixture();
-  hotfixRun(f);
-  await promote(f);
-  assert.equal(f.outputs.main, 'rebased');
-  assert.ok(f.writes.some(([kind]) => kind === 'merge'));
-  assert.equal(f.grades.at(-1).state, 'success');
-});
-
-test('never promotes a red grade outside the launch hotfix route', async () => {
-  const f = fixture();
-  hotfixRun(f, 'success', 'skipped');
+  f.jobs.push({ id: 74, run_id: 42, name: 'coverage-baseline', status: 'completed', conclusion: 'failure' });
   await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure, coverage-baseline failure$/);
   assert.equal(f.now(), 0);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
   assert.ok(f.grades.every(grade => grade.state !== 'success'));
-});
-
-test('never promotes a launch hotfix whose own grade failed', async () => {
-  const f = fixture();
-  hotfixRun(f, 'failure');
-  await assert.rejects(promote(f),
-    /Graded run jobs did not pass: Gate — Required failure, Launch hotfix grade failure, coverage-baseline failure$/);
-  assert.equal(f.now(), 0);
-  assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
-});
-
-test('waits for every launch hotfix run job to finish before promoting', async () => {
-  const f = fixture();
-  hotfixRun(f);
-  f.jobs[3].status = 'in_progress';
-  const sleep = f.sleep;
-  f.sleep = async ms => {
-    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
-    await sleep(ms);
-    if (f.now() >= 15000) f.jobs[3].status = 'completed';
-  };
-  await promote(f);
-  assert.equal(f.now(), 15000);
-  assert.equal(f.outputs.main, 'rebased');
 });
 
 const CALLED = [{ path: 'the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main', ref: 'refs/heads/main' }];
@@ -1014,13 +975,4 @@ test('never promotes on a lookalike grade beside the failed plain one', async ()
   f.jobs.push({ id: 72, run_id: 42, name: 'Gate — Required', status: 'completed', conclusion: 'failure' });
   await assert.rejects(promote(f), /Graded run jobs did not pass: Gate — Required failure$/);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
-});
-
-test('promotes a launch hotfix while an exempt side job still runs', async () => {
-  const f = fixture();
-  hotfixRun(f);
-  f.jobs.push({ id: 75, run_id: 42, name: 'test-summary', status: 'in_progress', conclusion: null });
-  await promote(f);
-  assert.equal(f.now(), 0);
-  assert.equal(f.outputs.main, 'rebased');
 });

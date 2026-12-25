@@ -180,7 +180,6 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "hierarchy-cpu",
         "tick-scale",
         "tick-pattern-tree",
-        "launch-hotfix",
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
