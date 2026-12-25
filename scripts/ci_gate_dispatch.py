@@ -23,6 +23,8 @@ SHORT_SET = "Short set"
 GATE = "test.yml"
 PROMOTED = re.compile(r"^Graded dev revision: ([0-9a-f]{40})$", re.MULTILINE)
 GRADED = re.compile(r"Tests of ([0-9a-f]{40}) since ")
+PROOFS = "proofs.yml"
+MUTATED = re.compile(r"Mutation of ([0-9a-f]{40}) since ([0-9a-f]{40})")
 CANDIDATES = 100
 READERS = 16
 TIMEOUT_S = 60
@@ -168,15 +170,51 @@ def start(repository: str, head: str) -> str:
     return f"Started the gate on {head} for everything since {base}"
 
 
+def start_mutation(repository: str, base: str, head: str) -> str:
+    """Start the mutation run of a gate beside it, unless one is unfinished. The next run also takes the commits no
+    run covered: it starts from the last run's head when that is older than the gate's base."""
+    query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
+    listed = _api(f"repos/{repository}/actions/workflows/{PROOFS}/runs?{query}")["workflow_runs"]
+    runs = [(run, named) for run in listed if (named := MUTATED.fullmatch(str(run.get("display_title") or "")))]
+    for run, named in runs:
+        if run["status"] != "completed":
+            return f"The mutation run of {named[1]} is not finished; the next one covers {head}"
+    if runs:
+        run, named = runs[0]
+        covered = named[2] if run["conclusion"] == "cancelled" else named[1]
+        base = covered if contains(base, covered) else base
+    _run(
+        "gh",
+        "workflow",
+        "run",
+        PROOFS,
+        "--repo",
+        repository,
+        "--ref",
+        BRANCH,
+        "-f",
+        "proof=mutation-gate",
+        "-f",
+        f"base={base}",
+        "-f",
+        f"head={head}",
+    )
+    return f"Started the mutation run on {head} for everything since {base}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("selection-base", "publish", "start"))
+    parser.add_argument("action", choices=("selection-base", "publish", "start", "start-mutation"))
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--head", required=True)
     parser.add_argument("--before", default="")
+    parser.add_argument("--base", default="")
     args = parser.parse_args(argv)
     if args.action == "start":
         print(start(args.repository, args.head))
+        return 0
+    if args.action == "start-mutation":
+        print(start_mutation(args.repository, args.base, args.head))
         return 0
     if args.action == "publish":
         name, value = "publish", str(publishes(args.repository, args.head)).lower()
