@@ -280,6 +280,8 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_semgrep_floors.py",
         "scripts/ci_stats_seed.py",
         "scripts/ci_test_time_bound.py",
+        "scripts/ci_leg_evidence.py",
+        "tests/ci_leg_evidence.py",
         "scripts/ci_thread_patches.py",
         "scripts/ci_unit_rerun.py",
         "scripts/ci_wiring.py",
