@@ -804,7 +804,7 @@ def _prompt_prod_bypass(payload: dict[str, Any], session_id: str, typed: bool) -
         log("prod_lockdown bypass detection failed", {"error": str(e)})
 
 
-def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.branch_guard import set_branch_signal, set_pr_signal
         from hooks.context.ci_manifesto import (

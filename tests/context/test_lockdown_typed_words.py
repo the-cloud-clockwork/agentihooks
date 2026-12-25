@@ -127,10 +127,10 @@ def test_a_typed_prompt_opens_the_lockdown_on_every_harness(
 @pytest.mark.feature("lockdown-typed-words-only")
 def test_the_typed_lift_still_ends_after_five_minutes(tmp_path: Path) -> None:
     submit("emergency")
-    flag = tmp_path / "prod_bypass" / f"{SESSION}.flag"
-    os.utime(flag, (time.time() - 290,) * 2)
+    flag, now = tmp_path / "prod_bypass" / f"{SESSION}.flag", time.time()
+    os.utime(flag, (now - 290, now - 290))
     assert prod_lockdown.is_bypass_active(SESSION)
-    os.utime(flag, (time.time() - 300,) * 2)
+    os.utime(flag, (now - 300, now - 300))
     assert not prod_lockdown.is_bypass_active(SESSION)
 
 
