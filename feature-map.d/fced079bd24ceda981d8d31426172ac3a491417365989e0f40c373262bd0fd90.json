@@ -1,6 +1,7 @@
 {
   "id": "sonar-dev-checkout-fetches-graded-history",
-  "origin": "inventory",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-checkout-lighter",
   "behaviour": "The Sonar analysis of a dev gate checks out the whole history of the graded commit with every file content, and no other branch or tag. Every other event fetches all branches, since its analysis is compared with a base branch.",
   "seam": "The checkout of the shared sonar step list in the Tests workflow",
   "tests": [
