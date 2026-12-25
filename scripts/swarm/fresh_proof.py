@@ -25,6 +25,7 @@ from typing import Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import (
     bundle_digests,
+    bundle_skill_words,
     direct_fix_wait,
     dispatcher_launch_apart,
     front_door_taken_back,
@@ -844,6 +845,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-doctrine-digested": bundle_digests.digested,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
+    "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
     "changed-tests-one-fetch": _changed_tests_one_fetch,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-ended-rows": fresh_checks.codex_ended_rows,

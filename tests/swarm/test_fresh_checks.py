@@ -2097,10 +2097,12 @@ def test_the_skill_words_check_fails_once_a_bundle_skill_tells_of_review_rounds(
 def test_the_skill_words_check_fails_without_a_bundle_or_a_skill_text(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.feature_checks import bundle_skill_words
+
     state: dict[str, Any] = {}
     monkeypatch.delenv("AGENTIHOOKS_BUNDLE_PATH", raising=False)
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
-    check = fresh_proof.CHECKS["bundle-skill-round-words"]
+    check = bundle_skill_words.free_of_rounds
     assert check() is False
     state["bundle"] = {"path": str(tmp_path)}
     assert check() is False
