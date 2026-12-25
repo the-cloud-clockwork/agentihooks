@@ -95,7 +95,11 @@ git worktree add --detach "$RUNNER_TEMP/grader" "$(git -C "$RUNNER_TEMP/base" re
 git worktree add --detach "$RUNNER_TEMP/grader" "$(git merge-base "$BASE" HEAD)"                 # Semgrep scan, gates and charts jobs
 ```
 
-Each of these jobs checks out with `fetch-depth: 0`, so `origin/dev` and its
+The Tests `type-gate` job, which runs when the lab does not hold the type gate, fetches its grader instead: the pull
+request base sha, or the `base` input of a dispatched run. The gate sets that input to the `dev` revision `main` carries,
+so a change to the type checker is graded by the released checker, never by itself.
+
+Each of the jobs in the table checks out with `fetch-depth: 0`, so `origin/dev` and its
 history are local and no step fetches the grader. A protected rule or grader script
 that lands on `dev` while a run waits for a runner grades the pull request
 from its next push.
