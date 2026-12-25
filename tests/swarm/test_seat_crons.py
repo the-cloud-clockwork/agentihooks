@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import shutil
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -10,7 +11,7 @@ import pytest
 
 from scripts.inbox.seats import SeatRegistry
 from scripts.scheduler import commands
-from scripts.scheduler.lease import Busy, held
+from scripts.scheduler.lease import LEASE_SECONDS, Busy, acquire, held, renew
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import cli, safety_nudge, seat_crons
 from scripts.swarm.store import SwarmError
@@ -367,6 +368,73 @@ def test_ensure_holds_the_seat_crons_lock(env: Env, monkeypatch: pytest.MonkeyPa
             seat_crons.ensure(on, env[0].config(SLUG), Path.home())
         with pytest.raises(Busy):
             seat_crons.cancel(on, SLUG)
+
+
+@pytest.fixture
+def slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The sleeps so far, on a clock that moves only while something sleeps."""
+    sleeps: list[float] = []
+    wall, up = time.time(), time.monotonic()
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    monkeypatch.setattr(time, "time", lambda: wall + sum(sleeps))
+    monkeypatch.setattr(time, "monotonic", lambda: up + sum(sleeps))
+    return sleeps
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+@pytest.mark.parametrize("state", ["running", "stopping"])
+def test_a_join_after_a_master_died_holding_the_lock_ensures_the_seat_crons_once_it_ran_out(
+    env: Env, monkeypatch: pytest.MonkeyPatch, slept: list[float], state: str
+) -> None:
+    created()
+    on = seat_crons.scheduler(SLUG)
+    acquire(on.state, on.name(seat_crons.LOCK))
+    sleep = time.sleep
+
+    def changed(seconds: float) -> None:
+        sleep(seconds)
+        env[0].update(SLUG, state=state)
+
+    monkeypatch.setattr(time, "sleep", changed)
+    join(env, monkeypatch, FRONT)
+
+    assert schedules() == (ALWAYS if state == "running" else [])
+    assert LEASE_SECONDS <= sum(slept) <= LEASE_SECONDS + 1
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+def test_a_join_gives_up_with_a_warning_when_the_lock_stays_held(
+    env: Env, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], slept: list[float]
+) -> None:
+    created()
+    on = seat_crons.scheduler(SLUG)
+    live = acquire(on.state, on.name(seat_crons.LOCK))
+    sleep = time.sleep
+
+    def renewed(seconds: float) -> None:
+        sleep(seconds)
+        renew(on.state, live)
+
+    monkeypatch.setattr(time, "sleep", renewed)
+    join(env, monkeypatch, FRONT)
+
+    assert schedules() == []
+    assert "warning: the master seat crons of sw were not ensured: " in capsys.readouterr().err
+    assert LEASE_SECONDS < sum(slept) <= LEASE_SECONDS + 11
+
+
+@pytest.mark.feature("master-seat-durable-crons")
+def test_a_start_never_waits_for_a_second_try_because_the_tick_runs_it(
+    env: Env, capsys: pytest.CaptureFixture[str], slept: list[float]
+) -> None:
+    created()
+    on = seat_crons.scheduler(SLUG)
+    acquire(on.state, on.name(seat_crons.LOCK))
+
+    assert run(SLUG, "start") == 0
+
+    assert "warning: the master seat crons of sw were not ensured: " in capsys.readouterr().err
+    assert sum(slept) <= seat_crons.WAIT_S + 1
 
 
 @pytest.mark.feature("master-seat-durable-crons")
