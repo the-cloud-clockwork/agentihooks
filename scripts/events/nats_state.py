@@ -1,3 +1,4 @@
+import functools
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -107,7 +108,8 @@ class ScopedStateStore:
     async def _write(self, key: str, value: bytes, last: int) -> int:
         limit = self._root._nc.max_payload - nats_payload.KV_HEADER_BUDGET
         pages = nats_batch.in_streams_account(self._root._js)
-        value = await nats_payload.encode(self._create_chunk, value, limit, nats_payload.scope(key, last), pages)
+        part = functools.partial(self._create_chunk, key)
+        value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), pages)
         try:
             revision = await self._write_raw(key, value, last)
         except APIError as exc:
@@ -136,9 +138,10 @@ class ScopedStateStore:
         )
         return self._revision_base + ack.seq
 
-    async def _create_chunk(self, key: str, value: bytes) -> None:
+    async def _create_chunk(self, owner: str, key: str, value: bytes) -> None:
+        headers = nats_payload.part_headers(owner)
         try:
-            await self._write_raw(key, value, 0)
+            await nats_payload.publish(self._root._js, self._subject(key), value, stream=self._stream, headers=headers)
         except APIError as exc:
             if exc.err_code != 10071:
                 raise

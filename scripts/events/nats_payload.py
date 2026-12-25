@@ -19,6 +19,7 @@ PAGED = b"\x00agentihooks-state-pages:"
 KV_HEADER_BUDGET = 1024
 IDLE = datetime.timedelta(minutes=15)
 STAGED = re.compile(r"_chunks\.([0-9a-f]{32}\.\d+\.[0-9a-f]{32})\.\d+")
+KEY = "AgentiHooks-State-Key"
 
 
 def validate(client: Client, subject: str, data: bytes, headers: dict[str, str] | None = None) -> None:
@@ -63,6 +64,11 @@ def scope(key: str, base: int) -> str:
 
 def owner(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:32]
+
+
+def part_headers(key: str) -> dict[str, str]:
+    """The headers of a stored part of a large value: it is stored once only, and it names the key it belongs to."""
+    return {"Nats-Expected-Last-Subject-Sequence": "0", KEY: key}
 
 
 async def encode(
