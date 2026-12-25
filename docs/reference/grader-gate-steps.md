@@ -70,7 +70,7 @@ The refusal prints this record with the task and the reason left blank; a blank 
 after the release; a new one for a step that still stands, or one whose step came back, is refused too.
 
 The Tests `lint` job and the Proofs `type-gate` run fail on such a loss, with the job, the step and the record to add.
-An error of the check itself, such as a workflow file it cannot read, is named as one, ends with exit code 2 and names
+An error of the check itself, such as a missing or unreadable workflow file, is named as one, ends with exit code 2 and names
 no dropped step. `--report` turns a loss into a warning, for a reading over old commits and for a branch cut while the
 check only reported.
 
