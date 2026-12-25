@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import incidents, ledger_probe
+from scripts.swarm import incidents, lab_capacity, ledger_probe
 from scripts.swarm.ledger_client import LedgerGone, LedgerRefused
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
@@ -50,6 +50,16 @@ class ProbedLedger(FakeLedger):
         if self.notify_error:
             raise self.notify_error
         super().notify(slug, text)
+
+
+class FocusedLedger(ProbedLedger):
+    def __init__(self, clock: Clock) -> None:
+        super().__init__(clock)
+        self.focus: list[dict[str, Any]] = []
+
+    def time_left(self, slug: str, slots: object, ci_minutes: object, **focus: Any) -> None:
+        self.focus.append(focus)
+        super().time_left(slug, slots, ci_minutes)
 
 
 @pytest.fixture
@@ -645,6 +655,16 @@ def test_the_probe_writes_the_inputs_the_time_left_pass_would_send(store, monkey
     ledger = ProbedLedger(clock)
     ledger_probe.observe(store, "sw", ledger, runtime, 1_000, clock=clock, facts=lambda: FACTS)
     assert seen == [("sw", runtime)] and ledger.writes == [(4, 2.5)]
+
+
+@pytest.mark.feature("ledger-stats-lab")
+def test_the_probe_s_write_carries_the_stored_lab_reading_the_page_draws(store: RedisStore) -> None:
+    block = {"url": "http://lab:8800", "at": 5, "capacity": {"classes": {}}, "error": "", "error_at": 0}
+    store.redis.set(store.key("sw", lab_capacity.KEY), json.dumps(block))
+    clock = Clock()
+    ledger = FocusedLedger(clock)
+    observe(store, ledger, clock)
+    assert ledger.focus == [{"lab": block}]
 
 
 def test_the_alert_state_is_kept_under_the_swarm_key(store):
