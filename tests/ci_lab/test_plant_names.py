@@ -65,10 +65,11 @@ def test_the_plan_accepts_every_plant_of_the_catalogue(tmp_path: Path, monkeypat
 
 @pytest.mark.feature("lab-plants-proof-job")
 def test_the_plan_command_runs_with_the_standard_library_alone(tmp_path: Path) -> None:
+    source = ROOT.parent if ROOT.name == "mutants" else ROOT
     output = tmp_path / "output"
     result = subprocess.run(
         [sys.executable, "-S", "-m", "scripts.ci_lab.plant_names"],
-        cwd=ROOT,
+        cwd=source,
         env={"PATH": os.environ["PATH"], "PLANTS": "lint.lint-check", "GITHUB_OUTPUT": str(output)},
         capture_output=True,
         text=True,

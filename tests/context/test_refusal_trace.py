@@ -1,6 +1,10 @@
 """Refusal trace: each refusal a guard makes is recorded once with the guard's name, and counted per guard."""
 
 import json
+import sys
+from itertools import islice
+from traceback import walk_stack
+from types import FrameType, SimpleNamespace
 
 import pytest
 
@@ -125,7 +129,22 @@ def test_the_next_event_is_recorded_again() -> None:
     assert len(_rows()) == 2
 
 
+@pytest.fixture
+def without_trampoline_frames(monkeypatch: pytest.MonkeyPatch) -> None:
+    """In a mutated copy the trampoline adds its own frames below the caller; leave them out of the stack."""
+    if not hasattr(refusal_trace.decision, "__wrapped__"):
+        return
+    trampoline = refusal_trace.decision.__code__.co_filename
+
+    def frame(depth: int) -> FrameType:
+        frames = (found for found, _ in walk_stack(sys._getframe(1)) if found.f_code.co_filename != trampoline)
+        return next(islice(frames, depth, None))
+
+    monkeypatch.setattr(refusal_trace, "sys", SimpleNamespace(_getframe=frame))
+
+
 @pytest.mark.feature("guard-refusal-record")
+@pytest.mark.usefixtures("without_trampoline_frames")
 def test_a_deny_that_leaves_as_a_decision_is_recorded_by_its_caller() -> None:
     _prompt_guard()
     [row] = _rows()
