@@ -11,7 +11,7 @@ from hooks import config
 from scripts import install
 from scripts import master_claude_login as login
 from scripts.profiles import binding, render
-from scripts.routing import login_folder_check
+from scripts.routing import login_folder_check, slot_text
 
 FILES = ("CLAUDE.md", "settings.json", "keybindings.json")
 FOLDERS = ("rules", "commands", "agents", "hooks")
@@ -289,6 +289,27 @@ def test_the_check_prints_the_names_of_a_master_slot_and_no_content(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(master_slot))
     assert login_folder_check.main() == 1
     assert capsys.readouterr().out == "CLAUDE.md\n"
+
+
+@pytest.mark.feature("login-folder-current")
+def test_a_refresh_swaps_the_named_entries_whatever_kind_they_are_and_leaves_the_rest(tmp_path: Path) -> None:
+    home, source = _source(tmp_path / "home"), _source(tmp_path / "source")
+    for name in ("agents", "keybindings.json"):
+        (source / name).rename(tmp_path / name)
+        (source / name).symlink_to(tmp_path / name)
+    (home / "rules" / "one" / "text.md").write_text("old")
+    shutil.rmtree(home / "commands")
+    (home / "commands").symlink_to(tmp_path / "gone")
+    (source / "CLAUDE.md").unlink()
+    (home / "skills" / "one" / "text.md").write_text("own")
+    swapped = ["CLAUDE.md", "keybindings.json", "rules", "commands", "agents", "themes"]
+    (tmp_path / "staging").mkdir()
+    slot_text.refresh(home, source, tmp_path / "staging", swapped)
+    assert slot_text.stale(home, source) == ["skills/one"]
+    assert not (home / "CLAUDE.md").exists()
+    assert (home / "agents").readlink() == tmp_path / "agents"
+    assert not (home / "commands").is_symlink()
+    assert not (tmp_path / "staging").exists()
 
 
 @pytest.mark.feature("login-folder-current")

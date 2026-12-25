@@ -18,6 +18,7 @@
     "tests/routing/test_login_folder_check.py::test_a_master_slot_whose_render_is_gone_is_named",
     "tests/routing/test_login_folder_check.py::test_a_master_slot_with_no_profile_is_held_against_the_main_folder",
     "tests/routing/test_login_folder_check.py::test_a_master_slot_with_the_text_of_its_render_passes",
+    "tests/routing/test_login_folder_check.py::test_a_refresh_swaps_the_named_entries_whatever_kind_they_are_and_leaves_the_rest",
     "tests/routing/test_login_folder_check.py::test_a_session_in_the_slot_folder_of_another_agent_is_named",
     "tests/routing/test_login_folder_check.py::test_a_session_outside_the_slot_folders_has_nothing_to_differ",
     "tests/routing/test_login_folder_check.py::test_a_skill_added_to_the_source_after_the_launch_is_named",
