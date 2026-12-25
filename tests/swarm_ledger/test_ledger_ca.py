@@ -49,6 +49,20 @@ def test_install_writes_the_certificate_from_openbao(tmp_path, cert):
     assert seen == [(SECRET_URL, "bao", openbao_kv.TIMEOUT_S)]
 
 
+@pytest.mark.feature("fleet-reinstall-sweep")
+def test_install_keeps_the_system_roots_a_hive_holds_beside_the_certificate(
+    tmp_path: Path, cert: tuple[str, str]
+) -> None:
+    pem = Path(cert[0]).read_text()
+    held = f"system roots\n{pem.strip()}\n"
+    (tmp_path / "ledger-ca.pem").write_text(held)
+
+    said = ledger_ca.install(bao(tmp_path), opener({"data": {"data": {"ca.crt": pem}}}, []))
+
+    assert said == f"ledger CA: {tmp_path / 'ledger-ca.pem'}"
+    assert (tmp_path / "ledger-ca.pem").read_text() == held
+
+
 def test_install_creates_the_agentihooks_home(tmp_path, cert):
     home = tmp_path / "fresh" / "home"
     answer = {"data": {"data": {"ca.crt": Path(cert[0]).read_text()}}}
