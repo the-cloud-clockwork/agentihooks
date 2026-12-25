@@ -272,7 +272,7 @@ def talked_to(session: Session, proc: Path = Path("/proc")) -> str:
     from scripts.swarm import naming, operator_grace
     from scripts.swarm.store import MASTER
 
-    environ = dict(zip(IDENTITY, agent_environ(session.process.pid, IDENTITY, proc), strict=False))
+    environ: dict[str, str] = dict(zip(IDENTITY, agent_environ(session.process.pid, IDENTITY, proc), strict=False))
     if grace.holds(member.find(environ)):
         return session.name or MASTER
     slug, name = master_coding.bound(session.session_id, environ)
