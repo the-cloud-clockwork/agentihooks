@@ -781,7 +781,10 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
             {"cool_off_seconds": module.DEFAULT_COOL_OFF_SECONDS, "hive": module.Hive()},
         )
     elif action == "release":
-        expected = ((*defaults, "", ""), {"start_probe_seconds": module.DEFAULT_START_PROBE_SECONDS})
+        expected = (
+            (*defaults, "", ""),
+            {"start_probe_seconds": module.DEFAULT_START_PROBE_SECONDS, "serving_wait_seconds": 0},
+        )
     elif action == "abandon":
         expected = ((*defaults, module.Hive()), {})
     else:
@@ -808,6 +811,8 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
             "60",
             "--start-probe-seconds",
             "30",
+            "--serving-wait-seconds",
+            "90",
         ],
     )
     module.main()
@@ -815,7 +820,7 @@ def test_hook_cli_defaults_and_overrides_reach_the_protocol(monkeypatch: pytest.
     if action == "acquire":
         expected = (override, {"cool_off_seconds": 60, "hive": module.Hive("workers", workers="one,two")})
     elif action == "release":
-        expected = ((*override, "workers", "one,two"), {"start_probe_seconds": 30})
+        expected = ((*override, "workers", "one,two"), {"start_probe_seconds": 30, "serving_wait_seconds": 90})
     elif action == "abandon":
         expected = ((*override, module.Hive("workers", workers="one,two")), {})
     else:
@@ -1247,3 +1252,96 @@ def test_the_acquire_hook_reads_its_lease_length_from_its_arguments(monkeypatch:
     monkeypatch.setattr(sys, "argv", ["rollout", "acquire", "--deployment", MEMBERS, "--lease-seconds", "5400"])
     module.main()
     assert calls == [module.Hive(workers=MEMBERS, lease_seconds=5400)]
+
+
+class Draining(Cluster):
+    """A hive whose old worker drains until serves_at, the moment its new worker serves."""
+
+    def __init__(self, clock: Clock, serves_at: float) -> None:
+        super().__init__()
+        self.clock, self.serves_at = clock, serves_at
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        self.healthy = self.clock.now >= self.serves_at
+        return super().request(method, path, body)
+
+
+def release_hook(monkeypatch: pytest.MonkeyPatch, module: ModuleType, cluster: Cluster, wait: int) -> None:
+    """Run the release Job's command once, as the chart writes it."""
+    import sys
+
+    monkeypatch.setattr(module, "Kubernetes", lambda: cluster)
+    arguments = ["--namespace", "default", "--name", "shared", "--owner", "first", "--hive-namespace", "hive"]
+    probe = ["--deployment", "own", "--start-probe-seconds", "120", "--serving-wait-seconds", str(wait)]
+    monkeypatch.setattr(sys, "argv", ["rollout", "release", *arguments, *probe])
+    module.main()
+
+
+@pytest.mark.feature("hive-release-waits-for-the-drain")
+def test_a_release_started_in_the_drain_waits_for_the_new_worker_and_frees_the_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    clock = clocked(monkeypatch, module)
+    cluster = Draining(clock, clock.now + 1230 + 85)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    release_hook(monkeypatch, module, cluster, 2100)
+    assert clock.sleeps == [5] * (263 + 24)
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert cluster.lease["metadata"]["annotations"] == {module.HEALTHY_ANNOTATION: "2435.0"}
+
+
+@pytest.mark.feature("hive-release-waits-for-the-drain")
+@pytest.mark.parametrize("wait", [7, 2100])
+def test_a_worker_that_never_serves_ends_the_wait_at_its_limit_and_keeps_the_lease(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], wait: int
+) -> None:
+    module = rollout()
+    clock = clocked(monkeypatch, module)
+    cluster = Draining(clock, float("inf"))
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    with pytest.raises(SystemExit) as stopped:
+        release_hook(monkeypatch, module, cluster, wait)
+    assert stopped.value.code == module.NEVER_SERVED_EXIT == 75
+    assert "replacement hive is not serving; rollout ownership retained" in capsys.readouterr().out
+    assert clock.now == 1000 + wait
+    module.abandon(cluster, "default", "shared", "first")
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+
+
+@pytest.mark.feature("hive-release-waits-for-the-drain")
+def test_a_worker_that_restarts_after_the_wait_still_keeps_the_lease_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = rollout()
+    clock = clocked(monkeypatch, module)
+    cluster = Draining(clock, clock.now + 600)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    cluster.pod_reads = [[pod("worker-a")], [pod("worker-a", restarts=1)]]
+    with pytest.raises(module.ProbeFailed, match=PROBE_FAILED):
+        release_hook(monkeypatch, module, cluster, 2100)
+    assert cluster.lease["spec"]["holderIdentity"] == "first"
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == module.START_PROBE_FAILED_MARK
+
+
+@pytest.mark.feature("hive-release-waits-for-the-drain")
+def test_a_refused_read_in_the_wait_fails_the_try_so_the_job_can_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = rollout()
+    clock = clocked(monkeypatch, module)
+    cluster = Draining(clock, clock.now + 600)
+    module.acquire(cluster, "default", "shared", "first", timeout=0)
+    answered = cluster.request
+
+    def refused(method: str, path: str, body: Any = None) -> Any:
+        if "deployments" in path and clock.now == 1300:
+            raise RuntimeError("Kubernetes refused rollout request: 500")
+        return answered(method, path, body)
+
+    monkeypatch.setattr(cluster, "request", refused)
+    with pytest.raises(RuntimeError, match="^Kubernetes refused rollout request: 500$"):
+        release_hook(monkeypatch, module, cluster, 2100)
+    assert cluster.lease["metadata"]["annotations"][module.RELEASE_FAILED_ANNOTATION] == "1"
+    clock.now += 10
+    release_hook(monkeypatch, module, cluster, 2100)
+    assert cluster.lease["spec"]["holderIdentity"] == ""
