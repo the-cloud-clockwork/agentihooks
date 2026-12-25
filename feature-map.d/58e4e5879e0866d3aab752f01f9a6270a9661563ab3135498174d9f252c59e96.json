@@ -8,6 +8,7 @@
     "tests/routing/test_live_master_reservation.py::test_one_failed_look_up_orders_no_worker_away",
     "tests/routing/test_live_master_reservation.py::test_two_minutes_without_an_answer_order_a_worker_away",
     "tests/routing/test_live_master_reservation.py::test_a_masters_account_orders_a_worker_away_at_once_and_still_after_a_failed_look_up",
+    "tests/routing/test_live_master_reservation.py::test_the_account_of_a_master_in_slot_two_orders_a_worker_away_at_once",
     "tests/routing/test_live_master_reservation.py::test_an_answer_starts_the_two_minutes_again",
     "tests/routing/test_live_master_reservation.py::test_each_session_has_its_own_two_minutes",
     "tests/routing/test_live_master_reservation.py::test_an_account_only_the_last_answer_named_stays_held_through_the_silence",

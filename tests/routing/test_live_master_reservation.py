@@ -1,4 +1,6 @@
+import os
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -318,6 +320,27 @@ def test_a_masters_account_orders_a_worker_away_at_once_and_still_after_a_failed
     seat.silent()
     assert seat.ordered(after=1)
     assert seat.ordered(after=600)
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_the_account_of_a_master_in_slot_two_orders_a_worker_away_at_once(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context import account_sessions
+    from scripts.routing import place
+    from scripts.routing.settings import FileSettings
+
+    monkeypatch.setattr(place, "_client", lambda environ: None)
+    monkeypatch.setattr(account_sessions, "session_account", lambda pid: "second")
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+    declared = FileSettings(tmp_path / "routing-settings.json")
+    declared.set("master-account-claude", "first", "operator", 1.0)
+    declared.set("master-account-claude-2", "second", "operator", 1.0)
+    assert master_account.load(os.environ)["claude"].slug == "first"
+    seat.master_on("second")
+    assert seat.ordered()
+    seat.silent()
+    assert seat.ordered(after=1)
 
 
 @pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
