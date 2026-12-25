@@ -9,12 +9,12 @@ from typing import Any
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import InboxStore, now_ms
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import CallableSlot, InboxSlot
 from scripts.swarm import seat_crons
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 
@@ -276,3 +276,62 @@ def test_ensure_writes_the_swarm_document(monkeypatch: pytest.MonkeyPatch, tmp_p
     assert found == ["17 * * * *", "19,49 * * * *"]
     assert commands.entries(host, "cron") == []
     assert host.document()["seat_docs"] == {SLUG: True}
+
+
+def _slave(store: RedisStore, name: str, at: int) -> None:
+    store.put_agent(SLUG, AgentRecord(name, "slave", "slave", seat="slave@sw", state="working"))
+    store.seats.occupy("slave@sw", name, at)
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("taken", [False, True])
+@pytest.mark.parametrize("seat", [SEAT, "slave@sw"])
+def test_a_seat_keeps_one_open_item_per_cron(seat: str, taken: bool) -> None:
+    redis, store, _ = _world()
+    _slave(store, "sw-slave-1", 1)
+    swarm, inbox = seat_crons.document(store, SLUG), InboxStore(redis)
+    owner = seat_crons.SAFETY_OWNER if seat == SEAT else seat_crons.OWNER
+    made = [
+        commands.add_cron(swarm, owner, InboxSlot(seat), text, expression=EVERY_TEN, now=T0)
+        for text in ("email check", "resource check")
+    ]
+    due = made[0]["due"]
+    by_hand = inbox.send("master@323133-1692", seat, "email check")
+    seat_crons.fire(store, SLUG, due)
+    first = [item for item in inbox.open_items(seat) if item.id != by_hand.id]
+    if taken:
+        for item in first:
+            inbox.deliver(item.id, "sw-slave-1")
+
+    seat_crons.fire(store, SLUG, due + 600)
+    seat_crons.fire(store, SLUG, due + 1200)
+
+    left = [item for item in inbox.open_items(seat) if item.id != by_hand.id]
+    assert sorted(item.text for item in left) == ["email check", "resource check"]
+    assert not {item.id for item in left} & {item.id for item in first}
+    assert inbox.get(by_hand.id).state == "pending"
+    assert {inbox.get(item.id).state for item in first} == {"done"}
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_the_next_slave_gets_the_email_check_that_follows_a_hand_over() -> None:
+    from scripts.inbox import exits
+
+    redis, store, _ = _world()
+    _slave(store, "sw-slave-1", 1)
+    swarm, inbox = seat_crons.document(store, SLUG), InboxStore(redis)
+    text = "Progress email due check (seat cron)"
+    due = commands.add_cron(swarm, seat_crons.OWNER, InboxSlot("slave@sw"), text, expression=EVERY_TEN, now=T0)["due"]
+    for turn in range(5):
+        seat_crons.fire(store, SLUG, due + 600 * turn)
+    asked = inbox.send("engineer@323133-28063", "slave@sw", "please close my task")
+
+    store.drop_agent(SLUG, "sw-slave-1")
+    exits.settle(inbox, "sw-slave-1", "", "handed off")
+    _slave(store, "sw-slave-2", now_ms())
+    exits.sweep(inbox, SLUG, store, dict)
+    assert [item.id for item in inbox.pending_mail("sw-slave-2")] == [asked.id]
+
+    seat_crons.fire(store, SLUG, due + 3000)
+    exits.sweep(inbox, SLUG, store, dict)
+    assert sorted(item.text for item in inbox.pending_mail("sw-slave-2")) == [text, "please close my task"]

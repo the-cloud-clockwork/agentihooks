@@ -1370,3 +1370,84 @@ def test_the_registered_check_fails_once_a_slave_stop_withdraws_its_seat_mail(mo
     assert slave_seat_mail._settled("stopped") == ([], 1)
     monkeypatch.setattr(exits, "_next_slave_seat", lambda inbox, name: "")
     assert fresh_proof._observe("slave-seat-mail-kept") is False
+
+
+WORK = (
+    ("engineer@323133-28063", ""),
+    ("ci@323133-15991", ""),
+    ("master@323133-1692", ""),
+    ("operator", ""),
+    ("swarm", "sw:event:tasks/t1:4"),
+)
+
+
+def pile_up(redis: Any, rounds: int) -> tuple[list[str], list[str]]:
+    """The ids of the work mail and of the repeating notices one slave seat holds after some rounds."""
+    from scripts.swarm import ledger_events, master_loop, seat_crons
+
+    inbox, crons = InboxStore(redis), InboxStore(redis, scheduler_cron=True)
+    work = [inbox.send(sender, SLAVE_SEAT, f"please answer {sender}", ref=ref).id for sender, ref in WORK]
+    doc: dict[str, Any] = {"tasks": [], "_meta": {"rev": 1, "events": []}}
+    for turn in range(rounds):
+        crons.send(seat_crons.OWNER, SLAVE_SEAT, f"Resource check (seat cron) {turn}")
+        inbox.send("tick@sw", SLAVE_SEAT, "the duties of the master loop", ref=master_loop.ref("sw", str(turn)))
+        inbox.send("swarm", SLAVE_SEAT, "an agent finished its task", fyi=True)
+        shown = [{"id": f"stall/{n}", "kind": "stale claim", "subject": "t1", "summary": ""} for n in range(turn + 1)]
+        assert ledger_events.findings_pass(inbox, RedisStore(redis), "sw", shown, doc)
+    notices = [item.id for item in inbox.open_items(SLAVE_SEAT) if item.id not in work]
+    assert len(notices) == 4 * rounds
+    return work, notices
+
+
+@pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("way", ["settle", "drop", "retire"])
+@pytest.mark.parametrize("taken", [False, True])
+def test_the_next_slave_gets_the_mail_that_needs_an_answer_and_none_of_the_pile(
+    redis: Any, way: str, taken: bool
+) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    slave = slave_seated(store)
+    work, notices = pile_up(redis, 5)
+    if taken:
+        for item in work + [notice for notice in notices if not inbox.get(notice).fyi]:
+            inbox.deliver(item, slave.name)
+    slave_leaves(store, inbox, slave, way)
+    assert sorted(item.id for item in inbox.open_items(SLAVE_SEAT)) == sorted(work)
+    following = slave_seated(store)
+    exits.sweep(inbox, "sw", store, dict)
+    assert sorted(item.id for item in inbox.pending_mail(following.name)) == sorted(work)
+    assert {inbox.get(notice).state for notice in notices} == {"done"}
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live_one(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox import store as inbox_store
+
+    inbox, crons, store = InboxStore(redis), InboxStore(redis, scheduler_cron=True), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    gone = slave_seated(store)
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: 5)
+    old = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    store.drop_agent("sw", gone.name)
+    live = store.next_name("sw", "slave")
+    store.put_agent("sw", AgentRecord(live, "slave", "slave", seat=SLAVE_SEAT, state="working"))
+    store.seats.occupy(SLAVE_SEAT, live, 10)
+    monkeypatch.setattr(inbox_store, "now_ms", lambda: 20)
+    fresh = crons.send("seat crons", SLAVE_SEAT, "email due check")
+    exits.sweep(inbox, "sw", store, dict)
+    assert (inbox.get(old.id).state, inbox.get(fresh.id).state) == ("done", "pending")
+    assert [item.id for item in inbox.pending_mail(live)] == [fresh.id]
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_a_cron_item_at_a_lane_seat_still_waits_for_its_next_occupant(redis: Any) -> None:
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
+    item = InboxStore(redis, scheduler_cron=True).send("sender", "eng-1@sw", "check the run")
+    inbox.deliver(item.id, "sw-eng-1")
+    exits.settle(inbox, "sw-eng-1", "eng-1@sw", "handed off")
+    assert (inbox.get(item.id).state, inbox.get(item.id).address) == ("pending", "eng-1@sw")
