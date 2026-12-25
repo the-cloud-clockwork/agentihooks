@@ -4,15 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 run="compose-task-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 owned="label=com.docker.compose.project=$run"
-export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-28765}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-26379}"
-SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
-export SWARM_REDIS_PASSWORD
+export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-28765}"
 cleanup() {
   docker compose down --volumes >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
 build=(--build)
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
@@ -21,11 +18,11 @@ if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
 else
   bash scripts/packaging/pull-runtime-image.sh ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev
 fi
-if ! docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 redis nats swarm; then
+if ! docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 nats swarm; then
   docker compose logs >&2
   exit 1
 fi
-printf 'stack up: redis, nats and swarm healthy in project %s\n' "$run"
+printf 'stack up: nats and swarm healthy in project %s\n' "$run"
 
 export SLUG="compose-task" LEDGER_HOST="127.0.0.1"
 started="$(docker compose exec -T -e SLUG -e LEDGER_HOST swarm python - <<'PY'
@@ -53,7 +50,7 @@ store, slug, hive = connect(), os.environ["SLUG"], "compose-task-hive"
 create(slug, {"title": "Compose task proof", "phases": [{"title": "Run one task to done"}],
               "tasks": [{"title": "Report the stack is up", "phase": "p1", "lane": "eng", "description": (
                   "The stand in agent reports that the compose stack is up: it runs the swarm done command with the "
-                  "docker compose command it ran and the healthy redis, nats and swarm services it saw as its proof. "
+                  "docker compose command it ran and the healthy nats and swarm services it saw as its proof. "
                   "Done when the hub settles this task to done, its claim released and its execution finished.")}]},
        "swarm")
 store.create(SwarmConfig(slug, "/data", 1, 1))
@@ -101,8 +98,8 @@ class Tasks:
 class StandIn:
     def spawn(self, request):
         subprocess.run(
-            ["agentihooks", "swarm", slug, "done", "--command", "docker compose up redis nats swarm",
-             "--output", "redis, nats and swarm healthy"],
+            ["agentihooks", "swarm", slug, "done", "--command", "docker compose up nats swarm",
+             "--output", "nats and swarm healthy"],
             env={**os.environ, "AGENTIHOOKS_AGENT_NAME": request.name}, check=True, stdout=sys.stderr,
         )
         return Outcome("spawn", Status.OK, "compose-task", SimpleNamespace(pane_id="stand-in", harness="claude", account="", launched_at=0))

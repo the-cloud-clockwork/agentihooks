@@ -11,7 +11,6 @@ rules:
       dedicated step that owns that budget.
     paths:
       include:
-        - /scripts/swarm/fleet_red.py
         - /scripts/tick/steps/claims.py
         - claim-view-live-network-read-on-cache-miss.py
     pattern: |

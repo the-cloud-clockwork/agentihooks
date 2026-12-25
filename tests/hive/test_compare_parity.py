@@ -313,6 +313,67 @@ def test_no_swarm_or_placement_means_no_required_clones(
     assert PERSONAL not in capsys.readouterr().out
 
 
+@pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_listed_repository_a_hive_lacks_is_named_and_returns_one(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import repositories
+
+    listed = repositories.Repository("listed", "https://github.com/Owner/Listed.git", "dev")
+    monkeypatch.setattr(repositories, "listed", lambda: [listed])
+    base = publish_host(redis, tmp_path, "root", monkeypatch, ["github.com/owner/listed", PERSONAL], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 1
+    output = capsys.readouterr().out
+    assert "  repos missing github.com/owner/listed\n" in output
+    assert PERSONAL not in output
+    assert base["repos"] == ["github.com/owner/listed"]
+
+
+@pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_folder_without_a_remote_is_named_and_is_no_difference(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folders = tmp_path / "folders"
+    for name, config_text in (("local-only", "[core]\n"), ("served", f'[remote "origin"]\n\turl = {PERSONAL}\n')):
+        git = folders / name / ".git"
+        git.mkdir(parents=True)
+        (git / "HEAD").write_text("ref: refs/heads/dev\n")
+        (git / "config").write_text(config_text)
+    (folders / "no-checkout" / ".git").mkdir(parents=True)
+    paths = [str(path) for path in sorted(folders.iterdir())]
+    base = publish_host(redis, tmp_path, "root", monkeypatch, paths, {})
+    member = publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert base["no_remote"] == ["local-only"]
+    assert "no_remote" not in member
+    assert str(tmp_path) not in json.dumps(base["repos"] + base["no_remote"])
+    assert compare(redis, monkeypatch) == 0
+    output = capsys.readouterr().out
+    assert "member\tequal\t" in output
+    assert "  root info no remote local-only\n" in output
+    assert "served" not in output
+
+
+@pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_listed_repository_that_is_gone_is_a_known_difference_and_not_missing(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import repositories
+
+    lost = repositories.Repository("lost", "https://github.com/owner/lost.git", "dev", gone=True)
+    monkeypatch.setattr(repositories, "listed", lambda: [lost])
+    git = tmp_path / "folders" / "lost" / ".git"
+    git.mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/dev\n")
+    (git / "config").write_text('[remote "origin"]\n\turl = https://github.com/owner/lost.git\n')
+    publish_host(redis, tmp_path, "root", monkeypatch, [str(git.parent), "github.com/owner/lost"], {})
+    publish_host(redis, tmp_path, "member", monkeypatch, [], {})
+    assert compare(redis, monkeypatch) == 0
+    output = capsys.readouterr().out
+    assert "  root info no remote lost\n" in output
+    assert "repos missing" not in output
+
+
 @pytest.mark.feature("hive-compare-like-for-like")
 def test_runtime_service_names_do_not_become_shared_settings(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

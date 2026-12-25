@@ -1,0 +1,11 @@
+{
+  "id": "operator-behavior-words",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-behavior-words-back",
+  "behaviour": "A fresh session check, operator-behavior-words, passes when the operator rules a session has loaded say that operator and master panes stay unchanged, that the first sentence of his input is context, that a topic jump keeps the threads, that his 2 cents ask for an honest opinion and not a summary, that Grafana stands beside OTel, and that an unsure swarm agent asks its master and goes on while the question expert answers for him. It fails once one of them is shortened away, and without a rule or a home.",
+  "seam": "fresh_proof.CHECKS over the doctrine of the home named by the session's config folder",
+  "tests": [
+    "tests/test_operator_words_check.py::test_the_check_fails_once_a_line_of_the_loaded_behavior_rule_lost_its_meaning",
+    "tests/test_operator_words_check.py::test_the_check_fails_on_the_short_swarm_line_and_without_the_rules_or_a_home"
+  ]
+}

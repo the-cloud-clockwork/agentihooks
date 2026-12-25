@@ -2,7 +2,7 @@
   "id": "fable-launch-boundaries",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-fable-limit",
-  "behaviour": "Every Claude launch boundary replaces unavailable Fable with the configured swarm default and reports its reset once. Other models read no Fable quota.",
+  "behaviour": "Every Claude launch boundary but an expert's replaces unavailable Fable with the configured swarm default, reports its reset once and names the swap in its route report. Other models read no Fable quota.",
   "seam": "final Claude launch arguments",
   "tests": [
     "tests/test_fable_launch_routes.py::test_swarm_fallback_survives_separate_and_unavailable_settings",

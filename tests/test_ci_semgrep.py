@@ -46,7 +46,7 @@ def test_scan_keeps_the_reusable_workflow_steps() -> None:
     assert steps[0] == {
         "uses": "actions/checkout@v4",
         "env": {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "60"},
-        "with": {"ref": "${{ github.sha }}", "fetch-depth": 0, "filter": "blob:none"},
+        "with": {"ref": "${{ github.event.inputs.head || github.sha }}", "fetch-depth": 0, "filter": "blob:none"},
     }
     assert _jobs()["gates"]["steps"][0] == _jobs()["charts"]["steps"][0] == steps[0]
     assert steps[1] == {"name": "Set up Python", "uses": "actions/setup-python@v5", "with": {"python-version": "3.12"}}
@@ -123,6 +123,15 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     }
     parallel = _mode("parallel")
     assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
+def test_each_strict_scan_runs_on_a_runner_of_its_own_and_neither_cancels_the_other() -> None:
+    """At 11:15 UTC on 25 December both scans shared four CPUs of a slow runner in run 51772223465: the own rules
+    took 294.6 s and the scan for new findings reached its 300 s limit without a finding."""
+    scan = _jobs()["scan"]
+    assert scan["strategy"] == {"fail-fast": False, "matrix": {"scan": ["own", "baseline"]}}
+    assert scan["steps"][-1]["env"]["MODES"] == "${{ matrix.scan }}"
 
 
 @pytest.mark.feature("semgrep-scan-timeout-covers-setup")
@@ -550,7 +559,6 @@ def test_source_control_rule_covers_swarm_calls_and_uses_explicit_exceptions() -
     assert "/scripts/swarm/ready.py" not in allowed
     assert "/scripts/swarm/ledger_host.py" not in allowed
     assert "/scripts/swarm/health/checks.py" not in allowed
-    assert "/scripts/swarm/fleet_red.py" not in allowed
     assert "/scripts/swarm/cli.py" not in allowed
     assert "/scripts/swarm/ci_speed.py" not in allowed
     assert "/scripts/swarm/run_wait.py" not in allowed
@@ -763,7 +771,7 @@ if [[ "$(wc -l < "$STUBS/calls")" == 1 ]]; then
   printf '%s' "$FIRST_REPORT" > "$report"
   exit "$FIRST_EXIT"
 fi
-printf '%s' '{"results": [], "errors": []}' > "$report"
+printf '%s' '{"results": [], "errors": [], "paths": {"scanned": ["a.py"]}}' > "$report"
 """
 TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
 

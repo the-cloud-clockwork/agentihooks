@@ -13,7 +13,7 @@ import re
 import sys
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
@@ -189,6 +189,7 @@ def _deliver(payload: bytes) -> str:
 
 
 _counts: RequestCounts | None = None
+CALLS: Counter[int] = Counter()
 
 
 def start() -> None:
@@ -204,7 +205,9 @@ def attach(client: Any) -> None:
 
 
 def called() -> None:
-    """Name the function that calls the bus for the coroutine it is about to run there."""
+    """Count a call of this thread, and name the function that calls the bus for the coroutine it is about to run
+    there."""
+    CALLS[threading.get_ident()] += 1
     if _counts is not None:
         CALLER.set(callers(inspect.currentframe()))
         if time.time() - _counts.since >= EVERY_S:

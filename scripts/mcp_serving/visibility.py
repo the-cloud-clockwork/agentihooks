@@ -14,7 +14,7 @@ from fastmcp.server.transforms import Transform, Visibility
 from fastmcp.utilities.components import FastMCPComponent
 from mcp.types import ToolAnnotations
 
-from hooks.mcp._library import UNREADABLE, caller_home
+from hooks.mcp._library import UNREADABLE, Home, caller_home
 
 if TYPE_CHECKING:
     from fastmcp.prompts import Prompt
@@ -31,17 +31,27 @@ HIDDEN = Visibility(False, match_all=True)
 Shown = TypeVar("Shown", bound=FastMCPComponent)
 
 
+async def _home() -> Home | None:
+    try:
+        return await caller_home()
+    except UNREADABLE:
+        return None
+
+
 async def allowed(component: FastMCPComponent) -> bool:
     """Whether the current caller may see the component; one that names no home sees untagged components only."""
     roles = {tag.removeprefix(ROLE) for tag in component.tags if tag.startswith(ROLE)}
     connectors = {tag.removeprefix(CONNECTOR) for tag in component.tags if tag.startswith(CONNECTOR)}
     if not roles and not connectors:
         return True
-    try:
-        home = await caller_home()
-    except UNREADABLE:
-        return False
+    home = await _home()
     return home is not None and (not roles or home.role in roles) and connectors <= home.connectors
+
+
+async def names_connector(name: str) -> bool:
+    """Whether the current caller's home names this connector."""
+    home = await _home()
+    return home is not None and name in home.connectors
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:

@@ -13,7 +13,6 @@ from scripts.swarm import (
     change_class,
     delivery_week,
     readiness,
-    release_wait,
 )
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -24,8 +23,6 @@ from tests.swarm.test_readiness import doc, task
 SLUG = "sw"
 RUNNING_FIELDS = ("state", "claimed_by", "awaiting", "done", "territory", "branch", "branch_repo", "pr_url")
 WAITING_FIELDS = (
-    "after_release",
-    "applied_at",
     "awaiting",
     "branch",
     "claimed_by",
@@ -47,8 +44,6 @@ WAITING_FIELDS = (
     "workstation",
 )
 RELATED_FIELDS = (
-    "after_release",
-    "applied_at",
     "awaiting",
     "branch",
     "branch_repo",
@@ -185,7 +180,7 @@ def oversized(task_id: str, **fields: Any) -> dict[str, Any]:
 
 @pytest.mark.feature("hub-admission-running-fields")
 def test_running_rows_over_the_reply_cap_still_give_the_admission_its_view(narrow: SimpleNamespace) -> None:
-    narrow.found["tasks"] += [oversized("c1", kind="ops", applied_at=5, **RUNNING_ROW), oversized("c2", state="pr")]
+    narrow.found["tasks"] += [oversized("c1", kind="ops", **RUNNING_ROW), oversized("c2", state="pr")]
 
     view = narrow.view.task(SLUG, "t8", marks()[1])
 
@@ -198,17 +193,17 @@ def test_running_rows_over_the_reply_cap_still_give_the_admission_its_view(narro
 def test_a_running_group_member_keeps_what_its_readers_take(narrow: SimpleNamespace) -> None:
     narrow.found["tasks"] += [
         task("g0", group_members=["g1"]),
-        task("g1", state="claimed", description="member work", kind="ops", applied_at=7, territory=["scripts/hub"]),
+        task("g1", state="claimed", description="member work", kind="ops", rank="high", territory=["scripts/hub"]),
     ]
 
     row = narrow.view.task(SLUG, "g0", marks()[1]).rows["g1"]
 
-    assert {key: row[key] for key in ("title", "description", "phase", "kind", "applied_at", "territory")} == {
+    assert {key: row[key] for key in ("title", "description", "phase", "kind", "rank", "territory")} == {
         "title": "title g1",
         "description": "member work",
         "phase": "p1",
         "kind": "ops",
-        "applied_at": 7,
+        "rank": "high",
         "territory": ["scripts/hub"],
     }
 
@@ -369,24 +364,6 @@ def test_many_waiting_root_tasks_cost_one_claim_gate_read(narrow: SimpleNamespac
 
 
 @pytest.mark.feature("root-slot-count-one-gate-read")
-def test_a_root_task_the_claim_gate_holds_asks_github_for_no_release_tags(
-    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    asked: list[SwarmConfig] = []
-    monkeypatch.setattr(release_wait, "tags", lambda config: asked.append(config) or ["v1.0.0"])
-    root_only_tasks(narrow)
-    held = next(row for row in narrow.found["tasks"] if row["id"] == "w3")
-    held["after_release"] = "v1.0.0"
-
-    assert narrow.view.waiting(SLUG, lambda: []) == 2
-    assert asked == []
-
-    narrow.found["tasks"].append(task("w5", hive="root", after_release="v1.0.0"))
-    assert narrow.view.waiting(SLUG, lambda: []) == 2
-    assert len(asked) == 1
-
-
-@pytest.mark.feature("root-slot-count-one-gate-read")
 def test_the_store_is_asked_who_holds_only_the_root_tasks_that_could_start(
     narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -472,34 +449,10 @@ def test_a_finished_agent_leaves_its_task_unclaimed(narrow: SimpleNamespace, mon
 
 
 @pytest.mark.feature("hub-admission-narrow-read")
-@pytest.mark.parametrize("denied", ["", "state", "released", "applied", "unshared"])
-def test_the_admits_gate_needs_a_running_swarm_and_every_wait_clear(
-    narrow: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, denied: str
-) -> None:
-    seen: list[tuple[str, Any]] = []
-
-    def gate(name: str) -> Any:
-        def check(task: dict[str, Any]) -> bool:
-            seen.append((name, task["id"]))
-            return denied != name
-
-        return check
-
-    def released(config: SwarmConfig) -> Any:
-        seen.append(("release config", config.slug))
-        return gate("released")
-
-    def applied(config: SwarmConfig, rows: dict[str, Any]) -> Any:
-        seen.append(("apply rows", sorted(rows)))
-        return gate("applied")
-
-    monkeypatch.setattr(admission_view.release_wait, "checker", released)
-    monkeypatch.setattr(admission_view.apply_wait, "checker", applied)
-    monkeypatch.setattr(admission_view.fleet_red, "checker", lambda reader: gate("unshared"))
+@pytest.mark.parametrize("denied", ["", "state"])
+def test_the_admits_gate_needs_a_running_swarm(narrow: SimpleNamespace, denied: str) -> None:
     config = replace(narrow.store.config(SLUG), state="paused" if denied == "state" else "running")
 
     admits = admission_view.admits(narrow.store, SLUG, config, {"t1": {"id": "t1"}})
 
     assert admits({"id": "t1"}) is (denied == "")
-    assert ("release config", SLUG) in seen
-    assert ("apply rows", ["t1"]) in seen

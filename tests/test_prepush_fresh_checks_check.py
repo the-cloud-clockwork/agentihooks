@@ -1,0 +1,28 @@
+from unittest.mock import patch
+
+import pytest
+
+from scripts import ci_prepush
+from scripts.ci_prepush import fresh_checks_proof
+from scripts.feature_checks import prepush_fresh_checks
+from scripts.swarm import fresh_proof
+
+pytestmark = pytest.mark.unit
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_the_check_fails_once_no_or_every_push_is_asked_and_no_or_every_landing_is_told() -> None:
+    assert prepush_fresh_checks.told()
+    for command in ([], ["ask"]):
+        with patch.object(ci_prepush, "_fresh_checks_command", return_value=command):
+            assert not prepush_fresh_checks.told()
+    for said in ("", "no green run"):
+        with patch.object(fresh_checks_proof, "refusal", return_value=said):
+            assert not prepush_fresh_checks.told()
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize("told", [True, False])
+def test_the_registered_fresh_checks_check_answers_with_the_landing_notice(told: bool) -> None:
+    with patch.object(prepush_fresh_checks, "told", return_value=told):
+        assert fresh_proof.CHECKS["prepush-fresh-checks"]() is told

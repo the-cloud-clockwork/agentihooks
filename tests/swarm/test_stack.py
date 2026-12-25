@@ -444,16 +444,6 @@ def test_a_read_only_task_refuses_a_malformed_document(parked, capsys):
     _refused(parked, capsys, handoff_check.refusal(found))
 
 
-def test_a_doctor_tune_task_parks_on_a_merged_fix_not_yet_applied(parked, monkeypatch):
-    store, ledger, _, _, doc = parked
-    config = store.config
-    monkeypatch.setattr(store, "config", lambda slug: dataclasses.replace(config(slug), template="doctor"))
-    ledger.rows["t1"].update({"kind": "tune", "branch": "", "depends_on": ["a"]})
-    ledger.rows["a"].update({"state": "done", "kind": "code"})
-    assert park(doc) == 0
-    assert ledger.rows["t1"]["parked_on"] == ["a"]
-
-
 @pytest.mark.parametrize("repo", [None, "https://github.com/o/other"])
 def test_park_accepts_an_open_dependency_merged_into_dev_after_its_branch_is_deleted(parked, monkeypatch, repo):
     _, ledger, _, shell, doc = parked

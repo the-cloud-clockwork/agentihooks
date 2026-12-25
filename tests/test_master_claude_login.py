@@ -713,7 +713,7 @@ def test_prepare_skips_the_primary_login_at_its_reserve(
 
     _seed(rendered)
     monkeypatch.setenv(login.ORDER_ENV, "master@example.com")
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 2.0)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 2.0)
     with pytest.raises(login.LoginRefused, match="masteratexample_com reserved at 2% of the week left"):
         login.prepare(_environ(rendered), tmp_path)
 
@@ -1182,8 +1182,6 @@ def _spare_slot(rendered: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         _login(login._rebuild(folder, rendered), account={"emailAddress": "spare@example.com"})
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, 0.0))
-    monkeypatch.setattr(master_logins, "left", lambda account, now: 100.0)
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 100.0)
     monkeypatch.setattr(reservation, "primary_reserved", lambda *_: False)
 
 
@@ -1198,9 +1196,6 @@ def test_a_drained_login_cannot_outrank_a_failed_login_with_room(
     login.mark_failed(2)
     monkeypatch.setattr(
         master_logins, "usage", lambda account, now: (0.0, used if account == "masteratexample_com" else 5.0, now)
-    )
-    monkeypatch.setattr(
-        master_logins, "week_left", lambda account, now: 100.0 - (used if account == "masteratexample_com" else 5.0)
     )
     target, found = login.prepare(_environ(rendered), tmp_path)
     assert (target, found) == (login.home(number), "masteratexample_com" if number == 1 else "spareatexample_com")
@@ -1217,7 +1212,6 @@ def test_a_single_drained_login_is_not_claimed(
     _seed(rendered)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 100.0, now))
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 0.0)
     monkeypatch.setattr(reservation, "primary_reserved", lambda *_: False)
     with pytest.raises(login.LoginRefused) as refused:
         login.prepare(_environ(rendered), tmp_path)
@@ -1258,9 +1252,6 @@ def test_a_login_at_the_hooks_handoff_week_line_yields_to_a_login_with_room(
     monkeypatch.setattr(
         master_logins, "usage", lambda account, now: (0.0, used if account == "masteratexample_com" else 50.0, now)
     )
-    monkeypatch.setattr(
-        master_logins, "week_left", lambda account, now: 100.0 - (used if account == "masteratexample_com" else 50.0)
-    )
     target, found = login.prepare(_environ(rendered), tmp_path)
     assert (target, found) == (login.home(number), "masteratexample_com" if number == 1 else "spareatexample_com")
     assert login.holders(login.root(number)) == {"master@a-1": os.getpid()}
@@ -1279,9 +1270,6 @@ def test_a_preferred_login_at_the_hooks_handoff_week_line_is_tried_after_a_login
     monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
     monkeypatch.setattr(
         master_logins, "usage", lambda account, now: (0.0, 97.0 if account == "masteratexample_com" else 50.0, now)
-    )
-    monkeypatch.setattr(
-        master_logins, "week_left", lambda account, now: 3.0 if account == "masteratexample_com" else 50.0
     )
     with login._locked(login.root(2)) as folder:
         login._claim(folder, "master@a-1", os.getppid(), lambda _: True, 0)

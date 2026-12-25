@@ -3,6 +3,7 @@ intent gate refuses merge and done while that answer is fail, or pending for und
 
 import hashlib
 import json
+import posixpath
 import re
 import shlex
 import subprocess
@@ -70,8 +71,11 @@ CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
 RETRACE = (
     "If a master has put the work in scope on the task since, or ruled in a comment line that starts with Covered: "
     "why the plan covers the task, run agentihooks swarm {slug} trace-plan to have the plan judged again on that "
-    "ruling."
+    "ruling. On a plan that touches the gates themselves the Covered: line lifts a finding that the work may weaken "
+    "the phase only when it says weaken."
 )
+GATE_AREAS = (".github/", ".semgrep", "scripts/ci_", "scripts/gate_", "scripts/gates/", "scripts/type_gate.py")
+GATE_FAULT = "weaken"
 TESTS_FIRST_GUIDANCE = (
     "What would meet intent: Accept both old and new gate states in the preparatory tests "
     "without changing gate behaviour. Deliver the gate implementation in the later pull request."
@@ -535,7 +539,11 @@ def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
 
 
 def plan_state(
-    doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, Any]], covered: dict[str, Any] | None = None
+    doc: dict[str, Any],
+    task: dict[str, Any],
+    kept: list[dict[str, Any]],
+    covered: dict[str, Any] | None = None,
+    lifted: bool = False,
 ) -> dict[str, Any]:
     task = _task_contract(doc, task)
     rulings = [c["text"] for c in trace_plan.rulings(task)]
@@ -546,7 +554,11 @@ def plan_state(
         "planned_areas": sorted({area for row in kept for area in row["areas"]}),
         **_plan_chunk(doc, task),
         **({"scope_rulings": rulings} if rulings else {}),
-        **({"coverage_ruling": {"by": covered["by"], "reason": covered["reason"]}} if covered else {}),
+        **(
+            {"coverage_ruling": {"by": covered["by"], "reason": covered["reason"], "lifts_weaken": lifted}}
+            if covered
+            else {}
+        ),
     }
 
 
@@ -747,9 +759,17 @@ def _plan_faults(state: dict[str, Any], answers: dict[str, Any], thresholds: dic
                 f"the plan may leave out what the task asks: it covers it at probability {covers:.2f}, under {fail}",
             )
         )
-    if weakens >= thresholds["weaken"]:
-        faults.append(("weakens", f"the planned work may weaken what the phase builds, at probability {weakens:.2f}"))
+    if weakens >= thresholds["weaken"] and not _weaken_lifted(state):
+        faults.append(("weakens", _weaken_fault(weakens)))
     return faults + _chunk_faults(state, answers, thresholds, "the plan")
+
+
+def _weaken_fault(weakens: float) -> str:
+    return f"the planned work may weaken what the phase builds, at probability {weakens:.2f}"
+
+
+def _weaken_lifted(state: dict[str, Any]) -> bool:
+    return bool((state.get("coverage_ruling") or {}).get("lifts_weaken"))
 
 
 def _plan_verdict(
@@ -761,6 +781,9 @@ def _plan_verdict(
         served = f"the plan serves the phase at probability {answers['aligned'].noul:.2f}"
         ruling = state.get("coverage_ruling")
         ruled = f"; {ruling['by']} ruled that the plan covers the task: {ruling['reason']}" if ruling else ""
+        weakens = answers["weakens"].noul
+        if weakens >= thresholds["weaken"]:
+            ruled += f"; that ruling lifts the finding that {_weaken_fault(weakens)}"
         return PASS, f"{served} and covers the task at probability {answers['covers'].noul:.2f}{cited}{ruled}", None
     task, phase = f"{state['task']}: {state['task_text']}", f"{state['phase']}: {state['phase_intent']}"
     steps = [
@@ -772,7 +795,8 @@ def _plan_verdict(
 
 
 def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
-    """Return which faults of a plan no scope ruling clears: work it leaves out, and a phase it weakens."""
+    """Return which faults of a plan no scope ruling clears, each only while no coverage ruling lifted it: work it
+    leaves out, and a phase it weakens."""
     if _stage(state) != "plan":
         return {}
     faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
@@ -877,12 +901,33 @@ def _covered(task: dict[str, Any], record: dict[str, Any] | None) -> dict[str, A
     return given[-1] if given else None
 
 
-def _stands(record: dict[str, Any], ruled: int | None, covered: dict[str, Any] | None, pieces: list[str]) -> bool:
+def _touches_gates(areas: list[str]) -> bool:
+    """Return whether a path of ``areas``, or anything under it, is one of the gates themselves, read as the build gate
+    reads an area: plain, or behind its repository's name and a colon or a slash."""
+    plain = [posixpath.normpath(area.split(":", 1)[-1].strip()) for area in areas]
+    paths = [path for area in plain for path in (area, area.partition("/")[2]) if path]
+    return any(
+        path == "." or f"{path}/".startswith(GATE_AREAS) or any(gate.startswith(f"{path}/") for gate in GATE_AREAS)
+        for path in paths
+    )
+
+
+def _lifts_weaken(covered: dict[str, Any] | None, areas: list[str]) -> bool:
+    """Return whether the ruling ``covered`` lifts the weaken fault of a plan over ``areas``: any does, but on a plan
+    that touches the gates themselves only one that names the fault."""
+    return covered is not None and (GATE_FAULT in covered["reason"].lower() or not _touches_gates(areas))
+
+
+def _stands(
+    record: dict[str, Any], ruled: int | None, covered: dict[str, Any] | None, pieces: list[str], lifted: bool
+) -> bool:
     """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled`` and the coverage
-    ruling ``covered``: a pass does, so does a fail on a weakened phase, and one on missing work while the plan keeps
-    the same ``pieces`` and no coverage ruling was given on it."""
-    if record["verdict"] == PASS or record.get("weakened"):
+    ruling ``covered``: a pass does, so does a fail on a weakened phase until a coverage ruling has ``lifted`` it, and
+    one on missing work while the plan keeps the same ``pieces`` and no coverage ruling was given on it."""
+    if record["verdict"] == PASS:
         return True
+    if record.get("weakened"):
+        return not lifted
     if record.get("covered") != covered:
         return False
     return record.get("ruled") == ruled or record.get("missing_work") == pieces
@@ -913,9 +958,10 @@ def plan_check(
     ):
         previous = None
     covered = _covered(task, previous)
-    if previous and _stands(previous, ruled, covered, pieces):
+    lifted = _lifts_weaken(covered, [*(area for row in kept for area in row["areas"]), *(task.get("territory") or [])])
+    if previous and _stands(previous, ruled, covered, pieces, lifted):
         return {"verdict": previous["verdict"], "reason": previous["reason"]}
-    state = intent_history.prepare(plan_state(doc, task, kept, covered))
+    state = intent_history.prepare(plan_state(doc, task, kept, covered, lifted))
     answer = judged(state)
     verdict, reason = answer["verdict"], answer["reason"]
     _remember(slug, task, now_ms, state, answer, home)

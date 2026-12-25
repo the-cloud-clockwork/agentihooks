@@ -2,7 +2,8 @@
 other hives; a hive that stopped beating has no report."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.hive import parts, pod_identity, registry
@@ -10,12 +11,13 @@ from scripts.hive.auth import HiveError
 from scripts.swarm import agent_reads
 
 if TYPE_CHECKING:
-    from redis import Redis
-
-    from scripts.swarm.store import AgentRecord
+    from scripts.inbox.record_client import StoreClient
+    from scripts.swarm.store import AgentRecord, RedisStore
 
 LOST_MS = 10 * 60_000
 STARTUP_MS = 6 * 60_000
+GONE = ("finished", "ended", "awaiting-decision", "fenced")
+HARNESS_UNKNOWN = "harness unknown"
 JUDGED = ("names", "panes", "pane_ids", "process_namespace", "observed_at", "started_at")
 
 
@@ -45,6 +47,36 @@ def workspace_host(agent: "AgentRecord") -> str:
 
     hive = agent.runtime_target.get("host_id") or agent.hive
     return hive if hive and hive != hive_id() else ""
+
+
+def census(
+    readings: Mapping[str, Mapping[str, Any] | None], agents: "Iterable[AgentRecord]"
+) -> dict[str, dict[str, int]]:
+    """How many agents each hive has, by harness: every open session its headroom reading names, in a swarm or not, and
+    each triggered agent no reading names yet, under HARNESS_UNKNOWN while its record holds no harness. A hive with no
+    fresh reading has its triggered agents only. One entry per hive of ``readings``, and per other hive an agent runs
+    on."""
+    from scripts.swarm.commands import hive_id
+
+    found: dict[str, dict[str, list[str]]] = {hive: (read or {}).get("sessions", {}) for hive, read in readings.items()}
+    counted = {hive: {harness: len(names) for harness, names in open_.items()} for hive, open_ in found.items()}
+    named = {name for open_ in found.values() for names in open_.values() for name in names}
+    for agent in agents:
+        if agent.state in GONE or agent.name in named:
+            continue
+        counts = counted.setdefault(agent.hive or host(agent) or hive_id(), {})
+        kind = agent.harness or HARNESS_UNKNOWN
+        counts[kind] = counts.get(kind, 0) + 1
+    return counted
+
+
+def sessions_on(store: "RedisStore", hive: str, reading: Mapping[str, Any] | None) -> int:
+    agents = [
+        agent if agent.hive or agent.runtime_target else replace(agent, hive=hive)
+        for slug in store.slugs()
+        for agent in store.agents(slug)
+    ]
+    return sum(census({hive: reading}, agents)[hive].values())
 
 
 def pane_key(agent: "AgentRecord") -> str:
@@ -104,7 +136,7 @@ def unlisted(report: dict[str, Any], agent: "AgentRecord", launched: int) -> boo
 
 
 class Reports:
-    def __init__(self, redis: "Redis") -> None:
+    def __init__(self, redis: "StoreClient") -> None:
         self.redis = redis
 
     def read(self, hive: str) -> dict[str, Any] | None:

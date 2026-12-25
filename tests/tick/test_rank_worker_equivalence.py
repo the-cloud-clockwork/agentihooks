@@ -115,35 +115,29 @@ def _stacked() -> dict[str, Any]:
             pinned.task("a", state="claimed", claimed_by="e"),
             pinned.task("y", depends_on=["a"]),
             pinned.task("w", depends_on=["y"]),
-            pinned.task("f", after_release="v1.5.0"),
-            pinned.task("g", depends_on=["f"]),
         ]
     )
 
 
 @pytest.mark.feature("rank-plan-reads-no-live-client")
 @pytest.mark.parametrize("pairs", [set(), {("a", "y")}])
-@pytest.mark.parametrize("tags", [["v1.4.0"], ["v1.6.0"]])
-def test_a_resolved_rank_plan_answers_branches_and_release_floors_from_what_its_parent_gathered(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch, pairs: set[tuple[str, str]], tags: list[str]
+def test_a_resolved_rank_plan_answers_branches_from_what_its_parent_gathered(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, pairs: set[tuple[str, str]]
 ) -> None:
-    from scripts.swarm import release_wait
     from scripts.swarm_ledger import ports
 
     branches = _Branches(set(pairs))
     monkeypatch.setitem(ports.BOUND, "swarm", branches)
-    monkeypatch.setattr(release_wait, "tags", lambda config: list(tags))
     store.update(pinned.SLUG, autonomy="delegate", max_eng=4)
     config = store.config(pinned.SLUG)
     local = dispatcher.rank_plan(dispatcher.rank_gather(pinned.SLUG, config, store, _stacked(), pinned.NOW))
     found = dispatcher.rank_gather(pinned.SLUG, config, store, _stacked(), pinned.NOW, resolved=True)
-    assert (found.tags, found.published) == (tags, frozenset(pairs))
+    assert found.published == frozenset(pairs)
     branches.pairs = set()
-    monkeypatch.setattr(release_wait, "tags", lambda config: [])
     assert dispatcher.rank_plan(found) == local
     assert ports.BOUND["swarm"] is branches
     entered = {row[2] for row in local["steps"] if row[0] == dispatcher.ENTERS}
-    assert ("y" in entered, "f" in entered) == (bool(pairs), tags == ["v1.6.0"])
+    assert ("y" in entered) == bool(pairs)
 
 
 @pytest.mark.feature("rank-plan-reads-no-live-client")
@@ -159,12 +153,10 @@ def test_the_answered_swarm_port_hands_every_other_read_to_the_real_port() -> No
 def test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before_it(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.swarm import release_wait
     from scripts.swarm_ledger import ports
 
     branches = _Branches(set())
     monkeypatch.setitem(ports.BOUND, "swarm", branches)
-    monkeypatch.setattr(release_wait, "tags", lambda config: [])
     found = dispatcher.rank_gather(pinned.SLUG, store.config(pinned.SLUG), store, _stacked(), pinned.NOW, resolved=True)
 
     def seen(found: dispatcher.Gathered) -> dict[str, Any]:
@@ -179,12 +171,10 @@ def test_a_resolved_rank_plan_reads_other_swarm_ports_from_the_port_bound_before
 def test_a_resolved_rank_plan_leaves_an_unbound_swarm_port_unbound(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts.swarm import release_wait
     from scripts.swarm_ledger import composition, ports
 
     branches = _Branches(set())
     monkeypatch.setitem(ports.BOUND, "swarm", branches)
-    monkeypatch.setattr(release_wait, "tags", lambda config: [])
     found = dispatcher.rank_gather(pinned.SLUG, store.config(pinned.SLUG), store, _stacked(), pinned.NOW, resolved=True)
     monkeypatch.delitem(ports.BOUND, "swarm")
     monkeypatch.setattr(composition, "adapters", lambda: {"swarm": branches})

@@ -1,0 +1,24 @@
+{
+  "id": "hub-without-loops-answers-claims",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A claim that reaches the hub which runs the background loops is answered by the hub that runs none, so no loop slows it; with no such hub, or one that is gone, the first hub answers it itself, and a claim is never granted twice.",
+  "seam": "scripts.hub.slots.serve with scripts.hub.free_hub.FreeHub, settled by scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_free_hub.py::test_a_claim_that_reaches_the_hub_with_the_loops_is_answered_by_the_one_without",
+    "tests/hub/test_free_hub.py::test_the_free_hub_counts_the_wait_from_the_arrival_at_the_first_hub",
+    "tests/hub/test_free_hub.py::test_a_claim_its_hive_no_longer_waits_for_is_granted_to_nobody",
+    "tests/hub/test_free_hub.py::test_a_hub_alone_with_the_loops_answers_the_claims_itself",
+    "tests/hub/test_free_hub.py::test_a_free_hub_that_is_gone_leaves_the_claim_to_the_hub_with_the_loops",
+    "tests/hub/test_free_hub.py::test_a_free_hub_whose_lease_ran_out_is_handed_no_claim",
+    "tests/hub/test_free_hub.py::test_a_free_hub_that_stays_silent_never_makes_a_second_hub_answer_the_claim",
+    "tests/hub/test_free_hub.py::test_only_a_claim_is_handed_over",
+    "tests/hub/test_free_hub.py::test_the_free_hub_judges_the_hive_by_the_subject_the_claim_came_on",
+    "tests/hub/test_free_hub.py::test_the_free_hub_takes_back_a_claim_whose_answer_is_too_large",
+    "tests/hub/test_free_hub.py::test_the_lease_goes_to_the_other_hub_when_its_holder_takes_the_loops",
+    "tests/hub/test_free_hub.py::test_a_failed_settle_leaves_a_line_and_the_next_one_still_runs",
+    "tests/hub/test_free_hub.py::test_a_running_hub_settles_every_five_seconds_who_answers_the_claims",
+    "tests/events/test_scoped_nats.py::test_a_claim_reaches_the_free_hub_with_the_hubs_own_login_and_the_busy_one_once_that_is_gone",
+    "tests/events/test_scoped_nats.py::test_a_hive_may_not_hand_a_claim_to_a_hub_itself"
+  ]
+}

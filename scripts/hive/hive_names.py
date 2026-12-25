@@ -10,7 +10,7 @@ from scripts.hive.auth import HiveError
 
 UNNAMED = "unnamed hive"
 CODED = re.compile(r"[0-9a-f]{16}")
-LEADS = (" on ", ": ", "; ", ", ")
+LEADS = (" on ", " across ", ": ", "; ", ", ")
 
 
 def called(client: Any, record: Mapping[str, Any]) -> str:
@@ -27,13 +27,18 @@ def called(client: Any, record: Mapping[str, Any]) -> str:
 
 
 def by_id(client: Any) -> dict[str, str]:
-    """Every registered hive's name by its id; one whose record cannot be read has its member label or none."""
+    """Every registered hive's name by its id; one whose record cannot be read has its member label or none. Empty for a
+    login that may not read the hive index."""
     records: Any = hive_state
     names: dict[str, str] = {}
-    for hive_id in records.index(client):
+    try:
+        registered: list[str] = records.index(client)
+    except state.refused():
+        return names
+    for hive_id in registered:
         try:
             record = registry.show(client, hive_id)
-        except HiveError:
+        except (HiveError, *state.refused()):
             record = {"id": hive_id}
         if record:
             names[hive_id] = called(client, record)
@@ -54,3 +59,7 @@ def worded(text: str, names: Mapping[str, str]) -> str:
         return found[0]
 
     return re.sub(rf"(?<![0-9A-Za-z])(?:hive )?(?P<id>{ids})(?![\w-]|\.\w)", name, text)
+
+
+def worded_lines(lines: list[str], names: Mapping[str, str]) -> list[str]:
+    return [worded(line, names) for line in lines]

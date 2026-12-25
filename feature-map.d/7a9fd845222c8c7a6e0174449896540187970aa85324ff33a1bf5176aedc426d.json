@@ -1,0 +1,12 @@
+{
+  "id": "connector-project-rules",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
+  "behaviour": "The project rules connector gives a repository's rules to a harness that does not read them itself, says nothing in Claude Code, and its tool reads one rule file by name and no other file.",
+  "seam": "hooks.connectors.lifecycle with hooks.connectors.project_rules",
+  "tests": [
+    "tests/connectors/test_project_rules.py::test_a_harness_that_does_not_read_the_rules_gets_them_whole_and_again_when_they_change",
+    "tests/connectors/test_project_rules.py::test_claude_reads_the_rules_itself_so_the_connector_says_nothing",
+    "tests/connectors/test_project_rules.py::test_the_tool_reads_a_rule_by_name_and_nothing_else"
+  ]
+}

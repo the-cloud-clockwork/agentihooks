@@ -4,6 +4,7 @@ holds, so a raised count fills its seats and a seat whose master ended is filled
 from collections.abc import Callable
 from typing import Any
 
+from scripts.handoff import transfers
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import CLOSED, InboxStore
 from scripts.swarm import launch_check, launch_lines, master_refusals, master_start, reaper, seat_spawn
@@ -97,6 +98,7 @@ def retire_stuck(slug: str, store: RedisStore, runtime: Any, now_ms: int) -> lis
             for item in inbox.inbox(agent.seat):
                 if item.state not in CLOSED:
                     inbox.redirect(item.id, SWARM, front, reason, expected_address=agent.seat)
+        transfers.failed(store, slug, agent)
         store.drop_agent(slug, agent.name)
         actions.append(f"retired stuck master {agent.name} in seat {agent.seat}")
     return actions
@@ -127,7 +129,11 @@ def place(
             slug, config, store, runtime, seat_spawn.Seat(MASTER, seat_name), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        if not seat_spawn.may_live(runtime, failed.record.name):
+        if seat_spawn.room_refused(failed.error):
+            transfers.detach(store, slug, failed.record)
+            store.drop_agent(slug, failed.record.name)
+        elif not seat_spawn.may_live(runtime, failed.record.name):
+            transfers.failed(store, slug, failed.record)
             store.drop_agent(slug, failed.record.name)
         raise
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
@@ -169,6 +175,7 @@ def launch(
             "handoff": store.handoff(slug, seat_name),  # pyright: ignore[reportUnknownMemberType]
             "owns": payload["owns"],
             "masters": payload["masters"],
+            "transfer": transfers.attach(store, slug, record, seat=record.seat),
         }
         return tick.primed(store, slug, record.seat, task)  # pyright: ignore[reportUnknownArgumentType]
 

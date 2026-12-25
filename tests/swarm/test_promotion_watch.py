@@ -257,7 +257,7 @@ def test_a_job_name_the_ledger_would_refuse_gets_a_plain_title():
 def test_the_watch_reads_the_newest_finished_dev_push_run(store):
     calls = []
     refresh(store, Ledger(), gh([GREEN], calls=calls))
-    assert calls[0][0] == ["gh", "api", RUNS, "--jq", ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"]
+    assert calls[0][0] == ["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ]
 
 
 def test_the_watch_of_a_registered_swarm_uses_the_pass_document_without_a_ledger_read(store):
@@ -276,7 +276,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
     actions = refresh(store, ledger, gh([RED], JOBS, calls))
     kwargs = {"cwd": "/repo", "capture_output": True, "text": True, "check": True, "timeout": 60}
     assert calls == [
-        (["gh", "api", RUNS, "--jq", ".workflow_runs[] | {id, conclusion, head_sha, html_url} | @json"], kwargs),
+        (["gh", "api", RUNS, "--jq", promotion_watch.dev_red.JQ], kwargs),
         (
             [
                 "gh",
@@ -289,7 +289,7 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             ],
             kwargs,
         ),
-        (["gh", "api", NEWER_RUNS, "--jq", ".workflow_runs[] | {id, head_sha} | @json"], kwargs),
+        (["gh", "api", NEWER_RUNS, "--jq", promotion_watch.NEWER_JQ], kwargs),
     ]
     assert {(slug, by) for slug, _, by in ledger.added} == {(SLUG, "swarm")}
     assert [fields for _, fields, _ in ledger.added] == [
@@ -1552,6 +1552,48 @@ def test_a_sonar_failure_not_explained_by_the_named_failing_test_keeps_its_fixer
     refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], messages=messages))
     assert len(ledger.added) == 2
     assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added)
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+@pytest.mark.parametrize(("red_gate", "filed"), [(False, 1), (True, 2)])
+def test_a_scan_without_coverage_files_its_own_fixer_only_for_a_red_quality_gate(
+    store: RedisStore, red_gate: bool, filed: int
+) -> None:
+    ledger = Ledger()
+    gate = ["SonarQube Quality Gate"] if red_gate else []
+    steps = failed_steps(*gate, "Require every shard's coverage")
+    refresh(store, ledger, recorded_test_failure(900, [("3.12", 2)], steps=steps))
+    assert len(ledger.added) == filed
+    assert any(fields["title"] == "Promotion red: sonar" for _, fields, _ in ledger.added) == red_gate
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+@pytest.mark.parametrize("red_gate", [False, True])
+def test_an_outage_never_hides_a_red_quality_gate(store: RedisStore, red_gate: bool) -> None:
+    ledger = Ledger()
+    gate = ["SonarQube Quality Gate"] if red_gate else []
+    steps = failed_steps(*gate, "Require every shard's coverage")
+    found = [
+        ("unit (3.12, 2)", failed_steps("Set up job"), DOWNLOAD),
+        ("sonar", steps, ["Missing coverage for shard 2"]),
+    ]
+    refresh(store, ledger, outage_run(found))
+    assert [fields["title"] for _, fields, _ in ledger.added] == ["Promotion red: sonar"] * red_gate
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_the_fresh_check_fails_once_the_watch_hides_a_red_gate_or_reports_missing_coverage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import promotion_sonar_coverage
+
+    assert promotion_sonar_coverage.told_apart()
+    with monkeypatch.context() as hidden:
+        hidden.setattr(promotion_watch, "starves", lambda failed, lost: failed[0] == "sonar")
+        assert not promotion_sonar_coverage.told_apart()
+    with monkeypatch.context() as reported:
+        reported.setattr(promotion_watch, "coverage_consequence", lambda job, why, jobs: False)
+        assert not promotion_sonar_coverage.told_apart()
 
 
 def test_a_failed_unit_job_without_named_tests_keeps_its_job_cause(store):

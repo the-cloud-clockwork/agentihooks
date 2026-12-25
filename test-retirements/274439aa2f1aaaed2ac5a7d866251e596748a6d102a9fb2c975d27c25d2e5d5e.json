@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_steps_nats.py::test_a_proof_is_registered_once_and_only_its_own_lane_is_cleared[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}

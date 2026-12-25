@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_steps_nats.py::test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_reads_it_again[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}

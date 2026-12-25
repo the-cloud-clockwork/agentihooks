@@ -40,10 +40,9 @@ class SecretKeys:
         return frozenset(key for key in data if KEY.fullmatch(key))
 
 
-def draining(harness: str, five: float | None, week: float | None) -> bool:
-    """In a swarm an account takes no new hive agent once its week is at or under ten percent left, or, for Claude,
-    its five hour window at or under five percent."""
-    return quota_state.draining(week) or (harness != "codex" and quota_state.draining(five, session_bands.HANDOFF_FIVE))
+def draining(week: float | None) -> bool:
+    """In a swarm an account takes no new hive agent once its week is at or under ten percent left."""
+    return quota_state.draining(week)
 
 
 class AccountRoute:
@@ -64,7 +63,7 @@ class AccountRoute:
         reading = quota.reading(key, self.harness)
         if reading.state == UNKNOWN:
             return Account(self.harness, key, OPEN, sessions, None, None, cap)
-        drained = draining(self.harness, reading.five_left, reading.week_left)
+        drained = draining(reading.week_left)
         band = quota.cap(key, self.harness)
         banded = 0 if drained else band if limit is None else min(limit, band)
         latest = quota.latest(key, self.harness)

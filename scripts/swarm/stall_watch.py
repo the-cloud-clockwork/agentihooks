@@ -100,7 +100,6 @@ class Watch:
     now_ms: int
     environ: dict | None = None
     post: Callable = ntfy
-    released: Callable = lambda task: True
     reread: Callable | None = None
 
 
@@ -151,10 +150,8 @@ def _owner_record(watch: Watch, task: dict[str, Any]) -> AgentRecord | None:
     return next((a for a in agents if a.name == task.get("claimed_by") and a.task == task["id"]), None)
 
 
-def _waiting(watch, task, rows):
+def _waiting(watch: Watch, task: dict[str, Any], rows: dict[str, Any]) -> bool:
     tid, owner = task["id"], task.get("claimed_by")
-    if not watch.released(task):
-        return True
     if any(dep != tid and rows.get(dep, {}).get("state") != "done" for dep in task.get("depends_on") or []):
         return True
     found = ready.record(watch.store, watch.slug, tid) if ready.awaiting(task) else None

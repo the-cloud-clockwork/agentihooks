@@ -28,11 +28,25 @@ class Mark:
     outcome_at: int = 0
     outcome: str = ""
     talk: int = 0
+    wrote_at: int = 0
+    quiet: str = ""
+    quiet_at: int = 0
 
 
 def outcome_of(command: str | None) -> str:
     """The outcome a shell command is, empty when it is none."""
     return next((kind for kind, pattern in OUTCOME_COMMANDS if command and pattern.search(command)), "")
+
+
+def _mark(raw: dict[str, str]) -> Mark:
+    return Mark(
+        int(raw.get("outcome_at") or 0),
+        raw.get("outcome", ""),
+        int(raw.get("talk") or 0),
+        int(raw.get("wrote_at") or 0),
+        raw.get("quiet", ""),
+        int(raw.get("quiet_at") or 0),
+    )
 
 
 class Progress:
@@ -49,8 +63,20 @@ class Progress:
 
     def read(self, agent: str) -> Mark:
         """The agent's last outcome and its talk count since."""
-        raw = self.redis.hgetall(self.key(agent))
-        return Mark(int(raw.get("outcome_at") or 0), raw.get("outcome", ""), int(raw.get("talk") or 0))
+        return _mark(self.redis.hgetall(self.key(agent)))
+
+    def read_each(self, agents: list[str]) -> dict[str, Mark]:
+        """``read`` of each of ``agents``, with their hosts read in one call and their marks in another."""
+        from scripts.hive import scope
+
+        if not agents:
+            return {}
+        prefixes = scope.all_readings(self.redis, self.slug, agents)
+        with self.redis.pipeline(transaction=False) as pipe:
+            for agent in agents:
+                pipe.hgetall(f"{prefixes[agent]}:{self.slug}:progress:{agent}")
+            raws: list[dict[str, str]] = pipe.execute()
+        return {agent: _mark(raw) for agent, raw in zip(agents, raws, strict=True)}
 
     def talk(self, agent: str) -> int:
         """Count one talk write and return the count since the last outcome."""
@@ -60,6 +86,18 @@ class Progress:
         """Record an outcome and reset the talk count."""
         at = int(time.time() * 1000) if now_ms is None else now_ms
         self.redis.hset(self.key(agent), mapping={"outcome_at": at, "outcome": kind, "talk": 0})
+
+    def wrote(self, agent: str, at: int) -> None:
+        """Record when the agent's progress file last changed on the machine it runs on."""
+        self.redis.hset(self.key(agent), "wrote_at", at)
+
+    def flag(self, agent: str, reason: str, now_ms: int) -> None:
+        """Mark the agent quiet, with the words its gate refuses with."""
+        self.redis.hset(self.key(agent), mapping={"quiet": reason, "quiet_at": now_ms})
+
+    def unflag(self, agent: str) -> None:
+        """Take the quiet flag off the agent."""
+        self.redis.hdel(self.key(agent), "quiet", "quiet_at")
 
     def outcome_once(self, agent: str, kind: str, resolution: str, now_ms: int | None = None) -> bool:
         """Record an outcome unless this resolution was already recorded, True when it was recorded."""

@@ -11,7 +11,8 @@ GRACE_S = 120.0
 
 def _start(silent: float) -> tuple[str, list[float], int, int]:
     """How a start step ends whose first ``silent`` reads get no answer, its pauses, the times it renewed the replica
-    lock and the pauses whose live probe was answered."""
+    lock and the pauses whose live probe was answered. A pause lasts a second or more, so a start with more reads than
+    the grace has seconds is endless."""
     from scripts.storage.errors import StoreSilent
     from scripts.swarm import controller, redis_grace
     from scripts.swarm.store import Unreachable
@@ -24,6 +25,8 @@ def _start(silent: float) -> tuple[str, list[float], int, int]:
 
     def step() -> str:
         reads.append(1)
+        if len(reads) > GRACE_S:
+            return "endless"
         if len(reads) <= silent:
             raise StoreSilent("probe")
         return "started"
@@ -32,6 +35,7 @@ def _start(silent: float) -> tuple[str, list[float], int, int]:
     with (
         redirect_stderr(StringIO()),
         patch.object(controller, "scheduled_wait", pauses.append),
+        patch.object(controller, "_lost", side_effect=Unreachable("the lead is lost")),
         patch.object(control_service, "starting") as answered,
     ):
         answered.return_value.__exit__.return_value = False

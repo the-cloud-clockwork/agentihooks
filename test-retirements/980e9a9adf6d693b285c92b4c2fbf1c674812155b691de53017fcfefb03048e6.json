@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_steps_nats.py::test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}

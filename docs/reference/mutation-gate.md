@@ -34,6 +34,8 @@ Two releases at most may go out beside a red `Gate — Required`, by the operato
 
 `Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
 
+A dev gate that is already red starts no more mutation probes or shards, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need other required checks and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. A stage needs only checks whose chain of budgets ends early enough to keep the longest chain to `Gate — Required` inside the fifteen minutes of a run: the shards wait for `unit`, `helm-kind` and the image builds, the probes do not. `type-gate-tree`, `tick-scale`, `shard-check`, `coverage-ratchet` and `hierarchy-cpu` do not fit, and `sonar`, `dep-manifest`, `stage-budget`, `queue-fail-fast` and `launch-hotfix` end later than the shards could start, so a red one of them stops nothing. The plan, the statistics parts and the refined plan still run, and a shard that started finishes. With no shard run, `mutation` saves the test statistics the parts measured, on any event, and ends red, so `Gate — Required` is red too. Pull requests and branch dispatches wait for the same checks but mutate beside a red one as before.
+
 The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
 
 A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
@@ -1315,7 +1317,7 @@ A broken contract fails the unit suite with the test name above. Move the
 
 ## Measured shards and split mutants
 
-The pull request Tests run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
+The pull request Tests run collects shared function-to-test coverage and test durations in its `mutation-stats` parts, then its `mutation-refine` job builds the measured plan. Expensive mutants are placed first on the least loaded shard; a release gate that keeps its results [keeps each file together](#files-on-few-shards) instead. A survivor must run all its covering tests, which can leave one shard running long after shards whose mutants were killed early.
 
 The planner splits a heavy function's covering tests into a shared fast head and balanced tail slices. Every mutant of that function runs as several units: each unit runs the head plus one slice on a distinct shard. The head repeats so tests that kill mutants quickly remain available on every unit; the slices together retain every remaining covering test. Other mutants keep one shard assignment.
 
@@ -1352,7 +1354,7 @@ The pull request Tests run carries killing tests between its runs. A kill is rec
 | Job | Killing test step |
 |---|---|
 | `mutation-stats`, when it plans as a single job, `mutation-refine`, `mutation-probe` and `mutation-replan` | Restore the newest `mutation-killers-v1-<os>-<ref>-` cache before building the plan |
-| `mutation-shard` | Restore the same cache; `seed_measured_shard` copies it into the shard work folder, so the shard runs the priced test first. After mutating, upload this shard's kills as `mutation-killers-<shard>` |
+| `mutation-shard` | Restore the same cache; `seed_measured_shard` copies it into the shard work folder, so the shard runs the priced test first. A step marks the restored files as old, and after mutating the shard uploads only the files newer than that mark, its own, as `mutation-killers-<shard>` |
 | `mutation` | Restore the cache, add every shard's kills on top, and save the union under a key naming this run and attempt |
 
 A pull request's first run has no cache and prices every mutant from its traced tests; its second run is the first to use kills. The kill artifacts are kept for one day. Each shard also orders tests by the kills it records during that run.
@@ -1471,7 +1473,7 @@ A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull re
 | **Restore the dev test stats** | Restores the newest `mutation-test-stats-v2-<os>-` dev cache into `.mutation-stats-cache` |
 | **Mint the token that reads the merged pull requests' test stats** | Mints an App token with actions read and pull requests read |
 | **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
-| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>` |
+| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>-seed`. The statistics the gate measures itself are saved without the suffix, and a cache key can be saved only once |
 
 ### What the seed adds
 
@@ -1493,7 +1495,7 @@ python -m scripts.ci_stats_seed FOLDER --head HEAD_SHA --before BEFORE_SHA
 | `--head` | The pushed head commit, required. Subjects are read up to it, and it is written to `seeded.sha` at the end |
 | `--before` | The push's previous head, required. It is the start only when `seeded.sha` is missing |
 
-A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history.
+A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history of the graded commit.
 
 The seed takes no credential argument. Each call runs `gh api repos/{owner}/{repo}/<path>`, where gh fills the owner and repository from the current directory's repository, or from `GH_REPO` when it is set, and authenticates with `GH_TOKEN`. The workflow step sets `GH_TOKEN` to the App token with actions read and pull requests read, `--head` to `$GITHUB_SHA` and `--before` to the push event's `before` commit.
 
@@ -1923,6 +1925,14 @@ Mutation files kept from earlier gates: 190; graded by this gate: 41; left for t
 ```
 
 A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant grades the file again.
+
+### Files on few shards
+
+A file is kept only when all its rows arrived, so a gate that keeps results places the mutants of one file on as few shards as fit. A shard that loses its runner then costs the files it held and no others. The slices of split mutants go first, each on its own shard as before. Then the files go in order of their work, largest first. A file goes whole to the fullest shard with room for it, else its mutants fill the emptiest shard and the rest goes on to the next. A shard has room up to an even share of the work plus the dearest mutant, or plus 5 percent when that is less. When this pushes a shard past its budget, those mutants stay spread as in any other run. A mutant the early stage settled costs nothing more and always goes to a shard of its file.
+
+The shard budget is that of any other run, but the plan after the early stage fills a shard to 90 percent of it at most, and takes more shards when that needs them. The price of one file can be wrong, and no other files on its shard make up for it. Only a plan step that wrote `.mutation-kept.json` turns this on; every other run spreads its mutants as before.
+
+Gate 51718589995 planned 60 files, 53 of them with mutants, on 36 shards and lost two of them, which left 49 files incomplete. With its plan as input, the gate takes 48 shards and a shard holds at most 5 files. Losing two shards leaves 3.7 files incomplete on average and 10 at worst. Gate 51728345820 lost two of its 24 shards and with them 52 of 56 files. Its plan takes 36 shards this way. With the times that gate measured, the slowest shard would take 1,584 worker seconds of the 2,339 it may, in place of 2,101, and the shard stage about 3.5 minutes more.
 
 ### The key of a file
 

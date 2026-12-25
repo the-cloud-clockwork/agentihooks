@@ -19,15 +19,16 @@ from scripts.hive import (
     placement_waits,
     pod_identity,
     registry,
+    reports,
     starts,
 )
 from scripts.hive import config as hive_config
 from scripts.hive.auth import HiveError
 from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
-from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
+from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import capacity, launch_endings, lease, profile_choice
+from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -43,8 +44,10 @@ PENDING = "hive launch ordered, waiting for its acknowledgement"
 EXPIRED = "hive launch acknowledgement expired"
 LATE = "hive launch reservation expired"
 ACCOUNT_FULL = "account reservation is full"
-MASTER_FLOOR = "{account} is at the master floor with {left:.0f}% of its {window} left"
-NO_MASTER_SLOT = f"no {placement.HIVE} for {placement.MASTER} advertises a claude slot"
+MASTER_FLOOR = "{account} is at the master floor with {left:.0f}% of its week left"
+CLAUDE = "claude"
+NO_MASTER_SLOT = f"no {placement.HIVE} for {placement.MASTER} advertises a {CLAUDE} slot"
+LANE_ONLY = "; the master lane is set to {harness} and takes no other account"
 
 
 @dataclass(frozen=True)
@@ -130,18 +133,31 @@ def loaded_hives(
             used = max(hive["agents"], taken)
             held = max(held, used - hive["agents"])
         reading = headroom.read(store.redis, hive["id"], now)
+        hive[placement.MEMORY_ROOM] = admission.memory_room(reading, held)
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
         hive["unread"] = hive["cap"] is None and reading is None
-        found = admission.capped(admission.room(reading, pending=held), used, hive["max_agents"])
-        hive["room"] = found.room
-        hive["refusal"] = admission.refusal(found)
-        hive["limit"] = f"{found.reason}: {found.detail}"
-        if hive["prefer"]:
-            ranked = admission.capped(admission.room(reading, pending=held, first=True), used, hive["max_agents"])
-            hive[placement.FIRST_ROOM] = ranked.room
-            hive[placement.FIRST_REFUSAL] = admission.refusal(ranked)
+        hive.update(_rooms(reading, held, used, hive))
+        if hive["id"] == readiness.ROOT:
+            counted = reports.sessions_on(store, hive["id"], reading)
+            hive[placement.SEAT_ROOMS] = _rooms(reading, held, used, {**hive, "max_agents": None})
+            hive["agents"] = max(hive["agents"], counted)
+            hive.update(_rooms(reading, held, max(used, counted), hive))
     return hives
+
+
+def _rooms(reading: dict[str, Any] | None, held: int, used: int, hive: dict[str, Any]) -> dict[str, Any]:
+    def fit(first: bool) -> admission.Room:
+        found = admission.room(reading, pending=held, first=first)
+        return found if hive["max_agents"] is None else admission.capped(found, used, hive["max_agents"])
+
+    found = fit(False)
+    rooms = {"room": found.room, "refusal": admission.refusal(found), "limit": f"{found.reason}: {found.detail}"}
+    if hive["prefer"]:
+        ranked = fit(True)
+        rooms[placement.FIRST_ROOM] = ranked.room
+        rooms[placement.FIRST_REFUSAL] = admission.refusal(ranked)
+    return rooms
 
 
 def live_hives(store: RedisStore, reservations: Callable[[Any, str], int] = admission.pending) -> list[dict[str, Any]]:
@@ -209,21 +225,22 @@ def _master_logins(hives: list[dict[str, Any]], front: bool) -> list[dict[str, A
     return kept
 
 
+def _master_harness(config: SwarmConfig) -> str:
+    """The harness the master lane is set to, Claude when it is not set."""
+    return affinity.desired(config) or CLAUDE
+
+
 def _master_closed(row: capacity.Account) -> bool:
     """Whether ``row`` refuses a master: at the master floor, or closed for a reason the worker drain floor does not
     explain."""
-    drained = approved.draining(row.harness, row.five_left, row.week_left)
+    drained = approved.draining(row.week_left)
     return row.state == CLOSED and (_master_floor(row) is not None or not drained)
 
 
-def _master_floor(row: capacity.Account) -> tuple[str, float] | None:
-    """The window and percent left at which ``row`` sits at the master floor: its week at or under the master week
-    floor, or its five hour window at or under the hard five hour handoff."""
-    if row.week_left is not None and row.week_left <= master_week_floor(os.environ):
-        return "week", row.week_left
-    if row.five_left is not None and row.five_left <= master_five_floor():
-        return "five hour window", row.five_left
-    return None
+def _master_floor(row: capacity.Account) -> float | None:
+    """The percent of its week left at which ``row`` sits at or under the master week floor."""
+    at_floor = row.week_left is not None and row.week_left <= master_week_floor(os.environ)
+    return row.week_left if at_floor else None
 
 
 def _floored(waited: placement.Wait, rows: list[capacity.Account], hives: list[dict[str, Any]]) -> placement.Wait:
@@ -233,7 +250,7 @@ def _floored(waited: placement.Wait, rows: list[capacity.Account], hives: list[d
         return waited
     logins = {placement.account_key(account) for hive in hives for account in placement.master_accounts(hive, "claude")}
     floored = [
-        MASTER_FLOOR.format(account=row.name, window=floor[0], left=floor[1])
+        MASTER_FLOOR.format(account=row.name, left=floor)
         for row in rows
         if row.harness == "claude"
         and row.state == CLOSED
@@ -420,6 +437,10 @@ class HiveLaunch:
         return self.placement_cache[key]
 
     def _spend(self, selected: Selection | placement.Wait) -> Selection | placement.Wait:
+        if isinstance(selected, Selection):
+            for hive in self._pass_hives[1]:
+                if hive["id"] == selected.hive and hive.get(placement.MEMORY_ROOM) is not None:
+                    hive[placement.MEMORY_ROOM] -= 1
         if isinstance(selected, Selection) and selected.master_placement is None:
             for hive in self._pass_hives[1]:
                 if hive["id"] == selected.hive:
@@ -452,9 +473,11 @@ class HiveLaunch:
         one, and a slave pinned to a listed hive only on that one, because its master runs there. A front door moved
         off a claude ai login passes a listed hive that offers none while another listed hive offers one."""
         hives, listed = self.hives(), config.master_hives
+        if lane in (placement.MASTER, SLAVE):
+            hives = [{**hive, **hive.get(placement.SEAT_ROOMS, {})} for hive in hives]
         if lane == SLAVE and task.get("hive") in listed:
             listed = [task["hive"]]
-        elif task.get(placement.LOGIN_ONLY):
+        elif task.get(placement.LOGIN_ONLY) and _master_harness(config) == CLAUDE:
             signed_in = {hive["id"] for hive in hives if placement.live(hive, now) and placement.hosts_login(hive)}
             listed = [name for name in listed if name in signed_in] or listed
         front = lane != placement.MASTER or front_door.holds(self.slug, task.get("seat", ""))
@@ -489,7 +512,8 @@ class HiveLaunch:
         if required and pinned not in ("auto", required):
             wait = placement.Wait(f"lane harness {pinned} cannot run a task that requires {required}", role)
             return self._record_wait(lane, task, wait)
-        harness = required or saved.get("harness") or pinned
+        lane_set = lane == placement.MASTER and pinned != "auto"
+        harness = required or ("" if lane_set else saved.get("harness")) or pinned
         auto = harness == "auto"
         if auto:
             harness = getattr(self.herdr, "_quota_tasks", {}).get(task["id"]) or "claude"
@@ -514,7 +538,7 @@ class HiveLaunch:
         hives = _by_mode(config, hives, role, now)
         if lane != placement.MASTER:
             for index, hive in enumerate(hives):
-                if hive["id"] == hive_id():
+                if hive["id"] == hive_id() and not local_slots.uncapped(hive["id"], lane):
                     bound = local_slots.maximum(self.store, self.slug, hive["max_agents"])
                     taken = local_slots.held(self.store, hive["id"], self.slug, task["id"])
                     hives[index] = _local_capped(hive, taken, bound)
@@ -572,39 +596,48 @@ class HiveLaunch:
         task: dict[str, Any],
         refused: frozenset[str] = frozenset(),
     ) -> Selection | placement.Wait:
-        """Place the master ``task`` on a hive, refusing every Claude account closed for a master, at the master floor
-        or for a reason the worker drain floor does not explain, unless the task is a forced start, and every
-        ``harness:account`` key in ``refused`` whose reservation already turned this launch away. A slot is taken on an
-        account with a free seat; a forced start takes any Claude account's slot when no account has one."""
+        """Place the master ``task`` on a hive, only on an account of the master lane's harness, refusing every such
+        account closed for a master, at the master floor or for a reason the worker drain floor does not explain, unless
+        the task is a forced start, and every ``harness:account`` key in ``refused`` whose reservation already turned
+        this launch away. A slot is taken on an account with a free seat; a forced start takes any such account's slot
+        when no account has one."""
         front = front_door.holds(self.slug, task.get("seat", ""))
+        harness = _master_harness(config)
+        claude = harness == CLAUDE
+        rows = [row for row in rows if row.harness == harness]
         closed = frozenset(
-            placement.account_key(row.name)
-            for row in rows
-            if row.harness == "claude" and _master_closed(row) and not task.get("forced")
-        ) | frozenset(placement.account_key(key.removeprefix("claude:")) for key in refused)
-        accounts = {
-            placement.account_key(row.name): row for row in rows if row.harness == "claude" and capacity.free_seats(row)
-        }
+            placement.account_key(row.name) for row in rows if _master_closed(row) and not task.get("forced")
+        ) | frozenset(placement.account_key(key.removeprefix(f"{harness}:")) for key in refused)
+        accounts = {placement.account_key(row.name): row for row in rows if capacity.free_seats(row)}
         if not accounts and task.get("forced"):
-            accounts = {placement.account_key(row.name): row for row in rows if row.harness == "claude"}
+            accounts = {placement.account_key(row.name): row for row in rows}
         available = [
-            {**hive, "slots": [slot for slot in hive["slots"] if placement.account_key(slot["account"]) in accounts]}
-            for hive in _master_logins(hives, front)
+            {
+                **hive,
+                "slots": [
+                    slot
+                    for slot in hive["slots"]
+                    if slot["harness"] == harness and placement.account_key(slot["account"]) in accounts
+                ],
+            }
+            for hive in _master_logins(hives, front and claude)
         ]
-        login_only = bool(front and hives and task.get(placement.LOGIN_ONLY) and not task.get("forced"))
+        login_only = bool(claude and front and hives and task.get(placement.LOGIN_ONLY) and not task.get("forced"))
         if login_only:
             available = [hive for hive in available if placement.hosts_login(hive)]
-        selected = placement.place_master("claude", "", config.repo, available, now, front, closed)
+        selected = placement.place_master(harness, "", config.repo, available, now, front, closed)
         if login_only and not placement.on_login(selected):
             return placement.Wait(placement.NO_MASTER_LOGIN)
         if isinstance(selected, placement.Wait):
-            return _floored(
-                selected if hives else placement.Wait(f"no live hive takes {placement.MASTER}"), rows, hives
-            )
+            if not hives:
+                return placement.Wait(f"no live hive takes {placement.MASTER}")
+            if not claude:
+                return replace(selected, reason=selected.reason + LANE_ONLY.format(harness=harness))
+            return _floored(selected, rows, hives)
         if selected.route_kind == placement.MASTER_LOGIN:
-            account = capacity.Account("claude", selected.account, "room", 0, None, None, kind=placement.MASTER_LOGIN)
+            account = capacity.Account(harness, selected.account, "room", 0, None, None, kind=placement.MASTER_LOGIN)
         elif selected.route_kind == "interactive":
-            account = capacity.Account("claude", selected.account, "room", 0, None, None, 1, kind="interactive")
+            account = capacity.Account(harness, selected.account, "room", 0, None, None, 1, kind="interactive")
         else:
             row = accounts[placement.account_key(selected.account)]
             account = replace(row, name=selected.account, cap=_slot_cap(available, selected, row.cap))
@@ -677,6 +710,8 @@ class HiveLaunch:
             return f"hive {selected.hive} is draining"
         if lease.now_ms(self.store) - hive.get(starts.FIELD, 0) > registry.LIVE_MS:
             return f"hive {selected.hive} does not claim starts"
+        if not starts.lists(hive, self.slug):
+            return f"hive {selected.hive} does not claim starts of swarm {self.slug}"
         return ""
 
     def _admitted_selection(
@@ -885,7 +920,8 @@ class HiveLaunch:
         limit = admission.room(reading, first=selected.first).room
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
-            bound = local_slots.maximum(self.store, self.slug, running + limit)
+            bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
+            bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
             taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"
@@ -927,7 +963,9 @@ class HiveLaunch:
             hive=selected.hive,
             runtime_target={"host_id": selected.hive},
             route_kind=selected.route_kind,
-            desired_route_kind="interactive" if selected.master_placement is not None else "",
+            desired_route_kind=(
+                "interactive" if selected.master_placement is not None and selected.account.harness == CLAUDE else ""
+            ),
         )
         previous = self.store.execution_occupants(self.slug).get(agent.seat)
         ended = previous and (

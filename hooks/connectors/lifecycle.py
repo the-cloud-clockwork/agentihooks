@@ -1,0 +1,105 @@
+"""What the hooks call: each event of a session handed to the connectors its profile home names.
+
+Nothing here raises and nothing here prints but the text of a connector. A home that names no connector says nothing,
+and its hooks do not even load the host.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
+from hooks.common import inject_context, log  # pyright: ignore[reportUnknownVariableType]
+from hooks.connectors.settings import settings
+from hooks.targets import current_target
+
+if TYPE_CHECKING:
+    from hooks.connectors.host import Caller, Text
+
+
+def _guarded(moment: str, session: str, cwd: str, step: Callable[[Caller], list[Text]]) -> list[Text]:
+    """The step's blocks, none for a home without connectors or when the files of the session cannot be used."""
+    from hooks.context.doctrine_triggers import session_home
+
+    home = session_home()
+    if not session or not settings(home):
+        return []
+    from hooks.connectors.host import Caller
+
+    try:
+        return step(Caller(home, session, cwd, current_target()))
+    except (OSError, ValueError) as exc:
+        log("connectors skipped", {"event": moment, "session_id": session, "detail": str(exc)})
+        return []
+
+
+def _inject(texts: list[Text]) -> None:
+    for kind, text in texts:
+        inject_context(text, also_log=False, skip_compression=True, kind=kind)
+
+
+def active() -> bool:
+    from hooks.context.doctrine_triggers import session_home
+
+    return bool(settings(session_home()))
+
+
+def start(session: str, cwd: str) -> None:
+    """A session or a helper begins, is resumed or comes back from a compaction. Broadcasts reach it right after."""
+
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import contract, host
+
+        host.begin(caller)
+        return host.ask(caller, contract.START, list(settings(caller.home))).texts
+
+    _inject(_guarded("start", session, cwd, step))
+
+
+def prompt(payload: dict[str, Any], session: str) -> None:
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import contract, host
+
+        return host.ask(caller, contract.PROMPT, list(settings(caller.home)), str(payload.get("prompt", ""))).texts
+
+    _inject(_guarded("prompt", session, str(payload.get("cwd", "")), step))
+
+
+def tool_call(payload: dict[str, Any], session: str) -> list[Text]:
+    """Count one tool call of the session or of the helper that made it; what the connectors due now say."""
+
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import contract, host
+        from hooks.context.broadcast import get_broadcast_context
+
+        said = host.ask(caller, contract.REFRESH, host.due(caller))
+        published = get_broadcast_context(caller.session, said.created) if said.created else None
+        return [*said.texts, (host.KIND, published)] if published else said.texts
+
+    speaker = str(payload.get("agent_id") or session)
+    return _guarded("refresh", speaker, str(payload.get("cwd", "")), step)
+
+
+def after_tool(payload: dict[str, Any], session: str) -> None:
+    """The same for a harness that takes no text before a tool runs."""
+    _inject(tool_call(payload, session))
+
+
+def compact(session: str, cwd: str) -> None:
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import host
+
+        host.compact(caller)
+        return []
+
+    _guarded("compact", session, cwd, step)
+
+
+def end(session: str) -> None:
+    def step(caller: Caller) -> list[Text]:
+        from hooks.connectors import host
+
+        host.forget(caller)
+        return []
+
+    _guarded("end", session, "", step)

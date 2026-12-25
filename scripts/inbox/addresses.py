@@ -19,9 +19,10 @@ def check_address(inbox: InboxStore, sender: str, address: str) -> None:
     slug = seat.split("@", 1)[1] if seat else inbox.names.slug_of(sender)
     valid = {"operator"}
     if slug:
-        valid.update(row["name"] for row in inbox.names.names(slug))
+        seats = inbox.seats.swarm_seats(slug)
+        valid.update(seats)
+        valid.update(held.occupant for held in inbox.seats.occupants(seats).values() if held.occupant)
         valid.update(name for name in live if of_swarm(name, slug, inbox.names))
-        valid.update(inbox.seats.swarm_seats(slug))
     else:
         valid.update(live)
     raise InboxError(f"unknown inbox address {address}; valid addresses: {', '.join(sorted(valid))}")

@@ -1,0 +1,10 @@
+{
+  "id": "operator-order-comments-stand",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-order-comments",
+  "behaviour": "The operator's order comments stand word for word in the code that counts a hive's agents and in the code that names a hive, and nobody changes or removes one without his words.",
+  "seam": "the source of the hive count and hive name functions in the monitor route, the monitor page, the hive names and the hive registry",
+  "tests": [
+    "tests/test_operator_order_comments.py::test_every_operator_order_comment_stands_word_for_word"
+  ]
+}

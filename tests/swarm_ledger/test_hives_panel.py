@@ -312,7 +312,24 @@ def test_the_max_agents_cell_shows_the_computed_ceiling_and_marks_a_set_cap(hive
     assert [value for field, value in fields(page, "desk") if field == "max_agents"] == ["4"]
     assert [value for field, value in fields(page, "pod") if field == "max_agents"] == ["2"]
     title = page.tab.locator("#hive-pod td").nth(5).locator("span").first.get_attribute("title")
-    assert title == "capped at 2"
+    assert title is None
+
+
+@pytest.mark.feature("ledger-control-says-state-once")
+@pytest.mark.browser
+def test_the_cap_tooltip_names_the_set_cap_only_when_the_box_shows_less(hives_page: Any) -> None:
+    page = hives_page()
+    page.hives[1].update(max_agents=1, cap=6)
+    page.tab.reload()
+    cell = page.tab.locator("#hive-pod td").nth(5).locator("span").first
+    cell.wait_for(timeout=3000)
+    assert [value for field, value in fields(page, "pod") if field == "max_agents"] == ["1"]
+    assert cell.get_attribute("title") == "capped at 6"
+    page.hives[1].update(max_agents=6, cap=6, unread=True)
+    page.tab.reload()
+    cell.wait_for(timeout=3000)
+    assert [value for field, value in fields(page, "pod") if field == "max_agents"] == [""]
+    assert cell.get_attribute("title") == "capped at 6"
 
 
 @pytest.mark.feature("hive-agent-ceiling")

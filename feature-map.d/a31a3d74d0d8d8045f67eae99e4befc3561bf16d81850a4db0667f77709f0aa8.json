@@ -1,0 +1,13 @@
+{
+  "id": "hub-wait-ends-own-leases",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wait-ends-leases-first-round",
+  "behaviour": "A running hub serves each of the six wait ends reactors on a loop thread of its own, so while one of them is held in its first read of the bus or at an event, every other free lease of a leaving hub is taken within the loop's own wait. The held one keeps its lease, and each of its events is served once.",
+  "seam": "scripts.hub.registry.configured, scripts.hub.runner.HubRunner.run_once and HubRunner.stop",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_held_wait_end_leaves_no_other_lease_of_a_leaving_hub_without_a_holder",
+    "tests/hub/test_wait_ends.py::test_the_hub_registry_serves_every_wait_end_reactor_on_a_loop_of_its_own",
+    "tests/hub/test_wait_ends_leases_check.py::test_the_registered_check_sees_every_other_wait_end_lease_taken",
+    "tests/hub/test_wait_ends_leases_check.py::test_the_registered_check_fails_once_the_wait_ends_share_one_loop"
+  ]
+}

@@ -109,16 +109,16 @@ function act(cls, act, slug, label, ...kids) {
 
 function lifeTip(s) {
   const at = s.leaves_at && `${stamp(s.leaves_at)} ${clock(s.leaves_at)}`;
-  if (view === "archive") return at ? `Goes to the bin on ${at}.` : "Stays in the archive until you move it to the bin.";
-  if (!at) return "Stays on HOME as long as it works.";
+  if (!at) return "";
+  if (view === "archive") return `Goes to the bin on ${at}.`;
   return s.active ? `Goes to the archive on ${at}, unless it works before then.` : `Goes to the archive on ${at}, unless you check Active.`;
 }
 
 function lifeCell(s, now) {
   const box = h("input", { type: "checkbox", "data-life": "", "data-slug": s.slug, "aria-label": `Active: ${s.title}`, "aria-describedby": `life-${s.slug}` });
   box.checked = !!s.active;
-  return h("span", { class: "life" }, h("label", { class: leavesSoon(s, now) ? "soon" : null }, box, h("span", { class: "leaves", id: `life-${s.slug}`, "data-tip": lifeTip(s) },
-    s.leaves_at ? h("span", { class: "life-state", text: s.active ? "active: " : "not active: " }) : null, lifeText(s, view, now))));
+  return h("span", { class: "life" }, h("label", { class: leavesSoon(s, now) ? "soon" : null }, box,
+    h("span", { class: "leaves", id: `life-${s.slug}`, "data-tip": lifeTip(s) }, lifeText(s, view, now) || null)));
 }
 
 function ledgerRow(s, cells, controls, attrs) {

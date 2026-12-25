@@ -354,6 +354,51 @@ def test_a_hive_that_does_not_look_for_starts_gets_none(setup: SimpleNamespace, 
     assert setup.launcher.start_for("task").hive == "spare"
 
 
+@pytest.mark.feature("controller-places-starts-to-claim")
+def test_a_hive_whose_login_does_not_list_the_swarm_gets_none_of_its_starts(setup: SimpleNamespace) -> None:
+    from scripts.hive import admission
+    from scripts.swarm_v2.runtime.base import Status
+
+    write_hive(setup, starts_swarms=["another"], prefer={"engineer": 0})
+    refused = setup.launcher.spawn(request_for(setup))
+    assert (refused.status, refused.detail) == (
+        Status.UNAVAILABLE,
+        "hive remote does not claim starts of swarm fixture",
+    )
+    assert setup.launcher.start_for("task") is None
+    assert admission.pending(setup.store.redis, "remote") == 0
+    write_hive(setup, id="spare", starts_swarms=["another", "fixture"], prefer={"engineer": 1})
+    setup.launcher.wait = Mock(return_value="placed")
+    assert setup.launcher.spawn(request_for(setup)) == "placed"
+    assert setup.launcher.start_for("task").hive == "spare"
+
+
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("told", [{}, {"starts_swarms": ["*"]}], ids=["older-release", "every-swarm"])
+def test_a_hive_that_names_no_limit_gets_the_starts_of_any_swarm(setup: SimpleNamespace, told: dict[str, Any]) -> None:
+    write_hive(setup, **told)
+    setup.launcher.wait = Mock(return_value="placed")
+    assert setup.launcher.spawn(request_for(setup)) == "placed"
+    assert setup.launcher.start_for("task").hive == "remote"
+
+
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("read", [True, False])
+def test_the_registered_listed_swarm_check_passes_and_fails_once_the_list_is_not_read(
+    monkeypatch: pytest.MonkeyPatch, read: bool
+) -> None:
+    from scripts.feature_checks import hive_start_listed
+    from scripts.hive import starts
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["hive-start-listed-swarm"] is hive_start_listed.holds
+    if read:
+        assert hive_start_listed.holds() is True
+    else:
+        monkeypatch.setattr(starts, "lists", lambda hive, slug: True)
+    assert hive_start_listed.probe() is read
+
+
 @pytest.mark.feature("controller-ends-a-launch-left-half-way")
 def test_a_launch_no_placed_start_stands_for_is_ended_at_its_deadline_and_its_seat_starts_again(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -1101,6 +1146,20 @@ def test_acknowledgement_preserves_the_complete_launch_metadata(setup, route):
         ),
     )
     assert (live.launched_at, live.overlays, live.launch_timings) == (1234, ["tuner"], {"harness_at": 1300})
+
+
+@pytest.mark.feature("agent-record-launch-survives-old-copy")
+def test_a_copy_listed_while_the_hive_launches_never_puts_launching_back(setup: SimpleNamespace) -> None:
+    _, order, ack = live_order(setup)
+    [copy] = setup.store.agents("fixture")
+    assert (copy.state, copy.launched_at) == ("launching", 0)
+    assert setup.launcher.complete(order, ack).ok
+
+    setup.store.put_agent("fixture", replace(copy, idle_ticks=2))
+
+    [agent] = setup.store.agents("fixture")
+    assert (agent.state, agent.pane_id, agent.launched_at, agent.idle_ticks) == ("working", "pane", 1234, 2)
+    assert setup.store.execution("fixture", order.execution_id).state == "working"
 
 
 @pytest.mark.feature("hive-admission-pending-launches")

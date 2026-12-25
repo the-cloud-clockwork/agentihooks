@@ -14,7 +14,7 @@ from tests.hive.nats_answers import Answers, answer
 from tests.hive.test_account_push_nats import NAMES, Cluster
 from tests.hive.test_account_push_nats import admin as admin
 from tests.hive.test_account_push_nats import three as three
-from tests.hive.test_nats_grant import PUBLIC, _signed, _user_creds  # pyright: ignore[reportPrivateUsage]
+from tests.hive.test_nats_grant import _signed, _user_creds  # pyright: ignore[reportPrivateUsage]
 from tests.hive.test_nats_layout import LAYOUT
 
 pytestmark = pytest.mark.unit
@@ -67,7 +67,7 @@ def _with_hub(cluster: Cluster, run: Callable[[], Awaitable[None]]) -> None:
 @pytest.mark.feature("nats-accounts-of-their-own")
 def test_moved_and_unmoved_members_work_side_by_side_through_every_push(three: Cluster, admin: Any) -> None:
     three.leader()
-    moved, stays, leaves = (auth.mint(admin, name, PUBLIC)["id"] for name in ("h1", "h2", "h3"))
+    moved, stays, leaves = (auth.mint(admin, name)["id"] for name in ("h1", "h2", "h3"))
     swarms = dict.fromkeys((moved, stays, leaves), ("rig",))
     plain = replace(three.signer, member_swarms=swarms)
     signer = replace(plain, accounts=nats_layout.parse(LAYOUT), moved=frozenset({moved}))

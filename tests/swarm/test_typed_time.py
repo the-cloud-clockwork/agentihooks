@@ -72,8 +72,33 @@ def test_a_time_that_arrives_late_counts_from_when_he_typed(rig: SimpleNamespace
     hook_manager._swarm_heartbeat("idle", payload={})
     rig.elsewhere()
     assert idle.last_prompt(rig.redis, SLUG, NAME) == AT
-    assert _held(rig, AT + 299_999)
-    assert not _held(rig, AT + 300_000)
+    assert _held(rig, AT + 339_999)
+    assert not _held(rig, AT + 340_000)
+
+
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_tick_on_another_machine_knows_that_he_types_with_remote_control(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook_manager: Any = import_module("hooks.hook_manager")
+    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: True)
+    _types("where are we?")
+    hook_manager._swarm_heartbeat("idle", payload={})
+    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: False)
+    rig.elsewhere()
+    assert _held(rig, AT + 899_999)
+    assert not _held(rig, AT + 900_000)
+
+
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_one_prompt_has_one_time_however_long_its_hook_runs(rig: SimpleNamespace) -> None:
+    hook_manager: Any = import_module("hooks.hook_manager")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    his = hook_manager._keep_typed_time({"prompt": "handoff now"})
+    rig.clock.ms = AT + 3_000
+    hook_manager._swarm_heartbeat("working", "handoff now", None, "", his)
+    assert (typed_time.last(SLUG, NAME), idle.last_prompt(rig.redis, SLUG, NAME)) == (AT, AT)
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
@@ -207,7 +232,8 @@ def test_an_idle_beat_from_before_his_message_is_no_answer_to_it(rig: SimpleName
     idle.prompted(rig.redis, SLUG, NAME, AT)
     assert _held(rig, AT + 400_000)
     idle.answered(rig.redis, SLUG, NAME, AT + 400_000)
-    assert not _held(rig, AT + 400_000)
+    assert _held(rig, AT + 699_999)
+    assert not _held(rig, AT + 700_000)
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
@@ -232,3 +258,45 @@ def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
     assert _held(rig, AT + 299_999)
     assert not _held(rig, AT + 300_000)
     assert keep_going.held("s1")
+
+
+def _writes(monkeypatch: pytest.MonkeyPatch, pid: int) -> None:
+    """The operator writes into the pane of the master, whose session runs as ``pid``, and sends nothing."""
+    import subprocess
+
+    rule = "─" * 40
+    done = subprocess.CompletedProcess([], 0, f"{rule}\n❯ Keep going\n{rule}\n", "")
+    monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
+    monkeypatch.setattr("scripts.herdr_host.binary", lambda: "/bin/herdr")
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: pid)
+    monkeypatch.setattr(subprocess, "run", lambda argv, **_options: done)
+    hook_manager: Any = import_module("hooks.hook_manager")
+    hook_manager._swarm_heartbeat("idle", payload={})
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    _writes(monkeypatch, os.getpid())
+    typed_time.resend(rig.redis)
+    rig.elsewhere()
+    assert _held(rig, AT + 299_999)
+    assert not _held(rig, AT + 300_000)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_hive_tells_nothing_of_a_master_whose_process_ended(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import subprocess
+
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    _writes(monkeypatch, ended.pid)
+    typed_time.resend(rig.redis)
+    assert not _held(rig, AT + 1)

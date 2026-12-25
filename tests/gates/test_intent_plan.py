@@ -600,11 +600,156 @@ def test_a_coverage_ruling_holds_only_for_the_plan_it_was_given_on(low: Scope) -
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")
-@pytest.mark.parametrize("beside", [{"aligned": 0.1}, {"weakens": 0.5}])
-def test_a_coverage_ruling_clears_no_other_finding(low: Scope, beside: dict[str, float]) -> None:
-    low.answers |= beside
+def test_a_coverage_ruling_clears_no_other_finding(low: Scope) -> None:
+    low.answers["aligned"] = 0.1
     assert [low.check(), low.check(covering())] == ["fail", "fail"]
     assert not low.done().allowed
+
+
+@pytest.fixture
+def weak(scope: Scope) -> Scope:
+    """A plan that serves the phase and covers the task, which the classifier finds to weaken the phase."""
+    scope.answers |= {"aligned": 0.9, "weakens": 0.7}
+    return scope
+
+
+def reaching(*areas: str) -> dict[str, Any]:
+    first, *rest = TRACED["pieces"]
+    return {**TRACED, "pieces": [{**first, "areas": list(areas)}, *rest]}
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize("by", [MASTER, "slave@a1b2c3-0002", "master-2@a1b2c3-0003", "operator"])
+@pytest.mark.parametrize("covers", [0.9, 0.1])
+def test_a_front_door_ruling_lifts_the_weaken_fault_that_refused_done(weak: Scope, by: str, covers: float) -> None:
+    weak.answers["covers"] = covers
+    assert weak.check() == "fail"
+    assert "Covered:" in weak.done().reason
+    assert weak.check(covering(by), now=NOW + 10) == "pass"
+    assert weak.done().allowed
+    record = Verdicts(SLUG, "intent", weak.home).read(TASK)
+    assert record is not None
+    assert record["covered"] == {"id": f"c-{NOW + 5}", "by": by, "at": NOW + 5, "reason": REASON}
+    assert record["reason"] == (
+        f"the plan serves the phase at probability 0.90 and covers the task at probability {covers:.2f}; "
+        f"{by} ruled that the plan covers the task: {REASON}; that ruling lifts the finding that the planned work may "
+        "weaken what the phase builds, at probability 0.70"
+    )
+    assert "weakened" not in record
+    assert weak.check(covering(by), now=NOW + 20) == "pass"
+    assert weak.calls == 2
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize(
+    "comments",
+    [
+        [],
+        [covering("engineer@a1b2c3-0004")],
+        [covering(ME)],
+        [covering("ci@a1b2c3-0005")],
+        [covering(deleted=True)],
+        [covering(text="Covered:  ")],
+        [covering(at=NOW - 5)],
+        [ruling()],
+    ],
+    ids=["none", "engineer", "claimant", "ci", "deleted", "no reason", "before the fail", "scope only"],
+)
+def test_a_weaken_fault_without_a_front_door_ruling_stands(weak: Scope, comments: list[dict[str, Any]]) -> None:
+    assert weak.check() == "fail"
+    weak.answers["weakens"] = 0.1
+    assert weak.check(*comments, now=NOW + 10) == "fail"
+    assert not weak.done().allowed
+    assert weak.calls == 1
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_ruling_on_a_weaken_fault_holds_only_for_the_plan_it_was_given_on(weak: Scope) -> None:
+    changed = {**TRACED, "plan_hash": "h2"}
+    given = covering()
+    assert [weak.check(), weak.check(given, traced=changed, now=NOW + 10)] == ["fail", "fail"]
+    assert weak.check(given, traced=changed, now=NOW + 20) == "fail"
+    assert weak.check(given, covering(at=NOW + 30), traced=changed, now=NOW + 40) == "pass"
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize(
+    "area",
+    [
+        "scripts/gates/intent.py",
+        "scripts/gates",
+        "scripts",
+        "./scripts/swarm/../gates/build.py",
+        "agentihooks:scripts/gates/intent.py",
+        "agentihooks: scripts/gates/intent.py",
+        "agentihooks/scripts/gates/intent.py",
+        "agentihooks/scripts",
+        "scripts/ci_prepush/run.py",
+        "scripts/gate_modes.py",
+        "scripts/type_gate.py",
+        ".semgrep-guards/rule.yml",
+        ".github/workflows/test.yml",
+        ".",
+    ],
+)
+def test_a_plan_that_touches_the_gates_stays_weakened_until_the_ruling_names_it(weak: Scope, area: str) -> None:
+    traced = reaching("events.py", area)
+    assert weak.check(traced=traced) == "fail"
+    weak.answers["weakens"] = 0.1
+    unnamed = covering()
+    assert weak.check(unnamed, traced=traced, now=NOW + 10) == "fail"
+    refused = weak.done()
+    assert not refused.allowed
+    assert "only when it says weaken" in refused.reason
+    assert weak.calls == 1
+    weak.answers["weakens"] = 0.7
+    named = covering(at=NOW + 20, text="Covered: It does not Weaken the gate, it repairs it.")
+    assert weak.check(unnamed, named, traced=traced, now=NOW + 30) == "pass"
+    assert weak.done().allowed
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize("area", ["scripts/gateway.py", "docs/reference/scripts/gates.md", "scripts/swarm_v2/fence.py"])
+def test_a_path_beside_the_gates_is_no_gate(weak: Scope, area: str) -> None:
+    traced = reaching(area)
+    assert [weak.check(traced=traced), weak.check(covering(), traced=traced, now=NOW + 10)] == ["fail", "pass"]
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_task_whose_territory_holds_a_gate_stays_weakened_until_the_ruling_names_it(weak: Scope) -> None:
+    def check(*comments: dict[str, Any], now: int) -> str:
+        doc = commented(*comments)
+        doc["tasks"][0]["territory"] = ["scripts/gates/intent.py"]
+        checked = intent.plan_check(SLUG, doc, TASK, TRACED, "enforce", now, home=weak.home)
+        assert checked is not None
+        return checked["verdict"]
+
+    named = covering(at=NOW + 20, text="Covered: it weakens nothing")
+    verdicts = [check(now=NOW), check(covering(), now=NOW + 10), check(covering(), named, now=NOW + 30)]
+    assert verdicts == ["fail", "fail", "pass"]
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_weaken_fault_first_seen_under_a_ruling_on_a_gate_plan_is_held(low: Scope) -> None:
+    traced = reaching("scripts/gates/intent.py")
+    assert low.check(traced=traced) == "fail"
+    low.answers["weakens"] = 0.7
+    assert low.check(covering(), traced=traced, now=NOW + 10) == "fail"
+    record = Verdicts(SLUG, "intent", low.home).read(TASK)
+    assert record is not None
+    assert (record["weakened"], "missing_work" in record) == (True, False)
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_weaken_fail_stored_beside_its_ruling_is_judged_again(weak: Scope) -> None:
+    assert weak.check() == "fail"
+    verdicts = Verdicts(SLUG, "intent", weak.home)
+    stored = verdicts.read(TASK)
+    assert stored is not None
+    held = {"id": f"c-{NOW + 5}", "by": MASTER, "at": NOW + 5, "reason": REASON}
+    kept = {key: stored[key] for key in ("phase", "planned", "inputs", "weakened")}
+    verdicts.write(TASK, "fail", stored["reason"], NOW + 10, **kept, covered=held)
+    assert weak.check(covering(), now=NOW + 20) == "pass"
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")

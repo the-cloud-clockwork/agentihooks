@@ -29,6 +29,21 @@ def test_documentation_pull_requests_build_the_pages_site_without_waiting_for_li
     assert "github.event_name != 'push'" not in build["if"]
 
 
+@pytest.mark.feature("dev-log-page")
+def test_a_push_to_main_or_dev_or_a_dispatch_starts_the_pages_run() -> None:
+    pages = yaml.safe_load((_WORKFLOW.parent / "pages.yml").read_text())
+    assert pages[True] == {"push": {"branches": ["main", "dev"]}, "workflow_dispatch": None}
+
+
+@pytest.mark.feature("dev-log-page")
+def test_only_a_push_to_dev_or_main_publishes_and_that_job_runs_no_code_of_a_branch() -> None:
+    deploy = yaml.safe_load((_WORKFLOW.parent / "pages.yml").read_text())["jobs"]["deploy"]
+    assert deploy.get("if") == (
+        "github.event_name == 'push' && (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/main')"
+    )
+    assert [step.get("uses") for step in deploy["steps"]] == ["actions/configure-pages@v5", "actions/deploy-pages@v4"]
+
+
 def test_documentation_validation_cannot_configure_upload_or_deploy_pages():
     build = yaml.safe_load(_WORKFLOW.read_text())["jobs"]["docs"]
     assert build["permissions"] == {"contents": "read"}

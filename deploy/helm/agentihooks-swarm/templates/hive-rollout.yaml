@@ -75,9 +75,7 @@ kind: ServiceAccount
 metadata:
   name: {{ $name }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-3"
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -85,9 +83,7 @@ metadata:
   name: {{ printf "%s-%s-lease" .Release.Namespace $name | trunc 63 | trimSuffix "-" }}
   namespace: {{ $namespace }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-3"
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 rules:
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
@@ -103,9 +99,7 @@ metadata:
   name: {{ printf "%s-%s-lease" .Release.Namespace $name | trunc 63 | trimSuffix "-" }}
   namespace: {{ $namespace }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-2"
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -120,9 +114,7 @@ kind: Role
 metadata:
   name: {{ $name }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-3"
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 rules:
   {{- if $deployments }}
   - apiGroups: [apps]
@@ -151,9 +143,7 @@ kind: RoleBinding
 metadata:
   name: {{ $name }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
     argocd.argoproj.io/sync-wave: "-2"
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
@@ -162,7 +152,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ $name }}
     namespace: {{ .Release.Namespace }}
-{{- range $phase, $action := dict "PreSync" "acquire" "PostSync" "release" "SyncFail" "abandon" }}
+{{- range $phase, $action := dict "Sync" "acquire" "PostSync" "release" "SyncFail" "abandon" }}
 ---
 apiVersion: batch/v1
 kind: Job
@@ -240,7 +230,7 @@ spec:
             - {{ $budget | quote }}
             {{- end }}
             {{- end }}
-          {{- if eq $action "acquire" }}
+          {{- if ne $action "abandon" }}
           env:
             - name: POD_NAME
               valueFrom:

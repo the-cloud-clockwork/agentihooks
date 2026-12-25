@@ -1,4 +1,4 @@
-"""Lab queue state in Redis: pending, leased and done jobs, globally and per head."""
+"""Lab queue state in the lab's records: pending, leased and done jobs, globally and per head."""
 
 import json
 import time
@@ -11,8 +11,8 @@ from typing import Any
 
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
-from scripts.ci_lab.outcomes import LOST, UNSERVED, UNSTORED
-from scripts.ci_lab.queue_steps import BAND, FRONT, LAG, QUEUE, RANKS, Change, in_turn, on_records
+from scripts.ci_lab.outcomes import LOST
+from scripts.ci_lab.queue_steps import BAND, FRONT, LAG, RANKS, Change
 from scripts.ci_lab.units import Unit
 
 __all__ = ["BAND", "FRONT", "LAG", "PAGE", "PREFIX", "RANKS", "RETENTION_MS", "UNRANKED", "Job", "Queue", "Requirement"]
@@ -64,198 +64,7 @@ class Job:
         return [f"reaped {self.id} {state}", *crash]
 
 
-SCORE = f"""
-local function rank_of(job) return tonumber(redis.call('HGET', job, 'rank') or {RANKS}) end
-local function lag_of(job) return tonumber(redis.call('HGET', job, 'lag') or 0) end
-local function score(counter, rank) return counter - ({RANKS} - rank) * {BAND} end
-"""
-
-RESTARTED = ", ".join(f"{outcome} = true" for outcome in sorted(UNSTORED))
-
 PULL_REQUEST = 1
-
-ENQUEUE = (
-    SCORE
-    + f"""
-local ungraded = {{{RESTARTED}}}
-local rank = tonumber(ARGV[3])
-local lag = tonumber(ARGV[4])
-if redis.call('HSETNX', KEYS[1], 'head', ARGV[2]) == 0 then
-  local ended = redis.call('HGET', KEYS[1], 'outcome')
-  if not ungraded[ended] or (ended == '{UNSERVED}' and redis.call('HGET', KEYS[1], 'retired') == '1') then
-    local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
-    local held = rank_of(KEYS[1])
-    if placed and rank < held then
-      redis.call('HSET', KEYS[1], 'rank', rank)
-      redis.call('ZADD', KEYS[2], score(tonumber(placed) - lag_of(KEYS[1]), rank) - score(0, held) + lag, ARGV[1])
-      if lag == 0 then redis.call('HDEL', KEYS[1], 'lag')
-      else redis.call('HSET', KEYS[1], 'lag', lag) end
-    end
-    return 0
-  end
-  redis.call('DEL', KEYS[1])
-  redis.call('SREM', KEYS[5], ARGV[1])
-  redis.call('HSET', KEYS[1], 'head', ARGV[2])
-end
-for index = 5, #ARGV, 2 do redis.call('HSET', KEYS[1], ARGV[index], ARGV[index + 1]) end
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank) + lag, ARGV[1])
-redis.call('SADD', KEYS[4], ARGV[1])
-return 1
-"""
-)
-
-DROP = """
-if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
-redis.call('DEL', KEYS[1])
-redis.call('SREM', KEYS[3], ARGV[1])
-return 1
-"""
-
-RETIRE = """
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'retired', '1')
-if redis.call('HGET', KEYS[1], 'state') ~= 'pending' then return 0 end
-if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
-redis.call('SREM', KEYS[3], ARGV[1])
-redis.call('DEL', KEYS[1])
-return 1
-"""
-
-CLAIM = """
-local used = 0
-for _, job in ipairs(redis.call('ZRANGE', KEYS[3], 0, -1)) do
-  local key = ARGV[8] .. job
-  if redis.call('HGET', key, 'worker') == ARGV[2] then
-    used = used + tonumber(redis.call('HGET', key, 'memory_bytes') or ARGV[9])
-  end
-end
-if used + tonumber(ARGV[7]) > tonumber(ARGV[6]) then return 0 end
-if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'memory_bytes', ARGV[7])
-redis.call('HSET', KEYS[1], 'state', 'leased', 'worker', ARGV[2], 'token', ARGV[3], 'leased_ms', ARGV[5], 'heartbeat_ms', 0, 'expires_ms', ARGV[4])
-redis.call('ZADD', KEYS[3], ARGV[4], ARGV[1])
-redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
-return 1
-"""
-
-TALLY = """
-if redis.call('EXISTS', KEYS[1]) == 0 then return 0 end
-return redis.call('HSETNX', KEYS[1], 'tallied:' .. ARGV[1], 1)
-"""
-
-EXTEND = """
-if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
-if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 0 end
-redis.call('ZADD', KEYS[2], ARGV[3], ARGV[1])
-redis.call('HSET', KEYS[1], 'heartbeat_ms', ARGV[4], 'expires_ms', ARGV[3])
-return 1
-"""
-
-CRASHED = """
-if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
-if not redis.call('ZSCORE', KEYS[2], ARGV[1]) then return 0 end
-redis.call('HSET', KEYS[1], 'crash', ARGV[3])
-return 1
-"""
-
-FINISH = """
-if ARGV[2] == '' or redis.call('HGET', KEYS[1], 'token') ~= ARGV[2] then return 0 end
-if redis.call('ZREM', KEYS[2], ARGV[1]) == 0 then return 0 end
-redis.call('HSET', KEYS[1], 'state', 'done', 'outcome', ARGV[3], 'token', '')
-redis.call('SMOVE', KEYS[3], KEYS[4], ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[4])
-redis.call('PEXPIRE', KEYS[4], ARGV[4])
-return 1
-"""
-
-REAP = (
-    SCORE
-    + f"local front = {FRONT}"
-    + """
-local expires = redis.call('ZSCORE', KEYS[2], ARGV[1])
-if not expires or tonumber(expires) > tonumber(ARGV[2]) then return '' end
-local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
-table.insert(history, {
-  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
-  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
-  expires_ms = tonumber(expires), reaped_ms = tonumber(ARGV[2]),
-  worker = redis.call('HGET', KEYS[1], 'worker') or '',
-  crash = redis.call('HGET', KEYS[1], 'crash') or nil
-})
-redis.call('HDEL', KEYS[1], 'crash')
-redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history), 'expires_ms', expires)
-local attempts = tonumber(redis.call('HGET', KEYS[1], 'attempts') or 0)
-redis.call('ZREM', KEYS[2], ARGV[1])
-if attempts < tonumber(ARGV[3]) and redis.call('HGET', KEYS[1], 'retired') ~= '1' then
-  redis.call('HINCRBY', KEYS[1], 'attempts', 1)
-  redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'token', '')
-  local placed = score(redis.call('INCR', KEYS[4]), rank_of(KEYS[1])) + lag_of(KEYS[1]) - front
-  redis.call('ZADD', KEYS[3], placed, ARGV[1])
-  redis.call('SMOVE', KEYS[5], KEYS[6], ARGV[1])
-  redis.call('PERSIST', KEYS[1])
-  return 'pending'
-end
-redis.call('HSET', KEYS[1], 'state', 'lost', 'outcome', ARGV[4], 'token', '')
-redis.call('SMOVE', KEYS[5], KEYS[7], ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[5])
-redis.call('PEXPIRE', KEYS[7], ARGV[5])
-return 'lost'
-"""
-)
-
-RETRY = (
-    SCORE
-    + """
-if redis.call('HGET', KEYS[1], 'state') ~= 'done' or redis.call('HGET', KEYS[1], 'retired') == '1' then return 0 end
-local history = cjson.decode(redis.call('HGET', KEYS[1], 'lease_history') or '[]')
-table.insert(history, {
-  leased_ms = tonumber(redis.call('HGET', KEYS[1], 'leased_ms') or 0),
-  heartbeat_ms = tonumber(redis.call('HGET', KEYS[1], 'heartbeat_ms') or 0),
-  expires_ms = tonumber(redis.call('HGET', KEYS[1], 'expires_ms') or 0),
-  outcome = redis.call('HGET', KEYS[1], 'outcome') or '',
-  worker = redis.call('HGET', KEYS[1], 'worker') or ''
-})
-redis.call('HSET', KEYS[1], 'lease_history', cjson.encode(history))
-redis.call('HINCRBY', KEYS[1], 'attempts', 1)
-redis.call('HSET', KEYS[1], 'state', 'pending', 'worker', '', 'outcome', '')
-redis.call('ZADD', KEYS[2], score(redis.call('INCR', KEYS[3]), rank_of(KEYS[1])) + lag_of(KEYS[1]), ARGV[1])
-redis.call('SMOVE', KEYS[4], KEYS[5], ARGV[1])
-redis.call('PERSIST', KEYS[1])
-return 1
-"""
-)
-
-DEMOTE = (
-    SCORE
-    + f"""
-if rank_of(KEYS[1]) ~= {QUEUE} or redis.call('HEXISTS', KEYS[1], 'lag') == 1 then return 0 end
-redis.call('HSET', KEYS[1], 'lag', {LAG})
-local placed = redis.call('ZSCORE', KEYS[2], ARGV[1])
-if placed then redis.call('ZADD', KEYS[2], tonumber(placed) + {LAG}, ARGV[1]) end
-return 1
-"""
-)
-
-DRAIN = """
-local state = redis.call('HGET', KEYS[1], 'state')
-redis.call('SREM', KEYS[2], ARGV[1])
-if state ~= 'done' and state ~= 'lost' then return 0 end
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
-redis.call('PEXPIRE', KEYS[3], ARGV[2])
-return 1
-"""
-
-PRUNE = """
-local fields = redis.call('HGETALL', KEYS[1])
-local dropped = 0
-for index = 1, #fields, 2 do
-  if tonumber(string.match(fields[index + 1], '(%-?%d+)$')) < tonumber(ARGV[1]) then
-    redis.call('HDEL', KEYS[1], fields[index])
-    dropped = dropped + 1
-  end
-end
-return dropped
-"""
 
 
 def _key(*parts: str) -> str:
@@ -308,26 +117,25 @@ def _same(record: Job | None) -> Job | None:
 
 
 class Queue:
-    """Job records and their state sets; every transition is one Lua script, so a crash never strands a job."""
+    """Job records and their state sets; every transition is one step on the records, so a crash never strands a job."""
 
     def __init__(self, client: Any) -> None:
         self.client = client
         self.turn = Lock()
         self._taken: dict[str, float] = {}
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
-        self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue, self.turn)
-        self._drop = Change(client, DROP, queue_steps.drop, self.turn)
-        self._retire = Change(client, RETIRE, queue_steps.retire, self.turn)
-        self._claim = Change(client, CLAIM, queue_steps.claim, self.turn)
-        self._extend = Change(client, EXTEND, queue_steps.extend, self.turn)
-        self._crash = Change(client, CRASHED, queue_steps.crash, self.turn)
-        self._finish = Change(client, FINISH, queue_steps.finish, self.turn)
-        self._reap = Change(client, REAP, queue_steps.reap, self.turn)
-        self._retry = Change(client, RETRY, queue_steps.retry, self.turn)
-        self._prune = Change(client, PRUNE, queue_steps.prune, self.turn)
-        self._tally = Change(client, TALLY, queue_steps.tally)
-        self._drain = client.register_script(DRAIN)
-        self._demote = Change(client, DEMOTE, queue_steps.demote, self.turn)
+        self._enqueue = Change(client, queue_steps.enqueue, self.turn)
+        self._drop = Change(client, queue_steps.drop, self.turn)
+        self._retire = Change(client, queue_steps.retire, self.turn)
+        self._claim = Change(client, queue_steps.claim, self.turn)
+        self._extend = Change(client, queue_steps.extend, self.turn)
+        self._crash = Change(client, queue_steps.crash, self.turn)
+        self._finish = Change(client, queue_steps.finish, self.turn)
+        self._reap = Change(client, queue_steps.reap, self.turn)
+        self._retry = Change(client, queue_steps.retry, self.turn)
+        self._prune = Change(client, queue_steps.prune, self.turn)
+        self._tally = Change(client, queue_steps.tally)
+        self._demote = Change(client, queue_steps.demote, self.turn)
 
     def enqueue(
         self,
@@ -416,7 +224,7 @@ class Queue:
             pipe = self.client.pipeline(transaction=transaction)
             for job in some:
                 stage(job, pipe)
-            with in_turn(self.client, self.turn):
+            with self.turn:
                 answers = pipe.execute()
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
@@ -435,43 +243,38 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
             self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
-        with in_turn(self.client, self.turn):
+        with self.turn:
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
 
-    def ordered(self, page: int = PAGE) -> Iterator[str]:
-        """Yield the pending jobs in lease order, read page jobs at a time from the score after the last job read, so
-        a job that leaves the pending set between two pages shifts none of the rest."""
-        after = "-inf"
-        while True:
-            rows = self.client.zrangebyscore(_key("pending"), after, "+inf", start=0, num=page, withscores=True)
-            for job, _ in rows:
-                yield job
-            if len(rows) < page:
-                return
-            after = f"({rows[-1][1]}"
-
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
-        """Yield the pending jobs in lease order, each with the call that reads its record. On records the order is
-        taken once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
-        claimed since is left out."""
-        if not on_records(self.client):
-            for job in self.ordered():
-                yield job, partial(self.job, job)
-            return
+        """Yield the pending jobs in lease order, each with the call that reads its record. The order is taken once and
+        the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job claimed since
+        is left out."""
         began = time.monotonic()
         order, read = self._order()
         for page in batched(order, PAGE):
-            unread = [(job, score) for job, score in page if job not in read]
-            for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
-                if record is not None:
-                    read[job] = (score, record)
+            self._keep(page, read)
             for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
+
+    def pending_slots(self) -> dict[str, int]:
+        """The slots of each pending job whose record still exists, in lease order. They come from the kept jobs, and
+        only a job with a new score is read."""
+        order, read = self._order()
+        self._keep(order, read)
+        return {job: read[job][1].requirement.slots for job, _ in order if job in read}
+
+    def _keep(self, order: Sequence[tuple[str, float]], read: dict[str, tuple[float, Job]]) -> None:
+        """Read the jobs of order that read does not hold yet and add them to it, each with its score."""
+        unread = [(job, score) for job, score in order if job not in read]
+        for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
+            if record is not None:
+                read[job] = (score, record)
 
     def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
         """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
@@ -522,6 +325,11 @@ class Queue:
             pipe.hget(_job(job), "state")
         return pipe.execute()
 
+    def held(self, jobs: Mapping[str, str]) -> dict[str, str]:
+        """Return the entries whose job still has a record, whatever its state, all read at once."""
+        states = self.states([*jobs.values()]) if jobs else []
+        return {ref: job for (ref, job), state in zip(jobs.items(), states) if state is not None}
+
     def token(self, job: str) -> str:
         return str(self.client.hget(_job(job), "token") or "")
 
@@ -546,8 +354,6 @@ class Queue:
             _job(""),
             max(resources.MEMORY.values()),
         ]
-        if not on_records(self.client):
-            return bool(self._claim(keys=keys, args=args))
         won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
         if won:
             now = time.monotonic()
@@ -590,7 +396,7 @@ class Queue:
 
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
         """Record the free slots a worker offered on its latest lease poll and when."""
-        with in_turn(self.client, self.turn):
+        with self.turn:
             self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:
@@ -629,21 +435,3 @@ class Queue:
         not finished."""
         keys = [_job(job.id), _key("pending"), _key("seq"), _head(job.head, "done"), _head(job.head, "pending")]
         return bool(self._retry(keys=keys, args=[job.id]))
-
-    def undrained(self) -> list[str]:
-        """Return the jobs the old global done set still names; no transition adds to it any more."""
-        return list(self.client.smembers(_key("done")))
-
-    def drain(self, jobs: Sequence[str], retention_ms: int = RETENTION_MS) -> int:
-        """Remove each job from the old global done set, its record and its head's done set expiring retention_ms later
-        when the record is done or lost, and return how many expire; the heads are read in one pipeline and the
-        scripts run in another, neither opening a transaction."""
-        pipe = self.client.pipeline(transaction=False)
-        for job in jobs:
-            pipe.hget(_job(job), "head")
-        heads = pipe.execute()
-        pipe = self.client.pipeline(transaction=False)
-        for job, head in zip(jobs, heads):
-            keys = [_job(job), _key("done"), _head(head or "", "done")]
-            self._drain(keys=keys, args=[job, retention_ms], client=pipe)
-        return sum(pipe.execute())

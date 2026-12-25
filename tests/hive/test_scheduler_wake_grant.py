@@ -1,7 +1,7 @@
 import pytest
 
-from scripts.hive import auth
 from scripts.swarm.keyspace import ROOT
+from tests.hive import member_login
 
 pytestmark = pytest.mark.unit
 
@@ -17,9 +17,9 @@ def test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes() -
         "hive-member",
         enabled=True,
         nopass=True,
-        categories=auth.ACL_CATEGORIES,
-        keys=auth._acl_keys("member"),
-        channels=auth.ACL_PATTERNS,
+        categories=member_login.CATEGORIES,
+        keys=member_login.keys("member"),
+        channels=member_login.CHANNELS,
     )
     member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-member")
     member.auth("", username="hive-member")

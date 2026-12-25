@@ -1,0 +1,23 @@
+{
+  "id": "expert-runs-on-fable",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-really-on-fable",
+  "behaviour": "An expert launched on Fable runs on Fable or its start is refused by name. A missing or old Fable reading of its account is read again at once; when that account cannot run Fable the launch takes the next account that can and gives back the hub slot it leaves; when none can, the start fails with each reason, never on another model and never on the bare login, and its lineage waits fifteen minutes before the next try. Every other lane may still fall back, its replacement model stays ahead of the separator before the prompt, and the swap is written into the route report and the agent's record. A sub agent inside an expert keeps the fallback.",
+  "seam": "routing.model_route.fable_account and settled called by install.cmd_claude and the other Claude launchers, claude_quota_balancer.model_launch_args, init_agent route report, HerdrRuntime spawn, expert_launch.waits read by expert_seat, and the fresh session check expert-runs-on-fable",
+  "tests": [
+    "tests/swarm/test_expert_seat.py::test_a_start_refused_for_fable_waits_a_quarter_hour_before_the_next_try",
+    "tests/test_expert_on_fable_check.py::test_the_fable_check_fails_on_each_way_an_expert_lost_its_model",
+    "tests/test_expert_runs_on_fable.py::test_a_replaced_model_stays_ahead_of_the_prompt",
+    "tests/test_expert_runs_on_fable.py::test_a_sub_agent_of_an_expert_still_falls_back",
+    "tests/test_expert_runs_on_fable.py::test_an_account_its_quota_line_closes_is_not_called_out_of_fable",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_is_refused_by_name_when_no_account_can_run_fable",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_moves_to_the_next_account_when_the_first_cannot_run_fable",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_on_a_login_no_probe_reads_keeps_fable_until_its_week_is_spent",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_reads_a_missing_or_old_fable_reading_again_and_runs_on_fable",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_that_moves_account_gives_back_the_slot_of_the_first",
+    "tests/test_expert_runs_on_fable.py::test_an_expert_with_a_fresh_reading_asks_no_probe",
+    "tests/test_expert_runs_on_fable.py::test_another_lane_still_falls_back_and_reports_the_swap",
+    "tests/test_expert_runs_on_fable.py::test_init_agent_passes_the_swap_on",
+    "tests/test_expert_runs_on_fable.py::test_the_swap_reaches_the_record_the_swarm_keeps"
+  ]
+}

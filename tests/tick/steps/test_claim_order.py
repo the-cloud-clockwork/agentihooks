@@ -311,28 +311,6 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     monkeypatch.setattr(tick.claim_order, "priority", priority)
     monkeypatch.setattr(tick.readiness, "admitted_queue", admitted_queue)
     monkeypatch.setattr(tick.readiness, "ready", ready)
-    built: list[tuple[Any, ...]] = []
-
-    def released(config: str) -> Any:
-        built.append(("released", config))
-        return lambda task: task["id"] != "r"
-
-    def applied(config: str, rows: object) -> Any:
-        built.append(("applied", config, rows))
-        return lambda task: task["id"] != "a"
-
-    def reader(store: object, slug: str) -> str:
-        built.append(("reader", store, slug))
-        return "reader"
-
-    def unshared(saved: str) -> Any:
-        built.append(("unshared", saved))
-        return lambda task: task["id"] != "f"
-
-    monkeypatch.setattr(tick.release_wait, "checker", released)
-    monkeypatch.setattr(tick.apply_wait, "checker", applied)
-    monkeypatch.setattr(tick.fleet_red, "saved_reader", reader)
-    monkeypatch.setattr(tick.fleet_red, "checker", unshared)
     monkeypatch.setattr(tick.readiness, "Snapshot", lambda *args: snapshots.append(args) or "snapshot")
     rows = {
         "open1": _task("open1", state="open", order=3),
@@ -349,13 +327,7 @@ def test_claim_view_holds_active_territories_and_marks_owned_or_claimed_tasks(
     slug, seen_rows, doc, graph, fix, owned, passes = snapshots[0]
     assert (slug, seen_rows, doc, graph, fix) == ("sw", rows, {"doc": 1}, "graph", "fix config")
     assert [owned(t) for t in ("owned", "held", "open1")] == [True, True, False]
-    assert [passes({"id": t}) for t in ("ok", "r", "a", "f")] == [True, False, False, False]
+    assert [passes({"id": t}) for t in ("ok", "r", "a", "f")] == [True, True, True, True]
     assert priority_calls == [{"doc": 1}]
     assert admitted_queue_calls == [({"doc": 1}, "graph", rows, "classes")]
     assert ready_calls == [("open1", "fix config", "queue", "sw"), ("held", "fix config", "queue", "sw")]
-    assert built == [
-        ("released", "config"),
-        ("applied", "config", rows),
-        ("reader", store, "sw"),
-        ("unshared", "reader"),
-    ]

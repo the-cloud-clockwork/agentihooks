@@ -92,10 +92,22 @@ its account, the live master holding it and its five hour and week usage; `--rem
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
 
-One live master holds one login: two masters never share a slot. Launch
-preparation takes the free stored login with the most room left (five hour and
-week windows from the router cache and its own sessions' quota snapshots), then
-checks it with `claude auth status --text`. A valid login ends the chain.
+Every master of a hive uses one current slot, and several masters share it. They
+stay on it until 98% of its week is used, or `AGENTIHOOKS_HANDOFF_WEEK_PCT` when
+that is lower, or until the primary login is down to its reserve. Then they take
+the next numbered slot with room, going round to slot 1 after the last, never the
+login with the most room. A week that starts again does not pull them back, and no
+five hour window moves them. A login that fails its check is passed over for that
+launch and the current slot stays.
+
+The hive daemon keeps the current slot in the hive record as
+`master_login_current`, its slot number and account, one value for every pod of
+the hive. It writes the field only when it is new or moves, lists `master_logins`
+from that slot on, and copies it to `$AGENTIHOOKS_HOME/master-login.current`, which
+launches on that machine read. A hive with no current slot starts on the first
+login of `AGENTIHOOKS_MASTER_LOGIN_ORDER`, else on the slot `--slot N` last logged
+in, else on the lowest. The slot taken is then checked with
+`claude auth status --text`. A valid login ends the chain.
 
 Hive heartbeats advertise `master_login_enabled` separately from the stored
 `master_login` account. An enabled hive can accept private recovery with an
@@ -138,9 +150,9 @@ recorded in the master token folder's `login-notifications.jsonl` with
 transport `email` and the agent name; a refused send is recorded there with
 transport `refused` and its `reason`. Neither holds credentials.
 
-At 98% of the week or 99% of five hours the quota policy hands the master's seat
-off. The successor runs the same chain, returning to a valid native login when
-one is available.
+At 98% of the week the quota policy hands the master's seat off, and the successor
+runs the same chain on the next slot with room. The policy also still has a line at
+99% of five hours; no Claude account reports that window any more.
 
 Each claim takes an epoch above the one stored in OpenBao. With `--openbao`, and
 at each master launch and Stop where `OPENBAO_URL` and `OPENBAO_TOKEN` are set,
@@ -151,22 +163,30 @@ restores it from there.
 ### Warning before a login ends
 
 Native Claude stores the date on which a claude ai login ends beside the login
-itself. At every start of a master or its slave, and once a day while one of
-them runs, agentihooks reads that date for each login stored on the computer.
-A login that ends within three days, or has already ended, gives one message to
-the slave seat (the master seat while no slave is seated) and one mail to the
-operator. The text names the slot, the account, the end date, the command that
-signs in again and the other stored logins.
+itself, about 28 days after the sign in. It renews the access part every eight
+hours by itself, and no renewal moves the end date. A login can therefore not be
+kept past that date without a new sign in, so agentihooks warns the masters
+ahead of it.
+
+An hourly cron on the agentihooks scheduler reads that date for each login
+stored on the computer, with no master session needed. Every
+`agentihooks init` registers it, one per computer. Each start of a master or its
+slave runs the same check, and so does one stop a day. A login that ends within
+three days gives one message to the front door master seat of each open
+swarm, a paused one included, and one more once it has ended. No mail is sent. The text names the slot,
+the account, the end date, the command that signs in again and the other stored
+logins.
 
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or
 stored without one, is not announced here: the launch that finds it refused
 sends the existing expiry alert.
 
-Each login and end date is announced once per computer. A message or mail that
-could not be sent is tried again at the next check. The record is
-`expiry-warning.json` in the slot's folder and holds no credential. A computer
-with no stored master login checks nothing.
+A message that could not be sent is tried again at the next check. The record of
+the warnings is `expiry-warning.json` in the slot's folder. Each check writes the
+time, slots, account names and end dates it read to
+`$AGENTIHOOKS_HOME/login-check.json`. Neither file holds a credential. A
+computer with no stored master login warns nobody.
 
 ## Live sessions on a claude ai login
 
@@ -183,14 +203,13 @@ seat, on one of the stored master claude ai logins instead of a quota token.
 Codex rotation. It works whether or not `AGENTIHOOKS_MASTER_CLAUDE_LOGIN` is
 on.
 
-- **Choice.** Logins are tried in `AGENTIHOOKS_MASTER_LOGIN_ORDER` (a comma
-  list of emails, for example
-  `operator@example.com,second@example.com`); logins it does not
-  name follow in slot order. The first entry is the primary login: at or under
-  `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` (default 2) of its week left,
-  it moves behind the other logins, above that reserve it is still offered
-  first. A login with 10% or less left on its five hour or week window (the
-  shared drain floor) also moves behind the others. Quota only orders the
+- **Choice.** Logins are tried in the order masters use: the hive's current slot
+  first, then the next numbers and round. On a machine with no current slot yet,
+  the first login of `AGENTIHOOKS_MASTER_LOGIN_ORDER` (a comma list of emails, for
+  example `operator@example.com,second@example.com`) comes first. That first entry
+  is the primary login: at or under `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT`
+  (default 2) of its week left, it moves behind the other logins. A login with 98%
+  of its week used also moves behind the others. Quota only orders the
   logins: the route is a force, so when every login is spent it still launches
   on the first in order that passes its `claude auth status --text` check and
   prints `[agenti] <reason>; routing on it anyway` on stderr. A login whose
@@ -241,13 +260,13 @@ agentihooks claude login --master --list
 
 | Setting | Default | Effect on this route |
 |---|---|---|
-| `AGENTIHOOKS_MASTER_LOGIN_ORDER` | unset | Comma list of login emails tried first, in order; each is matched by its account name, so `Operator@Example.com` and `operatoratexample_com` name the same login. Unset tries every stored login in slot order |
-| `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | Week left at or under which the first login in the order is skipped |
+| `AGENTIHOOKS_MASTER_LOGIN_ORDER` | unset | Comma list of login emails. The first stored one is where a hive with no current slot starts, and the first entry is the primary login of the reserve; each is matched by its account name, so `Operator@Example.com` and `operatoratexample_com` name the same login. Unset starts at the lowest slot and keeps no reserve |
+| `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | Week left at or under which the first login in the order moves behind the others |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of slots read for stored logins |
 | `OPENBAO_URL`, `OPENBAO_TOKEN` | unset | When both are set, a slot whose home holds no login is offered from its OpenBao record |
 | `AGENTIHOOKS_SLOT_SMOKE_NOTIFY` | unset | Address that gets one inbox item when the live smoke test goes red. Set it and the reinstall sweep runs that test after each new commit on the launch files and each new Claude Code version; unset, it never runs by itself |
 
-The five hour and week usage comes from the same source as `--list`: the
+The week usage comes from the same source as `--list`: the
 router cache and the quota snapshots of sessions on that login.
 
 ### Launch output

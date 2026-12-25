@@ -219,7 +219,7 @@ def endpoint(
     swarm: StoreClient, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[str, dict[str, str]]]:
     """hive serve as its workload runs it, with a signer and no NATS login of its own, and one member's grant."""
-    member = auth.mint(swarm, "laptop", store.DEFAULT_URL)
+    member = auth.mint(swarm, "laptop")
     listed = replace(signer, member_swarms={member["id"]: (SLUG,)})
     monkeypatch.setattr(cli, "_signer", lambda: listed)
     monkeypatch.setattr(cli, "_sweep_logins", lambda: None)
@@ -238,7 +238,7 @@ def endpoint(
         monkeypatch.delenv(name)
     pooled: Any = store._pooled_client  # pyright: ignore[reportPrivateUsage]
     pooled.cache_clear()
-    given = argparse.Namespace(tls_cert=None, tls_key=None, redis_url=None, host="127.0.0.1", port=0)
+    given = argparse.Namespace(tls_cert=None, tls_key=None, host="127.0.0.1", port=0)
     serve: Any = cli._serve  # pyright: ignore[reportPrivateUsage]
     thread = threading.Thread(target=serve, args=(given,), daemon=True)
     thread.start()
@@ -264,7 +264,7 @@ def test_a_hive_joins_beats_and_is_removed(
     lines = (home / ".agentihooks" / auth.ENV_FILE).read_text().splitlines()
     saved = dict(line.partition("=")[::2] for line in lines)
     assert saved["AGENTIHOOKS_BUS_CREDENTIALS"]
-    del saved["AGENTIHOOKS_HIVE_REDIS_URL"]
+    assert not saved.keys() & set(URLS)
     run(home, "-c", BEAT, **{**saved, "AGENTIHOOKS_DEPLOYMENT": "distributed"})
     beaten: Any = registry.show(swarm, member["id"])
     assert beaten["heartbeat_at"]
@@ -341,7 +341,7 @@ def vault(
 def test_hive_scope_lists_the_members_it_reads_from_nats(
     swarm: StoreClient, vault: dict[str, dict[str, Any]], tmp_path: Path
 ) -> None:
-    member = auth.mint(swarm, "laptop", store.DEFAULT_URL)["id"]
+    member = auth.mint(swarm, "laptop")["id"]
     told = run(tmp_path, "-c", HIVE, "scope", "--swarm", SLUG, **vault["environ"])
     assert f"wrote member_swarms for {member}" in told
     assert vault["records"][nats_trust.SIGNER_PATH]["member_swarms"] == {member: [SLUG]}
@@ -366,13 +366,12 @@ def test_nats_trust_reads_and_writes_the_revocations_in_nats(
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_redis_users_are_skipped_once_no_redis_answers(swarm: StoreClient, asked: list[str]) -> None:
-    grant = auth.mint(swarm, "laptop", store.DEFAULT_URL)
-    tried = len(asked)
-    assert auth.refresh(swarm, grant["ledger_credential"], store.DEFAULT_URL)["id"] == grant["id"]
-    auth.regrant(swarm)
+def test_a_member_is_minted_refreshed_and_ended_with_no_redis_asked(swarm: StoreClient, asked: list[str]) -> None:
+    grant = auth.mint(swarm, "laptop")
+    assert auth.refresh(swarm, grant["ledger_credential"])["id"] == grant["id"]
+    auth.settle_masters(swarm, {auth.MASTERS_ENV: grant["id"]})
     auth.revoke(swarm, grant["id"])
-    assert tried > 0 and len(asked) == tried
+    assert auth.member(swarm, grant["id"]) is None and asked == []
 
 
 @pytest.mark.feature("swarm-without-redis")
@@ -448,8 +447,7 @@ def test_the_ways_into_the_store_take_no_url(
     assert scope.member({**member, "AGENTIHOOKS_HIVE_ID": "", "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == ""
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
     assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == "m1"
-    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": "redis"}) == ""
-    assert config.REDIS_URL_ENV not in config.required_names()
+    assert not set(URLS) & set(config.required_names())
     started = Mock()
     monkeypatch.setattr(scheduler_service.subprocess, "Popen", started)
     monkeypatch.setattr(scheduler_service, "_unit_owns", Mock(return_value=False))
@@ -492,17 +490,17 @@ def test_the_scheduler_runs_and_drops_a_wake_nobody_waits_for(swarm: StoreClient
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_the_lab_says_that_it_needs_its_own_redis(swarm: StoreClient, tmp_path: Path) -> None:
-    for url in ("", "redis://127.0.0.1:1/0"):
-        done = subprocess.run(
-            [sys.executable, "-m", "scripts.ci_lab", "scheduler"],
-            cwd=CHECKOUT,
-            env=environ(tmp_path, CI_LAB_REDIS_URL=url),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert done.returncode == 1
-        assert done.stderr.startswith(
-            "the CI lab keeps its queue in a Redis of its own, and none answers at CI_LAB_REDIS_URL"
-        )
+def test_the_lab_refuses_a_redis_of_its_own_and_names_the_last_release_that_reads_it(
+    swarm: StoreClient, tmp_path: Path
+) -> None:
+    done = subprocess.run(
+        [sys.executable, "-m", "scripts.ci_lab", "scheduler"],
+        cwd=CHECKOUT,
+        env=environ(tmp_path, CI_LAB_REDIS_URL="redis://127.0.0.1:1/0"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert done.stderr.startswith("CI_LAB_REDIS_URL names a Redis")
+    assert "Release 2.17.1581 is the last" in done.stderr

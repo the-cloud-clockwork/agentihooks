@@ -310,6 +310,39 @@ def test_a_crash_past_the_worker_restart_limit_stays_failed(tmp_path: Path) -> N
     assert outcomes == ["rerun", "rerun", "failed"]
 
 
+@pytest.mark.feature("test-timeout-reported-by-name")
+@pytest.mark.parametrize(
+    ("ends", "counts"),
+    [
+        (["timeout"], {"timeouts": 1}),
+        (["crash"], {"crashes": 1}),
+        (["timeout", "crash", "timeout"], {"crashes": 1, "timeouts": 2}),
+    ],
+)
+def test_a_timeout_is_counted_apart_from_a_crash(tmp_path: Path, ends: list[str], counts: dict[str, int]) -> None:
+    nodeid = "test_probes.py::test_slow"
+    texts = {
+        "timeout": f"Timeout: {nodeid} ran past its 60 second limit",
+        "crash": f"worker 'gw0' crashed while running '{nodeid}'",
+    }
+    path = tmp_path / "flakes.jsonl"
+    ledger = FlakeLedger(path)
+    sched = LoadScopeScheduling.__new__(LoadScopeScheduling)
+    vars(sched)["config"] = SimpleNamespace(
+        option=SimpleNamespace(maxworkerrestart=None, numprocesses=1),
+        failures_db=SimpleNamespace(get_test_reruns=lambda test: 2),
+    )
+    for end in ends:
+        report = pytest.TestReport(nodeid, ("test_probes.py", None, ""), {}, "failed", texts[end], "call")
+        ledger.pytest_handlecrashitem(crashitem=nodeid, report=report, sched=sched)
+        ledger.pytest_runtest_logreport(report)
+    ledger.pytest_sessionfinish()
+    [record] = [json.loads(line) for line in path.read_text().splitlines()]
+    assert {name: record[name] for name in ("crashes", "timeouts") if name in record} == counts
+    assert record["errors"] == [texts[end] for end in ends]
+    assert record["attempts"] == len(ends)
+
+
 class _Worker:
     def __init__(self, events):
         self.shutting_down = False
@@ -478,13 +511,16 @@ def test_unit_shards_retry_on_the_command_line_and_upload_the_ledger() -> None:
     assert upload["with"]["if-no-files-found"] == "error"
 
 
-def test_every_absorbed_flake_raises_a_warning_on_the_run(tmp_path):
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
+@pytest.mark.feature("test-timeout-reported-by-name")
+@pytest.mark.parametrize("job", ["unit", "unit-selected"])
+def test_every_absorbed_flake_raises_a_warning_on_the_run(tmp_path: Path, job: str) -> None:
+    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
     record = next(step for step in steps if step.get("name") == "Record flaky tests")
     lines = [
         {"test": "tests/test_a.py::test_once", "run": "7", "attempts": 2, "outcome": "flaky", "errors": ["E"]},
         {"test": "tests/test_b.py::test_always", "run": "7", "attempts": 3, "outcome": "failed", "errors": ["E"] * 3},
         {"test": "tests/test_c.py::test_crash", "run": "7", "attempts": 3, "outcome": "failed", "crashes": 2},
+        {"test": "tests/test_d.py::test_slow", "run": "7", "attempts": 2, "outcome": "failed", "timeouts": 2},
     ]
     (tmp_path / "flakes.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
     summary = tmp_path / "summary.md"
@@ -501,12 +537,14 @@ def test_every_absorbed_flake_raises_a_warning_on_the_run(tmp_path):
     assert warnings == [
         "::warning title=Flaky test::tests/test_a.py::test_once passed on attempt 2 in run 7",
         "::warning title=Worker crash::tests/test_c.py::test_crash crashed its worker 2 time(s) in run 7",
+        "::warning title=Test timeout::tests/test_d.py::test_slow ran past its time limit 2 time(s) in run 7",
     ]
     assert summary.read_text().splitlines() == [
-        "Tests retried in place: 3",
+        "Tests retried in place: 4",
         "flaky after 2 attempts: tests/test_a.py::test_once",
         "failed after 3 attempts: tests/test_b.py::test_always",
         "failed after 3 attempts: tests/test_c.py::test_crash",
+        "failed after 2 attempts: tests/test_d.py::test_slow",
     ]
 
 

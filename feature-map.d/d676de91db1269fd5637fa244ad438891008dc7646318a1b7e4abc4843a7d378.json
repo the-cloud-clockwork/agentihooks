@@ -2,7 +2,7 @@
   "id": "hive-master-services-restored",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2987",
-  "behaviour": "A hive whose chart declares master services restores OpenBao access and the stored Claude ai login from the pod's trusted references at every start, deletes the shared gws sign in where it declares gws, names each missing input without its value, retries until they are restored and is not ready before that. Only a master's launcher reads the owner only access file, and a hive that declares none starts with no master input.",
+  "behaviour": "A hive whose chart declares master services restores OpenBao access and the stored Claude ai login from the pod's trusted references at every start, deletes the shared gws sign in and a gws program kept in the home folder, which hides the wrapper that asks for a master's sign in, where it declares gws, names each missing input without its value, retries until they are restored and is not ready before that. Only a master's launcher reads the owner only access file, and a hive that declares none starts with no master input.",
   "seam": "the master services restore the worker start script runs, the hive daemon's ready marker and the launcher of a spawned master",
   "tests": [
     "tests/hive/test_master_services.py::test_a_restore_writes_the_access_file_owner_only_and_clears_the_wait",
@@ -12,6 +12,8 @@
     "tests/hive/test_master_services.py::test_a_later_try_recovers_after_an_outage",
     "tests/hive/test_master_services.py::test_a_declared_gws_deletes_the_shared_sign_in_and_its_token_caches",
     "tests/hive/test_master_services.py::test_a_declared_gws_needs_the_address_and_deletes_the_shared_sign_in_without_it",
+    "tests/hive/test_master_services.py::test_only_a_declared_gws_deletes_the_kept_program_that_hides_the_wrapper",
+    "tests/hive/test_master_services.py::test_a_kept_program_that_cannot_be_deleted_is_a_gws_problem_and_holds_the_wait",
     "tests/hive/test_master_services.py::test_an_absent_or_disabled_login_is_reported",
     "tests/hive/test_master_services.py::test_an_unknown_service_holds_the_wait",
     "tests/hive/test_master_services.py::test_a_hive_that_declares_nothing_drops_an_earlier_access_file",

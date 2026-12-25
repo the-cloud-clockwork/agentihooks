@@ -33,7 +33,7 @@ Lane slow  550 steps  64.20% CPU share
 Lane tick  2940 steps  35.80% CPU share
 Critical lane end p95: 38.402s
 Step  Records  Late share  Abandoned  Held  Skipped  Dropped
-fleet red notice  60  8.33%  5  0  0  15
+metrics record  60  8.33%  5  0  0  15
 ...
 CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.
 ```
@@ -125,12 +125,12 @@ agentihooks swarm <id> tick-report --passes 60 | sed -n '/^Critical lane end/,/^
 ```text
 Critical lane end p95: 38.402s
 Step  Records  Late share  Abandoned  Held  Skipped  Dropped
-fleet red notice  60  8.33%  5  0  0  15
+metrics record  60  8.33%  5  0  0  15
 reap  60  0.00%  0  0  0  0
 CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.
 ```
 
-The figures are illustrative. Here the fleet red notice step was left running at its budget in 5 of 60 passes, and
+The figures are illustrative. Here the metrics record step was left running at its budget in 5 of 60 passes, and
 those runs lost 15 declared write domains between them. `reap` finished in budget on every pass. A step with Held
 above zero overlapped its own earlier run; with Skipped above zero, its lane ran out, a step it needs was dropped, or
 its interval had not elapsed.
@@ -193,9 +193,9 @@ budget hold guards it.
 
 What the scale proof task delivered: two cuts that took the slowest repeated work out of each pass.
 
-- The tick claim filter reads the saved fleet red listing, and the `fleet red notice` step has a measured 30 second
-  budget so the save is kept. The quota notice median fell from 26.605 to 8.236 seconds over ten passes. See
-  [Fleet red notice](fleet-red-notice.md#the-notice-step-budget).
+- The claim filter once read the saved fleet red listing, and the `fleet red notice` step carried a measured 30
+  second budget so the save was kept; the quota notice median fell from 26.605 to 8.236 seconds over ten passes.
+  The fleet red hold was cut later, and the step with it.
 - The status publish reuses the health findings the pass already found. Its median fell from 10.932 to 9.244
   seconds over ten passes. See [Tick engine steps](tick-engine-steps.md#lanes).
 

@@ -10,14 +10,17 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, fields, replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.seats import SeatRegistry, is_seat, master_of
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry, legacy_slug, parse
 from scripts.ttl import DEFAULT_TTL_MS
+
+if TYPE_CHECKING:
+    from scripts.swarm_v2.master_fence import Crossing
 
 PREFIX = f"{ROOT}:inbox"
 NOTIFY = f"{PREFIX}:notify"
@@ -193,15 +196,29 @@ class InboxStore:
     def key(self, *parts: str) -> str:
         return ":".join((self.prefix, *parts))
 
-    def home(self, address):
+    def home(self, address: str) -> str:
         """The hive member whose keys hold address's inbox: the member that runs it or its seat's occupant."""
         from scripts.hive import scope
 
         if not scope.joined(self.redis):
             return ""
-        receiver = self.names.resolve(self.seats.occupant(address).occupant if is_seat(address) else address)
-        slug = self.names.slug_of(receiver)
+        slug, receiver = self._receiver(address)
         return scope.host(self.redis, slug, receiver) if slug else ""
+
+    def _receiver(self, address: str) -> tuple[str, str]:
+        """The swarm, '' for none, and the current name of the agent that receives address's mail."""
+        receiver = self.names.resolve(self.seats.occupant(address).occupant if is_seat(address) else address)
+        return self.names.slug_of(receiver), receiver
+
+    def holders(self, address: str) -> list["InboxStore"]:
+        """The inboxes that can hold address's mail: the controller's, the one of the hive its receiver is placed on
+        and this one, where mail waits to be passed on."""
+        from scripts.hive import scope
+
+        slug, receiver = self._receiver(address)
+        placed = scope.placement(self.redis, slug, receiver) if slug else ""
+        worlds = dict.fromkeys(("", placed, self.world))
+        return [InboxStore(self.redis, persist=self.persist, world=world) for world in worlds]
 
     def homes(self, addresses: list[str]) -> dict[str, str]:
         """``home`` of each of ``addresses``, in reads whose number does not grow with them."""
@@ -289,7 +306,8 @@ class InboxStore:
             scheduler_cron=self.scheduler_cron,
         )
         key = self.key("item", item.id)
-        masters = self.pool.masters_for(sender, address) if home == self.world and requested == address else []
+        pooled = home == self.world and requested == address and not self.keep_seat
+        masters = self.pool.masters_for(sender, address) if pooled else []
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)
@@ -378,9 +396,25 @@ class InboxStore:
 
     def locate(self, item_id: str) -> Item:
         """The item with this id from the first of worlds() that holds it; Gone when none does."""
-        for world in self.worlds():
+        return self._first_held(self.worlds(), item_id)
+
+    def locate_anywhere(self, item_id: str) -> Item:
+        """The item with this id from this inbox, else from the controller's or any indexed hive's, whichever process
+        asks; Gone when none holds it."""
+        return self._first_held(self._every_store(), item_id)
+
+    def _every_store(self) -> Iterator["InboxStore"]:
+        from scripts.hive import hive_state
+
+        yield self
+        for world in ("", *hive_state.index(self.redis)):
+            if world != self.world:
+                yield InboxStore(self.redis, persist=self.persist, world=world)
+
+    def _first_held(self, stores: Iterable["InboxStore"], item_id: str) -> Item:
+        for held in stores:
             try:
-                return world.get(item_id)
+                return held.get(item_id)
             except Gone:
                 continue
         raise Gone(f"no message {item_id}")
@@ -546,7 +580,12 @@ class InboxStore:
         return items
 
     def drop_gone(self, address: str, gone: list[str]) -> None:
-        """Drop ids whose record is gone from every index of address."""
+        """Drop ids whose record is gone from every index of address; a hive leaves them in a store that is not its
+        own, which its login may only read."""
+        from scripts.hive import scope
+
+        if scope.member() not in ("", self.world):
+            return
         self._report_gone(address, gone)
         self._drop_missing(dict.fromkeys(gone, address))
 
@@ -629,8 +668,19 @@ class InboxStore:
                 lost += [item_id for item_id, ends in zip(batch, pipe.execute()) if ends is None]
         _report_dropped(self.key("address", address), lost)
 
-    def mailbox(self, me):
+    def mailbox(self, me: str) -> list[Item]:
         return self._with_seat(me, self.inbox)
+
+    def mailbox_across(self, address: str, stores: list["InboxStore"]) -> list[Item]:
+        """address's items in stores, one per id with the earlier store winning, without the copies passed on. The
+        controller's store is first in stores and read last: the relay writes an item there before it withdraws the
+        copy, so an item passed on meanwhile is found."""
+        from scripts.inbox.relay import RELAYED
+
+        items: dict[str, Item] = {}
+        for held in reversed(stores):
+            items.update((item.id, item) for item in held.mailbox(address) if item.reason != RELAYED)
+        return sorted(items.values(), key=_order)
 
     def unsettled(self, receiver: str, before: int) -> list[Item]:
         return [
@@ -822,7 +872,7 @@ class InboxStore:
     def _closers(self, item: Item) -> tuple[str, str, str]:
         return item.address, item.sender, master_of(item.address, self.names)
 
-    def _handoff_task(self, pipe: Any, by: str, address: str) -> str | None:
+    def _handoff_task(self, pipe: Any, by: str, address: str) -> tuple[str, "Crossing | None"] | None:
         from scripts.inbox import links
         from scripts.inbox.pool import unlaunched
         from scripts.swarm.store import MASTER, RedisStore
@@ -847,8 +897,8 @@ class InboxStore:
         if receiver.lane == MASTER and self.pool.empty(slug, address):
             return None
         links.check_send(self, by, address)
-        master_fence.check_send(self, by, address)
-        return "" if receiver.task == MASTER else receiver.task
+        crossing = master_fence.check_send(self, by, address)
+        return "" if receiver.task == MASTER else receiver.task, crossing
 
     def settle(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
         """None once another path closed the item or its record is gone."""
@@ -1493,9 +1543,14 @@ class InboxStore:
                 return None
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")
-            if handoff and (task := self._handoff_task(pipe, by, handoff.address)) is not None:
+            if handoff and (received := self._handoff_task(pipe, by, handoff.address)) is not None:
+                from scripts.swarm_v2 import master_fence
+
+                task, crossing = received
                 transfer = replace(item, task=task, delivery_session="")
-                return self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
+                moved = self._redirect_open(pipe, transfer, by, handoff.address, reason, handoff.receipt)
+                master_fence.crossed(self, crossing, moved.id)
+                return moved
             return self._finish_move(pipe, item, by, state, reason)
 
     def _finish_move(self, pipe: Any, item: Item, by: str, state: str, reason: str) -> Item | None:

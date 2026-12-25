@@ -1,12 +1,15 @@
 import re
+import sys
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
+from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from scripts.scheduler.core import Entry, Scheduler
+from scripts.scheduler.lease import held_by
 from scripts.scheduler.slots import (
     HIVE,
     LOCAL,
@@ -16,8 +19,10 @@ from scripts.scheduler.slots import (
     Slot,
     SwarmSlot,
     WorkflowSlot,
+    swarm_store,
 )
 
+T = TypeVar("T")
 TARGETS = ("fleet", "swarm", "seat", "session", "workflow")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 OPEN = ("ready", "active", "pending")
@@ -99,7 +104,7 @@ def moment(text: str) -> float:
     return parsed.timestamp()
 
 
-def describe(record: dict) -> dict:
+def describe(record: dict[str, Any]) -> dict[str, Any]:
     view = {key: record[key] for key in ("id", "kind", "state", "owner", "payload", "due")}
     view["targets"] = [{k: v for k, v in slot.items() if k not in ("id", "signal")} for slot in record["slots"]]
     if record["kind"] == "cron":
@@ -112,7 +117,6 @@ def describe(record: dict) -> dict:
 def _reachable(scheduler: Scheduler, slot: Slot) -> None:
     if not isinstance(slot, SwarmSlot):
         return
-    from scripts.scheduler.slots import swarm_store
     from scripts.swarm.store import SwarmError
 
     try:
@@ -121,7 +125,7 @@ def _reachable(scheduler: Scheduler, slot: Slot) -> None:
         raise CommandError(str(exc)) from None
 
 
-def _arm(entry: Entry, slot: Slot, now: float) -> dict:
+def _arm(entry: Entry, slot: Slot, now: float) -> dict[str, Any]:
     signal = entry.limit_reached if entry.record["kind"] == "stopwatch" else entry.timeout
     try:
         signal.connect(slot)
@@ -149,7 +153,7 @@ def add_timer(
     delay: float | None = None,
     at: float | None = None,
     now: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
@@ -159,7 +163,7 @@ def add_timer(
 
 def start_stopwatch(
     scheduler: Scheduler, owner: str, slot: Slot, message: str, *, limit: float, now: float | None = None
-) -> dict:
+) -> dict[str, Any]:
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
@@ -176,7 +180,7 @@ def add_cron(
     expression: str,
     timezone: str = "UTC",
     now: float | None = None,
-) -> dict:
+) -> dict[str, Any]:
     from scripts.inbox.seats import is_seat  # pyright: ignore[reportUnknownVariableType]
     from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
 
@@ -193,7 +197,7 @@ def add_cron(
     return _arm(entry, slot, now)
 
 
-def entries(scheduler: Scheduler, kind: str) -> list[dict]:
+def entries(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:
     return sorted(
         (describe(record) for record in scheduler.records() if record["kind"] == kind and record["state"] in OPEN),
         key=lambda view: view["due"],
@@ -218,18 +222,87 @@ def _open(scheduler: Scheduler, kind: str, entry_id: str) -> Entry:
     return entry
 
 
-def cancel(scheduler: Scheduler, kind: str, entry_id: str) -> dict:
+def cancel(scheduler: Scheduler, kind: str, entry_id: str) -> dict[str, Any]:
+    """Cancel an open schedule of this document. The write itself checks the state, so a row that moves to a swarm's
+    document at the same moment is never reported cancelled while its copy still fires."""
     entry = _open(scheduler, kind, entry_id)
-    entry.cancel()
+
+    def change(record: dict[str, Any]) -> None:
+        if record["state"] not in OPEN:
+            raise CommandError(f"{kind} {entry_id} is already {record['state']}")
+        record["state"] = "cancelled"
+        record.pop("pending", None)
+
+    try:
+        scheduler.update(entry_id, change)
+    except KeyError:
+        raise CommandError(f"no {kind} {entry_id}") from None
     return describe(entry.record)
 
 
-def stop_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict:
+def _reached(read: Callable[[], T], otherwise: T) -> T:
+    """What the swarm store answers, or otherwise, with a warning, while it is silent or refuses this login."""
+    from scripts.events import state
+    from scripts.swarm.store import SwarmError
+
+    try:
+        return read()
+    except (SwarmError, *state.unavailable(), *state.refused()) as exc:
+        print(f"warning: the schedules of the swarm seats are out of reach: {exc}", file=sys.stderr)
+        return otherwise
+
+
+def seat_home(scheduler: Scheduler, slot: Slot) -> Scheduler:
+    """Where a schedule for this target lives: the seat cron document of the swarm a seat names when the swarm store
+    indexes that swarm, else this host's scheduler."""
+    from scripts.inbox.seats import is_seat
+    from scripts.swarm import seat_crons
+
+    if not isinstance(slot, InboxSlot) or not is_seat(slot.address):
+        return scheduler
+    slug = slot.address.rpartition("@")[2]
+    known = _reached(lambda: slug in swarm_store(scheduler.state).slugs(), False)
+    return seat_crons.scheduler(slug) if known else scheduler
+
+
+def _seat_documents(scheduler: Scheduler) -> list[Scheduler]:
+    from scripts.swarm import seat_crons
+
+    return _reached(lambda: seat_crons.documents(swarm_store(scheduler.state)), [])
+
+
+def listed(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:
+    """The open schedules of a kind on this host and in every swarm's seat cron document, the soonest due first."""
+    views = [view for on in (scheduler, *_seat_documents(scheduler)) for view in entries(on, kind)]
+    return sorted(views, key=lambda view: view["due"])
+
+
+def holders(scheduler: Scheduler) -> list[dict[str, Any]]:
+    """Who holds the dispatch lease, or held it last, of this host's document and of every swarm's seat cron one."""
+    now = time.time()
+    return [
+        {"document": on.key("entries"), **held_by(on.document(), now)}
+        for on in (scheduler, *_seat_documents(scheduler))
+    ]
+
+
+def withdraw(scheduler: Scheduler, kind: str, entry_id: str) -> dict[str, Any]:
+    """Cancel a schedule wherever it lives, on this host or in a swarm's seat cron document."""
+    try:
+        return cancel(scheduler, kind, entry_id)
+    except CommandError:
+        for on in _seat_documents(scheduler):
+            with suppress(CommandError):
+                return cancel(on, kind, entry_id)
+        raise
+
+
+def stop_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict[str, Any]:
     entry = _open(scheduler, "stopwatch", entry_id)
     entry.stop(now=now)
     return show_stopwatch(scheduler, entry_id)
 
 
-def show_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict:
+def show_stopwatch(scheduler: Scheduler, entry_id: str, *, now: float | None = None) -> dict[str, Any]:
     entry = _get(scheduler, "stopwatch", entry_id)
     return {**describe(entry.record), "elapsed": entry.elapsed(now=now)}

@@ -201,12 +201,12 @@ def test_a_starting_master_he_talks_to_hands_off_once_he_is_quiet_and_its_succes
 
     swarm_heartbeat.heard("and the page?", environ=environ, redis=store.redis, now_ms=100_000)
     swarm_heartbeat.beat(idle.IDLE, environ=environ, redis=store.redis, now_ms=130_000)
-    tick("sw", store, tasks(), runtime, 399_999)
+    tick("sw", store, tasks(), runtime, 429_999)
     assert [(a.name, a.state) for a in masters(store)] == [(boss.name, "starting")]
     assert len(runtime.masters) == 1
 
-    tick("sw", store, tasks(), runtime, 400_000)
-    tick("sw", store, tasks(), runtime, 400_001)
+    tick("sw", store, tasks(), runtime, 430_000)
+    tick("sw", store, tasks(), runtime, 430_001)
     (successor,) = masters(store)
     assert successor.name != boss.name
     assert boss.name in runtime.killed

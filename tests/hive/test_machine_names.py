@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
 
 URL = "https://hive.example:8770"
-PUBLIC = "redis://hive.example:6380/2"
 CLOUD = "ssh://worker@203.0.113.9:22"
 
 
@@ -43,7 +42,7 @@ def _members(redis):
 
 
 def _add(redis, run, target=CLOUD, label="hive-ab23"):
-    return machine.add(redis, "root", target, label, machine.Delivery(URL, PUBLIC), run)
+    return machine.add(redis, "root", target, label, machine.Delivery(URL), run)
 
 
 @pytest.mark.feature("hive-code-names")
@@ -58,7 +57,7 @@ def test_each_machine_keeps_the_code_it_was_given(admin: "StoreDouble") -> None:
 @pytest.mark.feature("hive-code-names")
 def test_a_new_machine_never_takes_a_code_a_hive_a_member_or_herdr_holds(admin: "StoreDouble") -> None:
     registry.update(admin, "pod", ["name=hive-ab23"])
-    auth.mint(admin, "hive-cd45", PUBLIC)
+    auth.mint(admin, "hive-cd45")
     run = Run([{"id": "a1", "label": "hive-ef67", "target": CLOUD}])
 
     assert machine.name(admin, "worker-009", run) == "hive-gh78"
@@ -296,7 +295,7 @@ def test_a_machine_whose_counted_name_no_hive_holds_gets_a_code(admin: "StoreDou
 
 @pytest.mark.feature("hive-code-names")
 def test_a_known_machine_answers_the_name_of_its_hive_and_writes_nothing(admin: "StoreDouble") -> None:
-    auth.mint(admin, "swarm-hive-005", PUBLIC)
+    auth.mint(admin, "swarm-hive-005")
     admin.hset(machine.MACHINES, "worker-002", "swarm-hive-005")
 
     assert machine.name(admin, "worker-002", Run()) == "swarm-hive-005"

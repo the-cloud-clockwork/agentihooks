@@ -1,0 +1,13 @@
+rules:
+  - id: inbox-refusal-reads-every-name
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Every name a swarm ever minted is read on the inbox path. On the live swarm that was about 65 thousand names: it
+      passed the 30 second store limit, counted as a store outage and held every later message of the host in its
+      outbox, and the one refusal that finished was 1.3 MB long. List the seats, their holders and the live sessions.
+    paths:
+      include:
+        - /scripts/inbox/
+        - inbox-refusal-reads-every-name.py
+    pattern: $INBOX.names.names(...)

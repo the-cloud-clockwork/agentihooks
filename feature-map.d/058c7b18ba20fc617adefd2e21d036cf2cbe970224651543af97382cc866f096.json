@@ -1,0 +1,25 @@
+{
+  "id": "inbox-backlog-one-list",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-inbox-flood-holds-seat",
+  "behaviour": "A session with more than five unread inbox items gets one notification with their count and the newest lines, work before information, instead of one prompt for each item. The named items stay pending, so no hook confirms or closes one the session has not read; its tool calls hand them over in full. The list comes again for newer mail after a minute, or after the redelivery window. Five or fewer items come whole, at most five a minute. An operator message comes first, at once and alone, past every limit. msg inbox --unread lists the pending and delivered items. The prompt hook of a queued delivery, a channel item or a task notification, runs neither refocus, confirm_inbox, swarm_ledger nor quota_policy, which the next tool call or stop runs.",
+  "seam": "scripts.inbox.channel._deliver and backlog, scripts.inbox.seen.claim, scripts.inbox.cli.cmd_inbox, hooks.hook_manager._prompt_steps, hooks.context.scheduled_prompts.queued",
+  "tests": [
+    "tests/inbox/test_channel_backlog.py::test_a_seat_that_starts_on_sixty_unread_items_gets_one_list_and_none_is_marked_delivered",
+    "tests/inbox/test_channel_backlog.py::test_the_list_names_work_before_information_and_cuts_a_long_line",
+    "tests/inbox/test_channel_backlog.py::test_five_waiting_items_come_whole_and_six_come_as_a_list",
+    "tests/inbox/test_channel_backlog.py::test_an_operator_message_behind_sixty_items_comes_first_whole_and_alone",
+    "tests/inbox/test_channel_backlog.py::test_an_operator_message_passes_the_limits_of_a_session_that_confirms_nothing",
+    "tests/inbox/test_channel_backlog.py::test_a_control_notice_under_the_operators_name_waits_in_the_list",
+    "tests/inbox/test_channel_backlog.py::test_new_mail_behind_a_list_is_named_in_the_next_list_a_minute_later",
+    "tests/inbox/test_channel_backlog.py::test_a_list_nobody_acted_on_is_sent_again_after_the_redelivery_window",
+    "tests/inbox/test_channel_backlog.py::test_a_redelivery_window_of_zero_repeats_the_list_no_more_than_once_a_minute",
+    "tests/inbox/test_channel_backlog.py::test_arrivals_one_by_one_are_held_to_five_pushes_a_minute_though_each_is_confirmed",
+    "tests/inbox/test_channel_backlog.py::test_a_list_whose_write_failed_is_sent_by_the_next_pass",
+    "tests/inbox/test_channel_backlog.py::test_the_last_items_behind_a_list_come_whole",
+    "tests/inbox/test_channel_backlog.py::test_the_tool_call_path_hands_over_the_operators_item_before_older_ones",
+    "tests/inbox/test_channel_flood.py::test_a_burst_waits_pending_while_the_session_holds_ten_unconfirmed_pushes",
+    "tests/inbox/test_cli.py::test_unread_lists_only_the_items_the_reader_has_not_taken",
+    "tests/test_prompt_budget.py::test_a_queued_delivery_runs_none_of_the_slow_prompt_steps"
+  ]
+}

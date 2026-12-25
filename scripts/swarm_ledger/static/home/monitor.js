@@ -40,6 +40,9 @@ function paint(box, d) {
   set("claude", String(d.agents.claude));
   set("codex", String(d.agents.codex));
   set("hives", String(d.hives.live));
+  // Important operator order. Do not change. A hive always shows the total of its agents. An agent counts as running
+  // from the moment it is triggered and its new Claude or Codex session starts, even while it still reads its
+  // instructions. Never any mathematics on this page.
   subRows(cell("hives"), "hive", d.hives.rows.map((row) => [row.name, String(row.agents)]));
   const masters = d.masters || [];
   const only = masters.length === 1 ? masters[0].quota : "";

@@ -13,7 +13,7 @@ once, beats every fifteen seconds, and takes every agent type its `excluded` set
 
 Between beats the daemon sleeps in its own process, so a store that is slow or down never lengthens a wait.
 After `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` without a successful heartbeat (default 120 seconds), the daemon
-closes both Redis clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
+closes both clients, reconnects and restarts its helpers. The setting also caps the reconnect delay.
 
 For a first hive, follow the [single machine quick start](../getting-started/single-machine-quick-start.md) or the
 [Kubernetes quick start](../getting-started/kubernetes-quick-start.md), then [add a hive](../getting-started/add-hive-quick-start.md)
@@ -38,7 +38,7 @@ agentihooks hive add ssh://worker@lab-vm:22 \
 agentihooks hive install          # user service that runs agentihooks hive run
 ```
 
-- `hive add <ssh target> --url <url> [--redis-url URL]` names the hive after its machine, the target's host and SSH
+- `hive add <ssh target> --url <url>` names the hive after its machine, the target's host and SSH
   port, where a missing port and port 22 are the same machine: the first add of a machine gives it a random code such as
   `hive-jr63` (see [Hive names](../reference/reproducible-hive.md#hive-names)), kept in the Redis hash
   `agentihooks-hive:machines`, and every later add of that machine reuses the name. A typed label is refused. It
@@ -49,7 +49,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   carries `:<port>` for a port other than 22, and a bracketed IPv6 host reads `[<host>]:<port>`. Hives that share one
   node address on different SSH ports are separate machines. When a hive member
   already carries the label, the add keeps that member, saves the herdr entry again if it is gone, and mints and
-  delivers nothing: `--url` and `--redis-url` are ignored, and its `added <target> to herdr as <label>` line means
+  delivers nothing: `--url` is ignored, and its `added <target> to herdr as <label>` line means
   the herdr entry is saved, not that a credential was delivered. `hive remove` is the only way a machine's member is
   retired, so changing the delivered URLs or repairing a lost `hive.env` is `hive remove <id>` (it drains first), then
   `hive add`. Otherwise
@@ -62,19 +62,21 @@ agentihooks hive install          # user service that runs agentihooks hive run
 - `--url` is this hive's refresh endpoint as the new machine reaches it, saved into the delivered `hive.env`.
   A refusal prints `hive add refused: <reason>`, such as `herdr exited 1: <stderr>`, `ssh exited 255: <stderr>`
   or `herdr failed (<error>)`.
-- The delivered `hive.env` carries the hive id, the hive URL, a ledger credential and a Redis URL for the hive's
-  own Redis user: `AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL` and
-  `AGENTIHOOKS_HIVE_REDIS_URL`. `agentihooks hive refresh` posts to the URL saved there. The hive URL must be https
-  unless it is loopback.
+- The delivered `hive.env` carries the hive id, the hive URL and a ledger credential: `AGENTIHOOKS_HIVE_ID`,
+  `AGENTIHOOKS_HIVE_URL` and `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`. It names no Redis: a hive works on the swarm's NATS
+  records alone, with the bus login `agentihooks hive refresh` fetches from the URL saved there. The hive URL must be
+  https unless it is loopback.
+- A hive command in a process that still names a Redis for the swarm's keys is refused. An older installation moves its
+  keys with release 2.17.1581, the last one that carries the move command, and updates afterwards.
 - When the hive serves a ledger CA, `hive add` delivers it beside `hive.env` and `hive refresh` rewrites it, so
   agents the new machine launches trust a ledger on a private certificate authority with no manual step; see
   [Ledger CA on a hive](#ledger-ca-on-a-hive).
 - The hive endpoint is `agentihooks hive serve`, or the Compose `hive` service started with `--profile join`.
   The Compose service always serves TLS from `SWARM_TLS_DIR`; bare `hive serve` serves TLS only with `--tls-cert`
   and `--tls-key`, and refuses to serve on a non-loopback address without them. It serves only
-  `POST /hive/refresh`; the endpoint's request, handler and Redis time limits, and the 503 it answers when Redis
+  `POST /hive/refresh`; the endpoint's request and handler limits, and the 503 it answers when the store
   does not reply, are under [Hive endpoint limits](#hive-endpoint-limits).
-- Each member gets the Redis user `hive-<id>`: it reads the swarm keyspace and writes only its own hive keys;
+- Each member's bus login reads the swarm's records and writes only its own hive keys and the worker keys;
   [Member keys](#member-keys) lists what lives there.
   A start's receipt and acknowledgement live under those keys. The controller reads the acknowledgement and
   records the execution as working, with the hive's process target, pane, model and effort.
@@ -90,10 +92,10 @@ agentihooks hive install          # user service that runs agentihooks hive run
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
   a resume in flight finishes on the old code before the restart. A launch or resume order process that never
   exits holds the restart until it exits.
-- `agentihooks hive refresh` mints a new Redis credential; `agentihooks hive revoke <id>` deletes a member's
-  ledger credential and Redis user. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
+- `agentihooks hive refresh` fetches a new bus login; `agentihooks hive revoke <id>` ends a member's
+  ledger credential and bus login. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
   got up to that second and leaves the member as it is.
-- `agentihooks hive prune-credentials` counts the dead records of the Redis hive credential store: member agent
+- `agentihooks hive prune-credentials` counts the dead records of the hive credential store: member agent
   maps, per-token agent records, agent records whose ledger credential no longer maps to their member, expired
   service records, and ledger mappings held only in legacy keys. `--apply` deletes them and writes those mappings,
   keeping any record that changed since the scan and every legacy key, and adds the live service records to the
@@ -111,7 +113,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
 - `agentihooks hive remove <name>` reverses `hive create` in one run; the name may also be the member id. It runs
   its steps in order and prints each one: drain sets `draining=yes`, so placement puts no new agent or master there,
   sends every live agent on the hive one inbox order to hand off and reports the agents that did; member revokes the
-  member and its Redis user; herdr removes the machine saved under the hive's label and its host key from
+  member; herdr removes the machine saved under the hive's label and its host key from
   `~/.ssh/known_hosts`; registry deletes the hive record and every key below it, releases the hive name of its node and
   deletes the `hive create` state that names it; manifests opens a pull request into antoncore `dev` (`--repo`,
   `--base`) deleting the hive's Argo application, manifests folder and values overlay, and asks GitHub to merge it
@@ -122,8 +124,10 @@ agentihooks hive install          # user service that runs agentihooks hive run
   still on the hive it stops with their names and leaves the hive draining; run it again to keep waiting. Every step
   skips a piece that is already gone, so a rerun finishes an interrupted remove and writes nothing after a completed
   one. `OPENBAO_URL` and `OPENBAO_TOKEN` must be set.
-- `agentihooks hive list` prints one line per hive: id, `name=<name>` when the hive carries a readable name, `live` or `stale`, ui, max agents, excluded (`none` when
-  empty) and its [headroom](#headroom) reading.
+- `agentihooks hive list` prints one line per hive: id, `name=<name>` when the hive carries a readable name, `live` or `stale`, ui, its workers against max agents, `agents=<N>`, excluded (`none` when
+  empty) and its [headroom](#headroom) reading. `agents` is the number the home page and the Hives panel show for the
+  hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
+  agent the reading does not name yet. `workers` alone counts against max agents.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
@@ -167,8 +171,8 @@ new machine to fetch its credential; the UI hive mints the member and writes it 
 | The antoncore hive join service, a separate join path in Anton | `hive add`; the hive endpoint, wherever it runs, answers only refresh |
 | The worker hive chart's join code mode | `workers.credentialSecret`, or a `hive.env` that `hive add` delivers to the pod |
 
-The data plane stays: a hive endpoint answers `POST /hive/refresh`, each member keeps its ledger credential and Redis
-user, and `hive refresh` mints a new Redis credential through it. The endpoint is `hive serve` on a UI hive or the
+The data plane stays: a hive endpoint answers `POST /hive/refresh`, each member keeps its ledger
+credential, and `hive refresh` fetches a new bus login through it. The endpoint is `hive serve` on a UI hive or the
 hosted endpoint a worker pod names with the chart's `workers.hiveUrl`; neither mints a member.
 
 `agentihooks hive invite` and `agentihooks hive join` today are a different path that came later: `hive invite`
@@ -286,9 +290,8 @@ ignores the delivered file. Neither variable is written into `hive.env`.
 
 ### How refresh trusts the endpoint
 
-`agentihooks hive refresh` posts to the hive URL saved in `hive.env` over https. The same request runs on its own
-when the swarm Redis client finds the hive Redis credential refused: it refreshes the member and retries with the new
-password. Both verify the endpoint's certificate the way every ledger client does:
+`agentihooks hive refresh` posts to the hive URL saved in `hive.env` over https and verifies
+the endpoint's certificate the way every ledger client does:
 
 | On the hive | The refresh trusts |
 |---|---|
@@ -354,6 +357,40 @@ HIVE_REPO_ROOT=/srv/repos agentihooks hive run
 agentihooks hive show lab-vm        # the "repos" list
 ```
 
+### Repositories every hive holds
+
+The linked bundle's `repositories.json` is the one list of repositories every hive holds. Each line gives the folder
+name, the https address without a login, and the branch to clone:
+
+```json
+[
+  {"name": "service", "url": "https://github.com/owner/service.git", "branch": "dev"},
+  {"name": "site", "url": "https://github.com/owner/site.git", "branch": "main"}
+]
+```
+
+A new repository needs one line there and nothing else. When a repository no longer exists on the server, `"gone": true`
+on its line keeps the hives from cloning it, and compare names its folder like one without a remote. `hive run` reads the list once at its start, on worker pods and
+on joined machines alike, so a hive takes a changed list at its next start. The workstation hive, `root`, only compares.
+
+In the background, four at a time, the hive clones each listed repository that no checkout under `HIVE_REPO_ROOT` has as
+its `origin`, into `HIVE_REPO_ROOT/<name>`. A repository already held under any folder name is recovered from a stale
+garbage collection log and never cloned over. A clone under way sits in `HIVE_REPO_ROOT/.agentihooks-cloning` and is not listed until
+it is whole. Agents start while clones run. Without a bundle or without the file, nothing is cloned.
+
+| Line on the hive's stderr | Meaning |
+|---|---|
+| `hive: repository <name> is not held: <reason>` | The clone or the recovery failed; the others go on, and the next start of the hive tries again |
+| `hive: line <n> of repositories.json is left out: ...` | The line has no name, https address without a login, or branch, or repeats the name or address of a line above |
+| `hive: repositories.json cannot be read (<why>)` | The file is no JSON list; nothing is cloned |
+
+```bash
+agentihooks hive compare --base root --sections repos
+```
+
+`repos missing <host/owner/name>` names a listed repository a hive lacks. `info no remote <folder>` names a checkout with
+no `origin` remote; no other hive can hold it, so it is no difference.
+
 ### Matching a repo across machines
 
 A swarm may name its repo by a local checkout path even though a worker keeps its clone elsewhere. Launch
@@ -384,7 +421,8 @@ and a worker heartbeat advertising that identity. A missing or unreadable origin
 check the advertised path as well. A different owner or host is a different origin, even when the repo folder
 has the same name. Placement refuses when no eligible hive lists a matching repo, with
 `no hive for <role> lists the repo <repo>`. Set `HIVE_REPO_ROOT` to the parent of the worker checkouts before
-starting its daemon, and allow its next heartbeat to publish them; listing a repo does not clone it.
+starting its daemon, and allow its next heartbeat to publish them. A repository in the bundle's list is cloned at the
+hive's start; see [Repositories every hive holds](#repositories-every-hive-holds).
 
 `swarm prepare` and `swarm publish` search the same `HIVE_REPO_ROOT` checkouts by repository name when a task
 repository entry is not a directory on this host, such as a path recorded on another host; see
@@ -476,17 +514,16 @@ pane, and only to a checkout of the swarm's repository; a wrong path sends the c
 
 ## Hive endpoint limits
 
-`agentihooks hive serve` answers `POST /hive/refresh` (a ledger credential for a new Redis password) on one thread
+`agentihooks hive serve` answers `POST /hive/refresh` (a ledger credential for a new bus login) on one thread
 per request; any other path answers 404, like any unknown path. Every limit in this table is a constant in the
 service; no flag or environment variable changes one.
 
-The body may name the pod in `member`. The endpoint keeps one Redis password per pod on the hive's one Redis user, so
-the refresh of one pod leaves the others logged in. A request without `member` replaces the hive's one unnamed
-password. A pod that neither refreshed nor sent a heartbeat for a day loses its password at the hive's next refresh,
-and a hive keeps four at most. `hive revoke` ends all of them.
+The answer names the member and carries its bus login, the swarms it may work for and the store settings of the
+deployment. It holds an empty `redis_url`: a host on an older release fails without that field. Nothing reads it any more.
 
-A hive sends `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is on. It is off by
-default. The name is the pod's host name, the one its heartbeats carry.
+A hive sends its pod name in `member` from `hive refresh` and `hive join` only when `AGENTIHOOKS_HIVE_POD_IDENTITY` is
+on. It is off by default. The name is the pod's host name, the one its heartbeats carry. The endpoint ignores it: every
+pod of a hive gets a login of the one member, a new login ends none of the earlier ones, and `hive revoke` ends them all.
 
 | Limit | Value | Effect |
 |---|---|---|
@@ -494,19 +531,9 @@ default. The name is the pod's host name, the one its heartbeats carry.
 | Request socket timeout | 10 seconds | Bounds the TLS handshake and each read of the request. |
 | Concurrent handlers | 32 | A further connection waits until a handler gives its slot back. |
 | Request deadline | 30 seconds | The service shuts down the client socket of a request older than this. |
-| Redis socket timeout | 5 seconds | Bounds each socket operation of every Redis call the service makes, not a whole request: a request that makes several calls can hold its slot longer, and a Redis that keeps sending within 5 seconds is not cut off. A failed call is never retried. |
 
-The request deadline does not interrupt a handler waiting on Redis, which holds a separate connection, so the
-Redis client's own timeout is what frees a handler while Redis stalls. The swarm Redis client reads with a
-ten-second timeout; the hive endpoint lowers it to five seconds. A stalled call then raises after five seconds, the
-handler answers 503 and its slot is free for the next request.
-
-The service applies the bound when `agentihooks hive serve` builds the server. It sets the socket timeout on the
-Redis client it was given, sets the retry count to zero and drops every connection opened before, so no pooled
-connection keeps the earlier timeout. The swarm Redis client's three-second connect timeout is unchanged. It applies
-to each address tried, not to name lookup, and a `socket_connect_timeout` query argument in the Redis URL overrides
-it. A Redis that refuses the connection answers 503 at once; one that accepts it and stays silent answers after five
-seconds.
+The request deadline does not interrupt a handler waiting on the store. The store's client ends a call NATS does not
+answer after 5 seconds, so a stalled store frees the handler: it answers 503 and its slot is free for the next request.
 
 ### Answers
 
@@ -514,80 +541,66 @@ seconds.
 |---|---|---|
 | 200 | none | The credential was accepted; the body carries the grant. |
 | 400 | `the body must be a JSON object with a string ledger_credential` | The body is missing, over 4096 bytes, not JSON, or lacks that string field. |
-| 403 | the refusal reason, such as `the ledger credential belongs to no hive member` | The credential is not valid, or Redis returned an error other than a timeout, a lost connection or a refused login while the service refreshed the member. |
+| 403 | the refusal reason, such as `the ledger credential belongs to no hive member` | The credential is not valid, or the store refused a read or write while the service refreshed the member. |
 | 404 | `not found` | The path is not `/hive/refresh`. |
-| 503 | `the hive Redis did not answer; try again` | A Redis call timed out, the connection to Redis was refused or dropped, or Redis refused the service's own login (`WRONGPASS`, `NOAUTH`). |
+| 503 | `the hive store did not answer; try again` | A store call timed out, or the connection to NATS was refused or dropped. |
 
-The 503 text is fixed and carries no Redis detail. The service writes no request log, so for an answered request the
-client's reply is the only record.
+The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
+the client's reply is the only record.
 
 ### What a client sees
 
 ```text
 $ agentihooks hive refresh
-hive refresh refused: the hive Redis did not answer; try again
+hive refresh refused: the hive store did not answer; try again
 ```
 
-The command exits 1. The bound is per Redis call. The client may report the timeout instead of the 503:
+The command exits 1. The client may report its own timeout instead of the 503:
 
 ```text
 hive refresh refused: the hive at https://swarm.example.internal:8770 is unreachable (timed out)
 ```
 
-A hive whose own Redis credential was refused refreshes it through this service. When the service answers 503, the
-swarm store raises `LoginRefused` with `the hive Redis credential was refused and the hive refused a
-refresh (the hive Redis did not answer; try again)`. The `hive` commands print a `refused` line only for their own
-refusals. This error comes from the swarm's `redis_client()` helper, so commands that open the swarm Redis, such as
-`hive list`, `hive set`, `hive show` and `hive run`, end with a traceback whose last line carries this text.
+### Check a live service
 
-### Check the bound against a live service
-
-A made-up credential reaches Redis through the service without touching a real member. Add `--cacert` for a
+A made-up credential reaches the store through the service without touching a real member. Add `--cacert` for a
 private certificate authority.
 
 ```bash
-curl -sS -m 15 -w '\nstatus %{http_code} in %{time_total}s\n' \
+curl -sS -m 40 -w '\nstatus %{http_code} in %{time_total}s\n' \
   -d '{"ledger_credential": "not-a-real-credential"}' https://swarm.example.internal:8770/hive/refresh
 ```
 
-| Redis state | Output |
-|---|---|
-| Answering | `{"error": "the ledger credential belongs to no hive member"}` and `status 403` at once |
-| Accepting the connection, never replying | `{"error": "the hive Redis did not answer; try again"}` and `status 503` after about 5 seconds |
-
-The CI test `test_a_request_stalled_inside_redis_answers_and_frees_its_slot_within_the_bound` runs this route
-against a listener that accepts connections and never replies, with one handler slot and a Redis timeout of one
-second: it answers 503 and the slot is free within twice that timeout.
+A store that answers gives `{"error": "the ledger credential belongs to no hive member"}` and `status 403` at once.
 
 ### Hive endpoint troubleshooting
 
 | Symptom | Reading | Action |
 |---|---|---|
-| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. Each success replaces the previous Redis password of that pod, and the command takes a per-host lock so two callers do not retire each other's password. |
-| Every refresh answers 503 | Redis is stalled, unreachable or refusing the service's connection. | From the swarm host, run `agentihooks hive list`. It opens its own Redis connection with a 3-second connect and 10-second read timeout, so an error or a pause there points at Redis and not at the hive endpoint. Fix Redis, then repeat the request. |
-| 403 text `Redis refused the refreshed member (...)` | Redis returned an error other than a timeout, a lost connection or a refused login; see Answers. | Read the detail in the message. |
+| `hive refresh` answers 503 | The refresh did not complete, or completed without the reply reaching the client. | Run `agentihooks hive refresh` again. A new login ends none of the earlier ones. |
+| Every refresh answers 503 | NATS is stalled, unreachable or refusing the service's connection. | From the swarm host, run `agentihooks hive list`. It opens its own connection, so an error or a pause there points at NATS and not at the hive endpoint. Fix NATS, then repeat the request. |
+| 403 text `the hive state store refused the refreshed member (...)` | The store answered with a refusal; see Answers. | Read the detail in the message. |
 
 ## Member keys
 
-A member's Redis user `hive-<id>` reads every key under the swarm root. It writes the member's own hive key and the
+A member's bus login reads every record of the swarm's keys. It writes the member's own hive key and the
 keys below it, its own hive and scheduler state records, and the fixed list of swarm and seat keys a worker engineer
 writes, described in [Worker keys](#worker-keys). With the default root `agentihooks` (set by
-`AGENTIHOOKS_SWARM_KEY_PREFIX`), the member `lab-vm` gets these key patterns:
+`AGENTIHOOKS_SWARM_KEY_PREFIX`), the member `lab-vm` writes these key patterns:
 
 ```text
-%R~agentihooks:*                                  read every swarm key
-~agentihooks:hive:lab-vm                          write the hive record
-~agentihooks:hive:lab-vm:*                        write everything below it
-~agentihooks:swarm:state:hive-lab-vm:*            write the member's hive state record
-~agentihooks:swarm:state:scheduler-lab-vm:*       write the member's scheduler state record
-~agentihooks:swarm:*:claim:*                      write task claims, the first worker key
-~agentihooks:swarm:*:findings                     write finding verdicts, another worker key
+agentihooks:hive:lab-vm                          write the hive record
+agentihooks:hive:lab-vm:*                        write everything below it
+agentihooks:swarm:state:hive-lab-vm:*            write the member's hive state record
+agentihooks:swarm:state:scheduler-lab-vm:*       write the member's scheduler state record
+agentihooks:swarm:*:claim:*                      write task claims, the first worker key
+agentihooks:swarm:*:findings                     write finding verdicts, another worker key
 ```
 
 The worker key list holds one such pattern per key; [Worker keys](#worker-keys) lists them all.
 
 Every other write, including another member's keys, the controller's inbox and the launch slot rows, is refused
-by Redis with `NOPERM`. Apart from the worker keys, every piece of state a member process writes lives below its
+by NATS, and the error names the record. Apart from the worker keys, every piece of state a member process writes lives below its
 own hive key:
 
 | State | Where a member keeps it | Who reads it there |
@@ -602,36 +615,25 @@ own hive key:
 At startup the daemon adds `AGENTIHOOKS_DEPLOYMENT=distributed` to a member's `hive.env` if no mode is saved.
 This also covers members joined before the setting was saved. The root hive and existing settings stay unchanged.
 A new herdr session loads the files in the hive home through `hooks.config`, including `hive.env`, so it selects
-the member's Redis URL and scheduler keys. An explicit process setting takes precedence.
+the member's keys and its scheduler's. An explicit process setting takes precedence.
 
-A process counts as the member only while it talks Redis as that member: `AGENTIHOOKS_HIVE_ID` is set and the
-Redis URL it resolves is `AGENTIHOOKS_HIVE_REDIS_URL`. `hive add` delivers both in `hive.env`; a process resolves the
-hive Redis URL only when `AGENTIHOOKS_DEPLOYMENT` is `compose` or `distributed`. Any other process, the
-controller included, uses the controller keys under the plain root.
+A process counts as the member while `AGENTIHOOKS_HIVE_ID` and `AGENTIHOOKS_HIVE_URL` are set, both of which `hive add`
+delivers in `hive.env`, and it does not run in ledger local mode. Any other process, the controller included, uses the controller keys under the plain root.
 
 The controller finds an agent's member from the agent's execution record: the hive it was placed on, when that hive
 is in the hive index and holds a member record. An agent on any other host, and every agent in local mode, keeps
 its inbox and session readings in the controller keys under the plain root. Those keys are the same as before
 member scoping, so a local install and a single host install see no change.
 
-### Member id after a refused credential
+### Member id after a rejoin
 
-When a hive process replaces its Redis credential it takes the member id from the same place, so every key it
-builds carries the id of the member its Redis user `hive-<id>` was made for. Outside ledger local mode, where a
-process uses `AGENTIHOOKS_SWARM_REDIS_URL` and none of this applies, a process connects in this order:
-
-1. It reads `hive.env` in the hive home (`AGENTIHOOKS_HOME`, else `~/.agentihooks`). When that file names a Redis
-   user other than the one in the process environment, as after `hive create` or a rejoin replaced the member, the
-   process takes `AGENTIHOOKS_HIVE_ID` and `AGENTIHOOKS_HIVE_REDIS_URL` from the file. `hive add` writes both into the
-   new host's file, and every refresh writes both into the refreshing host's file.
-2. It logs in with `AGENTIHOOKS_HIVE_REDIS_URL`.
-3. When Redis refuses that credential, it tries the URL saved in `hive.env`. If that one logs in, the process takes
-   the member id saved beside it.
-4. Otherwise it runs `hive refresh` under the per-host refresh lock. The refresh answer names the member the new
-   credential belongs to; the process writes both values into `hive.env` and into its own environment.
+Every key a hive process builds carries the id of its member. A process started before `hive create` or a rejoin
+replaced the member still holds the earlier one in its environment. Outside ledger local mode, a process that opens the
+swarm's keys reads `hive.env` in the hive home (`AGENTIHOOKS_HOME`, else `~/.agentihooks`) first: when that file holds
+another `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL` than the process, the process takes the id and the credential from the file.
 
 The hive daemon (`hive run`) reads the member id it keys under after it connects. Its heartbeat, headroom
-publisher and scheduler keys therefore use the recovered member on the first start. A daemon on a hive recreated
+publisher and scheduler keys therefore use the saved member on the first start. A daemon on a hive recreated
 by `hive create` writes its scheduler under its own member:
 
 ```text
@@ -640,7 +642,7 @@ by `hive create` writes its scheduler under its own member:
 
 `<machine>` is the host name. A process without `AGENTIHOOKS_HIVE_ID` writes the same keys under
 `<root>:scheduler:<machine>`; in ledger local mode the scheduler keeps its local key.
-The member ACL is not widened: a member still writes no other member's hive keys.
+The member's rights are not widened: a member still writes no other member's hive keys.
 
 Check which member a hive daemon keys under:
 
@@ -648,21 +650,17 @@ Check which member a hive daemon keys under:
 # On the swarm host: the hive's member id
 agentihooks hive list
 
-# As an admin user: that member's scheduler keys exist, and no other member's id carries this machine
-redis-cli --user <admin> --askpass --scan --pattern 'agentihooks:hive:<id>:scheduler:*'
-redis-cli --user <admin> --askpass --scan --pattern 'agentihooks:hive:*:scheduler:<machine>:*'
-
 # The hive service has not restarted since it started
 systemctl --user show agentihooks-hive -p NRestarts
 ```
 
 ### Worker keys
 
-An engineer on a joined hive runs its swarm commands as the member's Redis user. Those commands write swarm and seat
-keys outside the member's hive key, so the member user also writes the patterns listed in
+An engineer on a joined hive runs its swarm commands with the member's bus login. Those commands write swarm and seat
+keys outside the member's hive key, so the login also writes the patterns listed in
 `scripts.hive.auth.WORKER_KEYS`, each below the swarm root and for every swarm slug. The list holds only keys a traced
-worker command writes: running `swarm status`, `wait`, `ready`, `park` and `done` as a member user on Redis 7 and
-granting each key Redis refused until all five passed gave the list.
+worker command writes: running `swarm status`, `wait`, `ready`, `park` and `done` as a member and granting each key
+the store refused until all five passed gave the list.
 
 | Command | Keys it writes under `<root>:` |
 |---|---|
@@ -685,7 +683,7 @@ Codex `codex-transport`, `codex-endpoints`, `codex-openings` and `codex-viewers`
 The list also keeps `swarm:*:identity-conflicts`, the key the identity conflict counter used before it moved into
 `swarm:state:counters:*`. Code only reads it, as a fallback when the counters record holds no entry.
 
-The member user stays refused on every other swarm key. Writes that fail with `NOPERM` include:
+The member stays refused on every other swarm key. Writes that are refused include:
 
 ```text
 agentihooks:swarm:<slug>:config                 swarm settings
@@ -704,37 +702,20 @@ agentihooks:hive:<other-id>:*                   another member's keys
 
 #### Applying the grant
 
-No setting turns the worker keys on. Redis applies them to a member user when the user is written:
+No setting turns the worker keys on. The hive endpoint signs them into every bus login it hands out, from
+`scripts.hive.auth.writable_keys`, for a member and for a master, at `hive join` and at `hive refresh`.
 
-- `agentihooks hive add` and `agentihooks hive join` write the user with the current list.
-- `agentihooks hive refresh`, run on the member, writes it again with a new password and those of the hive's other pods.
-- `agentihooks hive serve`, the hive endpoint, rewrites every indexed member's user with the current list at start
-  and keeps each password, then saves the ACL file.
-
-After an upgrade that changes `WORKER_KEYS`, restart the hive endpoint, or run `hive refresh` on each member. Read the
-patterns a member holds, as an admin user on the swarm Redis:
-
-```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ACL GETUSER hive-lab-vm
-```
-
-The `keys` field lists the member's own patterns and one `~agentihooks:<pattern>` entry per worker key, such as
-`~agentihooks:swarm:*:claim:*` and `~agentihooks:swarm:*:findings`. Check a write from the member:
-
-```bash
-. ~/.agentihooks/hive.env
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:findings probe '{}'   # (integer) 1
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HDEL agentihooks:swarm:<slug>:findings probe         # (integer) 1
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:config probe 1        # (error) NOPERM ...
-```
+After an upgrade that changes `WORKER_KEYS`, roll the hive endpoint, then run `agentihooks hive refresh` on each member
+and restart its hive service: a login signed before keeps the rights it was signed with.
+[What a member may do on the bus](../reference/swarm-bus-scope.md) lists every right of a login.
 
 #### Limits of the worker keys
 
-- Redis ACLs scope by key pattern, never by swarm, seat or agent. A member user can write the worker keys of every
+- Rights go by key pattern, never by swarm, seat or agent. A member can write the worker keys of every
   swarm and every agent, not only the agents placed on it.
 - Agent records are a worker key, so a member can name itself as the hive of another member's agent. The ledger
   therefore issues no token from the agent record alone; see [Agent placements](#agent-placements).
-- A worker command that writes a key outside the list still fails with `NOPERM`. The list grows only by a change to
+- A worker command that writes a key outside the list is still refused. The list grows only by a change to
   `WORKER_KEYS` that names the command writing the key.
 
 #### Agent placements
@@ -794,6 +775,11 @@ without the variable keeps the stored list; an empty list removes every master g
 - **Master pool.** A member pools mail across live masters only while every live master's inbox sits in the same
   keys as the sender's. When their inboxes span the controller and a member, or two members, the item goes to its
   address unpooled.
+- **List of another seat.** `agentihooks msg inbox --of ADDRESS` reads the main store, the store of the hive the
+  address's agent is placed on and the store of the hive the command runs on. It leaves out the copies the relay
+  withdrew, shows each message once and names the stores it read in one line on stderr. When the login may not read
+  one of them, one line says so and no message is listed. On a hive it only reads the other stores and writes nothing
+  there.
 
 The flow for an engineer that a member runs and the master on the swarm host:
 
@@ -895,24 +881,15 @@ heartbeat.
 
 ### Checking a member's scope
 
-Read the Redis user's key patterns on the swarm Redis, as an admin user:
+On the member, write a key it must not reach. The store refuses it and the error names the record:
 
 ```bash
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ACL GETUSER hive-lab-vm
+python -c 'from scripts.swarm.store import redis_client; redis_client().set("agentihooks:inbox:probe", 1)'
 ```
 
-The `keys` field lists the member patterns above and one entry per [worker key](#worker-keys). On the member, a
-write outside them fails with `NOPERM`; this
-probe tries to write a key in the controller's inbox, which the member must not reach:
-
-```bash
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" SET agentihooks:inbox:probe 1
-# (error) NOPERM ...
-```
-
-The packaged smoke tests check the same scope end to end: `scripts/packaging/hive-join-smoke.sh` adds a member on
-Redis 7 and asserts that the shared inbox, shared session readings and another member's keys are refused, that the
-member's own inbox and readings are allowed, and that the relay refuses a sender the member does not run.
+`tests/hive/test_swarm_record_grants.py` checks the same scope on a real NATS server with signed logins: a hive reads
+every record and writes only its own. `scripts/packaging/hive-join-smoke.sh` adds a member and checks that its own inbox
+and readings work and that the relay refuses a sender the member does not run.
 `scripts/packaging/compose-hive-smoke.sh` relays a member agent's mail to the master and reads the host's reply from
 the member's own keys.
 
@@ -935,9 +912,8 @@ the member's own keys.
 |---|---|---|
 | Mail a member agent sent never reaches the master | No swarm tick has run since the send; the relay runs once per tick. | Check the swarm is started and its controller lease is held: `agentihooks swarm <slug> status`. |
 | A member item closes as `refused: the hive member that sent it does not run its sender` | The sender named on the item is not an agent placed on that member. | Send from the agent's own session on the member; the sender is the session, never an argument. |
-| A member process fails a write with `NOPERM` | The process writes a key outside its hive key and outside the [worker keys](#worker-keys), such as a launch slot row or swarm settings. | Expected for controller keys. A worker command refused this way is a bug to file with the command and the key named. |
-| `swarm done` fails with `NoPermissionError` deleting the task claim, or `swarm status` fails with `NoPermissionError` writing a finding verdict | The member's Redis user was written before its hive endpoint ran a release with the worker keys, so `ACL GETUSER hive-<id>` lists no `~<root>:swarm:*:claim:*` or `~<root>:swarm:*:findings` pattern. | Restart the hive endpoint (`agentihooks hive serve`) on a current release, or run `agentihooks hive refresh` on the member; see [Applying the grant](#applying-the-grant). |
-| A new hive's service restarts at startup and Redis refuses `<root>:hive:<old id>:scheduler:<machine>:entries` to user `hive-<new id>` | The daemon keyed its scheduler under a member id that did not match its Redis user. | Upgrade the hive and restart its service. The daemon now takes the id with the credential; see [Member id after a refused credential](#member-id-after-a-refused-credential). |
+| A member process is refused a write | The process writes a key outside its hive key and outside the [worker keys](#worker-keys), such as a launch slot row or swarm settings. | Expected for controller keys. A worker command refused this way is a bug to file with the command and the key named. |
+| `swarm done` is refused deleting the task claim, or `swarm status` writing a finding verdict | The member's bus login was signed before its hive endpoint ran a release with the worker keys. | Roll the hive endpoint onto a current release, run `agentihooks hive refresh` on the member and restart its hive service; see [Applying the grant](#applying-the-grant). |
 | The controller shows a member agent idle though it works | The agent's execution record names a hive with no member record, so the controller reads its readings from the controller keys. | Check `agentihooks hive show <id>` lists the hive and that it was added with `hive add`. |
 | A hive-run dispatcher or lane agent never sees mail sent to its seat while the seat was empty | The item waits in the controller keys until the next tick's exit sweep moves it. | Wait one tick, then run `agentihooks msg inbox` as the occupant on its hive. Mail to a master seat does not move. |
 | A slot stays taken after a member lost an agent | The member still reports the execution. | The row lapses within two ticks once the execution leaves the member's sessions report. |
@@ -1105,14 +1081,14 @@ Three intended differences are accepted, each by exact name, so a new name alway
 
 A name an env file sets to nothing is no setting, so no hive has to carry it.
 
-Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
+Global profiles, rules and skills are traced to the installed profile sources. A rule or skill the global profile keeps on demand in its `doctrine` folder counts as present, and so does a rule its `CLAUDE.md` carries whole. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when
 any hive differs or published nothing.
 
 The snapshot also carries a `required` section: `OPENBAO_URL`, `OPENBAO_TOKEN` and the hive join keys
-(`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`, `AGENTIHOOKS_HIVE_REDIS_URL`),
+(`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`),
 each `set` or `missing` in the hive process environment. The controller hive never joins itself, so only a member
 hive, one with a `hive.env` or a hive id, lists the join keys. An empty value counts as missing, and no value is ever
 published. Plain compare ignores this section.
@@ -1411,6 +1387,7 @@ A reading holds:
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
+| `sessions` | The agent name of every open Claude and Codex session on the machine per harness, empty for a session that carries none. A session that handed off its work stays listed until it is closed. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
 The reading expires after 30 seconds, and a reader treats one older than that as absent. With no fresh reading the
@@ -1633,14 +1610,15 @@ that holds a token but has not obtained its own reading still shows the account'
 api slots keep their own.
 
 A Claude login account takes sessions up to one ceiling, the `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12) of the
-hub, until its quota is exhausted: under 5% of either window a hive reports 0 and the account closes for every hive.
+hub, until its week is exhausted: under 5% of its week a hive reports 0 and the account closes for every hive. Its
+five hour window never bounds the cap.
 The hub answers each slot request with its own ceiling, whatever ceiling the asking hive or pane reports, and sends it
 with the answer to every heartbeat. A hive takes that value over in its own environment and hands it to the panes it
 opens, so a hive started with an older value lowers it for nobody. The hub offers a hive a task only while the
 account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
 is the one computation, and the lane spokes and the launches of claimed starts spawn through `capacity.worker_accounts`, so the
-hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
+hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes read the same week.
 
 When a hive spawn is still refused as unavailable, the spoke gives the claim back with the refusal. The hub then holds
 that task off that hive until the hive's reported caps or session counts change or an agent of the swarm that had
@@ -1656,13 +1634,11 @@ newest reading any live hive publishes for that account. A hive names a slot by 
 example `claude:lab_one`, and the controller names the same account by its Secret key, `lab-one`; the two are matched
 with `_` and `-` treated as the same character, so a hive's reading reaches the controller's row.
 
-An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining:
+An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining: its week is at
+or under 10% left, for Claude and Codex alike. The five hour window no longer closes an account on its own, for
+either harness.
 
-- its week is at or under 10% left, for Claude and Codex alike;
-- for Claude only, its five hour window is at or under 5% left. Codex rows ignore the five hour window and keep their
-  week band.
-
-Both thresholds are fixed in code; there is no setting for them. An observed row also closes when its latest reading
+The threshold is fixed in code; there is no setting for it. An observed row also closes when its latest reading
 is `rejected` by the provider, when it is the primary Claude login (rank zero of `AGENTIHOOKS_MASTER_LOGIN_ORDER`)
 with its week at or under `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` left (default 2), or when it is the Claude account
 a live master holds and its week has reached the workers' ceiling (see [reserved
@@ -1675,8 +1651,8 @@ A closed row holds no free seat, so hive placement skips it. When a task's plann
 another open Claude account; when every Claude account is closed or full, the task waits with the reason `no Claude
 account has room after hive sessions: <account> <n> sessions of <cap>, ...`; an unobserved account shows its launch
 cap there, and a task pinned to one account ends with `; pinned to <account>`. A quota successor is chosen from the
-same rows, so it never lands on a closed account either. The account opens again on the first reading above both
-thresholds, typically after its week or five hour window resets.
+same rows, so it never lands on a closed account either. The account opens again on the first reading above the
+threshold, typically after its week resets.
 
 Worked example. Two approved keys, `lab-one` and `lab-two`. A hive publishes `claude:lab_one` with 97% of the week
 used and no five hour reading; `lab-two` has no reading yet:
@@ -1686,8 +1662,8 @@ used and no five hour reading; `lab-two` has no reading yet:
 | `lab-one` | - | 3% | `CLOSED`, cap 0 | None, even when the task was planned there |
 | `lab-two` | - | - | `OPEN`, launch cap | Takes the agent |
 
-With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` at its quota band, cap 6
-with no five hour reading, whatever the launch cap.
+With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` with no
+per account session cap, whatever its five hour window reads.
 
 Checks:
 
@@ -1703,7 +1679,7 @@ agentihooks hive show <hive-id>
 |---|---|---|
 | A task waits with `no Claude account has room after hive sessions` | Each account in the reason with `sessions of 0` | The account is closed: draining, rejected, or reserved for the primary login or a live master. Wait for its window to reset, or add another account to the controller Secret and to a hive. |
 | A hive agent starts on an account that `balance` shows at 3% of its week | Whether the controller runs a release that carries the draining rule, and whether the hive is `live` in `agentihooks hive list` | Roll the controller onto the current release. A reading from a hive that is not live is ignored, so restore its heartbeat. |
-| An account with quota left stays closed | Its five hour left for Claude, and the reading's age | A Claude account at or under 5% of its five hour window is closed until that window resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
+| An account with quota left stays closed | Its week left for Claude and Codex alike, and the reading's age | A Claude or Codex account at or under 10% of its week is closed until the week resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
 
 The regression test `test_a_closed_account_a_hive_advertises_gets_no_placement` plants a hive reading with a 97% week
 and no five hour window and checks that the row is `CLOSED` with cap 0, that launch keeps only the open account and
@@ -1787,6 +1763,13 @@ A headless hive takes masters only when the operator opts it in, in one of two w
 | `agentihooks hive set <pod> excluded=` (or any list without `master`) | Masters of every swarm | `agentihooks hive set <pod> excluded=master` |
 | `agentihooks hive set <pod> master-swarms=<slug>` | Masters of the named swarms only; every other swarm still sees `master` excluded | `agentihooks hive set <pod> master-swarms=` |
 
+With `agentihooks swarm <id> set master-hives=a,b,c` a swarm names the hives of its masters in order. A master takes the
+first of them that is live, not draining and has memory for one more agent: 850 MB under the 80 percent line of the
+host, and of the pod where it has a limit. One that does not fit goes to the next hive at once. With no memory on any
+of them it takes the first open one, so a seat is never left empty for memory, and a hive with no memory reading counts
+as one with room. The front door reads the list from its first entry, every other master from the second, with the
+first entry last. With no listed hive live, the master waits.
+
 An opted-in headless hive still comes after every UI hive that fits: placement sorts UI hives before headless ones,
 then within each kind uses two tiers, each tried in `prefer` order:
 
@@ -1865,6 +1848,23 @@ This rule covers placement on hives. A master the controller leaves to the works
 |---|---|---|
 | Every tick pass reports `master spawn failed in seat master-2@<id>: account reservation is full: account=claude:<login> sessions=1 cap=1 ...` in its actions, and `swarm status` shows one master while `masters-step` wants more | The controller runs a release from before the front door rule, so backend seats pick the native login the front door holds. | Roll the controller onto a release that carries pull request 11407. |
 | A backend seat waits with `no hive for master advertises a claude slot` while the front door runs | No live hive that takes `master` and lists the repo has a Claude subscription or api slot whose account has a free seat and is not closed. The native login does not count for a backend seat. | Give a UI hive an `AH_CC_TOKEN_<slug>` with quota left, then read `slots` and each `cap` in `agentihooks hive show <hive>`. |
+
+#### The harness of the master lane
+
+A master start on a hive takes only an account of the harness the master lane is set to with
+`agentihooks swarm <id> set master-agent=claude|codex`. This holds for the front door and every other master, for a
+forced start, for the successor of a master that ran on the other harness, and for a front door moved off a claude ai
+login. A swarm set to `codex` never takes a claude ai login or a Claude token. A lane with no setting, or set to `auto`,
+places its master on Claude.
+
+With no open Codex account on a live hive the master waits, and the reason names the setting:
+
+```text
+no hive for master advertises a codex slot; the master lane is set to codex and takes no other account
+```
+
+Give a UI hive a Codex account with quota left, or change the setting. The fresh session check `master-lane-harness`
+plays the choice with and without an open Codex account and with no setting.
 
 #### Retry after a full account reservation
 
@@ -1957,12 +1957,12 @@ refused accounts.
 
 ### Who writes placement
 
-The controller and the ledger server place agents; add, refresh and revoke keep the hive index. A member's Redis user
+The controller and the ledger server place agents; add, refresh and revoke keep the hive index. A member's bus login
 also writes the agent and execution records, claims and seat records its own engineers change when they run
 `swarm done`, `ready`, `park`, `block` and `learned`, and the finding and placement wait state `swarm status` writes; see
 [Worker keys](#worker-keys).
 
-| Keys under the swarm root | Member Redis user | Written by |
+| Keys under the swarm root | Member | Written by |
 |---|---|---|
 | Agent records: `swarm:<slug>:agents`, `swarm:<slug>:executions`, `swarm:<slug>:state-since` | read and write | The controller and the ledger server; a member's engineers on `done`, `ready`, `park` and `block`. |
 | Task claims `swarm:<slug>:claim:*` and placement waits `swarm:<slug>:hive-placement-waits` | read and write | The controller and the ledger server; a member's engineers on `done`, `block` and `status`. |
@@ -1981,37 +1981,25 @@ What a member process does differently:
 - **Beat.** `hive run` writes the hive record, sessions, quota and execution report under its own hive key. It adds
   itself to the hive index and refreshes launch slots only when it is not a member. A non-member host, such as the
   swarm host itself, still does both.
-- **Hive id.** A process uses `AGENTIHOOKS_HIVE_ID` as its hive id while its Redis URL is
-  `AGENTIHOOKS_HIVE_REDIS_URL`, so its heartbeat lands under the member's own keys and matches the id the ledger
+- **Hive id.** A process uses `AGENTIHOOKS_HIVE_ID` as its hive id while it counts as the member, see
+  [Which keys a process uses](#which-keys-a-process-uses), so its heartbeat lands under the member's own keys and matches the id the ledger
   checks. Otherwise the hive id is `SWARM_HIVE_ID`, then the seeded hive id, then the host name.
-- **Starts.** A launch whose write Redis refuses ends its own process without an acknowledgement. The `hive run` service
+- **Starts.** A launch whose write the store refuses ends its own process without an acknowledgement. The `hive run` service
   keeps running, and the controller ends the start once its deadline passed.
 
-Check a member's scope from the member, with the credentials `hive add` delivered:
-
-```bash
-. ~/.agentihooks/hive.env
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HGETALL agentihooks:swarm:<slug>:agents             # allowed
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" HSET agentihooks:swarm:<slug>:config max_eng 99     # (error) NOPERM ...
-redis-cli -u "$AGENTIHOOKS_HIVE_REDIS_URL" SADD agentihooks:hives forged                         # (error) NOPERM ...
-```
-
-`scripts/packaging/hive-join-smoke.sh` runs the same check on Redis 7 after an add. The member's writes to swarm
-settings, tasks, another member's keys, the shared inbox, another agent's heartbeat, the hive index and a launch
-slot row are refused. A write to `swarm:<slug>:executions`, its beat, an agent heartbeat and an inbox send succeed,
-and the member stays in the hive index. `scripts/packaging/compose-hive-smoke.sh` also checks that a member stays
-indexed after a Redis restart and a refresh.
+[Checking a member's scope](#checking-a-members-scope) shows how to try a write a member must not make.
+`scripts/packaging/compose-hive-smoke.sh` also checks that a member stays indexed after a refresh.
 
 Limitations:
 
 - Code on a member host that writes a controller key outside the [worker keys](#worker-keys), such as a launch slot
   row or swarm settings, is refused until it routes through the controller or the ledger.
-- Redis ACLs scope by key pattern, never by seat or agent name. A member that can write its own agents' keys can
+- Rights go by key pattern, never by seat or agent name. A member that can write its own agents' keys can
   also write keys it names for another agent, below its own hive key and in the worker keys, agent records included.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A start on a member is never acknowledged and its launch process ends with `NOPERM` in the `hive run` log | The launch wrote a key outside the member's keys and the worker keys, such as a launch slot row. | Read the refused key from the member's `hive run` log; a key the launch needs is a bug to file with the key named. |
+| A start on a member is never acknowledged and its launch process ends with a refused write in the `hive run` log | The launch wrote a key outside the member's keys and the worker keys, such as a launch slot row. | Read the refused key from the member's `hive run` log; a key the launch needs is a bug to file with the key named. |
 | A member is missing from `agentihooks hive list` | The hive index no longer holds it, and a member's beat never adds itself back. | Run `agentihooks hive refresh` on the member; refresh adds it to the index again. |
 | A member is refused an agent token | The agent's record names another hive or no hive, its [placement](#agent-placements) names another hive, or placements are enforced and it has none. | Read the agent's `hive` field with `HGET agentihooks:swarm:<slug>:agents <name>`; only the hub or the controller places an agent. |
 
@@ -2026,7 +2014,7 @@ hive. Hives pull offers from the hub over NATS JetStream instead, through one sp
 3. Takes one offer from the lane work queue, has it admitted and launches the agent.
 
 A master spoke rechecks its offer against the ledger itself. An eng, ci or plan spoke asks the hub to admit it,
-because a member's Redis user cannot claim a task, name an agent or take a seat, and a remote hive makes no service
+because a member cannot claim a task, name an agent or take a seat, and a remote hive makes no service
 ledger reads. The hub answers `admit` on the same `slots.<swarm>.<hive>` request subject as account slots, which a
 member's credential may publish only for its own hive; a request naming another hive than its subject is refused.
 It rechecks the offer against narrow ledger reads of that task (see
@@ -2074,7 +2062,7 @@ A task is offered when all of these hold:
   the operator ordered elsewhere, the receipt a fix waits for or the restriction on new features (see
   [Why a task cannot be claimed](swarm.md#why-a-task-cannot-be-claimed)).
 - No running agent and no recorded claimant holds it.
-- The swarm is `running`, and no release wait, apply wait or fleet red hold holds the task.
+- The swarm is `running`.
 
 The offers are sorted by three keys, in this order:
 
@@ -2263,8 +2251,8 @@ steps (`admission_view.withdrawal`):
 1. The local checks of `readiness.withdrawal` on the narrow rows: the task is gone; it is claimed, because an
    unfinished agent of the swarm holds it or the swarm store names a claimant; it is not `open`; it is at another
    claim generation or moved to another lane; it is out of scope or merged into another task; a dependency is not
-   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; the swarm is not
-   `running`; or a release, apply or fleet red wait holds it.
+   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; or the swarm is
+   not `running`.
 2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, focus
    records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
    hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,
@@ -2351,7 +2339,7 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `rows` | Reading the rows it names and the running rows |
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
-| `placement` | Whether the asking hive may run the task |
+| `placement` | Whether the asking hive may run the task and has a free account seat for it. When no harness is permitted at all, the held answer names the lane, the harness it is set to and the one the task requires |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
 | `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, what is left of the check for a free account seat, which starts beside `turn`, then waiting for the swarm's admission lock |
@@ -2404,7 +2392,9 @@ mark raises and the ledger cannot take the release either, the admission is kept
 by one.
 
 Until 24 December a claim made about 150 requests one after another, 40 before its first write, so a store that took
-50 ms for one made the claim late by itself.
+50 ms for one made the claim late by itself. Until 25 December the account check inside `full` still made 42 more, on a
+thread of its own that the `in a row` figure does not count: 4.3 seconds on the live store against 1.4 with the 11 it
+makes now (`admission_keys.accounts`).
 
 #### Checking admission reads on a live swarm
 
@@ -2430,6 +2420,24 @@ release tags of GitHub. A `hub: waiting root tasks not counted:` line names why 
 A hub also saves its ledger copies, so a restarted container starts from them. A save encodes a whole ledger, 83 MB on
 25 December, 1.2 seconds on one machine and 3.7 on a busy one. A running hub saves every 200 ledger changes, and a read
 with nothing to save waits for no save. Until then each hub saved every 30 seconds and every read waited for it.
+
+All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. A claim makes a hundred and
+more short waits for the stores, and after each one Python lets a busy thread run on for its switch interval, 5
+milliseconds by default. A hub sets it to 0.5 (`SWITCH_INTERVAL_S` in `scripts/hub/runner.py`). Measured on 25 December,
+40 claim reads beside two busy threads took 2.5 seconds before and 0.6 after. Every hub writes a
+`hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
+used, largest first; `ended` is what threads that are gone used.
+A `hub: bus calls in 60 s:` line beside it counts the calls each of them made to the message bus.
+Calls are not bytes: the timers index is one document the lease holder reads and writes at every deadline, so an ended
+deadline stays in it only ten minutes (`timers.KEEP_MS`). On 25 December, with an hour, it was 600 KB, written 110 times
+a minute.
+
+A claim is therefore answered by the hub that runs no loop. A hub without a reactor lease keeps the lease `claims` in
+`hub-leases`; a hub that holds one hands each claim to it over `_INBOX.hub-claims.<pod>`, a subject only the hub login
+may publish (`scripts/hub/free_hub.py`). The `late:` line counts the wait from the first hub. With no such hub, a lease
+older than 15 seconds or nobody at that subject, the first hub answers the claim itself. Hubs settle this every five
+seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
+December the one with the loops was late 13 of 13 times, the other 1 of 7.
 
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
@@ -3723,13 +3731,19 @@ Each claimed start launches in its own process, `python -m scripts.hive.starts`,
 checks under [Launches on a hive](#launches-on-a-hive), and writes its answer to the launch record under the hive's own
 keys. That process holds the restart of the hive while
 it runs. A launch that ended without an answer is tried again, at the earliest one beat after it began. A pod told to drain, or one whose hive
-still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
+still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked,
+and its `starts_swarms` names the swarms its bus login lists, whose starts are the only ones it sees; `*` stands for a
+login with no such list.
 
 The controller places every start of a master, a slave, the dispatcher and an expert this way, and the restart of any
 agent after an outage. It places one only on a hive that looked for starts within its live time: a hive on an older
 release, or one whose claim thread stopped, is passed over with `hive <hive> does not claim starts` and placement goes
-on to the next hive. A placed start the hive does not answer within 300 seconds, or the longer time a master login has,
-ends its execution, and the seat is free for the next start.
+on to the next hive. So is a hive whose login does not list the swarm, with `hive <hive> does not claim starts of swarm
+<swarm>`; when no other hive is left, the wait of the seat keeps that reason. The `member_swarms` field of the hub NATS
+signer record holds each member's list. A hive on a release that names no swarms is taken to claim every swarm's starts.
+The fresh session check `hive-start-listed-swarm` plays a start with and without a hive that lists the swarm.
+A placed start the hive does not answer within 300 seconds, or the longer time a master login has, ends its execution,
+and the seat is free for the next start.
 
 ### Running a spoke
 
@@ -3927,20 +3941,21 @@ newer hive. Deploy the controller first, then the hives.
 
 ## Redis restarts
 
-`agentihooks hive run` keeps running when the swarm Redis restarts, rolls out or drops the hive's connection. The
+The swarm's keys live in NATS records; this section keeps its name for the links to it. `agentihooks hive run` keeps
+running when NATS restarts, rolls out or drops the hive's connection. The
 daemon reconnects with a bounded backoff and resumes its heartbeat, registration and launch watch in the same
-process, so a Redis rollout no longer leaves a joined hive down until someone restarts its service or pod.
+process, so a rollout of the store no longer leaves a joined hive down until someone restarts its service or pod.
 
 ### What counts as a lost connection
 
-The beat loop treats two storage errors as a lost connection, each with the redis-py error it stands for:
+The beat loop treats two storage errors as a lost connection:
 
-- `StoreGone` (`ConnectionError`), which includes `LoginRefused` (`AuthenticationError`);
-- `StoreSilent` (`TimeoutError`).
+- `StoreGone`, which includes `LoginRefused`;
+- `StoreSilent`.
 
 Either one counts wherever the loop meets it: while connecting, during a beat (heartbeat, registry record, launch
-orders, reports). The wait between beats asks Redis nothing. Any other error, such as a `NOPERM`
-answer to a member credential or another `StoreRefused` (`ResponseError`), ends `hive run` with a traceback as before. The
+orders, reports). The wait between beats asks the store nothing. A refused write of one step is logged and that step runs
+again at the next beat. Any other error ends `hive run` with a traceback as before. The
 `agentihooks-hive` user service then restarts it after 5 seconds (`Restart=always`), and a worker pod restarts its
 container.
 
@@ -3949,18 +3964,17 @@ container.
 On a lost connection the daemon:
 
 1. Stops the connection's helper threads, the headroom publisher and the herdr stats publisher.
-2. Prints `hive Redis connection lost (<error>: <detail>); reconnecting in <n>s` to stderr.
+2. Prints `hive store connection lost (<error>: <detail>); reconnecting in <n>s` to stderr.
 3. Sleeps the delay for that attempt.
 4. Opens a new pair of clients through the same factory the service started with, then beats at once.
 
-The delays run 1, 2, 4, 8, 16 and 30 seconds, then stay at 30 seconds for as long as Redis stays down. The sequence
-starts again at 1 second only after a reconnected loop completes a full beat and the wait that follows it, so a Redis
+The delays run 1, 2, 4, 8, 16 and 30 seconds, then stay at 30 seconds for as long as the store stays down. The sequence
+starts again at 1 second only after a reconnected loop completes a full beat and the wait that follows it, so a server
 that accepts a connection and drops it during the beat keeps the longer delay.
 
-Each reconnect goes through the same Redis connection code as the first start. When the member's saved Redis
-password is refused, it first tries the password saved in `hive.env` by another process on the host, then refreshes
-the member through the hive endpoint, one refresh per host at a time. A refused refresh surfaces as
-`LoginRefused`, so the daemon backs off and tries again instead of exiting.
+Each reconnect opens the records anew with the bus login saved in `hive.env`, so a login another process on the host
+refreshed meanwhile is taken. A refused login surfaces as `LoginRefused`, so the daemon backs off and tries again
+instead of exiting.
 
 ### What resumes
 
@@ -3972,90 +3986,40 @@ After a reconnect the first beat runs at once on the new connection:
 - both helper threads, started fresh on the new connection.
 
 The process keeps its quota refresh worker, GitHub App token renewal and bundle refresh clocks across the
-reconnect. Lane spokes started by `hive run` talk to NATS, not Redis, and are not restarted by it.
+reconnect. Lane spokes started by `hive run` hold connections of their own and are not restarted by it.
 
-While the daemon backs off, the hive writes nothing to Redis. Its reports expire after 45 seconds and it turns stale
+While the daemon backs off, the hive writes nothing. Its reports expire after 45 seconds and it turns stale
 after the 90 second live window, so placement stops sending it new launches until the first beat after the
 reconnect. What happens to agents already running there follows the hive's lost and fencing rules; see
 [When a hive is lost](#when-a-hive-is-lost) and [Fencing](#fencing).
 
 ### Client timeouts
 
-The two clients the daemon opens disable redis-py's own retry, so a lost connection reaches the loop at once
-instead of being retried inside one command:
-
-| Client | Connect timeout | Read timeout | Used for |
-|---|---|---|---|
-| Command client | 3 seconds | 5 seconds | Beats, reports and the helper threads' writes. |
-| Wait client | 3 seconds | 15 seconds | Opened and closed with the command client. No wait uses it any more. |
-
-Both send TCP keepalives. A connection with no reply for more than 15 seconds gets a `PING` health check before its
-next command.
+A call NATS does not answer fails after 5 seconds, so it reaches the loop at once and the daemon reconnects. The two
+clients the daemon opens share nothing they read before, and a reconnect opens both anew.
 
 ### A dead connection never stalls the beat
 
-A Redis connection can die without closing: the TCP socket stays established, the peer stops answering and the
-bytes the hive sent sit unacknowledged in the socket's send queue. Issue
-[#5472](https://github.com/the-cloud-clockwork/agentihooks/issues/5472) records the case: on 21 October 2026, after a
-workstation reboot, the local hive service published no beat for 13 minutes while its single beat thread waited on
-such a socket with 153 bytes in the send queue. Before pull request
-[#5475](https://github.com/the-cloud-clockwork/agentihooks/pull/5475) the wait between beats used a client with
-no read timeout, so that wait never ended. The service stayed active and logged nothing, every hive read stale and the
-tick spawned nothing until the service was restarted.
+Issue [#5472](https://github.com/the-cloud-clockwork/agentihooks/issues/5472) records a hive service that published no
+beat for 13 minutes while its single beat thread waited on a connection whose peer had stopped answering. Two bounds keep
+that from coming back:
 
-With the timeouts in [Client timeouts](#client-timeouts), every Redis call the daemon makes ends in bounded time:
+- Every store call the daemon makes ends in bounded time; see [Client timeouts](#client-timeouts). The beat loop treats
+  one that got no answer as a lost connection, as in [Reconnect and backoff](#reconnect-and-backoff).
+- A daemon that has written no heartbeat for `AGENTIHOOKS_HIVE_RECONNECT_SECONDS`, 120 seconds by default, closes both
+  clients, logs `hive heartbeat deadline expired` in the reconnect line and starts again on new ones.
 
-- A beat command that gets no answer raises `TimeoutError` when the command client's read timeout expires.
-- The wait between beats raises `TimeoutError` when the wait client's read timeout expires, one beat interval after
-  the wait's last reply.
-- A connection that died while idle fails on its health check `PING` instead of on a later read.
-
-The beat loop treats `TimeoutError` like `ConnectionError`: a lost connection. It prints the reconnect line, backs off
-1 second on the first failure, opens a new pair of clients and beats at once, as in
-[Reconnect and backoff](#reconnect-and-backoff). A stall during a beat therefore ends in a reconnected beat about 6
-seconds later. A stall during the wait raises within one beat interval of the last beat, and the reconnected beat
-follows after the backoff, 15 to 16 seconds after the last beat. The helper threads do not reconnect: the headroom
-thread logs `hive headroom wait failed` and waits one headroom interval, and the herdr stats thread logs
-`hive herdr stats wait failed` and exits until the next beat starts it again on the new connection.
-
-The tests for this, in `tests/hive/test_daemon.py`, point the daemon at a listening socket that never accepts or
-answers, once during a beat and once during the wait, and assert that the reconnect line is logged and the next beat
-lands within one beat interval, plus a quarter second margin for the wait stall. They run with scaled constants (a 0.5
-second beat) and do not count the backoff sleep.
-
-The scheduled waits stay shorter than the read timeout they run under, so a healthy wake always arrives before the
-socket times out and a read timeout always means a dead connection:
-
-| Wait | Scheduled delay | Wait timeout | Read timeout it runs under |
-|---|---|---|---|
-| Between beats | 15 seconds minus the larger of the beat's run time and 2 seconds, never below 0 | At most 14 seconds | 15 seconds |
-| Headroom thread | 10 seconds | 12 seconds | 15 seconds |
-| Herdr stats thread | 10 seconds | 12 seconds | 15 seconds |
-
-These values are constants in `scripts.hive.daemon`, not settings. The wait read timeout and the health check
-interval equal `BEAT_SECONDS`; the 3 second connect timeout (`CONNECT_TIMEOUT_S`), the 5 second command read timeout
-(`READ_TIMEOUT_S`) and the 2 second slack (`WAKE_SLACK_S`) are fixed values.
-
-To see whether a running hive sits on a dead connection, list its sockets to the Redis port with their send queues,
-replacing `6379` with the port in the hive's Redis URL:
-
-```bash
-ss -tnp | grep -E "python|agentihooks" | grep ":6379"
-```
-
-An established connection whose `Send-Q` stays above 0 across several samples a few seconds apart is not being
-answered. On current code the daemon raises on it within 15 seconds, reconnects after the backoff and logs the
-reconnect line to the journal.
+The wait between beats asks the store nothing: it is at most 14 seconds, and the headroom and herdr stats threads wait
+12 seconds each. These are constants in `scripts.hive.daemon`, not settings.
 
 ### Troubleshooting
 
 | Symptom | Check | Fix |
 |---|---|---|
-| `hive list` shows a joined hive stale after a Redis rollout | `journalctl --user -u agentihooks-hive`, or the pod log, for `hive Redis connection lost` | Repeated lines with a 30 second delay mean Redis or the network is still unreachable from the hive; fix that and the hive returns on its next beat. No lines and an exited service mean the hive runs code from before [#5168](https://github.com/the-cloud-clockwork/agentihooks/pull/5168); upgrade it and restart the service or roll its pod. |
-| Every reconnect logs `LoginRefused` with `the hive refused a refresh` | Whether the hive endpoint is reachable and the member is still enrolled | Rejoin the hive with a new invite when the member was revoked; see [Adding a machine to a hive](#adding-a-machine-to-a-hive). |
-| `hive run` exits with a traceback right after Redis returns | The error in the traceback | The error is not a lost connection, so the daemon does not retry it; fix the error it names, such as a Redis user missing a permission. The service restarts the process after 5 seconds. |
-| A hive reads stale while its service is active, the journal shows no `hive Redis connection lost` line, and `ss -tnp` shows its Redis connection established with a `Send-Q` above 0 | The hive's agentihooks version | The hive runs code from before [#5475](https://github.com/the-cloud-clockwork/agentihooks/pull/5475), whose wait between beats has no read timeout. Restart the service to recover at once, then upgrade the hive. See [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
-| The journal shows `hive Redis connection lost (TimeoutError: ...)` every few beats and the hive flaps between live and stale | Redis latency from the hive, for example `redis-cli --latency` against the same address | Redis or the path to it accepts connections but does not answer within the 5 second command or 15 second wait read timeout. Fix the Redis load or the network path; the daemon reconnects on its own each time. |
+| `hive list` shows a joined hive stale after a rollout of NATS | `journalctl --user -u agentihooks-hive`, or the pod log, for `hive store connection lost` | Repeated lines with a 30 second delay mean NATS or the network is still unreachable from the hive; fix that and the hive returns on its next beat. |
+| Every reconnect logs `LoginRefused` | Whether the member is still enrolled: `agentihooks hive refresh` on the hive | Restart the hive service after a refresh that works. Rejoin the hive with a new invite when the member was revoked; see [Adding a machine to a hive](#adding-a-machine-to-a-hive). |
+| `hive run` exits with a traceback right after NATS returns | The error in the traceback | The error is not a lost connection, so the daemon does not retry it; fix the error it names. The service restarts the process after 5 seconds. |
+| The journal shows `hive store connection lost` every few beats and the hive flaps between live and stale | The latency from the hive to NATS | NATS or the path to it accepts connections but does not answer within 5 seconds. Fix its load or the network path; the daemon reconnects on its own each time. |
 
 ## Failover timing
 
@@ -4064,8 +4028,8 @@ reconnect line to the journal.
 | Hive heartbeat | every 15 seconds | Quota and the other reports expire after 45 seconds without a beat. The sessions report lives as long as the hive reads live; see [Sessions report and the account cap](#sessions-report-and-the-account-cap). |
 | Headroom | every 10 seconds and every beat | A reading older than 30 seconds counts as missing and the hive's room reads 0; see [Headroom](#headroom). |
 | Live window | 90 seconds | A hive past it is stale and gets no new launches. |
-| Redis read timeouts | 5 seconds per command, 15 seconds per wait | A Redis connection that stops answering raises within one beat interval and reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
-| Redis reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its Redis connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
+| Store call limit | 5 seconds | A call NATS does not answer fails and the hive reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
+| Reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
 | Tick pacing | `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, default 60 seconds | A controller starts its next pass no sooner than this after the previous one started; a pass runs until it finishes. Each pass checks the master's hive. |
 | `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
 | Controller lease | three times the tick pacing, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
@@ -5037,7 +5001,9 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    the start script caches that token in `github-token` under the agentihooks home, private to the worker user. The
    token never reaches a remote URL or the log.
 2. Clones the repos in `workers.repositories` under its repo root, and the bundle at `HIVE_BUNDLE_URL` and
-   `HIVE_BUNDLE_REF` beside them as `agentihooks-bundle`.
+   `HIVE_BUNDLE_REF` beside them as `agentihooks-bundle`. A repo that fails is named and the start goes on. The
+   repositories the bundle lists follow once `hive run` starts;
+   see [Repositories every hive holds](#repositories-every-hive-holds).
 3. Writes the container env file `hive-container.env` and, with `workers.ssh.enabled`, starts sshd
    ([Operator SSH into a worker hive](#operator-ssh-into-a-worker-hive)). Then it installs a mounted credential as
    `hive.env`, unless a saved `hive.env` already holds the same member's refreshed credential
@@ -5188,7 +5154,7 @@ workers:
 | Service | Restored when | Inputs |
 |---|---|---|
 | `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
-| `gws` | the shared gws sign in files and their token caches are deleted; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
+| `gws` | the shared gws sign in files and their token caches are deleted, and so is a `~/.local/bin/gws` kept from an earlier start, which would hide the image's wrapper; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
 | `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL`, `OPENBAO_TOKEN` and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
 
 The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,
@@ -5522,8 +5488,7 @@ home folder is not a difference.
 ### Member credential across restarts
 
 `hive.env` lives in the pod's agentihooks home, so it outlives a container restart when the home is on a persistent
-volume. Every `agentihooks hive refresh`, whether run by hand or by the swarm Redis client after a refused login, mints
-a new Redis password, retires the pod's previous one and saves the new Redis URL into `hive.env`. The ledger credential
+volume. Every `agentihooks hive refresh` fetches a new bus login and saves it beside `hive.env`. The ledger credential
 in `hive.env` stays the same, so it names the member across refreshes.
 
 At start, before `hive join`, the pod picks its `hive.env` from the mounted credential file (`HIVE_CREDENTIAL_FILE`):
@@ -5531,17 +5496,13 @@ At start, before `hive join`, the pod picks its `hive.env` from the mounted cred
 | Saved `hive.env` | Start installs |
 |---|---|
 | None | The mounted credential |
-| Same `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL` as the mounted credential | Nothing: the saved file, with the newest refreshed Redis password, stays |
+| Same `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL` as the mounted credential | Nothing: the saved file stays |
 | A different `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL` | The mounted credential, replacing the saved one |
 
-The mounted copy holds the Redis password of the original join, which the first refresh retired. A release from before
-this rule installed the mounted copy on every start, so after any refresh the hive registry update at start failed with
-`AuthenticationError` and the pod crash looped. A pod that mounts a new member, for example after `hive remove` and a
-new invite, still replaces the saved file, because its ledger credential differs.
-
-When the saved Redis password is refused anyway, the swarm Redis client refreshes the member through the hive endpoint
-and retries; with the ledger CA in place (see [How refresh trusts the endpoint](#how-refresh-trusts-the-endpoint)) the
-pod reaches `hive run` without operator action.
+A pod that mounts a new member, for example after `hive remove` and a new invite, replaces the saved file, because its
+ledger credential differs. Every start runs `hive join`, which fetches a new bus login through the hive endpoint; with
+the ledger CA in place (see [How refresh trusts the endpoint](#how-refresh-trusts-the-endpoint)) the pod reaches
+`hive run` without operator action.
 
 ```bash
 # The pod's saved member and the mounted one name the same member
@@ -5561,8 +5522,7 @@ agentihooks hive list
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The worker hive pod is in `CrashLoopBackOff` and its log ends in `LoginRefused: the hive Redis credential was refused and the hive refused a refresh (...)` | The saved Redis password was retired and the automatic refresh failed; the text in brackets names why | Read the bracketed reason. `CERTIFICATE_VERIFY_FAILED` means the refresh does not trust the endpoint's CA: check the pod sets `LEDGER_CA_PEM` from the ledger CA. `the ledger credential belongs to no hive member` means the member was removed: deliver a new credential with `agentihooks hive add` or a new invite |
-| The pod crash loops with `AuthenticationError` after every restart while a refresh by hand works | The pod runs a release from before a restart kept the refreshed `hive.env` | Roll the pod onto a current image |
+| The worker hive pod is in `CrashLoopBackOff` and its log ends in `hive join refused: ...` | The start could not refresh the member; the text names why | `CERTIFICATE_VERIFY_FAILED` means the refresh does not trust the endpoint's CA: check the pod sets `LEDGER_CA_PEM` from the ledger CA. `the ledger credential belongs to no hive member` means the member was removed: deliver a new credential with `agentihooks hive add` or a new invite |
 
 ### Accounts on a worker pod
 
@@ -5608,90 +5568,21 @@ A distributed controller can also serve a workstation swarm without worker hives
 CI work as Pods while its master, planners and dispatcher stay on the workstation; see
 [Serving a live swarm from a distributed controller](../reference/deployment-modes.md#serving-a-live-swarm-from-a-distributed-controller).
 
-### Worker hive Redis connection
+### Worker hive store connection
 
-A worker pod's heartbeat, sessions report and agent readings go to the Redis its member URL names. In Anton that URL
-reaches the pod from OpenBao as an environment variable, so a move of the swarm Redis is a change to one OpenBao
-property, never an edit inside the pod.
+A worker pod's heartbeat, sessions report and agent readings go to the swarm's NATS records. The address and the login
+come from the member's grant: `hive join`, at every pod start, and `hive refresh` save `AGENTIHOOKS_BUS_URL` and the
+login's file into `hive.env`. The pod names no Redis.
 
-**Where the URL comes from.** The `agentihooks-swarm-workstation-hive-settings` ExternalSecret, which the pod reads
-through `workers.envFromSecrets`, maps the `redis_url` property of the member record
-`k8s/agentihooks-swarm-workstation-hive` into two keys:
-
-```yaml
-data:
-  - secretKey: AGENTIHOOKS_HIVE_REDIS_URL
-    remoteRef:
-      key: k8s/agentihooks-swarm-workstation-hive
-      property: redis_url
-  - secretKey: AGENTIHOOKS_SWARM_REDIS_URL
-    remoteRef:
-      key: k8s/agentihooks-swarm-workstation-hive
-      property: redis_url
-```
-
-`redis_url` holds the member's own Redis URL on the current swarm Redis: user `hive-<id>`, its password and the Redis
-address. Both keys carry the same value, so a process reaches the same Redis whether it resolves the member URL or the
-plain swarm URL. No agentihooks command writes this property: `hive invite` writes the `credential` property of the
-record, and `hive setup` writes the separate settings record.
-
-**Which URL a process uses.** The swarm Redis client takes `AGENTIHOOKS_HIVE_REDIS_URL` unless the process runs in
-local mode, else `AGENTIHOOKS_SWARM_REDIS_URL`, else `redis://127.0.0.1:6379/0`. The agentihooks env files never
-overwrite a variable already in the process environment, so `hive run` and every process the pod starts use the
-URL from the Secret, ahead of the member file `hive.env`. Two cases change that:
-
-| Case | URL used |
-|---|---|
-| `hive.env` names a different Redis user than the environment, as after a rejoin as another member | the `hive.env` member and URL replace the environment's |
-| Redis refuses the environment's member login | the `hive.env` URL, when it answers; otherwise the client refreshes the member through the hive endpoint, saves the new grant to `hive.env` and uses it |
-| An ssh shell or herdr pane on the pod, which has no pod environment | the env files: `hive-container.env` loads before `hive.env`, so the `hive.env` URL wins |
-
-`hive.env` is rewritten at every pod start, when `hive join` refreshes the member through the hive endpoint, and at
-every `agentihooks hive refresh`. Each refresh creates or resets user `hive-<id>` on the Redis the hive endpoint
-serves and gives it a new password.
-
-**Moving the swarm Redis.** A pod keeps reporting to the Redis its URL names for as long as that Redis accepts the
-login. When the swarm moves and the old Redis stays up, the hive goes `stale` in `hive list` while its pod stays
-`Running` and accepts ssh sessions. Point it at the new Redis through OpenBao:
-
-1. Make sure the hive endpoint serves the new Redis and the member's ledger credential is in the new Redis's hive
-   index. Without the index entry a refresh answers 403 `the ledger credential belongs to no hive member`.
-2. Refresh the member so user `hive-<id>` exists on the new Redis, and copy the refreshed URL into the record without
-   printing it:
-
-   ```bash
-   ssh anton-hive agentihooks hive refresh
-   ssh anton-hive "grep -m1 '^AGENTIHOOKS_HIVE_REDIS_URL=' ~/.agentihooks/hive.env | cut -d= -f2-" \
-     | bao kv patch secret/k8s/agentihooks-swarm-workstation-hive redis_url=-
-   ```
-
-3. Force the settings ExternalSecret to resync instead of waiting out its one hour refresh, then roll the pod, since
-   it reads environment variables only at container start:
-
-   ```bash
-   kubectl -n agentihooks-swarm annotate externalsecret agentihooks-swarm-workstation-hive-settings \
-     "force-sync=$(date +%s)" --overwrite
-   kubectl -n agentihooks-swarm rollout restart deployment/agentihooks-swarm-worker-hive
-   ```
-
-Check the result without printing the URL:
+An `AGENTIHOOKS_HIVE_REDIS_URL` or `AGENTIHOOKS_SWARM_REDIS_URL` an older deployment still puts into the pod's
+environment is not read while `AGENTIHOOKS_SWARM_STORE=records` is set. Without that setting it makes every hive command
+refuse to run, since the process then names a Redis for the swarm's keys. Take it out of the deployment; keys that still
+are on a Redis move with release 2.17.1581, the last one that carries the move command.
 
 ```bash
-kubectl -n agentihooks-swarm get externalsecret agentihooks-swarm-workstation-hive-settings   # STATUS SecretSynced
-agentihooks hive list                                       # the worker hive reads live again
+agentihooks hive list                                       # the worker hive reads live
 agentihooks swarm <slug> status                             # an agent placed on the worker hive's id
-redis-cli -u "$AGENTIHOOKS_SWARM_REDIS_URL" ACL GETUSER hive-<id>   # on the new swarm Redis: the user exists
 ```
-
-Keep the old Redis running until the hive reads `live` on the new one: the pod keeps reporting to it until the roll,
-so it stays the rollback copy.
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `hive list` shows the worker hive `stale` while its pod is `Running` | The member URL still names the old swarm Redis, which accepts the login, so the pod never fails over | Follow the move steps above |
-| After the roll, hive commands fail with `the hive Redis credential was refused and the hive refused a refresh (...)` | The record's password was replaced by a later refresh, or user `hive-<id>` is missing on the new Redis, and the automatic refresh through the hive endpoint failed for the reason in the brackets | Fix that reason (see [Hive endpoint troubleshooting](#hive-endpoint-troubleshooting)), refresh the member and copy the URL again, then resync and roll |
-| `hive refresh` answers 403 `the ledger credential belongs to no hive member` | The new Redis lacks the member's hive index entry | Copy the hive records to the new Redis, or issue a new member with `agentihooks hive invite` |
-| The ExternalSecret reports an error for `redis_url` | The record has no `redis_url` property | Write it as in step 2 |
 
 ### Operator SSH into a worker hive
 
@@ -5745,6 +5636,15 @@ start with `AH_`, `AGENTIHOOKS_`, `HIVE_`, `SWARM_`, `LANGFUSE_`, `BRAIN_`, `AMY
 with a newline, and values with a single quote or backslash, which python-dotenv cannot read back; each of the last
 kind logs `worker-hive: <name> holds a quote or backslash, which python-dotenv cannot read back; left out`.
 `agentihooks hive setup` never copies this file into the hive settings record.
+
+**Claude version.** The image ships the claude that `docker/swarm-node/versions.lock` pins, at `/usr/local/bin/claude`.
+It is the floor: a hive with an empty home folder starts on it. After that claude updates itself into
+`~/.local/share/claude/versions`, and `~/.local/bin` comes first on the `PATH`, so agents run the updated copy, which
+stays over image changes. The image sets `DISABLE_AUTOUPDATER=1` for its own processes. The setting does not reach an
+agent: agents run in herdr panes below the ssh server, which starts each session with a new environment, the `SetEnv`
+line of `deploy/worker/start.sh` names only `PATH`, `NPM_CONFIG_PREFIX` and `AGENTIHOOKS_HOME`, and
+`hive-container.env` does not carry it. Adding it to either would stop the updates. The fresh session check
+`hive-image-claude-names-opus` fails while the shipped claude does not hold the name `claude-opus-5-6`.
 
 **Publishing the port.** The chart names the container port `ssh` and creates no Service for it. Publish it from the
 deployment overlay, for example with a LoadBalancer on a LAN address:
@@ -6007,7 +5907,7 @@ Re-measure the node and update both constants when the node's memory or its othe
 ### Scaling worker hives
 
 One hive credential is one hive. The hive id inside a member credential is fixed when the member is minted, and the
-member's Redis user writes only that hive's own keys and the shared worker keys, so every pod that mounts the same
+member's bus login writes only that hive's own keys and the shared worker keys, so every pod that mounts the same
 credential registers as the same hive with the same `max-agents`. Placement would then see one hive and one agent
 limit however many pods run. The chart therefore refuses `workers.replicas` above 1 and two hives in one release that
 share a credential Secret. The pods of one hive are set by `workers.members` instead, see
@@ -6273,16 +6173,16 @@ With `enabled: true` and at least one worker hive, the chart adds:
 
 | Piece | What it does |
 |---|---|
-| PreSync Job `<fullname>-rollout-acquire` | Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
-| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`; a value outside 0 to 1200 fails the render with `workers.rollout.startProbeSeconds must be between 0 and 1200`, so the Job's 5500 seconds hold its retries): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Before any of those reads, the release writes a sticky `checking` mark on `agentihooks.io/release-failed`, each of its writes retrying itself alone on a Conflict. Once the hive passes, the Job frees the Lease, records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off, and clears the mark. A turn that replaced no worker pod leaves the earlier time in place; an outcome write that exhausts its own retries raises the original failure and leaves the Lease held and still marked `checking`, never the rewritten outcome. Any other failure before the Lease frees rewrites the mark instead of clearing it, so the lease keeps `agentihooks.io/release-failed` and stays held. A pod replaced, restarted or no longer started at a later reading of the start probe rewrites it `start-probe`, and a release that finds either that or `checking` already on the Lease raises at once with no read and no write, so only `clear` frees it; the Job's own retries included. A not serving failure, a first reading of the start probe with a pod not started or no current pod, or a refused API read rewrites it `1`, and a later retry that finds the hive serving and passes the probe still frees the Lease. |
+| Sync Job `<fullname>-rollout-acquire` | Runs in sync wave -1, before every worker and every object with no wave. Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
+| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`; a value outside 0 to 1200 fails the render with `workers.rollout.startProbeSeconds must be between 0 and 1200`, so the Job's 5500 seconds hold its retries): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Before any of those reads, the release writes a sticky `checking` mark on `agentihooks.io/release-failed`, each of its writes retrying itself alone on a Conflict. Once the hive passes, the Job frees the Lease, records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off, and clears the mark. A turn that replaced no worker pod leaves the earlier time in place; an outcome write that exhausts its own retries raises the original failure and leaves the Lease held and still marked `checking`, never the rewritten outcome. Any other failure before the Lease frees rewrites the mark instead of clearing it, so the lease keeps `agentihooks.io/release-failed` and stays held. A pod replaced, restarted or no longer started at a later reading of the start probe rewrites it `start-probe`, and a release that finds that on the Lease raises at once with no read and no write, so only `clear` frees it; the Job's own retries included. A `checking` left by a release that died or lost its rights is healed by the next release of the same hive: when no other pod of its own Job, read by `POD_NAME`, is still alive, it checks the hive again and records the result. Beside a living one it fails with `the earlier release outcome was never recorded; rollout ownership retained` and writes nothing. A not serving failure, a first reading of the start probe with a pod not started or no current pod, or a refused API read rewrites it `1`, and a later retry that finds the hive serving and passes the probe still frees the Lease. |
 | SyncFail Job `<fullname>-rollout-abandon` | Frees a Lease owned by this release after a failure before PostSync health confirmation. A failed PostSync release marks the Lease and retains ownership; abandon preserves that marker and owner until manual recovery. When the acquire Job found the hive serving and a worker Deployment no longer serves, for example because its new image never becomes healthy, abandon writes the marker `1` and keeps the Lease, so later hives halt; a later sync of the same hive that serves frees it. |
 | Readiness probe | `python3 -m scripts.hive.rollout ready` every 5 seconds: ready while the marker `HIVE_READY_FILE` (`/tmp/hive-ready`) was touched in the last 60 seconds. The start script removes the marker, and `hive run` touches it after each successful heartbeat, so a pod is ready from its first beat and turns unready after 60 seconds without one. |
 | Bounded drain | The preStop drain waits `workers.rollout.drainSeconds` instead of `workers.drainSeconds`, and the grace period is that value plus 30 seconds. A value outside 0 to 1500 fails the render with `workers.rollout.drainSeconds must be between 0 and 1500`. |
 | Sync waves | Each worker hive Deployment of the release gets its own sync wave: wave 1 for the first worker hive, then one wave per further `workers.hives` entry, so ArgoCD rolls them in order inside one sync. |
-| RBAC | A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role in the hive namespace that may get and update the release's worker hive Deployments, and list and update every ReplicaSet and get and list every pod in that namespace, because ReplicaSet names are generated. |
+| RBAC | Ordinary objects in sync waves -3 and -2, never Argo CD hooks: a hook object is deleted at the start of every sync attempt and made again only in a later pass, which left the Jobs without their account. A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role in the hive namespace that may get and update the release's worker hive Deployments, and list and update every ReplicaSet and get and list every pod in that namespace, because ReplicaSet names are generated. |
 | `release` stamp | Written to the pod annotation `agentihooks.io/release`; changing it changes the pod template and rolls the hives through the Lease. When it is empty, a chart whose `appVersion` is a release version stamps that `appVersion` on each worker hive whose `workers.image.tag` is `release`, so every release chart rolls those hives once. |
 
-A worker that already runs the stamped release keeps its pod. A release chart passes its `appVersion` to the PreSync
+A worker that already runs the stamped release keeps its pod. A release chart passes its `appVersion` to the
 acquire Job as `--release`, unless `workers.rollout.release` names another stamp. Once that Job holds the Lease, it compares each worker hive's pods with its own image
 digest. The Job runs the worker image at that `appVersion` tag, so an equal digest stands in for the release the worker
 reports. When every pod is a ready pod of the Deployment's
@@ -6346,7 +6246,7 @@ The dev hive image reports the next patch as a development version, such as `2.1
 the hub itself runs a newer release than that.
 
 A hive whose Application syncs inside an Argo CD sync window mirrors that window in `workers.rollout.syncWindow`.
-Without `overrun`, a sync the window closes on stops where it is, so a PreSync acquire that took the Lease just before
+Without `overrun`, a sync the window closes on stops where it is, so an acquire that took the Lease just before
 the window closed would hold it with no PostSync to free it; on 12 December that stranded the Lease for an hour and
 halted the other hive. The chart therefore computes the rollout budget, `drainSeconds` plus the 600 second worker
 progress deadline plus `startProbeSeconds` plus 300 seconds, and passes the window and budget to the acquire Job as `--sync-window-schedule`,
@@ -6381,7 +6281,7 @@ release is younger than the cool off in
 no Lease.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
-PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
+acquire waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
 its turn sends each agent one inbox order to hand off, so successors start on its other pod or on the hives that are
 still serving.
 
@@ -6446,7 +6346,7 @@ turn.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A sync fails at PreSync with `another hive rollout owns the lease; no workload was changed` | Another release held the Lease for the whole 5400 second wait. | Read the holder with the `kubectl get lease` command above and fix that release's roll; the next sync retries. |
+| A sync fails with `another hive rollout owns the lease; no workload was changed` | Another release held the Lease for the whole 5400 second wait. | Read the holder with the `kubectl get lease` command above and fix that release's roll; the next sync retries. |
 | A hive's `rollout-release` Job fails with `replacement hive is not serving; rollout ownership retained` and its sync fails | A worker Deployment has not observed its current generation with every replica updated, ready and available. A stale heartbeat or Redis failure can cause this. The failed release marker retains the Lease owner through abandon, halting later hives. | Read the worker log and Deployment status, fix the cause, then retry release for that owner once every worker serves. Manual clear is for investigated stuck ownership. |
 | A hive's `rollout-release` Job fails with `replacement hive failed its start probe; rollout ownership retained` | A pod of the new worker went unready, stopped running, was replaced or restarted a container during the start probe, or the current ReplicaSet has no pod. The Lease stays held and marked release-failed. When the first reading failed, the mark is `1`, and one of the Job's retries or a later sync of the same hive that passes the probe frees the Lease. When a later reading failed, the mark is `start-probe`, and the retries and any later sync of the same hive keep it so. While the Lease stays held, every later hive's acquire halts and the master gets its alert. | Read the worker pod's log and events and fix the release by pull request. Once the hive is confirmed unhealthy and fixed, free the Lease from a shell with cluster access with `python -m scripts.hive.rollout clear --namespace <lease namespace> --name <lease name> --owner <holder>`; it refuses unless that owner still holds the Lease and it is expired or release-failed. |
 | The render fails with `workers.rollout.drainSeconds must be between 0 and 1500` | The value is negative or above 1500. | Set a value from 0 to 1500. |
@@ -6468,14 +6368,14 @@ in place and moves the master to another hive.
 | excluded | Comma list, editable. |
 | prefer | Comma list of `role:rank`, editable. |
 | max agents | The hive's agent ceiling, editable, marked `cap` when the operator set a cap and `auto` when it is computed from the hive's own resources; empty with an `unknown` hint when there is no cap and no fresh reading. |
-| agents | Working agents against max agents, such as `1/3`: the worker sessions the hive reported at its latest heartbeat, named by the row's `agents_at`, without its interactive master sessions; a row that is not live counts none. |
+| agents | The agents on the hive beside max agents, such as `6/20`: the number the home page and `hive list` show, every open Claude and Codex session on the machine, in a swarm or not, masters and slaves included, each from its trigger until its session is closed. It can stand above max agents, which holds workers only. A hive with no fresh headroom reading shows its triggered swarm agents. |
 | slots | One line per slot: harness, account and the sessions the hive reports on it at its latest heartbeat. |
 | master | The live master running on the hive, from any swarm, or `—`. |
 | (no header) | The move master button, which moves this ledger's master to the hive. |
 
 Placement compares its own load with max agents: the worker sessions the hive reports plus this runtime's
-launching, working or suspect non-master agents on the hive that the hive has not reported yet. The panel shows only
-what the latest heartbeat reported.
+launching, working or suspect non-master agents on the hive that the hive has not reported yet. The panel's
+number counts every agent instead and takes no part in placement.
 
 - The header count reads `<live> live · <n> hives`, or `—` when the read failed.
 - The Quota header count ends with each hive's `<name> <agents>/<max agents>`, such as
@@ -6591,7 +6491,7 @@ Every answer is `{"data": ..., "revision": "<sha256 of data>"}`. A hive carries 
 `slots`, `interactive`, `repos`, `heartbeat_at`, `version`) and three computed fields:
 
 - `live`: `true` while the heartbeat is under ninety seconds old and the last finished beat under five minutes old.
-- `agents`: the placement load described under [Panel](#panel).
+- `agents`: how many agents the hive has, described under [Panel](#panel).
 - `master`: `{"slug", "name"}` of the live master on the hive, or `null`.
 
 Each slot also gains `agents`, the sessions the hive reports for that harness and account.
@@ -6666,7 +6566,7 @@ curl -X PATCH http://127.0.0.1:8765/api/v1/hives/pod-a \
 |---|---|---|
 | A launch waits with "no hive for `<role>` lists the repo `<repo>`" | `agentihooks hive show <id>`, the `repos` list | Clone the repo under `HIVE_REPO_ROOT` with an `origin` remote matching the swarm's repo name, or point `HIVE_REPO_ROOT` at the clones. |
 | A launch waits with "no live hive takes" a role | `agentihooks hive list`: `stale` hives, roles | Restart `agentihooks hive run` (`agentihooks hive install` keeps it running), or add the role with `agentihooks hive set`. |
-| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its five hour window to recover. |
+| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its week to recover. |
 
 ## Related pages
 

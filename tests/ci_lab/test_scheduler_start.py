@@ -13,6 +13,7 @@ from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.worktrees import Mirror
 from scripts.dep_manifest import _git
+from scripts.storage.errors import StoreSilent
 from tests.ci_lab.test_scheduler import (
     ACTORS,
     APP_SETTINGS,
@@ -55,7 +56,6 @@ def test_main_refuses_to_start_naming_each_missing_github_app_setting(
     missing: str,
 ) -> None:
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    import redis
 
     from scripts.events import factory
 
@@ -70,14 +70,13 @@ def test_main_refuses_to_start_naming_each_missing_github_app_setting(
         )
     )
     environ = {
-        scheduler.contract.REDIS_URL: "redis://lab",
         scheduler.contract.RUNTIME_CONFIG: str(runtime),
         scheduler.MINIO_ENDPOINT: "endpoint",
         scheduler.MINIO_ACCESS_KEY: "access",
         scheduler.MINIO_SECRET_KEY: "secret",
         scheduler.MINIO_BUCKET: "bucket",
     } | settings
-    monkeypatch.setattr(redis.Redis, "from_url", refused("Redis client"))
+    monkeypatch.setattr(lab_records, "opened", refused("store client"))
     monkeypatch.setattr(boto3, "client", refused("object store client"))
     monkeypatch.setattr(factory, "open_bus", refused("event bus"))
     monkeypatch.setattr(scheduler, "build", refused("scheduler"))
@@ -177,7 +176,6 @@ def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
     """Run the scheduler's service with a store that leaves the first refusals of one step unanswered, and return the
     steps it ran, in order, with the seconds it slept between them."""
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    from redis.exceptions import TimeoutError as StoreTimeout
 
     from scripts.events import config, factory
 
@@ -206,7 +204,7 @@ def store_start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[st
         def answer(name: str, value: Any) -> Any:
             ran.append(name)
             if name == step and ran.count(name) <= refusals:
-                raise StoreTimeout("nats did not answer: nats: timeout")
+                raise StoreSilent("nats did not answer: nats: timeout")
             return value
 
         monkeypatch.setattr(lab_records, "time", clock, raising=False)
@@ -256,28 +254,24 @@ def test_the_start_waits_out_a_store_that_does_not_answer(
 def test_the_start_ends_once_store_errors_outlast_the_grace_window(
     store_start: Callable[[str, int], tuple[list[str], list[float]]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import TimeoutError as StoreTimeout
-
-    with pytest.raises(StoreTimeout, match="nats did not answer"):
+    with pytest.raises(StoreSilent, match="nats did not answer"):
         store_start("indexed", 100)
     assert capsys.readouterr().out.count("starting again in 2s") == 6
 
 
 @pytest.mark.feature("lab-scheduler-start-store-retry")
 def test_a_store_that_fails_to_open_leaves_no_bus_open(monkeypatch: pytest.MonkeyPatch) -> None:
-    from redis.exceptions import TimeoutError as StoreTimeout
-
     from scripts.events import factory
     from scripts.inbox import record_store
 
     closed: list[str] = []
 
     def refuse(_step: Any) -> None:
-        raise StoreTimeout("nats did not answer: nats: timeout")
+        raise StoreSilent("nats did not answer: nats: timeout")
 
     monkeypatch.setattr(factory, "open_bus", lambda found: SimpleNamespace(close=lambda: closed.append("bus")))
     monkeypatch.setattr(record_store, "Answering", lambda bus, bucket: SimpleNamespace(run=refuse))
-    environ = {"CI_LAB_RECORDS": "true", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://lab"}
-    with pytest.raises(StoreTimeout, match="nats did not answer"):
+    environ = {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://lab"}
+    with pytest.raises(StoreSilent, match="nats did not answer"):
         lab_records.opened(environ)
     assert closed == ["bus"]

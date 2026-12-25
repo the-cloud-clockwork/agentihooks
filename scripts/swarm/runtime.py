@@ -168,7 +168,7 @@ def _model_args(
 
     model, effort = model_effort(agent, [], environ)
     saved = _set(chosen.get("effort")) or effort
-    effort = effort_range.clamp(agent, saved, bounds)
+    effort = saved if chosen.get("source") == expert_launch.SOURCE else effort_range.clamp(agent, saved, bounds)
     if (
         not preserve
         and chosen.get("source") == model_pick.BAND
@@ -1299,7 +1299,11 @@ class HerdrRuntime:
             fields.get("effort", ""),
             fields.get("placement", ""),
             validated["profile"],
-            profile_decision={"validation": validated, **brain_binding.record(fields)},
+            profile_decision={
+                "validation": validated,
+                **brain_binding.record(fields),
+                **({"model_swap": fields["model_swap"]} if fields.get("model_swap") else {}),
+            },
             launched_at=launched_at,
             launch_timings=timings,
             conversation_id=(self.conversations() or {}).get(fields.get("pane_id"), ""),

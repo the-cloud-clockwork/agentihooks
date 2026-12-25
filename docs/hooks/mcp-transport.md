@@ -42,6 +42,14 @@ restarts any other, one that does not answer included. A daemon that exits on
 startup is reported as `[WARN] Daemon did not start`, with the reason and
 `agentihooks mcp start` to retry. `agentihooks mcp restart` always restarts.
 
+**A pull under a running server restarts it at the next tool call.** Before each
+tool call the server looks whether a project module it loaded was written since
+it started. If one was, the call does not run: it answers one line that says the
+server restarts, and the server runs its own command again in the same process
+once the calls in flight ended, after 30 seconds at the latest. A call never
+runs old modules beside new ones. Under any supervisor the process number stays
+the same.
+
 The server keeps no protocol session by default, so a session's next call after
 a restart simply works.
 

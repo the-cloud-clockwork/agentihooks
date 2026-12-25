@@ -130,7 +130,7 @@ def test_configured_url_and_fractional_timeout_reach_the_audit(
     "failure,message",
     [
         (ValueError("audit unavailable"), "audit unavailable"),
-        (KeyError("CI_LAB_REDIS_URL"), "audit configuration is missing CI_LAB_REDIS_URL"),
+        (KeyError("CI_LAB_MINIO_BUCKET"), "audit configuration is missing CI_LAB_MINIO_BUCKET"),
     ],
 )
 def test_service_errors_return_the_failure_code_and_diagnostic(

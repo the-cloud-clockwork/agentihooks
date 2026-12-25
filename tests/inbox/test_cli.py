@@ -370,6 +370,22 @@ def test_inbox_lists_one_page_of_the_ordered_listing(
     assert [line.split("\t")[0] for line in capsys.readouterr().out.splitlines()] == ids[window]
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
+def test_unread_lists_only_the_items_the_reader_has_not_taken(
+    store: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    waiting, delivered, read, closed, last = (store.send("alice", "bob", f"message {n}") for n in range(5))
+    store.deliver(delivered.id, "bob")
+    store.read(read.id, "bob")
+    store.close(closed.id, "bob", "done", "done: handled")
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "bob")
+    assert run("inbox", "--unread") == 0
+    listed = [line.split("\t")[:2] for line in capsys.readouterr().out.splitlines()]
+    assert listed == [[waiting.id, "pending"], [delivered.id, "delivered"], [last.id, "pending"]]
+    assert run("inbox", "--unread", "--page", "2", "--size", "2") == 0
+    assert capsys.readouterr().out.split("\t")[0] == last.id
+
+
 @pytest.mark.parametrize(
     "argv, error",
     [

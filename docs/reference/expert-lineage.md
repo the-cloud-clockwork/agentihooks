@@ -7,7 +7,8 @@ nav_order: 96
 # Expert lineage
 
 An expert is a swarm agent built for one mission. It always runs Claude Code
-on the Fable model at effort `xhigh`; nobody runs at `max`.
+on the Fable model, at effort `xhigh` unless its lineage was started at `max`.
+No other agent of a swarm runs at `max`.
 It holds a seat, hands off at the context limit and keeps seat notes like
 every swarm agent, and it claims no ledger task.
 
@@ -47,7 +48,7 @@ Starting and stopping belong to the master of the swarm and the operator.
 
 | Command | What it does |
 |---|---|
-| `agentihooks swarm <id> expert start <mission file> [--effort xhigh] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
+| `agentihooks swarm <id> expert start <mission file> [--effort xhigh\|max] [--handoff <doc>] [--from <session>]` | Saves the mission and opens a running lineage. Its id, `expert-<n>`, is also its seat label. The effort, `xhigh` unless you name `max`, is saved with the lineage: its first expert, every successor and every resume launch at it, whatever the session last reported. Any other effort is refused. The swarm launches its first expert on the next pass. With `--handoff`, the first expert continues a session that was not an expert: see Starting from a handoff. |
 | `agentihooks swarm <id> expert status [<lineage>] [--json]` | One line per running lineage, or the one named: state, effort, the expert on its seat while it runs, mission title, who started it and who ended it. While a running lineage has no expert on its seat, the line also names its last failed launch and why it failed, and what its launch waits for. With `--json` every lineage carries `launch_failure`: the time, the expert that did not start and the reason, or an empty object when its last launch did not fail or the lineage ended. It also carries `launch_wait`: the time a pass last found the launch waiting and the reason, or an empty object when nothing holds it. |
 | `agentihooks swarm <id> expert mission [<lineage>]` | Prints the mission line and the saved text. An expert reads its own mission and no other. |
 | `agentihooks swarm <id> expert stop <lineage> --note "<why>"` | Ends a running lineage by order. The note is kept, and a handoff that waited on its seat is cleared. |
@@ -139,6 +140,13 @@ A launch waits, and says why, while the swarm has no session slot, the host is
 full, no hive has room or the lineage is placed elsewhere. The reason is kept
 beside the lineage for `expert status` until a launch succeeds or fails.
 
+An expert is never moved to another model. When its account has no recent
+reading of its Fable week, the launch reads it again at once. When that account
+cannot run Fable, the launch takes the next account that can. When none can, the
+start is refused, the reason names the accounts, and the lineage waits fifteen
+minutes before the next try. In every other lane a launch may still fall back to
+the swarm's model, and the agent's record then holds the swap as `model_swap`.
+
 While a lineage waits, the hub keeps the next free room for its expert on every
 hive that takes experts and holds ordinary agents back there: it counts both the
 slots under the hive's max agents and the room measured on the machine. The hold
@@ -179,7 +187,7 @@ Each part has a live check the Doctor runs on its timer:
 
 | Check | Passes when |
 |---|---|
-| `python -m scripts.feature_checks.expert_launch_pin` | Every live expert runs Claude Code on Fable at its lineage's effort. |
+| `python -m scripts.feature_checks.expert_launch_pin` | Every live expert runs Claude Code on Fable at its lineage's effort. The fresh session check `expert-effort-kept` asks the same and shows that every launch step and a resume keep `max` for an expert and for no other lane. |
 | `python -m scripts.feature_checks.expert_missions` | Every running lineage's saved mission matches its address. |
 | `python -m scripts.feature_checks.expert_handoffs` | Every handoff a running lineage holds conforms to the expert handoff, and the one a lineage was started from to Handoff v2. |
 | `python -m scripts.feature_checks.expert_seats` | No lineage seat is held by two experts, and every expert on a seat belongs to a lineage the swarm started. |

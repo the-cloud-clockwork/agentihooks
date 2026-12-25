@@ -158,9 +158,9 @@ in the llm adapter, and the ledger client's request timeout, which is the smalle
 The fenced records adapter, `records_redis.RedisRecords`, takes no deadline. Its writes rely on the fence's lease and
 revision checks and their retries.
 
-`scripts.swarm.fleet_red.read(repo, ports, deadline=...)` takes the caller's deadline and gives `open_changes` a
-child of it capped at `fleet_red.SECONDS` (60), so the listing ends at whichever comes first. Without a caller
-deadline it gives `open_changes` a fresh 60 second deadline.
+`scripts.tick.adapters.github`'s own calls take the caller's deadline and give the outside read a child of it capped
+at a smaller bound, such as `run_wait.hold(endpoint, deadline.child(run_wait.READ_SECONDS))`, so the read ends at
+whichever comes first.
 
 The unit test `tests/tick/test_adapter_deadlines.py` walks every module in `scripts/tick/adapters` except `fakes.py`
 by its syntax tree and fails on a method with a keyword-only `deadline` argument whose first statement, after its
@@ -200,7 +200,8 @@ The walk counts any call to `deadline.live()` inside the first statement, so `ti
 `self.clients(deadline.live())` and `max(1, int(deadline.live() * 1000))` all pass. It grades only `def` methods
 with a keyword-only argument named `deadline`; a check on another name such as `budget.live()`, or a check placed
 after other work, is reported as missing. A caller that needs a shorter bound for one outside call passes
-`deadline.child(seconds)`, as `fleet_red.read` does, so the call ends at the earlier of the two expiries.
+`deadline.child(seconds)`, as the github adapter's own internal reads do, so the call ends at the earlier of the two
+expiries.
 
 The walk runs in the unit suite in CI. Local test runs are blocked by default, so push and read the result on the
 pull request. The walk is skipped inside a mutation run, where `MUTANT_UNDER_TEST` is set, because the mutated copy
@@ -497,7 +498,7 @@ Every builder except `stack.origin_source_control` uses the current folder as `r
 and squashes it with `mergePullRequest` only when GraphQL reports none; the port's own `merge` is not used there.
 
 `<detail>` is the provider's stderr for a failed `gh` call (`stack.refusal`), else the exception text. `swarm park`,
-`swarm publish`, `swarm ready`, the fleet red notice and the ledger host facts catch `OSError`,
+`swarm publish`, `swarm ready` and the ledger host facts catch `OSError`,
 `SubprocessError`, `TimeoutError`, `ValueError` and `KeyError` (`stack.PORT_ERRORS`), so an expired deadline or an
 answer missing a field reads as a refusal instead of a traceback.
 
@@ -1469,7 +1470,6 @@ and call the port from the step.
 | `TimeoutError: tool deadline expired` | The deadline passed before the call; no outside system was touched. | Give the step a larger budget or check `deadline.remaining` before a slow call. |
 | `test_every_adapter_method_checks_its_deadline` fails with `unchecked: <module>.<method>` | That adapter method takes a `deadline` keyword but its first statement does not call `deadline.live()`. | Make `deadline.live()` the first statement after the docstring and local imports, as under [Writing an adapter method with a deadline](#writing-an-adapter-method-with-a-deadline). |
 | `test_the_records_adapter_takes_no_deadline` fails | A function or method in `records_redis.py` gained a keyword-only `deadline` argument. | Remove the argument: the test expects the module to take no deadline, and its writes rely on the fence's lease and revision checks. |
-| A fleet red listing ends before 60 seconds | `fleet_red.read` was given a caller deadline with less time left, and `child` kept the earlier expiry. | Give the calling step a larger budget; the listing never runs past `SECONDS`. |
 | `UndeclaredEffect: <port> is not a declared effect` | A step called a write operation on a port missing from its effects. | Declare the port in the step's effects. |
 | A step fails with `UndeclaredEffect` although its effects name the port | The name in `effects` is misspelt, such as `"source-control"` for `source_control`, so no port opened. | Use the port names from the table under [Declared effects](#declared-effects). |
 | `AttributeError: 'NoneType' object has no attribute '<port>'` inside a step | `ctx.tools` is `None`: the `Context` was built outside a tick pass, for example by calling `scripts.swarm.tick.tick` or `run_group` directly instead of through `run_tick`. | Run the pass through `scripts.swarm.cli.run_tick`, or in a test pass `tools` to `Context` or set `PASS_TOOLS`. |

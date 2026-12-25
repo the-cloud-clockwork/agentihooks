@@ -12,6 +12,7 @@
     "tests/ci_lab/test_gate_times.py::test_the_inbox_dates_a_gate_head_by_the_event_that_asked_for_it",
     "tests/ci_lab/test_gate_times.py::test_a_unit_another_grade_of_the_head_began_counts_from_the_start_of_the_gate_grade",
     "tests/ci_lab/test_gate_times.py::test_a_unit_that_reports_more_seconds_than_passed_leaves_no_part_below_zero",
-    "tests/ci_lab/test_gate_times.py::test_a_store_that_fails_while_the_times_are_read_leaves_the_grade_live_for_the_next_pass"
+    "tests/ci_lab/test_gate_times.py::test_a_store_that_fails_while_the_times_are_read_leaves_the_grade_live_for_the_next_pass",
+    "tests/ci_lab/test_gate_times.py::test_the_registered_check_fails_once_a_gate_grade_does_not_tell_its_times"
   ]
 }

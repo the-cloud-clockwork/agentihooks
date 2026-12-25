@@ -58,6 +58,7 @@ class TestMCPRegistry:
             "plans",
             "doctrine",
             "disclosure",
+            "connectors",
             "workflows",
         }
 

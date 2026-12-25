@@ -222,7 +222,7 @@ def test_a_hive_member_may_write_its_run_receipt_but_not_the_owners_inbox() -> N
     from scripts.hive import auth
     from scripts.inbox import store as inbox_store
 
-    grants = [pattern[1:] for pattern in auth._acl_keys(HIVE) if pattern.startswith("~")]
+    grants = auth.writable_keys(HIVE)
     inbox = inbox_store.owner_key("me", world="")
 
     assert any(fnmatch.fnmatchcase(scheduled.receipt(HIVE, RUN), grant) for grant in grants)

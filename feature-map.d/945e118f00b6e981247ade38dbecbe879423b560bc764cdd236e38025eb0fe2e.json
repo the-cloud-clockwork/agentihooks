@@ -2,9 +2,10 @@
   "id": "lab-decides-only-the-commit-the-gate-run-is-on",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-grades-green-head",
-  "behaviour": "On a dispatched gate run that names a head other than the commit the run started on, the lab decides no gate, because its checks sit on the run's commit, so Actions grades lint, the type gate and the test count of the named head itself. A run that names no head, or its own commit, keeps the lab's gates.",
-  "seam": "ci_lab_verdict.authority",
+  "behaviour": "On a dispatched gate run the lab decides only for the commit the gate grades. A run that names a commit reads the lab's checks of that commit, graded against the gate's own base; a check on the tip of dev the run started on, one against another base and a missing one all fail the gate. A name that is no full commit gives the lab no gate, so Actions grades them. A run that names no commit keeps reading the checks of its own.",
+  "seam": "scripts.ci_lab_verdict authority and main over a gate run's event",
   "tests": [
-    "tests/test_ci_lab_verdict.py::test_the_lab_decides_no_gate_for_a_commit_the_gate_run_is_not_on"
+    "tests/test_ci_lab_verdict.py::test_the_lab_decides_the_gates_of_a_named_commit_and_none_for_a_name_that_is_no_full_commit",
+    "tests/test_ci_lab_verdict.py::test_a_gate_run_that_names_a_commit_counts_only_the_lab_checks_of_that_commit_against_its_base"
   ]
 }

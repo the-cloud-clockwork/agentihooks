@@ -638,7 +638,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
     from scripts.swarm_v2.runtime.base import SpawnRequest
 
     task = {**master(setup), "seat": "master@fixture", "forced": True, "controller_epoch": setup.held.epoch}
-    advertised = session_bands.worker_cap(80, 7, {})
+    advertised = session_bands.worker_cap(7, {})
     slot = {"harness": "claude", "account": "account", "kind": "subscription", "cap": advertised}
     write_hive(setup, excluded=[], ui="yes", slots=[slot])
     setup.herdr._quota_accounts = [Account("claude", "account", "CLOSED", 0, 80, 7, 0)]
@@ -652,7 +652,7 @@ def test_a_forced_front_door_master_on_a_drained_account_gets_its_launch_order(
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 50), (1.5, 50)])
+@pytest.mark.parametrize(("five", "week"), [(80, 7), (80, 10), (80, 2.5), (3, 50), (1.0, 50), (0, 50)])
 def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_worker_drain_floor(
     setup: Any, monkeypatch: pytest.MonkeyPatch, five: float, week: float
 ) -> None:
@@ -665,7 +665,7 @@ def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_wor
     master_login_hive(setup)
     setup.herdr._quota_accounts = [
         Account("claude", "account", "room", 0, 80, 80, 6),
-        Account("claude", "login", "CLOSED", 0, five, week, 0),
+        Account("claude", "login", "CLOSED" if week <= 10 else "OPEN", 0, five, week, 0 if week <= 10 else 6),
     ]
     selected = setup.launcher.select(setup.config, "master", task)
     assert isinstance(selected, Selection)
@@ -679,7 +679,7 @@ def test_the_front_door_master_places_on_its_master_login_closed_only_by_the_wor
         (80, 2.0, "2", "2% of its week"),
         (80, 1.4, "2", "1% of its week"),
         (80, 7.0, "8", "7% of its week"),
-        (1.0, 50, "2", "1% of its five hour window"),
+        (1.0, 2.0, "2", "2% of its week"),
     ],
 )
 def test_the_front_door_master_is_refused_at_the_master_floor_with_that_reason(
@@ -858,16 +858,24 @@ def test_a_master_off_the_front_door_never_takes_a_slot_on_a_login_the_worker_dr
 
 
 @pytest.mark.feature("hive-front-door-master-floor")
-@pytest.mark.parametrize(("harness", "closed"), [("claude", False), ("codex", True)])
+@pytest.mark.parametrize(
+    ("harness", "week", "closed"),
+    [
+        pytest.param("claude", 8, False, id="claude-False"),
+        pytest.param("codex", 50, True, id="codex-True"),
+        pytest.param("claude", 50, True, id="claude-True"),
+        pytest.param("codex", 8, False, id="codex-False"),
+    ],
+)
 def test_a_master_reads_the_worker_drain_rule_of_the_row_harness(
-    monkeypatch: pytest.MonkeyPatch, harness: str, closed: bool
+    monkeypatch: pytest.MonkeyPatch, harness: str, week: float, closed: bool
 ) -> None:
     from scripts.hive import launch
     from scripts.routing.reservation import PRIMARY_RESERVE_ENV
     from scripts.swarm.capacity import Account
 
     monkeypatch.setenv(PRIMARY_RESERVE_ENV, "2")
-    assert launch._master_closed(Account(harness, "login", "CLOSED", 0, 3, 50, 0)) is closed
+    assert launch._master_closed(Account(harness, "login", "CLOSED", 0, 3, week, 0)) is closed
 
 
 @pytest.mark.parametrize("login", [{}, {"claude": ""}])

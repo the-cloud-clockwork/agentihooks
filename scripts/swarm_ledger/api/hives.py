@@ -60,22 +60,15 @@ def shown(hive: dict[str, Any], now_ms: int) -> bool:
     return now_ms - hive["heartbeat_at"] <= GONE_MS
 
 
-def beaten(sessions: dict[str, Any]) -> int:
-    """The worker sessions a hive reported at its latest heartbeat, without its interactive master sessions."""
-    interactive, workers = 0, 0
-    for slot, count in sessions.items():
-        if slot.startswith("interactive:"):
-            interactive += count
-        elif slot != "_executions":
-            workers += count
-    return max(0, workers - interactive)
-
-
 def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
     launch = ports.hive().launch
     leads = masters(store)
     refused: dict[str, str] = {}
     hives = [hive for hive in launch.loaded_hives(store, launch.pending_reader(refused)) if shown(hive, now_ms)]
+    counted = ports.hive().reports.census(
+        {hive["id"]: ports.hive().headroom.read(store.redis, hive["id"], now_ms) for hive in hives},
+        (agent for slug in store.slugs() for agent in store.agents(slug)),
+    )
     for hive in hives:
         hive["live"] = registry.live(hive, now_ms)
         hive["admission_unreadable"] = refused.get(hive["id"], "")
@@ -84,7 +77,7 @@ def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
         )
         hive["name"] = ports.hive().hive_names.called(store.redis, hive)
         hive["agents_at"] = hive["heartbeat_at"]
-        hive["agents"] = beaten(sessions)
+        hive["agents"] = sum(counted[hive["id"]].values())
         hive["master"] = leads.get(hive["id"])
         hive["slots"] = [
             {**slot, "agents": sessions.get(f"{slot['harness']}:{slot['account']}", 0)} for slot in hive["slots"]

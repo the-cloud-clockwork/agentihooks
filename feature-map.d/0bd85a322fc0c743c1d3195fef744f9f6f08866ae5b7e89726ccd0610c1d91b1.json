@@ -24,6 +24,7 @@
     "tests/swarm/test_fresh_checks.py::test_the_progress_email_list_check_needs_one_more_read_after_a_timeout_and_none_after_another_failure",
     "tests/swarm/test_fresh_proof.py::test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted",
     "tests/swarm/test_fresh_proof.py::test_every_registered_check_passes_on_the_code_that_registers_it",
+    "tests/swarm/test_fresh_proof.py::test_every_failing_check_is_named_past_one_that_raises",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_life_check_passes_in_a_bare_session_process",
     "tests/swarm/test_fresh_proof.py::test_the_ledger_life_check_fails_once_either_repair_is_gone_and_leaves_the_live_log_alone",
     "tests/swarm/test_fresh_proof.py::test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check",

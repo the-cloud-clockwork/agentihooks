@@ -441,6 +441,32 @@ def test_tombstones_past_the_keep_window_leave_the_index_on_the_next_write() -> 
     assert rows[fresh.key]["version"] == 2
 
 
+@pytest.mark.feature("hub-timers-index-stays-small")
+def test_an_hour_of_ended_deadlines_leaves_the_last_ten_minutes_in_the_index() -> None:
+    import json
+
+    from scripts.events import deadlines, factory
+    from scripts.hub import timers
+
+    bus, clock = factory.open_bus(BusConfig(backend="memory")), Clock()
+    timer, minute = timers.Timers(bus, clock), 60_000
+    for at in range(60):
+        clock.now = 1000 + at * minute
+        timer.handle(deadlines.schedule(source(key=f"execution-{at}"), "idle", clock.now))
+        timer.fire()
+    entry = bus.state(timers.BUCKET).get(timers.INDEX)
+    assert entry is not None
+    ended = sorted(row["ended"] for row in json.loads(entry.value).values())
+    assert ended == [1000 + at * minute for at in range(50, 60)]
+
+
+@pytest.mark.feature("hub-timers-index-stays-small")
+def test_an_ended_deadline_is_kept_longer_than_the_longest_retry_of_its_request() -> None:
+    from scripts.hub import timers
+
+    assert timers.KEEP_MS > max(registry.RETRY_MS)
+
+
 def test_tombstones_record_when_they_ended() -> None:
     import json
 

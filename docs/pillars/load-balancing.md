@@ -84,16 +84,12 @@ becomes an error for that account only; a network failure falls back to a
 `claude -p` run, and `--include-fable` keeps the `claude -p` probe, since no
 response header carries the fable window.
 
-1. An operator or master launch's cap of live sessions comes from its five hour
-   window alone: 6 at 60% or more left, 4 at 40 to 60%, 3 at 10 to 40%, 2 at 5 to
-   10%, none below 5% until that window resets; a launch on the workstation
-   itself keeps these bands. A worker account the hub admits onto a hive
+1. An account has no cap of live sessions for an operator or master launch while
+   its week holds 5% or more (point 2). Its five hour window never bounds the
+   cap. A worker account the hub admits onto a hive
    instead runs sessions up to `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12),
    the cap both the hub admission and the hive spawn read (see
-   [Hives](hives.md)), and drops to zero only once it is actually exhausted:
-   under 5% of its five hour window, or under its week floor (point 2). It no
-   longer narrows as either window drains, so `agentihooks balance` and
-   autoscale stop reporting the old bands as a worker limit.
+   [Hives](hives.md)), and drops to zero only once its week is under that floor.
 2. An account with under 5% of its week left takes no new session until the week
    resets.
 3. A reading that is missing or older than fifteen minutes is refreshed first; an
@@ -102,8 +98,7 @@ response header carries the fable window.
    counted from every live process on the machine.
 5. Among accounts with equally few sessions, the one whose week resets soonest
    goes first, so quota that would expire unused is spent first. An account with
-   5% or less of its five hour window left, or with no upcoming week reset, sorts
-   after every account that has one. Remaining ties go by harness, then account
+   no upcoming week reset sorts after every account that has one. Remaining ties go by harness, then account
    name.
 6. In a swarm, a new eng or ci agent that may run on either harness goes to
    Codex while Codex holds under thirty percent of the live and already placed
@@ -120,7 +115,7 @@ When no account has a free place a swarm or hive slot launch fails. A launch
 outside both, such as the operator's own `agenti`, then takes the open account
 with the most room, the way the master does, so swarm agents filling every cap
 never lock him out of an account that still has quota. It still skips an account
-under 5% of its five hour window or week, and when every account is closed it
+under 5% of its week, and when every account is closed it
 fails naming each account's real refusal. `agentihooks balance` and the
 Quota panel on the ledger page show each account's live sessions against its
 computed cap. A lock held until Claude starts keeps two simultaneous launches
@@ -144,8 +139,10 @@ Every Claude execution route checks the chosen account against the effective
 model, including an explicit slot, a named account, a native login, a token
 fallback and the bare fallback. An exhausted Fable week, an unknown reading or
 a reading older than fifteen minutes starts the configured swarm Claude model
-instead. The launch prints one reason line with the reset time. Other models
-do not read or probe Fable.
+instead. The launch prints one reason line with the reset time, and a swarm
+agent's record holds the swap. Other models do not read or probe Fable. A swarm
+expert is the exception: it runs on Fable or its start is refused by name, see
+[Expert lineage](../reference/expert-lineage.md).
 
 A rejected Fable probe retains both its general week and its Fable week.
 `balance --fable` shows the exhausted model window and reset. The master login

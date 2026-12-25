@@ -15,7 +15,6 @@ pytestmark = pytest.mark.unit
 
 SLUG = "alpha"
 WORKER = "engineer@323133-1628"
-PUBLIC = "redis://hive.example:6380/2"
 THREE = "m3"
 THREE_LEDGER = "ledger-three"
 CURRENT = f"{auth.PREFIX}:state:credentials:current"
@@ -34,13 +33,13 @@ def _write(client: Any, key: str, value: object) -> None:
 
 
 def _seeded(client: Any) -> dict[str, Any]:
-    live = auth.mint(client, "live", PUBLIC)
+    live = auth.mint(client, "live")
     token = auth.issue_agent(client, live["id"], SLUG, WORKER)
     held = auth._digest(live["ledger_credential"])
     member = hive_state.read(auth._store(client), f"member.{live['id']}")
     _write(client, f"member.{live['id']}", {**member, "agents": {"a": [SLUG, "old@1"], "b": [SLUG, "old@2"]}})
     _write(client, f"agent.{live['id']}.{auth._digest('hive.old')}", {"ledger": held, "scope": [SLUG, "old@1"]})
-    gone = auth.mint(client, "gone", PUBLIC)
+    gone = auth.mint(client, "gone")
     auth.issue_agent(client, gone["id"], SLUG, WORKER)
     auth.revoke(client, gone["id"])
     client.set(f"{auth.PREFIX}:ledger:{auth._digest(gone['ledger_credential'])}", gone["id"])
@@ -126,8 +125,8 @@ def test_after_the_apply_live_members_still_issue_check_refresh_and_services_sti
     assert auth.agent_member(client, seeded["three_token"], SLUG, WORKER) == THREE
     fresh = auth.issue_agent(client, THREE, SLUG, "engineer@2")
     assert auth.agent_member(client, fresh, SLUG, "engineer@2") == THREE
-    assert auth.refresh(client, live["ledger_credential"], PUBLIC)["id"] == live["id"]
-    assert auth.refresh(client, THREE_LEDGER, PUBLIC)["id"] == THREE
+    assert auth.refresh(client, live["ledger_credential"])["id"] == live["id"]
+    assert auth.refresh(client, THREE_LEDGER)["id"] == THREE
     assert auth.controller(client, seeded["service"])
     with pytest.raises(auth.HiveError, match="^Hive membership was revoked$"):
         auth.issue_agent(client, seeded["gone"]["id"], SLUG, WORKER)
@@ -266,5 +265,5 @@ def test_the_hive_help_names_the_prune_command() -> None:
     helps = {choice.dest: choice.help for choice in commands._choices_actions}
 
     assert helps["prune-credentials"] == (
-        "Count, and with --apply remove, the dead records of the Redis hive credential store"
+        "Count, and with --apply remove, the dead records of the hive credential store"
     )

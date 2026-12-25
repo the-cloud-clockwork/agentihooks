@@ -33,6 +33,9 @@ def pool(label):
 
 
 MOVED = {
+    (EXECUTOR_FILE, "admission"): LIGHT,
+    ("pages.yml", "build"): STANDARD,
+    ("publish-pypi.yml", "verify"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
     ("dev-push.yml", "short-set"): LIGHT,
@@ -185,8 +188,6 @@ PROTECTED = {("runner-trust.yml", "actors")}
 TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
 
 CLASSED = {
-    ("pages.yml", "build"),
-    ("publish-pypi.yml", "verify"),
     ("writer-lock.yml", "lab-sandbox"),
     ("proofs.yml", "planner-sandbox"),
     ("changelog.yml", "explain"),
@@ -203,7 +204,6 @@ CLASSED = {
     ("protected-execution-fixture.yml", "execute_coverage"),
     ("protected-execution-fixture.yml", "execute_queue_check"),
     *(("protected-execution-fixture.yml", "execute_" + carrier) for carrier in CARRIERS),
-    (EXECUTOR_FILE, "admission"),
 }
 
 HOSTED = OIDC | PROTECTED | TARGET | CLASSED
@@ -384,12 +384,14 @@ def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
 
 
 @pytest.mark.feature("own-jobs-run-at-home")
-@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "swarm-dev-images.yml"])
+@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"])
 def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
     pushed = event("push", ref="refs/heads/dev")
-    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}
+    jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow and (name, job) not in OIDC}
     assert jobs
-    assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == dict.fromkeys(jobs, LIGHT)
+    assert {job: resolve(spec["runs-on"], **pushed) for job, spec in jobs.items()} == {
+        job: MOVED[(workflow, job)] for job in jobs
+    }
 
 
 def test_every_hosted_job_stays_on_a_hosted_runner():

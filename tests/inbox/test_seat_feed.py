@@ -1,12 +1,14 @@
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
 from scripts.events import memory
+from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.inbox import bus
-from scripts.inbox.bus import FeedError, Message, SeatFeed, SeatInbox, SeatPublisher
-from scripts.inbox.store import InboxError, Item
+from scripts.inbox.bus import FeedError, Message, SeatConsumer, SeatFeed, SeatInbox, SeatPublisher
+from scripts.inbox.store import InboxError, InboxStore, Item
 
 pytestmark = pytest.mark.unit
 
@@ -101,6 +103,118 @@ def test_a_feed_binds_each_seat_once_and_rebinds_when_its_receiver_changes_seat(
     assert not feed.wait(0)
     assert bound == [SEAT, OTHER]
     assert set(feed.held) == {"moved"}
+
+
+ORDERS = pytest.mark.parametrize("order", [("settle", "wait"), ("wait", "settle")], ids="-".join)
+
+
+def run_round(feed: SeatFeed, order: tuple[str, str]) -> None:
+    steps = {"settle": feed.settle, "wait": lambda: feed.wait(0)}
+    for step in order:
+        steps[step]()
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+@ORDERS
+def test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds(
+    seated: InboxStore, monkeypatch: pytest.MonkeyPatch, order: tuple[str, str]
+) -> None:
+    shared = cast(Bus, memory.open_bus(BusConfig()))
+    asked: list[str] = []
+    left = seated.seats.left
+    monkeypatch.setattr(seated.seats, "left", lambda name, seat: asked.append(name) or left(name, seat))
+    feed = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
+    for number in range(20):
+        mailed(shared, "eng-1@sw", f"item-{number}")
+    asks = []
+    for _ in range(4):
+        asked.clear()
+        run_round(feed, order)
+        asks.append(len(asked))
+    assert len(feed.held) > 1
+    assert asks == [1, 1, 1, 1]
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+@ORDERS
+def test_a_round_without_a_seat_asks_once(order: tuple[str, str]) -> None:
+    asked: list[str] = []
+    shared = cast(Bus, memory.open_bus(BusConfig()))
+    feed = SeatFeed(lambda: shared, Items(), "bob", "session-1", seat=lambda: asked.append("bob") or "")
+    run_round(feed, order)
+    run_round(feed, order)
+    assert len(asked) == 2
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+@ORDERS
+def test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_gets_the_item_once(
+    seated: InboxStore, order: tuple[str, str]
+) -> None:
+    shared = cast(Bus, memory.open_bus(BusConfig()))
+    leaving = SeatFeed(lambda: shared, seated, "sw-eng-1", "session-1")
+    run_round(leaving, order)
+    seated.seats.record_exit("sw-eng-1", "eng-1@sw", "left")
+    mailed(shared, "eng-1@sw", "work")
+    run_round(leaving, order)
+    assert leaving.held == {}
+    seated.seats.occupy("eng-1@sw", "sw-eng-2", 2)
+    following = SeatFeed(lambda: shared, seated, "sw-eng-2", "session-2")
+    run_round(following, order)
+    assert set(following.held) == {"work"}
+    assert not following.wait(0)
+    run_round(leaving, order)
+    assert leaving.held == {}
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+def test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = Clock(0.5)
+    monkeypatch.setattr(bus.time, "monotonic", clock)
+    shared = cast(Bus, memory.open_bus(BusConfig()))
+    monkeypatch.setattr(shared, "close", lambda: None)
+    seat = [SEAT]
+    asked: list[str] = []
+    feed = SeatFeed(lambda: shared, Items(), "bob", "session-1", seat=lambda: asked.append(seat[0]) or seat[0])
+    with monkeypatch.context() as broken:
+        broken.setattr(bus.SeatConsumer, "fetch", lambda consumer, batch, timeout_ms: 1 / 0)
+        with pytest.raises(FeedError):
+            feed.wait(0)
+    asked.clear()
+    assert not feed.wait(0)
+    assert asked == []
+    clock.now += bus.REOPEN_S
+    feed.settle()
+    seat[0] = OTHER
+    mailed(shared, OTHER, "moved")
+    assert feed.wait(0)
+    assert asked == [SEAT, OTHER]
+    assert set(feed.held) == {"moved"}
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+@pytest.mark.parametrize("fault", ["", "asks at every step", "keeps its first answer"])
+def test_the_registered_check_fails_once_a_round_asks_twice_or_keeps_an_old_answer(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import seat_feed_round
+    from scripts.swarm import fresh_proof
+
+    bind = SeatFeed._bind
+
+    def asking(feed: SeatFeed, step: str) -> SeatConsumer | None:
+        feed._answer = None
+        return bind(feed, step)
+
+    def keeping(feed: SeatFeed, step: str) -> SeatConsumer | None:
+        first = feed._seat()
+        feed._seat = lambda: first
+        return bind(feed, step)
+
+    if fault:
+        monkeypatch.setattr(SeatFeed, "_bind", asking if fault == "asks at every step" else keeping)
+    assert seat_feed_round.once() is not bool(fault)
+    assert fresh_proof.CHECKS["seat-feed-asks-once"] is seat_feed_round.once
 
 
 def test_settle_confirms_received_items_and_keeps_unconfirmed_or_missing_items():

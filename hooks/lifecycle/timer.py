@@ -102,10 +102,12 @@ def reconcile_units(python: str, root: str, enabled: bool) -> str:
     from hooks.lifecycle import reinstall
     from scripts.host_guard.sync import reconcile
     from scripts.lifecycle.html_service import install as install_html_pages
+    from scripts.routing import login_schedule
 
     pages = install_html_pages(python, root)
     schedule = install_timer(python, root) if enabled else remove_timer()
     result = f"{schedule}\n  {reinstall.reconcile_units(python, root, enabled)}\n  {reconcile(Path.home())}"
+    result = f"{result}\n  {login_schedule.reconcile()}"
     return f"{result}\n  {pages}" if pages else result
 
 

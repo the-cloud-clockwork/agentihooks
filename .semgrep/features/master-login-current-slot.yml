@@ -1,0 +1,21 @@
+rules:
+  - id: master-login-current-slot
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, a master keeps the current claude ai login slot until 98 percent of its week is used and then takes the next number with room. Never order master logins by the room or the usage left on them; take the order from master_claude_login.in_order.
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: -master_logins.left(...)
+              - pattern: -master_logins.usage(...)[$WINDOW]
+              - pattern: master_logins.usage(...)[0]
+      - patterns:
+          - pattern-inside: |
+              lambda $ROW: ...
+          - pattern-either:
+              - pattern: master_logins.left(...)
+              - pattern: master_logins.usage(...)
+    paths:
+      include:
+        - /scripts/
+        - '*.test.py'

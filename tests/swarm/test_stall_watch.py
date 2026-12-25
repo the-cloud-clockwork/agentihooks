@@ -8,7 +8,7 @@ import pytest
 
 from scripts.hive import join_report
 from scripts.inbox.store import InboxStore
-from scripts.swarm import idle, ledger_events, outage, ready, release_wait, stall_watch, waits
+from scripts.swarm import idle, ledger_events, outage, ready, stall_watch, waits
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.stall_watch import ALERTED
@@ -654,7 +654,6 @@ def test_the_tick_stall_step_tells_the_front_door_when_the_second_seat_never_lau
     for name in stall_watch.ENV.values():
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(stall_watch, "ready_lanes", lambda *args: lambda lane: [])
-    monkeypatch.setattr(release_wait, "checker", lambda repo: lambda task: True)
     monkeypatch.setattr(ledger_events, "view", swarm.pulls.get)
     runtime = SimpleNamespace(live_names=lambda: {OWNER, "master@abc-0005"}, retire=lambda agent, homes: True)
     now = [START]
@@ -1301,24 +1300,6 @@ def test_a_wait_the_owner_ends_itself_moves_no_stall_clock() -> None:
     idle.end_wait(swarm.store.redis, SLUG, OWNER, START + 9 * MINUTE)
     assert idle.woke(swarm.store.redis, SLUG, OWNER) == 0
     swarm.tick(START + 10 * MINUTE)
-    assert _alerted(swarm)
-
-
-@pytest.mark.parametrize(("pull", "live", "limit"), RULES)
-def test_a_release_hold_keeps_every_stall_rule_until_a_newer_release_exists(
-    pull: PullRequest, live: bool, limit: int
-) -> None:
-    swarm = Swarm(pull, task={release_wait.FIELD: "v2.17.3"}, live=live)
-    tags = ["v2.17.3"]
-
-    def tick(at):
-        return swarm.tick(at, released=lambda task: release_wait.newer(tags, task[release_wait.FIELD]))
-
-    assert tick(START) == [] and tick(START + 6 * limit * MINUTE) == []
-    assert not _alerted(swarm) and swarm.retired == [] and swarm.inbox() == []
-    tags.append("v2.17.4")
-    tick(START + 7 * limit * MINUTE)
-    tick(START + 8 * limit * MINUTE)
     assert _alerted(swarm)
 
 

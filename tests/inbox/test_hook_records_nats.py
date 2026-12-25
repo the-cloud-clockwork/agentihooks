@@ -276,14 +276,11 @@ def test_a_login_of_the_process_wins_over_the_saved_one(
 
 
 @pytest.mark.feature("hooks-follow-the-records")
-@pytest.mark.parametrize("switched", [True, False])
-def test_the_hives_clients_follow_the_keys_when_switched_on(monkeypatch: pytest.MonkeyPatch, switched: bool) -> None:
-    import redis
-
+def test_the_hives_clients_follow_the_keys() -> None:
     from scripts.hive import daemon
-    from scripts.inbox.record_client import StoreClient
+    from scripts.inbox.record_client import StoreClient, open_records
 
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE", "records" if switched else "")
-    clients = daemon.clients(redis.Redis(host="127.0.0.1", port=1, decode_responses=True))
-    assert [isinstance(client, StoreClient) for client in clients] == [switched] * 2
-    assert [client.connection_pool.connection_kwargs["port"] for client in clients] == [1, 1]
+    source = StoreClient(object(), open_records)
+    clients = daemon.clients(source)
+    assert [type(client) for client in clients] == [StoreClient] * 2
+    assert [client.base for client in clients] == [source.base] * 2

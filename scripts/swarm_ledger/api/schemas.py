@@ -146,6 +146,7 @@ FIELDS = {
     "blocker_attempt": "by item text command output",
     "blocker_critic": "by item run digest resolution",
     "blocker_escalate": "by item reason evidence",
+    "cross_message": "by item message",
 }
 TYPES = {
     "long": {"type": "boolean"},
@@ -307,7 +308,9 @@ def target(op: dict) -> str:
         return "notifications"
     if kind.startswith("artifact_"):
         return "artifacts"
-    if kind in ("claim", "retext", "relay", "answer", "verdict") or kind.startswith(("blocker_", "order_")):
+    if kind in ("claim", "retext", "relay", "answer", "verdict", "cross_message") or kind.startswith(
+        ("blocker_", "order_")
+    ):
         return op["item"]
     return {
         "alert_claim": "alerts",

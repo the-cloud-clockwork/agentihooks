@@ -1,13 +1,22 @@
+import json
 from copy import deepcopy
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import capacity, offer_quota, runtime
+from scripts.feature_checks import lane_refusal_words
+from scripts.hive import account_slots, registry
+from scripts.hub import admission_seats
+from scripts.swarm import capacity, fresh_proof, offer_quota, runtime
 from scripts.swarm.offer_quota import accounts as real_accounts
 from tests.hub.test_admission import SLUG, ask
 from tests.hub.test_admission import rig as rig
+from tests.hub.test_admission import seat_bus as seat_bus
+
+FULL = "no free account seat on the asking hive"
+UNFIT = "no harness fits the task and its profile"
 
 
 @pytest.fixture(autouse=True)
@@ -132,3 +141,67 @@ def test_an_offer_no_harness_may_take_is_refused_before_any_account_read_or_clai
     assert rig.store.claims(SLUG, "t1") == lives
     assert rig.store.agents(SLUG) == []
     assert rig.ledger.writes == []
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize(
+    ("agent", "task", "words"),
+    [
+        ("claude", {"requires_harness": "codex"}, f"{UNFIT}: lane eng is set to claude, the task requires codex"),
+        ("codex", {"profile": "claude-only"}, f"{UNFIT}: lane eng is set to codex, the task requires any harness"),
+        ("auto", {"requires_harness": "other"}, f"{UNFIT}: lane eng is set to any harness, the task requires other"),
+        ("auto", {"requires_harness": "codex"}, FULL),
+        ("codex", {"requires_harness": "codex"}, FULL),
+    ],
+    ids=["lane-set-to-another", "claude-only-profile", "unknown-harness", "full-account", "full-account-of-the-lane"],
+)
+def test_a_held_offer_says_whether_its_lane_or_a_full_account_holds_it(
+    rig: SimpleNamespace,
+    seat_bus: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    agent: str,
+    task: dict[str, str],
+    words: str,
+) -> None:
+    _accounts(monkeypatch, [])
+    slots = [{"harness": "claude", "account": "a", "cap": 1}, {"harness": "codex", "account": "b", "cap": 1}]
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000, "slots": slots})
+    if words == FULL:
+        value = {"holders": {"busy": {"hive": "hive-a", "expires_ms": 7_001}}, "hives": {}}
+        seat_bus.bucket.create(account_slots.key("codex", "b"), json.dumps(value).encode())
+    rig.store.update(SLUG, lanes={"eng": {"agent": agent}})
+    rig.rows["t1"].update({"profile": "planner", "requires_harness": "", **task})
+
+    answer = rig.admitter.admit(SLUG, ask())
+
+    assert answer == {"held": words}
+    assert f"task=t1 hive=hive-a: refused, {words}\n" in capsys.readouterr().err
+    assert rig.store.claimant(SLUG, "t1") is None
+    assert rig.store.claim_generation(SLUG, "t1") == 0
+    assert rig.ledger.writes == []
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+def test_the_registered_refusal_check_passes_on_the_installed_hub() -> None:
+    assert fresh_proof.CHECKS["lane-refusal-words"] is lane_refusal_words.holds
+    assert lane_refusal_words.holds() is True
+    assert lane_refusal_words.probe() is True
+
+
+@pytest.mark.feature("hub-admission-hive-account-seat")
+@pytest.mark.parametrize(
+    ("owner", "name", "broken"),
+    [
+        (offer_quota, "refusal", FULL),
+        (offer_quota, "permitted", ()),
+        (admission_seats, "available", True),
+        (admission_seats, "available", False),
+    ],
+    ids=["seat-words-for-a-lane", "lane-words-for-a-full-account", "nothing-refused", "everything-refused"],
+)
+def test_the_refusal_check_fails_once_the_words_or_the_seats_are_wrong(
+    monkeypatch: pytest.MonkeyPatch, owner: ModuleType, name: str, broken: object
+) -> None:
+    monkeypatch.setattr(owner, name, Mock(return_value=broken))
+    assert lane_refusal_words.probe() is False

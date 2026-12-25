@@ -1,6 +1,6 @@
-"""The CI lab's control state in its Redis: hotfix priority for named heads, which lapses after PRIORITY_MS, and paused
-scheduling classes with the heads each pause excepts, which hold until resume. A head is a pull request head commit or
-its head branch. The lease API's control routes write it; the scheduler reads it."""
+"""The CI lab's control state in its records: hotfix priority for named heads, which lapses after PRIORITY_MS, and
+paused scheduling classes with the heads each pause excepts, which hold until resume. A head is a pull request head
+commit or its head branch. The lease API's control routes write it; the scheduler reads it."""
 
 import json
 from collections.abc import Callable, Iterable, Mapping
@@ -59,7 +59,7 @@ def holds(pauses: Mapping[str, frozenset[str]], name: str, head: str, lane: str)
 
 @dataclass(frozen=True)
 class Priorities:
-    """The scheduler's hotfix port: the heads marked hotfix in the lab's Redis at the clock's now."""
+    """The scheduler's hotfix port: the heads marked hotfix in the lab's records at the clock's now."""
 
     client: Any
     clock: Callable[[], int]

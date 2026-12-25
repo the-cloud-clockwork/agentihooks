@@ -84,12 +84,19 @@ def test_lab_off_keeps_every_actions_gate(tmp_path: Path) -> None:
     assert verdict.authority(grader, "pull_request", {"AGENTIHOOKS_LAB_OFF": "true"}) == {"authoritative": "{}"}
 
 
-@pytest.mark.parametrize("value", ["", "false", "1", "TRUE"])
-def test_only_true_switches_the_lab_off(tmp_path: Path, value: str) -> None:
-    grader = tree(tmp_path, ["lint"])
-    assert verdict.authority(grader, "pull_request", {"AGENTIHOOKS_LAB_OFF": value}) == {
-        "authoritative": '{"lint": true}'
-    }
+@pytest.mark.feature("lab-off-switch-names-gates")
+@pytest.mark.parametrize(
+    ("value", "authoritative"),
+    [("", '{"lint": true, "unit": true}'), ("false", '{"lint": true, "unit": true}'), ("unit", '{"lint": true}')]
+    + [(value, "{}") for value in ("1", "TRUE", "units")],
+)
+def test_the_off_switch_leaves_the_lab_only_the_gates_it_does_not_name(
+    tmp_path: Path, value: str, authoritative: str
+) -> None:
+    grader = tree(tmp_path, ["lint", "unit"], queue=["lint", "unit"])
+    for event in ("pull_request", "workflow_dispatch", "merge_group"):
+        found = verdict.authority(grader, event, {"AGENTIHOOKS_LAB_OFF": value})
+        assert found == {"authoritative": authoritative}
 
 
 @pytest.mark.parametrize("event", ["push", "pull_request_target", ""])
@@ -112,12 +119,13 @@ def test_the_gate_run_of_dev_reads_the_pull_request_gates_and_none_while_the_lab
         ({"base": "b" * 40}, '{"lint": true}'),
         ({"head": ""}, '{"lint": true}'),
         ({"head": "a" * 40}, '{"lint": true}'),
-        ({"head": "c" * 40}, "{}"),
+        ({"head": "c" * 40}, '{"lint": true}'),
+        ({"head": "c" * 39}, "{}"),
         ({"head": "A" * 40}, "{}"),
         ({"head": " "}, "{}"),
     ],
 )
-def test_the_lab_decides_no_gate_for_a_commit_the_gate_run_is_not_on(
+def test_the_lab_decides_the_gates_of_a_named_commit_and_none_for_a_name_that_is_no_full_commit(
     tmp_path: Path, inputs: dict[str, str] | None, authoritative: str
 ) -> None:
     event = tmp_path / "event.json"
@@ -552,11 +560,66 @@ def test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout(
     assert output.read_text() == f"lab_lint={expected}\n"
 
 
+@pytest.mark.feature("lab-decides-only-the-commit-the-gate-run-is-on")
+@pytest.mark.parametrize("step", ["verdict", "current"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        ("workflow_dispatch", "named", True, "named", "success"),
+        ("workflow_dispatch", "named", False, "named", "failure"),
+        ("workflow_dispatch", "tip", True, "named", "failure"),
+        ("pull_request", "tip", True, "tip", "success"),
+    ],
+    ids=["named-commit", "named-commit-on-another-base", "only-the-tip-is-graded", "no-gate-run"],
+)
+def test_a_gate_run_that_names_a_commit_counts_only_the_lab_checks_of_that_commit_against_its_base(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    case: tuple[str, str, bool, str, str],
+) -> None:
+    event, graded, own_base, read, expected = case
+    commits = {"tip": "a" * 40, "named": "c" * 40}
+    grader = tree(tmp_path / "grader", ["lint"])
+    _git(grader, "init", "-q")
+    _git(grader, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+    base = _git(grader, "rev-parse", "HEAD").strip() if own_base else "d" * 40
+    summary = f"14 units of lint on {commits[graded]} against {base}"
+    check = {**run(1, "completed", "success"), "output": {"summary": summary}}
+    asked: list[str] = []
+
+    def fetcher(repo: str, sha: str) -> Callable[[str], list[dict[str, Any]]]:
+        asked.append(sha)
+        return lambda name: [check] if sha == commits[graded] else []
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    monkeypatch.setattr(verdict, "WAIT_S", 0.0)
+    payload = tmp_path / "event.json"
+    payload.write_text(json.dumps({"inputs": {"head": commits["named"]}}))
+    output = tmp_path / "output"
+    outputs = {"authoritative": '{"lint": true}', "lab_lint": "failure"}
+    environ = {
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_EVENT_PATH": str(payload),
+        "GITHUB_SHA": commits["tip"],
+        "NEEDS": json.dumps({"lab-verdict": {"outputs": outputs}}),
+    }
+    listed = ['{"lint": true}'] if step == "verdict" else []
+    assert verdict.main([step, str(grader), *listed, "org/repo", commits["tip"], LAB], environ) == 0
+    assert asked == [commits[read]]
+    name, _, value = output.read_text().strip().partition("=")
+    found = value if name == "lab_lint" else json.loads(value)["lab-verdict"]["outputs"]["lab_lint"]
+    assert found == expected
+
+
 @pytest.mark.feature("lab-gate-head-grade")
 def test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     assert workflow["run-name"] == (
-        "${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}"
+        "${{ github.event_name == 'workflow_dispatch' && inputs.base && "
+        "(inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || "
+        "format('Tests since {0}', inputs.base)) || '' }}"
     )
     steps = workflow["jobs"]["lab-verdict"]["steps"]
     assert steps[0]["with"]["path"] == "grader"

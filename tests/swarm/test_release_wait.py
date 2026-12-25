@@ -5,12 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from scripts.hive import scope
 from scripts.inbox.store import InboxStore
 from scripts.swarm import release_wait
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.swarm.tick import _claimable
 from scripts.tick.adapters import github
 
 ORIGIN = "github.com/owner/project"
@@ -72,20 +70,6 @@ def store() -> RedisStore:
     return saved
 
 
-def claimable(store, rows):
-    return [t["id"] for t in _claimable("sw", store, rows, {"phases": [], "tasks": list(rows.values())}, "eng")]
-
-
-def test_a_task_waiting_on_a_release_is_unclaimable_until_a_newer_tag_exists(
-    store: RedisStore, api: Callable[..., Api]
-) -> None:
-    rows = {t["id"]: t for t in [task("proof", after_release="v2.17.1"), task("plain")]}
-    api(["v2.17.1"])
-    assert claimable(store, rows) == ["plain"]
-    api(["v2.17.1", "v2.17.2"])
-    assert claimable(store, rows) == ["proof", "plain"]
-
-
 def test_the_lookup_reads_tags_from_the_github_api_with_git_absent(
     api: Callable[..., Api], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -95,9 +79,6 @@ def test_the_lookup_reads_tags_from_the_github_api_with_git_absent(
     [(caller, args, timeout)] = fake.calls
     assert (caller, args) == (github.CALLER, ENDPOINT)
     assert 14 < timeout <= release_wait.SECONDS
-    released = release_wait.checker(config())
-    assert released({"id": "a", "after_release": "v1.0.1"}) is True
-    assert released({"id": "b", "after_release": "v1.0.2"}) is False
 
 
 def test_the_repository_falls_back_to_the_origin_in_the_checkout_git_config(tmp_path: Path) -> None:
@@ -165,7 +146,7 @@ def test_the_retry_reads_the_same_repository(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_each_attempt_gets_its_own_bounded_wait(api: Callable[..., Api]) -> None:
     fake = api(TimeoutError("tool deadline expired"))
-    assert release_wait.tags(config()) == []
+    assert release_wait.lookup(config()) == ([], "tool deadline expired")
     assert [14 < timeout <= release_wait.SECONDS for _, _, timeout in fake.calls] == [True, True]
 
 
@@ -178,96 +159,10 @@ def test_lookup_names_why_it_failed(api: Callable[..., Api], error: Exception, w
     assert release_wait.lookup(config()) == ([], why)
 
 
-@pytest.mark.parametrize(
-    ("tags", "floor", "expected"),
-    [
-        (["v2.17.1"], "v2.17.1", False),
-        (["v2.17.2"], "v2.17.1", True),
-        (["v2.18.0"], "v2.17.9", True),
-        (["v3.0.0"], "v2.99.99", True),
-        (["v2.16.9", "v2.17.0"], "v2.17.1", False),
-        (["v2.17.2-rc1", "latest"], "v2.17.1", False),
-        (["2.17.2"], "v2.17.1", True),
-        (["v2.17.2"], "not a tag", False),
-        ([], "v2.17.1", False),
-    ],
-)
-def test_newer_compares_stable_versions(tags, floor, expected):
-    assert release_wait.newer(tags, floor) is expected
-
-
 def test_version_parses_three_numbers():
     assert release_wait.version("v10.2.33") == (10, 2, 33)
     assert release_wait.version("v1.2") is None
     assert release_wait.version("v1.2.3\n") is None
-
-
-def test_checker_reads_tags_once_and_passes_tasks_without_the_field(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = []
-    swarm = config()
-    monkeypatch.setattr(release_wait, "tags", lambda found: calls.append(found) or ["v1.0.1"])
-    released = release_wait.checker(swarm)
-    assert released({"id": "a"}) is True
-    assert calls == []
-    assert released({"id": "b", "after_release": "v1.0.0"}) is True
-    assert released({"id": "c", "after_release": "v1.0.1"}) is False
-    assert calls == [swarm]
-
-
-class Ledger:
-    def __init__(self):
-        self.alerts = []
-
-    def raise_alert(self, slug, source, text):
-        self.alerts.append((slug, source, text))
-
-
-def test_a_failed_lookup_raises_one_release_alert_while_a_task_waits_on_a_release(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(release_wait, "lookup", lambda found: ([], "no gh"))
-    ledger, swarm = Ledger(), SwarmConfig("sw", "/repo", max_eng=1, max_ci=0)
-    held = [task("proof", after_release="v2.17.1"), task("late", after_release="v2.17.1")]
-    assert release_wait.alert_pass("sw", swarm, ledger, {"tasks": [task("plain"), *held]}) == [
-        "raised the release alert: the tag lookup for /repo failed"
-    ]
-    text = "The release tag lookup for /repo failed: no gh. Tasks proof, late stay held for a newer release until it works."
-    assert ledger.alerts == [("sw", release_wait.SOURCE, text)]
-    live = {"source": release_wait.SOURCE, "state": "open"}
-    assert release_wait.alert_pass("sw", swarm, ledger, {"tasks": held, "alerts": [live]}) == []
-    done = [task("plain"), {**held[0], "state": "done"}]
-    assert release_wait.alert_pass("sw", swarm, ledger, {"tasks": done}) == []
-    assert len(ledger.alerts) == 1
-    closed = {**live, "state": "done"}
-    other = {"source": "promotion", "state": "open"}
-    assert release_wait.alert_pass("sw", swarm, ledger, {"tasks": held, "alerts": [closed, other]})
-    assert len(ledger.alerts) == 2
-
-
-def test_a_working_lookup_raises_no_release_alert(
-    api: Callable[..., Api], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path))
-    api(["v2.17.1"])
-    ledger = Ledger()
-    held = {"tasks": [task("proof", after_release="v2.17.1")]}
-    assert release_wait.alert_pass("sw", config(str(tmp_path / "gone")), ledger, held) == []
-    assert ledger.alerts == []
-
-
-def test_the_tick_hands_the_release_alert_pass_its_slug_config_ledger_and_state(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import tick
-    from tests.swarm.test_tick import FakeLedger, FakeRuntime
-
-    seen = []
-    monkeypatch.setattr(release_wait, "alert_pass", lambda *args: seen.append(args) or ["alerted"])
-    ledger = FakeLedger([{"id": "a"}])
-    actions = tick.tick("sw", store, ledger, FakeRuntime(), now_ms=4_321)
-    [(slug, swarm, got_ledger, doc)] = seen
-    assert (slug, swarm.slug, got_ledger, [t["id"] for t in doc["tasks"]]) == ("sw", "sw", ledger, ["a"])
-    assert "alerted" in actions
 
 
 RUN_URL = "https://github.com/owner/project/actions/runs/901"
@@ -329,60 +224,3 @@ def test_a_repository_with_no_stable_tag_tells_the_master_nothing(store: RedisSt
     mail = Mail(InboxStore(store.redis), store, "sw")
     assert release_wait.announce(mail, config(), 901, RUN_URL) == []
     assert master_items(store) == []
-
-
-@pytest.mark.feature("release-tags-once-per-pass")
-def test_the_checkers_of_one_pass_read_the_tags_of_a_repository_once(api: Callable[..., Api]) -> None:
-    fake = api(["v1.0.1"], ["v1.0.2"])
-    held = {"id": "a", "after_release": "v1.0.1"}
-    with scope.one_pass():
-        assert [release_wait.checker(config())(held) for _ in range(3)] == [False, False, False]
-        assert len(fake.calls) == 1
-        assert release_wait.lookup(config()) == (["v1.0.2"], "")
-    with scope.one_pass():
-        assert release_wait.checker(config())(held) is True
-
-
-@pytest.mark.feature("release-tags-once-per-pass")
-def test_the_tags_of_two_repositories_are_kept_apart_in_one_pass(api: Callable[..., Api]) -> None:
-    api(["v1.0.1"], ["v2.0.0"])
-    with scope.one_pass():
-        assert release_wait.tags(config()) == ["v1.0.1"]
-        assert release_wait.tags(config(origin="github.com/owner/other")) == ["v2.0.0"]
-
-
-@pytest.mark.feature("release-tags-once-per-pass")
-def test_a_failed_tag_read_is_asked_again_in_the_same_pass(api: Callable[..., Api]) -> None:
-    api(OSError("first"), OSError("second"), ["v1.0.1"])
-    with scope.one_pass():
-        assert release_wait.tags(config()) == []
-        assert release_wait.tags(config()) == ["v1.0.1"]
-
-
-@pytest.mark.feature("release-tags-once-per-pass")
-def test_outside_a_pass_every_tag_read_asks_again(api: Callable[..., Api]) -> None:
-    fake = api(["v1.0.1"])
-    release_wait.tags(config())
-    release_wait.tags(config())
-    assert len(fake.calls) == 2
-
-
-@pytest.mark.feature("release-tags-once-per-pass")
-def test_the_tick_pass_opens_the_shared_tag_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.swarm import cli, controller
-    from tests.store_double import StoreDouble
-
-    kept: list[object] = []
-
-    def begun(*args: object) -> str:
-        kept.append(scope.PASS.get())
-        return "another pass holds the lock"
-
-    monkeypatch.setattr(controller, "begin_pass", begun)
-    store = RedisStore(StoreDouble())
-    assert cli.run_tick(store, "sw", ledger=object(), runtime=object(), scheduled=True) == [
-        "another pass holds the lock"
-    ]
-    assert len(kept) == 1
-    assert kept[0] is not None
-    assert scope.PASS.get() is None

@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -64,12 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         with TemporaryDirectory(prefix=".render-", dir=html_pages.root()) as staging:
             output = render(spec, args.output or Path(staging) / "index.html", args.repository)
         saved = next(page for page in html_pages.list_pages(args.repository) if page["file"] == str(output))
-        print(
-            json.dumps(
-                saved | {"panels": len(spec["panels"]), "scope": "opens only on this machine"}, ensure_ascii=False
-            )
-        )
-        if not args.save_only:
+        served = shutil.which("systemctl") is not None
+        scope = "opens only on this machine" if served else "saved on this machine, which runs no page service"
+        print(json.dumps(saved | {"panels": len(spec["panels"]), "scope": scope}, ensure_ascii=False))
+        if served and not args.save_only:
             html_service.ensure_running()
     except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Render failed: {exc}. Saved pages remain in the permanent catalog.", file=sys.stderr)

@@ -14,3 +14,8 @@ runs:
       run: bash docker/swarm-node/copy-base.sh
       env:
         GITHUB_TOKEN: ${{ github.token }}
+    - name: Copy the locked worker tools into the org registry
+      shell: bash -e {0}
+      run: bash docker/swarm-node/copy-tools.sh
+      env:
+        GITHUB_TOKEN: ${{ github.token }}

@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv, quota_state
+from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER, claude_home, claude_json, outside_login
 from scripts.profiles import binding
@@ -23,9 +23,7 @@ SLOT = "--slot"
 
 def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[str, str]]]:
     offered = login._offered(bao)
-    named = [(number, login.login_account(number, copy), copy) for number, copy in offered.items()]
-    ranks = login.preferred()
-    return sorted(named, key=lambda found: (ranks.get(found[1], len(ranks)), found[0]))
+    return [(number, login.login_account(number, copy), copy) for number, copy in offered.items()]
 
 
 def _restored(number: int, copy: Mapping[str, str]) -> None:
@@ -70,11 +68,10 @@ def _number(chosen: str) -> int:
 
 
 def _spent(environ: Mapping[str, str], found: str, now: float) -> str:
-    week_left = master_logins.week_left(found, now)
-    if reservation.primary_reserved(found, week_left, environ):
-        return RESERVED.format(account=found, left=week_left)
     left = master_logins.left(found, now)
-    return SPENT.format(account=found, left=left) if quota_state.draining(left) else ""
+    if reservation.primary_reserved(found, left, environ):
+        return RESERVED.format(account=found, left=left)
+    return SPENT.format(account=found, left=left) if login.drained(found, now) else ""
 
 
 def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> tuple[dict[str, str], str, int]:
@@ -90,6 +87,9 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
     if not candidates:
         raise login.LoginRefused(EMPTY)
     now, reasons = time.time(), list[str]()
+    if slot is None:
+        order = login.in_order({number: found for number, found, _ in candidates}, now)
+        candidates.sort(key=lambda candidate: order.index(candidate[0]))
     spent = {number: "" if slot is not None else _spent(environ, found, now) for number, found, _ in candidates}
     for number, found, copy in sorted(candidates, key=lambda candidate: bool(spent[candidate[0]])):
         _restored(number, copy)
@@ -124,9 +124,10 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
 
 
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
-    from scripts.claude_quota_balancer import RoutingError, model_launch_args
+    from scripts.claude_quota_balancer import RoutingError
     from scripts.hive.account_slots import execute
     from scripts.install import _claude_command, _write_route_report
+    from scripts.routing.model_route import settled
 
     forced = front_door_route.FORCED in args
     chosen, args = _slot([arg for arg in args if arg != front_door_route.FORCED])
@@ -144,13 +145,12 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
             print(f"[agenti] claude ai login refused: {exc}", file=sys.stderr)
             return login.launch_token(binary, args, environ, report, forced=forced)
         raise RoutingError(str(exc)) from exc
-    _write_route_report(report, status="routed", account=found, placement="forced")
+    args, swap = settled([*login.SETTINGS, *args], found, child)
+    _write_route_report(report, status="routed", account=found, placement="forced", **swap)
     print(f"[agenti] account={found} route={ROUTE} slot={number}", flush=True)
     execute(
         "claude",
         found,
         child,
-        lambda env: launch_override.execvpe(
-            "claude", _claude_command(binary, model_launch_args([*login.SETTINGS, *args], found, env)), env
-        ),
+        lambda env: launch_override.execvpe("claude", _claude_command(binary, args), env),
     )

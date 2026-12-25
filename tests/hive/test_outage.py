@@ -45,6 +45,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(daemon.github_app_cli, "renew", Mock())
     monkeypatch.setattr(daemon.bundle_refresh, "refresh", Mock())
     monkeypatch.setattr(daemon.registry, "beat", Mock(return_value={}))
+    monkeypatch.setattr(daemon.registry, "show", Mock(return_value=None))
     monkeypatch.delenv("HIVE_READY_FILE", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_HIVE_RECONNECT_SECONDS", raising=False)
 

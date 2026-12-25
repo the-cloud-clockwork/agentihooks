@@ -283,8 +283,8 @@ function sessionCell(q) {
 function renderDoctor(sw, now) {
   const doctor = sw.doctor || {}, on = doctorOn(sw);
   if (unchanged($("doctor-state"), [on, doctor.slug, doctor.state, doctor.findings, doctor.last_check && span(now - doctor.last_check)])) return;
-  $("doctor-dot").replaceChildren(label(on ? "on" : "off", on ? "on" : "off"));
-  $("doctor-state").replaceChildren(on ? h("a", { href: "/" + doctor.slug, text: doctor.state }) : "not running");
+  $("doctor-dot").replaceChildren(on ? h("a", { href: "/" + doctor.slug, "aria-label": "Doctor on, open its ledger" }, label("on")) : label("off"));
+  $("doctor-state").replaceChildren(on && doctor.state !== "running" ? doctor.state : "");
   $("doctor-check").textContent = `last check ${on && doctor.last_check ? `${span(now - doctor.last_check)} ago` : "—"}`;
   $("doctor-findings").textContent = `findings ${on ? doctor.findings : "—"}`;
 }

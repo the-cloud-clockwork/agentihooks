@@ -1,11 +1,12 @@
+import importlib
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from nats import errors as nats_errors
 
 from scripts.events import nats
-from scripts.events.bus import StateConflict
+from scripts.events.bus import PayloadTooLarge, StateConflict
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
@@ -338,6 +339,55 @@ def test_a_slow_admission_does_not_delay_a_heartbeat_answer_on_the_same_hub(hub:
         admitting.join(30)
         client.close()
     assert admitted == [None]
+
+
+@pytest.mark.feature("hub-without-loops-answers-claims")
+def test_a_claim_reaches_the_free_hub_with_the_hubs_own_login_and_the_busy_one_once_that_is_gone(signer: Any) -> None:
+    from scripts.hive import account_slots
+    from scripts.hub import slots
+    from scripts.hub.free_hub import FreeHub
+
+    class Answers:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def admit(self, slug: str, request: dict[str, Any]) -> dict[str, str]:
+            return {"name": self.name}
+
+    def own(subject: str, data: bytes) -> bytes:
+        return slots.handle(free, subject, data, admitter=cast(Any, Answers("free")))
+
+    def refused(subject: str, data: bytes, error: PayloadTooLarge) -> bytes:
+        return b""
+
+    grants: Any = importlib.import_module("tests.hive.test_nats_grant")
+    login: str = grants._signed(signer, "hub", nats_grant.controller_claims())
+    config = BusConfig(backend="nats", url=signer.url, scoped=True, credentials=login, queue=POLICY)
+    busy: Any = nats.open_bus(config)
+    free: Any = nats.open_bus(config)
+    client: Any = member(signer)
+    try:
+        at_work, at_rest = FreeHub(busy, "busy", 15_000), FreeHub(free, "free", 15_000)
+        slots.serve(busy, admitter=cast(Any, Answers("busy")), free=at_work)
+        at_rest.serve(own, refused)
+        at_rest.settle(False)
+        at_work.settle(True)
+        claim = account_slots.asker(client.for_swarm("rig"), "rig", "m1")
+        assert claim({"op": "admit", "hive": "m1", "task": "t"}) == {"name": "free"}
+        free.close()
+        assert claim({"op": "admit", "hive": "m1", "task": "t"}) == {"name": "busy"}
+    finally:
+        for bus in (client, busy, free):
+            bus.close()
+
+
+@pytest.mark.feature("hub-without-loops-answers-claims")
+def test_a_hive_may_not_hand_a_claim_to_a_hub_itself(signer: Any) -> None:
+    grants: Any = importlib.import_module("tests.hive.test_nats_grant")
+
+    refused: list[str] = grants._publish_refusals(signer, grants._member(signer, "scoped"), "_INBOX.hub-claims.free")
+
+    assert [line.lower() for line in refused] == ['nats: permissions violation for publish to "_inbox.hub-claims.free"']
 
 
 @pytest.mark.feature("hub-slot-serve-drops-abandoned-requests")

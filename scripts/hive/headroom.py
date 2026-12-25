@@ -15,7 +15,7 @@ from scripts.hive import parts, pod_identity, registry
 from scripts.swarm import host_budget
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 # Two heartbeats of the hive daemon; kept here so readers skip the daemon's imports.
 STALE_MS = 30_000
@@ -46,6 +46,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         return None
     cpus = os.cpu_count() or 1
     usage = _usage(proc, cpus, previous)
+    processes = account_sessions.local_processes()
     return {
         "cpus": cpus,
         "load1": load1,
@@ -59,9 +60,20 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         **pod,
         "disk_free_gb": disk_free_gb,
         "disk_floor_gb": disk_floor_gb,
-        "agents": {harness: len(pids) for harness, pids in account_sessions.local_processes().items()},
+        "agents": {harness: len(pids) for harness, pids in processes.items()},
+        "sessions": _sessions(processes, proc),
         "pending": 0,
         "measured_at": now_ms,
+    }
+
+
+def _sessions(processes: dict[str, dict[int, str]], proc: Path) -> dict[str, list[str]]:
+    """The agent name of every open Claude and Codex session by harness, empty for a session that carries none."""
+    from scripts.terminate_agent import agent_environ
+
+    return {
+        harness: sorted(agent_environ(pid, ("AGENTIHOOKS_AGENT_NAME",), proc)[0] for pid in pids)
+        for harness, pids in account_sessions.open_processes(processes, proc).items()
     }
 
 
@@ -154,13 +166,13 @@ def _limit(path: Path) -> list[str] | None:
     return None if fields[0] == "max" else fields
 
 
-def publish(redis: "Redis", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
+def publish(redis: "StoreClient", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
     measured = measure(now_ms, proc, earlier(redis, hive, now_ms))
     if measured is not None:
         redis.set(key(hive), json.dumps(shared(redis, hive, measured, now_ms, keep=True)), px=STALE_MS)
 
 
-def shared(redis: "Redis", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
+def shared(redis: "StoreClient", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
     """This pod's reading with those of the hive's other live pods added; with ``keep`` it becomes this pod's part."""
 
     def join(found: Mapping[str, parts.Part | None]) -> parts.Part:
@@ -183,6 +195,11 @@ def joined(readings: list[parts.Part]) -> parts.Part:
     agents: list[dict[str, int]] = [part.get("agents", {}) for part in readings]
     harnesses = sorted({harness for counts in agents for harness in counts})
     whole["agents"] = {harness: sum(counts.get(harness, 0) for counts in agents) for harness in harnesses}
+    named: list[dict[str, list[str]]] = [part.get("sessions", {}) for part in readings]
+    whole["sessions"] = {
+        harness: sorted(name for names in named for name in names.get(harness, []))
+        for harness in sorted({harness for names in named for harness in names})
+    }
     whole["measured_at"] = max(part["measured_at"] for part in readings)
     return whole
 
@@ -191,25 +208,25 @@ def _fresh(measured: parts.Part, now_ms: int) -> bool:
     return now_ms - measured["measured_at"] <= STALE_MS
 
 
-def earlier(redis: "Redis", hive: str, now_ms: int) -> dict[str, Any] | None:
+def earlier(redis: "StoreClient", hive: str, now_ms: int) -> dict[str, Any] | None:
     """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time, and the
     hive's for a process that is none of its pods."""
     pod = _pod_name(redis, hive)
     return of_pod(redis, hive, pod, now_ms) if pod else read(redis, hive, now_ms)
 
 
-def _pod_name(redis: "Redis", hive: str) -> str:
+def _pod_name(redis: "StoreClient", hive: str) -> str:
     """This process's pod while the hive lists it; empty for the controller and while the switch is off."""
     pod = pod_identity.name()
     return pod if pod and pod in (registry.show(redis, hive) or {}).get("members", {}) else ""
 
 
-def of_pod(redis: "Redis", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
+def of_pod(redis: "StoreClient", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
     measured = parts.read(redis, key(hive), pod)
     return measured if measured and _fresh(measured, now_ms) else None
 
 
-def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
+def read(redis: "StoreClient", hive: str, now_ms: int) -> dict | None:
     raw = redis.get(key(hive))
     if raw is None:
         return None

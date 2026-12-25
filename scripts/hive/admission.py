@@ -13,8 +13,7 @@ from scripts.inbox.record_step import Script, step
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.inbox.record_store import Commands
 
 CPU, RAM, QUOTA, PLACEMENT, NODE_CAP, MISSING = "cpu", "ram", "quota", "placement", "node cap", "missing telemetry"
@@ -203,6 +202,14 @@ def _ram_room(available: int, total: int, pending: int) -> int:
     return (available * 100 - (100 - HOST_PERCENT) * total) // (100 * AGENT_MB) - pending
 
 
+def memory_room(measured: dict[str, Any] | None, pending: int) -> int | None:
+    """How many more agents fit under the memory line of a hive and of its pod, None with no memory reading."""
+    pairs = (("available_mb", "total_mb"), ("pod_available_mb", "pod_total_mb"))
+    found = measured or {}
+    rooms = [_ram_room(found[free], found[total], pending) for free, total in pairs if free in found and total in found]
+    return min(rooms, default=None)
+
+
 def _pod(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tuple[int, str, str]]:
     held = _held(pending)
     limits = []
@@ -304,7 +311,7 @@ def key(machine: str) -> str:
     return f"{ROOT}:admission:{machine}"
 
 
-def reserve(redis: "Redis", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
+def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms: int = PENDING_MS) -> tuple[bool, int]:
     name = key(machine)
 
     def body(commands: "Commands") -> list[int]:
@@ -323,7 +330,7 @@ def reserve(redis: "Redis", machine: str, member: str, limit: int, ttl_ms: int =
     return bool(admitted), int(held)
 
 
-def record(redis: "Redis", machine: str, member: str, totals: str = "") -> None:
+def record(redis: "StoreClient", machine: str, member: str, totals: str = "") -> None:
     """Hold a pending workstation launch; with a totals hash, count it admitted in the same call."""
     name = key(machine)
 
@@ -337,14 +344,14 @@ def record(redis: "Redis", machine: str, member: str, totals: str = "") -> None:
     step(redis, body, Script(text, keys, (member, PENDING_MS)))
 
 
-def pending(redis: "Redis", machine: str) -> int:
+def pending(redis: "StoreClient", machine: str) -> int:
     """Count the unexpired launch reservations on ``machine`` by the Redis server clock with read commands only. A
     hive member may only read other hives' admission keys, and Redis declares every key an EVAL names written."""
     seconds, micros = redis.time()  # pyright: ignore[reportUnknownMemberType]
     return int(redis.zcount(key(machine), f"({seconds * 1000 + micros // 1000}", _UNBOUNDED))
 
 
-def release(redis: "Redis", machine: str, member: str) -> None:
+def release(redis: "StoreClient", machine: str, member: str) -> None:
     redis.zrem(key(machine), member)
 
 

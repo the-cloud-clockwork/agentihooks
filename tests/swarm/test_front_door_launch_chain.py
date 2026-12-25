@@ -177,7 +177,7 @@ def test_the_front_door_launch_execs_claude_on_the_login_slot_with_remote_contro
 def test_a_primary_login_at_its_week_reserve_hands_the_front_door_launch_to_the_next_login(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executed: list[Exec]
 ) -> None:
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 1.0 if account == "oneatexample_com" else 90.0)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 1.0 if account == "oneatexample_com" else 90.0)
     placed, _ = _front_door(tmp_path, executed)
     ((_, argv, environ),) = executed
     assert environ["CLAUDE_CONFIG_DIR"] == str(login.home(2))

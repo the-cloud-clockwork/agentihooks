@@ -95,9 +95,14 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
     }
     admission = workflow["jobs"]["admission"]
     assert admission["if"] == "github.event_name == 'workflow_dispatch'"
-    step = admission["steps"][0]
+    [_, step] = admission["steps"]
     assert step["name"] == "Require explicit gate plant intent for a full Tests dispatch"
-    assert step["env"] == {"GATE_PLANT": "${{ inputs.gate_plant }}", "GATE_BASE": "${{ inputs.base }}"}
+    assert step["env"] == {
+        "GATE_PLANT": "${{ inputs.gate_plant }}",
+        "GATE_BASE": "${{ inputs.base }}",
+        "GATE_HEAD": "${{ inputs.head }}",
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+    }
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         env=dict(os.environ, GATE_PLANT=gate_plant, GATE_BASE="origin/dev", GITHUB_REF="refs/heads/topic"),
@@ -751,7 +756,7 @@ def test_durations_restores_the_parent_baseline_when_the_dispatched_base_is_the_
         os.environ,
         PATH=f"{bin_dir}:{os.environ['PATH']}",
         BASE=dispatched,
-        GITHUB_SHA="head",
+        GRADED="head",
         GITHUB_REF_NAME=ref,
         GITHUB_REPOSITORY="o/r",
         GITHUB_OUTPUT=str(output),
@@ -836,7 +841,7 @@ def test_the_missed_baseline_comes_from_the_first_passed_run_that_kept_it(
         'case "$2" in\n'
         "  */compare/*) echo ahead ;;\n"
         '  */jobs*) jq -nc \'[range(1;13) | {name: ("unit (3.12, " + tostring + ")"), conclusion: "success"}] + [range(1;7) | {name: ("unit (3.11, " + tostring + ")"), conclusion: "success"}] + [{name: "coverage-baseline", conclusion: "success", steps: [{name: "Compute the coverage baseline", conclusion: "success"}, {name: "Publish the passed dev coverage baseline", conclusion: "success"}]}]\' | jq -c \'.[]\' ;;\n'
-        '  */runs\\?*) if [[ $2 == *"status=success"* ]]; then printf "run-1\\nrun-2\\n"; else printf "run-1 push\\nrun-2 push\\n"; fi ;;\n'
+        '  */runs\\?*) if [[ $4 == *from_entries* ]]; then echo "{}"; else printf "run-1 push base\\nrun-2 push base\\n"; fi ;;\n'
         f"  */run-1/*) echo {first} ;;\n"
         f"  */run-2/*) echo {second} ;;\n"
         "  */actions/artifacts\\?*) echo '[]' ;;\n"
@@ -853,6 +858,54 @@ def test_the_missed_baseline_comes_from_the_first_passed_run_that_kept_it(
     assert output.read_text() == (found or "")
     error = "::error::No measured Tests run on base base kept a live coverage-baseline artifact"
     assert (error in result.stdout) == (found is None), result.stdout + result.stderr
+
+
+@pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
+@pytest.mark.parametrize(
+    ("job", "name", "found"),
+    [
+        ("select", "Find the dev push run of the dispatched base", f"id=42\nsha={'a' * 40}\n"),
+        ("coverage-ratchet", "Find the run that published the base baseline", "id=42\n"),
+    ],
+)
+def test_the_run_of_a_base_is_the_one_that_graded_it_and_not_the_one_that_started_on_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, name: str, found: str
+) -> None:
+    base, other = "a" * 40, "b" * 40
+    run = {"event": "workflow_dispatch", "head_branch": "dev"}
+    runs = [
+        {**run, "id": 41, "head_sha": base, "display_title": f"Tests of {other} since {'c' * 40}"},
+        {**run, "id": 42, "head_sha": other, "display_title": f"Tests of {base} since {'c' * 40}"},
+    ]
+    kept = {"artifacts": [{"name": kind, "expired": False} for kind in ("durations-merged", "coverage-baseline")]}
+    for file, body in (("runs", {"workflow_runs": runs}), ("jobs", _dev_push_jobs("success")), ("kept", kept)):
+        (tmp_path / file).write_text(json.dumps(body))
+    gh = tmp_path / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'jq=.; for arg in "$@"; do [[ "$last" == --jq ]] && jq="$arg"; last="$arg"; done\n'
+        'case "$2" in\n'
+        "  */compare/*) echo ahead ;;\n"
+        f"  */commits/*) echo {base} ;;\n"
+        f'  */jobs*) jq -r "$jq" {tmp_path}/jobs ;;\n'
+        f'  */artifacts*) jq -r "$jq" {tmp_path}/kept ;;\n'
+        f'  *) jq -r "$jq" {tmp_path}/runs ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    output = tmp_path / "output"
+    output.touch()
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    for key, value in {
+        "BASE": base,
+        "GRADED": "d" * 40,
+        "GITHUB_REF_NAME": "dev",
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(key, value)
+    ran = subprocess.run(["bash", "-e", "-c", _step(job, name)["run"]], cwd=tmp_path, capture_output=True, text=True)
+    assert output.read_text() == found, ran.stdout + ran.stderr
 
 
 def _dev_push_jobs(publish: str) -> dict[str, object]:
@@ -1137,7 +1190,7 @@ def test_chart_proof_is_due_only_when_its_input_key_has_no_passed_run():
         ("media/agentihooks-logo.png", True),
         ("docs/swarm-v2/schemas/x.json", True),
         ("tests/kind_request.py", True),
-        ("tests/chart_redis.py", True),
+        ("tests/chart_records.py", True),
         ("tests/fixtures/swarm_v2/pod-rendered.json", True),
         ("tests/test_x.py", False),
         ("docs/x.md", False),

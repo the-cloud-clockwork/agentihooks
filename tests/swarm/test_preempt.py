@@ -534,6 +534,39 @@ def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkey
     assert [lane for lane, _ in read] == ["eng", "ci"] and read[0][1] is read[1][1]
 
 
+@pytest.mark.feature("hub-preemption-orders-for-full-lanes")
+def test_a_pass_with_no_full_lane_orders_no_tasks(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    def unneeded(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a pass with no full lane ordered the tasks")
+
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", unneeded)
+    monkeypatch.setattr(store, "handoff_tasks", unneeded)
+    store.put_agent(SLUG, holder("e1", "t1"))
+    seats = preempt.Seats(ROWS, lambda *a: False, lambda *a: True, unneeded, preempt.Placement(), unneeded)
+    assert preempt.run(SLUG, store.config(SLUG), store, doc(), 1, seats) == []
+
+
+@pytest.mark.feature("hub-preemption-orders-for-full-lanes")
+def test_the_yield_order_asks_for_the_handoffs_of_open_tasks_only(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+
+    def handoffs(slug: str, tasks: list[str]) -> set[str]:
+        asked.append(tasks)
+        return {"g"}
+
+    monkeypatch.setattr(store, "handoff_tasks", handoffs)
+    tasks = [
+        {"id": "g", "state": "open"},
+        {"id": "u", "rank": "urgent", "state": "open"},
+        {"id": "n", "state": "done"},
+    ]
+    key = preempt.yielding(store, SLUG, {"tasks": tasks}, Keyed())
+    assert asked == [["g", "u"]]
+    assert [key(task) for task in tasks] == [(preempt.YIELDED, 0), (0, 1), (2, 2)]
+
+
 @pytest.mark.feature("swarm-preempt-decision-snapshot")
 @pytest.mark.parametrize("waiting", [("t3",), ("t3", "t4")])
 def test_run_captures_every_lane_before_send(

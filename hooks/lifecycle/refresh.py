@@ -2,9 +2,10 @@
 
 A session launched by `agentihooks init-agent` that started before an install
 affecting sessions (a plugin, an MCP registration) is restarted once its turn ends:
-killed, then resumed with the same id, name, account and directory. A swarm
-session is skipped, since a restart moves it off the process its seat is bound to;
-it picks up the change only when the swarm spawns its successor.
+killed, then resumed with the same id, name, account and directory, once a dry run
+of that resume passed. A seat of a ledger or quick swarm is skipped, since a restart
+moves it off the process its seat is bound to; it picks up the change only when the
+swarm starts its successor.
 """
 
 from __future__ import annotations
@@ -63,9 +64,9 @@ def due(payload: dict, environ: dict, home: Path, pid: int) -> bool:
         return False
     if latest_affecting_change(home) <= process_started_at(pid):
         return False
-    from scripts.quick import grace, member
+    from scripts.quick import member
 
-    return not grace.holds(member.find(environ))
+    return member.find(environ) is None
 
 
 @dataclass(frozen=True)
@@ -138,20 +139,29 @@ def _retain_exit(record: Path, session_id: str) -> bool:
     return True
 
 
+def _failure(launch: list[str]) -> str:
+    """Run the launch and return what it printed when it failed, empty when it worked."""
+    done = subprocess.run(launch, stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
+    return "" if done.returncode == 0 else f"exit {done.returncode}: {(done.stderr or done.stdout)[-2000:]!r}"
+
+
 def restart(commands: list[list[str]], marker: Path, session_id: str) -> None:
     record = os.environ.get("AGENTIHOOKS_EXIT_RECORD")
     if not record:
         print(f"session-refresh: {session_id} launcher has no exit recorder, restart skipped", file=sys.stderr)
         return
     kill, launch = commands
+    if refused := _failure([*launch[:2], "--dry-run", *launch[2:]]):
+        print(f"session-refresh: {session_id} cannot be resumed, restart skipped: {refused}", file=sys.stderr)
+        return
     marker.touch()
     done = subprocess.run(kill, stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
     if done.returncode != 0 or session_id in live_session_ids():
         marker.unlink(missing_ok=True)
         print(f"session-refresh: {session_id} still running, resume skipped: {done.stderr!r}", file=sys.stderr)
         return
-    if _retain_exit(Path(record), session_id):
-        subprocess.run(launch, stdin=subprocess.DEVNULL, capture_output=True, timeout=300, check=False)
+    if _retain_exit(Path(record), session_id) and (failed := _failure(launch)):
+        print(f"session-refresh: {session_id} ended and its resume failed: {failed}", file=sys.stderr)
 
 
 def on_stop(payload: dict) -> bool:

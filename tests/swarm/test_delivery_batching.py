@@ -98,7 +98,7 @@ def test_an_open_task_beside_a_claimed_related_task_is_claimable() -> None:
     rows = {row["id"]: row for row in [owner, waiting]}
     snapshot = {"tasks": list(rows.values()), "phases": [], "freezes": []}
     assert readiness.ready(waiting, rows, snapshot, {}, "")
-    assert "waiting" in dispatcher._claimable(rows, snapshot, {}, "", set(), (lambda _: True, lambda _: True), "sw")
+    assert "waiting" in dispatcher._claimable(rows, snapshot, {}, "", set(), "sw")
     document = new_ledger.build_doc({"title": "Proof", "overview": "o", "sources": [], "phases": []})
     document["tasks"] = [owner, waiting]
     before = deepcopy(document)

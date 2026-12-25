@@ -1,0 +1,28 @@
+{
+  "id": "bus-backup-off-workstation",
+  "origin": "inventory",
+  "behaviour": "agentihooks bus-backup run copies a named list of the message server's streams, with a login that may only read them, into its own folder of an object store, reads the copy back, restores it into a throwaway server and compares streams, messages and content. bus-backup check restores a kept copy again, by default the newest proven one. The last line is OK with the counts or FAILED with the reason, and no output holds content, a key or a login. Streams that hold logins are refused.",
+  "seam": "scripts.bus_backup.main and scripts.cli_delegates.delegated_cli against real nats servers and an S3 shaped client; scripts.swarm_v2.backup_jetstream.capture with names and Server.inbox",
+  "tests": [
+    "tests/swarm_v2/test_backup_jetstream.py::test_capture_by_name_takes_the_named_streams_alone_and_no_consumer",
+    "tests/swarm_v2/test_backup_jetstream.py::test_capture_by_name_refuses_a_stream_the_server_does_not_hold",
+    "tests/swarm_v2/test_backup_jetstream.py::test_a_record_rewritten_during_the_copy_is_kept_once_as_its_newest",
+    "tests/swarm_v2/test_backup_jetstream.py::test_an_emptied_stream_is_copied_and_restored_empty",
+    "tests/swarm_v2/test_backup_jetstream.py::test_a_stream_written_faster_than_it_is_read_is_refused",
+    "tests/swarm_v2/test_backup_jetstream.py::test_a_stream_made_anew_during_the_copy_is_refused",
+    "tests/swarm_v2/test_backup_jetstream.py::test_a_session_answers_on_the_inbox_its_login_may_hear",
+    "tests/test_bus_backup.py::test_the_command_is_registered",
+    "tests/test_bus_backup.py::test_a_run_stores_a_copy_restores_it_and_ends_ok",
+    "tests/test_bus_backup.py::test_a_kept_copy_is_restored_again_without_the_live_server",
+    "tests/test_bus_backup.py::test_a_damaged_or_lost_part_of_a_copy_fails_the_check",
+    "tests/test_bus_backup.py::test_a_copy_that_does_not_restore_is_never_the_newest_one",
+    "tests/test_bus_backup.py::test_a_stream_the_server_lost_fails_the_run",
+    "tests/test_bus_backup.py::test_a_stream_with_logins_never_reaches_the_store",
+    "tests/test_bus_backup.py::test_a_missing_server_program_fails_before_anything_is_copied",
+    "tests/test_bus_backup.py::test_a_missing_setting_is_named",
+    "tests/test_bus_backup.py::test_an_error_from_outside_is_shown_by_its_kind_alone",
+    "tests/test_bus_backup.py::test_a_throwaway_server_that_ends_at_once_fails_the_check",
+    "tests/test_bus_backup.py::test_an_unforeseen_error_still_ends_with_the_failed_line",
+    "tests/test_bus_backup.py::test_a_throwaway_server_that_ignores_the_stop_is_killed"
+  ]
+}

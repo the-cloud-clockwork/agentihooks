@@ -81,6 +81,25 @@ async function supersededBy(github, api, graded, main) {
   return promoted;
 }
 
+const gradedHead = run => /^Tests of ([0-9a-f]{40}) since /.exec(run.display_title || '')?.[1] || run.head_sha;
+
+async function refusal(github, api, head, tip) {
+  if (!/^[0-9a-f]{40}$/.test(head)) return 'is not a full commit';
+  const order = (await github.rest.repos.compareCommits({ ...api, base: head, head: 'dev' })).data.status;
+  if (!['ahead', 'identical'].includes(order)) return 'is not in the history of dev';
+  const files = async sha => (await github.rest.git.getTree({ ...api, tree_sha: sha })).data.tree
+    .find(entry => entry.path === '.github')?.sha;
+  if (await files(head) !== await files(tip)) return 'has other workflow files than its gate run';
+  const pushes = await github.paginate(github.rest.actions.listWorkflowRuns, {
+    ...api, workflow_id: 'dev-push.yml', branch: 'dev', event: 'push', head_sha: head, per_page: 100,
+  });
+  for (const push of pushes.filter(run => run.head_sha === head && run.event === 'push' && run.head_branch === 'dev')) {
+    const jobs = await runJobs(github, api, push.id);
+    if (jobs.some(job => job.name === 'Short set' && job.status === 'completed' && job.conclusion === 'success')) return null;
+  }
+  return 'has no green Short set';
+}
+
 async function newerGreenGrade(github, context, api) {
   const current = (await github.rest.actions.getWorkflowRun({ ...api, run_id: context.runId })).data;
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
@@ -93,8 +112,10 @@ async function newerGreenGrade(github, context, api) {
     const jobs = await runJobs(github, api, run.id);
     if (!jobs.some(job => job.run_id === run.id && job.name === GRADE &&
         job.status === 'completed' && job.conclusion === 'success')) continue;
-    if ((await github.rest.repos.compareCommits({ ...api, base: context.sha, head: run.head_sha })).data.status === 'ahead') {
-      return run;
+    const head = gradedHead(run);
+    if ((await github.rest.repos.compareCommits({ ...api, base: context.sha, head })).data.status === 'ahead' &&
+        (head === run.head_sha || !await refusal(github, api, head, run.head_sha))) {
+      return { ...run, head_sha: head };
     }
   }
   return null;
@@ -120,6 +141,14 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
   if (context.eventName !== GATE_EVENT || context.ref !== 'refs/heads/dev' ||
       context.payload.repository.full_name !== repository) return;
   const api = { owner, repo };
+  const sent = context.payload.inputs?.head;
+  if (sent) {
+    const refused = await refusal(github, api, sent, context.sha);
+    if (refused) throw new Error(`The graded head ${sent} ${refused}`);
+    const promoted = await supersededBy(github, api, sent, (await github.rest.repos.getCommit({ ...api, ref: 'main' })).data);
+    if (promoted && promoted !== sent) throw new Error(`The graded head ${sent} is not ahead of the promoted revision ${promoted}`);
+    context = { ...context, sha: sent };
+  }
   const triggering = context;
   const hotfix = await hotfixRoute(github, triggering, api);
   const newer = await newerGreenGrade(github, triggering, api);
@@ -238,6 +267,9 @@ module.exports.closeAbandoned = async ({ github, context, core, app, deadline = 
       context.payload.repository.full_name !== repository) return;
   if (!app) throw new Error('The promotion App slug is required to recognise its own pull requests');
   const api = { owner, repo };
+  const sent = context.payload.inputs?.head;
+  if (sent && await refusal(github, api, sent, context.sha)) return;
+  context = { ...context, sha: sent || context.sha };
   const run = `${context.serverUrl}/${repository}/actions/runs/${context.runId}`;
   const outcomes = [];
   const failures = [];

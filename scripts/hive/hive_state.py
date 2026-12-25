@@ -94,11 +94,11 @@ def amend(
     raise StateConflict(f"hive state key {key!r} kept changing")
 
 
-def _legacy_index(client) -> Callable[[], list[str]]:
+def _legacy_index(client: Any) -> Callable[[], list[str]]:
     return lambda: sorted(client.smembers(LEGACY_INDEX)) if on_redis() else []
 
 
-def index(client) -> list[str]:
+def index(client: Any) -> list[str]:
     return read(records(client, INDEX), INDEX, _legacy_index(client)) or []
 
 

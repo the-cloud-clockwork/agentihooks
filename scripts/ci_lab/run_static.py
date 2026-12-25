@@ -18,6 +18,7 @@ OUTPUT = "GITHUB_OUTPUT"
 IMAGE_TOOLS = "/usr/local/bin"
 RUFF_CACHE = "RUFF_CACHE_DIR"
 TYPE_WORKERS = "AGENTIHOOKS_TYPE_WORKERS"
+SEMGREP_VERSION_CHECK = "SEMGREP_ENABLE_VERSION_CHECK"
 SKIPPED = "skipped"
 SUCCESS = "success"
 
@@ -72,13 +73,15 @@ def _sandbox(settings: Settings, trees: tuple[Path, Path, Path], folder: Path, e
     """The sandbox a step of the gate's job runs in from the head tree, its env joining the whitelist under the tree
     variables, with the grader and base trees bound read only. PATH names the venv, then the folder the worker image
     installs its own tools in, then the system folders; ruff keeps its cache in the run folder, since the leased head
-    tree refuses writes, unless the step's env names another folder; and the type gate runs one checker at a time,
-    since a worker's memory holds one beside its other units, unless the step's env names another count."""
+    tree refuses writes, unless the step's env names another folder; the type gate runs one checker at a time,
+    since a worker's memory holds one beside its other units, unless the step's env names another count; and Semgrep
+    asks for no newer version, since each request waits 96 seconds without network, unless the step's env says so."""
     head_tree, base_tree, grader_tree = trees
     whitelist = {
         "PATH": tool_path(settings.venv, {}),
         RUFF_CACHE: str(folder / "ruff"),
         TYPE_WORKERS: "1",
+        SEMGREP_VERSION_CHECK: "0",
         **settings.whitelist,
         **env,
         "CI_LAB_UNIT_SLOTS": str(settings.slots),
@@ -125,6 +128,19 @@ def _produce(
     return {f"{step}outcome": SUCCESS, f"{step}conclusion": SUCCESS, **outputs}, None
 
 
+def _ended(gate: StaticGate, step: str, outcome: Outcome, folder: Path, timeout: float) -> Result:
+    """The gate's result from its last step's outcome; a red step whose log is blank writes its exit code, or the time
+    limit that killed it, to that log."""
+    if outcome.code != 0 and not outcome.log.read_bytes().strip():
+        end = (
+            f"was killed at its time limit of {timeout:g} s"
+            if outcome.code is None
+            else f"ended with exit code {outcome.code}"
+        )
+        outcome.log.write_text(f"Step {step} {end} and wrote no output.\n")
+    return Result(gate=gate.name, code=outcome.code, log=outcome.log, report=folder / SUMMARY)
+
+
 def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, settings: Settings) -> Result:
     """Run the gate's step in the sandbox from the head tree, as the workflow runs it, with no network and with the
     grader and base trees bound read only, so the step cannot rewrite the grader that grades it.
@@ -149,7 +165,7 @@ def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, s
     for producer in gate.producers:
         given, failed = _produce(producer, trees, folder, settings, context)
         if failed is not None:
-            return Result(gate=gate.name, code=failed.code, log=failed.log, report=folder / SUMMARY)
+            return _ended(gate, producer.id, failed, folder, settings.timeout)
         unwritten = f"steps.{producer.id}.outputs."
         context |= {name: "" for name in gate.reads if name.startswith(unwritten)} | given
     if not expressions.holds(gate.condition, context):
@@ -158,4 +174,4 @@ def run(gate: StaticGate, head_tree: Path, base_tree: Path, grader_tree: Path, s
         return Result(gate=gate.name, code=None, log=log, report=folder / SUMMARY, skipped=True)
     env = {name: expressions.interpolate(value, context) for name, value in gate.env}
     outcome = _sandbox(settings, trees, folder, env).run([*SHELL, gate.run], settings.timeout)
-    return Result(gate=gate.name, code=outcome.code, log=outcome.log, report=folder / SUMMARY)
+    return _ended(gate, gate.step, outcome, folder, settings.timeout)

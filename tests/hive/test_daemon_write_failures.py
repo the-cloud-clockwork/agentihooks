@@ -227,55 +227,6 @@ def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
 
 
 @pytest.mark.feature("hive-daemon-survives-refused-write")
-def test_a_keyless_direct_write_refusal_reports_its_real_key(
-    monkeypatch: pytest.MonkeyPatch,
-    member_loop: tuple[threading.Event, list[float]],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    import fakeredis
-    from redis import Redis
-    from redis.exceptions import NoPermissionError
-
-    from scripts.hive import orders
-
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    registry.register(admin, "member", "worker", [])
-    registry.beat(admin, "member", {"heartbeat_at": 1000})
-    source = fakeredis.FakeRedis(server=server, decode_responses=True)
-    denied_key = orders.Orders(source).pod("member", orders.POD)
-    original = Redis.execute_command
-
-    def execute(client: Redis, *args: Any, **kwargs: Any) -> Any:
-        if args[:2] == ("SET", denied_key):
-            raise NoPermissionError("No permissions to access a key")
-        return original(client, *args, **kwargs)
-
-    monkeypatch.setattr(Redis, "execute_command", execute)
-    redis, waiter = daemon.clients(source)
-    with pytest.raises(NoPermissionError) as denied:
-        orders.alive(redis, "member")
-    assert denied_key not in str(denied.value)
-    stop, _ = member_loop
-    waits = 0
-
-    def wait(delay: float, timeout: float) -> None:
-        nonlocal waits
-        waits += 1
-        assert not stop.is_set()
-        if waits == 4:
-            found = hive_writes.findings(admin)
-            assert len(found) == 1 and found[0].measure == 3
-            assert denied_key in " ".join(found[0].evidence)
-            raise KeyboardInterrupt
-
-    monkeypatch.setattr(daemon, "scheduled_wait", wait)
-    with pytest.raises(KeyboardInterrupt):
-        daemon.run(lambda: (redis, waiter))
-    assert denied_key in capsys.readouterr().err
-
-
-@pytest.mark.feature("hive-daemon-survives-refused-write")
 def test_a_fresh_daemon_heartbeat_clears_the_previous_daemons_failure(
     monkeypatch: pytest.MonkeyPatch, member_loop: tuple[threading.Event, list[float]]
 ) -> None:

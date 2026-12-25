@@ -26,6 +26,7 @@ from scripts.swarm import (
     capacity,
     fresh_checks,
     fresh_proof,
+    lab_start_check,
     master_critical,
     master_fallback,
     master_move,
@@ -386,7 +387,11 @@ def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_to
 
 
 @pytest.mark.feature("master-google-launch")
-def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one() -> None:
+def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "gws")
+    monkeypatch.setattr(shutil, "which", lambda name, **asked: "/usr/local/bin/gws")
     check = fresh_proof.CHECKS["master-google-launch"]
     assert check()
     with patch.object(master_services, "holder", return_value=[]):
@@ -398,6 +403,25 @@ def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_w
         assert not check()
     with patch.object(master_google, "_opened", return_value=""):
         assert not check()
+
+
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize(("found", "passed"), [("/usr/local/bin/gws", True), ("/home/worker/.local/bin/gws", False)])
+def test_the_master_google_launch_check_fails_where_a_kept_program_hides_the_wrapper(
+    monkeypatch: pytest.MonkeyPatch, found: str, passed: bool
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao gws")
+    with patch.object(shutil, "which", return_value=found):
+        assert fresh_proof.CHECKS["master-google-launch"]() is passed
+
+
+@pytest.mark.feature("master-google-launch")
+def test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao")
+    with pytest.raises(lab_start_check.CannotTell, match="declares no gws"):
+        fresh_proof.CHECKS["master-google-launch"]()
+    with patch.object(master_services, "holder", return_value=[]):
+        assert not fresh_proof.CHECKS["master-google-launch"]()
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
@@ -503,6 +527,20 @@ def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_
     with patch.object(master_claude_login, "DROPPED", dropped):
         assert not check()
     with patch.object(envs, "claude_interactive_child", side_effect=keep_the_name):
+        assert not check()
+
+
+@pytest.mark.feature("master-login-current-slot")
+def test_the_kept_slot_check_fails_once_the_slot_moves_early_or_never_moves() -> None:
+    from scripts import master_claude_login
+
+    check = fresh_proof.CHECKS["master-slot-kept"]
+    assert check()
+    with patch.object(master_claude_login, "drained", return_value=False):
+        assert not check()
+    with patch.object(master_claude_login, "drained", return_value=True):
+        assert not check()
+    with patch.object(master_claude_login, "in_order", side_effect=lambda named, now, held=None: sorted(named)):
         assert not check()
 
 
@@ -622,8 +660,8 @@ def test_the_master_count_check_fails_once_another_lane_counts_or_one_of_the_thr
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps
 
-    def in_the_turn(client: Any, text: str, body: Any, turn: Any = None) -> queue_steps.Change:
-        return queue_steps.Change(client, text, body, turn or queue.Lock())
+    def in_the_turn(client: Any, body: Any, turn: Any = None) -> queue_steps.Change:
+        return queue_steps.Change(client, body, turn or queue.Lock())
 
     check = fresh_proof.CHECKS["lab-count-outside-turn"]
     assert check()
@@ -1053,6 +1091,8 @@ def test_the_recorded_launch_check_fails_once_an_old_copy_wins_or_its_finished_s
         assert not check()
     with patch.object(execution, "_resolve", unmoved):
         assert not check()
+    with patch.object(execution, "UNLAUNCHED_STATES", ("starting",)):
+        assert not check()
 
 
 @pytest.mark.feature("agent-record-older-copy-never-wins")
@@ -1456,6 +1496,24 @@ def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_muc
         assert not check()
 
 
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much() -> None:
+    from scripts.gates import intent
+    from scripts.swarm import coverage_ruling_check, trace_plan
+
+    check = fresh_proof.CHECKS["weaken-ruling-verdict"]
+    assert check is coverage_ruling_check.weaken_ruling_verdict
+    assert check()
+    with patch.object(trace_plan, "coverage_rulings", return_value=[]):
+        assert not check()
+    with patch.object(trace_plan, "_rules", return_value=True):
+        assert not check()
+    with patch.object(intent, "_stands", return_value=True):
+        assert not check()
+    with patch.object(intent, "GATE_AREAS", ()):
+        assert not check()
+
+
 @pytest.mark.feature("herdr-native-resume")
 def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one() -> None:
     from hooks.lifecycle import herdr_resume
@@ -1475,6 +1533,26 @@ def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pan
     with patch.object(herdr_resume, "report", swarm_forgotten):
         assert not check()
     with patch.object(herdr_resume, "kick", return_value=False):
+        assert not check()
+
+
+@pytest.mark.feature("stack-starts-on-records")
+def test_the_records_default_check_fails_once_redis_is_the_default_or_back_in_the_stack(tmp_path: Path) -> None:
+    from scripts.events import config
+    from scripts.swarm import records_default_check, stack_init
+
+    check = fresh_proof.CHECKS["records-by-default"]
+    assert check is records_default_check.records_by_default
+    assert check()
+    with patch.object(config, "on_records", lambda environ: environ.get("AGENTIHOOKS_SWARM_STORE") == "records"):
+        assert not check()
+    with patch.object(config, "on_records", return_value=True):
+        assert not check()
+    with patch.object(config, "creates_store", return_value=True):
+        assert not check()
+    packaged = (stack_init.BUNDLED / "compose.yaml").read_text()
+    (tmp_path / "compose.yaml").write_text(packaged.replace("services:\n", "services:\n  redis:\n    image: redis:7\n"))
+    with patch.object(stack_init, "BUNDLED", tmp_path):
         assert not check()
 
 
@@ -2203,3 +2281,51 @@ def test_the_skill_words_check_fails_without_a_bundle_or_a_skill_text(
     (tmp_path / ".claude/skills/clean").mkdir(parents=True)
     (tmp_path / ".claude/skills/clean/SKILL.md").write_text("Land on dev at once.")
     assert check() is True
+
+
+def review_keyword_guard(bundle: Path, rule: str = "keyword") -> Path:
+    """Give the bundle a review keyword guard that refuses a command when rule holds for it."""
+    guard = bundle / ".claude/conditions/pre-bash.gh-review_keyword_guard.py"
+    guard.parent.mkdir(parents=True, exist_ok=True)
+    guard.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "payload = json.load(sys.stdin)\n"
+        "command = payload['tool_input']['command']\n"
+        "files = [path.read_text() for path in Path(payload['cwd']).glob('*.graphql') if path.name in command]\n"
+        "keyword = '[READY-FOR-REWORK]' in command + ''.join(files)\n"
+        f"sys.exit(2 if {rule} else 0)\n"
+    )
+    return guard
+
+
+@pytest.mark.feature("review-keyword-refused")
+@pytest.mark.parametrize(
+    ("rule", "expected"),
+    [
+        ("keyword", True),
+        ("keyword and 'graphql' in command", False),
+        ("keyword and 'graphql' not in command", False),
+        ("keyword and chr(92) not in command", False),
+        ("keyword and not files", False),
+        ("keyword and 'Q=' not in command", False),
+        ("True", False),
+        ("missing", False),
+    ],
+)
+def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_a_plain_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rule: str, expected: bool
+) -> None:
+    from scripts.feature_checks import review_keyword_refused
+
+    guard = review_keyword_guard(tmp_path, rule)
+    state: dict[str, Any] = {"bundle": {"path": str(tmp_path)}}
+    monkeypatch.delenv("AGENTIHOOKS_BUNDLE_PATH", raising=False)
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    check = review_keyword_refused.refused
+    assert fresh_proof.CHECKS["review-keyword-refused"] is check
+    assert check() is expected
+    guard.unlink()
+    assert check() is False
+    state.clear()
+    assert check() is False

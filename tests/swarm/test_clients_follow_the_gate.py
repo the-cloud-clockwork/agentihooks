@@ -8,7 +8,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 FOLLOWS = {
     "scripts/feature_checks/swarm_without_redis.py": "wrapped by StoreClient, over an address where no Redis is",
-    "scripts/hive/daemon.py": "wrapped by store.following",
     "scripts/swarm/hook_redis.py": "wrapped by hook_records.follow",
     "scripts/swarm/redis_budget.py": "copies a plain client only and hands one that follows the gate back as it is",
     "scripts/swarm/store.py": "wrapped by store.following",
@@ -48,7 +47,7 @@ def test_every_place_that_opens_redis_follows_the_gate_or_holds_other_data() -> 
         for path in (ROOT / folder).rglob("*.py")
         if "Redis" in path.read_text() and opens_redis(path)
     }
-    assert {name for name in found if not name.startswith("scripts/ci_lab/")} == {*FOLLOWS, *OTHER_DATA}
+    assert found == {*FOLLOWS, *OTHER_DATA}
 
 
 @pytest.mark.feature("redis-clients-follow-the-gate")

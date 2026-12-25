@@ -21,7 +21,9 @@ from scripts.events.factory import open_bus
 from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
+from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
+from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness, redis_grace, store
@@ -29,7 +31,7 @@ from scripts.swarm_ledger import ledger_link, storage
 from scripts.swarm_ledger.repository import host_entries, postgres
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 VERSIONS = "hub-versions"
 IDLE_S = 5.0
@@ -44,6 +46,7 @@ KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
 WAITING_S = 40.0
 SAVED_CHANGES = 200
+SWITCH_INTERVAL_S = 0.0005
 DETACHED_THREAD = "hub-detached"
 
 
@@ -87,6 +90,9 @@ class HubRunner:
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
+        self._cost = ThreadCost()
+        self._own_loop = threading.Event(), threading.Event()
+        self._own_loop[1].set()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
@@ -106,21 +112,47 @@ class HubRunner:
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
         self._start_detached(batch, timeout_ms)
+        self._cost.report(self._loops)
         return {**self._lanes(batch, timeout_ms), **self._drain()}
+
+    @property
+    def at_work(self) -> bool:
+        """Whether this hub holds the lease of any reactor."""
+        with self._lock:
+            return bool(self._holding)
 
     def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
         if not self._looped:
             return self._round(self._main, batch, timeout_ms)
-        ended = threading.Event()
+        ended, gone = self._own_loop = threading.Event(), threading.Event()
         served: dict[str, list[str]] = {}
-        loop = threading.Thread(target=self._serve, args=(ended, served, batch, timeout_ms))
-        loop.start()
+        loop = threading.Thread(target=self._serve_own, args=(ended, gone, served, batch, timeout_ms), daemon=True)
         try:
+            loop.start()
             passes = self._round(self._main, batch, timeout_ms)
-        finally:
             ended.set()
             loop.join()
+        finally:
+            ended.set()
         return {**passes, **served}
+
+    def _serve_own(
+        self,
+        ended: threading.Event,
+        gone: threading.Event,
+        served: dict[str, list[str]],
+        batch: int,
+        timeout_ms: int,
+    ) -> None:
+        """Serve the own loop reactors for one pass and say when the loop is gone, which an interrupted join cannot
+        tell. A loop that outlived the stop gives its leases back itself."""
+        try:
+            self._serve(ended, served, batch, timeout_ms)
+        finally:
+            gone.set()
+            if self.stopped.is_set():
+                for reactor in self._looped:
+                    self._give_back(reactor.name)
 
     def _start_detached(self, batch: int, timeout_ms: int) -> None:
         for reactor in self._detached:
@@ -193,17 +225,32 @@ class HubRunner:
         return passes
 
     def renew(self) -> None:
-        """Renew the held leases, passing over one a loop is acquiring: that acquire renews it, and a wait for a
-        stalled one would let the other leases expire. One given back since the names were read stays free."""
+        """Renew the held leases side by side, so a pass lasts as long as its slowest lease and not as long as all of
+        them in one line, and wait for them at most LEASE_RENEW_S, so a stalled one never holds back the next pass."""
         with self._lock:
             held = sorted(self._holding)
-        for name in held:
-            if self._turns[name].acquire(blocking=False):
-                try:
-                    if name in self._holding:
-                        self._acquire(name)
-                finally:
-                    self._turns[name].release()
+        renewals = [threading.Thread(target=self._renew, args=(name,), daemon=True) for name in held]
+        for renewal in renewals:
+            renewal.start()
+        deadline = monotonic() + LEASE_RENEW_S
+        for renewal in renewals:
+            renewal.join(max(0.0, deadline - monotonic()))
+
+    def _renew(self, name: str) -> None:
+        """Renew one held lease, passing over one a loop or an earlier renewal is acquiring: that acquire renews it.
+        One given back since the names were read stays free. A failure and a slow renewal name their lease."""
+        if self._turns[name].acquire(blocking=False):
+            began = monotonic()
+            try:
+                if name in self._holding:
+                    self._acquire(name)
+            except Exception:
+                print(f"hub: the renewal of lease {name} failed", file=sys.stderr)
+                traceback.print_exc()
+            finally:
+                if (took := monotonic() - began) > LEASE_RENEW_S:
+                    print(f"hub: the renewal of lease {name} took {took:.1f} seconds", file=sys.stderr)
+                self._turns[name].release()
 
     def _hold(self, name: str) -> bool:
         with self._turns[name]:
@@ -229,15 +276,20 @@ class HubRunner:
     def stop(self) -> None:
         """Stop the hub and release its singleton leases. Each detached loop gives its own back as it ends; one still
         running after a bounded join keeps its lease, which expires on its own instead of letting another replica run
-        beside it."""
+        beside it. The own loop reactors share one thread, so all their leases stay while one of them is at work."""
+        ended, gone = self._own_loop
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        ended.set()
         deadline = monotonic() + IDLE_S
         for loop in self._loops.values():
             loop.join(max(0.0, deadline - monotonic()))
+        kept = set(self._loops)
+        if not gone.wait(max(0.0, deadline - monotonic())):
+            kept |= {reactor.name for reactor in self._looped}
         for name in self._leases:
-            if name not in self._loops:
+            if name not in kept:
                 self._give_back(name)
 
     def _give_back(self, name: str) -> None:
@@ -335,14 +387,14 @@ def _run(hub: HubRunner, once: bool) -> int:
             outage.ended()
 
 
-def _issued_credential(holder: str) -> tuple["Redis", str] | None:
+def _issued_credential(holder: str) -> tuple["StoreClient", str] | None:
     if not ledger_link.remote():
         return None
     redis = store.redis_client()
     return redis, auth.issue_service(redis, f"hub-{holder}")
 
 
-def _renew_forever(redis: "Redis", credential: str) -> None:
+def _renew_forever(redis: "StoreClient", credential: str) -> None:
     while True:
         try:
             scheduled_wait(KEEP_S)
@@ -357,7 +409,7 @@ def _renew_forever(redis: "Redis", credential: str) -> None:
             traceback.print_exc()
 
 
-def _renewal(redis: "Redis", credential: str) -> threading.Thread:
+def _renewal(redis: "StoreClient", credential: str) -> threading.Thread:
     thread = threading.Thread(target=_renew_forever, args=(redis, credential), daemon=True)
     thread.start()
     return thread
@@ -368,6 +420,14 @@ def _renew_leases(hub: HubRunner) -> None:
         hub.renew()
     except Exception:
         print("hub: reactor lease renewal failed", file=sys.stderr)
+        traceback.print_exc()
+
+
+def _settle_claims(hub: HubRunner, free: FreeHub) -> None:
+    try:
+        free.settle(hub.at_work)
+    except Exception:
+        print("hub: the free hub is not known", file=sys.stderr)
         traceback.print_exc()
 
 
@@ -389,6 +449,7 @@ def main(argv: list[str]) -> int:
             file=sys.stderr,
         )
         return 2
+    sys.setswitchinterval(SWITCH_INTERVAL_S)
     holder = os.environ.get("HOSTNAME") or socket.gethostname()
     issued = _issued_credential(holder)
     if issued:
@@ -405,7 +466,8 @@ def main(argv: list[str]) -> int:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
         counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
-    slots.serve(bus, admitter=admission)
+    free = None if args.once or config.backend == "memory" else FreeHub(bus, holder, LEASE_TTL_MS)
+    slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
     if serving:
@@ -415,12 +477,9 @@ def main(argv: list[str]) -> int:
         lab_records.provision(bus, config.replicas)
     hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
-    if keeper is not None:
-        keeper.start()
-    if copier is not None:
-        copier.start()
-    if counter is not None:
-        counter.start()
+    settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
+    for beside in filter(None, (keeper, settler, copier, counter)):
+        beside.start()
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
@@ -433,6 +492,6 @@ def main(argv: list[str]) -> int:
         bus.close()
         signal.signal(signal.SIGTERM, previous)
         signal.signal(signal.SIGINT, interrupted)
-        for reader in filter(None, (copier, counter)):
+        for reader in filter(None, (copier, counter, settler)):
             with suppress(RuntimeError):
                 reader.close()

@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grades-route-head-read",
   "behaviour": "A grades request for one commit reads only that commit's grade documents, however many live grades of other commits the lab holds. A set per commit names its live runs: a grade joins it in the transaction that makes it live and leaves it with the live set, and the service indexes the live grades stored before the set existed before its grades route answers.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler.grades_of, scheduler.listen and scripts.ci_lab.service.Routes over fakeredis with a recorder of grade reads",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.grades_of, scheduler.listen and scripts.ci_lab.service.Routes over the store double with a recorder of grade reads",
   "tests": [
     "tests/ci_lab/test_scheduler_grades_head_index.py::test_a_grades_request_for_one_commit_reads_no_live_grade_of_another_commit",
     "tests/ci_lab/test_scheduler_grades_head_index.py::test_the_head_index_holds_exactly_the_live_runs_of_its_head_after_close_forget_and_retire",

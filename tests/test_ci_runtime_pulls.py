@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = [
     (script, missing)
     for script in ("compose-hive-smoke", "swarm-smoke", "hive-launch-smoke")
-    for missing in ("", "redis", "swarm")
+    for missing in ("", "redis" if script == "hive-launch-smoke" else "nats", "swarm")
     if script != "hive-launch-smoke" or missing != "swarm"
 ]
 
@@ -83,11 +83,11 @@ fi
         assert "runtime images ready for startup" in result.stdout, result.stderr
         assert len(starts) == 1
         pulls = [call for call in calls if " pull " in f" {call} "]
-        assert len(pulls) == {"compose-hive-smoke": 4, "swarm-smoke": 4, "hive-launch-smoke": 2}[script]
+        assert len(pulls) == {"compose-hive-smoke": 3, "swarm-smoke": 3, "hive-launch-smoke": 2}[script]
         assert all("@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
             assert any("nginx:1.27-alpine@sha256:runtime" in call for call in pulls)
-        assert any("redis:7@sha256:runtime" in call for call in pulls)
+        assert any("redis:7@sha256:runtime" in call for call in pulls) is (script == "hive-launch-smoke")
         if script != "hive-launch-smoke":
             assert any("nats:2.15.1-alpine@sha256:runtime" in call for call in pulls)
         if script != "hive-launch-smoke":
@@ -646,7 +646,7 @@ def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():
 def test_hive_join_pulls_its_images_through_the_bounded_pull_before_starting_them():
     script = (ROOT / "scripts/packaging/hive-join-smoke.sh").read_text()
     build = script.index('docker build --progress=plain -t "$image" .')
-    for image in {"mirror.gcr.io/library/redis:7-alpine", *dockerfile_bases()}:
+    for image in {"mirror.gcr.io/library/nats:2.15.1-alpine", *dockerfile_bases()}:
         pull = f"bash scripts/packaging/pull-runtime-image.sh {image}\n"
         assert pull in script
         assert script.index(pull) < build

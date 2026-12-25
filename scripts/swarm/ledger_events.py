@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from typing import Any
 
@@ -114,6 +114,7 @@ class PullRequest:
     started: bool = False
     fallback: str = ""
     head_red: bool = False
+    declared_gate: str = ""
 
 
 def iso_ms(text):
@@ -457,12 +458,14 @@ def _view_resource(
         raw["commits"] = commits
         raw["statusCheckRollup"] = [check for check in checks if check]
         raw["checkSuites"] = [suite for suite in suites if suite]
-        if required_checks is not None:
+        own_gate = required_checks is not None and not required_checks and declares_gate(commit.get("file"))
+        if required_checks is not None and not own_gate:
             return _required_pull_request(raw, required_checks)
         files = _gate_files(commit.get("file")) if gate_workflows is None else gate_workflows
         raw["gated"] = gated if gated is not None else declares_gate(commit.get("file"))
         raw["gate_workflows"] = [name for name in files if name]
-        return pull_request(raw)
+        pull = pull_request(raw)
+        return replace(pull, declared_gate=GATE) if own_gate else pull
     except (ValueError, KeyError, TypeError):
         return None
 

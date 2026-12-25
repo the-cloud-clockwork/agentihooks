@@ -839,7 +839,7 @@ def test_the_proven_image_skips_the_artifact_round_trip():
     assert all("image.tar" not in str(step) for job in hive_jobs().values() for step in job["steps"])
 
 
-def test_kind_proof_warms_redis_without_downloading_the_worker_base_twice() -> None:
+def test_kind_proof_warms_nats_without_downloading_the_worker_base_twice() -> None:
     lines = PROOF.read_text().splitlines()
     start = lines.index("{")
     assert lines[start + 1].startswith('  kind create cluster --name "$cluster"')
@@ -854,7 +854,7 @@ def test_kind_proof_warms_redis_without_downloading_the_worker_base_twice() -> N
         '  printf \'[host."http://%s:5000"]\\n\' "$cluster-registry" | docker exec -i "$cluster-control-plane" cp /dev/stdin /etc/containerd/certs.d/localhost:5001/hosts.toml',
     ]
     assert lines[start + 5 : start + 8] == [
-        "  for warm in mirror.gcr.io/library/redis:7-alpine; do",
+        "  for warm in mirror.gcr.io/library/nats:2.15.1-alpine; do",
         '    docker exec "$cluster-control-plane" crictl pull "$warm" || echo "the node could not pre-pull $warm; the proof loads or pulls it later"',
         "  done",
     ]
@@ -913,12 +913,13 @@ def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():
     assert "        if registry.show(store.redis, os.environ['HIVE'])['draining'] == 'yes':" in lines
 
 
-def test_kind_proof_sets_up_redis_and_tls_while_the_cluster_starts_and_posts_the_order_before_registration():
+def test_kind_proof_sets_up_nats_and_tls_while_the_cluster_starts_and_posts_the_order_before_registration() -> None:
     text = PROOF.read_text()
     cluster = text[: text.index('} > "$out/cluster.log" 2>&1 &')]
     assert "kubectl create secret generic hive-tls" in cluster
-    assert "  name: hive-redis\n" in cluster.split("kubectl apply -f - <<'EOF'\n")[1]
-    assert text.count("  name: hive-redis\n") == 2
+    assert "  name: hive-nats\n" in cluster.split("kubectl apply -f - <<'EOF'\n")[1]
+    assert text.count("  name: hive-nats\n") == 2
+    assert "redis:" not in text
     proof = text[text.index("prove_worker() {") :]
     assert proof.index("orders.command(hive, order)\n") < proof.index("    record = registry.show(redis, hive)")
 

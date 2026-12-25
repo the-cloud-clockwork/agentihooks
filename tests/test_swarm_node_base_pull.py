@@ -273,6 +273,8 @@ def test_dev_copies_the_locked_base_whenever_the_lock_changes():
                 "docker/swarm-node/versions.lock",
                 "docker/swarm-node/base-copy.sh",
                 "docker/swarm-node/copy-base.sh",
+                "docker/swarm-node/copy-tools.sh",
+                "scripts/packaging/herdr.json",
                 ".github/workflows/swarm-node-base.yml",
                 ".github/jobs/swarm-node-base/**",
             ],

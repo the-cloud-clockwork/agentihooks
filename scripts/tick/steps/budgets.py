@@ -87,8 +87,6 @@ FLOORS: dict[str, Timing] = {
     "dev red reopen": Timing(LIGHT_S, CRITICAL_S),
     "prerequisite reopen": Timing(LIGHT_S, CRITICAL_S),
     "promotion refresh": Timing(LIGHT_S, CRITICAL_S),
-    "release alert": Timing(LIGHT_S, CRITICAL_S),
-    "fleet red notice": Timing(30.0, CRITICAL_S),
     "quota notice": Timing(LIGHT_S, CRITICAL_S),
     "lost runner": Timing(LIGHT_S, CRITICAL_S),
     "time left": Timing(LIGHT_S, CRITICAL_S),

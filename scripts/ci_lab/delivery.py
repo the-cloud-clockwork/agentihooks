@@ -147,19 +147,31 @@ def authoritative(grader_root: Path) -> tuple[str, ...]:
     return _eligible(grader_root, lab(grader_root)["authoritative"])
 
 
-def cutover(grader_root: Path, environ: Mapping[str, str]) -> list[str]:
-    """Return the gates Actions skips: the authoritative gates, or none while the lab is switched off."""
-    if environ.get(LAB_OFF) == "true":
+def _switched(grader_root: Path, environ: Mapping[str, str], listed: Callable[[], Sequence[str]]) -> list[str]:
+    """Return the listed gates the off switch leaves to the lab: every one while it is empty or false, and those it does
+    not name while it is a comma separated list of jobs. Any other value, true or a list with a name no workflow job
+    has, leaves none and reads no list, so a misspelled name never gives the lab a gate."""
+    value = environ.get(LAB_OFF, "").strip()
+    off = frozenset[str]() if value in ("", "false") else frozenset(name.strip() for name in value.split(","))
+    if value == "true" or off - gates(grader_root):
         return []
-    return list(authoritative(grader_root))
+    return [gate for gate in listed() if gate not in off]
+
+
+def cutover(grader_root: Path, environ: Mapping[str, str]) -> list[str]:
+    """Return the gates Actions skips: the authoritative gates the off switch leaves to the lab."""
+    return _switched(grader_root, environ, lambda: authoritative(grader_root))
 
 
 def queue_cutover(grader_root: Path, environ: Mapping[str, str]) -> list[str]:
-    """Return the gates the lab is to grade on merge groups: lab.queue.authoritative of the grader copy, or none while
-    the lab is switched off."""
-    if environ.get(LAB_OFF) == "true":
-        return []
-    return list(_eligible(grader_root, lab(grader_root).get("queue", {}).get("authoritative", [])))
+    """Return the gates the lab is to grade on merge groups: lab.queue.authoritative of the grader copy, less those the
+    off switch hands back."""
+
+    def listed() -> tuple[str, ...]:
+        """Return the merge group gates without excluded calling jobs."""
+        return _eligible(grader_root, lab(grader_root).get("queue", {}).get("authoritative", []))
+
+    return _switched(grader_root, environ, listed)
 
 
 def runtime(document: Mapping[str, object]) -> Mapping[str, object]:

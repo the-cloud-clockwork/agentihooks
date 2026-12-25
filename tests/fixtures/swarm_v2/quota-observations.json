@@ -9,7 +9,7 @@
     "observed_ms": 240000,
     "provider_status": "allowed_warning",
     "five_used": 100.0,
-    "week_used": 62.0,
+    "week_used": 100.0,
     "five_reset": 18000,
     "week_reset": 600000
   },

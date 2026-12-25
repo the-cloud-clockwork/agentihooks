@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from scripts.ci_lab import lab_records, scheduler
+from scripts.ci_lab import contract, lab_records, scheduler
 
 BUILDS = 3
 LEAVES_OUT = "the offer prune round trip of each build"
@@ -126,6 +126,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--builds", type=int, default=BUILDS)
     args = parser.parse_args(argv)
+    if contract.store_missing(environ):
+        return 1
     client = lab_records.opened(environ)
     now_ms = scheduler._now_ms()  # pyright: ignore[reportPrivateUsage]
     print(json.dumps(measure(measured_scheduler(client), args.builds, now_ms, time.process_time, time.perf_counter)))

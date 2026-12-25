@@ -1,0 +1,10 @@
+{
+  "id": "hub-thread-switch-interval",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A hub shortens Python's thread switch interval to half a millisecond before it answers claims, so a claim that comes back from one of its many short waits does not wait five milliseconds for each busy loop beside it.",
+  "seam": "scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_hub_shortens_the_thread_switch_interval_before_it_answers_claims"
+  ]
+}

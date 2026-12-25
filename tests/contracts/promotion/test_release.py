@@ -106,6 +106,151 @@ def test_release_notes_assemble_every_fragment_added_since_the_previous_tag(tmp_
     assert _notes(repo, "1.0.2") == ""
 
 
+@pytest.mark.feature("release-notes-fit-github-limit")
+@pytest.mark.parametrize("graded", ["dev", "absent"])
+def test_notes_over_the_github_limit_keep_the_newest_entries_whole_and_count_the_rest(
+    tmp_path: Path, graded: str
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, {"changelog.d/old.md": "### Fixed\n\n- released before\n"}, "old")
+    _git(repo, "tag", "v1.0.0")
+    _git(repo, "branch", "released")
+    headings = {"b-oldest": "Changed", "c-middle": "Added", "z-newest": "Fixed"}
+    entries = {name: f"- {name} {name[0] * 50_000}\nwrapped end of {name}\n" for name in headings}
+    for name, heading in headings.items():
+        _commit(repo, {f"changelog.d/{name}.md": f"### {heading}\n\n- small {name}\n{entries[name]}"}, name)
+    dev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    _git(repo, "checkout", "-q", "released")
+    _git(repo, "read-tree", "-u", "--reset", dev)
+    _git(repo, "commit", "-qm", f"Promote\n\nGraded dev revision: {dev if graded == 'dev' else 'f' * 40}")
+
+    notes = _notes(repo, "1.0.1")
+
+    dropped = "c-middle" if graded == "dev" else "z-newest"
+    body = "".join(
+        f"### {headings[name]}\n\n- small {name}\n{'' if name == dropped else entries[name]}\n"
+        for name in ("c-middle", "b-oldest", "z-newest")
+    )
+    assert len(notes) <= 120_000
+    assert notes == (
+        f"## Changelog\n\n{body}"
+        "1 older entry was left out to fit the size GitHub accepts; "
+        "[every entry of this release](https://github.com/the-cloud-clockwork/agentihooks/compare/v1.0.0...v1.0.1)"
+        " stands in the changelog.d folder.\n"
+    )
+
+
+@pytest.mark.feature("release-notes-fit-github-limit")
+def test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, {"changelog.d/old.md": "### Fixed\n\n- released before\n"}, "old")
+    _git(repo, "tag", "v1.0.0")
+    files = {f"changelog.d/f-{number:03}.md": f"### Fixed\n\n- entry {'x' * 300}\n" for number in range(600)}
+    _commit(repo, files, "six hundred")
+
+    notes = _notes(repo, "1.0.1")
+
+    kept = notes.count("- entry ")
+    assert 0 < kept < 600
+    assert len(notes) <= 120_000
+    assert f"\n{600 - kept} older entries were left out " in notes
+
+
+@pytest.mark.feature("release-notes-fit-github-limit")
+@pytest.mark.parametrize(
+    "fault", ["", "125_000|900_000", "{left} older|some older", "BODY_LIMIT - GENERATED_ROOM|5_000"]
+)
+def test_the_registered_check_fails_once_large_notes_are_not_cut_or_do_not_count_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import release_notes_cut
+    from scripts.swarm import fresh_proof
+
+    old, _, new = fault.partition("|")
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "__init__.py").touch()
+    for name in ("ci_release.sh", "ci_release_notes.py"):
+        source = (ROOT / "scripts" / name).read_text()
+        (scripts / name).write_text(source.replace(old, new) if fault else source)
+    monkeypatch.setattr(release_notes_cut, "SCRIPT", scripts / "ci_release.sh")
+
+    assert fresh_proof.CHECKS["release-notes-cut"]() is not bool(fault)
+
+
+@pytest.mark.feature("promotion-names-unpublished-tag")
+@pytest.mark.parametrize(
+    ("releases", "warning"),
+    [
+        ("v1.0.2\nv1.0.0\n", "::warning title=Tag without a release::v1.0.1 of main has no GitHub release\n"),
+        ("v1.0.2\nv1.0.1\nv1.0.0\n", ""),
+        (None, "::warning title=Tag without a release::the GitHub releases could not be read\n"),
+        ("no tags", "::warning title=Tag without a release::the tags of main could not be read\n"),
+    ],
+    ids=["unpublished", "all-published", "unreadable", "unreadable-tags"],
+)
+def test_the_release_step_warns_about_an_earlier_tag_of_main_without_a_release(
+    tmp_path: Path, releases: str | None, warning: str
+) -> None:
+    steps = yaml.safe_load((ROOT / ".github/workflows/promote.yml").read_text())["jobs"]["promote"]["steps"]
+    step = next(step for step in steps if step.get("name") == "Create the release with generated notes")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    for tag in ("v1.0.0", "v1.0.1", "v1.0.2-rc1", "v1.0.3"):
+        _commit(repo, {"file": tag}, tag)
+        _git(repo, "tag", tag)
+    _git(repo, "checkout", "-q", "-b", "side", "v1.0.0")
+    _commit(repo, {"file": "side"}, "side")
+    _git(repo, "tag", "v0.9.9")
+    _git(repo, "checkout", "-q", "main")
+    (repo / "scripts").symlink_to(ROOT / "scripts")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    listed = tmp_path / "releases"
+    if releases is not None:
+        listed.write_text(releases)
+    gh = tools / "gh"
+    gh.write_text(
+        "#!/bin/bash\nset -euo pipefail\n"
+        'case "$1 $2" in\n'
+        '  "release list") cat "$RELEASES" ;;\n'
+        '  "release view") exit 1 ;;\n'
+        '  "release create") echo "created $3" >> "$CALLS" ;;\n'
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    if releases == "no tags":
+        git = tools / "git"
+        git.write_text('#!/bin/bash\n[[ "$1 $2" != "tag --merged" ]] || exit 1\nPATH="${PATH#*:}"\nexec git "$@"\n')
+        git.chmod(0o755)
+    calls = tmp_path / "calls"
+    result = subprocess.run(
+        ["/bin/bash", "-eo", "pipefail", "-c", step["run"]],
+        cwd=repo,
+        env={
+            **os.environ,
+            **_GIT_ENV,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "RELEASES": str(listed),
+            "CALLS": str(calls),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REPOSITORY": "the-cloud-clockwork/agentihooks",
+            "RELEASE_SHA": "main",
+            "NEXT": "1.0.3",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == warning
+    assert calls.read_text() == "created v1.0.3\n"
+
+
 @pytest.mark.parametrize("api_status", [0, 1])
 def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, api_status):
     step = next(

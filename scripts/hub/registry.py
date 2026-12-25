@@ -87,8 +87,8 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     grants = MasterGrants(bus, minter(os.environ), clock=clock)
     return Registry(
         REACTORS,
-        own_loop=WaitEnds(clock=clock).reactors(),
         detached=[
+            *WaitEnds(clock=clock).reactors(),
             Timers(bus, clock).reactor(),
             inbox.reactor(),
             inbox.expiry_reactor(),

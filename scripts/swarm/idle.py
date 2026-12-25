@@ -68,6 +68,30 @@ def last_answer(redis: Any, slug: str, name: str) -> int | None:
     return int(raw) if raw else None
 
 
+def wrote(redis: Any, slug: str, name: str, at: int) -> None:
+    """Record when text he has not sent was last seen in the input line of ``name``."""
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "unsent", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def last_unsent(redis: Any, slug: str, name: str) -> int | None:
+    name, prefix = _resolved(redis, slug, name)
+    raw = redis.get(key(slug, "unsent", name, prefix))
+    return int(raw) if raw else None
+
+
+def phoned(redis: Any, slug: str, name: str, at: int) -> None:
+    """Record when he last typed to ``name`` while its session ran with Remote Control."""
+    name, prefix = _resolved(redis, slug, name)
+    redis.set(key(slug, "phone", name, prefix), at, ex=BEAT_TTL_S)
+
+
+def last_phone(redis: Any, slug: str, name: str) -> int | None:
+    name, prefix = _resolved(redis, slug, name)
+    raw = redis.get(key(slug, "phone", name, prefix))
+    return int(raw) if raw else None
+
+
 def said(text: str | None) -> Word:
     """A kept word as its time and what it was; no word when there is none or it cannot be read."""
     at, _, word = (text or "").partition(" ")
@@ -182,10 +206,13 @@ def last_prompts(redis: Any, slug: str, names: list[str]) -> dict[str, int | Non
     return {name: int(raw) if raw else None for name, raw in _raws(redis, slug, "prompt", names).items()}
 
 
-def waited(redis, slug, name):
-    name, prefix = _resolved(redis, slug, name)
-    raw = redis.get(key(slug, "waited", name, prefix))
-    return int(raw) if raw else 0
+def waited(redis: Any, slug: str, name: str) -> int:
+    return waited_each(redis, slug, [name])[name]
+
+
+def waited_each(redis: Any, slug: str, names: list[str]) -> dict[str, int]:
+    """When the last wait of each of ``names`` ended, 0 for none, read together as ``waits`` reads waits."""
+    return {name: int(raw) if raw else 0 for name, raw in _raws(redis, slug, "waited", names).items()}
 
 
 def woke(redis, slug, name):

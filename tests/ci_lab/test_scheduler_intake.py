@@ -1,5 +1,5 @@
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -8,7 +8,9 @@ import pytest
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.webhooks import HeadEvent, envelope
 from scripts.events import bus
-from tests.ci_lab.test_scheduler import Delivery
+from scripts.events.envelope import Envelope
+from tests.ci_lab.test_scheduler import ACTOR, BASE, HEAD_A, REPO, Consumer, Delivery, Run, plan, unit
+from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler_shadow import completed_check
 
 
@@ -46,7 +48,9 @@ def test_one_intake_drains_a_backlog_larger_than_the_default_batch(monkeypatch: 
     pages = Pages([*deliveries])
     clock(monkeypatch, pages)
 
-    heads = scheduler.BusInbox(pages).heads()
+    inbox = scheduler.BusInbox(pages)
+    heads = inbox.heads()
+    inbox.confirm()
 
     assert [item.event.head for item in heads] == [f"{number:040x}" for number in range(101)]
     assert pages.asked == [(50, 100)] * 3
@@ -72,7 +76,9 @@ def test_a_full_completed_check_batch_does_not_hide_the_head_in_the_next_batch(m
     clock(monkeypatch, pages)
     seen: list[Mapping[str, Any]] = []
 
-    heads = scheduler.BusInbox(pages, batch=2, observe=seen.append).heads()
+    inbox = scheduler.BusInbox(pages, batch=2, observe=seen.append)
+    heads = inbox.heads()
+    inbox.confirm()
 
     assert [item.event.head for item in heads] == [last.event.data["head"]]
     assert seen == [delivery.event.data for delivery in checks]
@@ -91,11 +97,30 @@ def test_intake_stops_at_its_deadline_and_the_next_call_reads_the_remaining_head
     inbox = scheduler.BusInbox(pages, batch=2)
 
     first = inbox.heads()
+    inbox.confirm()
 
     assert [item.event.head for item in first] == [f"{number:040x}" for number in range(count)]
     assert [delivery.acked for delivery in deliveries] == [number < count for number in range(5)]
     pages.step = 1.0
     assert [item.event.head for item in inbox.heads()] == [f"{number:040x}" for number in range(count, 5)]
+
+
+@pytest.mark.feature("lab-intake-drain")
+def test_a_rerequest_the_bus_delivers_twice_is_graded_once_and_a_later_rerequest_is_graded_again(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    asked = replace(envelope(HeadEvent("check_run", REPO, HEAD_A, BASE, ACTOR, "rerequested")), time=5000)
+
+    def deliver(event: Envelope, at: int) -> set[str]:
+        run.lab.inbox.pending.extend(scheduler.BusInbox(Consumer([Delivery(event)])).heads())
+        run.tick(at)
+        return {grade.run for grade in run.grades()}
+
+    once = deliver(asked, 1000)
+    assert len(once) == 1
+    assert deliver(asked, 1100) == once
+    assert len(deliver(replace(asked, time=6000), 1200)) == 2
 
 
 @pytest.mark.feature("lab-intake-drain")

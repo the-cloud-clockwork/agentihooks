@@ -22,9 +22,7 @@ class _Server:
 
 
 def _args() -> argparse.Namespace:
-    return argparse.Namespace(
-        tls_cert=None, tls_key=None, redis_url="rediss://hive@redis:6379", host="127.0.0.1", port=8770
-    )
+    return argparse.Namespace(tls_cert=None, tls_key=None, host="127.0.0.1", port=8770)
 
 
 def _world(monkeypatch: pytest.MonkeyPatch, refusals: int) -> tuple[list[float], _Server]:

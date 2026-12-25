@@ -112,7 +112,7 @@ def test_the_hook_client_uses_short_timeouts(fake: Any, built: list[dict[str, An
 
 
 @pytest.mark.feature("hook-redis-reuse")
-def test_a_refused_password_takes_the_store_hive_recovery_with_the_same_environment(
+def test_a_refused_password_is_kept_for_the_process(
     monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]]
 ) -> None:
     import redis
@@ -123,34 +123,13 @@ def test_a_refused_password_takes_the_store_hive_recovery_with_the_same_environm
         def ping(self) -> None:
             raise redis.AuthenticationError("WRONGPASS")
 
-    recovered, seen = object(), []
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **kwargs: Refused())
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ: seen.append(environ) or recovered)
-    env = dict(ENV)
-    assert hook_redis.client(env) is recovered
-    assert seen == [env] and seen[0] is env
+    def from_url(url: str, **kwargs: Any) -> Refused:
+        built.append({"url": url, **kwargs})
+        return Refused()
 
-
-@pytest.mark.feature("hook-redis-reuse")
-def test_a_failed_hive_recovery_is_kept_for_the_process(
-    monkeypatch: pytest.MonkeyPatch, built: list[dict[str, Any]]
-) -> None:
-    import redis
-
-    class Refused:
-        """A Redis client whose password the server refuses."""
-
-        def ping(self) -> None:
-            raise redis.AuthenticationError("WRONGPASS")
-
-    def unrecovered(environ: Any) -> Any:
-        built.append({})
-        raise redis.ConnectionError("hive refresh failed")
-
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **kwargs: Refused())
-    monkeypatch.setattr("scripts.swarm.store.redis_client", unrecovered)
+    monkeypatch.setattr(redis.Redis, "from_url", from_url)
     for _ in range(2):
-        with pytest.raises(redis.ConnectionError):
+        with pytest.raises(redis.AuthenticationError):
             hook_redis.client(dict(ENV))
     assert len(built) == 1
 

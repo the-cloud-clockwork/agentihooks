@@ -1373,31 +1373,6 @@ def test_a_late_kept_admission_launches_on_the_hives_next_ask_after_a_reap_judge
     assert asks == ["admit", "admit", "launched"]
 
 
-@pytest.mark.feature("events-admission-saved-fleet-red-listing")
-def test_an_admission_of_a_task_with_a_pull_request_answers_inside_the_wait_while_a_live_listing_is_slow(
-    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import fleet_red, readiness
-
-    now = [7_000]
-
-    def slow(repo: str) -> list[object]:
-        now[0] += 22_000
-        return []
-
-    monkeypatch.setattr(fleet_red, "read", slow)
-    rig.rows["t2"]["pr_url"] = "https://github.com/o/r/pull/1"
-    rig.ledger.metadata = lambda slug: {"_meta": {"rev": 1}}
-    rig.ledger.state = lambda slug: doc(list(rig.rows.values()))
-    source = readiness.Source(rig.store, rig.ledger)
-    admitter = admission.Admission(rig.store, rig.ledger, source, clock=lambda: now[0])
-
-    admitted = admitter.admit(SLUG, ask(task="t2", lane="ci"))
-
-    assert admitted is not None and admitted["task"]["seat"] == "ci-1@sw"
-    assert now == [7_000]
-
-
 def timed_lines(printed: str) -> list[str]:
     """The printed lines without the store requests a claim line names after its timings."""
     return [line.partition(" requests ")[0] for line in printed.splitlines()]
@@ -1976,6 +1951,34 @@ def test_two_hub_pods_on_one_store_never_admit_a_hive_past_its_max_agents(
     assert rig.store.claimant(SLUG, "t2") is None
     assert other.admit(SLUG, ask(task="t2", lane="ci")) == {"held": "2 of 2 agents on the hive"}
     assert rig.store.redis.get(f"{registry.key('hive-a')}:admitting") is None
+
+
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
+@pytest.mark.parametrize("outside, held", [(8, True), (7, False)])
+def test_the_hub_counts_every_session_on_the_workstation_against_its_limit(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, held: bool
+) -> None:
+    from scripts.hive import headroom, registry
+    from scripts.swarm import lease, readiness
+    from scripts.swarm.store import AgentRecord
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, readiness.ROOT, {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, readiness.ROOT, ["max-agents=20"])
+    names = []
+    for number in range(12):
+        name = rig.store.next_name(SLUG, "ci")
+        record = AgentRecord(name, "ci", "t2", seat=f"ci-{number + 1}@{SLUG}", started_at=1, hive=readiness.ROOT)
+        rig.store.start_execution(SLUG, record)
+        names.append(name)
+    names += [f"hand started {number}" for number in range(outside)]
+    reading = {"measured_at": lease.now_ms(rig.store), "sessions": {"claude": names}}
+    rig.store.redis.set(headroom.key(readiness.ROOT), json.dumps(reading))
+
+    admitted = rig.admitter.admit(SLUG, ask(hive=readiness.ROOT))
+
+    assert admitted is not None
+    assert admitted.get("held") == ("20 of 20 agents on the hive" if held else None)
 
 
 @pytest.mark.feature("hub-admission-hive-max-agents")

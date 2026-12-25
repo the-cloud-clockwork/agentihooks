@@ -11,6 +11,8 @@
     "tests/swarm/test_controller_start_store.py::test_the_health_path_answers_while_a_real_service_start_waits_for_the_store",
     "tests/swarm/test_controller_start_store.py::test_a_starting_controller_answers_the_live_probe_and_refuses_the_rest",
     "tests/swarm/test_controller_start_store.py::test_the_live_probe_is_answered_while_the_proof_swarms_are_read",
-    "tests/test_controller_slow_start_check.py::test_the_slow_start_check_needs_a_bounded_retry"
+    "tests/test_controller_slow_start_check.py::test_the_slow_start_check_needs_a_bounded_retry",
+    "tests/test_controller_slow_start_check.py::test_the_slow_start_check_ends_a_start_that_retries_without_end",
+    "tests/test_controller_slow_start_check.py::test_a_lost_lead_fails_the_slow_start_check_and_leaves_its_process_alive"
   ]
 }

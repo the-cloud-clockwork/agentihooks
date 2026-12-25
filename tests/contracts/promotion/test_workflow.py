@@ -22,7 +22,7 @@ NON_GATING: dict[str, str] = {
     "coverage-stability.yml": "compares the measured lines of the newest dev commit's finished runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
     "dev-push.yml": "runs the short set, publishes the dev images and starts the gate, which grades the full suite",
-    "pages.yml": "rebuilds and republishes the docs site and the dev log page it carries",
+    "pages.yml": "republishes the docs site and its dev log page, which grade no code and ship in no release",
     "runner-reachability.yml": "probes from each public runner pool that protected endpoints refuse it",
     "swarm-dev-images.yml": "publishes the newest green dev image pair as one dev chart",
     "swarm-node-base.yml": "copies the locked worker base into the org registry",
@@ -182,10 +182,15 @@ def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> No
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
     grade = jobs["launch-hotfix"]
     assert grade["name"] == "Launch hotfix grade"
-    assert set(grade["needs"]) == {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
-    assert enabled(grade["if"], "workflow_dispatch", {})
+    suite = {"select", "split", "unit", "unit-lost", "unit-rerun", "shard-check", "test-count"}
+    assert set(grade["needs"]) == suite | {"admission"}
+    needs = _graded_needs(grade)
+    needs["unit"].result = "failure"
+    assert enabled(grade["if"], "workflow_dispatch", needs)
     for event in ("pull_request", "merge_group", "push"):
-        assert not enabled(grade["if"], event, {})
+        assert not enabled(grade["if"], event, needs)
+    needs["admission"].result = "failure"
+    assert not enabled(grade["if"], "workflow_dispatch", needs)
     assert "launch-hotfix" not in jobs["gate-required"]["needs"]
     assert grade["permissions"] == {"contents": "read"}
     token = next(step for step in grade["steps"] if step.get("id") == "app-token")["with"]
@@ -196,7 +201,11 @@ def test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes() -> No
     step, confirm = grade["steps"][-2:]
     assert step["id"] == "grade"
     assert step["run"].startswith("python -m scripts.ci_launch_hotfix ")
-    assert step["env"] == {"NEEDS": "${{ toJSON(needs) }}", "GH_TOKEN": "${{ steps.app-token.outputs.token }}"}
+    assert step["env"] == {
+        "NEEDS": "${{ toJSON(needs) }}",
+        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
+        "GRADED": "${{ github.event.inputs.head || github.sha }}",
+    }
     assert confirm["name"] == "Confirm the launch hotfix route"
     assert confirm["if"] == "steps.grade.outputs.promote == 'true'"
     script = (ROOT / ".github/scripts/promote.cjs").read_text()

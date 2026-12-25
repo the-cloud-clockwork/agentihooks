@@ -118,10 +118,10 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
 | Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/inbox/records_move.py`, `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
 | Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 29 | 4658 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
-| Hub service | Runs the reactors, their leases, timers and the reconciler | 10 | 1440 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
+| Hub service | Runs the reactors, their leases, timers and the reconciler | 11 | 1490 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
 | Hub pull request events and waits | Takes GitHub webhooks and ends waits on checks and merges | 4 | 814 | `scripts/hub/registry.py`, `scripts/ci_lab/culprit.py`, `scripts/cli_delegates.py` and 2 more | Prometheus, 7 days: `hub-pulls` 5633 deliveries, `hub-wait-ends-checks` 14, 93 webhook pods | works |
-| Hive service and headroom | The process on each hive: heartbeat, headroom, reports and settings | 27 | 3873 | `scripts/hive/cli.py`, `scripts/hive/launch.py`, `scripts/hive/remove.py` and 80 more | `hive list`, 23 December: every live hive with a heartbeat under 16 seconds old; `hive.scope.readings` 9087 runs | works |
+| Hive service and headroom | The process on each hive: heartbeat, headroom, reports and settings | 28 | 4031 | `scripts/hive/cli.py`, `scripts/hive/launch.py`, `scripts/hive/remove.py` and 80 more | `hive list`, 23 December: every live hive with a heartbeat under 16 seconds old; `hive.scope.readings` 9087 runs | works |
 | Hive launches and execution events | Places a launch on a hive, starts it there and reports or stops it | 16 | 4394 | `scripts/hub/admission.py`, `scripts/swarm/controller.py`, `scripts/hive/daemon.py` and 56 more | `swarm launches`, 23 December: eight lane agents started on two hives; three `execution-stop` consumers with 241 deliveries in 7 days | works |
 | Hive join checks | Checks that a session on a hive has its home, brain and tools | 4 | 619 | `hooks/context/hive_join.py`, `scripts/hive/cli.py`, `scripts/hive/daemon.py` and 11 more | `hive list`, 23 December: twelve agents joined complete with no miss | works |
 | Hive command line and credentials | Lists hives, mints members and signs their NATS and Redis logins | 18 | 4417 | `scripts/hive/create.py`, `scripts/hive/member_swarms.py`, `scripts/hive/remove.py` and 45 more | `hive list` answered on 23 December; 6634 writes to the hive credentials bucket in 7 days | works |
@@ -205,7 +205,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Swarm state store and fencing
 
-- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `stack_clients`, `store`, `store_faults`, `store_steps`
+- `scripts/swarm`: `__init__`, `admission_view`, `fencing`, `held_key`, `hook_process`, `hook_redis`, `keyspace`, `live_binding`, `name_state`, `store`, `store_faults`, `store_steps`
 
 ### Swarm command line and setup
 
@@ -234,7 +234,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `apply_wait`, `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `release_wait`, `test_signatures`
+- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `lab_backlog_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
@@ -252,7 +252,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Operator limits, grace and mail
 
-- `scripts/swarm`: `hand_start_smoke`, `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `progress_email`, `seat_words_smoke`, `typed_time`
+- `scripts/swarm`: `duty_state`, `hand_start_smoke`, `limits`, `operator_email`, `operator_grace`, `operator_mail`, `order_limits`, `progress_email`, `seat_words_smoke`, `typed_time`, `unsent`
 - `scripts/tick/steps`: `instruction_expiry`
 
 ### Phases, planning and plan trace
@@ -270,7 +270,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Dev and promotion watch
 
-- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `fleet_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
+- `scripts/swarm`: `ci_speed`, `dev_push_watch`, `dev_red`, `lost_runner`, `promotion_owner`, `promotion_watch`
 
 ### Weekly delivery report
 
@@ -300,7 +300,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Swarm health findings
 
 - `scripts/swarm`: `stall_watch`
-- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
+- `scripts/swarm/health`: `__init__`, `activity`, `checks`, `compute`, `corpus`, `early_ends`, `findings`, `focus_check`, `focus_unclaimed`, `fresh_wait`, `harness_pin`, `hive_writes`, `kept`, `merge_stall`, `missing_ledger`, `missing_pods`, `order_check`, `order_waiting`, `ordering_dependencies`, `prompt_backlog`, `quiet_hives`, `report`, `restore_wait`, `rows`, `slow_links`, `spawn_stall`, `stall_blockers`, `standing`, `step_starvation`, `urgent_hold`, `verdicts`
 
 ### Stage timing and bottleneck remedies
 
@@ -352,7 +352,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Move commands run by hand
 
 - `scripts/events`: `migrate_ready`, `migrate_state`
-- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`
+- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`, `redis_acl`, `write_stop`
 - `scripts/swarm`: `records_migration`
 - `scripts/swarm_ledger/storage_migration`: `shared`
 
@@ -380,7 +380,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub service
 
-- `scripts/hub`: `__init__`, `inbox_wake`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `timers`
+- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `thread_cost`, `timers`
 
 ### Hub admission and lifecycle
 
@@ -392,7 +392,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive service and headroom
 
-- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `sweep`
+- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
 - `scripts/swarm`: `hive_ledger`
 - `scripts/swarm_v2/herdr`: `hive_lifecycle`
 
@@ -407,7 +407,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `root_bus`, `scope`, `server`, `setup`
 
 ### Hive create and remove
 
@@ -454,7 +454,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger crew commands
 
-- `scripts/swarm_ledger`: `artifact_sanity`, `chat_ledger`, `chat_receipts`, `ledger`, `ledger_agent_ops`, `ledger_alerts`, `ledger_answer`, `ledger_artifacts`, `ledger_blockers`, `ledger_comments`, `ledger_gate`, `ledger_hook`, `ledger_media`, `ledger_notifications`, `ledger_priorities`, `ledger_relay`, `ledger_verdict`
+- `scripts/swarm_ledger`: `artifact_sanity`, `chat_ledger`, `chat_receipts`, `ledger`, `ledger_agent_ops`, `ledger_alerts`, `ledger_answer`, `ledger_artifacts`, `ledger_blockers`, `ledger_comments`, `ledger_crossings`, `ledger_gate`, `ledger_hook`, `ledger_media`, `ledger_notifications`, `ledger_priorities`, `ledger_relay`, `ledger_verdict`
 
 ### Ledger creation, life and closing
 

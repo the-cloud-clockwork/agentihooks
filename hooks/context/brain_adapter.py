@@ -470,6 +470,10 @@ def maybe_refresh_on_tool_call(
         return None
     if tool_call_count % max(1, BRAIN_REFRESH_TOOL_CALLS) != 0:
         return None
+    from hooks.connectors import brain
+
+    if brain.served():
+        return None
     result = _refresh()
     from hooks.context.broadcast import get_broadcast_context
     from hooks.context.project_cache import project_context
@@ -594,7 +598,9 @@ def inject_on_session_start(session_id: str = "", cwd: str = "") -> bool:
         from hooks.context import brain_routes
 
         brain_routes.remember(os.environ, session_id)
-    if not BRAIN_ENABLED:
+    from hooks.connectors import brain
+
+    if not BRAIN_ENABLED or brain.served():
         return False
     refreshed = force_refresh()
     if session_id:

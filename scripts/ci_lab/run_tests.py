@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import open_capture, venvs
+from scripts.ci_lab import batch_record, open_capture, venvs
 from scripts.ci_lab.expand_tests import PYTEST_INVOCATION, module_of
 from scripts.ci_lab.outcomes import FAILED, PASSED
 from scripts.ci_lab.run_static import tool_path
@@ -30,9 +30,14 @@ COVERAGE = (
     "--cov=scripts",
     "--cov-report=",
     "--cov-context=test",
+    "--cov-append",
 )
+LIMIT = ("--timeout-method=thread", "-p", "tests.ci_leg_evidence")
 COVERAGE_CONFIG = ".github/coverage/coverage.ini"
 NO_TESTS = 5
+BROKE = 3
+RECORDER = "ci_lab_batch_record"
+RECORD = "record.json"
 SKIPPED = (".git/", ".venv/", ".playwright/", "node_modules/", ".pytest_cache/", ".hypothesis/")
 SITE = (
     "import importlib.util\n"
@@ -105,6 +110,7 @@ def _environment(tree: Path, venv: Path, folder: Path, whitelist: Mapping[str, s
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
+        "CI_LEG_EVIDENCE": str(folder / "evidence"),
         open_capture.TREE: str(tree),
         open_capture.OPENED: str(folder / "opened"),
     }
@@ -124,9 +130,29 @@ def _coverage_config(tree: Path, folder: Path) -> Path:
     return path
 
 
+def _add_native_stacks(folder: Path, log: Path) -> None:
+    """Append to the log the stacks a crash in native code left in the attempt's evidence folder."""
+    with log.open("ab") as stream:
+        for dump in sorted((folder / "evidence").glob("native-timeout-*.txt")):
+            stream.write(dump.read_bytes())
+
+
+def _broken(folder: Path) -> str:
+    """Return why the attempt's record does not show that every collected test ended, or nothing when it does. A record
+    of a finished collection without a test is a batch whose files hold none."""
+    path = folder / RECORD
+    record: dict[str, Any] = json.loads(path.read_text()) if path.is_file() else {"collected": False}
+    if not record["collected"]:
+        return "no worker finished collecting"
+    unfinished = record["unfinished"]
+    return f"{len(unfinished)} collected tests never ended, first {unfinished[0]}" if unfinished else ""
+
+
 def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab) -> Attempt:
     """Run the batch's pytest once in a fresh output folder under the lab root, with the tree bound read only, on a
-    writable view of venv made in that folder, which finds the project in the tree, and removed after the run."""
+    writable view of venv made in that folder, which finds the project in the tree, and removed after the run. A test
+    past its limit ends with its worker as in the unit legs, whose options stay out of the test keys, and a worker that
+    replaces it appends its coverage, since it would otherwise erase the live workers' data."""
     folder = Path(tempfile.mkdtemp(dir=lab.root))
     for name in ("site", "opened"):
         (folder / name).mkdir()
@@ -135,13 +161,21 @@ def _attempt(batch: Sequence[str], tree: Path, venv: Path, slots: int, lab: Lab)
     venvs.grade(viewed, venv, tree)
     outputs = (f"--cov-config={_coverage_config(tree, folder)}", "--store-durations")
     durations = ("--durations-path", str(folder / "durations.json"))
-    argv = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, "-n", str(slots), *COVERAGE, *outputs, *durations]
+    shutil.copyfile(batch_record.__file__, folder / "site" / f"{RECORDER}.py")
+    recorded = ("-p", RECORDER, batch_record.OPTION, str(folder / RECORD))
+    command = [str(viewed / "bin" / "python"), "-m", *PYTEST_INVOCATION, *LIMIT, "-n", str(slots)]
+    argv = [*command, *COVERAGE, *outputs, *durations, *recorded]
     box = Sandbox(lab.root, tree, lab.ports, _environment(tree, viewed, folder, lab.whitelist), (tree,))
     selection = folder / "selection.txt"
     selection.write_bytes("\n".join(_nodes(batch)).encode(errors="surrogateescape"))
     outcome = box.run([*argv, f"@{selection}"], lab.timeout, lab.net)
+    _add_native_stacks(folder, outcome.log)
     shutil.rmtree(viewed)
-    return Attempt(code=outcome.code, folder=folder, log=outcome.log)
+    broken = _broken(folder) if outcome.code in (0, NO_TESTS) else ""
+    if broken:
+        with outcome.log.open("a", errors="backslashreplace") as stream:
+            stream.write(f"\nCI lab: the test run broke: {broken}\n")
+    return Attempt(code=BROKE if broken else outcome.code, folder=folder, log=outcome.log)
 
 
 def _opened(attempt: Attempt) -> set[str]:
@@ -170,7 +204,8 @@ def flake_rows(first: Attempt, batch: Sequence[str]) -> list[dict[str, Any]]:
     ledger = first.folder / "flakes.jsonl"
     rows = [json.loads(line) for line in ledger.read_text().splitlines()] if ledger.is_file() else []
     if not rows:
-        error = f"pytest exited with code {first.code}"
+        broken = _broken(first.folder) if first.code == BROKE else ""
+        error = f"the test run broke: {broken}" if broken else f"pytest exited with code {first.code}"
         rows = [{"test": node, "errors": [error], "tracebacks": []} for node in _nodes(batch)]
     return [{**row, "attempts": 2, "outcome": "flaky"} for row in rows]
 

@@ -28,7 +28,6 @@ from typing import Any
 from scripts.gates import log as gate_log
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
-    apply_wait,
     bottleneck,
     capacity,
     claim_order,
@@ -37,7 +36,6 @@ from scripts.swarm import (
     orders,
     plan_cap_floor,
     priority_sweep,
-    release_wait,
     timing,
 )
 from scripts.swarm.ledger_events import Mail
@@ -218,8 +216,8 @@ class Ranking:
 
 @dataclass(frozen=True)
 class Gathered:
-    """The plain inputs of one rank pass, read in the tick's process: release tags and published dependency pairs
-    are None when the computation reads them itself."""
+    """The plain inputs of one rank pass, read in the tick's process: published dependency pairs are None when the
+    computation reads them itself."""
 
     slug: str
     config: SwarmConfig
@@ -228,7 +226,6 @@ class Gathered:
     head: str | bytes | None
     named: str | None
     capacity: dict[str, Any]
-    tags: list[str] | None = None
     published: frozenset[tuple[str, str]] | None = None
 
 
@@ -236,13 +233,13 @@ def rank_gather(
     slug: str, config: Any, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
 ) -> Gathered:
     """Read the saved heads, the bottleneck and the capacity decision of a rank pass, and when ``resolved`` the
-    release tags and published dependency pairs too, so the computation reads nothing itself."""
+    published dependency pairs too, so the computation reads nothing itself."""
     head = store.redis.get(store.key(slug, HEAD))
     named = timing.timed(bottleneck.read, store, slug).get("bottleneck")
     decision = timing.timed(capacity.read, store, slug)
     if not resolved:
         return Gathered(slug, config, doc, now_ms, head, named, decision)
-    return Gathered(slug, config, doc, now_ms, head, named, decision, _tags(config, doc), _published(doc, slug))
+    return Gathered(slug, config, doc, now_ms, head, named, decision, _published(doc, slug))
 
 
 def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -273,8 +270,6 @@ def rank_payload(found: Gathered) -> Gathered:
         "profile",
         "follow_up",
         "ordered",
-        "applied_at",
-        "after_release",
     )
     doc = {key: found.doc[key] for key in ("watched_focus",) if key in found.doc}
     for key, fields in (
@@ -300,11 +295,6 @@ def rank_payload(found: Gathered) -> Gathered:
     return replace(found, doc=doc)
 
 
-def _tags(config: SwarmConfig, doc: dict[str, Any]) -> list[str]:
-    floored = any(task.get(release_wait.FIELD) for task in doc["tasks"])
-    return timing.timed(release_wait.tags, config) if floored else []
-
-
 def _published(doc: dict[str, Any], slug: str) -> frozenset[tuple[str, str]]:
     from scripts.swarm_ledger import ports
 
@@ -318,11 +308,6 @@ def _published(doc: dict[str, Any], slug: str) -> frozenset[tuple[str, str]]:
         if known.get(dependency, {}).get("state") in ("claimed", "pr")
         and branches.published(known[dependency], task, slug)
     )
-
-
-def _released(tags: list[str], task: dict[str, Any]) -> bool:
-    floor = task.get(release_wait.FIELD)
-    return not floor or release_wait.newer(tags, floor)
 
 
 class _Answered:
@@ -363,11 +348,9 @@ def _plan(found: Gathered) -> dict[str, Any]:
     config, doc = found.config, found.doc
     known = {t["id"]: t for t in doc["tasks"]}
     graph, fix = timing.timed(hierarchy.project, doc)[0], freeze.fix_phase(config)
-    released = release_wait.checker(config) if found.tags is None else partial(_released, found.tags)
-    applied = apply_wait.checker(config, known)
     back = claim_order.deferred(doc)
     deferred = _deferred(doc, back)
-    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, (released, applied), found.slug)
+    claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
     if config.autonomy not in APPLIES:
         lined_order = timing.timed(ordered, doc, found.named, scores, lane_caps(config, doc), config.focus_weight)
@@ -447,19 +430,14 @@ def _claimable(
     graph: dict,
     fix: str,
     deferred: set[str],
-    checks: tuple[Callable[[dict], bool], ...],
     slug: str,
 ) -> set[str]:
     from scripts.swarm import readiness
 
-    released, applied = checks
     return {
         task_id
         for task_id, t in known.items()
-        if task_id not in deferred
-        and readiness.ready(t, known, doc, graph, fix, slug=slug)
-        and released(t)
-        and applied(t)
+        if task_id not in deferred and readiness.ready(t, known, doc, graph, fix, slug=slug)
     }
 
 

@@ -350,9 +350,8 @@ def test_the_boot_clock_counts_the_time_a_host_slept() -> None:
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_command_without_an_answer_on_records_is_refused_by_name(client: StoreClient) -> None:
-    kept = client.register_script("return 1")
     with pytest.raises(NotImplementedError, match="eval"):
-        kept(["a"], [1])
+        client.eval("return 1", 1, "a", 1)
     with client.pipeline() as pipe, pytest.raises(NotImplementedError, match="bitcount"):
         pipe.set("a", 1)
         pipe.bitcount("a")

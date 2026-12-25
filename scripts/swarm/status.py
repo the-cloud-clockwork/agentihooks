@@ -53,9 +53,11 @@ from scripts.swarm.health import (
     checks,
     early_ends,
     focus_unclaimed,
+    fresh_wait,
     harness_pin,
     hive_writes,
     merge_stall,
+    missing_ledger,
     missing_pods,
     night_watch,
     order_waiting,
@@ -146,7 +148,13 @@ class Gathered:
 
 
 def gather_findings(
-    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+    store: Any,
+    slug: str,
+    config: Any,
+    tasks: list[dict[str, Any]],
+    events: list[Any],
+    view: Any = None,
+    stamps: dict[str, dict[str, Any]] | None = None,
 ) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
@@ -206,8 +214,10 @@ def gather_findings(
         + hive_writes.findings(store.redis, hives)
         + quiet_hives.findings(store.redis, now_ms(), hives)
         + missing_pods.findings(hives, now_ms())
+        + missing_ledger.findings(store, now_ms())
         + slow_links.findings(hives, now_ms())
         + restore_wait.findings(store, slug, now_ms())
+        + fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms())
         + operator_grace.findings(store, slug, now_ms())
     )
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
@@ -223,30 +233,43 @@ def apply_findings(store: Any, slug: str, gathered: Gathered, found: list[health
 
 
 def findings(
-    store: Any, slug: str, config: Any, tasks: list[dict[str, Any]], events: list[Any], view: Any = None
+    store: Any,
+    slug: str,
+    config: Any,
+    tasks: list[dict[str, Any]],
+    events: list[Any],
+    view: Any = None,
+    stamps: dict[str, dict[str, Any]] | None = None,
 ) -> list[Any]:
-    gathered = gather_findings(store, slug, config, tasks, events, view)
+    gathered = gather_findings(store, slug, config, tasks, events, view, stamps)
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
-def _health_rows(store, slug, agents, quiet, at):
+def _health_rows(
+    store: Any, slug: str, agents: list[AgentRecord], quiet: dict[str, int], at: int
+) -> list[dict[str, Any]]:
     latest = activity.last_events(slug)
     failed = remote_control.failures(store, slug)
+    names = [agent.name for agent in agents]
+    waits = idle.waits(store.redis, slug, names)
+    nudges = stale_nudge.last_each(store.redis, slug, names)
+    states = store.redis.mget([store.key(slug, "pane-state", name) for name in names]) if names else []
+    panes = dict(zip(names, states, strict=True))
     rows = []
     for agent in agents:
         started = launch_check.session_started_at(agent)
         last = latest.get(agent.name)
         minutes = (at - max(last, started)) // health.MINUTE_MS if last is not None else None
-        if at - started <= STARTUP_GRACE_MS or quiet_gate.declared_wait(store.redis, slug, agent.name, at):
+        if at - started <= STARTUP_GRACE_MS or quiet_gate.declared(waits[agent.name], at):
             minutes = None
-        nudged = stale_nudge.last(store.redis, slug, agent.name)
+        nudged = nudges[agent.name]
         rows.append(
             {
                 **agent.__dict__,
                 "quiet_minutes": quiet.get(agent.name),
                 "tool_quiet_minutes": minutes,
                 "last_nudge_minutes": None if nudged is None else (at - nudged) // health.MINUTE_MS,
-                "pane_state": store.redis.get(store.key(slug, "pane-state", agent.name)),
+                "pane_state": panes[agent.name],
                 "remote_control_failure": failed.get(agent.name),
             }
         )
@@ -254,8 +277,8 @@ def _health_rows(store, slug, agents, quiet, at):
 
 
 def talk_since_outcome(store: RedisStore, slug: str, rows: list[dict[str, Any]]) -> dict[str, int]:
-    marks = progress.Progress(store.redis, slug)
-    held = {row["name"]: marks.read(row["name"]) for row in rows if row.get("lane") in WORKER_LANES}
+    names = [row["name"] for row in rows if row.get("lane") in WORKER_LANES]
+    held = progress.Progress(store.redis, slug).read_each(names)
     return {name: mark.talk if mark.outcome_at else 0 for name, mark in held.items()}
 
 
@@ -363,9 +386,13 @@ def transport(agent: AgentRecord) -> dict:
     return {"push_inbox": found.push_inbox, "native_terminal_attach": found.native_terminal_attach}
 
 
-def wait_label(store: RedisStore, slug: str, agent: AgentRecord) -> str:
-    """The agent's live declared wait as its kind and target, ``bare`` for a bare wait, or ``-`` without one."""
-    held = idle.wait(store.redis, slug, agent.name)
+def wait_labels(store: RedisStore, slug: str, agents: list[AgentRecord]) -> list[str]:
+    """Each agent's live declared wait as its kind and target, ``bare`` for a bare wait, or ``-`` without one."""
+    held = idle.waits(store.redis, slug, [agent.name for agent in agents])
+    return [_wait_label(held[agent.name]) for agent in agents]
+
+
+def _wait_label(held: dict[str, Any] | None) -> str:
     if not held:
         return "-"
     on = held.get("on")
@@ -430,7 +457,7 @@ def status_report(
 
     config = store.config(slug)
     tasks = state.get("tasks", [])
-    events = state.get("_meta", {}).get("events", [])
+    events, stamps = state.get("_meta", {}).get("events", []), state.get("_meta", {}).get("stamps", {})
     agents = [a.__dict__ for a in store.agents(slug)]
     visible = live_agents(store.agents(slug), runtime or HerdrRuntime())
     held = front_door.held_seats(store, slug)
@@ -469,9 +496,9 @@ def status_report(
         "last_tick_activity": tick_activity.read(store, slug),
         "history": [json.loads(row) for row in store.redis.lrange(store.key(slug, "history"), -HISTORY_SHOWN, -1)],
         "tasks": task_counts(tasks),
-        "task_revisions": lifecycle.live_revisions(state.get("_meta", {}).get("stamps", {}), tasks),
+        "task_revisions": lifecycle.live_revisions(stamps, tasks),
         "spawns": store.spawns(slug),
-        "findings": found if found is not None else findings(store, slug, config, tasks, events, view),
+        "findings": found if found is not None else findings(store, slug, config, tasks, events, view, stamps),
         "launch_checks": launch_check.reports(store, slug),
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),

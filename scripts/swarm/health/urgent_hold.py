@@ -7,15 +7,14 @@ import json
 from functools import cache, partial
 from typing import Any
 
-from scripts.hive import admission
-from scripts.swarm import claim_hold, freeze, release_wait, tick_activity
+from scripts.hive import admission, hive_names
+from scripts.swarm import claim_hold, freeze, tick_activity
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import SLAVE, RedisStore
 from scripts.swarm_ledger.repository import hierarchy
 
 HOLD_MS = 600_000
 KEY = "urgent-hold"
-RELEASE = "it waits on a release newer than {after_release}"
 FULL = "no hive has admission room: {}"
 BLOCKED = "blocked"
 BLOCKED_WHY = "its claimant blocked it"
@@ -29,7 +28,7 @@ def read(store, slug: str) -> dict:
 
 def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[str, Any]:
     before = read(store, slug).get("tasks", {})
-    graph, released = hierarchy.project(doc)[0], release_wait.checker(store.config(slug))
+    graph = hierarchy.project(doc)[0]
     fix = freeze.fix_phase(store.config(slug))
     full = cache(partial(hives_full, store))
     rows = {t["id"]: t for t in doc["tasks"]}
@@ -40,10 +39,7 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
         why = (
             BLOCKED_WHY
             if task["state"] == BLOCKED
-            else claim_hold.urgent(task, rows, doc, graph, fix, slug)
-            or (not released(task) and RELEASE.format(**task))
-            or full()
-            or False
+            else claim_hold.urgent(task, rows, doc, graph, fix, slug) or full() or False
         )
         if task.get("merged_into") or task.get("lane") == SLAVE:
             continue
@@ -66,7 +62,9 @@ def hives_full(store: RedisStore) -> str:
     hives, refused = readable_hives(store)
     if refused or not hives or any(hive["room"] for hive in hives):
         return ""
-    return FULL.format(", ".join(f"hive {hive['id']} {admission.category(hive['refusal'])}" for hive in hives))
+    return FULL.format(
+        ", ".join(f"{hive_names.called(store.redis, hive)} {admission.category(hive['refusal'])}" for hive in hives)
+    )
 
 
 def _claimed(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:

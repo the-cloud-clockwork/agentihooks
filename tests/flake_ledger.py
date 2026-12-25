@@ -116,6 +116,7 @@ class FlakeLedger:
         self.retrying = set()
         self.failed = set()
         self.crashes = {}
+        self.timeouts: dict[str, int] = {}
         self.crashing = set()
         self.crash_failed = {}
         self.workers_down = 0
@@ -130,6 +131,8 @@ class FlakeLedger:
         # Past xdist's restart limit the shard stops, so the crash must stay failed.
         self.crashes[crashitem] = self.crashes.get(crashitem, 0) + 1
         self.crashing.add(crashitem)
+        if str(getattr(report, "longrepr", "")).startswith("Timeout: "):
+            self.timeouts[crashitem] = self.timeouts.get(crashitem, 0) + 1
         restarts = get_default_max_worker_restart(sched.config)
         retry = self.crashes[crashitem] == 1 and sched.config.failures_db.get_test_reruns(crashitem)
         stopping = restarts is not None and self.workers_down > restarts
@@ -170,7 +173,10 @@ class FlakeLedger:
     def pytest_sessionfinish(self):
         for nodeid, crashes in self.crashes.items():
             failed = self.crash_failed.get(nodeid, True)
-            self._write(nodeid, self.attempts[nodeid], failed, self.errors[nodeid], crashes=crashes)
+            timeouts = self.timeouts.get(nodeid, 0)
+            ends = {"crashes": crashes - timeouts, "timeouts": timeouts}
+            counts = {name: count for name, count in ends.items() if count}
+            self._write(nodeid, self.attempts[nodeid], failed, self.errors[nodeid], **counts)
 
     def pytest_terminal_summary(self, terminalreporter):
         for report in self.reports:

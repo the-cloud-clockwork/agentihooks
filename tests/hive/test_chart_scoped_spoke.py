@@ -36,8 +36,6 @@ def test_chart_hub_offer_is_acknowledged_by_a_bound_scoped_spoke(signer, rig, mo
     }
     client = nats.open_bus(BusConfig.from_environ(hive_env))
     try:
-        monkeypatch.setattr("scripts.swarm.release_wait.checker", lambda _: lambda task: True)
-        monkeypatch.setattr("scripts.swarm.apply_wait.checker", lambda *_: lambda task: True)
         row, store, ledger = source()
         row["lane"] = lane
         view = readiness.Source(store, ledger).snapshot("rig")

@@ -1,8 +1,8 @@
 """The lab's verdict index on the event bus, off unless `CI_LAB_VERDICTS_ON_BUS` is the string true:
 python -m scripts.ci_lab verdict-buckets creates its two buckets where they are missing and prints both.
 Entries of the `store.EXPIRING` kinds go to a bucket whose maximum age is `store.EXPIRY_S`, every other kind to one with
-no age. The disabled and unfiled records stay on Redis. Nothing is copied from the Redis index: a unit with no verdict
-runs."""
+no age. The disabled and unfiled records stay in the lab's records. Nothing is copied from the index there: a unit with
+no verdict runs."""
 
 import json
 import sys
@@ -120,7 +120,7 @@ def _bus(environ: Mapping[str, str], provision: bool) -> tuple[Bus, Callable[[st
 
 
 def opened(environ: Mapping[str, str], client: Any, objects: Objects) -> Store:
-    """Return the verdict store the environment names: the Redis index, or the bus buckets once the switch is on."""
+    """Return the verdict store the environment names: over the lab's records, or two buckets once the switch is on."""
     if environ.get(SWITCH) != "true":
         return Store(client, objects)
     _, state = _bus(environ, provision=False)

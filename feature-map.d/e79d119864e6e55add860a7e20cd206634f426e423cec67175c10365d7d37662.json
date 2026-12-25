@@ -1,0 +1,12 @@
+{
+  "id": "session-refresh-never-loses-a-session",
+  "origin": "inventory",
+  "behaviour": "The restart of a session after a dependency change never loses the session. A quick swarm seat, master or engineer, is never restarted, like a ledger swarm's agent: a restart moves it off the pane and session its seat is bound to, and its successor picks the change up. For any other session the resume is rehearsed first with init-agent's dry run; a resume that cannot start leaves the session running and names the reason. A resume that still fails after the session ended names the reason too.",
+  "seam": "hooks.lifecycle.refresh.due and hooks.lifecycle.refresh.restart",
+  "tests": [
+    "tests/quick/test_master_grace.py::test_a_session_refresh_never_restarts_a_quick_seat",
+    "tests/test_session_refresh.py::test_a_resume_that_can_start_is_rehearsed_before_the_kill",
+    "tests/test_session_refresh.py::test_a_resume_that_cannot_start_leaves_the_session_running",
+    "tests/test_session_refresh.py::test_a_resume_that_fails_after_the_kill_says_why"
+  ]
+}

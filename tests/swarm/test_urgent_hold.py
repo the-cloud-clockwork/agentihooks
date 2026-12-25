@@ -131,12 +131,57 @@ def test_an_urgent_task_while_no_live_hive_has_admission_room_names_the_hive_and
     urgent_hold.observe(store, SLUG, found, 0)
     urgent_hold.observe(store, SLUG, found, 11 * MINUTE)
     rows = urgent_hold.read(store, SLUG)["tasks"]
-    assert rows["ready"]["why"] == "no hive has admission room: hive full missing telemetry"
+    assert rows["ready"]["why"] == "no hive has admission room: unnamed hive missing telemetry"
     assert urgent_hold.findings(store, SLUG) == []
 
 
-FULL_CPU = {"id": "a", "room": 0, "refusal": "cpu: five minute load 7.00 on 8 CPUs, fits 0 more"}
-FULL_AGENTS = {"id": "b", "room": 0, "refusal": "max agents: 6 of 6 agents on the hive, fits 0 more"}
+@pytest.mark.feature("swarm-urgent-hold-hive-admission")
+def test_the_panic_call_reads_each_full_hive_by_its_name_or_as_unnamed_and_never_by_its_id(store: RedisStore) -> None:
+    import time
+
+    from scripts.hive import registry
+    from scripts.swarm.health import panic_call, urgent_hold
+
+    now = int(time.time() * 1000)
+    named, unnamed = "06db8fa06259f56a", "0e6c139894bc3d24"
+    registry.update(store.redis, named, ["name=hive-jr63"])
+    registry.update(store.redis, unnamed, ["ephemeral=no"])
+    for hive in (named, unnamed):
+        registry.beat(store.redis, hive, {"heartbeat_at": now, "beat_at": now})
+    urgent_hold.observe(store, SLUG, doc([task("ready", rank="urgent")]), now)
+    why = urgent_hold.read(store, SLUG)["tasks"]["ready"]["why"]
+    lead, _, hives = why.partition(": ")
+    assert lead == "no hive has admission room"
+    assert sorted(hives.split(", ")) == ["hive-jr63 missing telemetry", "unnamed hive missing telemetry"]
+    assert [signal.evidence for signal in panic_call.signals(store, SLUG, now, {})[0]] == [why]
+
+
+@pytest.mark.feature("swarm-urgent-hold-hive-admission")
+def test_the_hold_names_check_fails_once_the_reason_prints_an_id_or_drops_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import urgent_hold_names
+    from scripts.hive import admission, hive_names
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["urgent-hold-hive-names"]
+    assert check is urgent_hold_names.named
+    assert check()
+    with monkeypatch.context() as broken:
+        broken.setattr(hive_names, "called", lambda client, record: f"hive {record['id']}")
+        assert not check()
+    with monkeypatch.context() as broken:
+        broken.setattr(admission, "category", lambda refusal: "")
+        assert not check()
+
+
+FULL_CPU = {"id": "a", "name": "hive-jr63", "room": 0, "refusal": "cpu: five minute load 7.00 on 8 CPUs, fits 0 more"}
+FULL_AGENTS = {
+    "id": "b",
+    "name": "hive-k7m2",
+    "room": 0,
+    "refusal": "max agents: 6 of 6 agents on the hive, fits 0 more",
+}
 SPARE = {"id": "b", "room": 1, "refusal": ""}
 
 
@@ -144,7 +189,7 @@ SPARE = {"id": "b", "room": 1, "refusal": ""}
 @pytest.mark.parametrize(
     ("hives", "refused", "why"),
     [
-        ([FULL_CPU, FULL_AGENTS], {}, "no hive has admission room: hive a cpu, hive b max agents"),
+        ([FULL_CPU, FULL_AGENTS], {}, "no hive has admission room: hive-jr63 cpu, hive-k7m2 max agents"),
         ([FULL_CPU, SPARE], {}, ""),
         ([FULL_CPU], {"b": "No permissions to access a key"}, ""),
         ([], {}, ""),
@@ -167,21 +212,6 @@ def test_the_hive_admission_hold_stands_only_while_every_live_hive_is_read_at_ze
     assert (urgent_hold.read(store, SLUG)["tasks"]["ready"]["why"] or "") == why
     expected = [] if why else ["urgent-unclaimable/ready"]
     assert [finding.id for finding in urgent_hold.findings(store, SLUG)] == expected
-
-
-@pytest.mark.feature("swarm-urgent-hold-hive-admission")
-def test_a_release_wait_is_named_ahead_of_the_hive_admission_hold(
-    store: RedisStore, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from scripts.swarm import release_wait, status
-    from scripts.swarm.health import urgent_hold
-
-    monkeypatch.setattr(status, "readable_hives", lambda found: ([FULL_CPU], {}))
-    monkeypatch.setattr(release_wait, "tags", lambda config: ["v1.2.3"])
-    found = doc([task("waiting", rank="urgent", after_release="v1.2.3"), task("ready", rank="urgent")])
-    held = urgent_hold.observe(store, SLUG, found, 0)
-    assert held["waiting"]["why"] == "it waits on a release newer than v1.2.3"
-    assert held["ready"]["why"] == "no hive has admission room: hive a cpu"
 
 
 @pytest.mark.feature("swarm-claim-dependencies")
@@ -361,20 +391,6 @@ def test_an_untitled_urgent_task_is_named_by_its_id(store):
     urgent_hold.observe(store, SLUG, found, 12 * MINUTE)
     (finding,) = urgent_hold.findings(store, SLUG)
     assert finding.summary == "urgent task a has been claimable but unclaimed for 12 minutes"
-
-
-def test_an_urgent_task_waiting_on_a_release_is_reported(store, monkeypatch):
-    from scripts.swarm import release_wait
-    from scripts.swarm.health import urgent_hold
-
-    tags = {"/repo": ["v1.2.3"]}
-    monkeypatch.setattr(release_wait, "tags", lambda config: tags[config.repo])
-    found = doc([task("a", rank="urgent", after_release="v1.2.3"), task("b", rank="urgent", after_release="v1.2.2")])
-    urgent_hold.observe(store, SLUG, found, 0)
-    urgent_hold.observe(store, SLUG, found, 11 * MINUTE)
-    assert [(f.id, f.evidence) for f in urgent_hold.findings(store, SLUG)] == [
-        ("urgent-unclaimable/b", ("it is claimable but remains unclaimed",))
-    ]
 
 
 def held_tick_env(env):

@@ -3,18 +3,21 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import fresh_proof, lab_start_check
+from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
 
+READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 PR = "https://github.com/o/r/pull/12"
@@ -55,44 +58,104 @@ def published(root: Path) -> int:
     return found.published_ms
 
 
+def failing(checks: Mapping[str, Callable[[], bool]]) -> dict[str, str]:
+    found = {}
+    for name, check in checks.items():
+        try:
+            answer = repr(check())
+        except Exception as error:
+            answer = repr(error)
+        if answer != "True":
+            found[name] = answer
+    return found
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_every_failing_check_is_named_past_one_that_raises() -> None:
+    checks = {"raises": Mock(side_effect=KeyError("gone")), "passes": lambda: True, "refuses": lambda: False}
+    assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
+    assert fresh_proof.CHECKS
+
+
+@pytest.fixture
+def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
-    from scripts.hive import hive_state, join_report, registry
+    from scripts.feature_checks import chart_refuses_redis, hive_image_claude
+    from scripts.hive import headroom, hive_state, join_report, master_services, registry
+    from scripts.scheduler.lease import Holder
     from scripts.swarm import merge_queue, seat_words_smoke
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
-    from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
+    from tests.scheduler.test_holder_check import dispatched
+    from tests.swarm.test_chart_refuses_redis import helm as published_chart
+    from tests.swarm.test_fresh_checks import (
+        RUNNER_TABLE,
+        progress_email_bundle,
+        review_keyword_guard,
+        runner_settings,
+        starvation_store,
+    )
     from tests.swarm.test_lab_start_check import pod
+    from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_bundle_digests import digested_home
+    from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_google_secret_skipped_check import SKIPS, bundle
+    from tests.test_operator_words_check import with_operator_rules
+    from tests.test_plain_profile_check import with_plain_profile
 
-    state = progress_email_bundle(tmp_path / "bundle")
+    state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
+    loaded_bundle(tmp_path / "bundle")
+    review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
-    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(digested_home(tmp_path / "homes", tmp_path / "bundle")))
+    with_plain_profile(tmp_path / "bundle")
+    home = with_operator_rules(digested_home(tmp_path / "homes", tmp_path / "bundle"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     swarm = starvation_store([23] * 5)
     rounds = swarm.redis
+    dispatched(swarm, "probe", Holder("vm", "master@probe"))
     played = [{"kind": kind, "passed": True} for kind in seat_words_smoke.KINDS]
     live = {"code": seat_words_smoke.digest(), "at": 1, "passed": True, "runs": played}
     rounds.set(swarm.key("probe", seat_words_smoke.KEY), json.dumps(live))
     rounds.hset(join_report.key(hive_id()), "e0", json.dumps({"execution_id": "e0"}))
     registry.beat(rounds, "hive-ab23", {"heartbeat_at": int(time.time() * 1000), "version": "2.17.1582"})
     hive_state.indexed(rounds, "hive-ab23", True)
+    which = shutil.which
+    monkeypatch.setenv(master_services.SERVICES_ENV, "gws")
+    monkeypatch.setattr(
+        shutil, "which", lambda name, **asked: "/usr/local/bin/gws" if name == "gws" else which(name, **asked)
+    )
+    node = {"cpus": 8, "load5": 1.0, "available_mb": 9000, "total_mb": 16000, "pending": 0}
+    reading = {**node, "sessions": {"claude": [""]}, "measured_at": int(time.time() * 1000)}
+    rounds.set(headroom.key("hive-ab23"), json.dumps(reading))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
+    monkeypatch.setattr(chart_refuses_redis, "helm", lambda *command: published_chart()(["helm", *command]))
+    (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
+    for name in ("LOCK", "CLAUDE"):
+        monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
         lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
-    assert fresh_proof.CHECKS
-    assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.usefixtures("registering_code")
+@pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    name: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    started = time.monotonic()
+    found = failing({name: fresh_proof.CHECKS[name]})
+    with capfd.disabled():
+        print(f"fresh check {name} took {time.monotonic() - started:.2f} s", file=sys.stderr)
+    assert found == {}
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -446,6 +509,91 @@ def test_a_release_without_the_merge_proves_nothing(source: Path) -> None:
     fresh_proof.require(store, "s", fix(pr_url="https://github.com/o/r/pull/99"))
     assert fresh_proof.record(store, "sess", "startup", published(source) + 1000, source) == []
     assert store.hlen(fresh_proof.PENDING) == 1
+
+
+def noted(store: Any) -> dict[str, Any]:
+    return {key: json.loads(raw) for key, raw in store.hgetall(fresh_proof.BUILDS).items()}
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_the_first_running_build_that_holds_a_waiting_fix_is_noted_once_and_dropped_when_it_passes(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, revision = redis(), git(source, "rev-parse", "HEAD")
+    fresh_proof.require(store, "s", fix())
+    first = {"pr_url": PR, "repo": "o/r", "revision": revision, "published_ms": 1_000}
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: fresh_proof.Runtime("o/r", revision, 1_000))
+    assert fresh_proof.record(store, "sess", "startup", 1_000, source) == []
+    assert noted(store) == {"s/t1": first}
+    git(source, "commit", "-q", "--allow-empty", "-m", "Later work")
+    later = fresh_proof.Runtime("o/r", git(source, "rev-parse", "HEAD"), 9_000)
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: later)
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    [failed] = fresh_proof.record(store, "sess", "startup", 10_000, source)
+    assert failed["passed"] is False
+    assert noted(store) == {"s/t1": first}
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    [receipt] = fresh_proof.record(store, "sess", "startup", 10_000, source)
+    assert receipt["passed"] is True
+    assert noted(store) == {}
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_build_without_the_fix_is_not_noted_and_a_new_landing_replaces_the_noted_build(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix(pr_url="https://github.com/o/r/pull/99"))
+    assert fresh_proof.record(store, "sess", "startup", published(source) + 1000, source) == []
+    assert noted(store) == {}
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    fresh_proof.require(store, "s", fix())
+    fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert noted(store)["s/t1"]["pr_url"] == PR
+    git(source, "commit", "-q", "--allow-empty", "-m", "Repair it again")
+    link = f"https://github.com/o/r/commit/{git(source, 'rev-parse', 'HEAD')}"
+    fresh_proof.require(store, "s", fix(pr_url=link))
+    fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert noted(store)["s/t1"]["pr_url"] == link
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.storage.errors import NotPermitted
+
+    store = redis()
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    fresh_proof.require(store, "s", fix())
+    fresh_proof.require(store, "s", fix(id="t2"))
+    written, refused = store.hset, list[str]()
+
+    def hset(key: str, *args: Any, **fields: Any) -> Any:
+        if key == fresh_proof.BUILDS:
+            refused.append(key)
+            raise NotPermitted("no")
+        return written(key, *args, **fields)
+
+    monkeypatch.setattr(store, "hset", hset)
+    assert len(fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)) == 2
+    assert store.hlen(fresh_proof.RECEIPTS) == 2
+    assert refused
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_later_root_that_admits_the_session_proves_the_fix_when_the_first_one_does_not(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, revision, other = redis(), git(source, "rev-parse", "HEAD"), Path(f"{source}-other")
+    other.symlink_to(source)
+    live = {source: 9_000, other: 1_000}
+    monkeypatch.setattr(fresh_proof.profile_chain, "bundle_roots", lambda state: [("", other)])
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run=None: fresh_proof.Runtime("o/r", revision, live[root]))
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    fresh_proof.require(store, "s", fix())
+    [receipt] = fresh_proof.record(store, "sess", "startup", 5_000, source)
+    assert (receipt["passed"], receipt["published_ms"]) == (True, 1_000)
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

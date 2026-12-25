@@ -1,0 +1,13 @@
+{
+  "id": "native-default-is-no-new-installation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "A Claude start on the machine's plain login gets a fresh folder with the login, the mark that Claude's setup was done and the folders the user trusts, read from the Claude state file beside the main folder. So Claude never takes the start for a new installation and never waits on its first setup screen, as the successor of a quick master did. No account, key or server of that file comes along, a configured folder keeps its own state file, and Codex gets none.",
+  "seam": "scripts.routing.native_default.prepare",
+  "tests": [
+    "tests/test_native_default.py::test_a_native_default_start_brings_the_setup_mark_and_folder_trust_and_no_secret",
+    "tests/test_native_default.py::test_a_native_default_start_keeps_the_state_file_of_a_configured_folder",
+    "tests/test_native_default.py::test_a_native_default_start_on_a_stored_login_is_never_a_new_installation",
+    "tests/test_native_default.py::test_a_codex_native_default_start_takes_no_claude_state_file"
+  ]
+}

@@ -5,7 +5,7 @@ import itertools
 import os
 import subprocess
 from argparse import Namespace
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -62,6 +62,18 @@ ROWS = [
     for kind, state, hold in itertools.product(KINDS, STATES, HOLDS)
     if not (reason == "stop word" and state == "finished")
 ]  # fmt: skip
+RULE = "─" * 40
+LINES = {
+    "written": ("Keep going", True, STAYS),
+    "suggested": ("\x1b[2mKeep going\x1b[22m", True, GOES),
+    "unreadable": ("", False, STAYS),
+}
+ENDINGS = ("handoff", "account move", "scale down", "recycle", "pane stop", "dead")
+UNSENT = [
+    pytest.param(kind, line, readable, reason, GOES if reason == "dead" else expected, id=f"{kind}-{name}-{reason}")
+    for name, (line, readable, expected) in LINES.items()
+    for kind, reason in itertools.product(KINDS, ENDINGS)
+]
 
 
 def _ended_pid() -> int:
@@ -92,6 +104,23 @@ class Pane:
         monkeypatch.setattr(context_recycle, "HANDOFF_MARGIN", 50)
         monkeypatch.setattr(context_recycle, "used_tokens", lambda session_id: 700_000)
         monkeypatch.setattr(terminate_agent, "agent_environ", self._environ_of)
+        self.line, self.readable, self.reads = "", True, 0
+        self._run = subprocess.run
+        monkeypatch.setattr(subprocess, "run", self._herdr)
+
+    def _herdr(self, argv: Any, **options: Any) -> Any:
+        if list(argv[1:3]) not in (["pane", "read"], ["pane", "get"]):
+            return self._run(argv, **options)
+        self.reads += 1
+        if not self.readable:
+            raise subprocess.TimeoutExpired(argv, 5)
+        return subprocess.CompletedProcess(argv, 0, f"● Done.\n{RULE}\n❯ {self.line}\n{RULE}\n", "")
+
+    def shows(self, line: str, readable: bool = True) -> None:
+        """What stands in the input line from now on; the hooks of the session know the pane."""
+        self.line, self.readable = line, readable
+        self.patch.setattr("scripts.herdr_host.binary", lambda: "/bin/herdr")
+        self.patch.setenv("HERDR_PANE_ID", "w1:p1")
 
     def _fork(self, func: Callable[..., Any], *args: Any, **_options: Any) -> None:
         self.jobs.append(lambda: func(*args))
@@ -408,6 +437,133 @@ def test_an_end_ordered_with_now_acts_at_once(pane: Pane) -> None:
     assert (pane.pane_stop(), pane.pane_stop(now=True)) == (STAYS, GOES)
 
 
+@pytest.fixture
+def phone(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The session of the master is a process that was started with Remote Control."""
+    running = subprocess.Popen(["sh", "-c", "read -r line", "claude", "--remote-control", "master 1"], stdin=-1)
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: running.pid)
+    yield
+    running.kill()
+    running.communicate()
+
+
+def _leaves_after(pane: Pane, quiet: int) -> None:
+    """The master stays one second short of ``quiet`` seconds after its answer and may go once they are over."""
+    pane.clock.seconds += quiet - 1
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 1
+    assert pane.pane_stop() == GOES
+
+
+def _long(pane: Pane) -> int:
+    """The seconds of the hold with Remote Control, which no quick swarm starts its master with."""
+    return 900 if isinstance(pane, Normal) else 300
+
+
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_the_five_minutes_count_from_its_answer_to_him(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.clock.seconds += 400
+    assert pane.pane_stop() == STAYS
+    pane.answers()
+    _leaves_after(pane, 300)
+
+
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_the_end_of_a_later_turn_he_did_not_start_never_counts_as_its_answer(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.clock.seconds += 200
+    hook_manager._swarm_heartbeat(
+        "working", "[swarm delivery] check the queue", {"session_id": SESSION}, SESSION, False
+    )
+    pane.answers()
+    _leaves_after(pane, 99)
+
+
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_second_message_waits_for_an_answer_of_its_own(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.types("and the tests?")
+    pane.clock.seconds += 400
+    assert pane.pane_stop() == STAYS
+    pane.answers()
+    _leaves_after(pane, 300)
+
+
+@pytest.mark.parametrize("words", ["where are we?", "stop", "keep going"])
+@pytest.mark.usefixtures("phone")
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_with_remote_control_the_hold_lasts_fifteen_minutes_from_its_answer(pane: Pane, words: str) -> None:
+    pane.enter("working")
+    pane.types(words)
+    pane.clock.seconds += 400
+    pane.answers()
+    _leaves_after(pane, _long(pane))
+
+
+@pytest.mark.usefixtures("phone")
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_after_his_handoff_word_the_hold_is_five_minutes_from_that_word(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.types("handoff now")
+    typed = pane.clock.seconds
+    pane.answers()
+    _leaves_after(pane, 299)
+    assert pane.clock.seconds == typed + 300
+    pane.types("wait, one question")
+    pane.answers()
+    _leaves_after(pane, _long(pane))
+
+
+@pytest.mark.usefixtures("phone")
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_late_answer_to_his_handoff_word_ends_the_hold(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("handoff now")
+    pane.clock.seconds += 400
+    assert pane.pane_stop() == STAYS
+    pane.answers()
+    assert pane.pane_stop() == GOES
+
+
+@pytest.mark.usefixtures("phone")
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_dead_master_with_remote_control_is_replaced_at_once(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.hand_off()
+    pane.answers()
+    assert pane.leaves("dead") == GOES
+
+
+@pytest.mark.usefixtures("phone")
+@BOTH
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_master_that_handed_off_keeps_its_tools_as_long_as_the_hold(pane: Pane) -> None:
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.hand_off()
+    pane.answers()
+    pane.clock.seconds += _long(pane) - 1
+    assert pane.limited() == STAYS
+    pane.clock.seconds += 1
+    assert pane.limited() == GOES
+
+
 def _launched(pane: Normal, monkeypatch: pytest.MonkeyPatch) -> AgentRecord:
     """The master as a launch records it, with an execution of its own, in the front door seat."""
     name = pane.store.next_name(SLUG, MASTER, 1)
@@ -532,8 +688,7 @@ def test_with_no_store_the_hold_lasts_until_his_message_is_answered(
     pane.clock.seconds += 301
     assert pane.pane_stop() == STAYS
     typed_time.keep_answered(SLUG, NAME, pane.now_ms)
-    pane.clock.seconds += 1
-    assert pane.pane_stop() == GOES
+    _leaves_after(pane, 300)
 
 
 @pytest.mark.parametrize("pane", ["normal"], indirect=True)
@@ -583,3 +738,86 @@ def test_a_stray_master_he_talks_to_is_held_and_reaped_once_he_is_quiet(pane: No
     assert pane.runtime.reaped == []
     pane.clock.seconds += 300
     assert agent_steps._strays(SLUG, config, store, pane.runtime) == [f"reaped stray {NAME}"]
+
+
+@pytest.mark.parametrize(("pane", "line", "readable", "reason", "expected"), UNSENT, indirect=["pane"])
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_live_master_never_leaves_while_his_unsent_text_stands_in_its_input_line(
+    pane: Pane, line: str, readable: bool, reason: str, expected: str
+) -> None:
+    pane.shows("")
+    pane.enter("working")
+    pane.types("where are we?")
+    if reason in HANDED:
+        pane.hand_off()
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    pane.shows(line, readable)
+    until = pane.clock.seconds + 400
+
+    def cleared() -> None:
+        if pane.clock.seconds >= until:
+            pane.shows("")
+
+    pane.clock.watch = cleared
+    assert pane.leaves(reason) == expected
+
+
+@BOTH
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_300_seconds_start_again_when_his_text_goes_away_unsent(pane: Pane) -> None:
+    pane.shows("")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    pane.shows("Keep going")
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 600
+    assert pane.pane_stop() == STAYS
+    pane.shows("")
+    pane.clock.seconds += 299
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 2
+    assert pane.pane_stop() == GOES
+
+
+@BOTH
+@pytest.mark.feature("master-unsent-text-holds")
+def test_text_he_writes_before_his_first_message_holds_too(pane: Pane) -> None:
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.answers()
+    assert pane.pane_stop() == STAYS
+    pane.shows("")
+    pane.clock.seconds += 301
+    assert pane.pane_stop() == GOES
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-unsent-text-holds")
+def test_text_in_the_pane_of_a_master_whose_process_ended_holds_nothing(
+    pane: Normal, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid = _ended_pid()
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: pid)
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.answers()
+    pane.clock.seconds += QUIET_S["none"]
+    assert not operator_grace.talks(SLUG, NAME, pane.store.redis)
+
+
+@pytest.mark.parametrize("pane", ["normal"], indirect=True)
+@pytest.mark.feature("master-unsent-text-holds")
+def test_no_hook_and_no_gate_before_a_tool_call_reads_the_pane(pane: Normal) -> None:
+    pane.shows("Keep going")
+    pane.enter("working")
+    pane.types("where are we?")
+    pane.hand_off()
+    before = pane.reads
+    pane.limited()
+    pane.answers()
+    hook_manager._swarm_heartbeat("working", payload={"session_id": SESSION})
+    assert pane.reads == before

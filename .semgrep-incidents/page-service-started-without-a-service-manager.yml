@@ -1,0 +1,16 @@
+rules:
+  - id: page-service-started-without-a-service-manager
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Start the page service only where a service manager runs. On a hive there is none, and a saved page was
+      reported as a failed render.
+    paths:
+      include:
+        - /profiles/package/skills/create-html-artifact/scripts/render.py
+        - page-service-started-without-a-service-manager.py
+    patterns:
+      - pattern: html_service.ensure_running()
+      - pattern-not-inside: |
+          if <... served ...>:
+              ...

@@ -5,8 +5,8 @@ from typing import Any
 
 import pytest
 
+from tests.hive.test_controller_launch import publish_room, write_hive
 from tests.hive.test_controller_launch import setup as setup
-from tests.hive.test_controller_launch import write_hive
 
 LOGIN_SLOT = {"harness": "claude", "account": "account", "kind": "subscription", "cap": 6}
 
@@ -180,6 +180,70 @@ def test_each_seat_kind_keeps_its_hive_while_another_listed_hive_is_silent(
     hives = [{**registry._default(name, "no"), "heartbeat_at": 1 if name == gone else now} for name in names]
     found = [placement.master_hosts(hives, names, now, lead) for lead in (True, False)]
     assert [hosts[0]["id"] for hosts in found if isinstance(hosts, list)] == [front, numbered]
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize(
+    ("rooms", "draining", "chosen"),
+    [
+        ({"one": 1, "two": 9}, "", "one"),
+        ({"one": 0, "two": 1}, "", "two"),
+        ({"one": -2, "two": 0, "three": 1}, "", "three"),
+        ({"one": 0, "two": 0, "three": 0}, "", "one"),
+        ({"one": 0, "two": 0, "three": 0}, "one", "two"),
+        ({"one": 0, "two": 5}, "two", "three"),
+        ({"two": 9}, "", "one"),
+    ],
+)
+def test_a_listed_hive_with_no_memory_left_passes_the_master_on_and_no_seat_stays_empty(
+    rooms: dict[str, int], draining: str, chosen: str
+) -> None:
+    from scripts.hive import placement, registry
+
+    now, names = 10_000_000, ["one", "two", "three"]
+    hives = [
+        {
+            **registry._default(name, "no"),
+            "heartbeat_at": now,
+            "draining": "yes" if name == draining else "no",
+            **({"memory_room": rooms[name]} if name in rooms else {}),
+        }
+        for name in names
+    ]
+    found = placement.master_hosts(hives, names, now)
+    assert isinstance(found, list)
+    assert [hive["id"] for hive in found] == [chosen]
+
+
+@pytest.mark.feature("master-hive-list-selector")
+def test_two_masters_of_one_pass_do_not_share_the_last_place_in_memory(setup: Any) -> None:
+    front = front_door(setup)
+    vm_with_master_swarms(setup)
+    root(setup)
+    publish_room(setup.store, "vm", 1)
+    publish_room(setup.store, "root", 5)
+    config = listed(setup, "vm", "root")
+    launcher = setup.launcher
+    launcher.placement_cache = {}
+    other = {"id": "another", "seat": "master@fixture"}
+    assert [launcher.select(config, "master", task).hive for task in (front, other)] == ["vm", "root"]
+
+
+@pytest.mark.feature("master-hive-list-selector")
+@pytest.mark.parametrize(
+    ("host", "pod", "fits"),
+    [((3431, 7936), None, 2), ((1494, 7936), None, -1), ((60000, 80000), (17000, 79000), 1), (None, None, None)],
+)
+def test_the_memory_room_is_the_smaller_of_host_and_pod_under_the_line(
+    host: tuple[int, int] | None, pod: tuple[int, int] | None, fits: int | None
+) -> None:
+    from scripts.hive import admission
+
+    pairs = (("available_mb", "total_mb", host), ("pod_available_mb", "pod_total_mb", pod))
+    reading = {name: size for free, total, sizes in pairs if sizes for name, size in zip((free, total), sizes)}
+    assert admission.memory_room(reading, 0) == fits
+    assert admission.memory_room(None, 0) is None
+    assert fits is None or admission.memory_room(reading, 1) == fits - 1
 
 
 @pytest.mark.feature("master-hive-list-selector")

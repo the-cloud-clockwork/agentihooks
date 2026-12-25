@@ -131,6 +131,19 @@ def test_sonar_hands_a_dev_push_off_without_checkout_or_evidence_upload() -> Non
     assert upload["if"] == "always() && env.SONAR_HAND_OFF != 'true'"
 
 
+@pytest.mark.feature("sonar-dev-checkout-fetches-graded-history")
+def test_a_dev_gate_analysis_fetches_only_the_history_of_the_graded_commit() -> None:
+    steps, _ = _sonar_steps()
+    checkout = steps[0]["with"]
+    assert set(checkout) == {"ref", "fetch-depth"}
+    assert checkout["ref"] == "${{ github.event.inputs.head || github.sha }}"
+    depth = str(checkout["fetch-depth"])
+    assert depth.endswith("&& 2147483647 || 0 }}")
+    events = ("push", "pull_request", "merge_group", "workflow_dispatch")
+    assert [event for event in events if enabled(depth, event, {})] == ["workflow_dispatch"]
+    assert not enabled(depth, "workflow_dispatch", {}, ref="refs/heads/feature")
+
+
 @pytest.mark.feature("dev-push-sonar-analyses-after-every-unit-leg")
 def test_promotion_reads_the_dev_push_analysis_after_the_unit_legs() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
@@ -251,6 +264,22 @@ def test_missing_shard_coverage_is_red(tmp_path):
     )
     assert result.returncode != 0
     assert "Missing coverage for shard 4" in result.stdout
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_the_merge_names_every_missing_shard_with_its_own_exit_code(tmp_path: Path) -> None:
+    folder = tmp_path / ".coverage-shards/coverage-3.12-2"
+    folder.mkdir(parents=True)
+    (folder / ".coverage").write_text("held")
+    result = subprocess.run(
+        ["bash", str(ROOT / ".github/coverage/combine.sh"), "--downloaded", "4"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 5
+    assert result.stdout.splitlines() == [f"::error::Missing coverage for shard {shard}" for shard in (1, 3, 4)]
 
 
 @pytest.mark.parametrize("args", [["42", "8"], []], ids=["run-id", "no-arguments"])

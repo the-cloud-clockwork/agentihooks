@@ -114,7 +114,16 @@ ESCAPE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 def typed_input(text: str) -> str:
     """The text typed into the agent's input line: the last line opening on an input marker, through its box's closing rule."""
-    lines = _undimmed(text).splitlines()
+    return _input_line(_undimmed(text))
+
+
+def suggested_input(text: str) -> str:
+    """The faint suggestion in an input line nobody typed into; empty when text was typed there."""
+    return "" if typed_input(text) else _input_line(ESCAPE.sub("", text))
+
+
+def _input_line(text: str) -> str:
+    lines = text.splitlines()
     marks = [i for i, line in enumerate(lines) if INPUT_MARK.match(line)]
     if not marks:
         return ""

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from itertools import accumulate
 
-KINDS = ("inbox", "alert", "enforcement", "condition", "refocus", "other", "brain")
+KINDS = ("inbox", "alert", "enforcement", "condition", "refocus", "other", "connector", "brain")
 _WHOLE = frozenset({"inbox"})
 _LABELS = {
     "inbox": "inbox messages",
@@ -19,6 +19,7 @@ _LABELS = {
     "condition": "conditions",
     "refocus": "swarm refocus",
     "other": "notices",
+    "connector": "connectors",
     "brain": "brain feed and broadcasts",
 }
 _NOTICE_ROOM = 200

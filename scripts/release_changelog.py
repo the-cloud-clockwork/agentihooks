@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from scripts.ci_release_notes import BODY_LIMIT, fit
+
 WORDS_MIN = 20
 WORDS_MAX = 100
 ATTEMPTS = 2
@@ -265,6 +267,19 @@ def insert_release(existing: str, section: str) -> str:
     return f"{TITLE}\n\n{INTRO}\n\n" + "\n".join(ordered)
 
 
+def extend_notes(notes: str, section: str, tags: tuple[str, str]) -> str:
+    opening, *entries = re.split(r"^(?=### )", section.split("\n", 1)[1], flags=re.MULTILINE)
+    text = fit(
+        entries,
+        entries,
+        lambda kept: f"{notes}\n## Change explanations\n\n{opening}{''.join(kept)}",
+        BODY_LIMIT,
+        tags,
+        "RELEASES.md on the changelog branch",
+    )
+    return text if len(text) <= BODY_LIMIT else notes
+
+
 def release_section(
     tag: str, repository: str, ask: Callable[[Change], str], graphql: Callable[[str], dict] = gh_graphql
 ) -> str:
@@ -287,7 +302,15 @@ def main(argv: list[str] | None = None) -> int:
     insert = commands.add_parser("insert")
     insert.add_argument("section", type=Path)
     insert.add_argument("changelog", type=Path)
+    extend = commands.add_parser("extend")
+    extend.add_argument("tag")
+    extend.add_argument("section", type=Path)
+    extend.add_argument("notes", type=Path)
     args = parser.parse_args(argv)
+    if args.command == "extend":
+        tags = (previous_tag(args.tag, git("tag").split()), args.tag)
+        args.notes.write_text(extend_notes(args.notes.read_text(), args.section.read_text(), tags))
+        return 0
     if args.command == "insert":
         args.changelog.write_text(insert_release(args.changelog.read_text(), args.section.read_text()))
         return 0
