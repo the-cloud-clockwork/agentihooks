@@ -12,7 +12,6 @@ from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "fresh-wait-health-finding"
 MINUTE = 60_000
 LANDED = 1_000 * MINUTE
 LIVE = LANDED + 90 * MINUTE
@@ -68,7 +67,7 @@ def found(store: RedisStore, now_ms: int, *tasks: dict[str, Any], at: int = LAND
     return fresh_wait.findings(store, "sw", list(tasks), stamps(*(task["id"] for task in tasks), at=at), now_ms)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 @LANDINGS
 def test_a_landing_past_eight_hours_on_a_running_build_is_raised(store: RedisStore, landing: dict[str, str]) -> None:
     task = fix(**landing)
@@ -87,7 +86,7 @@ def test_a_landing_past_eight_hours_on_a_running_build_is_raised(store: RedisSto
     assert raised.id == "fresh-check-overdue/tasks/t1"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 @LANDINGS
 def test_a_landing_within_eight_hours_of_its_first_running_build_is_not_raised(
     store: RedisStore, landing: dict[str, str]
@@ -99,7 +98,7 @@ def test_a_landing_within_eight_hours_of_its_first_running_build_is_not_raised(
     assert len(found(store, LIVE + HELD + 1, task)) == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 @LANDINGS
 def test_a_landing_no_running_build_holds_is_raised_after_a_day(store: RedisStore, landing: dict[str, str]) -> None:
     task = fix(**landing)
@@ -114,13 +113,13 @@ def test_a_landing_no_running_build_holds_is_raised_after_a_day(store: RedisStor
     assert raised.evidence_identity == (landing["pr_url"], 0, "")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_a_build_noted_for_an_earlier_landing_does_not_count(store: RedisStore) -> None:
     held(store, fix(**MERGED))
     assert found(store, LIVE + HELD + MINUTE, fix(**DIRECT)) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 @pytest.mark.parametrize(
     ("answer", "said"),
     [
@@ -137,7 +136,7 @@ def test_the_answer_of_the_last_session_is_named(store: RedisStore, answer: dict
     assert raised.evidence_identity == (COMMIT, LIVE, said)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 @pytest.mark.parametrize("other", [{"check": "another-check"}, {"pr_url": PULL}])
 def test_an_answer_for_another_check_or_landing_is_not_named(store: RedisStore, other: dict[str, str]) -> None:
     task = fix()
@@ -147,13 +146,13 @@ def test_an_answer_for_another_check_or_landing_is_not_named(store: RedisStore, 
     assert raised.evidence[-1] == "no session ran the check on a build that holds it"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_a_task_that_names_no_check_is_raised_and_says_so(store: RedisStore) -> None:
     [raised] = found(store, LANDED + UNHELD + MINUTE, fix(fresh_check=""))
     assert "to show its check, which is not named: " in raised.summary
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_only_open_waits_are_read_and_one_in_time_never_hides_a_later_one(store: RedisStore) -> None:
     rows = [
         fix("t1"),
@@ -168,7 +167,7 @@ def test_only_open_waits_are_read_and_one_in_time_never_hides_a_later_one(store:
     assert [raised.subject for raised in found(store, LIVE + HELD + MINUTE, *rows)] == ["tasks/t2"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_a_wait_with_no_known_start_counts_from_its_build_and_is_left_out_without_one(store: RedisStore) -> None:
     task = fix()
     assert found(store, LIVE + HELD + MINUTE, task, at=0) == []
@@ -177,7 +176,7 @@ def test_a_wait_with_no_known_start_counts_from_its_build_and_is_left_out_withou
     assert raised.measure == 481
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_the_swarm_status_shows_the_finding(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import status
 
@@ -188,7 +187,7 @@ def test_the_swarm_status_shows_the_finding(store: RedisStore, monkeypatch: pyte
     assert [row["subject"] for row in rows if row["kind"] == "fresh check overdue"] == ["tasks/t1"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_the_tick_gathers_the_finding_from_the_ledger_stamps(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,7 +212,7 @@ def test_the_tick_gathers_the_finding_from_the_ledger_stamps(
     ]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_the_tick_sends_the_finding_to_the_master(store: RedisStore) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.swarm import ledger_events
