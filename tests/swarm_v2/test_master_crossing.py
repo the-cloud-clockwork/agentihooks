@@ -11,6 +11,7 @@ from scripts.swarm.ledger_client import LedgerClient, LedgerRefused, LedgerUnrea
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_crossings
 from scripts.swarm_v2 import master_fence, masters
+from scripts.swarm_v2.masters_channel import MastersChannel
 from tests import sv2_mst04_cases as cases
 from tests.sv2_mst04_cases import ENGINEER, LEAD, LEAD_NAME, SECOND, SECOND_NAME, SLUG
 
@@ -77,20 +78,42 @@ def lines(world: Any, seat: str = LEAD) -> list[tuple[str, bool, str]]:
     return [(item.sender, item.fyi, item.text) for item in inbox(world).inbox(seat)]
 
 
+def posted(world: Any) -> list[tuple[str, str, str]]:
+    return [(post.seat, post.by, post.text) for post in MastersChannel(world.redis).read(SLUG, world.lead)]
+
+
 def line(writer: str, message: str) -> str:
-    return f"{writer} messaged the holder of {TASK}, a task of yours, in message {message}; nothing to answer"
+    return f"{writer} messaged the holder of {TASK} for {LEAD} in message {message}"
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
-def test_seat_two_reaches_a_holder_of_the_front_doors_phase_and_the_owner_gets_one_line(world: Any) -> None:
+def test_ten_crossings_within_a_minute_start_no_turn_and_one_read_names_all_ten_tasks(world: Any) -> None:
+    tasks = [f"flood-{number}" for number in range(10)]
+    for number, task in enumerate(tasks, 11):
+        added = {"op": "task_add", "id": f"add-{task}", "by": "swarm", "task": task, "title": task, "lane": "eng"}
+        assert world.write(added | {"phase": "p1"})["accepted"]
+        name, seat = f"engineer@abcdef-00{number}", f"eng-{number}@{SLUG}"
+        world.store.put_agent(SLUG, AgentRecord(name, "eng", task, pane_id=f"p-{task}", seat=seat))
+        world.store.seats.occupy(seat, name, 1)
+        send(world, SECOND_NAME, seat, f"i-{task}")
+
+    assert lines(world) == []
+    [*posts] = MastersChannel(world.redis).unread(SLUG, LEAD_NAME)
+    assert [post.text for post in posts] == [
+        f"{SECOND} messaged the holder of tasks/{task} for {LEAD} in message i-{task}" for task in tasks
+    ]
+    assert [len(world.cross()[f"tasks/{task}"]) for task in tasks] == [1] * 10
+
+
+@pytest.mark.feature("live-master-messages-any-holder")
+def test_seat_two_reaches_a_holder_of_the_front_doors_phase_and_the_owner_reads_it_in_the_channel(world: Any) -> None:
     sent = send(world, SECOND_NAME)
 
     [item] = inbox(world).mailbox(ENGINEER)
     assert (item.id, item.sender, item.text) == (sent["id"], SECOND_NAME, "Repair the red round")
     assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, sent["id"])]
-    assert lines(world) == [(SECOND_NAME, True, line(SECOND, sent["id"]))]
-    assert lines(world, SECOND) == []
-    assert world.posts() == []
+    assert posted(world) == [(SECOND, SECOND_NAME, line(SECOND, sent["id"]))]
+    assert (lines(world), lines(world, SECOND)) == ([], [])
     assert world.refusals() == 0
 
 
@@ -104,15 +127,16 @@ def test_the_front_door_reaches_a_holder_of_seat_twos_phase(world: Any) -> None:
 
     [row] = world.cross()["tasks/t2"]
     assert (row["owner"], row["seat"], row["by"], row["message"]) == (SECOND, LEAD, LEAD_NAME, sent["id"])
-    [(sender, fyi, _)] = lines(world, SECOND)
-    assert (sender, fyi) == (LEAD_NAME, True)
+    assert lines(world, SECOND) == []
+    [(seat, by, _)] = posted(world)
+    assert (seat, by) == (LEAD, LEAD_NAME)
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_the_owner_of_a_task_messages_its_holder_with_no_record_and_no_line(world: Any) -> None:
     send(world, LEAD_NAME)
 
-    assert (recorded(world), lines(world)) == ([], [])
+    assert (recorded(world), posted(world), lines(world)) == ([], [], [])
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
@@ -128,7 +152,8 @@ def test_a_reply_a_say_and_a_replayed_say_reach_the_holder_and_are_recorded(worl
     got = inbox(world).mailbox(ENGINEER)
     assert [item.text for item in got] == ["The spare one", "Said to you", "Said late"]
     assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, item.id) for item in got]
-    assert sorted(lines(world)) == sorted((SECOND_NAME, True, line(SECOND, item.id)) for item in got)
+    assert posted(world) == [(SECOND, SECOND_NAME, line(SECOND, item.id)) for item in got]
+    assert lines(world) == []
     assert [item for item in inbox(world).inbox(SECOND) if item.fyi] == []
     assert inbox(world).get(asked.id).state == "done"
 
@@ -141,7 +166,7 @@ def test_an_item_handed_to_the_holders_seat_is_recorded(world: Any) -> None:
 
     assert [item.id for item in inbox(world).mailbox(ENGINEER)] == [asked.id]
     assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, asked.id)]
-    assert lines(world) == [(SECOND_NAME, True, line(SECOND, asked.id))]
+    assert (posted(world), lines(world)) == ([(SECOND, SECOND_NAME, line(SECOND, asked.id))], [])
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
@@ -151,18 +176,18 @@ def test_a_replayed_send_is_recorded_once(world: Any) -> None:
     with pytest.raises(DuplicateItem):
         send(world, SECOND_NAME)
 
-    assert (len(recorded(world)), len(lines(world))) == (1, 1)
+    assert (len(recorded(world)), len(posted(world)), lines(world)) == (1, 1, [])
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
-def test_a_reply_given_twice_is_recorded_once_and_the_owner_gets_one_line(world: Any) -> None:
+def test_a_reply_given_twice_is_recorded_once_and_posted_once(world: Any) -> None:
     asked = inbox(world).send(HOLDER, SECOND, "Which spare port?")
     args = {"id": asked.id, "text": "The spare one", "fyi": False}
     for item in ("i-first", "i-again"):
         inbox_cli.apply(inbox(world), {"op": "reply", "by": SECOND_NAME, "item": item, "args": args})
 
     assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, "i-first")]
-    assert lines(world) == [(SECOND_NAME, True, line(SECOND, "i-first"))]
+    assert (posted(world), lines(world)) == ([(SECOND, SECOND_NAME, line(SECOND, "i-first"))], [])
 
 
 @pytest.mark.parametrize("bare", ["slave", "slave-2"])
@@ -175,7 +200,8 @@ def test_a_slave_writes_as_its_own_master(world: Any, bare: str) -> None:
     assert [item.sender for item in inbox(world).mailbox(ENGINEER)] == [name]
     crossed = bare == "slave-2"
     assert recorded(world) == ([(LEAD, SECOND, name, sent["id"])] if crossed else [])
-    assert lines(world) == ([(name, True, line(SECOND, sent["id"]))] if crossed else [])
+    assert posted(world) == ([(SECOND, name, line(SECOND, sent["id"]))] if crossed else [])
+    assert lines(world) == []
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
@@ -188,7 +214,7 @@ def test_a_slave_whose_master_has_no_live_seat_is_refused_as_that_master(world: 
         send(world, name)
 
     assert inbox(world).mailbox(ENGINEER) == []
-    assert (recorded(world), lines(world)) == ([], [])
+    assert (recorded(world), posted(world), lines(world)) == ([], [], [])
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
@@ -234,7 +260,7 @@ def test_a_master_another_one_replaced_while_it_was_silent_is_refused(world: Any
         send(world, SECOND_NAME)
 
     assert inbox(world).mailbox(ENGINEER) == []
-    assert (recorded(world), lines(world)) == ([], [])
+    assert (recorded(world), posted(world), lines(world)) == ([], [], [])
 
 
 @pytest.mark.feature("live-master-messages-any-holder")
@@ -246,7 +272,7 @@ def test_a_live_master_is_still_refused_at_another_masters_slave(world: Any) -> 
         send(world, name, f"slave-2@{SLUG}")
 
 
-@pytest.mark.parametrize("down", ["ledger", "inbox"])
+@pytest.mark.parametrize("down", ["ledger", "channel"])
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_a_record_that_fails_leaves_the_message_sent_and_a_fail_open_row(
     world: Any, monkeypatch: pytest.MonkeyPatch, down: str
@@ -263,12 +289,12 @@ def test_a_record_that_fails_leaves_the_message_sent_and_a_fail_open_row(
     if down == "ledger":
         monkeypatch.setattr(LedgerClient, "cross_message", refused)
     else:
-        monkeypatch.setattr(master_fence, "_tell", refused)
+        monkeypatch.setattr(MastersChannel, "decision", refused)
 
     send(world, SECOND_NAME)
 
     assert len(inbox(world).mailbox(ENGINEER)) == 1
-    assert (len(recorded(world)), len(lines(world))) == ((0, 1) if down == "ledger" else (1, 0))
+    assert (len(recorded(world)), posted(world), lines(world)) == (0 if down == "ledger" else 1, [], [])
     assert rows == [(SLUG, "master-fence", "fail-open", SECOND_NAME, f"LedgerUnreachable: {down} down")]
 
 
@@ -322,13 +348,17 @@ def test_the_client_names_the_record_after_the_message(monkeypatch: pytest.Monke
     assert sent == [(SLUG, [crossing(SECOND_NAME)])]
 
 
-@pytest.mark.parametrize("fault", ["", "refused", "unrecorded", "untold", "a slave named itself"])
+@pytest.mark.parametrize("fault", ["", "refused", "unrecorded", "unposted", "an inbox item", "a slave named itself"])
 @pytest.mark.feature("live-master-messages-any-holder")
 def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     def nothing(*_given: Any) -> None:
         return None
+
+    def told_too(store: Any, crossing: master_fence.Crossing, message: str) -> None:
+        InboxStore(store.redis, keep_seat=True).send(crossing.by, crossing.owner, "told", fyi=True)
+        LedgerClient().cross_message(crossing.slug, crossing.task, crossing.by, message)
 
     def refuse(*_given: Any) -> None:
         raise InboxError("cannot message its claimant")
@@ -340,8 +370,10 @@ def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
         monkeypatch.setattr(master_fence, "check_send", refuse)
     elif fault == "unrecorded":
         monkeypatch.setattr(master_fence, "_record", nothing)
-    elif fault == "untold":
-        monkeypatch.setattr(master_fence, "_tell", nothing)
+    elif fault == "unposted":
+        monkeypatch.setattr(master_fence.Fence, "publish", nothing)
+    elif fault == "an inbox item":
+        monkeypatch.setattr(master_fence, "_record", told_too)
     elif fault:
         monkeypatch.setattr(master_fence.Seats, "writer", itself)
 
