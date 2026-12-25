@@ -95,10 +95,8 @@ def _return_pool_mail(inbox: "InboxStore", name: str, exit_text: str) -> None:
 
     held = inbox.seats.known_seat(name)
     if held:
-        items = inbox.open_items(held)
-        takers = _takers(inbox, filter(handoff_order.is_order, items))
-        for item in items:
-            if takers.get(item.id) in ("", name):
+        for item in inbox.open_items(held):
+            if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
                 inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
             else:
                 inbox.return_to_pool(item.id, held, name)

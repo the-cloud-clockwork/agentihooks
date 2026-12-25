@@ -1,3 +1,5 @@
+from typing import Any
+
 from scripts.inbox.store import InboxStore, Item, last_taker
 
 
@@ -12,16 +14,21 @@ def takers_together(inbox: InboxStore, items: list[Item]) -> dict[str, str]:
     return {item_id: last_taker(entries) for item_id, entries in found.items()}
 
 
-def owners_one_by_one(inbox: InboxStore, seats: list[str]) -> list[object]:
+def owner_as_the_sweep_read_it(inbox: InboxStore, item: Item, seat: str) -> Any:
+    # ruleid: exits-history-per-item
+    held = [entry["occupant"] for entry in inbox.seats.history(seat) if entry["at"] <= item.created_at]
+    return (held[-1:] or [""])[0]
+
+
+def owners_one_by_one(inbox: InboxStore, seat: str) -> list[object]:
     found: list[object] = []
-    for seat in seats:
-        for item in inbox.open_items(seat):
-            # ruleid: exits-history-per-item
-            found.append((item, inbox.seats.history(seat)))
+    for item in inbox.open_items(seat):
+        # ruleid: exits-history-per-item
+        found.append((item, inbox.seats.history(seat)))
     return found
 
 
-def owners_of_a_seat(inbox: InboxStore, seats: list[str]) -> list[object]:
+def owners_of_each_seat(inbox: InboxStore, seats: list[str]) -> list[object]:
     found: list[object] = []
     for seat in seats:
         # ok: exits-history-per-item
