@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from scripts.scheduler.core import Entry, Scheduler
+from scripts.scheduler.lease import held_by
 from scripts.scheduler.slots import (
     HIVE,
     LOCAL,
@@ -274,6 +275,15 @@ def listed(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:
     """The open schedules of a kind on this host and in every swarm's seat cron document, the soonest due first."""
     views = [view for on in (scheduler, *_seat_documents(scheduler)) for view in entries(on, kind)]
     return sorted(views, key=lambda view: view["due"])
+
+
+def holders(scheduler: Scheduler) -> list[dict[str, Any]]:
+    """Who holds the dispatch lease, or held it last, of this host's document and of every swarm's seat cron one."""
+    now = time.time()
+    return [
+        {"document": on.key("entries"), **held_by(on.document(), now)}
+        for on in (scheduler, *_seat_documents(scheduler))
+    ]
 
 
 def withdraw(scheduler: Scheduler, kind: str, entry_id: str) -> dict[str, Any]:

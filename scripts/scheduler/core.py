@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 from hooks._redis import redis_key
 from scripts.events.bus import StateConflict
 from scripts.events.state import WRITE_DEADLINE
-from scripts.scheduler.lease import Lease, check, dispatch_lock, verify_lease
+from scripts.scheduler.lease import Holder, Lease, check, dispatch_lock, verify_lease
 from scripts.scheduler.model import Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, delivering, restore
 from scripts.scheduler.wake_reap import WakeReaper
@@ -139,12 +139,22 @@ class Entry:
 
 class Scheduler:
     def __init__(
-        self, state: "StateStore | None" = None, *, machine: str | None = None, namespace: str | None = None
+        self,
+        state: "StateStore | None" = None,
+        *,
+        machine: str | None = None,
+        namespace: str | None = None,
+        seat: str = "",
     ) -> None:
         self._state = state
         self.machine = machine or socket.gethostname()
         self.namespace = namespace
+        self.seat = seat
         self._wake_reaper: WakeReaper | None = None
+
+    @property
+    def holder(self) -> Holder:
+        return Holder(self.machine, self.seat)
 
     @property
     def state(self) -> "StateStore":
@@ -412,7 +422,7 @@ class Scheduler:
         if not isinstance(self.state, RedisStateStore):
             return
         if self._wake_reaper is None:
-            self._wake_reaper = WakeReaper(self.state, self.name("entries"), self.key("wake:"))
+            self._wake_reaper = WakeReaper(self.state, self.name("entries"), self.key("wake:"), self.holder)
         self._wake_reaper.run(now, lease)
 
     @staticmethod
@@ -432,7 +442,7 @@ class Scheduler:
         if not self._has_work(document, now):
             self._reap_wakes(now)
             return 0
-        with dispatch_lock(self.state, self.name("entries")) as lease:
+        with dispatch_lock(self.state, self.name("entries"), self.holder) as lease:
             fired = self.change(lambda document: self._claim(document, now), lease=lease)
             for entry_id, entry in self.document()["entries"].items():
                 if entry["state"] == "pending":

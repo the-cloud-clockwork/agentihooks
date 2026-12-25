@@ -5,17 +5,8 @@ import re
 from pathlib import Path
 from typing import Any, TypeGuard
 
-CRONS = (
-    "priorities",
-    "progress-sheet",
-    "progress-email",
-    "stall-drive",
-    "resource-check",
-    "master-loop",
-    "safety-nudge",
-    "order-reminder",
-    "lab-unfreeze",
-)
+from scripts.swarm import seat_crons
+
 SERVICES = ("ledger", "inbox", "bus", "brain", "herdr", "serena")
 LIVE = {"master:master", "master:master-2", "login", "remote-control", "merge", "service:brain", "service:serena"}
 SCENARIOS = ("silence", "drain", "scheduler-death", "fallback", "stale-return")
@@ -24,6 +15,10 @@ WORKSTATION = re.compile(r"/workstation(?![\w-])")
 
 class EvidenceError(ValueError):
     pass
+
+
+def crons() -> tuple[str, ...]:
+    return tuple(cron.name for cron in seat_crons.CRONS)
 
 
 def inventory() -> tuple[str, ...]:
@@ -35,7 +30,7 @@ def inventory() -> tuple[str, ...]:
         "scheduler",
         "payloads",
         "merge",
-        *(f"cron:{name}" for name in CRONS),
+        *(f"cron:{name}" for name in crons()),
         *(f"service:{name}" for name in SERVICES),
     )
 
@@ -62,6 +57,8 @@ def validate_details(duty: str, details: dict[str, Any], host: str) -> None:
             raise EvidenceError("scheduler: stale lease dispatch")
         if details.get("holder") != host:
             raise EvidenceError("scheduler: lease holder differs from observing host")
+        if not details.get("seat"):
+            raise EvidenceError("scheduler: lease names no seat")
     if duty.startswith("cron:") or duty == "payloads":
         if not details.get("receipt"):
             raise EvidenceError(f"{duty}: missing payload receipt")
