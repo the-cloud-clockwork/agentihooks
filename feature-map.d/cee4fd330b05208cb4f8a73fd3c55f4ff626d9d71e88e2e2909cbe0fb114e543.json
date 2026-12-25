@@ -1,0 +1,20 @@
+{
+  "id": "master-unsent-text-holds",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3062",
+  "behaviour": "A live master of a ledger or a quick swarm is never finished, closed or replaced while text the operator wrote and has not sent stands in its input line, and its 300 seconds start again when that text goes away unsent. Claude's faint suggestion, a choice on screen and a text the swarm typed hold nothing; a pane that cannot be read holds; a master whose process ended is replaced at once. The hive on the master's machine sends the time to the store, so a tick elsewhere sees it too, and no hook before a tool call reads the pane.",
+  "seam": "scripts.swarm.operator_grace.freed_at, scripts.quick.grace.held, scripts.swarm.unsent.stands, scripts.swarm.typed_time.resend",
+  "semgrep_rule": "feature-one-reader-of-his-words",
+  "tests": [
+    "tests/acceptance/test_master_seat_words.py::test_a_live_master_never_leaves_while_his_unsent_text_stands_in_its_input_line",
+    "tests/acceptance/test_master_seat_words.py::test_the_300_seconds_start_again_when_his_text_goes_away_unsent",
+    "tests/acceptance/test_master_seat_words.py::test_text_he_writes_before_his_first_message_holds_too",
+    "tests/acceptance/test_master_seat_words.py::test_text_in_the_pane_of_a_master_whose_process_ended_holds_nothing",
+    "tests/acceptance/test_master_seat_words.py::test_no_hook_and_no_gate_before_a_tool_call_reads_the_pane",
+    "tests/swarm/test_unsent.py::test_only_text_he_wrote_counts",
+    "tests/swarm/test_unsent.py::test_a_pane_that_cannot_be_read_counts_and_one_herdr_no_longer_has_does_not",
+    "tests/swarm/test_unsent.py::test_a_computer_without_herdr_and_a_master_without_a_pane_hold_nothing",
+    "tests/swarm/test_typed_time.py::test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text",
+    "tests/swarm/test_typed_time.py::test_the_hive_tells_nothing_of_a_master_whose_process_ended"
+  ]
+}

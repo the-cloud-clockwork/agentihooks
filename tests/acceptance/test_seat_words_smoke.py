@@ -29,7 +29,9 @@ class Scene(smoke.Master):
         self.now, self.wrong = 1_000.0, wrong
         self.moments: dict[str, str] = {}
         self.ends_at = float("inf")
-        self.rig: Any = SimpleNamespace(types=self._types, screen=lambda: smoke.ANSWER)
+        self.rig: Any = SimpleNamespace(
+            types=self._types, writes=self._writes, clears=self._clears, screen=lambda: smoke.ANSWER
+        )
         clock = SimpleNamespace(time=lambda: self.now, monotonic=lambda: self.now, sleep=self._sleep)
         monkeypatch.setattr(smoke, "time", clock)
         monkeypatch.setattr(smoke, "alive", lambda pid: self.now < self.ends_at)
@@ -48,10 +50,18 @@ class Scene(smoke.Master):
                 self.ends_at = self.now + 305
         elif words == smoke.HANDOFF:
             self._keep("word", f" {idle.HANDOFF}")
-            self.ends_at = self.now + {"it leaves early": 100, "it never leaves": 1e9}.get(self.wrong, 310)
+            self.ends_at = self.now + 310
         elif self.handoff in words and self.wrong != "no handoff":
             self._keep("handed")
         self._keep("answered")
+        return self.now
+
+    def _writes(self, words: str) -> None:
+        if self.wrong != "unsent text holds nothing":
+            self.ends_at = float("inf")
+
+    def _clears(self) -> float:
+        self.ends_at = self.now + {"it leaves early": 100, "it never leaves": 1e9}.get(self.wrong, 310)
         return self.now
 
     def seat(self) -> None:
@@ -102,12 +112,14 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         "keep going kept",
         "still there after five quiet minutes",
         "handoff word kept",
+        "still there with unsent text",
         "left after five quiet minutes",
         "successor seated",
         "successor under the normal context limit",
     ]
     assert run.times["still there after five quiet minutes"] - run.times["keep going kept"] >= 300
-    assert run.times["left after five quiet minutes"] - run.times["handoff word kept"] >= 300
+    assert run.times["still there with unsent text"] - run.times["handoff word kept"] >= 300
+    assert run.times["left after five quiet minutes"] - run.times["still there with unsent text"] >= 300
 
 
 @pytest.mark.parametrize(
@@ -115,6 +127,7 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
     [
         ("no handoff", "handoff held"),
         ("keep going is ignored", "still there after five quiet minutes"),
+        ("unsent text holds nothing", "still there with unsent text"),
         ("it leaves early", "left after five quiet minutes"),
         ("it never leaves", "left after five quiet minutes"),
         ("nobody follows", "successor seated"),
