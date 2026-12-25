@@ -32,7 +32,11 @@
     "tests/hive/test_config_inventory.py::test_uninstalled_target_profiles_have_an_explicit_state",
     "tests/hive/test_config_inventory.py::test_reported_global_profiles_keep_only_available_target_chains",
     "tests/hive/test_config_inventory.py::test_installation_errors_follow_each_selected_artifact_section",
-    "tests/hive/test_config_inventory.py::test_a_profile_the_git_bundle_no_longer_ships_shows_no_difference"
+    "tests/hive/test_config_inventory.py::test_a_profile_the_git_bundle_no_longer_ships_shows_no_difference",
+    "tests/hive/test_config_on_demand.py::test_rules_and_skills_kept_on_demand_count_as_present",
+    "tests/hive/test_config_on_demand.py::test_a_rule_the_on_demand_folder_lacks_is_still_missing",
+    "tests/hive/test_config_on_demand.py::test_a_damaged_on_demand_folder_keeps_no_rule",
+    "tests/hive/test_config_on_demand.py::test_a_skill_with_no_manifest_in_its_own_place_is_missing"
   ],
   "semgrep_rule": "feature-hive-config-managed-artifacts"
 }
