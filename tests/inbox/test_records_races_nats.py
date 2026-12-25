@@ -15,11 +15,13 @@ from nats.errors import TimeoutError as BusTimeout
 from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.events.nats_payload import KV_HEADER_BUDGET
 from scripts.inbox import record_client, record_sweep
 from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, Script, StoreClient, step
+from scripts.inbox.record_layout import head_of
 from scripts.inbox.record_store import Answering, Commands
-from scripts.inbox.records import Record
+from scripts.inbox.records import STEP, STEPS_KEPT, Record
 from scripts.storage.errors import StoreError, StoreGone, StoreSilent
 from tests.events.nats_server import running
 
@@ -182,6 +184,15 @@ def test_a_claim_that_was_never_stored_is_told_as_failed_though_another_wrote_th
     with pytest.raises(StoreSilent):
         client.hsetnx("claims", "mine", "1")
     assert other.hget("claims", "mine") == "1"
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_the_steps_a_key_names_stay_few_and_leave_room_in_its_headers(client: StoreClient, records: Answering) -> None:
+    for number in range(STEPS_KEPT + 4):
+        client.hset("claims", "task", str(number))
+    [last], _ = records._run(records._last_all([head_of("claims")]))
+    assert len(last.headers[STEP].split()) == STEPS_KEPT
+    assert sum(len(f"{name}: {value}\r\n") for name, value in last.headers.items()) < KV_HEADER_BUDGET
 
 
 @pytest.fixture

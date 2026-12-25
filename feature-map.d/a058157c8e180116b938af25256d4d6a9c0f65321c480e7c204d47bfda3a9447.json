@@ -40,6 +40,7 @@
     "tests/inbox/test_records_races_nats.py::test_keys_that_came_in_one_answer_are_not_asked_for_again",
     "tests/inbox/test_records_races_nats.py::test_a_claim_of_one_field_is_told_as_stored_though_others_changed_the_shared_hash",
     "tests/inbox/test_records_races_nats.py::test_a_claim_that_was_never_stored_is_told_as_failed_though_another_wrote_the_same_value",
+    "tests/inbox/test_records_races_nats.py::test_the_steps_a_key_names_stay_few_and_leave_room_in_its_headers",
     "tests/inbox/test_records_races_nats.py::test_a_listing_names_every_key_that_is_written_again_before_it_was_sent",
     "tests/events/test_nats_listing.py::test_the_records_below_a_root_hold_every_one_written_again_and_no_dropped_one",
     "tests/inbox/test_records_races_nats.py::test_a_listing_that_lost_a_message_fails",
