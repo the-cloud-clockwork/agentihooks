@@ -53,6 +53,7 @@ class TestMatches:
         assert not matcher.matches("Bash", {"command": "echo git"})
         assert not matcher.matches("Read", {"command": "git status"})
 
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
     def test_cli_matches_a_script_behind_bash(self) -> None:
         matcher = parse("bash.argocd+bash.argocd_app.sh")
         assert matcher.matches("Bash", {"command": "scripts/argocd_app.sh sync x"})
@@ -98,6 +99,7 @@ class TestCommandHeads:
             ("bash x.sh 'unterminated", {"bash", "x.sh"}),
         ],
     )
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
     def test_a_shell_also_gives_its_script_file(self, command: str, heads: set[str]) -> None:
         assert command_heads(command) == heads
 
@@ -116,8 +118,10 @@ class TestCommandHeads:
             "bash -x; ",
         ],
     )
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
     def test_a_shell_without_a_script_file_gives_only_itself(self, command: str) -> None:
         assert command_heads(command) == {"bash"}
 
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
     def test_another_program_does_not_give_its_first_operand(self) -> None:
         assert command_heads("python3 x.sh") == {"python3"}
