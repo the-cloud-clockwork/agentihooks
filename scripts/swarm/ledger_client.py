@@ -107,11 +107,14 @@ def _offline_write(ledger: Any, slug: str, ops: list[dict[str, Any]], service: b
         raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
 
 
-def _failure(slug: str, text: str) -> SwarmError:
-    """The ledger error that the exit ``text`` of a ledger call stands for."""
-    refused = text.startswith("server refused: 4")
-    error = LedgerRefused if refused else LedgerUnreachable if text.startswith(UNREACHABLE) else SwarmError
-    return error(f"ledger {slug}: {text}")
+def _failure(slug: str, stop: SystemExit) -> SwarmError:
+    """The ledger error that the exit text of a ledger call stands for. An exit without a text is a stop order, never
+    the ledger's answer, and is raised again untouched."""
+    if not isinstance(stop.code, str):
+        raise stop
+    refused = stop.code.startswith("server refused: 4")
+    error = LedgerRefused if refused else LedgerUnreachable if stop.code.startswith(UNREACHABLE) else SwarmError
+    return error(f"ledger {slug}: {stop.code}")
 
 
 def _accepted(slug, state):
@@ -184,12 +187,10 @@ class LedgerClient:
         except ledger.Missing as exc:
             raise LedgerGone(str(exc)) from exc
         except SystemExit as exc:
-            if not isinstance(exc.code, str):
-                raise
             from scripts.tick import view
 
+            error = _failure(slug, exc)
             view.stopped(exc.__context__)
-            error = _failure(slug, str(exc))
             if isinstance(error, LedgerUnreachable) and held_offline and ops:
                 return _offline_write(ledger, slug, ops, service)
             raise error from exc
