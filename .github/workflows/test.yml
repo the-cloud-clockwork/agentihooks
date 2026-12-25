@@ -2741,7 +2741,7 @@ jobs:
         if: env.SONAR_HAND_OFF != 'true'
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 2147483647 || 0 }}
 
       - name: Decide whether Sonar has changed source
         id: source
