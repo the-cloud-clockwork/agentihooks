@@ -748,7 +748,6 @@ def plan_rest(
     shard_room = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
     stats_room = MAX_STATS_PARTS * shard_workers() * STATS_BUCKET_SECONDS
     batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
-    # The refusal of a file must come before the plan is written, also for one chosen without its price.
     priced = sum(costs[path] for path in batch)
     lap(f"mutant counts of {len(counts)} files", clock)
     left = kept.write_plan(root, wanted, rows, batch)
