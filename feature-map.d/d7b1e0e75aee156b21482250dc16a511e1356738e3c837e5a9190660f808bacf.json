@@ -26,6 +26,7 @@
     "tests/scheduler/test_seat_failover.py::test_the_next_master_and_slave_get_the_slots_claimed_before_the_hand_over",
     "tests/scheduler/test_seat_failover.py::test_a_master_that_joins_from_another_home_keeps_the_slots_whose_texts_it_replaces",
     "tests/scheduler/test_seat_failover.py::test_a_tick_that_fires_the_overdue_slots_while_a_master_joins_doubles_none",
-    "tests/scheduler/test_seat_failover.py::test_a_survivor_collects_its_own_finished_work_and_never_the_lost_hosts"
+    "tests/scheduler/test_seat_failover.py::test_a_survivor_collects_its_own_finished_work_and_never_the_lost_hosts",
+    "tests/scheduler/test_seat_failover.py::test_the_registered_check_fails_once_a_replaced_seat_cron_loses_its_slot"
   ]
 }

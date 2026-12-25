@@ -403,3 +403,19 @@ def test_a_survivor_collects_its_own_finished_work_and_never_the_lost_hosts(
     assert lost.document() == kept and len(kept["entries"]) == 1
     assert survivor.records() == []
     assert polled == [survivor.key(run_collect.SENT)]
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+@pytest.mark.parametrize("lost", ["", "_take", "_carry"])
+def test_the_registered_check_fails_once_a_replaced_seat_cron_loses_its_slot(
+    monkeypatch: pytest.MonkeyPatch, lost: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    def nothing(older: Row, row: Row) -> None:
+        return None
+
+    if lost:
+        monkeypatch.setattr(seat_crons, lost, nothing)
+
+    assert fresh_proof.CHECKS["seat-cron-slot-kept"]() is not bool(lost)
