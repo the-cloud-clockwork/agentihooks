@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_worker_manifest.py::test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume[True-held]": {
+    "reader": "Standards reader",
+    "reason": "The cases stored grades in the shape of a release before 21 November; the lab's NATS records began on 23 December and never held one, and the head removes the branch that read it."
+  }
+}

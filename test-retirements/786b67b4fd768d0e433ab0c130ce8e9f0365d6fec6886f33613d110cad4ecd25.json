@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_verdict_expiry.py::test_apply_leaves_an_entry_that_took_an_expiry_or_left_after_the_count": {
+    "reader": "Standards reader",
+    "reason": "The head removes the command verdict-expiry, which only worked on an old lab Redis; the tests of the expiry itself stay."
+  }
+}

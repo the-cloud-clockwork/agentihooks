@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_steps_nats.py::test_a_large_grade_is_enqueued_in_order_and_again_once_its_jobs_crashed[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}

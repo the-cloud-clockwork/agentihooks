@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_crash_reason.py::test_each_attempt_keeps_its_own_reason_on_redis_and_on_records[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}
