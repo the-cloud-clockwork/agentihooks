@@ -125,10 +125,15 @@ def test_a_hub_that_does_not_answer_holds_no_other_start(
 @pytest.mark.feature("hive-claims-its-placed-starts")
 @pytest.mark.parametrize("row", ["not json", "[]", '{"task": "broken"}', '{"unknown": 1}'])
 def test_a_row_that_reads_as_no_start_is_named_once_and_holds_no_other_start(
-    setup: SimpleNamespace, hub: Any, capsys: pytest.CaptureFixture[str], row: str
+    setup: SimpleNamespace,
+    hub: Any,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    row: str,
 ) -> None:
     from scripts.hive import starts
 
+    monkeypatch.setattr(starts, "_LEFT_OUT", set())
     setup.redis.hset(setup.store.key("fixture", starts.STARTS), "broken", row)
     start = place(setup)
     launch = Mock(side_effect=running)
