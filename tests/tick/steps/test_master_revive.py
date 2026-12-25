@@ -2,10 +2,12 @@
 
 import argparse
 import json
+from dataclasses import replace
 from typing import Any
 
 import pytest
 
+from scripts.hive import reports
 from scripts.inbox.store import InboxStore
 from scripts.swarm import prompt
 from scripts.swarm.health import night_watch
@@ -20,6 +22,7 @@ FRONT = f"master@{SLUG}"
 SECOND = f"master-2@{SLUG}"
 SLAVE_FRONT = f"slave@{SLUG}"
 SLAVE_SECOND = f"slave-2@{SLUG}"
+OTHER_HIVE = "other-hive"
 MINUTE_MS = 60_000
 START_MS = 10_000_000
 
@@ -179,6 +182,158 @@ def test_a_down_master_with_no_live_slave_opens_no_episode(swarm: RedisStore, re
     _pass(swarm, runtime, START_MS)
     assert slave_seats.down_records(swarm, SLUG) == {}
     assert InboxStore(swarm.redis).inbox(SLAVE_FRONT) == []
+
+
+def _launch_front(swarm: RedisStore, age_ms: int = 5 * MINUTE_MS, **recorded: Any) -> AgentRecord:
+    """The front door master launched ``age_ms`` before the first pass, holding its seat with an unfinished record."""
+    launched = START_MS - age_ms
+    given: dict[str, Any] = {"state": "working", "started_at": launched, "launched_at": launched, **recorded}
+    agent = AgentRecord("sw-master-1", "master", "master", seat=FRONT, **given)
+    swarm.put_agent(SLUG, agent)
+    swarm.seats.occupy(FRONT, "sw-master-1", at=1)
+    return agent
+
+
+def _report(swarm: RedisStore, names: list[str], observed_at: int = START_MS) -> None:
+    whole = {"names": names, "panes": {}, "executions": {}, "observed_at": observed_at, "started_at": 1}
+    swarm.redis.set(reports.key(OTHER_HIVE), json.dumps(whole))
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+def test_a_master_killed_in_its_seat_opens_one_episode_and_wakes_its_slave_once(
+    swarm: RedisStore, respawns: list[tuple[str, int]]
+) -> None:
+    _launch_front(swarm)
+    runtime = Runtime({"sw-slave-1"})
+    assert masters.held(swarm.redis, SLUG, swarm.agents(SLUG)) == {FRONT: "sw-master-1"}
+    assert slave_seats.WOKEN.format(master=FRONT, slave=SLAVE_FRONT) in _pass(swarm, runtime, START_MS)
+    assert slave_seats.down_records(swarm, SLUG)[FRONT]["since_ms"] == START_MS
+    _pass(swarm, runtime, START_MS + MINUTE_MS)
+    [item] = InboxStore(swarm.redis).inbox(SLAVE_FRONT)
+    assert item.text == slave_seats.WAKE_ITEM.format(master=FRONT, slug=SLUG)
+    assert respawns == [] and {"sw-slave-1", "sw-master-1"} <= _names(swarm) and runtime.retired == []
+    _pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS)
+    assert respawns == [(slave_seats.MASTER, START_MS + slave_seats.REVIVE_GRACE_MS)]
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+def test_a_killed_master_resumed_in_its_seat_closes_the_episode(
+    swarm: RedisStore, respawns: list[tuple[str, int]]
+) -> None:
+    killed = _launch_front(swarm)
+    runtime = Runtime({"sw-slave-1"})
+    _pass(swarm, runtime, START_MS)
+    swarm.put_agent(SLUG, replace(killed, launched_at=START_MS + MINUTE_MS))
+    actions = _pass(swarm, runtime, START_MS + MINUTE_MS)
+    assert slave_seats.MASTER_BACK.format(master=FRONT) in actions
+    assert slave_seats.down_records(swarm, SLUG) == {} and respawns == []
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+@pytest.mark.parametrize(
+    ("live", "age_ms", "recorded"),
+    [
+        pytest.param({"sw-master-1"}, 5 * MINUTE_MS, {}, id="live"),
+        pytest.param(set[str](), 5 * MINUTE_MS, {"state": "starting"}, id="starting"),
+        pytest.param(set[str](), 2 * MINUTE_MS - 1, {}, id="inside its start deadline"),
+        pytest.param(
+            set[str](),
+            5 * MINUTE_MS,
+            {"profile_decision": {"validation": {"deadline_ms": 10 * MINUTE_MS}}},
+            id="inside its launch budget",
+        ),
+        pytest.param(set[str](), 0, {"started_at": 0, "launched_at": 0}, id="no launch time"),
+    ],
+)
+def test_a_master_that_is_live_or_may_still_start_wakes_no_slave(
+    swarm: RedisStore, respawns: list[tuple[str, int]], live: set[str], age_ms: int, recorded: dict[str, Any]
+) -> None:
+    _launch_front(swarm, age_ms, **recorded)
+    _pass(swarm, Runtime({"sw-slave-1", *live}), START_MS)
+    assert slave_seats.down_records(swarm, SLUG) == {}
+    assert InboxStore(swarm.redis).inbox(SLAVE_FRONT) == []
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+def test_an_unreadable_process_list_makes_no_master_down(swarm: RedisStore, respawns: list[tuple[str, int]]) -> None:
+    _launch_front(swarm)
+    _pass(swarm, Runtime(set()), START_MS)
+    assert slave_seats.down_records(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+@pytest.mark.parametrize(
+    ("names", "observed_at", "woken"),
+    [
+        pytest.param(["sw-slave-1"], START_MS, True, id="reported without it"),
+        pytest.param(["sw-slave-1", "sw-master-1"], START_MS, False, id="reported with it"),
+        pytest.param([], START_MS, False, id="reported nobody"),
+        pytest.param(["sw-slave-1"], START_MS - 4 * MINUTE_MS, False, id="reported before its start deadline"),
+        pytest.param(None, 0, False, id="no report"),
+    ],
+)
+def test_a_master_on_another_hive_is_down_only_by_the_word_of_that_hive(
+    swarm: RedisStore, respawns: list[tuple[str, int]], names: list[str] | None, observed_at: int, woken: bool
+) -> None:
+    _launch_front(swarm, hive=OTHER_HIVE, runtime_target={"host_id": OTHER_HIVE})
+    if names is not None:
+        _report(swarm, names, observed_at)
+    _pass(swarm, Runtime({"sw-slave-1"}), START_MS)
+    assert (FRONT in slave_seats.down_records(swarm, SLUG)) is woken
+    assert len(InboxStore(swarm.redis).inbox(SLAVE_FRONT)) == int(woken)
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+def test_a_killed_master_asked_to_retire_wakes_no_slave(swarm: RedisStore, respawns: list[tuple[str, int]]) -> None:
+    runtime = _second_seat(swarm)
+    killed = AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working", started_at=1)
+    swarm.put_agent(SLUG, killed)
+    runtime.live.discard("sw-master-2")
+    _ask_to_retire(swarm, {SECOND: [START_MS, "ask"]})
+    _pass(swarm, runtime, START_MS)
+    assert slave_seats.down_records(swarm, SLUG) == {}
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+@pytest.mark.parametrize("live", [False, True])
+def test_respawn_seat_refills_a_numbered_seat_only_once_its_master_is_gone(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, live: bool
+) -> None:
+    from scripts.swarm_v2 import master_fill
+
+    held: list[set[str]] = []
+
+    def launch(*_given: Any) -> str:
+        held.append(_names(swarm))
+        return "spawned master sw-master-3"
+
+    monkeypatch.setattr(master_fill, "launch", launch)
+    runtime = _second_seat(swarm)
+    swarm.put_agent(SLUG, AgentRecord("sw-master-2", "master", "master-2", seat=SECOND, state="working", started_at=1))
+    if not live:
+        runtime.live.discard("sw-master-2")
+    actions = master_steps.respawn_seat(SLUG, swarm, runtime, "master-2", START_MS, {})
+    if live:
+        assert actions == [] and held == [] and "sw-master-2" in _names(swarm)
+    else:
+        assert actions == ["dropped the gone master sw-master-2", "spawned master sw-master-3"]
+        assert held == [{"sw-slave-1", "sw-slave-2", "sw-master-1"}]
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+@pytest.mark.parametrize("fault", ["", "never judged", "always judged", "hive unread"])
+def test_the_registered_check_fails_once_a_killed_master_wakes_nobody(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof, master_start
+
+    if fault == "never judged":
+        monkeypatch.setattr(master_start, "killed", lambda *_given: False)
+    elif fault == "always judged":
+        monkeypatch.setattr(master_start, "killed", lambda *_given: True)
+    elif fault:
+        monkeypatch.setattr(reports.Reports, "leaves_out", lambda *_given: True)
+    assert fresh_proof._observe("killed-master-wakes-its-slave") is not bool(fault)
 
 
 @pytest.mark.feature("slave-revives-master")

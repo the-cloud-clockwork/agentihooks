@@ -1,0 +1,17 @@
+{
+  "id": "killed-master-wakes-its-slave",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-woken-master-killed",
+  "behaviour": "A master killed in its seat without leaving it is down for its slave: a working master record past its start deadline whose session is not running on this host, or that the report of its own hive leaves out, opens one down episode with one wake item, and the revive drops its record before a numbered seat is filled again. A live or starting master, one inside its start deadline, one asked to retire and one whose hive or process list cannot be read wake nobody. Who holds a master seat is read as before.",
+  "seam": "scripts.swarm_v2.slave_seats.run, scripts.swarm.master_start.killed, scripts.hive.reports.Reports.leaves_out, scripts.tick.steps.masters.respawn_seat",
+  "tests": [
+    "tests/tick/steps/test_master_revive.py::test_a_master_killed_in_its_seat_opens_one_episode_and_wakes_its_slave_once",
+    "tests/tick/steps/test_master_revive.py::test_a_killed_master_resumed_in_its_seat_closes_the_episode",
+    "tests/tick/steps/test_master_revive.py::test_a_master_that_is_live_or_may_still_start_wakes_no_slave",
+    "tests/tick/steps/test_master_revive.py::test_an_unreadable_process_list_makes_no_master_down",
+    "tests/tick/steps/test_master_revive.py::test_a_master_on_another_hive_is_down_only_by_the_word_of_that_hive",
+    "tests/tick/steps/test_master_revive.py::test_a_killed_master_asked_to_retire_wakes_no_slave",
+    "tests/tick/steps/test_master_revive.py::test_respawn_seat_refills_a_numbered_seat_only_once_its_master_is_gone",
+    "tests/tick/steps/test_master_revive.py::test_the_registered_check_fails_once_a_killed_master_wakes_nobody"
+  ]
+}
