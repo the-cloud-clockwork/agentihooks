@@ -29,10 +29,12 @@ def _now_ms() -> int:
 
 
 def keep(folder: Path, moment: str) -> None:
-    """Keep now as the time the operator last typed to the master, it last worked, its last turn ended or its handoff
-    was accepted."""
+    """Keep now as the time the operator last typed to the master, it last worked, it answered him or its handoff was
+    accepted. The first turn that ends after his message is the answer to it."""
     from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
+    if moment == ANSWERED and (_at(folder, ANSWERED) or 0) >= (_at(folder, TYPED) or 1):
+        return
     atomic_write(_file(folder, moment), str(_now_ms()))
 
 
@@ -58,7 +60,8 @@ def held(folder: Path) -> bool:
     if typed is None:
         return False
     beat = {"state": idle.WORKING, "at": max(typed, _at(folder, WORKED) or 0)}
-    return _now_ms() < operator_grace.released_at(typed, _at(folder, ANSWERED), beat)
+    word = idle.said(paths.read_text(_file(folder, WORD)))
+    return _now_ms() < operator_grace.released_at(typed, _at(folder, ANSWERED), beat, word=word)
 
 
 def withdrawn(folder: Path) -> bool:

@@ -4325,11 +4325,16 @@ that session closes it, so after each compaction he has to open it again.
 |---|---|
 | `keep going` or `keep pushing`, anywhere in a message, in any case | No preparation directive, no hard gate and no `context overrun` finding for this session and its sub agents, and the tick resumes it in its own conversation when its pane ends. A handoff that was accepted and still waits is taken back: the master stays, also when the handoff had already finished its record and no successor sits. The master confirms it in one line. |
 | nothing, and the session is compacted | The window closes: the limit and its directives are back, and one line tells the master to say so, to start no new sub agents and to let the running ones finish and hand off before the hard gate. |
-| `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. A handoff his keep going took back counts again and completes once he has been quiet 300 seconds. |
+| `continue with handoff`, `do the handoff now`, `handoff on` or `handoff now` | The limit is back at once and the master gets the directive to hand off now, whatever its size. A handoff his keep going took back counts again and completes 300 seconds after that word, once its answer has ended. |
 
 Keep going and the 300 second hold are two things. Keep going lifts the context limit and takes a waiting handoff back;
 the hold keeps a live master in its seat while he talks to it, whatever wants to end it: his handoff word, the context
-limit, an account move, scaling down, a recycle, a hive drain, the stray reaper or `terminate-agent`. The hold running
+limit, an account move, scaling down, a recycle, a hive drain, the stray reaper or `terminate-agent`. It lasts while his
+last message waits for its answer and 300 seconds from that answer, or 15 minutes when the master's session runs with
+Remote Control, because nothing tells that he still reads on his phone (`PHONE_MS` in `scripts/swarm/operator_grace.py`).
+The answer is the end of the first turn after his message, so a turn of a cron or a delivery makes the hold no longer.
+After his handoff word it is 300 seconds from that word, with Remote Control too. A quick master never runs with Remote
+Control and holds 300 seconds. The hold running
 out never ends keep going, and keep going never holds a master against another reason than a handoff or the context
 limit. A handoff given after keep going counts. A master that handed off and is held keeps its tools past the hard gate
 to answer him. A dead master is replaced at once, whatever he typed, and the word `stop` ends no seat. His word and its

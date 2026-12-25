@@ -9,6 +9,7 @@ pane a master runs in. No hook reads that pane: the hive heartbeat does, and who
 import json
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ TYPED, SENT = ".typed", ".sent"
 WORD, WORD_SENT = ".word", ".word-sent"
 HANDED, ANSWERED = ".handed", ".answered"
 PANE, UNSENT, UNSENT_SENT = ".pane", ".unsent", ".unsent-sent"
+PHONE, PHONE_SENT = ".phone", ".phone-sent"
 
 
 def _home() -> Path:
@@ -72,14 +74,26 @@ def handed(slug: str, name: str) -> int | None:
 
 
 def keep_answered(slug: str, name: str, at: int) -> None:
-    """Keep ``at`` as the end of a turn of ``name``, once the operator typed to it on this machine."""
-    if last(slug, name) is not None:
+    """Keep ``at`` as the answer of ``name`` to his last message: the end of the first turn after it. A later turn
+    began with a cron, a delivery or a notification and changes nothing."""
+    typed = last(slug, name)
+    if typed is not None and (answered(slug, name) or 0) < typed:
         _write(_file(slug, name, ANSWERED), at)
 
 
 def answered(slug: str, name: str) -> int | None:
-    """When the last turn of ``name`` ended on this machine."""
+    """When the first turn of ``name`` after a message of his ended on this machine."""
     return _read(_file(slug, name, ANSWERED))
+
+
+def keep_phone(slug: str, name: str, at: int) -> None:
+    """Keep ``at`` as the time he last typed to ``name`` while its session ran with Remote Control."""
+    _write(_file(slug, name, PHONE), at)
+
+
+def last_phone(slug: str, name: str) -> int | None:
+    """The time ``keep_phone`` kept on this machine."""
+    return _read(_file(slug, name, PHONE))
 
 
 def keep_word(slug: str, name: str, word: idle.Word) -> None:
@@ -124,12 +138,14 @@ def last_unsent(slug: str, name: str) -> int | None:
     return _read(_file(slug, name, UNSENT))
 
 
-def _send_unsent(redis: Any, slug: str, name: str) -> None:
-    at = _read(_file(slug, name, UNSENT))
-    if at is None or at == _read(_file(slug, name, UNSENT_SENT)):
+def _send_kept(
+    redis: Any, slug: str, name: str, kind: str, sent: str, write: Callable[[Any, str, str, int], None]
+) -> None:
+    at = _read(_file(slug, name, kind))
+    if at is None or at == _read(_file(slug, name, sent)):
         return
-    idle.wrote(redis, slug, name, at)
-    _write(_file(slug, name, UNSENT_SENT), at)
+    write(redis, slug, name, at)
+    _write(_file(slug, name, sent), at)
 
 
 def _send_word(redis: Any, slug: str, name: str) -> None:
@@ -149,7 +165,8 @@ def send(redis: Any, slug: str, name: str, typed: int = 0) -> None:
     """Write the kept word and time to the store unless the store already took them; ``typed`` stands in for a time
     whose file could not be written."""
     _send_word(redis, slug, name)
-    _send_unsent(redis, slug, name)
+    _send_kept(redis, slug, name, UNSENT, UNSENT_SENT, idle.wrote)
+    _send_kept(redis, slug, name, PHONE, PHONE_SENT, idle.phoned)
     kept = last(slug, name)
     at = max(kept or 0, typed)
     if not at or at == _read(_file(slug, name, SENT)):
