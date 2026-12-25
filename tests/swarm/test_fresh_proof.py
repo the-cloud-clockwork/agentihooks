@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -54,6 +55,25 @@ def published(root: Path) -> int:
     found = fresh_proof.runtime(root)
     assert found is not None
     return found.published_ms
+
+
+def failing(checks: Mapping[str, Callable[[], bool]]) -> dict[str, str]:
+    """What each check that did not pass answered or raised, so one that raises hides none behind it."""
+    found = {}
+    for name, check in checks.items():
+        try:
+            answer = repr(check())
+        except Exception as error:
+            answer = repr(error)
+        if answer != "True":
+            found[name] = answer
+    return found
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_every_failing_check_is_named_past_one_that_raises() -> None:
+    checks = {"raises": Mock(side_effect=KeyError("gone")), "passes": lambda: True, "refuses": lambda: False}
+    assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
@@ -107,7 +127,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
     assert fresh_proof.CHECKS
-    assert {name: check() for name, check in fresh_proof.CHECKS.items()} == dict.fromkeys(fresh_proof.CHECKS, True)
+    assert failing(fresh_proof.CHECKS) == {}
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
