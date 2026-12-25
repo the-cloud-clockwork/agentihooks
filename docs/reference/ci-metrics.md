@@ -272,6 +272,66 @@ SELECT quantile(0.5)(minutes), quantile(0.9)(minutes) FROM swarm.ci_lead_time FI
 WHERE ts > now() - INTERVAL 2 DAY;
 ```
 
+## Commits that landed
+
+```bash
+python -m scripts.github_app_cli exec python -m scripts.ci_metrics landed \
+  [--hours 24] [--until 2026-12-24T23:59:59Z] [--overlap-hours 6]
+```
+
+The word `landed` ahead of the flags runs another mode: one `swarm.ci_landed` row
+for every commit on the integration branch of every repository the GitHub App can
+read. The integration branch is `dev`, else the default branch. The run described
+under [Running it](#running-it) is not changed by it, and the hourly CronJob does
+not run this mode until its manifest names it.
+
+| Flag | Default | Meaning |
+|------|---------|---------|
+| `--hours` | none | Start this many hours before the end, for every repository, instead of at the stored commits |
+| `--until` | now | End at this UTC time; both ends are included |
+| `--overlap-hours` | 6 | Start this long before a repository's newest stored commit |
+
+Without `--hours` each repository starts at its newest stored commit up to the end,
+less the overlap, and one with no stored commit starts 120 days back. That read needs
+`AGENTIHOOKS_METRICS_READ_USER` and `AGENTIHOOKS_METRICS_READ_PASSWORD`, since the
+sink's writer has no right to read; a refused read refuses the run, because a run that
+took it for an empty table would repeat the backfill every hour. `--hours` needs no
+read login. Fill the 120 days first, with no `--hours` or with `--hours 2880`: rows a
+short `--hours` run stores move the start of the next run past everything older.
+
+| Column | Meaning |
+|--------|---------|
+| `ledger` | Owner and name of the repository |
+| `branch`, `sha` | The integration branch and the commit |
+| `landed_ms`, `ts_ms` | The committer date |
+| `pull_request` | The number that ends the subject, as a squash merge writes it; else the pull request merged into this branch that GitHub names for the commit; else 0 for a direct push |
+| `author` | The login, else the name; a mail address in a name is left out |
+
+GitHub is not asked for the pull request of a commit made after the last merge into
+the branch, since none can have brought it. Each repository ships 1000 rows at a time,
+oldest first, so a stopped run continues where it ended. A repository that cannot be
+read or shipped leaves the others shipped, and the run ends with an error that names
+it. A commit that reaches the branch later than its committer date plus the overlap,
+as a merge commit can bring, is missed until a run with `--hours` reaches back to it.
+A fork counts the commits it shares with its parent under its own name.
+
+What the sink does with the table:
+
+- **A new table** needs no migration: the outbox sends `CREATE TABLE IF NOT EXISTS`
+  and `ADD COLUMN IF NOT EXISTS` before its first insert.
+- **Retention**: the table has no expiry and no partition, so the 120 days and every
+  later row stay. The one day limit in the outbox is for its own local file.
+- **A row sent twice**: the event id is built from the repository and the commit, and
+  `ReplacingMergeTree` keeps one row per id once it has merged its parts. Until then a
+  plain `count()` counts both, so always read with `FINAL`.
+
+```sql
+SELECT toDate(ts) AS day, ledger, count() AS commits, uniqExactIf(pull_request, pull_request > 0) AS pull_requests
+FROM swarm.ci_landed FINAL
+WHERE ts > now() - INTERVAL 30 DAY
+GROUP BY day, ledger ORDER BY day, commits DESC;
+```
+
 ## The 4 November baseline
 
 `tests/ci_metrics/fixtures/agent-scale-2026-11-04.json.gz` holds the report's

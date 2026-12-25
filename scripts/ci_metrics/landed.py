@@ -60,11 +60,11 @@ def repositories() -> list[Repository]:
     return [Repository(item["full_name"], item["default_branch"]) for item in found]
 
 
-def graphql(repo: str, query: str, **variables: str) -> dict[str, Any]:
+def graphql(repo: str, query: str, *fields: tuple[str, str]) -> dict[str, Any]:
     """The repository of one GraphQL read through gh, tried again when GitHub fails it."""
     owner, name = repo.split("/")
-    given = {"query": query, "owner": owner, "name": name, **variables}
-    command = ["gh", "api", "graphql", *(part for key, value in given.items() for part in ("-f", f"{key}={value}"))]
+    given = (("query", query), ("owner", owner), ("name", name), *fields)
+    command = ["gh", "api", "graphql", *(part for key, value in given for part in ("-f", f"{key}={value}"))]
     reason = ""
     for attempt in range(ATTEMPTS):
         if attempt:
@@ -85,18 +85,18 @@ def history(repo: str, branch: str, since: datetime, until: datetime) -> list[di
 
     Later pages are read from the commit the first page saw, so a push in between moves no page.
     """
-    window = {"since": since.isoformat(), "until": until.isoformat()}
+    window = (("since", since.isoformat()), ("until", until.isoformat()))
     found: list[dict[str, Any]] = []
-    rev, after = f"refs/heads/{branch}", dict[str, str]()
+    place = (("rev", f"refs/heads/{branch}"),)
     while True:
-        head = graphql(repo, HISTORY, rev=rev, **window, **after)["object"]
+        head = graphql(repo, HISTORY, *window, *place)["object"]
         if head is None:
             return None
         page = head["history"]
         found.extend(page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             break
-        rev, after = head["oid"], {"after": page["pageInfo"]["endCursor"]}
+        place = (("rev", head["oid"]), ("after", page["pageInfo"]["endCursor"]))
     if len(found) != page["totalCount"]:
         raise Unread(f"GitHub counts {page['totalCount']} commits on {branch} and listed {len(found)}")
     return found
@@ -146,7 +146,7 @@ def last_merge(repo: str, branch: str) -> datetime | None:
 
     A merge updates its pull request, so one beyond the page read was merged no later than the oldest update on it.
     """
-    found = graphql(repo, MERGED, branch=branch)["pullRequests"]
+    found = graphql(repo, MERGED, ("branch", branch))["pullRequests"]
     times = [datetime.fromisoformat(pull["mergedAt"]) for pull in found["nodes"]]
     if found["pageInfo"]["hasNextPage"]:
         times.append(datetime.fromisoformat(found["nodes"][-1]["updatedAt"]))
