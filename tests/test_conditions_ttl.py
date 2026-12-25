@@ -1,4 +1,4 @@
-"""A runtime store condition ends seven days after it is written; conditions in git never end."""
+"""A runtime condition ends seven days after it is written; one kept in git has its own end (test_condition_ends)."""
 
 import json
 import os

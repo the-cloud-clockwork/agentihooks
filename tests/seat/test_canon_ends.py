@@ -120,3 +120,5 @@ def test_a_renewal_above_seven_days_needs_his_recorded_words(
     note = memory.learned(SEAT)[0]
     assert (note["ends_at"], note["forced"]) == (now + 30 * DAY, WORDS)
     assert json.loads(capsys.readouterr().out)["ends"] == ttl.iso(now + 30 * DAY)
+    with pytest.raises(SeatError, match="forced a later end"):
+        memory.renew(SEAT, 1, MASTER, "it holds", now + DAY)

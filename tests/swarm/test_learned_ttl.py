@@ -1,4 +1,4 @@
-"""A seat note ends seven days after it is written; canon carries the operator's warrant and never ends."""
+"""A seat note stores its end seven days after it is written; canon stores none, its end is counted (test_canon_ends)."""
 
 import json
 from typing import Any
