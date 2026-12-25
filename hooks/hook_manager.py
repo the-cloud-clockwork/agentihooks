@@ -2693,17 +2693,13 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
+        from hooks.context.broadcast import forget_told
         from hooks.context.quota_usage import forget_bands
 
         forget_bands(session_id)
-    except (ImportError, OSError) as e:
-        log("quota band compact reset failed", {"error": str(e)})
-    try:
-        from hooks.context.broadcast import forget_told
-
         forget_told(payload.get("agent_id") or session_id)
     except (ImportError, OSError) as e:
-        log("broadcast compact reset failed", {"error": str(e)})
+        log("quota band or broadcast compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
 
