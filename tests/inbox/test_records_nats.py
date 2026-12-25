@@ -3,6 +3,7 @@ import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -51,6 +52,22 @@ def put(records: Records, **values: bytes) -> None:
 
 def values(records: Records, *keys: str) -> list[bytes | None]:
     return [records.get(key).value for key in keys]
+
+
+@pytest.mark.feature("ci-nats-test-stores")
+def test_the_server_of_a_test_is_not_on_the_disk_unless_the_test_asks(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    asked = list[bool]()
+
+    @contextmanager
+    def started(store: Path, on_disk: bool = False) -> Iterator[str]:
+        asked.append(on_disk)
+        yield str(store)
+
+    monkeypatch.setitem(globals(), "running", started)
+    assert request.getfixturevalue("url").endswith("nats")
+    assert asked == [False]
 
 
 def test_a_step_stores_all_its_records_or_none(records: Records) -> None:
@@ -114,6 +131,7 @@ def test_a_record_a_step_read_as_missing_must_still_be_missing(records: Records)
     assert values(records, "item") == [None]
 
 
+@pytest.mark.feature("swarm-record-store")
 def test_racing_claims_from_two_connections_take_each_item_once(url: str, records: Records) -> None:
     put(records, waiting=",".join(str(number) for number in range(60)).encode())
     others = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(4)]
