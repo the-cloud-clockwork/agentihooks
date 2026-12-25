@@ -16,6 +16,8 @@
     "tests/test_ci_proofs_static_findings.py::test_the_scan_reads_both_folders_of_our_own_rules_from_the_copy_of_dev",
     "tests/swarm/test_run_wait.py::test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs",
     "tests/swarm/test_run_wait.py::test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate",
-    "tests/swarm/test_run_wait.py::test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate"
+    "tests/swarm/test_run_wait.py::test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate",
+    "tests/swarm/test_proof_wait_check.py::test_the_registered_check_sees_the_wait_end_with_the_type_gate",
+    "tests/swarm/test_proof_wait_check.py::test_the_registered_check_fails_once_the_wait_reads_the_whole_run"
   ]
 }
