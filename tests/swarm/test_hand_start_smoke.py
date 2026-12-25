@@ -1,6 +1,7 @@
 """The live run of a cut master start: how it judges each stage and what it reads of the store. No session, herdr, hive
 daemon or store server runs here."""
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -184,6 +185,27 @@ def test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting(monke
     assert given == [{"PATH": "/bin", "AH_CX_TOKEN_a": "quota"}]
     assert (record["passed"], record["stage"], record["why"][:9]) == (False, "throwaway computer", "stop here")
     assert leaked not in record["why"] + "".join(said)
+
+
+@pytest.mark.feature("hand-started-master-smoke")
+def test_the_store_program_gets_no_secret_store_setting_or_quota_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    given: list[dict[str, str]] = []
+
+    def serve(rig: smoke.Rig, name: str, *_command: str, environ: dict[str, str] | None = None) -> None:
+        given.append({"started": name, **(rig.environ if environ is None else environ)})
+        raise smoke.Red("stop here")
+
+    monkeypatch.setattr(smoke.Rig, "serve", serve)
+    for name in ("OPENBAO_URL", "OPENBAO_TOKEN", "AH_CC_TOKEN_a", "AH_CX_TOKEN_a"):
+        monkeypatch.setenv(name, "live")
+    with pytest.raises(smoke.Red, match="stop here"):
+        cut.Live(smoke.Rig(tmp_path, smoke._environ(tmp_path, {"PATH": "/bin"}))).ground()
+    (seen,) = given
+    assert seen["started"] == "store"
+    assert not [name for name in seen if name.startswith(("OPENBAO", "AH_C"))]
+    assert (seen["HOME"], seen["PATH"]) == (os.environ["HOME"], os.environ["PATH"])
 
 
 @pytest.mark.feature("hand-started-master-smoke")
