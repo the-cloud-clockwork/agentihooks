@@ -11,8 +11,6 @@ from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
 
-pytestmark = pytest.mark.feature("hive-workstation-limit-counts-every-session")
-
 OUTSIDE = [
     "master@aaaaaa-0001",
     "slave@aaaaaa-0001",
@@ -52,6 +50,7 @@ def root_of(setup: SimpleNamespace, lane: str) -> dict[str, Any]:
     return next(hive for hive in hosts if hive["id"] == readiness.ROOT)
 
 
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
 def test_placement_counts_every_session_on_the_workstation_against_a_worker_start(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -63,6 +62,7 @@ def test_placement_counts_every_session_on_the_workstation_against_a_worker_star
     assert root["refusal"] == "max agents: 20 of 20 agents on the hive, fits 0 more"
 
 
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
 @pytest.mark.parametrize("lane", ["master", "slave"])
 def test_a_full_workstation_keeps_placement_room_for_a_master_or_slave_start(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str
@@ -73,6 +73,7 @@ def test_a_full_workstation_keeps_placement_room_for_a_master_or_slave_start(
     assert root_of(setup, lane)["room"] > 0
 
 
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
 @pytest.mark.parametrize("outside, refused", [(8, True), (7, False)])
 def test_the_local_path_counts_every_session_on_the_workstation_against_a_worker_start(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, refused: bool
@@ -83,6 +84,7 @@ def test_the_local_path_counts_every_session_on_the_workstation_against_a_worker
     assert bool(fenced.placement_refusal("eng", {"id": "next"})) is refused
 
 
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
 def test_a_full_workstation_refuses_no_slave_start_in_the_local_path(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
