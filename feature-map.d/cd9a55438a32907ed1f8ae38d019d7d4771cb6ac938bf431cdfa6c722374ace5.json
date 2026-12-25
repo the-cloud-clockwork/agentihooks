@@ -1,0 +1,12 @@
+{
+  "id": "shell-parser-quoted-text",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-test-guard-quoted-text",
+  "behaviour": "The shell parser the hooks share reads a heredoc in a command substitution as the text of the argument it fills and still reads the commands inside the substitution, keeps a quoted or escaped separator as an argument, and reads the substitutions an unquoted heredoc runs.",
+  "seam": "hooks.context.shell_commands.commands on the text of a shell command",
+  "tests": [
+    "tests/context/test_shell_commands.py::test_a_heredoc_in_a_substitution_is_the_text_it_fills",
+    "tests/context/test_shell_commands.py::test_a_quoted_separator_is_an_argument",
+    "tests/context/test_shell_commands.py::test_a_substitution_in_an_unquoted_heredoc_runs"
+  ]
+}

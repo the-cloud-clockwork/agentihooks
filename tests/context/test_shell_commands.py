@@ -354,3 +354,66 @@ def test_a_brace_splits_a_command_only_as_a_standalone_group_word(command: str, 
     from hooks.context.shell_commands import commands
 
     assert commands(command) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (
+            "note \"$(cat <<'E'\nhis \"words\", it's one; pytest -q\nE\n)\" x",
+            [["note", "his \"words\", it's one; pytest -q", "x"], ["cat"]],
+        ),
+        ("note a$(cat <<'E'\nb c\nE\n)d", [["note", "ab cd"], ["cat"]]),
+        ("note \"$(cat <<'E'\nrun `pytest` $(jest)\nE\n)\"", [["note", "run `pytest` $(jest)"], ["cat"]]),
+        ("note \"$(cat <<E\nrun `pytest`\nE\n)\"", [["note", "run `pytest`"], ["pytest"], ["cat"]]),
+        ("note \"$(cat <<'A' <<'B'\na\nA\nb\nB\n)\"", [["note", "a\nb"], ["cat"]]),
+        ("bash -c \"$(cat <<'E'\npytest -q\nE\n)\"", [["pytest", "-q"], ["cat"]]),
+        ("note \"$(bash <<'E'\npytest -q\nE\n)\"", [["note", "pytest -q"], ["pytest", "-q"], ["bash"]]),
+        ("note \"$(echo \"$(cat <<'E'\nit's\nE\n)\")\"", [["note", "it's"], ["echo", "it's"], ["cat"]]),
+        ("note \"$((1 << 2)) $(cat <<'E'\nit's\nE\n)\"", [["note", "$((1 << 2)) it's"], ["cat"]]),
+        ("note ok # it's\nnote \"$(cat <<'E'\n)\"\nE\n)\"", [["note", "ok"], ["note", ')"'], ["cat"]]),
+        (
+            "note \"$(cat <<'E'\nit's\none\nE\n)\" | bash <<'F'\npytest\nF",
+            [["pytest"], ["note", "it's\none"], ["bash"], ["cat"]],
+        ),
+    ],
+)
+@pytest.mark.feature("shell-parser-quoted-text")
+def test_a_heredoc_in_a_substitution_is_the_text_it_fills(command: str, expected: list[list[str]]) -> None:
+    from hooks.context.shell_commands import commands
+
+    assert commands(command) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ('note ";" pytest', [["note", ";", "pytest"]]),
+        ("note '&&' pytest '|' jest", [["note", "&&", "pytest", "|", "jest"]]),
+        ("find . -exec note {} \\; -name pytest", [["find", ".", "-exec", "note", "{}", ";", "-name", "pytest"]]),
+        ("note '{' pytest '}' \"\n\" jest", [["note", "{", "pytest", "}", "\n", "jest"]]),
+        ('note ";"; pytest', [["note", ";"], ["pytest"]]),
+        ("bash -c 'note a; pytest'", [["note", "a"], ["pytest"]]),
+    ],
+)
+@pytest.mark.feature("shell-parser-quoted-text")
+def test_a_quoted_separator_is_an_argument(command: str, expected: list[list[str]]) -> None:
+    from hooks.context.shell_commands import commands
+
+    assert commands(command) == expected
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<EOF\nnow $(pytest -q)\nEOF",
+        "cat <<EOF\nit's `pytest -q`\nEOF",
+        "note \"$(cat <<EOF\nit's $(pytest -q)\nEOF\n)\"",
+    ],
+)
+@pytest.mark.feature("shell-parser-quoted-text")
+def test_a_substitution_in_an_unquoted_heredoc_runs(command: str) -> None:
+    from hooks.context.shell_commands import commands
+
+    assert ["pytest", "-q"] in commands(command)
+    assert ["pytest", "-q"] not in commands(command.replace("<<EOF", "<<'EOF'"))
