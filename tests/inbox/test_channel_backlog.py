@@ -6,11 +6,7 @@ from scripts.inbox import channel, seen
 from scripts.inbox.store import InboxStore, Item, now_ms, redelivery_ms
 from scripts.swarm.control_notifications import CONTROL_REF
 
-pytestmark = [
-    pytest.mark.feature("inbox-backlog-one-list"),
-    pytest.mark.xdist_group("mcp-sdk"),
-    pytest.mark.usefixtures("mcp_sdk"),
-]
+pytestmark = [pytest.mark.xdist_group("mcp-sdk"), pytest.mark.usefixtures("mcp_sdk")]
 
 
 class Session:
@@ -66,6 +62,7 @@ def _states(inbox: InboxStore, items: list[Item]) -> set[str]:
     return {inbox.get(item.id).state for item in items}
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_a_seat_that_starts_on_sixty_unread_items_gets_one_list_and_none_is_marked_delivered(
     inbox: InboxStore, clock: Clock
 ) -> None:
@@ -83,6 +80,7 @@ def test_a_seat_that_starts_on_sixty_unread_items_gets_one_list_and_none_is_mark
     assert _states(inbox, items) == {"pending"}
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_the_list_names_work_before_information_and_cuts_a_long_line(inbox: InboxStore, clock: Clock) -> None:
     work = inbox.send("alice", "bob", "x" * 500 + "\nsecond line")
     news = _mail(inbox, 12, fyi=True)
@@ -94,6 +92,7 @@ def test_the_list_names_work_before_information_and_cuts_a_long_line(inbox: Inbo
 
 
 @pytest.mark.parametrize("count, whole", [(5, 5), (6, 0)])
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_five_waiting_items_come_whole_and_six_come_as_a_list(
     inbox: InboxStore, clock: Clock, count: int, whole: int
 ) -> None:
@@ -104,6 +103,7 @@ def test_five_waiting_items_come_whole_and_six_come_as_a_list(
     assert len(session.lists) == (0 if whole else 1)
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_an_operator_message_behind_sixty_items_comes_first_whole_and_alone(inbox: InboxStore, clock: Clock) -> None:
     _mail(inbox, 60)
     his = inbox.send("operator", "bob", "stop the release")
@@ -119,6 +119,7 @@ def test_an_operator_message_behind_sixty_items_comes_first_whole_and_alone(inbo
     assert len(session.lists) == 1
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_an_operator_message_passes_the_limits_of_a_session_that_confirms_nothing(
     inbox: InboxStore, clock: Clock
 ) -> None:
@@ -133,6 +134,7 @@ def test_an_operator_message_passes_the_limits_of_a_session_that_confirms_nothin
     assert session.items[-1] == his.id
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_a_control_notice_under_the_operators_name_waits_in_the_list(inbox: InboxStore, clock: Clock) -> None:
     _mail(inbox, 6)
     inbox.send("operator", "bob", "paused the swarm", ref=f"{CONTROL_REF}1", fyi=True)
@@ -142,6 +144,7 @@ def test_a_control_notice_under_the_operators_name_waits_in_the_list(inbox: Inbo
     assert session.lists[0]["meta"]["waiting"] == "7"
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_new_mail_behind_a_list_is_named_in_the_next_list_a_minute_later(inbox: InboxStore, clock: Clock) -> None:
     _mail(inbox, 8)
     session, pushed = Session(), channel.Pushed()
@@ -159,6 +162,7 @@ def test_new_mail_behind_a_list_is_named_in_the_next_list_a_minute_later(inbox: 
     assert len(session.lists) == 2
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_a_list_nobody_acted_on_is_sent_again_after_the_redelivery_window(inbox: InboxStore, clock: Clock) -> None:
     items = _mail(inbox, 8)
     session, pushed = Session(), channel.Pushed()
@@ -172,6 +176,7 @@ def test_a_list_nobody_acted_on_is_sent_again_after_the_redelivery_window(inbox:
     assert _states(inbox, items) == {"pending"}
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_arrivals_one_by_one_are_held_to_five_pushes_a_minute_though_each_is_confirmed(
     inbox: InboxStore, clock: Clock
 ) -> None:
@@ -188,6 +193,7 @@ def test_arrivals_one_by_one_are_held_to_five_pushes_a_minute_though_each_is_con
     assert session.items == [item.id for item in items]
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_a_list_whose_write_failed_is_sent_by_the_next_pass(inbox: InboxStore, clock: Clock) -> None:
     items = _mail(inbox, 7)
     session, pushed = Session(), channel.Pushed()
@@ -200,6 +206,7 @@ def test_a_list_whose_write_failed_is_sent_by_the_next_pass(inbox: InboxStore, c
     assert _states(inbox, items) == {"pending"}
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_the_last_items_behind_a_list_come_whole(inbox: InboxStore, clock: Clock) -> None:
     items = _mail(inbox, 8)
     session, pushed = Session(), channel.Pushed()
@@ -210,6 +217,7 @@ def test_the_last_items_behind_a_list_come_whole(inbox: InboxStore, clock: Clock
     assert len(session.lists) == 1
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_the_tool_call_path_hands_over_the_operators_item_before_older_ones(inbox: InboxStore) -> None:
     items = _mail(inbox, 6)
     his = inbox.send("operator", "bob", "stop")
