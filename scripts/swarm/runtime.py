@@ -222,6 +222,11 @@ def _titled(slug, lane, seat):
     return ["--title", masters.title(slug, seat)] if lane == MASTER else []
 
 
+def _unchosen(lane: str, slug: str, seat: str) -> str:
+    """The harness when no account of any harness is found: a front door still has the Claude login."""
+    return "claude" if lane == MASTER and front_door.holds(slug, seat) else ""
+
+
 def _launch_records(name):
     from scripts.codex_session.attach import launch_records
 
@@ -922,8 +927,7 @@ class HerdrRuntime:
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
-        if not agent and lane == MASTER and front_door.holds(config.slug, task.get("seat", "")):
-            agent = "claude"
+        agent = agent or _unchosen(lane, config.slug, task.get("seat", ""))
         forced = front_door_route.check(profile, masters.title(config.slug, task.get("seat", "")), [], agent)
         route_kind = self._route_kind(lane, agent, task, config.slug, forced)
         if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
