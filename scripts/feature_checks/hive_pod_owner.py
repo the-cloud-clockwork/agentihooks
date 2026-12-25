@@ -1,5 +1,6 @@
 """Live check that a hive pod leaves the stops and orders of an agent to the live sibling pod that owns it, settles them
-once that pod is quiet, and acts as the only pod of its hive while pod identity is switched off."""
+once that pod is quiet, clears the fence of an agent once its pod is gone, and acts as the only pod of its hive while pod
+identity is switched off."""
 
 import json
 import os
@@ -65,3 +66,49 @@ def left_to_owner() -> bool:
         (True, True),
         (True, True),
     ]
+
+
+def _fence_left(switch: str, reader: str, slow: bool = False) -> list[bool]:
+    """Whether the fence of an agent of the owner pod is still there at the first beat of ``reader`` and after ten quiet
+    minutes of the owner, whose headroom reading stays fresh while it is only ``slow``."""
+    from scripts.hive import daemon, headroom, parts, pod_identity, pod_owner, registry, reports
+    from scripts.swarm import idle, master_move
+    from scripts.swarm.store import RedisStore
+    from scripts.swarm_v2.runtime.base import Outcome, Status, Unqualified
+
+    clock, rows = [NOW], {"execution": json.dumps({"slug": SWARM})}
+    runtime, redis = MagicMock(), MagicMock()
+    runtime.find.return_value = SimpleNamespace(ok=True, value=None)
+    runtime.terminate.return_value = Outcome("terminate", Status.REFUSED, "local", Unqualified.FOREIGN_NAMESPACE)
+    runtime.reap.return_value = Outcome("reap", Status.OK, "local")
+    redis.hgetall.side_effect = lambda key: dict(rows) if key == master_move.fenced(HIVE) else {}
+    redis.hdel.side_effect = lambda _key, execution: rows.pop(execution, None)
+    redis.get.side_effect = lambda key: (
+        json.dumps({"measured_at": clock[0]}) if slow and key == parts.key(headroom.key(HIVE), OWNER) else None
+    )
+    left: list[bool] = []
+    with (
+        patch.dict(os.environ, {pod_identity.SETTING: switch}),
+        patch.dict(pod_owner.QUIET, clear=True),
+        patch.object(registry, "member_name", return_value=reader),
+        patch.object(registry, "wall_ms", side_effect=lambda: clock[0]),
+        patch.object(registry, "show", side_effect=lambda *_: {"members": {reader: {"heartbeat_at": clock[0]}}}),
+        patch.object(RedisStore, "execution", return_value=SimpleNamespace(name=AGENT, member=OWNER)),
+        patch.object(idle, "heartbeat", return_value=None),
+    ):
+        for _ in range(reports.LOST_MS // (registry.BEAT_SECONDS * 1000) + 1):
+            daemon.fence(redis, HIVE, runtime)
+            left.append(bool(rows))
+            clock[0] += registry.BEAT_SECONDS * 1000
+    return [left[0], left[-1]]
+
+
+def gone_pod_fence() -> bool:
+    """Whether the pod that stays clears the fence of a gone pod only after ten quiet minutes and never of a slow one, a
+    pod back under its name clears its own at once, and the switch off leaves the fence."""
+    return [
+        _fence_left("true", READER),
+        _fence_left("true", READER, slow=True),
+        _fence_left("true", OWNER),
+        _fence_left("false", READER),
+    ] == [[True, False], [True, True], [False, False], [True, True]]

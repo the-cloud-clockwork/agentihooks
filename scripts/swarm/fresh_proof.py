@@ -974,6 +974,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-code-names": fresh_checks.hive_code_names,
     "hive-compare-refusal": hive_compare_refusal.refused,
     "hive-fix-close-waits": hive_fix_close.waits,
+    "hive-gone-pod-fence": hive_pod_owner.gone_pod_fence,
     "hive-image-release": fresh_checks.hive_image_release,
     "hive-pod-identity": _hive_pod_identity,
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,

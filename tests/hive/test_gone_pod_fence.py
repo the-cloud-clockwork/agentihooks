@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -40,7 +42,7 @@ def hive(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     seconds, _ = redis.time()
     pods = Pods(monkeypatch, redis, HIVE, seconds * 1000)
     pods.acting = "pod-1"
-    monkeypatch.setattr(pod_owner, "QUIET", {}, raising=False)
+    monkeypatch.setattr(pod_owner, "QUIET", {})
     store.create(SwarmConfig(SLUG, ".", 1, 0))
     name = store.next_name(SLUG, "eng")
     record = AgentRecord(name, "eng", "task", pane_id="pane", launched_at=5, hive=HIVE, member="pod-0")
@@ -104,6 +106,17 @@ def test_a_pod_that_is_only_slow_keeps_its_fence(hive: SimpleNamespace, sign: st
     acts.terminate.assert_not_called()
 
 
+@pytest.mark.feature("hive-gone-pod-fence")
+def test_the_fence_of_a_live_sibling_is_its_own_and_holds_no_starts_here(hive: SimpleNamespace) -> None:
+    acts = runtime(OK)
+    watch(hive, acts, 2 * reports.LOST_MS, lambda: hive.pods.beat("pod-0"))
+
+    assert fenced(hive)
+    assert daemon.fence(hive.redis, HIVE, acts) is False
+    assert starts.held(hive.redis, HIVE) is False
+    acts.terminate.assert_not_called()
+
+
 @pytest.mark.parametrize("between", ["the pod came back", "nobody watched"])
 @pytest.mark.feature("hive-gone-pod-fence")
 def test_the_quiet_time_counts_again_from_a_return_or_a_gap_in_the_watch(hive: SimpleNamespace, between: str) -> None:
@@ -158,6 +171,27 @@ def test_a_pod_back_under_its_name_clears_the_fence_of_its_former_agent_once_not
     assert daemon.fence(hive.redis, HIVE, acts) is not cleared
     assert starts.held(hive.redis, HIVE) is not cleared
     assert acts.reap.called is (switch == "true" and answer is FOREIGN)
+
+
+@pytest.mark.feature("hive-gone-pod-fence")
+def test_the_real_runtime_of_a_returned_pod_clears_its_fence_and_orders_no_other_hive_to_reap(
+    hive: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.swarm.runtime import HerdrRuntime, worker_runtime
+    from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
+
+    target = {"process_namespace": "boot/pid:[1]", "pid": 7, "pid_start": 9}
+    former = replace(hive.agent, runtime_target=target)
+    monkeypatch.setattr(RedisStore, "execution", lambda *args: former)
+    monkeypatch.setattr("scripts.terminate_agent.sessions", lambda: [])
+    herdr = HerdrRuntime(tmp_path, run=Mock(), herdr=Mock())
+    acts = LocalHerdrRuntime(herdr, namespace=lambda: "boot/pid:[2]", table=lambda: {})
+    hive.pods.acting = "pod-0"
+
+    assert acts.terminate(former).value is Unqualified.FOREIGN_NAMESPACE
+    assert daemon.fence(hive.redis, HIVE, acts) is False
+    assert not fenced(hive)
+    assert worker_runtime().hive is None
 
 
 @pytest.mark.parametrize(("answer", "cleared"), [(OK, True), (FOREIGN, False)])

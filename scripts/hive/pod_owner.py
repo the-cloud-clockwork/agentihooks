@@ -8,6 +8,9 @@ from typing import Any
 
 from scripts.hive import pod_identity, registry
 
+WATCH_GAP_MS = registry.LIVE_MS // 2
+QUIET: dict[tuple[str, str], tuple[int, int]] = {}
+
 
 def field(member: str) -> dict[str, str]:
     """The field that names ``member`` in a claim, a start or a stop; no field for no pod or while the switch is off."""
@@ -67,6 +70,43 @@ def named_other(member: str) -> bool:
     """Whether a record names another pod than this one."""
     pod = pod_identity.name()
     return bool(pod and member and member != pod)
+
+
+def gone(redis: Any, hive: str, pod: str) -> bool:
+    """Whether the pod is gone and not only slow: for ``reports.LOST_MS`` on end this pod saw neither its heartbeat nor
+    a headroom reading of it, which a pod held in a long beat still writes. ``QUIET`` keeps since when it sees
+    no sign of a pod and when it last looked, because a gap in the watch starts the count again."""
+    from scripts.hive import headroom, parts, reports
+
+    now = registry.wall_ms()
+    measured = parts.read(redis, headroom.key(hive), pod)
+    if pod in siblings(redis, hive) or (measured and now - measured["measured_at"] <= registry.LIVE_MS):
+        QUIET.pop((hive, pod), None)
+        return False
+    since, seen = QUIET.get((hive, pod), (now, now))
+    since = now if now - seen > WATCH_GAP_MS else since
+    QUIET[hive, pod] = since, now
+    return now - since >= reports.LOST_MS
+
+
+def nowhere(redis: Any, hive: str, slug: str, agent: Any, runtime: Any) -> bool:
+    """Whether a fenced agent no live sibling owns runs nowhere, ending it where this pod can. This pod sees no process
+    of another one, so what its runtime answers for an agent recorded there proves nothing: that agent runs nowhere
+    once its pod is gone and its own hooks are as quiet. The processes of this pod's earlier life ended with it, so
+    there only what runs under the agent's name now is left to end."""
+    from scripts.hive import reports
+    from scripts.swarm import idle
+    from scripts.swarm_v2.runtime.base import Unqualified
+
+    if named_other(agent.member) and not here(runtime, agent.name):
+        beat: dict[str, Any] | None = idle.heartbeat(redis, slug, agent.name)
+        quiet = beat is None or registry.wall_ms() - beat["at"] >= reports.LOST_MS
+        return gone(redis, hive, agent.member) and quiet
+    ended = runtime.terminate(agent)
+    former = bool(agent.member) and agent.member == pod_identity.name()
+    if former and ended.value is Unqualified.FOREIGN_NAMESPACE:
+        ended = runtime.reap(agent.name)
+    return bool(ended.ok)
 
 
 def runs(redis: Any, hive: str, member: str, found: Callable[[], bool]) -> bool:

@@ -2,14 +2,16 @@
   "id": "hive-gone-pod-fence",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-gone-pod-fence",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, the fence of an agent whose hive pod is gone does not keep the hive from taking agents. The pod that stays clears it after ten minutes on end with no heartbeat and no headroom reading of that pod and no hook beat of the agent; a return of the pod or a gap in the watch starts the ten minutes again. Until then the fence stays, and what the runtime of another pod answers is never taken as proof. An agent of a gone pod that runs in the pod that stays is ended there. A pod back under its name clears the fence of its former agent once nothing runs under that name in it. Off, the default, a fence is cleared only by what the runtime answers. The fresh session check hive-gone-pod-fence plays a gone, a slow and a returned pod and the switch off.",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, the fence of an agent whose hive pod is gone does not keep the hive from taking agents. The pod that stays clears it after ten minutes on end with no heartbeat and no headroom reading of that pod and no hook beat of the agent; a return of the pod or a gap in the watch starts the ten minutes again. Until then the fence stays, and what the runtime of another pod answers is never taken as proof. An agent of a gone pod that runs in the pod that stays is ended there. A pod back under its name clears the fence of its former agent once nothing runs under that name in it. Off, the default, a fence is cleared only by what the runtime answers. The fresh session check hive-gone-pod-fence plays the fence of a gone, a slow and a returned pod and the switch off.",
   "seam": "scripts.hive.pod_owner.nowhere and gone, daemon.fence, starts.held",
   "tests": [
     "tests/hive/test_gone_pod_fence.py::test_the_pod_that_stays_clears_the_fence_of_a_gone_pod_and_takes_starts_again",
     "tests/hive/test_gone_pod_fence.py::test_a_pod_that_is_only_slow_keeps_its_fence",
+    "tests/hive/test_gone_pod_fence.py::test_the_fence_of_a_live_sibling_is_its_own_and_holds_no_starts_here",
     "tests/hive/test_gone_pod_fence.py::test_the_quiet_time_counts_again_from_a_return_or_a_gap_in_the_watch",
     "tests/hive/test_gone_pod_fence.py::test_an_agent_of_a_gone_pod_that_runs_here_is_ended_here",
     "tests/hive/test_gone_pod_fence.py::test_a_pod_back_under_its_name_clears_the_fence_of_its_former_agent_once_nothing_runs_under_that_name",
+    "tests/hive/test_gone_pod_fence.py::test_the_real_runtime_of_a_returned_pod_clears_its_fence_and_orders_no_other_hive_to_reap",
     "tests/hive/test_gone_pod_fence.py::test_the_switch_off_leaves_the_answer_of_the_runtime_alone",
     "tests/hive/test_gone_pod_fence.py::test_the_fresh_session_check_fails_once_a_fence_stays_or_goes_too_early"
   ]
