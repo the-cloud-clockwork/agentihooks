@@ -1548,7 +1548,7 @@ def hand_started_master_record() -> bool:
     return paired(found) and not paired(bare) and completed(None) is None and completed(beat, "held") is None
 
 
-def openbao_header_refusal() -> bool:
+def secret_header_refusal() -> bool:
     """Whether the gws install and the accounts command name the variable of an OpenBao token that holds a line break
     and show none of its content, while the client takes a valid token as is."""
     from contextlib import redirect_stderr
