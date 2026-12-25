@@ -1443,9 +1443,10 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
 @pytest.mark.feature("intent-check-coverage-ruling")
 def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much() -> None:
     from scripts.gates import intent
-    from scripts.swarm import trace_plan
+    from scripts.swarm import coverage_ruling_check, trace_plan
 
     check = fresh_proof.CHECKS["coverage-ruling-verdict"]
+    assert check is coverage_ruling_check.coverage_ruling_verdict
     assert check()
     with patch.object(trace_plan, "coverage_rulings", return_value=[]):
         assert not check()
