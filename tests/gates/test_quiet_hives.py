@@ -20,7 +20,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_workspace
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quiet-flag-reaches-hives")]
+pytestmark = pytest.mark.unit
 SLUG, ME, READER, HIVE, CONTROLLER = "demo", "engineer@100001-0001", "reviewer@100001-0002", "hive-a", "controller"
 MIN = 60_000
 NOW = int(time.time() * 1000)
