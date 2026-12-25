@@ -439,7 +439,7 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
     if stale is not None:
         _typed(on).update(stale["id"], partial(_take, older))
     if current is None:
-        made: Document = commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
+        made: Document = commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         if older:
             _typed(on).update(made["id"], partial(_carry, older))
 

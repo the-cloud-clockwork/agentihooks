@@ -315,7 +315,7 @@ def test_the_next_master_and_slave_get_the_slots_claimed_before_the_hand_over(
     inbox = InboxStore(world.redis)
     master, slave = ([item.id for item in inbox.pending_mail(f"sw-{lane}-2")] for lane in ("master", "slave"))
     assert sorted(master + slave) == claimed
-    assert len(master) == len(BY_HAND) + sum(cron.master for cron in seat_crons.CRONS)
+    assert len(master) == sum(cron.master for cron in seat_crons.CRONS)
 
 
 @pytest.mark.feature("seat-crons-swarm-document")
