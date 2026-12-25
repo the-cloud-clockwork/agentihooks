@@ -1,0 +1,36 @@
+rules:
+  - id: master-login-no-token
+    languages: [python]
+    severity: ERROR
+    message: Ordered 2026-12-07, every Claude master runs on a stored claude ai login and never on a pool token. A master launch with no usable login refuses with its reason; never give it a token launch, a credential picker or a setting that turns the login off.
+    pattern-either:
+      - pattern: |
+          def launch_token($BINARY, $ARGS, $ENVIRON, $REPORT, ...):
+            ...
+      - pattern: launch_token($BINARY, $ARGS, $ENVIRON, $REPORT, ...)
+      - pattern: $LOGIN.launch_token($BINARY, $ARGS, $ENVIRON, $REPORT, ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  def launch_claude(...):
+                    ...
+              - pattern-inside: |
+                  def prepare_launch(...):
+                    ...
+              - pattern-inside: |
+                  def _front(...):
+                    ...
+          - pattern-either:
+              - pattern: $PICKER(...)
+              - pattern: $ROUTER.$PICKER(...)
+          - metavariable-regex:
+              metavariable: $PICKER
+              regex: ^(select_credential|select_launch_credential|select_master_credential|_overflow_credential|forced_credential|launch_environment)$
+      - pattern: $CONFIG.MASTER_CLAUDE_LOGIN
+      - pattern: MASTER_CLAUDE_LOGIN = ...
+      - pattern: '"AGENTIHOOKS_MASTER_CLAUDE_LOGIN"'
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - '*.test.py'

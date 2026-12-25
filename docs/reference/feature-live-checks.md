@@ -40,7 +40,7 @@ yet; it is added by its own task, which also removes its rule from the map's
       "ledger_item": "ledger:rig-grade-swarm-doctor/tasks/t853",
       "behaviour": "Every front door master runs on the preferred stored claude ai login.",
       "semgrep_rule": "feature-front-door-route-check",
-      "tests": ["tests/test_front_door_login_check.py::test_a_front_door_on_a_token_while_the_stored_login_has_room_fails"],
+      "tests": ["tests/test_front_door_login_check.py::test_a_front_door_on_a_token_fails"],
       "live_check": ["python", "-m", "scripts.feature_checks.front_door_login"]
     }
   ]
@@ -124,7 +124,7 @@ Judge it and file the fix:
 
 ```bash
 agentihooks doctor rig-grade-swarm verdict feature-regressed/front-door-login established \
-  --note "Rig front door runs on a quota token while the stored login has room"
+  --note "Rig front door runs on no stored login"
 agentihooks doctor rig-grade-swarm task feature-regressed/front-door-login --fix code
 ```
 
@@ -161,12 +161,11 @@ counts as spent, the same drain rule `agentihooks balance` uses.
 
 | Rule | Failure line |
 |---|---|
-| A front door runs on a quota token while any stored login has room | `FAIL: <slug> front door <agent> runs on a quota token while the stored login <first login with room> has room` |
+| A front door runs on no stored login, whatever room the logins have | `FAIL: <slug> front door <agent> runs on no stored claude ai login` |
 | Front doors sit on two or more different logins while the first login in order has room | `FAIL: front doors sit on different logins, <a> and <b>, while the preferred login <first login> has room` |
 
-A token front door passes when every stored login is spent, and front doors may
-spread across logins once the first login in order is spent. With no stored
-login at all, a token front door passes. Pool masters (`master-2@<slug>` and up),
+Front doors may spread across logins once the first login in order is spent. Pool
+masters (`master-2@<slug>` and up),
 Codex masters, idle or stopped masters, and masters of stopped swarms are never
 judged.
 
@@ -176,7 +175,7 @@ judged.
 stored logins in order: oneatexample_com 60% left, twoatexample_com 20% left
 doctor front door master@doctor-1 runs on the claude ai login oneatexample_com
 rig front door master@rig-1 runs on a quota token tokenatexample_com
-FAIL: rig front door master@rig-1 runs on a quota token while the stored login oneatexample_com has room
+FAIL: rig front door master@rig-1 runs on no stored claude ai login
 ```
 
 The first line lists the stored logins in launch order, or `none`. One line per

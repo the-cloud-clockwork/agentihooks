@@ -1,0 +1,18 @@
+{
+  "id": "master-login-no-token",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-no-token",
+  "behaviour": "The master claude ai login is always on: no setting turns it off, it asks for no pool token, and every hive advertises it. A master launch on the master login or the claude ai route starts on a stored slot login or not at all; with every login missing, held, drained or expired it prints the refusal, writes a failed route report, exits 3 and never reads a pool token, forced starts included. The live check fails for a front door that runs on no stored login, whatever room the logins have.",
+  "seam": "install.cmd_claude through master_claude_login.launch_claude and routing.claude_ai.launch_claude, the hive daemon beat and feature_checks.front_door_login",
+  "tests": [
+    "tests/test_master_login_no_token.py::test_every_master_takes_the_slot_login_with_no_pool_token_set",
+    "tests/test_master_login_no_token.py::test_the_login_is_on_for_every_claude_master_and_has_no_setting",
+    "tests/test_master_login_no_token.py::test_no_usable_slot_login_refuses_the_route_and_starts_nothing",
+    "tests/test_master_login_no_token.py::test_the_hive_beat_advertises_a_stored_login_with_no_setting",
+    "tests/test_master_login_no_token.py::test_a_front_door_without_a_login_fails_the_live_check_even_with_every_login_spent",
+    "tests/test_claude_ai_route.py::test_a_refused_login_fails_the_route_with_its_reason",
+    "tests/test_claude_ai_route.py::test_the_flag_of_an_older_forced_start_never_reaches_claude",
+    "tests/test_master_claude_login.py::test_a_login_needs_no_pool_token_and_off_every_worker_token_never_declares"
+  ],
+  "semgrep_rule": "master-login-no-token"
+}

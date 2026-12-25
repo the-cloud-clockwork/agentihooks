@@ -15,7 +15,7 @@ from scripts.swarm_v2 import front_door
 if TYPE_CHECKING:
     from scripts.swarm.store import RedisStore
 
-TOKEN = "{slug} front door {name} runs on a quota token while the stored login {login} has room"
+NO_LOGIN = "{slug} front door {name} runs on no stored claude ai login"
 SPREAD = "front doors sit on different logins, {logins}, while the preferred login {login} has room"
 
 
@@ -56,7 +56,7 @@ def ordered(now: float) -> list[tuple[str, float]]:
 
 def violations(doors: list[FrontDoor], logins: list[tuple[str, float]]) -> list[str]:
     roomy = [account for account, left in logins if left > 100 - reservation.master_leaves()]
-    found = [TOKEN.format(slug=d.slug, name=d.name, login=roomy[0]) for d in doors if not d.login and roomy]
+    found = [NO_LOGIN.format(slug=door.slug, name=door.name) for door in doors if not door.login]
     used = sorted({d.login for d in doors if d.login})
     if len(used) > 1 and set(used) <= set(roomy):
         found.append(SPREAD.format(logins=" and ".join(used), login=roomy[0]))

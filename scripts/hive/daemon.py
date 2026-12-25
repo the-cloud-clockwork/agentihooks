@@ -84,8 +84,7 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     logins = _pod_logins(redis, local_id, _master_login_inventory())
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
-    held = pod_identity.enabled() and bool(logins)
-    fields["master_login_enabled"] = "yes" if held or not master_claude_login.unusable() else "no"
+    fields["master_login_enabled"] = "yes"
     fields.update(wanted_pods())
     fields["version"] = updater.installed_version()
     ping_started = perf_counter_ns()
@@ -139,8 +138,6 @@ def beat(redis: "StoreClient", local_id: str) -> None:
 
 
 def _offered_logins() -> dict[int, str]:
-    if master_claude_login.unusable():
-        return {}
     return {**master_login_recovery.logins(), **master_claude_login.logins()}
 
 

@@ -25,8 +25,6 @@ WORKER = "AH_CC_TOKEN_workeratexample_com"
 FRONT = "master 1 · rig"
 Executed = list[tuple[list[str], dict[str, str]]]
 
-pytestmark = pytest.mark.feature("master-login-no-token")
-
 
 @pytest.fixture(autouse=True)
 def ah(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -84,6 +82,7 @@ def _environ(rendered: Path, name: str) -> dict[str, str]:
     }
 
 
+@pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("name", ["master@rig-1", "master-2@rig-1"])
 def test_every_master_takes_the_slot_login_with_no_pool_token_set(
     rendered: Path, executed: Executed, tmp_path: Path, name: str
@@ -97,6 +96,7 @@ def test_every_master_takes_the_slot_login_with_no_pool_token_set(
     assert report.read_text().splitlines() == ["status=routed", f"account={ACCOUNT}", "placement=forced"]
 
 
+@pytest.mark.feature("master-login-no-token")
 def test_the_login_is_on_for_every_claude_master_and_has_no_setting() -> None:
     assert login.enabled("master", "claude") is True
     assert login.enabled("master", "codex") is False
@@ -151,6 +151,7 @@ def launch(rendered: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> C
     return refused
 
 
+@pytest.mark.feature("master-login-no-token")
 @pytest.mark.parametrize("route", ["master-login", "claude-ai"])
 @pytest.mark.parametrize("flags", [[], ["--agentihooks-forced"]])
 @pytest.mark.parametrize("refused", [_missing, _drained, _held, _expired])
@@ -171,6 +172,7 @@ def test_no_usable_slot_login_refuses_the_route_and_starts_nothing(
     assert "account=" not in out and f"agentihooks: {error.removeprefix('error=')}" in err
 
 
+@pytest.mark.feature("master-login-no-token")
 def test_the_hive_beat_advertises_a_stored_login_with_no_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     _stored()
     redis: Any = StoreDouble()
@@ -182,6 +184,7 @@ def test_the_hive_beat_advertises_a_stored_login_with_no_setting(monkeypatch: py
     assert (record["master_login"], record["master_login_enabled"]) == ({"claude": ACCOUNT}, "yes")
 
 
+@pytest.mark.feature("master-login-no-token")
 def test_a_front_door_without_a_login_fails_the_live_check_even_with_every_login_spent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

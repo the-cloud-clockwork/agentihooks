@@ -1,4 +1,3 @@
-from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
@@ -203,30 +202,19 @@ def test_controller_routes_an_unpinned_primary_master_through_hive_placement(set
     )
 
 
-@pytest.mark.parametrize("login", [False, True])
-def test_controller_keeps_only_the_workstation_login_master_off_hive_placement(setup, monkeypatch, login):
-    from scripts import master_claude_login
+def test_controller_keeps_only_the_front_door_off_hive_placement_on_the_workstation(setup):
     from scripts.swarm import controller
     from scripts.swarm_v2 import masters
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", login)
-    eligible = Mock(wraps=master_claude_login.enabled)
-    monkeypatch.setattr(master_claude_login, "enabled", eligible)
     masters.MasterSeats(setup.store.redis).set_count(setup.config.slug, 3)
     task = master(setup)
-    assert controller._master_seats(setup.store, setup.config.slug) == (
-        frozenset({"master-2", "master-3"}) if login else frozenset({"master", "master-2", "master-3"})
-    )
-    assert eligible.call_args_list == [
-        ((setup.config.slug, f"{seat}@{setup.config.slug}", "master", "claude"),)
-        for seat in ("master", "master-2", "master-3")
-    ]
+    assert controller._master_seats(setup.store, setup.config.slug) == frozenset({"master-2", "master-3"})
     fenced = controller.FencedRuntime(
         setup.store, setup.config.slug, setup.held, RoutedRuntime(setup.herdr, RuntimeRouter([])), "compose"
     )
-    assert fenced.runtime.router.placed_backend("master", task) == ("local" if login else "hive")
+    assert fenced.runtime.router.placed_backend("master", task) == "local"
     assert fenced.runtime.router.placed_backend("master", {"id": "master-2"}) == "hive"
     assert fenced.runtime.router.placed_backend("master", {"id": "master-3"}) == "hive"
     assert fenced.runtime.router.placed_backend("master", {"id": "master-4"}) == "local"
@@ -234,13 +222,11 @@ def test_controller_keeps_only_the_workstation_login_master_off_hive_placement(s
 
 @pytest.mark.feature("pod-controller-master-on-hive")
 def test_a_controller_in_a_pod_places_the_login_front_door_on_a_hive(setup, monkeypatch):
-    from scripts import master_claude_login
     from scripts.swarm import controller
     from scripts.swarm_v2 import masters
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     monkeypatch.setenv(controller.POD_NAME, "agentihooks-swarm-controller-0")
     assert controller.POD_NAME == "AGENTIHOOKS_POD_NAME"
     masters.MasterSeats(setup.store.redis).set_count(setup.config.slug, 2)
@@ -302,13 +288,11 @@ def test_a_master_fallback_order_hands_its_route_to_the_runtime_unchanged(
     from dataclasses import replace
     from types import SimpleNamespace
 
-    from hooks import config as hooks_config
     from scripts.hive import orders
     from scripts.swarm import lease, tick
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
     task = master(setup)
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", True)
     write_hive(setup, excluded=[], ui="yes", interactive={"claude": "account"})
     name = setup.store.next_name(setup.config.slug, lane)
     task.update(seat=f"{lane}@fixture", controller_epoch=setup.held.epoch, route_kind=route)
@@ -532,14 +516,12 @@ def test_a_forced_master_takes_a_native_login_whose_claude_account_is_closed(set
 def test_a_forced_master_order_hands_forced_to_the_hive_runtime(setup: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    from hooks import config as hooks_config
     from scripts.hive import orders
     from scripts.swarm import lease, tick
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
     task: dict[str, Any] = {**master(setup), "seat": "master@fixture", "route_kind": "interactive", "forced": True}
     task["controller_epoch"] = setup.held.epoch
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", True)
     write_hive(setup, excluded=[], ui="yes", interactive={"claude": "account"})
     name = setup.store.next_name(setup.config.slug, "master")
     request = SpawnRequest(setup.store.config(setup.config.slug), "master", name, task)
@@ -946,13 +928,11 @@ def test_a_front_door_successor_on_a_master_login_hive_starts_on_its_first_order
     import json
     from types import SimpleNamespace
 
-    from scripts import master_claude_login
     from scripts.hive import orders
     from scripts.routing.reservation import LaunchSlots
     from scripts.swarm import tick
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     task = master(setup)
     master_login_hive(setup)
     name = setup.store.next_name(setup.config.slug, "master")
@@ -1009,38 +989,12 @@ def headless_front_door_order(setup, route=""):
     return order, admitted, task
 
 
-@pytest.mark.parametrize("route", ["", "subscription"])
-@pytest.mark.parametrize(
-    ("enabled", "reason"),
-    [
-        (False, "the master claude ai login is off on this hive: set AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true"),
-        ("true", "the master claude ai login is off on this hive: set AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true"),
-    ],
-)
-def test_a_headless_hive_with_master_login_disabled_refuses_the_front_door_launch(
-    setup: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, enabled: bool | str, reason: str, route: str
-) -> None:
-    from hooks import config as hooks_config
-    from scripts.hive import orders
-
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", enabled)
-    monkeypatch.setattr(hooks_config, "AGENTIHOOKS_HOME", tmp_path / "home")
-    order, admitted, task = headless_front_door_order(setup, route)
-    runtime = Mock()
-    ack = orders.Consumer(setup.store.redis, "remote", runtime).launch(order, admitted, task)
-    assert ack is not None
-    assert (ack.status, ack.target, ack.failure) == ("failed", {}, reason)
-    runtime.spawn.assert_not_called()
-
-
 def test_a_headless_hive_with_a_usable_master_login_takes_the_front_door_launch(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from scripts import master_claude_login
     from scripts.hive import orders
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     order, admitted, task = headless_front_door_order(setup)
     runtime = Mock()
     runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail="spawned")
@@ -1055,7 +1009,6 @@ def test_empty_native_sessions_reach_front_door_recovery(setup: Any, monkeypatch
     from scripts.hive import orders
     from scripts.swarm_v2.runtime.base import Outcome, Status
 
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     monkeypatch.setattr(master_claude_login, "logins", lambda: {})
     order, admitted, task = headless_front_door_order(setup)
     runtime = Mock()
@@ -1162,44 +1115,6 @@ def test_master_browser_wait_fits_the_launch_order_lifetime(setup, monkeypatch):
     order = captured[0]
     assert order.expires_at - lease.now_ms(setup.store) >= chain.BUDGET.order_ttl_ms - 1000
     assert setup.store.redis.pttl(order.prompt_ref) >= chain.BUDGET.order_ttl_ms - 1000
-
-
-@pytest.mark.parametrize(("route", "failure"), [("subscription", "unavailable: spawned"), ("", "refused")])
-def test_a_ui_hive_checks_the_master_login_only_for_a_master_login_order(
-    setup: Any, monkeypatch: pytest.MonkeyPatch, route: str, failure: str
-) -> None:
-    from scripts import master_claude_login
-    from scripts.hive import orders
-    from scripts.swarm_v2.runtime.base import Outcome, Status
-
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "refused")
-    order, admitted, task = headless_front_door_order(setup, route)
-    write_hive(setup, ui="yes")
-    runtime = Mock()
-    runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail="spawned")
-    ack = orders.Consumer(setup.store.redis, "remote", runtime).launch(order, admitted, task)
-    assert ack is not None
-    assert ack.failure == failure
-    assert runtime.spawn.called is (failure != "refused")
-
-
-def test_a_headless_hive_takes_a_secondary_master_without_the_master_login_check(
-    setup: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from dataclasses import replace
-
-    from scripts import master_claude_login
-    from scripts.hive import orders
-    from scripts.swarm_v2.runtime.base import Outcome, Status
-
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "refused")
-    order, admitted, task = headless_front_door_order(setup, "subscription")
-    runtime = Mock()
-    runtime.spawn.return_value = Outcome("spawn", Status.UNAVAILABLE, "local", detail="spawned")
-    secondary = replace(admitted, seat="master-2@fixture")
-    ack = orders.Consumer(setup.store.redis, "remote", runtime).launch(order, secondary, task)
-    assert ack is not None
-    assert ack.failure == "unavailable: spawned"
 
 
 @pytest.mark.feature("hive-master-refused-account-retry")

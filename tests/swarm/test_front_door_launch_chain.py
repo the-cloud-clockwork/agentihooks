@@ -17,8 +17,8 @@ from scripts import herdr_host, init_agent, install, master_logins, openbao_kv, 
 from scripts import master_claude_login as login
 from scripts.profiles import binding
 from scripts.routing import native_login
-from scripts.swarm import remote_control
 from scripts.swarm.runtime import HerdrRuntime, parse_fields
+from scripts.swarm.tick import SpawnError
 
 pytestmark = pytest.mark.unit
 
@@ -46,7 +46,6 @@ def executed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Exec]:
     from scripts.scheduler import service
 
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
-    monkeypatch.setattr(login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed.json")
     monkeypatch.setattr(openbao_kv, "from_env", lambda _: None)
     monkeypatch.setattr(master_logins, "left", lambda *_: 80.0)
@@ -212,26 +211,13 @@ def test_an_expired_first_login_hands_the_front_door_launch_to_the_next_login_wi
 
 
 @pytest.mark.feature("front-door-launch-chain")
-def test_an_expired_front_door_login_execs_the_token_fallback_and_reports_it(
+def test_a_front_door_whose_every_login_expired_starts_nothing_and_reports_the_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, executed: list[Exec]
 ) -> None:
-    from scripts import claude_quota_balancer as router
-
     def expired(*_: Any) -> dict[str, Any]:
         raise native_login.LoginError(native_login.EXPIRED)
 
-    credential = router.Credential("AH_CC_TOKEN_workeratexample_com", "routed")
     monkeypatch.setattr(native_login, "check", expired)
-    monkeypatch.setattr(account_sessions, "sessions_by_account", lambda: {})
-    monkeypatch.setattr(
-        router, "select_master_credential", lambda environ, **_: router.RouteDecision(credential, None, "cache")
-    )
-    placed, _ = _front_door(tmp_path, executed)
-    ((_, argv, environ),) = executed
-    assert not {"--remote-control", "--remote-control-session-name-prefix"} & set(argv)
-    assert environ["CLAUDE_CODE_OAUTH_TOKEN"] == "routed"
-    assert placed.account == "workeratexample_com"
-    assert placed.remote_control == {"state": "off", "detail": remote_control.TOKEN}
-    assert remote_control.line({"remote_control": placed.remote_control}) == (
-        "Remote Control: off (subscription token fallback), phone access unavailable"
-    )
+    with pytest.raises(SpawnError, match=native_login.EXPIRED):
+        _front_door(tmp_path, executed)
+    assert executed == []

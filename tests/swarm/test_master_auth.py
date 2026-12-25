@@ -359,24 +359,6 @@ def test_a_master_after_a_codex_predecessor_keeps_codex(tmp_path, monkeypatch, o
     assert (placed.harness, placed.route_kind) == ("codex", ordered or "subscription")
 
 
-def test_the_login_probe_runs_as_the_native_interactive_account(tmp_path, monkeypatch):
-    from scripts import master_claude_login
-    from scripts.routing import envs, native_login
-    from scripts.swarm.runtime import HerdrRuntime
-
-    probes = []
-
-    def run(argv, **kwargs):
-        assert argv[1:] == list(native_login.COMMAND)
-        probes.append(kwargs["env"])
-        return SimpleNamespace(returncode=0, stdout=native_login.STATUS, stderr="")
-
-    monkeypatch.setattr(master_claude_login, "enabled", lambda *_: False)
-    runtime = HerdrRuntime(home=tmp_path, run=run)
-    assert runtime._route_kind("master", "claude", {"id": "master", "seat": "master@proof"}, "proof") == "interactive"
-    assert probes and probes[0].get(f"{envs.INTERACTIVE_PREFIX}native") == "1"
-
-
 def test_a_valid_login_skips_the_quota_transfer_of_a_master_handoff(tmp_path):
     from scripts.swarm.capacity import Account
 
