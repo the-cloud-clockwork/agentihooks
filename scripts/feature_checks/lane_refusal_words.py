@@ -25,10 +25,11 @@ def _answer(agent: str, required: str, busy: bool = False) -> str:
     slots = [{"harness": name, "account": name, "cap": 1} for name in ("claude", "codex")]
     holders = {"holder": {"hive": HIVE, "expires_ms": NOW + 1}} if busy else {}
     entry = SimpleNamespace(value=json.dumps({"holders": holders, "hives": {}}))
-    config = SwarmConfig("probe", "probe", 1, 1, lanes={"eng": {"agent": agent}})
-    store: Any = Mock(**{"config.return_value": config})
+    store, bucket = Mock(), Mock()
+    store.config.return_value = SwarmConfig("probe", "probe", 1, 1, lanes={"eng": {"agent": agent}})
+    bucket.get.return_value = entry
     admission: Any = Admission(store, Mock(), Mock(), clock=lambda: NOW)
-    admission.seats = lambda: Mock(**{"get.return_value": entry})
+    admission.seats = Mock(return_value=bucket)
     with (
         patch.object(registry, "show", return_value={"slots": slots}),
         patch.object(offer_quota.plugins, "claude_only", return_value=False),
