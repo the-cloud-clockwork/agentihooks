@@ -1736,15 +1736,15 @@ def test_a_running_hub_saves_its_ledger_copy_every_200_changes_and_leaves_the_de
     running: list[int] = []
 
     def run(hub: runner.HubRunner, once: bool) -> int:
-        running.append(host_entries.BEHIND)
+        running.append(host_entries.behind)
         raise Stop
 
     monkeypatch.setattr(runner, "_run", run)
-    before = host_entries.BEHIND
+    before = host_entries.behind
     _copied_hub(monkeypatch, hive, ReadLedger())
     assert running == [200]
     assert running[0] < sqlite.CHANGES_KEPT
-    assert host_entries.BEHIND == before
+    assert host_entries.behind == before
 
 
 @pytest.mark.feature("root-slots-counted-before-the-claim")

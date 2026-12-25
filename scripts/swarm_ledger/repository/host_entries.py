@@ -13,7 +13,7 @@ from typing import Protocol
 from .entry import Entry
 from .fragments import document  # pyright: ignore[reportUnknownVariableType]
 
-BEHIND = 8
+behind = 8
 
 
 class Kept(Protocol):
@@ -69,12 +69,12 @@ def write(file: Path, generation: int, text: Iterable[str]) -> None:
 @contextmanager
 def saved_every(generations: int) -> Generator[None]:
     """Within it this process saves a copy once it is this many generations old."""
-    global BEHIND
-    before, BEHIND = BEHIND, generations
+    global behind
+    before, behind = behind, generations
     try:
         yield
     finally:
-        BEHIND = before
+        behind = before
 
 
 def failed(saved: Future[None]) -> None:
@@ -111,18 +111,18 @@ class Copies:
         return copy[1]
 
     def keep(self, slug: str, entry: Kept, whole: bool) -> None:
-        """Store entry as the copy after a whole load, or once the copy is BEHIND generations old. One with nothing to
+        """Store entry as the copy after a whole load, or once the copy is behind generations old. One with nothing to
         store waits for no save of another thread."""
         with self._guard:
             saved = self.generations.get(slug, entry.generation)
-        if not whole and entry.generation - saved < BEHIND:
+        if not whole and entry.generation - saved < behind:
             return
         with self._writes:
             with self._guard:
                 previous = self.generations.get(slug, entry.generation)
             if entry.generation < previous:
                 return
-            if whole or entry.generation - previous >= BEHIND:
+            if whole or entry.generation - previous >= behind:
                 write(path(self.held, (self.database, slug)), entry.generation, entry.pieces)
                 with self._guard:
                     self.generations[slug] = max(entry.generation, self.generations.get(slug, entry.generation))
