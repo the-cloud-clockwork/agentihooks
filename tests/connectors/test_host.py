@@ -8,7 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from hooks.connectors import host, lifecycle, store
+from hooks import state_file
+from hooks.connectors import host, lifecycle
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
 from hooks.targets import emitter
@@ -87,7 +88,7 @@ def test_the_end_of_a_session_removes_what_it_kept(codex: Callable[..., Fake]) -
     lifecycle.start("one", "/w")
     lifecycle.start("two", "/w")
     lifecycle.end("one")
-    assert len(list(store.folder().glob("*.json"))) == 1
+    assert [bool(state_file.read(host.KEPT, session, host.KEPT_S)) for session in ("one", "two")] == [False, True]
 
 
 @pytest.mark.feature("connector-blocks")
@@ -153,7 +154,7 @@ def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     home({"failing": {}, "wrong": {}, "missing": {}, "good": {}}, target="codex")
     lifecycle.start("one", "/w")
     assert _told() == [("connector", "good")]
-    monkeypatch.setattr(store, "opened", Mock(side_effect=PermissionError("read only")))
+    monkeypatch.setattr(host, "begin", Mock(side_effect=PermissionError("read only")))
     lifecycle.start("one", "/w")
     assert _told() == []
 
@@ -231,4 +232,4 @@ def test_a_home_that_names_no_connector_loads_none_and_keeps_no_file(
         lifecycle.compact("one", "/w")
         assert not lifecycle.active()
         index.write_text(json.dumps(["not a record"]))
-    assert (fake.events, store.folder().exists()) == ([], False)
+    assert (fake.events, state_file.read(host.KEPT, "one", host.KEPT_S)) == ([], {})

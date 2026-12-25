@@ -8,18 +8,20 @@ text only.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
+from hooks import state_file
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
-from hooks.connectors import contract, discovery, store
+from hooks.connectors import contract, discovery
 from hooks.connectors.attempt import attempt
 from hooks.connectors.contract import Block, Connector, ConnectorError, Event
 from hooks.connectors.settings import Setting, settings
 
 KIND = "connector"
+KEPT, KEPT_S = "connectors", 7 * 24 * 3600
 CUT = "\n[cut to the size its profile allows]"
 Text = tuple[str, str]
 
@@ -43,6 +45,16 @@ class Said:
     faults: dict[str, str] = field(default_factory=dict[str, str])
 
 
+def _kept(caller: Caller) -> dict[str, Any]:
+    """What the connectors of this one session keep: ``state`` and ``calls`` since the last refresh by connector, and
+    ``every``, so that a tool call loads no connector to learn its cadence."""
+    return state_file.read(KEPT, caller.session, KEPT_S)
+
+
+def _keep(caller: Caller, change: Callable[[dict[str, Any]], None]) -> None:
+    state_file.update(KEPT, caller.session, KEPT_S, change)
+
+
 def _loaded(name: str) -> Connector | None:
     try:
         return discovery.load(name)
@@ -59,24 +71,19 @@ def loads(name: str) -> bool:
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
     """One method's answer and the fault that stands in its place. The connector's state is kept after it, except for a
     caller that names no session."""
-    state: dict[str, Any] = {}
-    if caller.session:
-        with store.opened(caller.session) as kept:
-            state = kept.state.get(name, {})
+    state: dict[str, Any] = _kept(caller).get("state", {}).get(name, {}) if caller.session else {}
     event = Event(method, caller.session, caller.cwd, caller.target, prompt, state)
     outcome = attempt(lambda: getattr(connector, method)(event))
     if outcome.fault:
         log("connector failed", {"connector": name, "event": method, "fault": outcome.fault, "detail": outcome.detail})
         return None, outcome.fault
-    if not caller.session:
-        return outcome.answer, ""
-    try:
-        saved = json.loads(json.dumps(event.state))
-    except (TypeError, ValueError) as exc:
-        log("connector state not kept", {"connector": name, "event": method, "detail": str(exc)})
-        return outcome.answer, ""
-    with store.opened(caller.session) as kept:
-        kept.state[name] = saved
+    if caller.session:
+        try:
+            saved = json.loads(json.dumps(event.state))
+        except (TypeError, ValueError) as exc:
+            log("connector state not kept", {"connector": name, "event": method, "detail": str(exc)})
+        else:
+            _keep(caller, lambda kept: kept.setdefault("state", {}).update({name: saved}))
     return outcome.answer, ""
 
 
@@ -144,7 +151,7 @@ def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> 
 
 
 def _cadence(named: Mapping[str, Setting]) -> dict[str, int]:
-    """How many tool calls each connector waits, kept with the session so that a tool call loads no connector."""
+    """How many tool calls each connector waits; a connector that does not load never has its turn."""
     found: dict[str, int] = {}
     for name, setting in named.items():
         connector = _loaded(name) if setting.every is None else None
@@ -155,24 +162,25 @@ def _cadence(named: Mapping[str, Setting]) -> dict[str, int]:
 def begin(caller: Caller) -> None:
     """Start the count of tool calls anew."""
     every = _cadence(settings(caller.home))
-    with store.opened(caller.session) as kept:
-        kept.every, kept.calls = every, {}
+    _keep(caller, lambda kept: kept.update(every=every, calls={}))
 
 
 def due(caller: Caller) -> list[str]:
     """Count one tool call and name the connectors whose turn it is."""
     named = settings(caller.home)
-    if not named:
-        return []
-    with store.opened(caller.session) as kept:
-        kept.every = kept.every or _cadence(named)
-        turn: list[str] = []
+    every: dict[str, int] = _kept(caller).get("every") or _cadence(named)
+    turn: list[str] = []
+
+    def count(kept: dict[str, Any]) -> None:
+        calls: dict[str, int] = kept.setdefault("calls", {})
+        kept["every"] = every
         for name in named:
-            every = kept.every.get(name, 0)
-            kept.calls[name] = kept.calls.get(name, 0) + 1
-            if every and kept.calls[name] >= every:
-                kept.calls[name] = 0
+            calls[name] = calls.get(name, 0) + 1
+            if 0 < every.get(name, 0) <= calls[name]:
+                calls[name] = 0
                 turn.append(name)
+
+    _keep(caller, count)
     return turn
 
 
@@ -183,10 +191,12 @@ def compact(caller: Caller) -> None:
         connector = _loaded(name)
         if connector is not None:
             _ask(name, connector, caller, contract.COMPACT)
-    if named:
-        with store.opened(caller.session) as kept:
-            kept.every = kept.every or _cadence(named)
-            kept.calls = dict(kept.every)
+    every = _cadence(named)
+    _keep(caller, lambda kept: kept.update(every=every, calls=dict(every)))
+
+
+def forget(caller: Caller) -> None:
+    state_file.drop(KEPT, caller.session)
 
 
 def status(caller: Caller, name: str) -> dict[str, Any]:

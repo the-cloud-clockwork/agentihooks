@@ -97,9 +97,9 @@ def compact(session: str, cwd: str) -> None:
 
 def end(session: str) -> None:
     def step(caller: Caller) -> list[Text]:
-        from hooks.connectors import store
+        from hooks.connectors import host
 
-        store.forget(caller.session)
+        host.forget(caller)
         return []
 
     _guarded("end", session, "", step)

@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
   "behaviour": "Each session and each helper has its own connector state and its own count of tool calls between refreshes, and a compaction makes the next tool call a refresh.",
-  "seam": "hooks.connectors.lifecycle over the files of hooks.connectors.store",
+  "seam": "hooks.connectors.lifecycle over hooks.state_file",
   "tests": [
     "tests/connectors/test_host.py::test_each_session_counts_its_own_tool_calls_and_keeps_its_own_state",
     "tests/connectors/test_host.py::test_a_helper_counts_apart_from_its_session",
