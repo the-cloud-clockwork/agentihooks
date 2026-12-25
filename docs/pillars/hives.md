@@ -6070,8 +6070,8 @@ above. 2 renders:
 - Half of the hive's CPU and memory requests and limits per pod. `ephemeral-storage` stays per pod, and `maxAgents`
   stays the hive's.
 
-Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller,
-the hive endpoint and the hive before a hive gets its second pod.
+Both pods join the hive with one credential, so turn `AGENTIHOOKS_HIVE_POD_IDENTITY` on for the hub, the controller and
+the hive before a hive gets its second pod. The hive endpoint needs no setting: it honours a pod name in any request.
 
 Per pod sizes, by the values of two hives:
 
