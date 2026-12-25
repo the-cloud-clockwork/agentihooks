@@ -85,7 +85,7 @@ gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the
 allowed CPUs minus the one minute load and capped at four, raised to at least
 two and never above the CPUs the process may use, its allowed CPUs bounded by
 the cgroup CPU quota. A loaded host checks two runs at once instead of one after
-another; a process allowed one CPU keeps one. Each checker holds about 1.1 GB at
+another; a process allowed one CPU keeps one. Each checker holds about 1.4 GB at
 its peak. A caller that exports `AGENTIHOOKS_TYPE_WORKERS` keeps its own count,
 for example `1` on a host short of memory.
 

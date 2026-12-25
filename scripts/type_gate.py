@@ -220,7 +220,7 @@ def settled(
         return counts
     root = head.resolve()
     with ThreadPoolExecutor(worker_count()) as pool:
-        reports = list(pool.map(lambda path: _check(head, [path]), above))
+        reports = list(pool.map(partial(_check, head), [[path] for path in above]))
     lower: dict[str, int] = {}
     for path, report in zip(above, reports, strict=True):
         errors = [
