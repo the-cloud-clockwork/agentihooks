@@ -681,6 +681,9 @@ def test_a_ruling_on_a_weaken_fault_holds_only_for_the_plan_it_was_given_on(weak
         "scripts",
         "./scripts/swarm/../gates/build.py",
         "agentihooks:scripts/gates/intent.py",
+        "agentihooks: scripts/gates/intent.py",
+        "agentihooks/scripts/gates/intent.py",
+        "agentihooks/scripts",
         "scripts/ci_prepush/run.py",
         "scripts/gate_modes.py",
         "scripts/type_gate.py",
@@ -706,7 +709,7 @@ def test_a_plan_that_touches_the_gates_stays_weakened_until_the_ruling_names_it(
 
 
 @pytest.mark.feature("intent-check-coverage-ruling")
-@pytest.mark.parametrize("area", ["scripts/gateway.py", "docs/scripts/gates/intent.md", "scripts/swarm_v2/fence.py"])
+@pytest.mark.parametrize("area", ["scripts/gateway.py", "docs/reference/scripts/gates.md", "scripts/swarm_v2/fence.py"])
 def test_a_path_beside_the_gates_is_no_gate(weak: Scope, area: str) -> None:
     traced = reaching(area)
     assert [weak.check(traced=traced), weak.check(covering(), traced=traced, now=NOW + 10)] == ["fail", "pass"]

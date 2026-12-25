@@ -902,8 +902,10 @@ def _covered(task: dict[str, Any], record: dict[str, Any] | None) -> dict[str, A
 
 
 def _touches_gates(areas: list[str]) -> bool:
-    """Return whether a path of ``areas``, or anything under it, is one of the gates themselves."""
-    paths = [posixpath.normpath(area.split(":", 1)[-1]) for area in areas]
+    """Return whether a path of ``areas``, or anything under it, is one of the gates themselves, read as the build gate
+    reads an area: plain, or behind its repository's name and a colon or a slash."""
+    plain = [posixpath.normpath(area.split(":", 1)[-1].strip()) for area in areas]
+    paths = [path for area in plain for path in (area, area.partition("/")[2]) if path]
     return any(
         path == "." or f"{path}/".startswith(GATE_AREAS) or any(gate.startswith(f"{path}/") for gate in GATE_AREAS)
         for path in paths
