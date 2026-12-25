@@ -1180,7 +1180,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "landings-lift-hold": landings_lift_hold.lifted,
     "lane-refusal-words": lane_refusal_words.holds,
     "local-session-names-one-read": fresh_checks.local_session_names_one_read,
-    "lockdown-typed-words-only": lockdown_typed_words.closed,
+    "lockdown-typed-words-only": lockdown_typed_words.holds,
     "login-end-warned": login_end_warned.warned,
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-answer-settled": lost_answer.told_as_it_ends,

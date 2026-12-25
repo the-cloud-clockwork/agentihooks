@@ -26,6 +26,6 @@ def _lifts(prompt: str, typed: bool) -> tuple[bool, bool]:
     return bypass.called, hotfix.called
 
 
-def closed() -> bool:
+def holds() -> bool:
     """Whether a message and a pasted text leave both lifts unset and typed words set both."""
     return [_lifts(prompt, typed) for prompt, typed in PROMPTS] == [(False, False), (False, False), (True, True)]
