@@ -299,11 +299,11 @@ def test_a_gate_counts_the_mutants_of_its_batch_and_of_the_first_file_with_no_ro
 
 
 @pytest.mark.feature("mutation-gate-sizes-only-its-batch")
-@pytest.mark.parametrize("stats_parts", [plan.MAX_STATS_PARTS, 0])
+@pytest.mark.parametrize("stats_fill", [0.9, 0])
 def test_a_gate_refuses_a_changed_function_without_mutants_in_its_batch_before_it_writes_a_plan(
-    gate: Gate, monkeypatch: pytest.MonkeyPatch, stats_parts: int
+    gate: Gate, monkeypatch: pytest.MonkeyPatch, stats_fill: float
 ) -> None:
-    monkeypatch.setattr(plan, "MAX_STATS_PARTS", stats_parts)
+    monkeypatch.setattr(plan, "GATE_STATS_FILL", stats_fill)
     monkeypatch.setattr(plan, "mutation_counts", lambda *args: (0, ["f"]))
     with pytest.raises(SystemExit, match=r"^scripts/a\.py: not mutated, changed functions produce no mutants: f$"):
         plan.main()

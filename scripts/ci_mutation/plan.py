@@ -49,6 +49,7 @@ SHARD_BUDGET = 1080.0
 EARLY_STAGE_SECONDS = 240.0
 STATS_BUCKET_SECONDS = 240.0
 MAX_STATS_PARTS = 2 * BATCH_RUNNERS
+GATE_STATS_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
@@ -746,7 +747,7 @@ def plan_rest(
 
     costs = kept.Prices(chosen, price)
     shard_room = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
-    stats_room = MAX_STATS_PARTS * shard_workers() * STATS_BUCKET_SECONDS
+    stats_room = GATE_STATS_FILL * BATCH_RUNNERS * shard_workers() * STATS_BUCKET_SECONDS
     batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
     priced = sum(costs[path] for path in batch)
     lap(f"mutant counts of {len(counts)} files", clock)
