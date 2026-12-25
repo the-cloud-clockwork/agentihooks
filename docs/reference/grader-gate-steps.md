@@ -37,8 +37,8 @@ and which revision it grades.
 
 The dispatched gate run on `dev` runs every step on this page unless the CI lab
 verdict covers the job, and each step feeds `Gate — Required`. A red step holds
-the promotion to `main`. No pull request starts the Tests workflow. The Proofs workflow's `semgrep` proof runs the same Semgrep steps
-outside that gate.
+the promotion to `main`. No pull request starts the Tests workflow. The Proofs
+workflow's `semgrep` proof runs the same Semgrep steps outside that gate.
 
 ## The protected grader checkout
 
