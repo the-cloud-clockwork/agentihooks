@@ -14,6 +14,7 @@ from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import Lifecycle
 from scripts.hub.master_grants import MasterGrants
 from scripts.hub.registry import Reactor
+from scripts.inbox.record_store import as_redis
 from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
@@ -57,11 +58,12 @@ def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
     if config.backend == "memory" or not agents:
         return frozenset()
     keys = [execution_events.identity(slug, agent.name, agent.generation) for agent in agents]
-    bus = open_bus(config)
-    try:
-        entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
-    finally:
-        bus.close()
+    with as_redis():
+        bus = open_bus(config)
+        try:
+            entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
+        finally:
+            bus.close()
     return frozenset(
         agent.name for agent, entry in zip(agents, entries, strict=True) if _started(slug, agent, entry) is not None
     )
