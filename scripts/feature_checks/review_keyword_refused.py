@@ -23,7 +23,6 @@ SECONDS = 10
 
 
 def _answers(guard: Path, word: str) -> set[int]:
-    """The exit codes of the guard for every form with the keyword replaced by the word."""
     with TemporaryDirectory() as folder:
         Path(folder, "query.graphql").write_text(MUTATION.replace(KEYWORD, word))
         return {_answer(guard, form.replace(KEYWORD, word), folder) for form in FORMS}
