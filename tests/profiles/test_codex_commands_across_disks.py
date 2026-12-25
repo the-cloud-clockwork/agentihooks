@@ -55,6 +55,16 @@ def test_the_next_render_refreshes_the_copy_only_after_an_edit(command: Path, mo
 
 
 @pytest.mark.feature("codex-commands-across-disks")
+def test_a_command_with_no_skill_of_its_own_renders_the_home_once(command: Path) -> None:
+    command.with_name("bare.md").write_text("No frontmatter, so Codex refuses it.\n")
+    command.with_name("role-skill.md").write_text(COMMAND)
+    home = render.render_codex("rb-role")
+    assert home is not None
+    assert (home / "skills" / "role-skill").is_symlink() and not (home / "skills" / "bare").exists()
+    assert render.render_codex("rb-role") is None
+
+
+@pytest.mark.feature("codex-commands-across-disks")
 @pytest.mark.usefixtures("command")
 @pytest.mark.parametrize("code", [errno.EPERM, errno.EMLINK, errno.ENOSPC])
 def test_every_other_link_error_still_stops_the_render(code: int, monkeypatch: pytest.MonkeyPatch) -> None:
