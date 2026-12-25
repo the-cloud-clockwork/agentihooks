@@ -9,12 +9,17 @@ work=""
 source "$(dirname "${BASH_SOURCE[0]}")/semgrep-concurrency.sh"
 
 own() {
-  local copy
+  local copy code=0 report="$RUNNER_TEMP/semgrep-own.json"
   copy="$(mktemp -d -p "$RUNNER_TEMP")"
   cp -r "$RULES" "$copy/rules"
   : > "$copy/.semgrepignore"
   (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
-  semgrep scan --error --strict --timeout 30 --metrics off --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" .
+  semgrep scan --error --strict --timeout 30 --metrics off --json-output="$report" --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" . || code=$?
+  if [[ "$code" != 0 ]]; then
+    jq -r '.errors[] | "Semgrep \(.level), \(.type | if type == "array" then .[0] else . end): \(.rule_id // "no rule") on \(.path // "no file"): \(.message)"' "$report" >&2 ||
+      echo "The own scan wrote no readable report to $report" >&2
+  fi
+  return "$code"
 }
 
 baseline() {
