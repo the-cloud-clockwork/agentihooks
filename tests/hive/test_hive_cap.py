@@ -218,6 +218,21 @@ def test_root_takes_any_task_again_once_the_hub_stopped_counting_the_slots_it_ke
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
+def test_a_count_that_cannot_be_recorded_says_so_and_still_serves_the_hub(
+    hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = hives(root=1)
+    monkeypatch.setattr(registry, "keep_slots", Mock(side_effect=RuntimeError("refused")))
+    found.rig.admitter.count_waiting()
+    monkeypatch.setattr(found.rig.admitter.view, "waiting", Mock(side_effect=AssertionError("counted again")))
+    found.offer(PLAIN)
+    assert found.run(ROOT) == ["held"]
+    lines = capsys.readouterr().err
+    assert "hub: kept root slots not recorded on the root hive: RuntimeError: refused" in lines
+    assert "0 of 1 agents on the hive with 1 kept" in lines
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=1)
     found.rig.admitter.count_waiting()
