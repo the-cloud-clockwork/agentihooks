@@ -8,6 +8,7 @@ and a read asks for them and for every project the events of those sessions name
 
 import json
 from collections.abc import Iterable
+from typing import Any, cast
 
 from hooks.memory.api.ingest import Grant, owner_of
 from hooks.memory.catalog import Catalog
@@ -94,7 +95,7 @@ def _owners(sessions: list[str]) -> str:
     return _listed(owner_of(uid) for uid in sessions)
 
 
-def _chosen(rows: list[tuple], owners: Iterable[str] | None) -> list[str]:
+def _chosen(rows: list[tuple[Any, ...]], owners: Iterable[str] | None) -> list[Any]:
     if owners is not None:
         asked = _listed(owners)
         rows = [row for row in rows if row[0] == asked]
@@ -107,12 +108,12 @@ def _chosen(rows: list[tuple], owners: Iterable[str] | None) -> list[str]:
 
 class Propagator:
     def __init__(self, catalog: Catalog) -> None:
-        self.catalog = catalog
+        self.catalog = cast(Any, catalog)
         IndexWorker(catalog)
         for statement in SCHEMA:
-            catalog.db.execute(statement)
+            self.catalog.db.execute(statement)
         if self._keyed_by_name():
-            with catalog._transaction():
+            with self.catalog._transaction():
                 if self._keyed_by_name():
                     self._rebuild()
         self.consumers = {"search": self._search, "packs": self._packs, "lessons": self._lessons}
@@ -132,7 +133,7 @@ class Propagator:
         for domain, lesson_id, text, support in lessons:
             self.put_lesson(domain, lesson_id, text, json.loads(support))
 
-    def _citing(self, table: str, domain: str, session_uid: str) -> list[tuple]:
+    def _citing(self, table: str, domain: str, session_uid: str) -> list[tuple[Any, ...]]:
         rows = self.catalog.db.execute(CITING[table], (domain,)).fetchall()
         return [row for row in rows if session_uid in json.loads(row[2])]
 
@@ -164,7 +165,7 @@ class Propagator:
         row = self.catalog.db.execute(CURSOR, (domain, consumer)).fetchone()
         return row[0] if row else 0
 
-    def _step(self, domain: str, consumer: str, tombstone: dict, now: float) -> dict | None:
+    def _step(self, domain: str, consumer: str, tombstone: dict[str, Any], now: float) -> dict[str, Any] | None:
         with self.catalog._transaction():
             if self.through(domain, consumer) != tombstone["sequence"] - 1:
                 return None
@@ -175,20 +176,20 @@ class Propagator:
             self.catalog.db.execute(ADVANCE, (domain, consumer, tombstone["sequence"]))
         return {"consumer": consumer, "sequence": tombstone["sequence"], "session_uid": uid, "references": refs}
 
-    def replay(self, domain: str, consumer: str, now: float) -> list[dict]:
+    def replay(self, domain: str, consumer: str, now: float) -> list[dict[str, Any]]:
         if consumer not in self.consumers:
             raise ValueError(UNKNOWN_CONSUMER)
-        notices = []
+        notices: list[dict[str, Any]] = []
         for tombstone in self.catalog.tombstones(domain, self.through(domain, consumer)):
             notice = self._step(domain, consumer, tombstone, now)
             if notice is not None:
                 notices.append(notice)
         return notices
 
-    def catch_up(self, domain: str, now: float) -> list[dict]:
+    def catch_up(self, domain: str, now: float) -> list[dict[str, Any]]:
         return [notice for consumer in CONSUMERS for notice in self.replay(domain, consumer, now)]
 
-    def lags(self, domain: str) -> list[dict]:
+    def lags(self, domain: str) -> list[dict[str, Any]]:
         rows = self.catalog.db.execute(LAGS, (domain,)).fetchall()
         return [dict(zip(("consumer", "sequence", "session_uid", METRIC), row)) for row in rows]
 
@@ -199,7 +200,7 @@ class Propagator:
         counts |= {table: len(self._citing(table, domain, session_uid)) for table in CITING}
         return {name: count for name, count in counts.items() if count}
 
-    def _held(self, query: str, grant: Grant, domain: str, name: str) -> list[tuple]:
+    def _held(self, query: str, grant: Grant, domain: str, name: str) -> list[tuple[Any, ...]]:
         if domain != grant.corpus:
             return []
         rows = self.catalog.db.execute(query, (domain, name)).fetchall()
@@ -209,10 +210,10 @@ class Propagator:
         named = [row[0] for uid in sources for row in self.catalog.db.execute(NAMED, (domain, uid)).fetchall()]
         return bool(sources) and grant.projects.issuperset(owners + named)
 
-    def put_pack(self, domain: str, pack_id: str, body: dict, sessions: list[str]) -> None:
+    def put_pack(self, domain: str, pack_id: str, body: dict[str, Any], sessions: list[str]) -> None:
         self.catalog.db.execute(PUT_PACK, (domain, pack_id, json.dumps(body), _listed(sessions), _owners(sessions)))
 
-    def pack(self, grant: Grant, domain: str, pack_id: str, owners: Iterable[str] | None = None) -> dict:
+    def pack(self, grant: Grant, domain: str, pack_id: str, owners: Iterable[str] | None = None) -> dict[str, Any]:
         rows = self._held(PACK, grant, domain, pack_id)
         kept = [row for row in rows if all(self._retained(domain, uid) for uid in json.loads(row[1]))]
         [body] = _chosen(kept, owners)
@@ -222,7 +223,7 @@ class Propagator:
         named = _listed(support)
         self.catalog.db.execute(PUT_LESSON, (domain, lesson_id, text, named, INFERRED, _owners(support), named))
 
-    def lesson(self, grant: Grant, domain: str, lesson_id: str, owners: Iterable[str] | None = None) -> dict:
+    def lesson(self, grant: Grant, domain: str, lesson_id: str, owners: Iterable[str] | None = None) -> dict[str, Any]:
         text, support, state = _chosen(self._held(LESSON, grant, domain, lesson_id), owners)
         permitted = [uid for uid in json.loads(support) if self._retained(domain, uid)]
         if not permitted:

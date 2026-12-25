@@ -33,7 +33,8 @@ def kept_apart() -> bool:
     event = {"sequence": 1, "byte_start": 0, "byte_end": 1, "project_id": NAMED, "record": {"kind": "meta"}}
     batch = {"batch_id": "probe", "session_uid": "mixed", "source_generation": "g", "events": [event]}
     scope = {"schema_version": ingest.SCHEMA_VERSION, "access_domain": DOMAIN, "owner_project": FIRST}
-    with TemporaryDirectory() as folder, closing(Catalog(Path(folder) / "catalog.sqlite3")) as catalog:
+    opened_at = cast(Any, Catalog)
+    with TemporaryDirectory() as folder, closing(opened_at(Path(folder) / "catalog.sqlite3")) as catalog:
         for uid in (first, second, mixed):
             catalog.register(SessionSource(DOMAIN, uid, "g", "claude", uid, "retain-until-deleted"))
         ingest.ingest(catalog, ingest.Grant("probe", DOMAIN, frozenset({FIRST, NAMED})), {**scope, **batch})
