@@ -6,6 +6,8 @@
   "seam": "scripts.install.install_global and scripts.install.uninstall_global through scripts.targets._common.write_persona and strip_persona",
   "tests": [
     "tests/profiles/test_native_install.py::test_a_repeated_install_replaces_only_its_own_part",
-    "tests/profiles/test_native_install.py::test_an_uninstall_removes_only_its_own_part"
+    "tests/profiles/test_native_install.py::test_an_uninstall_removes_only_its_own_part",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_repeated_install_drops_the_text_above",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_an_uninstall_drops_the_text_above"
   ]
 }
