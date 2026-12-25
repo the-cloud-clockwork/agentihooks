@@ -14,4 +14,4 @@ def route(method: str, path: str, authorization: str, body: object) -> tuple[int
     """Answer one request that reaches the API port before the control service takes it."""
     if (method, path) == ("GET", health.LIVE_PATH):
         return 200, {"probe": health.SHALLOW, "status": STARTING}
-    return 503, GrantRefused(UNAVAILABLE, NO_LEADER).detail()
+    return 503, GrantRefused(UNAVAILABLE, NO_LEADER).detail()  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
