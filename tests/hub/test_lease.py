@@ -1,8 +1,10 @@
 import time
+from typing import cast
 
 import pytest
 
 from scripts.events import memory
+from scripts.events.bus import StateStore
 from scripts.events.config import BusConfig
 from scripts.hub import lease
 
@@ -70,6 +72,34 @@ def test_a_release_frees_the_lease_only_for_its_holder(store, clock):
 def test_a_release_without_a_lease_writes_nothing(store, clock):
     held(store, clock, "a").release()
     assert store.get("reactor.timers") is None
+
+
+@pytest.mark.feature("hub-split-loops-one-home")
+def test_a_release_says_whether_it_gave_the_lease_back(store: StateStore, clock: Clock) -> None:
+    first = held(store, clock, "a")
+    assert first.release() is False
+    first.acquire()
+    assert held(store, clock, "b").release() is False
+    assert lease.Lease(cast(StateStore, Racing(store, clock)), first.name, "a", 100, clock).release() is True
+    clock.now += 100
+    first.acquire()
+    clock.now += 100
+    assert lease.Lease(cast(StateStore, Racing(store, clock)), first.name, "a", 100, clock).release() is False
+
+
+@pytest.mark.feature("hub-split-loops-one-home")
+def test_a_lease_tells_one_handed_over_from_one_that_ran_out(store: StateStore, clock: Clock) -> None:
+    first, second = held(store, clock, "a"), held(store, clock, "b")
+    first.acquire()
+    assert first.handed is False
+    first.release()
+    second.acquire()
+    assert second.handed is True
+    second.acquire()
+    assert second.handed is False
+    clock.now += 100
+    first.acquire()
+    assert first.handed is False
 
 
 class Racing:

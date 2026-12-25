@@ -1,0 +1,27 @@
+{
+  "id": "hub-split-loops-one-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-split-hub-leases-one-home",
+  "behaviour": "When reactor leases are split between two running hubs and one other hub holds all the rest unchanged for 30 seconds, the hub with fewer loops, at a tie the one with the greater holder name, gives its own back. Each loop gives its lease at the start of its round, never while its handler works, and only while every lease of the other hub has more than half its life left. The other hub takes them and the giver is free and answers the claims, within a minute. A lease nobody takes comes back after 30 seconds or as soon as the other hub is gone, and is tried again after a minute, three times, then every ten minutes. The hive loss loop goes once, 75 seconds after it was taken, and not again within ten minutes. A hub with every loop, most or none asks the store nothing more. The log names the split with both counts, each loop given and a minute without a free hub.",
+  "seam": "scripts.hub.runner.HubRunner.run_once and scripts.hub.runner._settle_claims",
+  "tests": [
+    "tests/hub/test_split_loops.py::test_loops_a_stall_moved_come_back_within_a_minute_and_leave_one_hub_free",
+    "tests/hub/test_split_loops.py::test_a_loop_at_work_keeps_its_lease_until_its_handler_ends",
+    "tests/hub/test_split_loops.py::test_a_loop_the_other_hub_does_not_take_comes_back_and_is_tried_ever_more_rarely",
+    "tests/hub/test_split_loops.py::test_a_loop_nobody_took_is_back_at_once_when_the_other_hub_is_gone",
+    "tests/hub/test_split_loops.py::test_a_roll_in_which_loops_move_one_after_another_gives_none_away",
+    "tests/hub/test_split_loops.py::test_at_a_tie_only_the_hub_with_the_greater_name_gives",
+    "tests/hub/test_split_loops.py::test_a_hub_with_every_loop_most_loops_or_none_asks_the_store_nothing_more",
+    "tests/hub/test_split_loops.py::test_nothing_goes_to_a_hub_that_stalls_or_leaves_at_that_moment",
+    "tests/hub/test_split_loops.py::test_a_hub_that_holds_most_loops_by_now_gives_none_on_an_older_look",
+    "tests/hub/test_split_loops.py::test_a_gift_the_store_refused_is_none_and_the_loop_stays_held",
+    "tests/hub/test_split_loops.py::test_a_failed_look_at_the_other_leases_leaves_a_line_and_every_loop_at_work",
+    "tests/hub/test_split_loops.py::test_a_loop_handed_over_stays_a_minute_before_it_is_handed_on",
+    "tests/hub/test_split_loops.py::test_the_hive_loss_loop_goes_once_after_its_watch_and_not_again_within_ten_minutes",
+    "tests/hub/test_split_loops.py::test_three_hubs_that_share_the_loops_give_none",
+    "tests/hub/test_split_leases_check.py::test_the_registered_check_sees_split_leases_come_back_to_one_hub",
+    "tests/hub/test_split_leases_check.py::test_the_registered_check_fails_once_no_lease_is_given",
+    "tests/hub/test_lease.py::test_a_release_says_whether_it_gave_the_lease_back",
+    "tests/hub/test_lease.py::test_a_lease_tells_one_handed_over_from_one_that_ran_out"
+  ]
+}
