@@ -3,14 +3,14 @@ sender told."""
 
 import re
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
     from types import SimpleNamespace
 
     from scripts.inbox.store import InboxStore, Item
-    from scripts.swarm.store import RedisStore, SwarmConfig
+    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 BY = "swarm"
 UNKNOWN_OWNER = "the agent it was sent to is unknown, so no branch was checked"
@@ -95,8 +95,10 @@ def _return_pool_mail(inbox: "InboxStore", name: str, exit_text: str) -> None:
 
     held = inbox.seats.known_seat(name)
     if held:
-        for item in inbox.open_items(held):
-            if handoff_order.is_order(item) and _taker(inbox, item) in ("", name):
+        items = inbox.open_items(held)
+        takers = _takers(inbox, filter(handoff_order.is_order, items))
+        for item in items:
+            if takers.get(item.id) in ("", name):
                 inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
             else:
                 inbox.return_to_pool(item.id, held, name)
@@ -106,21 +108,27 @@ def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes
     held = inbox.seats.known_seat(name)
     if not held:
         return
-    for item in inbox.open_items(held):
-        if item.state != "pending" and _taker(inbox, item) == name:
-            _settle_taken(inbox, item, held, name, exit_text, goes_on)
-        elif item.state == "pending" and SLAVE_SEAT.fullmatch(held) and _owner(inbox, item, held) == name:
+    items = inbox.open_items(held)
+    takers = _takers(inbox, (item for item in items if item.state != "pending"))
+    occupancies = inbox.seats.history(held) if SLAVE_SEAT.fullmatch(held) else []
+    for item in items:
+        if item.state != "pending":
+            if takers[item.id] == name:
+                _settle_taken(inbox, item, held, name, exit_text, goes_on)
+        elif _owner(occupancies, item) == name:
             if ended := _life_notice_end(item, name, exit_text):
                 inbox.settle(item.id, item.sender, "done", ended)
 
 
 def _settle_taken(inbox: "InboxStore", item: "Item", held: str, name: str, exit_text: str, goes_on: bool) -> None:
-    """Seat mail a gone life took: back to pending for the seat's next occupant when the work goes on, else closed."""
+    """Seat mail a gone life took: back to pending for the seat's next occupant when the work goes on, else closed. A
+    notice is closed only while name is still its taker, as the takers of a seat's mail were read together before."""
     if goes_on and not _task_continues(inbox, item, held):
         exit_text = f"left its seat and task {item.task}"
         goes_on = False
     if ended := _life_notice_end(item, name, exit_text):
-        inbox.settle(item.id, item.sender, "done", ended)
+        if _takers(inbox, [item])[item.id] == name:
+            inbox.settle(item.id, item.sender, "done", ended)
     elif goes_on:
         inbox.redirect(item.id, BY, held, f"{name} {exit_text}; back to {held} for its next occupant", held, name)
     elif (
@@ -182,10 +190,12 @@ def replace_cron(inbox: "InboxStore", sent: "Item") -> None:
             home.settle(old.id, old.sender, "done", f"replaced by {item.id}, the next one of its cron")
 
 
-def _taker(inbox, item):
-    return next(
-        (entry["by"] for entry in reversed(inbox.history(item.id)) if entry["state"] in ("delivered", "read")), ""
-    )
+def _takers(inbox: "InboxStore", items: "Iterable[Item]") -> dict[str, str]:
+    """Who last got or read each item, '' for nobody, read together: a seat can hold hundreds of open ones."""
+    from scripts.inbox.store import last_taker
+
+    histories = inbox.histories([item.id for item in items])
+    return {item_id: last_taker(entries) for item_id, entries in histories.items()}
 
 
 def close_swarm(inbox: "InboxStore", slug: str) -> None:
@@ -381,24 +391,23 @@ def _settle_world_seats(
         _settle_unfillable(inbox, store, slug, empty)
 
 
-def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
+def _settle_seat_notices(inbox: "InboxStore", seats: set[str], active: set[str]) -> None:
     """Push stop and wait ended notices left on a seat: closed once the agent that got them has gone. Other mail a
     gone life took is settled by its exit record."""
     from scripts.gates import push_stop
-    from scripts.inbox.store import CLOSED
     from scripts.swarm.waits import notice_task
 
     quiet = inbox.quiet(sorted(seats)) if seats else set()
     for seat in sorted(seats - quiet):
-        for item in inbox.open_items(seat):
-            if item.state in CLOSED:
-                continue
-            task = notice_task(item)
-            if not (task or push_stop.is_notice(item) or _life_notice_end(item, "", "")):
-                if item.state != "pending":
-                    _settle_left_behind(inbox, item, seat, active)
-                continue
-            owner = _owner(inbox, item, seat)
+        items = inbox.open_items(seat)
+        tasks = {item.id: notice_task(item) for item in items}
+        notices = [i for i in items if tasks[i.id] or push_stop.is_notice(i) or _life_notice_end(i, "", "")]
+        noticed = {item.id for item in notices}
+        _settle_left_behind(inbox, [i for i in items if i.id not in noticed and i.state != "pending"], seat, active)
+        occupancies = inbox.seats.history(seat) if notices else []
+        for item in notices:
+            task = tasks[item.id]
+            owner = _owner(occupancies, item)
             if owner in active:
                 continue
             if not owner:
@@ -415,20 +424,25 @@ def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
             inbox.settle(item.id, item.sender, "done", reason)
 
 
-def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> None:
-    taker = _taker(inbox, item)
-    if not taker or taker in active or inbox.names.entry(taker).get("type") == "master":
-        return
-    outcome = inbox.seats.exit_of(taker)
-    if outcome:
-        _settle_taken(inbox, item, seat, taker, outcome["reason"], bool(outcome["seat"]))
+def _settle_left_behind(inbox: "InboxStore", items: "list[Item]", seat: str, active: set[str]) -> None:
+    """The seat's mail that a gone life took and that its own exit left open."""
+    takers = _takers(inbox, items)
+    gone = sorted(set(takers.values()) - active)
+    left = {
+        taker: outcome
+        for taker, outcome in inbox.seats.exits(gone).items()
+        if outcome and inbox.names.entry(taker).get("type") != "master"
+    }
+    for item in items:
+        if outcome := left.get(takers[item.id]):
+            _settle_taken(inbox, item, seat, takers[item.id], outcome["reason"], bool(outcome["seat"]))
 
 
-def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", active: set, agents: list) -> None:
+def _settle_peer_mail(
+    inbox: "InboxStore", slug: str, store: "RedisStore", active: set[str], agents: "list[AgentRecord]"
+) -> None:
     """agents are the live ones as the sweep read them; the task of one whose seat holds mail is read again, since the
     agent may have moved on by now."""
-    from scripts.inbox.store import CLOSED
-
     candidates = [agent for agent in agents if agent.seat and not SLAVE_SEAT.fullmatch(agent.seat)]
     quiet = inbox.quiet([agent.seat for agent in candidates]) if candidates else set()
     for agent in candidates:
@@ -437,10 +451,10 @@ def _settle_peer_mail(inbox: "InboxStore", slug: str, store: "RedisStore", activ
         task = store.execution_registry.current_task(slug, agent.name, agent.seat)
         if task is None:
             continue
-        for item in inbox.open_items(agent.seat):
-            if item.state in CLOSED or item.fyi or not item.task or item.task == task:
-                continue
-            owner = _taker(inbox, item)
+        old = [i for i in inbox.open_items(agent.seat) if not i.fyi and i.task and i.task != task]
+        takers = _takers(inbox, old)
+        for item in old:
+            owner = takers[item.id]
             if owner in active:
                 continue
             exit_text = f"left its seat and task {item.task}"
@@ -499,9 +513,9 @@ def no_successor(seat: str, config: "SwarmConfig | SimpleNamespace") -> str:
     return f"the {lane} lane cap is {cap}" if int(found.group(2)) > cap else ""
 
 
-def _owner(inbox, item, seat):
-    """The agent the notice was sent to: the seat's occupant when it was sent."""
-    held = [entry["occupant"] for entry in inbox.seats.history(seat) if entry["at"] <= item.created_at]
+def _owner(occupancies: "list[dict[str, Any]]", item: "Item") -> str:
+    """The agent the notice was sent to: the seat's occupant when it was sent, by the seat's history."""
+    held = [entry["occupant"] for entry in occupancies if entry["at"] <= item.created_at]
     return (held[-1:] or [""])[0]
 
 

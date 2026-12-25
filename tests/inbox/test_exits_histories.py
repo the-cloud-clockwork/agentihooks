@@ -8,7 +8,7 @@ from scripts.inbox import exits, wake
 from scripts.inbox.store import InboxStore, last_taker
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("exits-sweep-batched-histories")]
+pytestmark = pytest.mark.unit
 SLAVE = "slave@sw"
 ENG = "eng-1@sw"
 MASTER = "master@sw"
@@ -57,6 +57,7 @@ def kept_open(inbox: InboxStore, store: RedisStore, kind: str, count: int) -> li
     return [take(inbox, ENG, name, task="t1") for _ in range(count)]
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 @pytest.mark.parametrize(
     "kind", ["notices of the live slave", "mail the live slave took", "old task mail the live engineer took"]
 )
@@ -78,6 +79,7 @@ def test_a_sweep_asks_the_store_as_often_for_one_open_message_as_for_many(kind: 
     assert asked[0] == asked[1]
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_settling_a_gone_slave_asks_as_often_for_one_message_of_the_next_slave_as_for_many() -> None:
     from tests.store_double import StoreDouble
 
@@ -99,6 +101,7 @@ def test_settling_a_gone_slave_asks_as_often_for_one_message_of_the_next_slave_a
     assert asked[0] == asked[1]
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_a_sweep_settles_a_message_escalated_after_it_was_read_and_the_ones_after_it(swarm: Swarm) -> None:
     _, store, inbox = swarm
     gone = seated(store, SLAVE, "slave")
@@ -110,6 +113,7 @@ def test_a_sweep_settles_a_message_escalated_after_it_was_read_and_the_ones_afte
     assert [(inbox.get(item).address, inbox.get(item).state) for item in items] == [(SLAVE, "pending")] * 3
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_a_sweep_withdraws_old_task_mail_nobody_took_that_a_wake_was_noted_on(swarm: Swarm) -> None:
     _, store, inbox = swarm
     seated(store, ENG, "eng", "t2")
@@ -119,6 +123,7 @@ def test_a_sweep_withdraws_old_task_mail_nobody_took_that_a_wake_was_noted_on(sw
     assert inbox.get(item).state == "cancelled"
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_a_sweep_returns_the_mail_of_several_gone_takers_once_their_exits_are_known(swarm: Swarm) -> None:
     _, store, inbox = swarm
     items: list[str] = []
@@ -133,6 +138,7 @@ def test_a_sweep_returns_the_mail_of_several_gone_takers_once_their_exits_are_kn
     assert [inbox.get(item).state for item in items] == ["pending", "pending", "confirmed"]
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_a_notice_the_next_slave_takes_while_the_old_one_is_settled_stays_open(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -160,6 +166,7 @@ def test_a_notice_the_next_slave_takes_while_the_old_one_is_settled_stays_open(
     assert inbox.get(item).state == "delivered"
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 @pytest.mark.parametrize("receiver", ["taker", "other"])
 def test_a_redirect_from_its_receiver_passes_over_an_event_noted_since(swarm: Swarm, receiver: str) -> None:
     _, store, inbox = swarm
@@ -171,6 +178,7 @@ def test_a_redirect_from_its_receiver_passes_over_an_event_noted_since(swarm: Sw
     assert inbox.get(item).state == ("pending" if receiver == "taker" else "confirmed")
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 @pytest.mark.parametrize("receiver", ["taker", "other"])
 def test_a_return_to_the_pool_passes_over_an_event_noted_since(swarm: Swarm, receiver: str) -> None:
     _, store, inbox = swarm
@@ -185,6 +193,7 @@ def test_a_return_to_the_pool_passes_over_an_event_noted_since(swarm: Swarm, rec
     assert (returned is not None) == (receiver == "taker")
 
 
+@pytest.mark.feature("exits-sweep-batched-histories")
 @pytest.mark.parametrize(
     ("states", "expected"),
     [

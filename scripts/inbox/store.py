@@ -951,10 +951,7 @@ class InboxStore:
                 history = self.key("history", item_id)
                 pipe.watch(history)
                 entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
-                receiver = next(
-                    (entry["by"] for entry in reversed(entries) if entry["state"] in ("delivered", "read")), ""
-                )
-                if receiver != expected_receiver:
+                if last_taker(entries) != expected_receiver:
                     return None
             return self._redirect_open(pipe, item, by, address, reason)
 
@@ -1149,10 +1146,7 @@ class InboxStore:
                     history = self.key("history", item_id)
                     pipe.watch(history)
                     entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
-                    receiver = next(
-                        (entry["by"] for entry in reversed(entries) if entry["state"] in ("delivered", "read")), ""
-                    )
-                    if receiver != expected_receiver:
+                    if last_taker(entries) != expected_receiver:
                         return None
                 item = _item(raw, item_id)
                 moved = replace(item, state="pending", delivery_session="", updated_at=now_ms(), reason=RECLAIMED)

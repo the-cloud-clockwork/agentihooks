@@ -1,0 +1,23 @@
+rules:
+  - id: exits-history-per-item
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The exits sweep asks for the history of one message at a time. On 25 December the slave seat held about 755 open
+      messages, so a pass made hundreds of store requests one after another and took minutes. Read the histories of a
+      seat's messages together with InboxStore.histories, and the seat's own history once for all of them.
+    paths:
+      include:
+        - /scripts/inbox/exits.py
+        - exits-history-per-item.py
+    pattern-either:
+      - patterns:
+          - pattern: $INBOX.history(...)
+          - pattern-not: $INBOX.seats.history(...)
+      - patterns:
+          - pattern: $INBOX.seats.history(...)
+          - pattern-inside: |
+              for $ITEM in $ITEMS:
+                  ...
+                  for $OTHER in $OTHERS:
+                      ...
