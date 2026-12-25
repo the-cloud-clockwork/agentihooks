@@ -1,0 +1,13 @@
+{
+  "id": "ledger-equivalence-holds-the-release",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-at-the-gate",
+  "behaviour": "The gate run on dev compares the ledger storage and pages of the graded head with the released revision, graded by the released copy, when a ledger file changed between them. Promotion needs that job to succeed, so a difference holds the release. No push, pull request or merge queue run starts it.",
+  "seam": ".github/workflows/release-equivalence.yml and the ledger-equivalence job of .github/workflows/test.yml",
+  "tests": [
+    "tests/test_ci_release_equivalence.py::test_only_the_gate_run_compares_the_released_ledger_with_the_graded_head",
+    "tests/test_ci_release_equivalence.py::test_only_a_successful_comparison_lets_the_release_out",
+    "tests/test_ci_release_equivalence.py::test_the_comparison_starts_when_a_ledger_file_changed_since_the_release",
+    "tests/test_ci_release_equivalence.py::test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_change"
+  ]
+}
