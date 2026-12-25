@@ -89,8 +89,8 @@ class Claimer:
         self._begun: dict[tuple[str, str], tuple[Any, int]] = {}
 
     def claim_placed(self) -> None:
-        """Claims and launches every open start placed on this hive; a launch that ended without an answer is tried
-        again one beat after it began."""
+        """Claims and launches every open start placed on this hive that this pod does not leave to a sibling; a launch
+        that ended without an answer is tried again one beat after it began."""
         now = lease.now_ms(self.store)
         wanted: dict[tuple[str, str], Start] = {}
         for slug in self.store.slugs():
@@ -105,6 +105,8 @@ class Claimer:
         for key, start in wanted.items():
             process, at = self._begun.get(key, (None, 0))
             if process is not None and (process.poll() is None or now - at < AGAIN_MS):
+                continue
+            if process is None and self.orders.left(start, now):
                 continue
             if self._claimed(start):
                 self._begun[key] = (self.begin(start), now)

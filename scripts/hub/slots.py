@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 from scripts import session_bands
 from scripts.events.bus import Bus, PayloadTooLarge
 from scripts.events.subjects import SLOTS
-from scripts.hive import account_slots, presence
+from scripts.hive import account_slots, pod_identity, presence
 
 if TYPE_CHECKING:
     from scripts.hub.admission import Admission
@@ -65,7 +65,8 @@ def _answer(bus: Bus, subject: str, data: bytes, clock: Callable[[], int], admit
         return starts.claim(claimed.store, parts[1], request)
     if admit:
         return getattr(admitter, request["op"])(parts[1], request)
-    return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock), request)
+    pod = pod_identity.named(request)
+    return operation(account_slots.Slots(bus, request["hive"], lambda: request["report"], clock, pod), request)
 
 
 def handle(

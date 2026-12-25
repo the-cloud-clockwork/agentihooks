@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
     from scripts.hive.orders import Consumer
     from scripts.swarm.runtime import HerdrRuntime
+    from scripts.swarm.store import AgentRecord
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 BEAT_SECONDS = registry.BEAT_SECONDS
@@ -57,13 +58,14 @@ READ_TIMEOUT_S = 5
 # The wait client times out at BEAT_SECONDS, so a scheduled wake must land before it.
 WAKE_SLACK_S = 2
 UNIT = "agentihooks-hive.service"
+MEMBERS_ENV = "HIVE_MEMBERS"
 ORIGIN = re.compile(r'\[remote "origin"\][^\[]*?\burl\s*=\s*(\S+)')
 REMOTE = re.compile(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)[:/](.+?)(?:\.git)?/?")
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def beat(redis: "Redis", local_id: str) -> None:
-    from scripts.hive import reports, starts
+    from scripts.hive import parts, reports, starts
     from scripts.hive.orders import Consumer, alive
     from scripts.hive.run_consumer import RunConsumer
 
@@ -82,10 +84,12 @@ def beat(redis: "Redis", local_id: str) -> None:
         _index_hive(redis, local_id)
     fields = {name: report[name] for name in ("slots", "interactive", "repos")}
     master_claude_login.prune_all()
-    logins = _master_login_inventory()
+    logins = _pod_logins(redis, local_id, _master_login_inventory())
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
-    fields["master_login_enabled"] = "no" if master_claude_login.unusable() else "yes"
+    held = pod_identity.enabled() and bool(logins)
+    fields["master_login_enabled"] = "yes" if held or not master_claude_login.unusable() else "no"
+    fields.update(wanted_pods())
     fields["version"] = updater.installed_version()
     ping_started = perf_counter_ns()
     redis.ping()
@@ -104,9 +108,10 @@ def beat(redis: "Redis", local_id: str) -> None:
     release = fields["version"] if pod_identity.enabled() else ""
     registry.join(redis, local_id, registry.member_name(), beat_ms, started=local_id not in JOINED, version=release)
     JOINED.add(local_id)
+    sessions = parts.joined(redis, local_id, f"{key}:sessions", report["sessions"], parts.summed)
     with redis.pipeline() as pipe:
-        for field in ("sessions", "quota"):
-            pipe.set(f"{key}:{field}", json.dumps(report[field]), ex=TTL_SECONDS)
+        for field, counted in (("sessions", sessions), ("quota", report["quota"])):
+            pipe.set(f"{key}:{field}", json.dumps(counted), ex=TTL_SECONDS)
         pipe.execute()
     from scripts.hive import headroom, join_report
 
@@ -121,7 +126,8 @@ def beat(redis: "Redis", local_id: str) -> None:
     consumer.sync_workspaces(TTL_SECONDS)
     join_report.heartbeat(redis, local_id, int(time.time() * 1000))
     hosted = execution_report(redis, local_id, consumer.runtime.herdr)
-    redis.set(reports.key(local_id), json.dumps(hosted), ex=TTL_SECONDS)
+    whole = parts.joined(redis, local_id, reports.key(local_id), hosted, reports.joined)
+    redis.set(reports.key(local_id), json.dumps(whole), ex=TTL_SECONDS)
     from scripts.hive.execution_events import observe as publish_executions
 
     publish_executions(local_id, hosted)
@@ -166,6 +172,31 @@ def _master_login_inventory() -> list[dict[str, Any]]:
         }
         for number in ordered
     ]
+
+
+def _pod_logins(redis: "Redis", local_id: str, own: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The master logins of every live pod, each row naming its pod: the best of each pod first, then the second ones, so
+    both pods write the same order. Only this pod's own rows while the switch is off."""
+    from scripts.hive import pod_owner
+
+    pod = pod_identity.name()
+    if not pod:
+        return own
+    record: dict[str, Any] = registry.show(redis, local_id) or {}
+    rows = {pod: [{**row, pod_identity.FIELD: pod} for row in own]}
+    for sibling in pod_owner.siblings(redis, local_id):
+        rows[sibling] = [row for row in record.get("master_logins", []) if row.get(pod_identity.FIELD) == sibling]
+    ranked = [(place, name, row) for name, held in rows.items() for place, row in enumerate(held)]
+    return [row for _, _, row in sorted(ranked, key=lambda entry: entry[:2])]
+
+
+def wanted_pods() -> dict[str, int]:
+    """The record field for the pods the chart gives this hive, one when it names none; no field while the switch is
+    off."""
+    if not pod_identity.enabled():
+        return {}
+    named = os.environ.get(MEMBERS_ENV, "")
+    return {registry.WANTED: int(named) if named.isascii() and named.isdigit() else 1}
 
 
 def poll_orders(consumer: "Consumer", apply: Callable[[], None] | None = None) -> None:
@@ -366,6 +397,7 @@ def emit_presence(redis: "Redis", local_id: str, now_ms: int) -> None:
         updater.installed_version(),
         agents,
         now_ms / 1000,
+        **pod_identity.own(),
     )
     presence.export_agents(now_ms / 1000)
     token_monitor.export_tokens(now_ms / 1000)
@@ -848,6 +880,7 @@ def _process_account(processes: dict[str, dict[int, str]], harness: str, pid: in
 
 
 def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, str]]) -> dict[str, list[str]]:
+    from scripts.hive import pod_owner
     from scripts.swarm import live_binding
     from scripts.swarm.store import RedisStore
     from scripts.swarm_v2.registry import CLOSED, decode
@@ -858,7 +891,7 @@ def _executions(redis: "Redis", local_id: str, processes: dict[str, dict[int, st
     found: dict[str, list[str]] = {}
     counted: set[tuple[str, int]] = set()
     for swarm in store.slugs():
-        agents = {agent.execution_id: agent for agent in store.agents(swarm)}
+        agents = {agent.execution_id: agent for agent in store.agents(swarm) if not pod_owner.named_other(agent.member)}
         for raw in redis.hvals(store.key(swarm, "fleet-sessions")):
             record = decode(raw)
             agent = agents.get(record.execution_id)
@@ -925,13 +958,19 @@ def execution_report(redis: "Redis", local_id: str, herdr: "HerdrRuntime") -> di
         if master_start.complete(store, slug, listed[slug], herdr, local_id):
             listed[slug] = store.agents(slug)
     records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
-    hosted = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
+    from scripts.hive import pod_owner
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
     report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}
     report["observed_at"] = int(time.time() * 1000)
     report["started_at"] = started_ms()
-    admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id]
+
+    def runs(agent: "AgentRecord") -> bool:
+        return pod_owner.runs(redis, local_id, agent.member, lambda: agent.name in report["names"])
+
+    placed = [(slug, agent) for slug, agent in records if agent.runtime_target.get("host_id") == local_id]
+    hosted = [(slug, agent) for slug, agent in placed if runs(agent)]
+    admitted = [agent for _, agent in records if not agent.runtime_target and agent.hive == local_id and runs(agent)]
     if admitted:
         bound = live_binding.observed(herdr.bindings(admitted))
         report["admitted"] = {

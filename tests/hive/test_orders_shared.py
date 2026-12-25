@@ -9,14 +9,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.hive import daemon, headroom, parts, pod_identity, registry
-from scripts.hive.orders import Consumer, Orders
+from scripts.hive import daemon, headroom, parts, pod_identity, pod_room, registry
+from scripts.hive.orders import Ack, Consumer, Orders
 from scripts.master_claude_login import ROUTE
 from scripts.swarm import commands, overrun
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_workspace
 from tests.helpers.hive_pods import Pods
 from tests.hive.test_orders import setup as setup
+from tests.hive.test_starts import claimer, place
+from tests.hive.test_starts import hub as hub
 
 pytestmark = pytest.mark.unit
 HIVE, SLUG = "host", "fixture"
@@ -168,7 +170,7 @@ def test_a_pod_without_room_leaves_the_order_to_its_sibling_that_has_it(ordered:
 
 
 @pytest.mark.feature("hive-pod-parts")
-@pytest.mark.parametrize("why", ["both full", "sibling unread", "sibling gone", "switch off"])
+@pytest.mark.parametrize("why", ["both full", "sibling unread", "sibling gone", "sibling draining", "switch off"])
 def test_an_order_no_sibling_can_take_is_answered_as_before(
     ordered: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
@@ -180,6 +182,8 @@ def test_an_order_no_sibling_can_take_is_answered_as_before(
         ordered.hive.lose("pod-0")
         room(ordered.hive, "pod-0", 0)
         room(ordered.hive, "pod-1", 15_000)
+    elif why == "sibling draining":
+        registry.leave(ordered.redis, HIVE, "pod-1", registry.Drain("pod-1", "the hive is stopping"))
     else:
         monkeypatch.setenv(pod_identity.SETTING, "false")
     ordered.orders.send(HIVE, ordered.order)
@@ -196,7 +200,7 @@ def test_an_order_past_its_answer_margin_is_answered_by_the_pod_that_reads_it(or
 
     ordered.consumer.poll()
 
-    assert Orders(ordered.redis).ack(late).failure == "expired"
+    assert Orders(ordered.redis).ack(late) == Ack("failed", {}, "expired")
 
 
 @pytest.mark.feature("hive-pod-parts")
@@ -217,5 +221,31 @@ def test_a_master_order_is_left_only_to_a_live_sibling_with_its_login(
     registry.beat(ordered.redis, HIVE, {"heartbeat_at": ordered.hive.now, "master_logins": logins})
     asked = replace(ordered.order, lane="master", route_kind=ROUTE, slot="a", harness="claude")
 
-    assert ordered.consumer._left_to_sibling(asked) is left
-    assert ordered.consumer._left_to_sibling(replace(asked, route_kind="subscription")) is False
+    assert pod_room.sibling_takes(ordered.redis, HIVE, asked) is left
+    assert pod_room.sibling_takes(ordered.redis, HIVE, replace(asked, route_kind="subscription")) is False
+
+
+@pytest.mark.feature("hive-pod-parts")
+@pytest.mark.parametrize(("switch", "claimed"), [("true", ["pod-1"]), ("false", ["pod-0"])])
+def test_a_placed_start_is_claimed_by_the_pod_that_has_room(
+    ordered: SimpleNamespace, hub: Any, monkeypatch: pytest.MonkeyPatch, switch: str, claimed: list[str]
+) -> None:
+    monkeypatch.setenv(pod_identity.SETTING, switch)
+    place(ordered)
+    begun: list[str] = []
+
+    for pod in ("pod-0", "pod-1"):
+        ordered.hive.acting = pod
+        claimer(ordered, hub, lambda start: begun.append(ordered.hive.acting) or Mock(), pod).claim_placed()
+
+    assert begun == claimed
+
+
+@pytest.mark.feature("hive-pod-parts")
+def test_a_start_this_pod_began_is_never_left_to_its_sibling(ordered: SimpleNamespace) -> None:
+    now = ordered.hive.now
+    assert ordered.orders.left(ordered.order, now)
+
+    ordered.redis.hset(ordered.orders.receipt(ordered.order), "started", str(now))
+
+    assert not ordered.orders.left(ordered.order, now)

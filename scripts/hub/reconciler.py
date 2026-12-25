@@ -240,14 +240,14 @@ def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, no
 
 
 def _ending(
-    bus: Bus, snapshots: dict[str, dict], hive: str, event: Envelope, agent: AgentRecord, now: int
+    bus: Bus, report: dict[str, Any] | None, hive: str, event: Envelope, agent: AgentRecord, now: int
 ) -> Envelope | None:
     if presence.lost(bus, hive, now):
         data = {**event.data, "reason": "lost"}
         return replace(event, id=f"lost:{event.id}", type="execution.exited", time=now, cause=event.id, data=data)
-    if not _exited(snapshots.get(hive), event, agent, now):
+    if report is None or not _exited(report, event, agent, now):
         return None
-    time = snapshots[hive]["observed_at"]
+    time = report["observed_at"]
     return replace(event, id=f"exited:{event.id}", type="execution.exited", time=time, cause=event.id)
 
 
@@ -386,10 +386,11 @@ class Reconciler:
     ) -> None:
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
-        ending = _ending(self._bus, snapshots, hive, event, agent, now)
+        report = reports.judged(snapshots.get(hive), agent)
+        ending = _ending(self._bus, report, hive, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
-        elif _live(snapshots.get(hive), event, agent, now):
+        elif _live(report, event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:

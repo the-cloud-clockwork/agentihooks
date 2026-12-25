@@ -6465,6 +6465,30 @@ A non-ephemeral hive raises one `slow hive link` finding after three slow beats 
 without a heartbeat. Headroom updates keep the heartbeat fresh during long launches. After an hour
 without a heartbeat the `quiet hive` finding takes over.
 
+### Two pods of one hive
+
+With `AGENTIHOOKS_HIVE_POD_IDENTITY` on, every pod of a hive keeps its own part of four documents under
+`<document key>:pod:<pod>`: the hive report, the session counts, the headroom reading and the task folder lines. It
+then writes the document joined from the parts of all live pods under the hive's usual key, so `hive list`, the page
+and placement see one hive.
+
+- **Agents.** A pod reports, counts and publishes only the agents it runs. An agent whose record names a pod is judged
+  by that pod's part alone. A live pod that has reported nothing yet ends nobody. A pod that stops beating keeps its last
+  report for 5 minutes, and then its agents read as gone. Turn the setting on for a hive before it gets a second pod: a
+  pod with it off still writes the shared report alone.
+- **Headroom.** Memory, CPU and agents of the pods add up, the figures of the server count once, and each pod measures
+  its load against its own earlier reading.
+- **Account seats and logins.** Each account holds one seat row per pod under the same ceiling. Each master login row
+  names its pod.
+- **Launch orders.** A pod with no room, or without the login a master order names, leaves the order to a live sibling
+  that has it. When no pod has it, the pod that reads the order answers it. A start placed on the hive follows the same
+  rule before a pod claims it.
+- **Metrics.** The hive gauges carry the pod as `hive.member`.
+- **Missing pod.** The hive records how many pods `HIVE_MEMBERS` gives it and since when it has fewer live ones. After
+  10 minutes the status shows one `missing hive pod` finding, until the pod is back.
+
+The Hives panel lists the pod names under the hive's name when it wants more than one.
+
 ### Quiet hives
 
 A hive is quiet once its last heartbeat is older than an hour (`registry.QUIET_MS`).

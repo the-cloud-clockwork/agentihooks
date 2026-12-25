@@ -97,6 +97,18 @@ def test_a_stale_part_and_the_part_of_a_dead_pod_are_not_counted(pods: Pods, mon
 
 
 @pytest.mark.feature("hive-pod-parts")
+def test_a_process_outside_the_hive_measures_against_the_reading_of_the_hive(
+    pods: Pods, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    publish(pods, "pod-0", monkeypatch, reading(1, 1))
+    pods.acting = "controller"
+    own = reading(5, 7)
+
+    assert headroom.earlier(pods.redis, HIVE, NOW) == held(pods)
+    assert headroom.shared(pods.redis, HIVE, own, NOW) is own
+
+
+@pytest.mark.feature("hive-pod-parts")
 def test_the_switch_off_publishes_one_reading_against_the_shared_one(
     pods: Pods, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -2,8 +2,8 @@
   "id": "hive-pod-parts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-05-parts-merged",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, each pod of a hive keeps its own part of the hive report, the session counts, the headroom reading and the task folder lines, and writes the document joined from every live pod's part under the hive's key. An agent that names its pod is judged by that part alone: a live pod that reported nothing yet ends nobody, a pod that left the hive ends its agents. A pod reports, counts and publishes only the agents it runs, measures its load against its own earlier reading, holds its own seat row and login rows, names itself on the hive gauges, and leaves a launch order it has no room or master login for to a live sibling that has it. Off, the default, nothing of this is written, sent or decided.",
-  "seam": "scripts.hive.parts, scripts.hive.reports.joined and judged, daemon.execution_report, _executions and _pod_logins, headroom.publish and earlier, account_slots.Slots.heartbeat, Consumer.sync_workspaces and apply, aggregate.elsewhere, remove._sibling_names, reconciler._settle and presence.hive",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, each pod of a hive keeps its own part of the hive report, the session counts, the headroom reading and the task folder lines, and writes the document joined from every live pod's part under the hive's key. An agent that names its pod is judged by that part alone: a live pod that reported nothing yet ends nobody, a pod that left the hive ends its agents. A pod reports, counts and publishes only the agents it runs, measures its load against its own earlier reading, holds its own seat row and login rows, names itself on the hive gauges, and leaves a launch order or a placed start it has no room or master login for to a live sibling that has it. Off, the default, nothing of this is written, sent or decided.",
+  "seam": "scripts.hive.parts, scripts.hive.reports.joined and judged, daemon.execution_report, _executions and _pod_logins, headroom.publish and earlier, account_slots.Slots.heartbeat, Consumer.sync_workspaces, Orders.left, pod_room.sibling_takes, Claimer.claim_placed, aggregate.elsewhere, remove._sibling_names, reconciler._settle and presence.hive",
   "tests": [
     "tests/hive/test_account_slots_pods.py::test_the_sessions_of_two_pods_add_up_and_the_ceiling_holds",
     "tests/hive/test_account_slots_pods.py::test_a_pod_without_the_account_never_closes_the_seats_its_sibling_holds",
@@ -14,6 +14,7 @@
     "tests/hive/test_headroom_pods.py::test_pod_figures_add_up_and_node_figures_count_once",
     "tests/hive/test_headroom_pods.py::test_a_figure_one_pod_has_not_read_yet_is_left_out",
     "tests/hive/test_headroom_pods.py::test_a_stale_part_and_the_part_of_a_dead_pod_are_not_counted",
+    "tests/hive/test_headroom_pods.py::test_a_process_outside_the_hive_measures_against_the_reading_of_the_hive",
     "tests/hive/test_headroom_pods.py::test_the_switch_off_publishes_one_reading_against_the_shared_one",
     "tests/hive/test_orders_shared.py::test_a_stale_folder_on_the_sibling_never_replaces_the_copy_of_the_pod_that_runs_the_task",
     "tests/hive/test_orders_shared.py::test_the_progress_lines_of_both_pods_reach_the_page_and_the_tick",
@@ -23,6 +24,8 @@
     "tests/hive/test_orders_shared.py::test_an_order_no_sibling_can_take_is_answered_as_before",
     "tests/hive/test_orders_shared.py::test_an_order_past_its_answer_margin_is_answered_by_the_pod_that_reads_it",
     "tests/hive/test_orders_shared.py::test_a_master_order_is_left_only_to_a_live_sibling_with_its_login",
+    "tests/hive/test_orders_shared.py::test_a_placed_start_is_claimed_by_the_pod_that_has_room",
+    "tests/hive/test_orders_shared.py::test_a_start_this_pod_began_is_never_left_to_its_sibling",
     "tests/hive/test_reports_pods.py::test_neither_pods_agents_read_as_gone_and_a_dead_pods_agents_do",
     "tests/hive/test_reports_pods.py::test_a_live_pod_that_reported_nothing_yet_never_makes_its_agents_look_gone",
     "tests/hive/test_reports_pods.py::test_a_pod_held_in_a_long_beat_keeps_its_last_part_and_judges_no_later_launch",
@@ -31,11 +34,14 @@
     "tests/hive/test_reports_pods.py::test_a_conversation_is_read_from_the_pane_of_the_pod_that_runs_the_agent",
     "tests/hive/test_reports_pods.py::test_the_hub_judges_an_execution_by_the_part_of_its_own_pod",
     "tests/hive/test_reports_pods.py::test_the_switch_off_writes_and_judges_as_a_hive_of_one_pod",
+    "tests/hive/test_reports_pods.py::test_a_report_of_a_pod_with_the_switch_off_ends_no_agent_of_another_pod",
+    "tests/hive/test_reports_pods.py::test_a_leaving_pod_never_takes_an_agent_whose_record_names_its_silent_sibling",
     "tests/hive/test_reports_pods.py::test_a_pod_reports_only_the_agents_it_runs",
     "tests/hive/test_reports_pods.py::test_a_pod_never_counts_its_siblings_agent_for_a_process_of_the_same_number",
     "tests/hive/test_reports_pods.py::test_the_sessions_of_both_pods_add_up_for_every_reader",
     "tests/hive/test_reports_pods.py::test_the_sessions_of_the_own_hive_are_not_counted_elsewhere_with_the_switch_off",
     "tests/hive/test_reports_pods.py::test_a_leaving_pod_takes_its_siblings_names_from_the_siblings_part",
-    "tests/observability/test_presence_pods.py::test_the_hive_gauges_name_the_pod_only_while_the_switch_is_on"
+    "tests/observability/test_presence_pods.py::test_the_hive_gauges_name_the_pod_only_while_the_switch_is_on",
+    "tests/swarm_ledger/test_hives_panel.py::test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one"
   ]
 }

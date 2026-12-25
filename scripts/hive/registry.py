@@ -41,7 +41,8 @@ JSON_FIELDS = {
 }
 DRAINS_KEPT = 20
 STOPPING = "the hive is stopping"
-INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at")
+WANTED, SHORT_SINCE = "members_wanted", "members_short_since"
+INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE)
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
 UNSET = ("max_agents", "excluded")
@@ -415,6 +416,12 @@ def beat(client: Any, hive_id: str, fields: dict[str, Any], restore: Mapping[str
         if "link_rtt_ms" in fields:
             slow = fields["link_rtt_ms"] > LINK_SLOW_MS
             merged["link_slow_beats"] = (stored or {}).get("link_slow_beats", 0) + 1 if slow else 0
+        if WANTED in fields:
+            at: int = fields["heartbeat_at"]
+            if len({*live_members(merged, at), member_name()}) < fields[WANTED]:
+                merged.setdefault(SHORT_SINCE, at)
+            else:
+                merged.pop(SHORT_SINCE, None)
         registered = merged.get("registered_repos")
         return {**merged, "repos": sorted({*merged["repos"], *registered})} if registered else merged
 
@@ -531,6 +538,12 @@ def join(client: Any, hive_id: str, member: str, now_ms: int, started: bool = Fa
         return {**stored, "members": {**kept, member: {"heartbeat_at": now_ms, "draining": draining, **release}}}
 
     _amend(client, hive_id, write)
+
+
+def live_members(record: Mapping[str, Any], now_ms: int) -> list[str]:
+    """The pods a hive record lists whose heartbeat is live."""
+    members: dict[str, dict[str, Any]] = record.get("members", {})
+    return sorted(name for name, entry in members.items() if now_ms - entry["heartbeat_at"] <= LIVE_MS)
 
 
 def serving(members: dict[str, dict[str, Any]], now_ms: int) -> bool:

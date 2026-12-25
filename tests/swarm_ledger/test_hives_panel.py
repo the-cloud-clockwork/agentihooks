@@ -135,6 +135,25 @@ def test_each_hive_shows_only_the_requested_columns(hives_page):
     assert page.text("#hives-count").lower() == "2 live · 3 hives"
 
 
+@pytest.mark.feature("hive-pod-parts")
+@pytest.mark.browser
+def test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one(
+    browser: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pods = {"pod-1": {"heartbeat_at": 1, "draining": "no"}, "pod-0": {"heartbeat_at": 1, "draining": "no"}}
+    shown = [hive("desk", True, members=pods), hive("pair", True, members=pods, members_wanted=2)]
+    monkeypatch.setattr("tests.swarm_ledger.test_hives_panel.HIVES", shown)
+    page = HivesPage(browser, status(), 1920)
+    try:
+        page.tab.locator("#swarm-hives tr#hive-pair").wait_for(timeout=3000)
+        assert page.text("#hive-desk td:first-child") == "desk"
+        assert page.tab.locator("#hive-desk .sw-sub").count() == 0
+        assert page.text("#hive-pair .sw-sub") == "pod-0 · pod-1"
+        assert page.errors == []
+    finally:
+        page.context.close()
+
+
 @pytest.mark.browser
 def test_a_failed_read_says_the_hives_could_not_be_read(browser):
     page = HivesPage(browser, status(), 1920, read_status=500)

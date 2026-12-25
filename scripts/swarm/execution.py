@@ -605,7 +605,7 @@ def _process_gone(store: RedisStore, agent: AgentRecord, runtime: Runtime) -> bo
         return False
     remote = reports.host(agent)
     if remote:
-        report = store.hive_report(remote)
+        report = reports.judged(store.hive_report(remote), agent)
         return report is not None and agent.name not in report["names"]
     if agent.runtime_backend != "local":
         return runtime.observe(agent).state == "dead"

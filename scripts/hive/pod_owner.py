@@ -3,7 +3,7 @@ before it stops, wakes or resumes an agent. While the pod identity switch is off
 single pod."""
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from scripts.hive import pod_identity, registry
@@ -61,3 +61,17 @@ def fenced(redis: Any, hive: str) -> bool:
     store = RedisStore(redis)
     agents = (store.execution_or_none(json.loads(raw)["slug"], execution) for execution, raw in rows.items())
     return any(agent is None or agent.member not in others for agent in agents)
+
+
+def named_other(member: str) -> bool:
+    """Whether a record names another pod than this one."""
+    pod = pod_identity.name()
+    return bool(pod and member and member != pod)
+
+
+def runs(redis: Any, hive: str, member: str, found: Callable[[], bool]) -> bool:
+    """Whether this pod reports on the agent: its record names this pod or, where it names none, this pod finds it or is
+    the only one. Unlike ``elsewhere`` it leaves the agents of a dead pod to nobody."""
+    if not pod_identity.enabled():
+        return True
+    return member == pod_identity.name() if member else alone(redis, hive) or found()

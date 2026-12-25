@@ -22,6 +22,7 @@ from scripts.hive import (
     master_notice,
     member_swarms,
     nats_grant,
+    pod_identity,
     registry,
     reports,
 )
@@ -326,6 +327,8 @@ def _unhanded(
 def _sibling_names(client: Any, hive: str, leaving: Leaving) -> frozenset[str]:
     """The agents another live member of the hive lists in the hive's last report; none when leaving wrote it."""
     report: dict[str, Any] = reports.Reports(client).read(hive) or {}
+    if told := reports.pods(report):
+        return frozenset(name for pod, part in told.items() if pod != leaving.member for name in part["names"])
     if abs(report.get("started_at", 0) - leaving.started_ms) <= SAME_POD_MS:
         return frozenset()
     return frozenset(report.get("names") or ())
@@ -333,7 +336,10 @@ def _sibling_names(client: Any, hive: str, leaving: Leaving) -> frozenset[str]:
 
 def _runs_on(client: Any, agent: "AgentRecord", leaving: Leaving, listed: frozenset[str]) -> bool:
     """Whether agent runs on leaving: by its recorded process namespace, else by the member of its join report. One
-    with neither counts as leaving's unless a sibling lists it or it launched after leaving stopped taking agents."""
+    with neither counts as leaving's unless a sibling lists it or it launched after leaving stopped taking agents. A
+    record that names its pod decides first."""
+    if named := pod_identity.named({pod_identity.FIELD: agent.member}):
+        return named == leaving.member
     if namespace := agent.runtime_target.get("process_namespace"):
         return namespace == leaving.namespace
     if member := join_report.read(client, agent).get("member"):

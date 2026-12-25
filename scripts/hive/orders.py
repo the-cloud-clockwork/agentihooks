@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from scripts import mcp_daemon, serena_router_daemon
-from scripts.hive import dispatch, placement, pod_identity, pod_owner, registry
+from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
@@ -155,6 +155,12 @@ class Orders:
         raw = self.redis.hget(self.receipt(order), "ack")
         return Ack(**json.loads(raw)) if raw else None
 
+    def left(self, order: Start, now: int) -> bool:
+        """Whether this pod leaves a launch nobody began to a sibling pod that can take it, up to its answer margin."""
+        if order.expires_at - ACK_MARGIN_MS <= now or self.redis.hget(self.receipt(order), "started") is not None:
+            return False
+        return pod_room.sibling_takes(self.redis, order.hive, order)
+
     def finish(self, hive: str, item: str, order: Start, ack: Ack) -> None:
         self.redis.hsetnx(self.receipt(order), "ack", ack.encode())
         self.redis.xdel(self.stream(hive), item)
@@ -237,6 +243,8 @@ class Consumer:
                 self._drop(item, "identity")
                 return
             ack = self.orders.ack(order)
+            if ack is None and self.orders.left(order, lease.now_ms(self.store)):
+                return
             if ack is None:
                 ack = self.apply(order)
             if ack is not None:
@@ -316,7 +324,13 @@ class Consumer:
 
     def sync_workspaces(self, ttl: int) -> None:
         """Publishes the work folder of each worker task whose latest execution runs here: the hive its host target
-        names, else the hive on its record, which a hub admission and a session the hive started itself both carry."""
+        names, else the hive on its record, which a hub admission and a session the hive started itself both carry. A pod
+        publishes only the folders of its own agents, so an older copy in its home never replaces its sibling's."""
+        redis: Any = self.store.redis
+
+        def runs(agent: AgentRecord) -> bool:
+            return pod_owner.runs(redis, self.hive, agent.member, lambda: pod_owner.here(self.runtime, agent.name))
+
         hosted = [
             (slug, task)
             for slug in self.store.slugs()
@@ -324,8 +338,13 @@ class Consumer:
             if agent.execution_id
             and agent.lane != MASTER
             and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
+            and runs(agent)
         ]
-        ledger_workspace.sync(self.store.redis, self.hive, hosted, ttl)
+
+        def shared(key: str, copy: parts.Part) -> parts.Part:
+            return parts.joined(redis, self.hive, key, copy, ledger_workspace.lines)
+
+        ledger_workspace.sync(redis, self.hive, hosted, ttl, shared)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:
