@@ -145,8 +145,12 @@ parallel() {
   trap finish EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM
-  git worktree add --quiet --detach "$work/tree" HEAD
+  if [[ " $modes " == *" baseline "* ]]; then git worktree add --quiet --detach "$work/tree" HEAD; fi
   for mode in $modes; do
+    if [[ -n "${began[$mode]:-}" ]]; then
+      echo "MODES names the scan $mode twice" >&2
+      exit 2
+    fi
     case "$mode" in
       own) start own "$PWD" ;;
       baseline) start baseline "$work/tree" ;;

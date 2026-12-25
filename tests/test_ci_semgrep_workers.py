@@ -201,6 +201,13 @@ def test_a_coordinator_told_to_run_no_known_scan_fails(repo: Path, modes: str, m
     assert not (repo.parent / "fake" / "calls").exists()
 
 
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_scan_named_twice_fails_since_one_result_would_hide_the_other(repo: Path) -> None:
+    code, output = _run(repo, MODES="own own")
+    assert code != 0
+    assert "MODES names the scan own twice" in output
+
+
 @pytest.mark.feature("semgrep-strict-workers-concurrent")
 def test_own_scans_the_head_while_baseline_rewrites_its_private_tree(repo: Path) -> None:
     code, output = _run(repo, FAKE_BARRIER="1", FAKE_OWN_SLEEP="0.5")
