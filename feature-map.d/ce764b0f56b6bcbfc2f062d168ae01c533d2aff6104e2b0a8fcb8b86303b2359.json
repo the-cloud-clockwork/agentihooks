@@ -1,0 +1,14 @@
+{
+  "id": "lab-gate-grade-times",
+  "origin": "feature",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-gate-grade-speed",
+  "behaviour": "When the grade of a release gate closes, the lab scheduler prints one line and shows under timing in GET /grades how many seconds passed from the gate run's ask to the start of the grade, until a worker took the unit that finished last, while that unit ran and in the rest, and the line names the longest part; a grade no gate run asked for shows no times.",
+  "seam": "The action lines of scripts.ci_lab.scheduler.Scheduler.tick, Scheduler.grades_of and BusInbox.heads",
+  "tests": [
+    "tests/ci_lab/test_gate_times.py::test_a_closed_gate_grade_splits_its_time_by_the_unit_that_finished_last",
+    "tests/ci_lab/test_gate_times.py::test_the_longest_part_of_a_late_gate_grade_is_named",
+    "tests/ci_lab/test_gate_times.py::test_a_gate_grade_the_cache_answers_needs_no_worker",
+    "tests/ci_lab/test_gate_times.py::test_a_grade_no_gate_run_asked_for_tells_no_times",
+    "tests/ci_lab/test_gate_times.py::test_the_inbox_dates_a_gate_head_by_the_event_that_asked_for_it"
+  ]
+}

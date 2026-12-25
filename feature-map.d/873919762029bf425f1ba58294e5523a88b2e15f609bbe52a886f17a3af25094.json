@@ -1,0 +1,11 @@
+{
+  "id": "lab-gate-head-packages-loaded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-gate-grade-speed",
+  "behaviour": "A release gate head the lab refused for a package its cache lacks loads the packages of its own lock and is graded again while the dev branch reaches it, however far dev has moved on; a head dev does not reach, and one of a repository without a dev branch, loads nothing.",
+  "seam": "scripts.ci_lab.loads.Packages called with a repository, a head and the dev ref over a git repository",
+  "tests": [
+    "tests/ci_lab/test_loads.py::test_a_gate_head_the_dev_branch_moved_past_loads_and_one_dev_does_not_reach_does_not",
+    "tests/ci_lab/test_loads.py::test_a_gate_head_of_a_repository_without_a_dev_branch_loads_nothing"
+  ]
+}
