@@ -248,7 +248,7 @@ def evaluate(session_id: str) -> Decision | None:
         "push": push_active(session_id),
     }
     decision = decide_reserved(ceiling, others=master_targets(others, os.environ), **inputs)
-    if master_seat and ceiling is not None and decision and (decision.action, decision.trigger) == ("stop", "week"):
+    if master_seat and ceiling is not None and decision and decision.action == "stop":
         return decide_reserved(ceiling, others=[c for c in others if c.account != "api"], **inputs)
     return decision
 

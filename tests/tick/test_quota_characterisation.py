@@ -91,8 +91,9 @@ def test_numeric_capacity_keeps_running_workers_when_quota_closes(tmp_path: Path
 @pytest.mark.parametrize(
     "harness,five,week,expected",
     [
-        ("claude", 5, 90, "handoff"),
-        ("claude", 15, 90, "hurry"),
+        ("claude", 0, 90, ""),
+        ("claude", 90, 2, "handoff"),
+        ("claude", 90, 15, "hurry"),
         ("claude", 16, 16, ""),
         ("codex", 0, 90, ""),
         ("codex", None, 15, "hurry"),
