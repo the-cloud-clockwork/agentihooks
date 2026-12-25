@@ -47,6 +47,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> RedisStore:
     }
     client.set(held.key("sw", "quota-capacity"), json.dumps(decision))
     registry.update(client, CODED, ["name=hive-jr63"])
+    registry.update(client, PLAIN, ["ephemeral=no"])
     registry.update(client, "root", ["name=hive-k7m2"])
     now = int(time.time() * 1000)
     for hive in IDS:
