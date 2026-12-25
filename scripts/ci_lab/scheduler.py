@@ -49,6 +49,7 @@ from scripts.ci_lab import (
     expand_tests,
     failure_logs,
     flakes,
+    gate_runs,
     gate_times,
     git_auth,
     grade_expiry,
@@ -107,7 +108,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commi
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
-from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads
+from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, RERUN, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
 from scripts.ci_runner_trust import ACTORS, validate_actors
@@ -2110,12 +2111,16 @@ class BusInbox:
 
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
-        none; terminate one it cannot read with a logged reason."""
+        none; leave one whose gate run GitHub did not answer for to be delivered again, and terminate one it cannot read
+        with a logged reason."""
         try:
+            asking = gate_runs.heads(check, delivery.event.author)
             self.observe(check)
-            asking = gate_heads(check, delivery.event.author)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
-        except (KeyError, TypeError) as error:
+        except FetchUnanswered as error:
+            logging.getLogger(__name__).warning("lab check %s waits: %s", delivery.event.id, error)
+            return []
+        except (FetchRefused, KeyError, TypeError) as error:
             logging.getLogger(__name__).warning(
                 "terminated lab check %s unreadable: %s", delivery.event.id, type(error).__name__
             )
