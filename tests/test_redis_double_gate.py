@@ -54,7 +54,12 @@ def entries(text: str) -> dict[str, str]:
 def _shown(root: Path, revision: str) -> str:
     """The list as revision holds it, nothing when it holds none."""
     found = subprocess.run(["git", "show", f"{revision}:{LIST}"], cwd=root, capture_output=True, text=True)
-    return found.stdout if found.returncode == 0 else ""
+    if found.returncode == 0:
+        return found.stdout
+    assert not _said(root, "ls-tree", "--name-only", revision, "--", LIST), (
+        f"this clone does not hold {LIST} at {revision}"
+    )
+    return ""
 
 
 def _said(root: Path, *command: str) -> list[str]:
