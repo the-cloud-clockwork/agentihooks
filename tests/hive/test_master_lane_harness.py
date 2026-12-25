@@ -7,6 +7,7 @@ from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
 
 FRONT = {"id": "master", "seat": "master@fixture"}
+SLOT_CHOICE = ("codex", "business", "subscription")
 SLOTS = [
     {"harness": "claude", "account": "account", "kind": "subscription", "cap": 6},
     {"harness": "codex", "account": "business", "kind": "subscription", "cap": 4},
@@ -60,6 +61,19 @@ def test_an_explicit_route_keeps_a_codex_master_lane_off_the_claude_account_its_
     launch = {"profile": "master", "harness": "claude", "account": "account"}
     task = {**FRONT, "route_kind": "subscription", "handoff_envelope": {"launch": launch}}
     assert chosen(setup.launcher.select(config, "master", task)) == ("codex", "business", "subscription")
+
+
+@pytest.mark.feature("hive-master-lane-harness")
+@pytest.mark.parametrize(
+    ("task", "expected"),
+    [(FRONT, ("codex", "native", "interactive")), ({"id": "master-2", "seat": "master-2@fixture"}, SLOT_CHOICE)],
+    ids=["front-door", "second-master"],
+)
+def test_only_the_front_door_of_a_codex_lane_takes_the_native_codex_login(
+    setup: Any, task: dict[str, Any], expected: tuple[str, str, str]
+) -> None:
+    config = lane(setup, "codex", interactive={"claude": "", "codex": "native"})
+    assert chosen(setup.launcher.select(config, "master", task)) == expected
 
 
 @pytest.mark.feature("hive-master-lane-harness")
