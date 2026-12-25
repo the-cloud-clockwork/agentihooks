@@ -2,8 +2,8 @@
   "id": "hive-pod-owner-acts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-04-owner-acts",
-  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, only the pod that owns an agent acts on it. A launch pending on one pod is never recovered by its sibling, and its offer is free once that pod is lost. A pod hands back a stop, and leaves a nudge, name, retire, reap or resume, for an agent of a live sibling; any pod settles them once the owner is gone. An agent whose record names no pod belongs to the pod that finds it. A pod ends only its own fenced agents, a failed launch is cleaned up by the pod that started it, a nudge is typed only into a pane that holds the agent, and the hub answers a kept admission only to the pod that asked. Off, the default, every pod acts as the only one of its hive.",
-  "seam": "scripts.hive.pod_owner, Spoke._recover and _waiting, Stopper.handle, Consumer.poll_commands, resume and apply, daemon.fence, HerdrRuntime.nudge, Admission.admit and reopen and Reconciler._restore",
+  "behaviour": "With AGENTIHOOKS_HIVE_POD_IDENTITY on, only the pod that owns an agent acts on it. A launch pending on one pod is never recovered by its sibling, and its offer is free once that pod is lost. A pod hands back a stop, and leaves a nudge, name, retire, reap or resume, for an agent of a live sibling; any pod settles them once the owner is gone. An agent whose record names no pod belongs to the pod that finds it. A pod ends only its own fenced agents and takes placed starts while only a live sibling has one, a failed launch is cleaned up by the pod that started it, a nudge is typed only into a pane that holds the agent, and the hub answers a kept admission only to the pod that asked. Off, the default, every pod acts as the only one of its hive.",
+  "seam": "scripts.hive.pod_owner, Spoke._recover and _waiting, Stopper.handle, Consumer.poll_commands, resume and apply, daemon.fence, starts.held, HerdrRuntime.nudge, Admission.admit and reopen and Reconciler._restore",
   "tests": [
     "tests/hive/test_execution_stop_pods.py::test_a_stop_read_by_the_sibling_leaves_the_agent_running_and_goes_to_its_own_pod",
     "tests/hive/test_execution_stop_pods.py::test_any_pod_settles_a_stop_once_the_owning_pod_is_gone",
@@ -22,6 +22,7 @@
     "tests/hive/test_orders_pods.py::test_the_switch_off_acts_on_every_order_as_before",
     "tests/hive/test_orders_pods.py::test_a_failed_launch_is_cleaned_up_by_the_pod_that_started_it_while_it_lives",
     "tests/hive/test_orders_pods.py::test_a_pod_ends_only_its_own_fenced_agents_and_a_fence_of_its_sibling_never_holds_it",
+    "tests/hive/test_orders_pods.py::test_a_pod_takes_placed_starts_while_only_a_live_sibling_has_a_fenced_agent",
     "tests/hive/test_orders_pods.py::test_a_nudge_is_typed_only_into_a_pane_that_holds_the_agent",
     "tests/hive/test_pod_owner.py::test_a_sibling_counts_until_its_heartbeat_leaves_the_live_window",
     "tests/hive/test_pod_owner.py::test_an_agent_is_elsewhere_when_a_live_sibling_owns_it_or_may",
