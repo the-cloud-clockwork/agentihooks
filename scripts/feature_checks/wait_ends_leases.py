@@ -46,7 +46,8 @@ def taken() -> bool:
         detached=[reactor for reactor in ends if reactor.name in declared.detached],
     )
     hub = runner.HubRunner(bus, groups, "probe", lambda: 0)
-    bus.events.publish("swarm.s.pull.merged", Envelope("e1", "pull.merged", "s", "pull", "1", 1, 0, "probe", {}))
+    data: dict[str, object] = {}
+    bus.events.publish("swarm.s.pull.merged", Envelope("e1", "pull.merged", "s", "pull", "1", 1, 0, "probe", data))
     store = bus.state(lease.BUCKET)
 
     def free() -> set[str]:
