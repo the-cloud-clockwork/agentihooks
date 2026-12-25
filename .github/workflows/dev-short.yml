@@ -100,15 +100,15 @@ jobs:
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   select:
-    needs: base
     permissions:
       actions: read
+      checks: read
       contents: read
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: standard
       recipe: job
-      command: '{"job": "dev-push/select", "minutes": 10, "base": ${{ toJSON(needs.base.outputs.base) }}}'
+      command: '{"job": "dev-push/select", "minutes": 10}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
