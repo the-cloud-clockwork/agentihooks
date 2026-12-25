@@ -59,6 +59,14 @@ def test_only_the_packages_the_head_dropped_are_installed_at_the_pin_of_the_base
 
 
 @pytest.mark.feature("ci-gates-on-records")
+@pytest.mark.parametrize("name", ["hierarchy-cpu", "ledger-load", "test", "tick-equivalence"])
+def test_a_gate_that_runs_the_base_beside_the_head_installs_what_only_the_base_needs(name: str) -> None:
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text())["jobs"]
+    runs = [step.get("run", "") for job in jobs.values() for step in job.get("steps", [])]
+    assert any("base-only-deps.sh" in run for run in runs)
+
+
+@pytest.mark.feature("ci-gates-on-records")
 @pytest.mark.parametrize("name", ["hierarchy-cpu", "ledger-load", "events-smoke", "feature-suite"])
 def test_no_gate_starts_a_redis_and_each_that_opens_the_store_installs_the_pinned_nats_server(name: str) -> None:
     text = (ROOT / f".github/workflows/{name}.yml").read_text()

@@ -21,6 +21,18 @@ ENV = {
 }
 
 
+class Counted(StoreDouble):
+    """A store client that counts the pings asked of it, and none a pipeline of it sends."""
+
+    def __init__(self, server: StoreServer, pings: list[int]) -> None:
+        super().__init__(server)
+        self.pings = pings
+
+    def ping(self) -> Any:
+        self.pings.append(1)
+        return super().ping()
+
+
 class Refusing:
     """A store client whose ping raises the given error."""
 
@@ -55,15 +67,10 @@ def fake(monkeypatch: pytest.MonkeyPatch, built: list[Any], pings: list[int]) ->
     RedisStore(inner).create(SwarmConfig("demo", "/repo", max_eng=1, max_ci=0))
     RedisStore(inner).update("demo", gates={"watch": "off"})
 
-    def follow() -> StoreDouble:
-        built.append(StoreDouble(server))
+    def follow() -> Counted:
+        built.append(Counted(server, pings))
         return built[-1]
 
-    def seen(*command: Any) -> None:
-        if command[0] == "PING":
-            pings.append(1)
-
-    server.on_command = seen
     monkeypatch.setattr(hook_process, "follow", follow)
     return inner
 

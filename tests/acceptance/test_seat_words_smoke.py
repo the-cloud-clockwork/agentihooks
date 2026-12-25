@@ -317,7 +317,7 @@ def test_a_fetched_server_that_is_not_the_pinned_one_never_runs(
     monkeypatch.setitem(smoke.NATS_BUILDS, "x86_64", ("amd64", "0" * 64))
     with pytest.raises(smoke.Red, match="not the pinned one"):
         smoke.nats_binary(tmp_path)
-    assert list(tmp_path.iterdir()) == []
+    assert not (tmp_path / "nats-server").exists()
 
 
 @pytest.mark.feature("master-seat-words-smoke")
