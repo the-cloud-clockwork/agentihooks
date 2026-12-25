@@ -1866,6 +1866,23 @@ This rule covers placement on hives. A master the controller leaves to the works
 | Every tick pass reports `master spawn failed in seat master-2@<id>: account reservation is full: account=claude:<login> sessions=1 cap=1 ...` in its actions, and `swarm status` shows one master while `masters-step` wants more | The controller runs a release from before the front door rule, so backend seats pick the native login the front door holds. | Roll the controller onto a release that carries pull request 11407. |
 | A backend seat waits with `no hive for master advertises a claude slot` while the front door runs | No live hive that takes `master` and lists the repo has a Claude subscription or api slot whose account has a free seat and is not closed. The native login does not count for a backend seat. | Give a UI hive an `AH_CC_TOKEN_<slug>` with quota left, then read `slots` and each `cap` in `agentihooks hive show <hive>`. |
 
+#### The harness of the master lane
+
+A master start on a hive takes only an account of the harness the master lane is set to with
+`agentihooks swarm <id> set master-agent=claude|codex`. This holds for the front door and every other master, for a
+forced start, for the successor of a master that ran on the other harness, and for a front door moved off a claude ai
+login. A swarm set to `codex` never takes a claude ai login or a Claude token. A lane with no setting, or set to `auto`,
+places its master on Claude.
+
+With no open Codex account on a live hive the master waits, and the reason names the setting:
+
+```text
+no hive for master advertises a codex slot; the master lane is set to codex and takes no other account
+```
+
+Give a UI hive a Codex account with quota left, or change the setting. The fresh session check `master-lane-harness`
+plays the choice with and without an open Codex account and with no setting.
+
 #### Retry after a full account reservation
 
 Before the controller places a master's start on a hive, `HiveLaunch.start` reserves one session on the chosen
