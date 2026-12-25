@@ -1611,10 +1611,8 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     from scripts.swarm import capacity
 
     environ = dict(os.environ)
-    accounts = partial(capacity.accounts, environ, time.time(), refresh=False)
-    (hives, refused), record, seen = at_once(
-        partial(readable_hives, store), partial(capacity.read, store, slug), accounts
-    )
+    quota = partial(capacity.accounts, environ, time.time(), refresh=False)
+    (hives, refused), record, seen = at_once(partial(readable_hives, store), partial(capacity.read, store, slug), quota)
     seats = capacity.quota_seats(seen, capacity.warned_accounts(seen, environ))
     others: dict[str, int | None] = {"quota seats": seats, "host room": (record.get("host") or {}).get("room")}
     rows = [{"hive": hive["id"], "room": hive["room"], "limit": hive["limit"]} for hive in hives]
