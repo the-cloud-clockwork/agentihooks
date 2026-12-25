@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from scripts.ci_lab import contract
 from scripts.ci_lab import metrics as lab_metrics
 from scripts.ci_lab.capacity import Load, document
 from scripts.swarm import cli, lab_capacity, status
@@ -37,11 +38,12 @@ def store() -> RedisStore:
 
 
 @pytest.fixture
-def lab() -> Any:
+def lab(monkeypatch: pytest.MonkeyPatch) -> Any:
     server = lab_metrics.serve("127.0.0.1", 0, lambda: LOAD, lab_metrics.Registry())
+    monkeypatch.setattr(contract, "METRICS_PORT", server.server_address[1])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield f"http://127.0.0.1:{server.server_address[1]}"
+    yield f"http://127.0.0.1:{contract.SCHEDULER_PORT}"
     server.shutdown()
     server.server_close()
 
@@ -74,7 +76,8 @@ def test_read_returns_the_capacity_document_the_lab_serves(lab: str) -> None:
     assert "shed" not in doc
 
 
-def test_read_asks_the_capacity_route_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("lab-capacity-reader")
+def test_read_asks_the_metrics_port_of_the_lab_url_s_host_within_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[tuple[str, float]] = []
 
     def answer(url: str, timeout: float) -> Reply:
@@ -84,7 +87,12 @@ def test_read_asks_the_capacity_route_within_the_timeout(monkeypatch: pytest.Mon
     monkeypatch.setattr(lab_capacity, "urlopen", answer)
     assert lab_capacity.read("http://lab:8800/") == DOC
     assert lab_capacity.read("http://lab-X") == DOC
-    assert asked == [("http://lab:8800/capacity", 3), ("http://lab-X/capacity", 3)]
+    assert lab_capacity.read("http://[::1]:8800/lab") == DOC
+    assert asked == [
+        ("http://lab:9108/capacity", 3),
+        ("http://lab-X:9108/capacity", 3),
+        ("http://[::1]:9108/capacity", 3),
+    ]
 
 
 @pytest.mark.parametrize("body", [b"[]", b'{"slots": {}}', b'{"classes": []}'], ids=["list", "missing", "not-a-map"])
