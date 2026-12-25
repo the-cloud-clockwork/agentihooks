@@ -530,6 +530,20 @@ def test_the_login_quota_account_check_fails_once_a_login_launch_keeps_the_name_
         assert not check()
 
 
+@pytest.mark.feature("master-login-current-slot")
+def test_the_kept_slot_check_fails_once_the_slot_moves_early_or_never_moves() -> None:
+    from scripts import master_claude_login
+
+    check = fresh_proof.CHECKS["master-slot-kept"]
+    assert check()
+    with patch.object(master_claude_login, "drained", return_value=False):
+        assert not check()
+    with patch.object(master_claude_login, "drained", return_value=True):
+        assert not check()
+    with patch.object(master_claude_login, "in_order", side_effect=lambda named, now, held=None: sorted(named)):
+        assert not check()
+
+
 @pytest.mark.feature("quota-refreshed-notice")
 def test_the_quota_refresh_check_fails_once_the_message_is_lost_or_a_repaint_counts() -> None:
     from hooks.context import quota_refresh, quota_usage

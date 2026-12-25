@@ -1,0 +1,28 @@
+{
+  "id": "master-login-current-slot",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-slot-current",
+  "behaviour": "Masters keep the current claude ai login slot of their hive until 98 percent of its week is used or it reaches the primary login reserve, then take the next numbered slot with room, wrapping round, never the one with the most room; a five hour window moves no master and closes no master login. The hive record carries the current slot as one value for every pod, the hive daemon publishes it on each beat, writes it only when it moves, lists the logins from it and mirrors it for the launches on that machine, and the claude ai route takes the same order. A failed or missing login is passed over and never moves the current slot.",
+  "seam": "master_claude_login.prepare, routing.claude_ai.prepare and the hive daemon beat over the hive record",
+  "tests": [
+    "tests/test_master_current_slot.py::test_a_master_keeps_the_current_slot_until_98_percent_of_its_week_is_used",
+    "tests/test_master_current_slot.py::test_the_next_slot_is_the_next_number_with_room_and_wraps_round",
+    "tests/test_master_current_slot.py::test_a_five_hour_window_at_one_percent_left_moves_no_master",
+    "tests/test_master_current_slot.py::test_a_login_that_failed_its_check_is_passed_over_and_the_current_slot_stays",
+    "tests/test_master_current_slot.py::test_the_claude_ai_route_takes_the_same_slot_as_a_master",
+    "tests/test_master_current_slot.py::test_the_hive_record_carries_the_current_slot_and_lists_the_logins_from_it",
+    "tests/test_master_current_slot.py::test_a_hive_never_returns_to_a_slot_whose_week_starts_again",
+    "tests/test_master_current_slot.py::test_a_launch_follows_the_slot_the_hive_shares",
+    "tests/test_master_current_slot.py::test_a_record_that_was_deleted_takes_the_slot_this_machine_kept",
+    "tests/test_master_current_slot.py::test_a_pod_with_an_older_reading_never_writes_the_old_slot_back",
+    "tests/test_master_current_slot.py::test_a_current_login_missing_from_the_inventory_moves_nothing",
+    "tests/test_master_current_slot.py::test_another_login_in_the_current_slot_counts_only_once_no_pod_lists_the_old_one",
+    "tests/test_master_current_slot.py::test_the_current_login_is_found_by_its_account_where_a_machine_numbers_it_otherwise",
+    "tests/test_master_current_slot.py::test_with_every_login_spent_the_current_slot_stays",
+    "tests/test_master_current_slot.py::test_no_stored_login_keeps_no_current_slot",
+    "tests/test_master_current_slot.py::test_the_pod_that_holds_the_current_login_is_listed_first",
+    "tests/test_master_login_records.py::test_room_reads_the_week_and_never_the_five_hour_window",
+    "tests/swarm/test_fresh_checks.py::test_the_kept_slot_check_fails_once_the_slot_moves_early_or_never_moves"
+  ],
+  "semgrep_rule": "master-login-current-slot"
+}

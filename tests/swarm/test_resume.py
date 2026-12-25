@@ -74,7 +74,6 @@ def test_a_front_door_master_names_the_login_slots_when_none_has_room(
 
     monkeypatch.setattr(master_claude_login, "free", lambda name: accounts)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 98.0 if account == "drained" else 90.0, now))
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: {"drained": 2.0, "primary": 10.0}[account])
     monkeypatch.setenv(reservation.PRIMARY_RESERVE_ENV, "10")
     monkeypatch.setattr(reservation, "primary_login", lambda: "primary")
     record = agent(lane=MASTER, task=MASTER, profile="master", seat="master@sw")
@@ -95,7 +94,6 @@ def test_a_front_door_resume_counts_a_login_at_the_hooks_week_line_as_drained(
     monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
     monkeypatch.setattr(master_claude_login, "free", lambda name: ["second"])
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, used, now))
-    monkeypatch.setattr(master_logins, "week_left", lambda account, now: 100.0 - used)
     monkeypatch.setattr(reservation, "primary_login", lambda: "primary")
     record = agent(lane=MASTER, task=MASTER, profile="master", seat="master@sw")
     reason = resume.blocker(record, "/wt", always, lambda *_: True)
