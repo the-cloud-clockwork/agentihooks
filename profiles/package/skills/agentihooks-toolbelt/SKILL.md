@@ -47,8 +47,8 @@ labelled as one and never shipped as a fix.
 | Coordinate active work with other sessions | `channel_publish` |
 | A persistent message is handled for this session | `channel_acknowledge(message_id, session_id)` |
 | A message is resolved or stale for every consumer | `channel_clear` by ID or channel |
-| Brain context is stale or missing | `brain_status` |
-| Brain source content changed and must publish now | `brain_refresh` |
+| Brain context is stale or missing | `connector_status("brain")` |
+| Brain source content changed and must publish now | `connector_refresh("brain")` |
 | Before adding or clearing doctrine | `enforcement_list` |
 | A rule must survive context drift | `enforcement_set`, told once at session start and once after each compaction; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
 | The rule belongs to one repository | `enforcement_set(local=true)` — global entries reach every repo on the machine |

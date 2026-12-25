@@ -229,6 +229,6 @@ def test_a_home_that_names_no_connector_loads_none_and_keeps_no_file(
         lifecycle.start("one", "/w")
         assert lifecycle.tool_call({}, "one") == []
         lifecycle.compact("one", "/w")
-        assert not lifecycle.active("one")
+        assert not lifecycle.active()
         index.write_text(json.dumps(["not a record"]))
     assert (fake.events, store.folder().exists()) == ([], False)

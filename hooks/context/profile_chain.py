@@ -7,6 +7,7 @@ import os
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from types import NoneType
 from typing import Any, cast
 
 BUILT_IN_PROFILES = Path(__file__).resolve().parents[2] / "profiles"
@@ -16,6 +17,7 @@ BUNDLE_PROFILES = "profiles"
 BUNDLE_MANIFEST = "bundle.yml"
 RENDER_STAMP = ".agentihooks-render.json"
 OVERLAY_CAP = 3
+CONNECTOR_KEYS = ("every", "max_bytes")
 HIVE_CAPABILITIES = "AGENTIHOOKS_HIVE_CAPABILITIES"
 USER_BUNDLE_ENV = "AGENTIHOOKS_USER_BUNDLE_PATH"
 SHARED_BUNDLE_ENV = "AGENTIHOOKS_SHARED_BUNDLE_PATH"
@@ -178,6 +180,30 @@ def overlays(path: Path) -> list[str]:
     manifest = path / "profile.yml"
     data = yaml.safe_load(manifest.read_text()) or {} if manifest.is_file() else {}
     return data.get("allowedOverlays", [])
+
+
+def connectors(profile_dirs: list[tuple[str, Path]]) -> dict[str, dict[str, int]]:
+    """The connectors the chain turns on with their settings: a later profile changes one, or turns it off with false."""
+    found: dict[str, dict[str, int]] = {}
+    for profile, path in profile_dirs:
+        declared: object = _manifest(path).get("connectors")
+        if declared is None:
+            continue
+        if not isinstance(declared, dict):
+            raise ValueError(f"profile {profile} connectors must be a mapping of names to settings")
+        for name, given in cast("dict[str, object]", declared).items():
+            if given is False:
+                found.pop(name, None)
+                continue
+            row = cast("dict[str, object]", given) if isinstance(given, dict) else {}
+            wrong = [
+                key for key, value in row.items() if key not in CONNECTOR_KEYS or type(value) is not int or value < 0
+            ]
+            if wrong or not isinstance(given, (dict, NoneType)):
+                keys = " and ".join(CONNECTOR_KEYS)
+                raise ValueError(f"profile {profile} connector {name} takes {keys} as whole numbers, or false")
+            found[name] = {**found.get(name, {}), **cast("dict[str, int]", row)}
+    return found
 
 
 def wears(path: Path) -> list[str]:

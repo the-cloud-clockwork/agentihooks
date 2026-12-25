@@ -7,7 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 from hooks.connectors.contract import Block
-from hooks.mcp import _session
+from hooks.connectors.host import Caller
+from hooks.mcp import _session, connectors
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 from tests.mcp_homes import caller, reply
@@ -163,9 +164,23 @@ async def test_a_refresh_returns_the_text_and_names_the_failure(home: Homes, ins
         said = await reply(client, "connector_refresh", name="fake", session_id="one")
         failed = await reply(client, "connector_refresh", name="failing", session_id="one")
         unknown = await reply(client, "connector_refresh", name="other", session_id="one")
+        nobody = await reply(client, "connector_refresh", name="fake")
+    assert nobody == {"success": False, "error": "no session id resolvable: pass session_id"}
     assert said == {"success": True, "published": 0, "text": "now\n\ntoo"}
     assert failed == {"success": False, "error": "connector 'failing' failed: RuntimeError"}
     assert unknown["error"] == "your home names no connector 'other'"
+
+
+@pytest.mark.feature("connector-tools")
+def test_inside_its_own_process_the_caller_is_the_session_of_the_environment(
+    home: Homes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = home({}, target="codex")
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "one")
+    monkeypatch.setenv("PWD", "/w")
+    assert connectors.caller() == Caller(root, "one", "/w", "codex")
+    assert connectors.caller("two", "/x") == Caller(root, "two", "/x", "codex")
 
 
 @pytest.mark.feature("connector-tools")

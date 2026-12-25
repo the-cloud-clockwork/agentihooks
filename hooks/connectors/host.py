@@ -1,0 +1,205 @@
+"""Runs the connectors a profile home names, for one session, and turns their blocks into text or broadcasts.
+
+A home names its connectors in its doctrine record, written there from the ``connectors`` key of its profiles. A home
+that names none costs one read of that record. A connector that fails, answers badly or stays silent loses its own
+text only.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast
+
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+from hooks.connectors import contract, discovery, store
+from hooks.connectors.attempt import attempt
+from hooks.connectors.contract import Block, Connector, ConnectorError, Event
+from hooks.connectors.settings import Setting, settings
+
+KIND = "connector"
+CUT = "\n[cut to the size its profile allows]"
+Text = tuple[str, str]
+
+
+@dataclass(frozen=True)
+class Caller:
+    """Whose session it is: its profile home, its id, its folder and its harness."""
+
+    home: Path
+    session: str
+    cwd: str
+    target: str
+
+
+@dataclass
+class Said:
+    """What connectors said at one moment: text for the session, ids of new broadcasts, and who failed and how."""
+
+    texts: list[Text] = field(default_factory=list[Text])
+    created: list[str] = field(default_factory=list[str])
+    faults: dict[str, str] = field(default_factory=dict[str, str])
+
+
+def _loaded(name: str) -> Connector | None:
+    try:
+        return discovery.load(name)
+    except ConnectorError as exc:
+        log("connector left out", {"connector": name, "reason": str(exc)})
+        return None
+
+
+def loads(name: str) -> bool:
+    """Whether the connector can run; one that cannot leaves the older path of its text in place."""
+    return _loaded(name) is not None
+
+
+def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
+    """One method's answer and the fault that stands in its place. The connector's state is kept after it, except for a
+    caller that names no session."""
+    state: dict[str, Any] = {}
+    if caller.session:
+        with store.opened(caller.session) as kept:
+            state = kept.state.get(name, {})
+    event = Event(method, caller.session, caller.cwd, caller.target, prompt, state)
+    outcome = attempt(lambda: getattr(connector, method)(event))
+    if outcome.fault:
+        log("connector failed", {"connector": name, "event": method, "fault": outcome.fault, "detail": outcome.detail})
+        return None, outcome.fault
+    if not caller.session:
+        return outcome.answer, ""
+    try:
+        saved = json.loads(json.dumps(event.state))
+    except (TypeError, ValueError) as exc:
+        log("connector state not kept", {"connector": name, "event": method, "detail": str(exc)})
+        return outcome.answer, ""
+    with store.opened(caller.session) as kept:
+        kept.state[name] = saved
+    return outcome.answer, ""
+
+
+def _cut(text: str, room: int) -> str:
+    """The text within *room* bytes, saying so when it lost its end; nothing when not even that fits."""
+    if len(text.encode()) <= room:
+        return text
+    left = room - len(CUT.encode())
+    return text.encode()[:left].decode(errors="ignore") + CUT if left > 0 else ""
+
+
+def _within(blocks: Sequence[Block], room: int) -> list[tuple[Block, str]]:
+    """Each block with the text it may say, all of one event's blocks sharing the room in their order."""
+    said: list[tuple[Block, str]] = []
+    for block in blocks:
+        text = _cut(block.message, room)
+        room -= len(text.encode())
+        if text or not block.message:
+            said.append((block, text))
+    return said
+
+
+def _publish(name: str, said: Sequence[tuple[Block, str]]) -> list[str]:
+    """Put each channel's blocks in the place of those the connector published there; the ids of the new ones."""
+    from hooks.context.broadcast import reconcile_channel_broadcasts
+
+    channels: dict[str, list[dict[str, Any]]] = {}
+    for block, text in said:
+        row = {"message": text, "severity": block.severity, "ttl_seconds": block.ttl}
+        channels.setdefault(block.channel, []).append({**row, "source": f"{KIND}:{name}", "persistent": True})
+    results = [reconcile_channel_broadcasts(channel, rows) for channel, rows in channels.items()]
+    return [str(created) for result in results for created in result["created_ids"]]
+
+
+def _deliver(name: str, setting: Setting, answer: object, said: Said) -> None:
+    from hooks.config import BROADCAST_ENABLED
+
+    try:
+        blocks = _within(contract.blocks(answer), setting.max_bytes)
+    except ConnectorError as exc:
+        log("connector answer left out", {"connector": name, "reason": str(exc)})
+        said.faults[name] = str(exc)
+        return
+    said.texts += [
+        (KIND if block.severity == "info" else "alert", text) for block, text in blocks if text and not block.channel
+    ]
+    channelled = [(block, text) for block, text in blocks if block.channel]
+    if BROADCAST_ENABLED and channelled:
+        said.created += _publish(name, channelled)
+
+
+def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> Said:
+    """What these connectors of the home say to the session at this moment."""
+    said = Said()
+    for name, setting in settings(caller.home).items():
+        connector = _loaded(name) if name in names else None
+        if connector is None:
+            continue
+        answer, fault = _ask(name, connector, caller, method, prompt)
+        if fault:
+            said.faults[name] = fault
+        else:
+            _deliver(name, setting, answer, said)
+    return said
+
+
+def _cadence(named: Mapping[str, Setting]) -> dict[str, int]:
+    """How many tool calls each connector waits, kept with the session so that a tool call loads no connector."""
+    found: dict[str, int] = {}
+    for name, setting in named.items():
+        connector = _loaded(name) if setting.every is None else None
+        found[name] = (connector.every if connector else 0) if setting.every is None else setting.every
+    return found
+
+
+def begin(caller: Caller) -> None:
+    """Start the count of tool calls anew."""
+    every = _cadence(settings(caller.home))
+    with store.opened(caller.session) as kept:
+        kept.every, kept.calls = every, {}
+
+
+def due(caller: Caller) -> list[str]:
+    """Count one tool call and name the connectors whose turn it is."""
+    named = settings(caller.home)
+    if not named:
+        return []
+    with store.opened(caller.session) as kept:
+        kept.every = kept.every or _cadence(named)
+        turn: list[str] = []
+        for name in named:
+            every = kept.every.get(name, 0)
+            kept.calls[name] = kept.calls.get(name, 0) + 1
+            if every and kept.calls[name] >= every:
+                kept.calls[name] = 0
+                turn.append(name)
+    return turn
+
+
+def compact(caller: Caller) -> None:
+    """Tell each connector that the session lost its earlier context, and make its next tool call a refresh."""
+    named = settings(caller.home)
+    for name in named:
+        connector = _loaded(name)
+        if connector is not None:
+            _ask(name, connector, caller, contract.COMPACT)
+    if named:
+        with store.opened(caller.session) as kept:
+            kept.every = kept.every or _cadence(named)
+            kept.calls = dict(kept.every)
+
+
+def status(caller: Caller, name: str) -> dict[str, Any]:
+    """One connector of the home: how often it refreshes, how much it may say, its facets and what it reports."""
+    setting = settings(caller.home)[name]
+    row: dict[str, Any] = {"every": setting.every, "max_bytes": setting.max_bytes}
+    try:
+        connector = discovery.load(name)
+    except ConnectorError as exc:
+        return {**row, "loaded": False, "fault": str(exc)}
+    facets = [facet for facet in contract.FACETS if getattr(connector, facet, None) is not None]
+    row |= {"every": connector.every if setting.every is None else setting.every, "loaded": True, "facets": facets}
+    answer, fault = _ask(name, connector, caller, contract.STATUS)
+    if fault or not isinstance(answer, Mapping):
+        return {**row, "fault": fault or "the status is not a mapping"}
+    return {**row, "status": dict(cast(Mapping[str, Any], answer))}

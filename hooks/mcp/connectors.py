@@ -1,0 +1,87 @@
+"""Connector MCP tools: how the connectors of the caller's home stand, and one refresh on request."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+from hooks.connectors import brain, contract, discovery, host
+from hooks.connectors.host import Caller
+from hooks.connectors.settings import settings
+from hooks.mcp import _session
+from hooks.mcp._tools import tool
+
+
+def caller(session_id: str = "", cwd: str = "") -> Caller:
+    """The caller of this request: its home, its session where one is known, its folder and its harness."""
+    from hooks.context.doctrine_triggers import session_home
+    from hooks.mcp._library import caller_root
+    from hooks.targets import DEFAULT_TARGET
+
+    home = caller_root() or (session_home() if _session.env_fallback_allowed() else Path())
+    folder = _session.caller_path(cwd) if cwd else _session.caller_environ().get("PWD", "")
+    target = _session.caller_value(_session.TARGET) or DEFAULT_TARGET
+    return Caller(home, _session.resolve_session_id(session_id), folder, target)
+
+
+def _adapter(asked: Caller) -> dict[str, Any]:
+    from hooks.config import BRAIN_REFRESH_TOOL_CALLS
+
+    return {"served_by": "adapter", "every": BRAIN_REFRESH_TOOL_CALLS, "status": brain.status(asked)}
+
+
+def register(mcp: Any) -> None:
+    from scripts.mcp_serving.connectors import mount
+
+    mount(mcp)
+
+    @tool(mcp, reads=True)
+    def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:
+        """Tell which connectors are installed, which your profile home names, how often each refreshes and its state.
+
+        Args:
+            name: one connector, such as brain; empty means every connector of your home and the brain.
+            session_id: your own session id, for what a connector keeps for this session.
+            cwd: the folder a connector reports on; empty means yours.
+        """
+        try:
+            asked = caller(session_id, cwd)
+            named = settings(asked.home)
+            wanted = [name] if name else list(dict.fromkeys([*named, brain.NAME]))
+            rows: dict[str, Any] = {}
+            for one in wanted:
+                if one == brain.NAME and not brain.served(asked):
+                    rows[one] = _adapter(asked) | ({"connector": host.status(asked, one)} if one in named else {})
+                elif one in named:
+                    rows[one] = host.status(asked, one)
+                else:
+                    raise contract.ConnectorError(f"your home names no connector {one!r}; it names: {', '.join(named)}")
+            reply = {"success": True, "installed": sorted(discovery.installed()), "connectors": rows}
+            return json.dumps(reply, ensure_ascii=False, default=str)
+        except (OSError, ValueError) as exc:
+            return json.dumps({"success": False, "error": str(exc)})
+
+    @tool(mcp)
+    def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
+        """Make one connector of your profile home read its source again and tell you what it says now.
+
+        Args:
+            name: the connector, such as brain.
+            session_id: your own session id, shown to you at session start.
+            cwd: the folder you work in; empty means yours.
+        """
+        try:
+            asked = caller(session_id, cwd)
+            if name == brain.NAME and not brain.served(asked):
+                return json.dumps({"success": True, "published": int(brain.refresh(asked)), "text": ""})
+            if name not in settings(asked.home):
+                raise contract.ConnectorError(f"your home names no connector {name!r}")
+            if not asked.session:
+                raise contract.ConnectorError("no session id resolvable: pass session_id")
+            discovery.load(name)
+            said = host.ask(asked, contract.REFRESH, [name])
+            if said.faults:
+                raise contract.ConnectorError(f"connector {name!r} failed: {said.faults[name]}")
+            text = "\n\n".join(text for _, text in said.texts)
+            return json.dumps({"success": True, "published": len(said.created), "text": text}, ensure_ascii=False)
+        except (OSError, ValueError) as exc:
+            return json.dumps({"success": False, "error": str(exc)})

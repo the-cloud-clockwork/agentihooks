@@ -19,7 +19,7 @@ SECTION = "section"
 INDEX = Path("doctrine", "index.json")
 
 
-def _home() -> Path:
+def session_home() -> Path:
     return {"codex": codex_home, "copilot": copilot_home}.get(current_target(), claude_home)()
 
 
@@ -41,7 +41,7 @@ def _message(doc_id: str, digest: str, home: Path) -> str:
 
 def section_message(doc_id: str, home: Path | None = None) -> str:
     """The digest and read command of one section of *home*, by default this session's; ValueError when it has none."""
-    root = _home() if home is None else home
+    root = session_home() if home is None else home
     digest = str(_sections(root).get(doc_id, {}).get("digest") or "")
     if not digest:
         raise ValueError(f"no digest for {doc_id} in {root}; agentihooks doctrine index lists the ids of a home")
@@ -50,7 +50,7 @@ def section_message(doc_id: str, home: Path | None = None) -> str:
 
 def entries() -> list[dict[str, Any]]:
     """One entry per section with triggers in this session's own home."""
-    home = _home()
+    home = session_home()
     return [
         {
             "id": f"{TYPE}:{doc_id}",

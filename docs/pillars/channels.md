@@ -239,8 +239,8 @@ BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 
 | Tool | Purpose |
 |------|---------|
-| `brain_refresh()` | Force re-read source and republish now |
-| `brain_status()` | Return source type, entry and broadcast counts, content hash, refresh cadence, and warnings |
+| `brain_refresh()` | Force re-read source and republish now. An older name for `connector_refresh("brain")` |
+| `brain_status()` | Return source type, entry and broadcast counts, content hash, refresh cadence, and warnings. An older name for `connector_status("brain")` |
 
 ---
 

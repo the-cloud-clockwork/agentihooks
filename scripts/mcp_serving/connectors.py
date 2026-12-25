@@ -1,0 +1,119 @@
+"""The provider or proxy of each installed connector on the shared server, under the connector's own name.
+
+The server serves every session of the machine, so it mounts what is installed; a caller reaches only the connectors
+its home names. For any other caller the connector is not even asked, so a proxy whose server is away delays nobody.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import AsyncExitStack, asynccontextmanager
+from typing import TYPE_CHECKING, Any
+
+from fastmcp import FastMCP
+from fastmcp.server.providers import FastMCPProvider, Provider
+from fastmcp.server.providers.proxy import ProxyClient, ProxyProvider
+
+from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+from hooks.connectors import contract, discovery
+from hooks.connectors.attempt import attempt
+from hooks.connectors.contract import Connector, ConnectorError
+from scripts.mcp_serving.visibility import names_connector
+
+if TYPE_CHECKING:
+    from fastmcp.prompts import Prompt
+    from fastmcp.resources import Resource, ResourceTemplate
+    from fastmcp.tools import Tool
+    from fastmcp.utilities.versions import VersionSpec
+
+
+class CallerConnector(Provider):
+    """What one connector offers, for the callers whose home names it."""
+
+    def __init__(self, name: str, inner: Provider) -> None:
+        super().__init__()
+        self._name = name
+        self._inner = inner
+        self._failed = False
+
+    async def _open(self) -> bool:
+        return not self._failed and await names_connector(self._name)
+
+    async def _list_tools(self) -> Sequence[Tool]:
+        return await self._inner.list_tools() if await self._open() else []
+
+    async def _get_tool(self, name: str, version: VersionSpec | None = None) -> Tool | None:
+        return await self._inner.get_tool(name, version) if await self._open() else None
+
+    async def _list_resources(self) -> Sequence[Resource]:
+        return await self._inner.list_resources() if await self._open() else []
+
+    async def _get_resource(self, uri: str, version: VersionSpec | None = None) -> Resource | None:
+        return await self._inner.get_resource(uri, version) if await self._open() else None
+
+    async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
+        return await self._inner.list_resource_templates() if await self._open() else []
+
+    async def _get_resource_template(self, uri: str, version: VersionSpec | None = None) -> ResourceTemplate | None:
+        return await self._inner.get_resource_template(uri, version) if await self._open() else None
+
+    async def _list_prompts(self) -> Sequence[Prompt]:
+        return await self._inner.list_prompts() if await self._open() else []
+
+    async def _get_prompt(self, name: str, version: VersionSpec | None = None) -> Prompt | None:
+        return await self._inner.get_prompt(name, version) if await self._open() else None
+
+    @asynccontextmanager
+    async def lifespan(self) -> AsyncGenerator[None]:
+        """The connector's own start and end; one that does not start stays away and the server goes on."""
+        async with AsyncExitStack() as running:
+            try:
+                await running.enter_async_context(self._inner.lifespan())
+            except Exception as exc:
+                self._failed = True
+                log("connector provider did not start", {"connector": self._name, "fault": type(exc).__name__})
+            yield
+
+
+def namespace(name: str) -> str:
+    return name.replace("-", "_")
+
+
+def _proxy(target: Any) -> ProxyProvider:
+    """A proxy that sends only what the connector configured: the caller's own headers never reach the other server."""
+    return ProxyProvider(lambda: ProxyClient(target, forward_incoming_headers=False, mode="auto"))
+
+
+def _offered(connector: Connector) -> Provider | None:
+    """The provider a connector brings, else the proxy it asks for, else None."""
+    for facet in contract.FACETS:
+        method = getattr(connector, facet, None)
+        if method is None:
+            continue
+        outcome = attempt(method)
+        if outcome.fault:
+            raise ConnectorError(f"its {facet} fails: {outcome.fault}")
+        found: Any = outcome.answer
+        if facet == contract.PROXY:
+            return _proxy(found)
+        if isinstance(found, FastMCP):
+            return FastMCPProvider(found)
+        if isinstance(found, Provider):
+            return found
+        raise ConnectorError(f"its {facet} returns no provider")
+    return None
+
+
+def mount(mcp: FastMCP[Any]) -> list[str]:
+    """Mount what every installed connector offers; the names of those that did."""
+    mounted: list[str] = []
+    for name in discovery.installed():
+        try:
+            offered = _offered(discovery.load(name))
+        except (ConnectorError, TypeError, ValueError) as exc:
+            log("connector not mounted", {"connector": name, "reason": str(exc)})
+            continue
+        if offered is not None:
+            mcp.add_provider(CallerConnector(name, offered), namespace=namespace(name))
+            mounted.append(name)
+    return mounted

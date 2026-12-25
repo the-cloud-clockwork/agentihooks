@@ -81,8 +81,10 @@ def _check_via_http() -> bool:
 
 
 def check_amygdala(session_id: str) -> None:
-    """Called on every UserPromptSubmit. HTTP-first, filesystem fallback."""
-    if _check_via_http():
+    """Called on every UserPromptSubmit. HTTP-first, filesystem fallback. A brain connector does this check itself."""
+    from hooks.connectors import brain
+
+    if brain.served() or _check_via_http():
         return
 
     if not _SIGNAL_PATH:

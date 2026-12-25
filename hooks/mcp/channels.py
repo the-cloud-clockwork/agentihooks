@@ -162,13 +162,16 @@ def register(mcp: Any) -> None:
     def brain_refresh() -> str:
         """Force the brain adapter to re-read its source and republish to the brain channel.
 
+        An older name for connector_refresh with the name brain.
+
         Returns:
             JSON with success status and whether new content was published.
         """
         try:
-            from hooks.context.brain_adapter import force_refresh
+            from hooks.connectors import brain
+            from hooks.mcp.connectors import caller
 
-            published = force_refresh()
+            published = brain.refresh(caller())
             return json.dumps({"success": True, "published": published})
         except Exception as e:
             log("MCP brain_refresh failed", {"error": str(e)})
@@ -178,13 +181,16 @@ def register(mcp: Any) -> None:
     def brain_status() -> str:
         """Return current brain adapter state: source type, path, entry count, channel.
 
+        An older name for connector_status with the name brain.
+
         Returns:
             JSON with brain adapter status details.
         """
         try:
-            from hooks.context.brain_adapter import get_status
+            from hooks.connectors import brain
+            from hooks.mcp.connectors import caller
 
-            status = get_status()
+            status = brain.status(caller())
             return json.dumps({"success": True, **status})
         except Exception as e:
             log("MCP brain_status failed", {"error": str(e)})

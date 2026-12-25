@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import yaml
 
-from hooks.connectors import host
+from hooks.connectors.settings import MAX_BYTES, Setting, settings
 from hooks.context import profile_chain
 from scripts.profiles import doctrine
 
@@ -53,8 +53,8 @@ def test_the_rendered_home_keeps_the_connectors_where_the_host_reads_them(tmp_pa
     assert declared is not None
     for name, chain in (("with", dirs), ("without", [])):
         doctrine.write(tmp_path / name, doctrine.plan(declared, doctrine.Layers({}, chain, {}, [], {}, []), tmp_path))
-    assert host.settings(tmp_path / "with") == {"brain": host.Setting(5, host.MAX_BYTES)}
-    assert host.settings(tmp_path / "without") == {}
+    assert settings(tmp_path / "with") == {"brain": Setting(5, MAX_BYTES)}
+    assert settings(tmp_path / "without") == {}
     with pytest.raises(doctrine.DoctrineError, match="connectors brain need a chain with the disclosure key"):
         doctrine.declared(_chain(tmp_path / "with", {"connectors": {"brain": {}}}))
 
