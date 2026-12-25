@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import yaml
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("red-gate-skips-unstarted-mutation")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 DEV_GATE = {"event_name": "workflow_dispatch", "ref": "refs/heads/dev", "base_ref": ""}
@@ -54,6 +54,7 @@ def _stage_runs(stage: str, github: dict[str, str], **changed: str) -> bool:
 
 
 @pytest.mark.parametrize("stage", STAGES)
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_a_red_check_skips_the_mutation_work_a_dev_gate_has_not_started(stage: str) -> None:
     assert {"lint", "semgrep", "type-gate", "test-count"} <= set(_checks(stage))
     assert _stage_runs(stage, DEV_GATE)
@@ -61,6 +62,7 @@ def test_a_red_check_skips_the_mutation_work_a_dev_gate_has_not_started(stage: s
         assert not _stage_runs(stage, DEV_GATE, **{check: "failure"}), check
 
 
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_the_shards_also_read_the_checks_that_end_while_the_probes_run() -> None:
     assert {"unit", "shard-check", "coverage-ratchet"} <= set(_checks("mutation-shard"))
     assert set(_checks("mutation-probe")) < set(_checks("mutation-shard"))
@@ -68,6 +70,7 @@ def test_the_shards_also_read_the_checks_that_end_while_the_probes_run() -> None
 
 @pytest.mark.parametrize("stage", STAGES)
 @pytest.mark.parametrize("state", ["cancelled", "skipped"])
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_a_check_the_lost_runner_repair_may_still_turn_green_is_not_red(stage: str, state: str) -> None:
     for check in _checks(stage):
         assert _stage_runs(stage, DEV_GATE, **{check: state}), check
@@ -75,22 +78,26 @@ def test_a_check_the_lost_runner_repair_may_still_turn_green_is_not_red(stage: s
 
 @pytest.mark.parametrize("stage", STAGES)
 @pytest.mark.parametrize("github", [PULL_REQUEST, BRANCH_GATE])
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_a_pull_request_and_a_branch_gate_mutate_beside_a_red_check(stage: str, github: dict[str, str]) -> None:
     for check in _checks(stage):
         assert _stage_runs(stage, github, **{check: "failure"}), check
 
 
 @pytest.mark.parametrize("stage", STAGES)
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_no_mutation_stage_waits_for_a_check_that_ends_after_it_could_start(stage: str) -> None:
     assert not LATE & set(_checks(stage))
 
 
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_the_shards_stay_skipped_when_the_probes_were() -> None:
     skipped = {"mutation-probe": "skipped", "mutation-replan": "skipped"}
     assert _stage_runs("mutation-shard", DEV_GATE, **skipped)
     assert not _stage_runs("mutation-shard", DEV_GATE, **skipped, lint="failure")
 
 
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_a_gate_whose_shards_were_skipped_merges_nothing_and_ends_red() -> None:
     merge = _jobs()["mutation"]
     results = dict.fromkeys(merge["needs"], "success") | dict.fromkeys(
@@ -103,6 +110,7 @@ def test_a_gate_whose_shards_were_skipped_merges_nothing_and_ends_red() -> None:
     assert "exit 1" in finish["run"]
 
 
+@pytest.mark.feature("red-gate-skips-unstarted-mutation")
 def test_the_measured_test_stats_are_saved_once_whether_or_not_a_shard_ran() -> None:
     jobs = _jobs()
     steps = {step.get("name"): step for step in jobs["mutation"]["steps"]}
