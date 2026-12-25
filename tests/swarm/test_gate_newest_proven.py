@@ -67,7 +67,7 @@ def test_the_check_fails_once_a_refused_start_ends_the_same_with_and_without_a_n
         ("feature-suite", "    needs: admission\n", ""),
         ("tick-scale", "    needs: admission\n", ""),
         ("tick-pattern-tree", "    needs: admission\n", ""),
-        ("launch-hotfix", " && needs.admission.result == 'success'", ""),
+        ("refresh-durations", " && needs.admission.result == 'success'", ""),
         ("mutation-probe", "!cancelled() && ", "!cancelled() || "),
         ("admission", NAMES_A_COMMIT, "-n ''"),
         ("queue-order", "    if: github.event_name == 'merge_group'\n", "    env: {H: '${{ inputs.head }}'}\n"),

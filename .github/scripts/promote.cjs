@@ -2,20 +2,18 @@ const { runJobs } = require('./executor_jobs.cjs');
 
 const GATE_EVENT = 'workflow_dispatch';
 const GRADE = 'Promotion ready';
-const HOTFIX_GRADE = 'Launch hotfix grade';
-const HOTFIX_STEP = 'Confirm the launch hotfix route';
 const EXEMPT = ['mutation', 'mutation-shard', 'mutation-stats', 'mutation-plan', 'mutation-refine', 'mutation-probe',
   'mutation-replan', 'mutation-stats-seed', 'Gate — Required', 'test-summary'];
 const STATUS_LENGTH = 140;
-const settled = (job, hotfix) => EXEMPT.includes(job.name.split(' (')[0]) ||
-  (job.status === 'completed' && (hotfix || ['success', 'skipped'].includes(job.conclusion)));
+const settled = job => EXEMPT.includes(job.name.split(' (')[0]) ||
+  (job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion));
 
-function besideRelease(jobs, hotfix) {
+function besideRelease(jobs) {
   const named = held => EXEMPT.filter(name => jobs.some(job => job.name.split(' (')[0] === name && held(job)));
   const red = named(job => job.status === 'completed' && !['success', 'skipped'].includes(job.conclusion));
   const open = named(job => job.status !== 'completed');
   const said = [...(red.length ? [`Red beside it: ${red.join(', ')}.`] : []), ...(open.length ? [`Not finished: ${open.join(', ')}.`] : [])];
-  const text = [`${hotfix ? HOTFIX_GRADE : GRADE} passed.`, ...said].join(' ');
+  const text = [`${GRADE} passed.`, ...said].join(' ');
   return {
     description: !said.length ? 'The integration grade passed for the verified snapshot tree.' :
       text.length > STATUS_LENGTH ? `${text.slice(0, STATUS_LENGTH - 1)}…` : text,
@@ -23,7 +21,7 @@ function besideRelease(jobs, hotfix) {
   };
 }
 
-async function snapshotGradeComplete(github, context, api, report, triggering = context, hotfix = false) {
+async function snapshotGradeComplete(github, context, api, report, triggering = context) {
   const jobs = await runJobs(github, api, context.runId);
   const selected = context.runId !== triggering.runId;
   if (selected && !jobs.some(job => job.run_id === context.runId && job.name === GRADE &&
@@ -31,10 +29,10 @@ async function snapshotGradeComplete(github, context, api, report, triggering = 
   const current = jobs.filter(job => job.run_id === context.runId && job.name === 'promote / promote' &&
     (selected || job.status !== 'completed'));
   report(current.length, jobs);
-  const red = jobs.filter(job => !current.includes(job) && job.status === 'completed' && !settled(job, hotfix));
+  const red = jobs.filter(job => !current.includes(job) && job.status === 'completed' && !settled(job));
   if (red.length) throw new Error(`Graded run jobs did not pass: ${red.map(job => `${job.name} ${job.conclusion}`).join(', ')}`);
-  return current.length === 1 && jobs.some(job => job.name === (hotfix ? HOTFIX_GRADE : GRADE) && job.status === 'completed' && job.conclusion === 'success') &&
-    jobs.every(job => job === current[0] || settled(job, hotfix));
+  return current.length === 1 && jobs.some(job => job.name === GRADE && job.status === 'completed' && job.conclusion === 'success') &&
+    jobs.every(job => job === current[0] || settled(job));
 }
 
 async function snapshotChecksComplete(github, api, snapshot, number) {
@@ -129,12 +127,6 @@ async function endSuperseded(core, graded, main, promoted, reason = 'Main alread
   ]).write();
 }
 
-async function hotfixRoute(github, context, api) {
-  const jobs = await runJobs(github, api, context.runId);
-  return jobs.some(job => job.run_id === context.runId && job.name === HOTFIX_GRADE && job.status === 'completed' &&
-    job.conclusion === 'success' && (job.steps || []).some(step => step.name === HOTFIX_STEP && step.conclusion === 'success'));
-}
-
 module.exports = async ({ github, context, core, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now }) => {
   const { owner, repo } = context.repo;
   const repository = `${owner}/${repo}`;
@@ -150,7 +142,6 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     context = { ...context, sha: sent };
   }
   const triggering = context;
-  const hotfix = await hotfixRoute(github, triggering, api);
   const newer = await newerGreenGrade(github, triggering, api);
   if (newer) {
     core.setOutput('superseded', newer.head_sha);
@@ -199,7 +190,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
     let ready = false;
     let previousPoll;
     const reportPoll = (count, jobs) => {
-      beside = besideRelease(jobs, hotfix);
+      beside = besideRelease(jobs);
       const unsettled = jobs.filter(job => job.status !== 'completed')
         .map(job => `${job.name} ${job.status}`).sort();
       const poll = `Promotion grade poll: current promote jobs=${count}; unsettled jobs=${unsettled.join(', ') || 'none'}`;
@@ -214,7 +205,7 @@ module.exports = async ({ github, context, core, sleep = ms => new Promise(resol
       const latest = (await github.rest.pulls.get({ ...api, pull_number: pull.number })).data;
       if (latest.head.sha !== snapshot) throw new Error('Promotion pull request moved away from the graded head');
       if (latest.mergeable === false) throw new Error('Promotion pull request has merge conflicts');
-      if (!reported && await snapshotGradeComplete(github, context, api, reportPoll, triggering, hotfix)) {
+      if (!reported && await snapshotGradeComplete(github, context, api, reportPoll, triggering)) {
         await github.rest.repos.createCommitStatus({ ...status, state: 'success', description: beside.description });
         reported = true;
       }

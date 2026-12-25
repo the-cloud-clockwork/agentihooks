@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 
 def _gate_workflow(**jobs):
     return {
-        True: {"pull_request": {"branches": ["dev"]}, "merge_group": None, "push": {"branches": ["dev"]}},
+        True: {"pull_request": {"branches": ["main"]}, "merge_group": None, "push": {"branches": ["dev"]}},
         "jobs": {
             "unit": {"runs-on": "ubuntu-latest"},
             "lint": {"runs-on": "ubuntu-latest"},
@@ -247,6 +247,17 @@ def test_a_workflow_that_starts_on_a_pull_request_into_dev_is_red(
     assert ci_wiring.main(["--root", str(tmp_path)]) == int(red)
     problems = f"::error::{file} {_INTO_DEV}\n" if red else ""
     assert capsys.readouterr().out == f"2 workflows, 4 jobs, {int(red)} wiring problems\n{problems}"
+
+
+@pytest.mark.feature("wiring-refuses-a-dev-pull-request-workflow")
+def test_the_tests_workflow_may_not_start_on_a_pull_request_into_dev_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    workflow = _gate_workflow()
+    workflow[True]["pull_request"]["branches"] = ["dev"]
+    _write(tmp_path, {"test.yml": workflow}, {})
+    assert ci_wiring.main(["--root", str(tmp_path)]) == 1
+    assert capsys.readouterr().out == f"1 workflows, 3 jobs, 1 wiring problems\n::error::test.yml {_INTO_DEV}\n"
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])
