@@ -8,7 +8,9 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
+from uuid import UUID
 
 import pytest
 
@@ -21,7 +23,7 @@ NEW = {"ALPHA": "wnew1", "BETA": "wnew2", "GAMMA": "wnew3"}
 
 @pytest.fixture
 def logins(tmp_path: Path) -> Path:
-    for name in ("master-login", "master-login-3"):
+    for name in ("master-login", "master-login-3", "master-login-0", "master-login-10"):
         held = tmp_path / "logins" / name / "claude"
         held.mkdir(parents=True)
         (held / ".credentials.json").write_text("{}")
@@ -113,6 +115,9 @@ def test_a_launch_sees_only_the_run_and_the_login_it_is_given(world: smoke.World
         "CLAUDE_CONFIG_DIR": "/config",
         "CLAUDE_SECURESTORAGE_CONFIG_DIR": "/login",
     }
+    half: Any = (Path("/config"),)
+    with pytest.raises(ValueError):
+        world.environ("one", half)
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
@@ -127,7 +132,11 @@ def test_a_session_is_a_claude_ai_start_with_the_small_model(
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
-def test_a_command_runs_in_the_work_folder_in_a_session_of_its_own(world: smoke.World) -> None:
+def test_a_command_runs_in_the_work_folder_in_a_session_of_its_own(
+    world: smoke.World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened = Mock(wraps=subprocess.Popen)
+    monkeypatch.setattr(smoke.subprocess, "Popen", opened)
     code = (
         "import os, sys\n"
         "print(os.getcwd(), os.environ['WORD'], repr(sys.stdin.read()), os.getsid(0) == os.getpid(), flush=True)\n"
@@ -139,6 +148,7 @@ def test_a_command_runs_in_the_work_folder_in_a_session_of_its_own(world: smoke.
         f"{world.work.resolve()} given '' True\nto the error output\n",
     )
     assert len(world.sessions) == 1
+    assert opened.call_args.kwargs["stdin"] == subprocess.DEVNULL
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
@@ -153,7 +163,7 @@ def test_a_command_that_never_ends_is_killed_with_its_session(
 
     monkeypatch.setattr(smoke, "SESSION_S", 2)
     monkeypatch.setattr(smoke, "end_session", end)
-    code = "import time\nprint('begun', flush=True)\ntime.sleep(60)\n"
+    code = "import time\nprint('begun', flush=True)\ntime.sleep(8)\n"
     assert world.run([sys.executable, "-c", code], {}) == (124, "no answer in 2 seconds: begun\n")
     assert ended == world.sessions and len(ended) == 1
 
@@ -380,8 +390,11 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
     monkeypatch.setattr(smoke, "copy_replaced", noted("copy", ""))
     monkeypatch.setattr(smoke, "engineer_clean", noted("engineer", ""))
     monkeypatch.setattr(smoke, "settings_shared", noted("settings", ""))
+    pools = Mock(wraps=smoke.ThreadPoolExecutor)
+    monkeypatch.setattr(smoke, "ThreadPoolExecutor", pools)
     asked = answers(monkeypatch, read)
     steps = smoke.play(world, [3, 1])
+    assert [call.args for call in pools.call_args_list] == [(3,), (2,)]
 
     assert [(step.label, step.detail) for step in steps] == [
         ("1 a slot session gives the words of the main folder's CLAUDE.md, rule and skill", ""),
@@ -395,6 +408,7 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
     login = world.store / ("master-login" if number == 1 else "master-login-3") / "claude"
     (first, first_environ), (second, second_environ) = asked
     conversation, code_word = str(taken["copy"][1]), str(taken["copy"][2])
+    assert str(UUID(conversation)) == conversation
     assert code_word[0] == "p" and len(bytes.fromhex(code_word[1:])) == 4
     prompt = f"The pass code of this conversation is {code_word}. {smoke.ASK}"
     assert first == ["agentihooks", "claude", *smoke.session_flags("--session-id", conversation), prompt]
@@ -408,7 +422,7 @@ def test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got(
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")
-@pytest.mark.parametrize(("removed", "left"), [(True, ""), (False, "left behind: {root}: refused\n")])
+@pytest.mark.parametrize(("removed", "left"), [(True, ""), (False, f"left behind: {{root}}: {'r' * 300}\n")])
 def test_the_end_of_a_run_ends_its_sessions_and_never_reaches_a_stored_login(
     world: smoke.World,
     logins: Path,
@@ -426,7 +440,7 @@ def test_the_end_of_a_run_ends_its_sessions_and_never_reaches_a_stored_login(
         linked.append(any(world.store.glob("master-login*/claude")))
         if removed:
             world.root.rename(world.root.with_name("gone"))
-        return subprocess.CompletedProcess(command, 1, "", " refused ")
+        return subprocess.CompletedProcess(command, 1, "", f" {'r' * 400} ")
 
     monkeypatch.setattr(smoke, "end_session", ended.append)
     monkeypatch.setattr(smoke.subprocess, "run", scratch)
@@ -524,6 +538,21 @@ def test_a_run_that_breaks_still_cleans_up(staged: SimpleNamespace) -> None:
     with pytest.raises(RuntimeError, match="broken"):
         smoke.main([])
     staged.clean.assert_called_once_with(staged.world)
+
+
+@pytest.mark.feature("claude-ai-slot-live-smoke")
+def test_the_help_of_a_run_names_its_command_what_it_does_and_its_option(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], staged: SimpleNamespace
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("COLUMNS", "120")
+    with pytest.raises(SystemExit):
+        smoke.main(["--help"])
+    told = " ".join(capsys.readouterr().out.split())
+    assert told.startswith("usage: claude_slot_smoke.sh [-h] [--code CODE]")
+    assert " ".join((smoke.__doc__ or "").split()) in told
+    assert told.endswith("--code CODE checkout to test")
+    staged.build.assert_not_called()
 
 
 @pytest.mark.feature("claude-ai-slot-live-smoke")

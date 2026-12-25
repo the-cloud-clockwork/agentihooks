@@ -20,7 +20,7 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
+from typing import Any
 
 MODEL = "haiku"
 SESSION_S = 75
@@ -188,10 +188,10 @@ def write_words(main: Path, marked: Mapping[str, str]) -> None:
 
 def document(path: Path) -> dict[str, object]:
     try:
-        found = json.loads(path.read_text())
+        found: Any = json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
-    return cast("dict[str, object]", found) if isinstance(found, dict) else {}
+    return found if isinstance(found, dict) else {}
 
 
 def told(printed: str) -> str:
@@ -375,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
     logins = Path(os.environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     root = Path.home() / "scratchpad" / "agentihooks" / f"slot-smoke-{os.getpid()}"
-    world, numbers = build(root, cast(Path, args.code).resolve(), claude, logins)
+    world, numbers = build(root, Path(args.code).resolve(), claude, logins)
     try:
         if not numbers:
             print("could not run: no claude ai login is stored")
@@ -412,7 +412,7 @@ def watch(root: Path, state: Path) -> int | None:
     """Run once for each new commit on the watched files and each new Claude Code; a red run sends one inbox item."""
     from hooks.lifecycle.reinstall import send_notice
 
-    address = os.environ.get(NOTIFY_ENV, "")
+    address = os.environ.get(NOTIFY_ENV)
     if not address:
         return None
     now = tested(root)

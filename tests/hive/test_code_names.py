@@ -359,6 +359,37 @@ def test_the_check_names_every_old_name_and_a_herdr_code_no_hive_holds(
 
 
 @pytest.mark.feature("hive-code-names")
+@pytest.mark.parametrize(
+    ("found", "code", "printed"),
+    [
+        ([], 0, "every live hive, page row and herdr entry carries its code\n"),
+        (["hive root is named one", "herdr holds two"], 1, "hive root is named one\nherdr holds two\n"),
+    ],
+)
+def test_the_check_prints_each_name_outside_the_rule_and_is_red_with_one(
+    redis: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    found: list[str],
+    code: int,
+    printed: str,
+) -> None:
+    from scripts.swarm import store
+
+    asked: list[tuple[Any, Any]] = []
+
+    def outside(client: Any, run: Any) -> list[str]:
+        asked.append((client, run))
+        return found
+
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setattr(code_names, "outside", outside)
+    assert code_names.main() == code
+    assert asked == [(redis, subprocess.run)]
+    assert capsys.readouterr().out == printed
+
+
+@pytest.mark.feature("hive-code-names")
 def test_a_hive_that_moved_is_removed_with_the_files_its_worker_last_started_under(
     redis: Any, fleet: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

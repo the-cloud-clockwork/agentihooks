@@ -8,7 +8,8 @@
       "seam": "scripts/doctrine_size.py measure over profiles/package/manifestos and profiles/package/rules",
       "tests": [
         "tests/profiles/test_doctrine_size.py::test_every_package_doctrine_file_stays_within_its_baseline",
-        "tests/profiles/test_doctrine_size.py::test_a_grown_file_is_named"
+        "tests/profiles/test_doctrine_size.py::test_a_grown_file_is_named",
+        "tests/profiles/test_doctrine_size.py::test_the_sizes_are_shown_largest_first_and_stored_only_when_asked"
       ]
     },
     {

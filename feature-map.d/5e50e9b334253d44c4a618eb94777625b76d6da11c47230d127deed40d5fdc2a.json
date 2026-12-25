@@ -32,6 +32,10 @@
     "tests/test_claude_slot_smoke_play.py::test_a_run_takes_the_logins_of_the_set_home_and_tests_its_own_checkout",
     "tests/test_claude_slot_smoke_play.py::test_a_run_without_a_login_or_without_claude_could_not_run",
     "tests/test_claude_slot_smoke_play.py::test_a_run_that_breaks_still_cleans_up",
-    "tests/test_claude_slot_smoke_play.py::test_claude_is_found_on_the_path_first_and_then_in_the_own_folder"
+    "tests/test_claude_slot_smoke_play.py::test_claude_is_found_on_the_path_first_and_then_in_the_own_folder",
+    "tests/test_claude_slot_smoke_play.py::test_the_help_of_a_run_names_its_command_what_it_does_and_its_option",
+    "tests/test_claude_slot_smoke.py::test_the_tested_name_is_the_last_commit_of_the_checkout_even_without_claude",
+    "tests/test_claude_slot_smoke.py::test_the_sweep_starts_the_smoke_of_its_checkout_and_keeps_what_it_printed",
+    "tests/test_claude_slot_smoke.py::test_a_report_line_joins_what_was_printed_and_ends_after_three_hundred_characters"
   ]
 }

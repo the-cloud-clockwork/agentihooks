@@ -247,3 +247,55 @@ def test_the_start_loop_begins_again_after_a_failed_pass(
         starts.keep({}, wait)
     assert waits == [starts.RETRY_S] * 2
     assert "hive starts stopped (RuntimeError: bus closed); starting again" in capsys.readouterr().err
+
+
+@pytest.mark.feature("hive-claims-its-placed-starts")
+def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events import factory
+    from scripts.events.config import BusConfig
+    from scripts.hive import lanes, starts
+    from scripts.swarm import commands, store
+
+    steps: list[object] = []
+    bus, whole, own = Mock(), Mock(), Mock()
+    opened, scoped = Mock(return_value=bus), Mock(return_value=own)
+    looking = Mock()
+    looking.return_value.claim_placed.side_effect = lambda: steps.append("claim")
+
+    def wait(delay: float, timeout: float | None = None) -> None:
+        steps.append((delay, timeout))
+        if len(steps) == 6:
+            raise RuntimeError("bus closed")
+
+    monkeypatch.setattr(factory, "open_bus", opened)
+    monkeypatch.setattr(lanes, "scoped", scoped)
+    monkeypatch.setattr(store, "connect", lambda: whole)
+    monkeypatch.setattr(commands, "hive_id", lambda: "host")
+    monkeypatch.setattr(starts, "Claimer", looking)
+    monkeypatch.setattr(starts, "looked", lambda at: steps.append(("looked", at)))
+    monkeypatch.setattr(starts.registry, "wall_ms", lambda: 7)
+    monkeypatch.setattr(starts, "scheduled_wait", wait)
+    with pytest.raises(RuntimeError, match="bus closed"):
+        starts._loop({"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://hub"})
+    opened.assert_called_once_with(BusConfig(backend="nats", url="nats://hub", provision=False))
+    scoped.assert_called_once_with(whole, None)
+    looking.assert_called_once_with(own, bus, "host")
+    assert steps == ["claim", ("looked", 7), (2.0, 3.0)] * 2
+    bus.close.assert_called_once_with()
+
+
+@pytest.mark.feature("hive-claims-its-placed-starts")
+def test_the_start_loop_runs_in_a_named_thread_that_never_holds_the_hive(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import current_thread
+
+    from scripts.hive import starts
+
+    ran: list[tuple[object, str, bool]] = []
+    monkeypatch.setattr(
+        starts, "keep", lambda environ: ran.append((environ, current_thread().name, current_thread().daemon))
+    )
+    given = {"ONE": "1"}
+    thread = starts.serve(given)
+    thread.join(5)
+    assert ran == [(given, "hive-starts", True)]
+    assert not thread.is_alive()

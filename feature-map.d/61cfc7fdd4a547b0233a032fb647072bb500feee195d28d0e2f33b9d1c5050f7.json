@@ -17,6 +17,8 @@
     "tests/hive/test_starts.py::test_a_pod_told_to_drain_or_with_a_fenced_execution_claims_nothing",
     "tests/hive/test_starts.py::test_a_hive_reports_when_it_last_looked_for_starts_and_nothing_while_it_never_did",
     "tests/hive/test_starts.py::test_a_running_launch_of_a_start_holds_the_restart_of_its_hive",
-    "tests/hive/test_starts.py::test_the_start_loop_begins_again_after_a_failed_pass"
+    "tests/hive/test_starts.py::test_the_start_loop_begins_again_after_a_failed_pass",
+    "tests/hive/test_starts.py::test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus",
+    "tests/hive/test_starts.py::test_the_start_loop_runs_in_a_named_thread_that_never_holds_the_hive"
   ]
 }

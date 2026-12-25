@@ -46,6 +46,19 @@ def _server(monkeypatch: pytest.MonkeyPatch, settings: dict[str, str]) -> Any:
     return build_server(["disclosure"])
 
 
+@pytest.mark.feature("mcp-doctrine-brief")
+async def test_without_a_sampler_the_refusal_names_the_setting() -> None:
+    from fastmcp.exceptions import ToolError
+
+    from scripts.mcp_serving.sampler import NoSampler, configured
+
+    sampler = configured({})
+    assert sampler == NoSampler()
+    with pytest.raises(ToolError) as refused:
+        await sampler.sample("system", "text")
+    assert str(refused.value) == f"no model is configured: set {SETTING}"
+
+
 class Gateway:
     """The model gateway: keeps what it was asked and answers with one text, or fails the way the network does."""
 
