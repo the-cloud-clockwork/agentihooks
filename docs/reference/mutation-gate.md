@@ -1475,6 +1475,8 @@ A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull re
 | **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
 | **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>-seed`. The statistics the gate measures itself are saved without the suffix, and a cache key can be saved only once |
 
+The runner options in an entry's key name every changed file (`--mutated-path`), so two dev gates that change different files share no entry. In run [51816968533](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51816968533) every part restored the 910 records of the gate before and reused none.
+
 ### What the seed adds
 
 `scripts.ci_stats_seed` works in this order:
