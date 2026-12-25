@@ -355,7 +355,8 @@ def problems(workflow: object, baseline: object = None, ancestor: object = None)
             or focused_proof_group(name, block, job, proofs)
         ):
             continue
-        if dev_push_group(block, workflow) or mutation_group(block, workflow):
+        known = cast(dict[Any, Any], workflow)  # pragma: no mutate
+        if dev_push_group(block, known) or mutation_group(block, known):
             continue
         if (
             trusted.get("name") == "Tests"
