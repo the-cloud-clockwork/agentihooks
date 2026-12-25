@@ -197,10 +197,12 @@ def test_the_command_is_delegated() -> None:
 def test_the_registered_fresh_check_fails_once_the_command_shows_or_refuses_too_much(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.feature_checks import swarm_key_reads
     from scripts.swarm import fresh_proof
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE_CREATE", "1")
     check = fresh_proof.CHECKS["swarm-key-reads"]
+    assert check is swarm_key_reads.read
     assert check() is True
     assert os.environ["AGENTIHOOKS_SWARM_STORE_CREATE"] == "1"
     with monkeypatch.context() as broken:

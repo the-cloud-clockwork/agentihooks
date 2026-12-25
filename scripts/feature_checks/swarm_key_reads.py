@@ -13,12 +13,11 @@ HELD = {
 }
 
 
-class _Store:
-    def type(self, key: str) -> str:
-        return "string" if key in HELD else "none"
-
-    def get(self, key: str) -> str | None:
-        return HELD.get(key)
+def _store() -> mock.Mock:
+    store = mock.Mock(spec=["type", "get"])
+    store.type.side_effect = lambda key: "string" if key in HELD else "none"
+    store.get.side_effect = HELD.get
+    return store
 
 
 def _asked(key: str) -> tuple[int, str]:
@@ -29,7 +28,7 @@ def _asked(key: str) -> tuple[int, str]:
         return -1, ""
     with (
         mock.patch.dict(os.environ),
-        mock.patch.object(swarm_key, "redis_client", _Store),
+        mock.patch.object(swarm_key, "redis_client", _store),
         redirect_stdout(out),
         redirect_stderr(io.StringIO()),
     ):
