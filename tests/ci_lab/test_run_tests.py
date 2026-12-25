@@ -22,8 +22,49 @@ SUPPORT = (
     "tests/pass_record.py",
     "tests/flake_ledger.py",
     "tests/shards.py",
+    "tests/ci_leg_evidence.py",
+    "scripts/ci_leg_evidence.py",
+    "scripts/shard_sizing.py",
     ".github/coverage/coverage.ini",
 )
+NATIVE_HANG = """import ctypes
+
+import pytest
+
+
+@pytest.mark.timeout(1)
+def test_hung():
+    mutex = ctypes.create_string_buffer(64)
+    lock = ctypes.CDLL(None).pthread_mutex_lock
+    lock(mutex)
+    lock(mutex)
+"""
+BLOCKED = """import threading
+
+import pytest
+
+
+def helper_that_holds():
+    threading.Event().wait()
+
+
+@pytest.mark.timeout(1)
+def test_hung():
+    threading.Thread(target=helper_that_holds, daemon=True).start()
+    threading.Event().wait()
+"""
+OTHERS = """import time
+
+import pytest
+
+from scripts.plant import two
+
+
+@pytest.mark.parametrize("number", range(12))
+def test_other(number):
+    time.sleep(0.5)
+    assert two() == 2
+"""
 FLAKE = """import os
 from pathlib import Path
 
@@ -100,7 +141,7 @@ def _tree(folder: Path, files: dict[str, str]) -> Path:
         target = folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / path, target)
-    for path, text in files.items():
+    for path, text in {"scripts/__init__.py": "", **files}.items():
         target = folder / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
@@ -366,6 +407,75 @@ def test_a_batch_the_timeout_kills_is_red_on_both_attempts_without_durations(tmp
     assert not lab.flakes.exists()
 
 
+@pytest.mark.feature("lab-ends-a-native-hang")
+@pytest.mark.parametrize(
+    ("source", "stacks"),
+    [(NATIVE_HANG, ("in test_hung",)), (BLOCKED, ("in test_hung", "in helper_that_holds"))],
+    ids=["native", "blocked"],
+)
+def test_a_hung_test_ends_at_its_limit_with_its_name_and_stacks(
+    tmp_path: Path, source: str, stacks: tuple[str, ...]
+) -> None:
+    test = "tests/test_plant.py::test_hung"
+    tree = _tree(tmp_path / "tree", {"tests/test_plant.py": source})
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), timeout=20)
+
+    verdict = run_tests.run((test,), tree, VENV, 1, lab)
+
+    log = verdict.log.read_text()
+    assert (verdict.outcome, verdict.attempts, set(verdict.durations)) == ("failed", 2, {test}), log
+    assert f"Timeout: {test} ran past its 1 second limit" in log
+    assert [stack for stack in stacks if stack not in log] == [], log
+
+
+@pytest.mark.feature("lab-ends-a-native-hang")
+def test_a_slow_test_inside_its_own_limit_is_not_ended(tmp_path: Path) -> None:
+    test = "tests/test_plant.py::test_slow"
+    source = "import time\n\nimport pytest\n\n\n@pytest.mark.timeout(30)\ndef test_slow():\n    time.sleep(2)\n"
+    tree = _tree(tmp_path / "tree", {"tests/test_plant.py": source})
+
+    verdict = run_tests.run((test,), tree, VENV, 1, _lab(tmp_path, _manifest({test: []}), {}))
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1), verdict.log.read_text()
+
+
+@pytest.mark.feature("lab-ends-a-native-hang")
+def test_the_other_worker_keeps_its_tests_and_coverage_when_a_hung_one_is_replaced(tmp_path: Path) -> None:
+    hung = "tests/test_plant.py::test_hung"
+    others = [f"tests/test_others.py::test_other[{number}]" for number in range(12)]
+    files = {
+        "tests/test_plant.py": NATIVE_HANG,
+        "tests/test_others.py": OTHERS,
+        "scripts/plant.py": "def two():\n    return 2\n",
+    }
+    tree = _tree(tmp_path / "tree", files)
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: [] for test in (hung, *others)}), {}), timeout=25)
+
+    verdict = run_tests.run((hung, *others), tree, VENV, 2, lab)
+
+    log = verdict.log.read_text()
+    assert (verdict.outcome, verdict.broad) == ("failed", False), log
+    assert "1 failed, 12 passed" in log, log
+    data = coverage.CoverageData(str(verdict.coverage))
+    data.read()
+    assert set(others) <= {context.split("|")[0] for context in data.measured_contexts()}
+
+
+@pytest.mark.feature("lab-ends-a-native-hang")
+def test_a_crash_in_native_code_keeps_its_stack_in_the_log(tmp_path: Path) -> None:
+    test = "tests/test_plant.py::test_crash"
+    source = "import ctypes\n\n\ndef test_crash():\n    ctypes.string_at(0)\n"
+    tree = _tree(tmp_path / "tree", {"tests/test_plant.py": source})
+
+    verdict = run_tests.run((test,), tree, VENV, 1, _lab(tmp_path, _manifest({test: []}), {}))
+
+    log = verdict.log.read_text()
+    assert verdict.outcome == "failed"
+    assert "Segmentation fault" in log, log
+    assert "in test_crash" in log, log
+    assert "Timeout: " not in log, log
+
+
 def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_folder(tmp_path: Path) -> None:
     tree, venv, folder = tmp_path / "tree", tmp_path / "venv", tmp_path / "attempt"
 
@@ -378,6 +488,7 @@ def test_the_environment_puts_the_venv_first_and_the_outputs_under_the_attempt_f
         "PYTHONPATH": str(folder / "site"),
         "CI_RESULTS": str(folder / "results"),
         "CI_FLAKES": str(folder / "flakes.jsonl"),
+        "CI_LEG_EVIDENCE": str(folder / "evidence"),
         "CI_LAB_TREE": str(tree),
         "CI_LAB_OPENED": str(folder / "opened"),
     }
