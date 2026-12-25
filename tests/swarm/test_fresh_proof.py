@@ -58,7 +58,6 @@ def published(root: Path) -> int:
 
 
 def failing(checks: Mapping[str, Callable[[], bool]]) -> dict[str, str]:
-    """What each check that did not pass answered or raised, so one that raises hides none behind it."""
     found = {}
     for name, check in checks.items():
         try:
