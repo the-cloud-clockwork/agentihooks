@@ -5,9 +5,11 @@ commands with no transaction around them are run for each bucket apart.
 """
 
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Any
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET, bucket_of
+from scripts.inbox import record_bell
 from scripts.inbox.record_layout import TWO_BUCKETS
 from scripts.inbox.record_store import WILDCARD, BucketRecords, Call, RecordStore, keys_of
 from scripts.inbox.records import Step
@@ -19,9 +21,9 @@ class Stores:
 
     def __init__(self, records: BucketRecords) -> None:
         self.records = records
-        two = records.logins is not records
-        self._main = RecordStore(records, BUCKET if two else "")
-        self._logins = RecordStore(records.logins, LOGIN_BUCKET) if two else self._main
+        two, cuts = records.logins is not records, partial(record_bell.cuts, records.bus)
+        self._main = RecordStore(records, BUCKET if two else "", cuts)
+        self._logins = RecordStore(records.logins, LOGIN_BUCKET, cuts) if two else self._main
 
     def _store(self, keys: Iterable[str], watched: Step | None = None) -> RecordStore:
         found = {self._logins if bucket_of(key) == LOGIN_BUCKET else self._main for key in keys}

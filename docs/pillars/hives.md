@@ -2500,8 +2500,12 @@ The same fill reads the notes of every seat and the swarm's ended agents, the li
 now keeps each long list it read whole, up to 32 MB of them, and reads it again only once its head record changed.
 Then it reads only the elements that were added or rewritten since, which the head names: until 24 December one more
 ended agent made the next claim read all 2,000 again, 5 to 10 seconds in the hub. A list whose head an older release
-wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way
-and read again whole once its head changed.
+wrote is still read whole. A long hash, such as the agent table a claim reads about eight times, is kept the same way.
+Once its head changed, a process that holds it, such as the hub, the controller or the hive service, is sent only the rows
+written since; until 25 December it was sent the whole table again after every change of one agent. It reads the hash
+whole once when it starts, after its connection to the message servers was lost, and when the kept and the changed rows
+are not as many as the head counts. A hash of more than 1,024 names is always read whole, because no server answers for
+the changes of so many.
 
 The mark `full` covers two checks: the hive's cap, and whether any account still has a seat and quota left. The second
 read the sessions and quota of each hive and each master seat one by one, 66 reads in a row for six hives and two

@@ -16,7 +16,7 @@ from typing import Any, Protocol, cast
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS, LOGIN_BUCKET, bucket_of
 from scripts.inbox import record_commands
-from scripts.inbox.record_layout import ENDS, KIND, ZSET, Items, Parts, Table, View, head_of
+from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Items, Parts, Table, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
@@ -28,7 +28,7 @@ LONGEST_PAUSE_S = 0.1
 STEP = "step"
 WILDCARD = re.compile(r"[*?\[]")
 COPIES_BYTES = 32 * 1024 * 1024
-KEPT_READS = ("lrange", "hgetall", "zrange")
+KEPT_READS = ("lrange", "hgetall", "hkeys", "zrange")
 
 Call = tuple[str, tuple[Any, ...], dict[str, Any]]
 
@@ -153,9 +153,11 @@ class Copy:
 
 class Copies:
     """The split lists, hashes and sorted sets this process read whole, each good while its head keeps the revision it
-    was read at. The one used longest ago goes first once they hold more than COPIES_BYTES."""
+    was read at. The one used longest ago goes first once they hold more than COPIES_BYTES. cuts is how often the
+    connection had been lost when the first of them was read."""
 
-    def __init__(self) -> None:
+    def __init__(self, cuts: int = 0) -> None:
+        self.cuts = cuts
         self._held: OrderedDict[str, Copy] = OrderedDict()
         self._size = 0
         self._lock = Lock()
@@ -233,11 +235,19 @@ def joined() -> Joined | None:
 
 
 class RecordStore:
-    """The keys of one bucket. With bucket a step refuses every key that belongs in another one."""
+    """The keys of one bucket. With bucket a step refuses every key that belongs in another one. cuts says how often the
+    connection to the records was lost."""
 
-    def __init__(self, records: RecordReader, bucket: str = "") -> None:
+    def __init__(self, records: RecordReader, bucket: str = "", cuts: Callable[[], int] = int) -> None:
         self.records, self.bucket = records, bucket
+        self._cuts = cuts
         self._copies = Copies()
+
+    def _kept(self) -> Copies:
+        """The copies, none of them read before the connection was last lost."""
+        if self._copies.cuts != (cuts := self._cuts()):
+            self._copies = Copies(cuts)
+        return self._copies
 
     def _joined(self) -> Joined | None:
         held = joined()
@@ -320,7 +330,7 @@ class RecordStore:
                 body = entry.body
                 if isinstance(body, Items | Table) and body.parts is not None:
                     if not entry.changed and not body.parts.whole:
-                        self._copies.lend(body, held.step.read[body.parts.head].revision)
+                        self._kept().lend(body, held.step.read[body.parts.head].revision)
         return self._apply(held.view, calls)
 
     def _apply(self, view: View, calls: list[Call]) -> list[Any]:
@@ -348,12 +358,14 @@ class RecordStore:
         return unlent
 
     def _follow(self, copies: Copies, step: Step, body: Table, revision: int) -> None:
-        """Give a sorted set its older copy joined with the parts written since. When the head counts another number of
-        members, as after the mark of an emptied part ended, the set is left to be read whole."""
+        """Give a hash or sorted set its older copy joined with the parts written since. When the head counts another
+        number of members, as after the mark of an emptied part ended, or the connection was lost meanwhile, it is left
+        to be read whole."""
         parts = cast(Parts, body.parts)
-        if body.kind != ZSET or (copy := copies.older(parts.root, revision)) is None:
+        if (copy := copies.older(parts.root, revision)) is None:
             return
-        if (found := self.records.since(parts.root, copy.revision, revision)) is None:
+        found = self.records.since(parts.root, copy.revision, revision)
+        if found is None or copies.cuts != self._cuts():
             return
         written = {
             name.removeprefix(f"{parts.root}."): None if one.value is None else json.loads(one.value)
@@ -361,7 +373,7 @@ class RecordStore:
         }
         held = {name: row for name, row in {**copy.elements, **written}.items() if row}
         moved = any(one.revision > revision for one in found.values())
-        if moved or sum(map(len, held.values())) == len(body):
+        if moved or sum(len(row) for name, row in held.items() if PIECE_MARK not in name[1:]) == len(body):
             parts.held, parts.whole, step.split = held, True, True
 
     def forget(self) -> None:
@@ -381,7 +393,7 @@ class RecordStore:
         if (held := self._joined()) is not None:
             return self._within(held, calls)
         together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
-        copies = self._copies
+        copies = self._kept()
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
