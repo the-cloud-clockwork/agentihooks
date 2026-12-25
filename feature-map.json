@@ -6584,6 +6584,7 @@
       "behaviour": "Every health finding stores the ledger rows behind it with the agent's last outcome and marks rows doctrine or the task required; swarm status text prints only the counts per kind.",
       "seam": "agentihooks swarm status health findings",
       "tests": [
+        "tests/swarm/test_status_member_reads.py::test_the_events_are_gone_through_as_often_for_many_findings_as_for_two",
         "tests/swarm/test_health_rows.py::test_ceremony_stores_the_transitions_it_counted_and_the_last_outcome",
         "tests/swarm/test_health_rows.py::test_rows_doctrine_or_the_task_required_are_marked",
         "tests/swarm/test_health_rows.py::test_a_task_finding_lists_its_task_rows_and_its_claimant_outcome",
