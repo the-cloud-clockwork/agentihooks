@@ -61,7 +61,7 @@ class Launch:
     def cached(self, account: str, fable: float, age: float) -> None:
         path = self.home / "claude-router-cache.json"
         entry = {"observed_at": time.time() - age, "result": quota._result_data(reading(account, fable))}  # pyright: ignore[reportPrivateUsage]
-        quota._write_cache(path, {"modes": {"fable": {"accounts": {f"AH_CC_TOKEN_{account}": entry}}}})  # pyright: ignore[reportPrivateUsage]
+        quota._write_cache(path, {"version": 1, "modes": {"fable": {"accounts": {f"AH_CC_TOKEN_{account}": entry}}}})  # pyright: ignore[reportPrivateUsage]
 
     def execute(self, harness: str, account: str, env: dict[str, str], invoke: Callable[..., Any], **_: Any) -> Any:
         self.accounts.append(account)

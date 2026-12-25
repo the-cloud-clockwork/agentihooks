@@ -18,6 +18,16 @@ from scripts.swarm import default_models
 from scripts.swarm.store import RedisStore
 
 
+def _recorded(commands: list[list[str]], report: Path) -> Callable[[str, list[str], dict[str, str]], None]:
+    """An exec that keeps the command and the route report as they stood when the launch replaced its process."""
+
+    def replaced(binary: str, argv: list[str], env: dict[str, str]) -> None:
+        commands.append(argv)
+        report.with_name("ran.route").write_text(report.read_text())
+
+    return replaced
+
+
 @pytest.fixture
 def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, list[str]], list[str]]:
     account = "fixture"
@@ -59,9 +69,8 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr("scripts.routing.launch_preference.remember_if", lambda *args: None)
     monkeypatch.setattr(os, "environ", dict(environment))
     commands: list[list[str]] = []
-    monkeypatch.setattr(os, "execvpe", lambda binary, argv, env: commands.append(argv))
-
-    report = str(tmp_path / "launch.route")
+    report = tmp_path / "launch.route"
+    monkeypatch.setattr(os, "execvpe", _recorded(commands, report))
 
     def run(route: str, args: list[str]) -> list[str]:
         environment.update(os.environ)
@@ -81,7 +90,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
                 monkeypatch.setattr(quota, "select_launch_credential", unavailable)
             try:
                 named = ["--route", "fixture"] if route == "named" else []
-                install.cmd_claude(["--agentihooks-report", report, *named, *args])
+                install.cmd_claude(["--agentihooks-report", str(report), *named, *args])
             except SystemExit:
                 if route != "bare" or not commands:
                     raise
@@ -89,7 +98,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
             if route == "front":
                 monkeypatch.setattr(claude_ai.front_door_route, "check", lambda *args: True)
             claude_ai.launch_claude(
-                "claude", [*(["--slot", "1"] if route == "slot" else []), *args], environment, report
+                "claude", [*(["--slot", "1"] if route == "slot" else []), *args], environment, str(report)
             )
         elif route in ("subagent", "agent"):
             from hooks import hook_manager
@@ -108,7 +117,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
                 "master": login.launch_claude,
                 "token": login.launch_token,
             }[route]
-            target("claude", args, environment, report)
+            target("claude", args, environment, str(report))
         return commands[-1]
 
     return run
@@ -143,7 +152,7 @@ def test_exhausted_model_falls_back_at_every_launch_boundary(
     command = launch(route, arguments)
     assert quota.requested_model(command) == "sonnet"
     if route not in ("subagent", "agent"):
-        assert "model_swap=fable to sonnet: Fable week exhausted; reset " in (tmp_path / "launch.route").read_text()
+        assert "model_swap=fable to sonnet: Fable week exhausted; reset " in (tmp_path / "ran.route").read_text()
     output = capsys.readouterr()
     reason = [line for line in (output.out + output.err).splitlines() if "Fable" in line]
     assert len(reason) == 1
