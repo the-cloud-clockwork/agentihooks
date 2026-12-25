@@ -124,11 +124,9 @@ def test_serve_hands_the_join_service_the_ledger_ca_it_trusts(admin, monkeypatch
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setenv("LEDGER_CA_PEM", pem)
 
-    assert cli.main(["serve", "--redis-url", "redis://public:6379/0"]) == 0
+    assert cli.main(["serve"]) == 0
 
-    assert calls == [
-        ((admin, "redis://public:6379/0", "127.0.0.1", 8770, None), {"ledger_ca": pem, "signer": cli._signer})
-    ]
+    assert calls == [((admin, "127.0.0.1", 8770, None), {"ledger_ca": pem, "signer": cli._signer})]
     assert calls[0][1]["signer"]() is None
 
 

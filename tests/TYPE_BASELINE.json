@@ -373,7 +373,6 @@
   "scripts/hive/placement.py": 112,
   "scripts/hive/placement_waits.py": 45,
   "scripts/hive/quota_refresh.py": 2,
-  "scripts/hive/redis_acl.py": 28,
   "scripts/hive/registry.py": 77,
   "scripts/hive/remove.py": 99,
   "scripts/hive/reports.py": 49,

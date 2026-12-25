@@ -84,8 +84,8 @@ def test_hive_set_accepts_zero_max_agents_to_scale_a_hive_fully_down(redis):
 
 def test_a_member_updates_its_settings_without_writing_the_controller_index(redis, monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "box")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_REDIS_URL", "redis://localhost:6379/15")
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://localhost:6379/15")
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
     assert registry.update(redis, "box", ["ui=no", "ephemeral=yes", "excluded=master,qa"]) == {
         **DEFAULT,
         "ui": "no",

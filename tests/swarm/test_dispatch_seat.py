@@ -904,7 +904,7 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     from tests.redis_key_guard import READS
 
     readable = [pattern[3:] for pattern in member_login.keys("m1") if pattern.startswith("%R~")]
-    writable = auth.writable_keys("m1")
+    writable = [*auth.writable_keys("m1")]
 
     def validate(name: str, *args: Any) -> None:
         if name in ("SCAN", "KEYS", "PUBLISH"):

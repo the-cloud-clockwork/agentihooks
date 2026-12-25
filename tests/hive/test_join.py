@@ -264,16 +264,19 @@ def test_an_invite_that_names_a_deployment_mode_keeps_it(invitation, monkeypatch
     assert dotenv_values(home / auth.ENV_FILE)["AGENTIHOOKS_DEPLOYMENT"] == "compose"
 
 
-def test_a_joined_machine_reaches_the_hive_redis_without_its_own_mode(invitation, monkeypatch):
-    from scripts.swarm import store
+def test_a_joined_machine_counts_as_the_member_without_its_own_mode(
+    invitation: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events.config import names_redis
+    from scripts.hive import scope
 
     invite, home = invitation
     monkeypatch.setattr(
         cli, "_post", lambda *args: {"id": "fixture-member", "redis_url": "redis://fresh.example.test/0"}
     )
     assert cli.main(["join", str(invite)]) == 0
-    saved = dotenv_values(home / auth.ENV_FILE)
-    assert store.redis_url(saved) == "redis://fresh.example.test/0"
+    saved = {name: value or "" for name, value in dotenv_values(home / auth.ENV_FILE).items()}
+    assert scope.member(saved) == "fixture-member" and not names_redis(saved)
 
 
 def test_an_older_invite_without_bus_settings_still_joins(invitation, monkeypatch):

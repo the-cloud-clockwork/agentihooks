@@ -159,10 +159,12 @@ member = os.environ["MEMBER_ID"]
 found = auth.member(client, member)
 credentials = hive_state.credentials(client, auth.PREFIX)
 assert hive_state.read(credentials, f"ledger.{found['ledger']}") == member
-subprocess.run(
+revoked = subprocess.run(
     ["python", "-c", "import sys; from scripts.hive.cli import main; sys.exit(main(sys.argv[1:]))", "revoke", member],
-    check=True,
+    capture_output=True, text=True,
 )
+assert revoked.returncode == 1 and f"the member {member} is revoked" in revoked.stderr, revoked
+print("hive revoke: the member is revoked, and a hub without a NATS signer says it cannot end the bus login")
 assert auth.member(client, member) is None
 assert auth.members(client) == {}
 assert hive_state.read(credentials, f"ledger.{found['ledger']}") is None

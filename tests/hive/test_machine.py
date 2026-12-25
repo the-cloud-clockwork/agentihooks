@@ -204,7 +204,7 @@ def test_cli_add_passes_its_settings_and_names_the_member(admin, monkeypatch, ca
     assert calls == [
         ((admin, "root", TARGET, named, machine.Delivery(URL, "PEM")), {}),
     ]
-    assert capsys.readouterr().out == f"added {TARGET} to herdr as {named}; its hive member is ab12\n" * 2
+    assert capsys.readouterr().out == f"added {TARGET} to herdr as {named}; its hive member is ab12\n"
 
 
 def test_cli_add_refuses_a_typed_label(capsys):
@@ -249,9 +249,9 @@ def test_cli_add_help_names_every_option(monkeypatch, capsys):
     for text in (
         "SSH target herdr machine add dials, such as ssh://worker@host:2222",
         "this hive's endpoint as the machine reaches it, for hive refresh",
-        "Redis URL the machine connects to; defaults to this host's",
     ):
         assert f" {text}\n" in out
+    assert "redis" not in out.lower()
 
 
 def test_join_refuses_the_removed_url_and_code_arguments(capsys):

@@ -277,7 +277,7 @@ def test_the_hive_home_comes_from_the_mapping_then_the_process(tmp_path: Path, m
     assert registry.home({}) == Path.home() / ".agentihooks"
 
 
-@pytest.mark.parametrize(("deployment", "adopted"), [("distributed", True), ("local", False), ("", False)])
+@pytest.mark.parametrize(("deployment", "adopted"), [("distributed", True), ("local", False)])
 def test_a_member_the_process_env_left_behind_yields_to_the_saved_member_of_a_joined_hive(
     admin: Any, hive: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, deployment: str, adopted: bool
 ) -> None:

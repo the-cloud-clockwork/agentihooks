@@ -1477,7 +1477,7 @@ def test_the_remove_help_names_every_option(monkeypatch, capsys):
         "Print every step, and write nothing",
     ):
         assert f" {text}\n" in shown
-    assert " Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore\n" in (
+    assert " Drain a hive, then delete it from the store, herdr, known hosts, OpenBao and antoncore\n" in (
         cli._parser().format_help()
     )
 

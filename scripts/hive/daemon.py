@@ -51,7 +51,6 @@ HEADROOM_SECONDS = 10
 RECONNECT_ENV = "AGENTIHOOKS_HIVE_RECONNECT_SECONDS"
 RECONNECT_SECONDS = 120
 RETRY_SECONDS = (1, 2, 4, 8, 16, 30)
-# The wait client times out at BEAT_SECONDS, so a scheduled wake must land before it.
 WAKE_SLACK_S = 2
 UNIT = "agentihooks-hive.service"
 MEMBERS_ENV = "HIVE_MEMBERS"

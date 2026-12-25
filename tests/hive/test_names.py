@@ -239,7 +239,7 @@ def test_invite_without_a_label_makes_the_code_itself(
     monkeypatch.delenv("AGENTIHOOKS_NATS_SIGNER", raising=False)
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr(invite, "invite", lambda client, bao, request, url: requests.append(request) or "invited")
+    monkeypatch.setattr(invite, "invite", lambda client, bao, request: requests.append(request) or "invited")
     monkeypatch.setattr(machine.subprocess, "run", herdr())
     assert cli.main(["invite"]) == 0
     assert capsys.readouterr().out == "invited\n"

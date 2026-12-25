@@ -265,5 +265,5 @@ def test_the_hive_help_names_the_prune_command() -> None:
     helps = {choice.dest: choice.help for choice in commands._choices_actions}
 
     assert helps["prune-credentials"] == (
-        "Count, and with --apply remove, the dead records of the Redis hive credential store"
+        "Count, and with --apply remove, the dead records of the hive credential store"
     )

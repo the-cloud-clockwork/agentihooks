@@ -328,7 +328,7 @@ def test_a_renamed_hive_is_invited_again_under_its_code_and_its_own_record(
     monkeypatch.delenv("AGENTIHOOKS_NATS_SIGNER", raising=False)
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr(invite, "invite", lambda client, bao, request, url: requests.append(request) or "invited")
+    monkeypatch.setattr(invite, "invite", lambda client, bao, request: requests.append(request) or "invited")
     for label in (code, "swarm-hive-003"):
         assert cli.main(["invite", label]) == 0
     assert [(request.label, request.path) for request in requests] == [
