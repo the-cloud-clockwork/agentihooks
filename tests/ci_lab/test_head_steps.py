@@ -1,7 +1,7 @@
 """A gate grade also runs the steps its graded commit adds or writes differently, beside every step of the base."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,7 +15,18 @@ from scripts.ci_lab.units import Priority
 from scripts.dep_manifest import _git
 from tests.ci_lab.test_executors import FakeWorktrees, Recorder, folder, lease, pod_of
 from tests.ci_lab.test_executors import venv as venv
-from tests.ci_lab.test_scheduler import ACTOR, HEAD_A, Run, _commit, _no_tests, _unknown, pull_plan, unit
+from tests.ci_lab.test_scheduler import (
+    ACTOR,
+    DELIVERY,
+    HEAD_A,
+    LOCK,
+    Run,
+    _commit,
+    _no_tests,
+    _unknown,
+    pull_plan,
+    unit,
+)
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import origin as origin
 
@@ -29,7 +40,7 @@ UNSUPPLIED = {"name": "New check", "run": "python tests/new.py", "env": {"KEY": 
 BASE_STEP, CHANGED_STEP, ADDED_STEP = "lint/kept-check", "lint/kept-check@head", "lint/new-check@head"
 CATALOG = json.dumps({"lint/new-check": {"reason": "needs the network"}})
 
-Step = dict[str, object]
+Step = Mapping[str, object]
 
 
 def _workflow(*steps: Step) -> str:
@@ -45,7 +56,7 @@ def _grade(
     listed: tuple[str, ...] = (),
     extra: dict[str, str] | None = None,
 ) -> scheduler.Plan:
-    delivery = json.dumps({"lab": {"authoritative": list(listed)}})
+    delivery = json.dumps({"lab": {**DELIVERY["lab"], "authoritative": list(listed)}})
     scripts = {"tests/kept.py": "kept = 1\n", "delivery.yaml": delivery}
     base = _commit(repo, {WORKFLOW: _workflow(dict(KEPT)), **scripts})
     head = _commit(repo, {WORKFLOW: _workflow(*steps), "tests/new.py": "new = 1\n", **(extra or {})})
@@ -118,7 +129,7 @@ def test_a_step_of_the_graded_commit_is_keyed_on_its_own_text(tmp_path: Path, or
 @pytest.fixture
 def trees(tmp_path: Path) -> FakeWorktrees:
     def tree(name: str, *steps: Step, extra: dict[str, str] | None = None) -> Path:
-        files = {WORKFLOW: _workflow(*steps), ".github/input-keys.json": "{}", **(extra or {})}
+        files = {WORKFLOW: _workflow(*steps), ".github/input-keys.json": "{}", LOCK: "lock", **(extra or {})}
         return folder(tmp_path, name, files)
 
     return FakeWorktrees(
