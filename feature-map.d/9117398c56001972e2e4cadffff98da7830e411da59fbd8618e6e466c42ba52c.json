@@ -1,0 +1,17 @@
+{
+  "id": "progress-email-watch",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-mail-flood",
+  "behaviour": "When the operator's progress email is on and more than 30 minutes late, the front door master's seat gets one inbox item for that missed round telling it to send the email itself; none comes before that, twice for a round, while the email is off, once it was sent or when the swarm has ended.",
+  "seam": "scripts.swarm.email_watch.keep, scripts.swarm.email_watch.check, scripts.swarm.seat_crons.on_start, scripts.swarm.seat_crons.on_join",
+  "tests": [
+    "tests/swarm/test_email_watch.py::test_the_front_door_master_is_told_once_after_thirty_minutes",
+    "tests/swarm/test_email_watch.py::test_a_round_whose_item_the_master_closed_is_not_told_again_and_the_next_missed_round_is",
+    "tests/swarm/test_email_watch.py::test_nobody_is_told_when_the_email_was_sent",
+    "tests/swarm/test_email_watch.py::test_nobody_is_told_when_the_email_is_off_or_the_swarm_has_ended",
+    "tests/swarm/test_email_watch.py::test_an_email_never_sent_is_late_from_the_moment_it_was_turned_on",
+    "tests/swarm/test_email_watch.py::test_a_history_caught_half_written_is_read_at_the_next_check",
+    "tests/swarm/test_email_watch.py::test_a_host_keeps_one_watch_a_swarm_and_drops_it_when_none_is_wanted",
+    "tests/swarm/test_seat_crons.py::test_a_start_and_a_front_door_join_put_the_email_watch_on_the_host_that_holds_its_state"
+  ]
+}

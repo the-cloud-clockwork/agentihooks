@@ -67,6 +67,9 @@ def fake_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         seat_crons, "scheduler", lambda slug=SLUG: Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     )
+    monkeypatch.setattr(
+        seat_crons, "this_host", lambda: Scheduler(RedisStateStore(redis, "scheduler"), machine="host"), raising=False
+    )
     monkeypatch.setattr(seat_crons, "swarms", lambda: RedisStore(redis))
 
 
@@ -625,3 +628,33 @@ def test_the_slave_seat_steps_take_the_seat_crons_lock(env: Env, monkeypatch: py
     monkeypatch.setattr(seat_crons, "held", spying_held)
     getattr(seat_crons, step)(on, SLAVE_SEAT)
     assert captured == [on.name(seat_crons.LOCK)]
+
+
+def watched() -> list[str]:
+    """The email state each watch on this test's host scheduler reads."""
+    return [json.loads(view["payload"])["state"] for view in commands.entries(seat_crons.this_host(), "cron")]
+
+
+@pytest.mark.feature("progress-email-watch")
+@pytest.mark.parametrize("via", ["start", "join"])
+def test_a_start_and_a_front_door_join_put_the_email_watch_on_the_host_that_holds_its_state(
+    env: Env, monkeypatch: pytest.MonkeyPatch, via: str
+) -> None:
+    created()
+
+    def goes() -> None:
+        if via == "start":
+            assert run(SLUG, "start") == 0
+        else:
+            join(env, monkeypatch, FRONT)
+
+    goes()
+    assert watched() == []
+    state = Path.home() / ".swarm-progress-notification-email" / "repo" / "state.json"
+    state.parent.mkdir(parents=True)
+    state.write_text(json.dumps({"enabled": False, "cadence_hours": None}))
+    goes()
+    goes()
+    assert watched() == [str(state)]
+    assert run(SLUG, "stop") == 0
+    assert watched() == []
