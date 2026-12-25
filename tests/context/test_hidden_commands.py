@@ -49,7 +49,6 @@ def test_the_hidden_commands_are_read(command: str, hidden: list[list[str]]) -> 
     assert [tokens for tokens in hidden if tokens not in found] == []
 
 
-@pytest.mark.wall_clock
 @pytest.mark.feature("local-test-guard-hidden-forms")
 @pytest.mark.wall_clock
 def test_a_long_run_of_digits_before_a_redirect_reads_fast() -> None:
