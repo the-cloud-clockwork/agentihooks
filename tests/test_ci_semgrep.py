@@ -125,6 +125,15 @@ def test_the_scan_job_runs_both_strict_scans_through_one_bounded_coordinator_ste
     assert parallel.index("start own") < parallel.index("start baseline") < parallel.index("wait -n")
 
 
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
+def test_each_strict_scan_runs_on_a_runner_of_its_own_and_neither_cancels_the_other() -> None:
+    """At 11:15 UTC on 25 December both scans shared four CPUs of a slow runner in run 51772223465: the own rules
+    took 294.6 s and the scan for new findings reached its 300 s limit without a finding."""
+    scan = _jobs()["scan"]
+    assert scan["strategy"] == {"fail-fast": False, "matrix": {"scan": ["own", "baseline"]}}
+    assert scan["steps"][-1]["env"]["MODES"] == "${{ matrix.scan }}"
+
+
 @pytest.mark.feature("semgrep-scan-timeout-covers-setup")
 def test_the_scan_job_timeout_covers_the_measured_setup_and_the_scan_step_bound() -> None:
     """The slowest measured time from job start to the scan step was 261 s, in run 48958376722.

@@ -173,6 +173,35 @@ def test_both_workers_start_before_either_ends_and_both_passing_pass(repo: Path)
 
 
 @pytest.mark.feature("semgrep-strict-workers-concurrent")
+@pytest.mark.parametrize(("mode", "other"), [("own", "baseline"), ("baseline", "own")])
+def test_a_named_scan_runs_alone_and_reports_its_own_time(repo: Path, mode: str, other: str) -> None:
+    code, output = _run(repo, MODES=mode)
+    assert code == 0, output
+    assert f"{mode} worker: passed, ran from 0.0 s to " in output
+    assert f"{other} worker:" not in output
+    assert len(_calls(repo, mode)) == 1
+    assert _calls(repo, other) == []
+    assert _private_trees(repo) == []
+
+
+@pytest.mark.feature("semgrep-strict-worker-deadline")
+@pytest.mark.parametrize("mode", ["own", "baseline"])
+def test_a_named_scan_past_its_deadline_fails(repo: Path, mode: str) -> None:
+    code, output = _run(repo, MODES=mode, WORKER_SECONDS="2", **{f"FAKE_{mode.upper()}_SLEEP": "30"})
+    assert code != 0
+    assert f"{mode} worker: timed out at its 2 s deadline" in output
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+@pytest.mark.parametrize(("modes", "message"), [("", "MODES names no scan"), ("other", "MODES names no scan other")])
+def test_a_coordinator_told_to_run_no_known_scan_fails(repo: Path, modes: str, message: str) -> None:
+    code, output = _run(repo, MODES=modes)
+    assert code != 0
+    assert message in output
+    assert not (repo.parent / "fake" / "calls").exists()
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
 def test_own_scans_the_head_while_baseline_rewrites_its_private_tree(repo: Path) -> None:
     code, output = _run(repo, FAKE_BARRIER="1", FAKE_OWN_SLEEP="0.5")
     assert code == 0, output
