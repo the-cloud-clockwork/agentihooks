@@ -66,7 +66,8 @@ function phaseStatus(phase) {
 
 function phaseState(phase) {
   const { state, label } = phaseStatus(phase);
-  if (state === "done" || (state === "out_of_scope" && !phase.done)) return null;
+  const closed = state === "done" || state === "out_of_scope";
+  if (phase.done ? !phase.out_of_scope : phase.out_of_scope || closed) return null;
   return h("span", { class: "phase-state", text: label });
 }
 
