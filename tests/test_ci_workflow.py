@@ -743,9 +743,9 @@ def test_the_timeout_bound_skips_only_a_file_that_sets_its_own_timeout(tmp_path,
     assert _slowest_committed_test(skip_rearmed=False, skip_own_timeout=True) == 90.0
 
 
-def test_tests_keep_dev_pull_request_and_integration_triggers():
+def test_tests_keep_the_queue_trigger_and_start_on_no_pull_request_or_push() -> None:
     triggers = load_yaml(_ROOT / ".github/workflows/test.yml")[True]
-    assert set(triggers["pull_request"]["branches"]) in ({"dev", "main"}, {"dev"})
+    assert "pull_request" not in triggers
     assert "push" not in triggers
     assert triggers["merge_group"] == {"types": ["checks_requested"]}
 
