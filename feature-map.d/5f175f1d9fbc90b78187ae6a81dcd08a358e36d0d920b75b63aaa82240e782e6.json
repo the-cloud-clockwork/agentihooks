@@ -10,6 +10,9 @@
     "tests/swarm_ledger/test_one_agent_count.py::test_a_finished_worker_stops_counting_once_its_session_is_closed",
     "tests/swarm_ledger/test_one_agent_count.py::test_a_hive_with_no_fresh_reading_shows_its_triggered_agents_in_all_three_places",
     "tests/swarm_ledger/test_one_agent_count.py::test_the_home_total_and_its_split_count_the_sessions_outside_the_swarm",
-    "tests/hive/test_headroom.py::test_measure_names_every_open_session_and_leaves_the_count_behind_the_limit_as_it_is"
+    "tests/hive/test_headroom.py::test_measure_names_every_open_session_and_leaves_the_count_behind_the_limit_as_it_is",
+    "tests/swarm/test_one_agent_count_check.py::test_the_registered_check_passes_on_a_hive_that_names_its_sessions",
+    "tests/swarm/test_one_agent_count_check.py::test_the_check_fails_while_no_live_hive_names_its_sessions",
+    "tests/swarm/test_one_agent_count_check.py::test_the_check_fails_once_one_place_counts_on_its_own"
   ]
 }
