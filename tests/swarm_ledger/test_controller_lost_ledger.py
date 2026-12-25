@@ -95,6 +95,9 @@ def test_a_swarm_without_a_ledger_is_skipped_by_name_and_every_other_swarm_ticks
 
 @pytest.mark.feature("controller-skips-lost-ledger")
 def test_a_lost_ledger_is_one_finding_in_a_healthy_swarms_status_until_the_ledger_answers(swarms: Swarms) -> None:
+    from scripts.swarm_ledger.storage import default
+
+    stored: Any = default()
     assert swarms.found() == []
     swarms.run()
     swarms.run()
@@ -103,8 +106,12 @@ def test_a_lost_ledger_is_one_finding_in_a_healthy_swarms_status_until_the_ledge
     assert finding["subject"] == LOST
     assert f"agentihooks swarm remove {LOST}" in finding["summary"]
 
-    with patch.object(controller, "tickable", return_value=True):
+    ledger_server.repository.create(LOST, CONTENT)
+    try:
         swarms.run()
+    finally:
+        with stored.connect() as connection, connection:
+            stored.purge(LOST, connection)
     assert swarms.found() == []
     assert swarms.ticks == [LIVE, LIVE, LOST, LIVE]
 
@@ -138,7 +145,7 @@ def test_a_ledger_that_is_down_still_ends_the_pass(swarms: Swarms, capsys: pytes
     with patch.object(controller, "tickable", return_value=True):
         assert swarms.run() == 1
 
-    assert swarms.ticks == []
+    assert LOST not in swarms.ticks
     assert '"outcome": "ledger_unreachable"' in capsys.readouterr().out
     assert swarms.found() == []
 

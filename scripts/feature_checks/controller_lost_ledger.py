@@ -20,6 +20,33 @@ def _request(slug: str, path: str, payload: dict[str, Any] | None = None) -> dic
     return {"data": False if payload else {}}
 
 
+def _resource(slug: str, path: str, **options: Any) -> Any:
+    """One resource out of the ledger API's answer."""
+    return _request(slug, path)["data"]
+
+
+def _store() -> Any:
+    """A store of both swarms that keeps its values in memory."""
+    kept: dict[str, str] = {}
+
+    def key(*parts: str) -> str:
+        return ":".join(parts)
+
+    def write(name: str, value: str, **options: Any) -> None:
+        kept[name] = value
+
+    def delete(name: str) -> None:
+        kept.pop(name, None)
+
+    store: Any = MagicMock()
+    store.slugs.return_value = [LOST, LIVE]
+    store.key.side_effect = key
+    store.redis.get.side_effect = kept.get
+    store.redis.set.side_effect = write
+    store.redis.delete.side_effect = delete
+    return store
+
+
 def ticks_on() -> bool:
     """Whether one loop over both swarms names the lost one as skipped, ticks only the live one and leaves one finding
     that names the lost swarm."""
@@ -27,27 +54,20 @@ def ticks_on() -> bool:
     from scripts.swarm.controller_probes import HOST_SWARMS_ENV
     from scripts.swarm.health import missing_ledger
     from scripts.swarm.store import SwarmError
-    from scripts.swarm_ledger import ledger as transport
+    from scripts.swarm_ledger import ledger
 
-    kept: dict[str, str] = {}
     ticks: list[str] = []
-    store: Any = MagicMock()
-    store.slugs.return_value = [LOST, LIVE]
-    store.key.side_effect = lambda *parts: ":".join(parts)
-    store.redis.time.return_value = (0, 0)
-    store.redis.get.side_effect = kept.get
-    store.redis.set.side_effect = lambda key, value, **options: kept.__setitem__(key, value)
-    store.redis.delete.side_effect = lambda key: kept.pop(key, None)
+    transport: Any = ledger
     api: Any = MagicMock()
     api.client.return_value.request.side_effect = _request
-    api.resource.side_effect = lambda slug, path, **options: _request(slug, path)["data"]
+    api.resource.side_effect = _resource
     api.refusal_text.side_effect = transport.refusal_text
 
     def tick(held: Any, slug: str, *args: Any, **options: Any) -> list[str]:
         ticks.append(slug)
         return []
 
-    said = io.StringIO()
+    store, said = _store(), io.StringIO()
     with (
         redirect_stderr(said),
         patch.dict("os.environ", {HOST_SWARMS_ENV: ""}),

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("controller-skips-lost-ledger")
-@pytest.mark.parametrize("fault", ["", "read as a refusal", "ends the pass", "no finding"])
+@pytest.mark.parametrize("fault", ["", "read as a refusal", "ends the pass", "no name", "no finding"])
 def test_the_lost_ledger_check_needs_the_skip_the_other_tick_and_the_finding(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -21,6 +21,8 @@ def test_the_lost_ledger_check_needs_the_skip_the_other_tick_and_the_finding(
         monkeypatch.setattr(ledger_client, "ledger_missing", lambda exc: False)
     elif fault == "ends the pass":
         monkeypatch.setattr(controller, "tickable", unreachable)
+    elif fault == "no name":
+        monkeypatch.setattr(controller, "print", lambda *args, **kwargs: None, raising=False)
     elif fault == "no finding":
         monkeypatch.setattr(missing_ledger, "note", lambda *args: None)
 
