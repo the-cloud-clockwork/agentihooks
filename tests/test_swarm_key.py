@@ -95,6 +95,8 @@ def test_a_field_of_a_key_without_fields_is_refused(client: Any, capsys: pytest.
         f"{ROOT}:state:hive-credentials:current",
         f"{RIG}:agent-token:engineer@a1b2c3-0001",
         f"{ROOT}:github_secret",
+        f"{RIG}:apitoken",
+        "api_key",
     ],
 )
 def test_a_key_named_for_a_login_is_refused_before_the_store_is_asked(
@@ -133,10 +135,12 @@ def test_what_a_private_name_holds_is_hidden_and_the_rest_is_shown(
 ) -> None:
     client.set(f"{RIG}:tick-lock", '{"token": "ab12", "pid": 7, "tokens": 40}')
     client.hset(f"{RIG}:launch", mapping={"accessToken": "ab12", "env": '{"credentials": {"value": "ab12"}}'})
+    client.hset(f"{RIG}:launch", "Authorization", "Bearer ab12")
     assert json.loads(answer(capsys, f"{RIG}:tick-lock")[1]) == {"token": "[hidden]", "pid": 7, "tokens": 40}
     assert json.loads(answer(capsys, f"{RIG}:launch")[1]) == {
         "accessToken": "[hidden]",
         "env": {"credentials": "[hidden]"},
+        "Authorization": "[hidden]",
     }
     assert answer(capsys, f"{RIG}:launch", "accessToken") == (0, "[hidden]\n", "")
 
