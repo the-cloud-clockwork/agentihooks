@@ -57,6 +57,7 @@ from scripts.feature_checks import (
     server_reload,
     sidecar_guard,
     slave_seat_mail,
+    urgent_fresh_wait,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -1094,6 +1095,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "unloaded-repo-fix-closes": _unloaded_repo_fix,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
+    "urgent-fresh-wait-named": urgent_fresh_wait.named,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
