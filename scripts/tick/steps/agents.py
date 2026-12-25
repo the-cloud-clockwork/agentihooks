@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any, cast
 
-from scripts.swarm import agent_reads, operator_grace, seat_heads, seat_launch, waits
+from scripts.swarm import agent_reads, operator_grace, seat_heads, waits
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
@@ -368,6 +368,8 @@ def _missing(judging: _Reaping, agent: AgentRecord) -> list[str]:
     """Keep the lease of a local agent with no live process while its recovery is pending, or count it lost past the
     startup grace once its recovery, read again, is still not pending. One whose detached launch still reserves its
     seat is not lost, however long that launch takes."""
+    from scripts.swarm import seat_launch
+
     slug, store, now_ms = judging.slug, judging.store, judging.now_ms
     grace = now_ms - max(agent.started_at, agent.launched_at) <= tick.STARTUP_GRACE_MS
     pending = tick.resume.recovery_pending(store, slug, agent)
