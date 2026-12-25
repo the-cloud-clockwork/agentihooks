@@ -11,6 +11,7 @@ from typing import Any
 
 import nats
 import pytest
+from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext, api
 
 from hooks.memory import archive
@@ -412,6 +413,54 @@ def test_a_stream_made_anew_during_the_copy_is_refused(
     monkeypatch.setattr(JetStreamContext, "get_msg", remaking)
     with pytest.raises(backup.Refused, match=f"{EVENTS} went back while it was copied"):
         backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_read_the_server_answers_too_late_is_asked_again(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = JetStreamContext.get_msg
+    calls = 0
+
+    async def slow(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        nonlocal calls
+        calls += 1
+        if calls % 2:
+            raise NatsTimeout
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", slow)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    assert _manifest(store, set_id)["streams"][EVENTS]["messages"] == 4
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_server_that_never_answers_a_read_ends_the_copy(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+
+    async def silent(*_: object, **__: object) -> None:
+        nonlocal calls
+        calls += 1
+        raise NatsTimeout
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", silent)
+    with pytest.raises(TimeoutError):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    assert calls == backup_jetstream.TRIES
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_each_step_is_told_with_its_stream_before_it_starts(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    told: list[str] = []
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS], told.append)
+    assert told == [f"reading {EVENTS}", f"storing 4 messages of {EVENTS}"]
+    told.clear()
+    backup_jetstream.drill(store, set_id, backup_jetstream.Server(target), tell=told.append)
+    assert told == [f"restoring {EVENTS}", f"comparing {EVENTS}"]
 
 
 @pytest.mark.feature("bus-backup-off-workstation")

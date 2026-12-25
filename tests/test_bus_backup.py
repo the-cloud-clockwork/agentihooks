@@ -7,10 +7,13 @@ import os
 import secrets
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import nats
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
+from nats.errors import TimeoutError as NatsTimeout
+from nats.js import JetStreamContext, api
 
 from hooks.memory import archive
 from scripts import bus_backup
@@ -238,6 +241,28 @@ def test_an_unforeseen_error_still_ends_with_the_failed_line(
 ) -> None:
     monkeypatch.setattr(bus_backup.backup_jetstream, "drill", lambda *_: {}[PAYLOAD])
     assert _failed(capsys, "run") == "FAILED: KeyError"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_failed_run_names_the_step_and_the_stream_it_was_in(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = JetStreamContext.get_msg
+
+    async def silent_on_names(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        if stream == "KV_names":
+            raise NatsTimeout
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", silent_on_names)
+    assert bus_backup.main(["run"]) == 1
+    shown = capsys.readouterr()
+    assert shown.out.splitlines() == ["FAILED: TimeoutError"]
+    assert shown.err.splitlines() == [
+        "reading AGENTIHOOKS-INBOX",
+        "storing 1 messages of AGENTIHOOKS-INBOX",
+        "reading KV_names",
+    ]
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
