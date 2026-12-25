@@ -12358,32 +12358,6 @@
       ]
     },
     {
-      "id": "launch-hotfix-promotion",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-stall-hotfix-route",
-      "behaviour": "A dev push of a pull request labelled launch hotfix when it entered the merge queue, whose own Gate \u2014 Required passed on its head promotes once the unit suite passes, even when unrelated promotion checks are red, and the red run still files its fixer tasks; an unlabelled pull request, a pull request whose own grade did not pass or a red unit suite never takes the route.",
-      "seam": "the Tests workflow launch-hotfix job through scripts.ci_launch_hotfix, the promote job condition, and promotion_watch.refresh",
-      "tests": [
-        "tests/contracts/promotion/test_workflow.py::test_a_launch_hotfix_promotes_past_a_red_promotion_dependency_in_hotfix_mode",
-        "tests/contracts/promotion/test_workflow.py::test_the_launch_hotfix_grade_reads_only_the_unit_suite_on_dev_pushes",
-        "tests/swarm/test_promotion_watch.py::test_a_launch_hotfix_promoted_past_a_red_check_still_files_its_fixer_and_closes_nothing",
-        "tests/test_ci_launch_hotfix.py::test_a_labelled_merged_pull_with_a_green_head_and_unit_suite_promotes",
-        "tests/test_ci_launch_hotfix.py::test_a_labelled_pull_whose_own_grade_did_not_pass_never_promotes",
-        "tests/test_ci_launch_hotfix.py::test_a_pull_without_the_merged_launch_hotfix_label_never_promotes",
-        "tests/test_ci_launch_hotfix.py::test_a_red_unit_suite_never_promotes_a_labelled_pull",
-        "tests/test_ci_launch_hotfix.py::test_a_rerun_shard_never_turns_a_red_unit_suite_green",
-        "tests/test_ci_launch_hotfix.py::test_a_red_unit_suite_skips_the_label_read",
-        "tests/test_ci_launch_hotfix.py::test_an_unreadable_label_falls_back_to_the_full_grade",
-        "tests/test_ci_launch_hotfix.py::test_missing_needs_never_promote",
-        "tests/test_ci_launch_hotfix.py::test_a_label_absent_when_the_pull_entered_the_queue_never_promotes",
-        "tests/test_ci_launch_hotfix.py::test_the_label_on_the_last_queue_entry_counts_after_an_earlier_unlabelled_entry",
-        "tests/test_ci_launch_hotfix.py::test_the_grade_requires_both_the_repository_and_the_commit",
-        "tests/test_ci_launch_hotfix.py::test_the_grade_help_describes_the_route",
-        "tests/test_ci_launch_hotfix.py::test_only_the_launch_hotfix_label_decides_the_queue_entry",
-        "tests/test_ci_launch_hotfix.py::test_a_pull_without_labels_reads_as_unlabelled"
-      ]
-    },
-    {
       "id": "promotion-covering-task-holds-cause",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-promo-watch-master-fixer-held",
@@ -19139,14 +19113,9 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-deletions-after-release"
     },
     {
-      "id": "lab-manifest-compaction",
-      "reason": "The command only moved test batch manifests out of an old lab Redis; the lab keeps its state in NATS records, which never held one.",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
-    },
-    {
-      "id": "lab-scheduler-load-reads",
-      "reason": "It held how a load reads the pending jobs of a plain Redis, which the lab no longer has; lab-load-reads-changes holds the read on records.",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
+      "id": "launch-hotfix-promotion",
+      "reason": "The route opened only for a pull request with its own green Tests run and a place in the merge queue. The operator ended pull requests and the queue for dev on 22 December 2026, and the front door ordered the dead route deleted on 25 December 2026.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier"
     }
   ]
 }

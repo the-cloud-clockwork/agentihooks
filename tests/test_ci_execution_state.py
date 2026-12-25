@@ -29,7 +29,6 @@ PRODUCERS = {
     "mutation-replay.yml/plan": ("shards",),
     "proofs.yml/tests-plan": ("matrix", "paths"),
     "test.yml/reuse": ("reused", "run", "attempt", "grader"),
-    "test.yml/launch-hotfix": ("promote",),
     "test.yml/kind-due": ("due",),
     "test.yml/lab-authority": ("authoritative",),
     "test.yml/lab-verdict": (
