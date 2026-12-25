@@ -4,10 +4,13 @@ record is never taken for a new one, and a store that fails only costs a trace."
 import dataclasses
 import gzip
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -113,6 +116,7 @@ class Lab:
     jobs: queue.Queue
     url: str
     made: int = 0
+    files: tuple[str, ...] = (plant.TEST,)
 
     @property
     def traces(self) -> int:
@@ -120,11 +124,11 @@ class Lab:
         return len(marks.read_text()) if marks.exists() else 0
 
     def lease(self, kind: str) -> worker.Lease:
-        members = tuple(f"{FUNCTION}__mutmut_{index}" for index in (1, 2)) if kind == "mutant" else (plant.TEST,)
+        members = tuple(f"{FUNCTION}__mutmut_{index}" for index in (1, 2)) if kind == "mutant" else self.files
         self.made += 1
         self.jobs.enqueue([Unit(kind, f"k{self.made}", members)], "h1", {}, "b1", "g1")
         [lease] = worker.Client(self.url).lease("w", 64, frozenset(), 0, MEMORY, MEMORY)
-        return dataclasses.replace(lease, unit=Unit(kind, lease.unit.key, members, json.dumps([plant.TEST])))
+        return dataclasses.replace(lease, unit=Unit(kind, lease.unit.key, members, json.dumps(self.files)))
 
     def grade(self, name: str, kind: str = "stats", url: str = "") -> tuple[str, dict[str, Any]]:
         """Run a unit on a worker with its own trees and stats folder, reached over the lease API at url."""
@@ -316,6 +320,82 @@ def test_a_failing_trace_stays_red_and_stores_nothing(lab: Lab) -> None:
     assert lab.bucket.bodies == {}
 
 
+MANY = 60
+ENDING = """import os
+import time
+from pathlib import Path
+
+from scripts.mutation_self_plant_sample import fee
+
+ROOT = Path({root!r})
+
+
+def test_fee():
+    with (ROOT / "traced").open("a") as traced:
+        traced.write({name!r} + "\\n")
+    assert fee(3, 2) == 7
+
+
+def test_end():
+    fault = (ROOT / "fault").read_text() if {last} and (ROOT / "fault").exists() else ""
+    if fault == "stopped":
+        (ROOT / "hanging").touch()
+        time.sleep(60)
+    if fault == "crashed":
+        os._exit(3)
+    assert not fault
+"""
+
+
+class Stoppable(Direct):
+    """A sandbox that stops the runner's whole process group once a test hangs, as the unit limit does."""
+
+    def run(self, argv: list[str], timeout: float) -> Outcome:
+        log, hanging = self.root / "log.txt", self.root.parents[1] / "hanging"
+        with log.open("ab") as output:
+            runner = subprocess.Popen(
+                [sys.executable, *argv[1:]], cwd=self.cwd, stdout=output, stderr=output, start_new_session=True
+            )
+        until = time.monotonic() + 100
+        while runner.poll() is None and not hanging.exists() and time.monotonic() < until:
+            time.sleep(0.05)
+        code = runner.poll()
+        if code is None:
+            os.killpg(runner.pid, signal.SIGKILL)
+            runner.wait()
+        return Outcome(code, log)
+
+
+@pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
+@pytest.mark.parametrize("fault", ["stopped", "failed", "crashed"])
+def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    monkeypatch.setattr(executors, "Sandbox", Stoppable)
+    lab.files = tuple(f"tests/test_many_{index:02}.py" for index in range(MANY))
+    for name in lab.files:
+        source = ENDING.format(root=str(lab.root), name=name, last=name == lab.files[-1])
+        (lab.head / name).write_text(source)
+    committed(lab.head, "many")
+    traced = lab.root / "traced"
+    (lab.root / "fault").write_text(fault)
+
+    assert lab.grade("one")[0] == FAILED
+    assert traced.read_text().split() == list(lab.files)
+    stored = len(lab.bucket.bodies)
+    assert MANY / 2 <= stored < MANY
+
+    (lab.root / "fault").unlink()
+    (lab.root / "hanging").unlink(missing_ok=True)
+    traced.unlink()
+    outcome, report = lab.grade("two")
+
+    assert outcome == PASSED
+    assert traced.read_text().split() == list(lab.files[stored:])
+    assert reached(report) == {f"{name}::test_fee" for name in lab.files}
+    assert len(lab.bucket.bodies) == MANY
+
+
 @pytest.mark.feature("lab-stats-shared-between-workers")
 def test_the_lab_stores_a_record_under_a_path_no_reindex_reads(lab: Lab) -> None:
     lab.grade("one")
@@ -371,3 +451,21 @@ def test_the_registered_check_fails_once_the_workers_do_not_share(monkeypatch: p
         passed = False
     assert passed is not bool(fault)
     assert fresh_proof.CHECKS["lab-shared-stats"] is lab_shared_stats.taken
+
+
+@pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
+@pytest.mark.parametrize("fault", ["", "one trace", "nothing stored"])
+def test_the_registered_check_fails_once_a_stopped_trace_leaves_nothing(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.ci_mutation import stats_cache
+    from scripts.feature_checks import lab_shared_stats
+    from scripts.swarm import fresh_proof
+
+    whole = stats_cache.collect_cached_stats
+    if fault == "one trace":
+        monkeypatch.setattr(stats_cache, "collect_cached_stats", lambda *args: whole(*args[:6]))
+    if fault == "nothing stored":
+        monkeypatch.setattr(shared_stats.Shared, "publish", lambda *_: None)
+    assert lab_shared_stats.kept_when_stopped() is not bool(fault)
+    assert fresh_proof.CHECKS["lab-stopped-trace-shared"] is lab_shared_stats.kept_when_stopped
