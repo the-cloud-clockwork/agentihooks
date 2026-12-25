@@ -22,6 +22,10 @@ and unrecognized document IDs. For a skill nobody ships, see [Missing skills](#m
 in a scratch bundle to discover the IDs before choosing a start set. Remove the key throughout the chain to return to
 the inline layout.
 
+The skills an overlay ships in its own `.claude/skills` folder are listed too, without being named: an overlay is a
+profile the chain allows under `allowedOverlays`, or one of `kind: overlay` with `wears`. Do not name such a skill in
+the profile: a render without the overlay would refuse it. An overlay's skills never turn disclosure on by themselves.
+
 ## Missing skills
 
 A skill named in `skills` can disappear when the package, a bundle or a plugin stops shipping it. What happens next
@@ -52,8 +56,8 @@ The index states the read command and home once at the top. Each row gives the I
 the front matter or first heading. The persona lists slash commands separately when they are Claude-only:
 Codex skips aliases without front matter and those that share a skill name.
 
-The renderer copies each skill named in `skills` whole into `skills/<name>/`, with its scripts, inner links and
-execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
+The renderer copies each listed skill, named in `skills` or shipped by an overlay, whole into `skills/<name>/`, with its
+scripts, inner links and execute bits, and copies the remaining skill folders to `doctrine/skills/`. The home's stamp holds a digest of each
 folder: a changed, missing or extra file makes the next launch render the home anew. A `__pycache__` folder does not
 count. A script of a skill must find its files inside its own folder. Each deferred skill keeps a folder `skills/<name>/` in the home that links every entry of
 its copy except `SKILL.md`: a path through the home's skills folder, such as
