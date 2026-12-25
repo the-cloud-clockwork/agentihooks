@@ -175,7 +175,7 @@ def start_mutation(repository: str, base: str, head: str) -> str:
     run covered: it starts from the last run's head when that is older than the gate's base."""
     query = f"branch={BRANCH}&event=workflow_dispatch&per_page={CANDIDATES}"
     listed = _api(f"repos/{repository}/actions/workflows/{PROOFS}/runs?{query}")["workflow_runs"]
-    runs = [(run, named) for run in listed if (named := MUTATED.fullmatch(str(run.get("display_title") or "")))]
+    runs = [(run, named) for run in listed if (named := MUTATED.fullmatch(run["display_title"]))]
     for run, named in runs:
         if run["status"] != "completed":
             return f"The mutation run of {named[1]} is not finished; the next one covers {head}"
@@ -208,13 +208,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repository", default=os.environ.get("GITHUB_REPOSITORY", ""))
     parser.add_argument("--head", required=True)
     parser.add_argument("--before", default="")
-    parser.add_argument("--base", default="")
     args = parser.parse_args(argv)
     if args.action == "start":
         print(start(args.repository, args.head))
         return 0
     if args.action == "start-mutation":
-        print(start_mutation(args.repository, args.base, args.head))
+        print(start_mutation(args.repository, args.before, args.head))
         return 0
     if args.action == "publish":
         name, value = "publish", str(publishes(args.repository, args.head)).lower()
