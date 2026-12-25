@@ -1,0 +1,19 @@
+{
+  "id": "local-test-guard-hidden-forms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-local-test-guard-hidden-forms",
+  "behaviour": "The local test guard refuses a test runner behind eval, behind xargs, in a variable the same command sets to literal text, as echo or printf text piped into a shell, behind coverage run and on a line continued with a backslash. A command that only looks like one of these passes: a runner named as an argument or in a message, a shell fed from a download, a variable or an eval whose text the command does not spell out.",
+  "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload",
+  "tests": [
+    "tests/context/test_local_test_guard.py::test_a_run_behind_a_hidden_form_is_blocked",
+    "tests/context/test_local_test_guard.py::test_a_command_that_looks_like_a_hidden_run_passes",
+    "tests/context/test_hidden_test_runs_check.py::test_the_registered_check_passes_also_where_local_runs_are_allowed",
+    "tests/context/test_hidden_test_runs_check.py::test_the_check_fails_once_every_command_is_refused",
+    "tests/context/test_hidden_test_runs_check.py::test_the_check_fails_once_a_hidden_run_passes",
+    "tests/context/test_hidden_commands.py::test_a_command_that_hides_nothing_readable_keeps_its_plain_reading",
+    "tests/context/test_hidden_commands.py::test_a_command_the_parser_cannot_read_still_raises",
+    "tests/context/test_hidden_commands.py::test_a_hidden_command_keeps_the_folder_it_runs_in",
+    "tests/context/test_hidden_commands.py::test_the_hidden_commands_are_read",
+    "tests/context/test_hidden_commands.py::test_a_text_that_is_not_run_reveals_no_command"
+  ]
+}

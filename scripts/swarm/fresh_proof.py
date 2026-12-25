@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    backend_master_attach,
     browser_build,
     bundle_digests,
     bundle_rules_guard,
@@ -45,6 +46,7 @@ from scripts.feature_checks import (
     gate_stored_first,
     google_secret_skipped,
     held_comment_author,
+    hidden_test_runs,
     hive_compare_refusal,
     hive_fix_close,
     hive_pod_order,
@@ -101,6 +103,7 @@ from scripts.feature_checks import (
     seat_mail_stores,
     seat_timer_moves,
     server_reload,
+    session_cron_refused,
     shell_script_trigger,
     sidecar_guard,
     slave_seat_mail,
@@ -1025,6 +1028,7 @@ def _lab_load_reads_changes() -> bool:
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
+    "backend-master-attach": backend_master_attach.attached,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "browser-build-environment": browser_build.judged,
@@ -1186,6 +1190,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quiet-dev-chart": quiet_dev_chart.published_once,
     "quota-late-look-up": late_look_up.quick,
     "quoted-message-text": quoted_message_text.read_as_text,
+    "hidden-test-runs": hidden_test_runs.refused,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
@@ -1219,6 +1224,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "seat-timer-moves": seat_timer_moves.moved,
     "seat-feed-asks-once": seat_feed_round.once,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
+    "session-cron-refused": session_cron_refused.refused,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "shell-script-trigger": shell_script_trigger.named,
     "sidecar-size-guard": sidecar_guard.held,

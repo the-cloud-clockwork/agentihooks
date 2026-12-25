@@ -6,7 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hooks.context.shell_commands import located
+from hooks.context.hidden_commands import revealed
 
 ALLOW_LOCAL_TEST_RUN_ENV = "AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN"
 _FALSE = "false"
@@ -332,7 +332,7 @@ def check_local_tests(payload: dict[str, Any]) -> None:
         written, cwd = _heredoc_scripts(command), payload.get("cwd") or os.getcwd()
         runs_tests = any(
             _test_command(tokens) or _script_runs_tests(tokens, folders, written, cwd)
-            for tokens, folders in located(command)
+            for tokens, folders in revealed(command)
         )
     except ValueError:
         raise BlockAction(_DENY) from None

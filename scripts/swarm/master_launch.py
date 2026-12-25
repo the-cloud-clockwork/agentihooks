@@ -278,15 +278,16 @@ def _free_seat(store, slug, live):
     )
 
 
-def _beside(store, slug, runtime, at, live):
+def _beside(store: RedisStore, slug: str, runtime: Any, at: int, live: set[str]) -> Launched:
     """A new master next to a live front door takes the lowest free master seat, so its seat and title are its own."""
     config = store.ensure_code(slug)
     index = _free_seat(store, slug, live)
     seat_name = master_seats.seat(index)
     seats = max(master_seats.MasterSeats(store.redis).count(slug), index)
 
-    def prepare(record):
-        task = {"id": seat_name, "handoff": store.handoff(slug, seat_name), "masters": seats}
+    def prepare(record: AgentRecord) -> dict[str, Any]:
+        transfer = transfers.attach(store, slug, record, seat=record.seat)
+        task = {"id": seat_name, "handoff": store.handoff(slug, seat_name), "masters": seats, "transfer": transfer}
         return _filled(primed(store, slug, record.seat, task), config)
 
     try:

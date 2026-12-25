@@ -2256,8 +2256,11 @@ def review_keyword_guard(bundle: Path, rule: str = "keyword") -> Path:
     guard.parent.mkdir(parents=True, exist_ok=True)
     guard.write_text(
         "import json, sys\n"
-        "command = json.load(sys.stdin)['tool_input']['command']\n"
-        "keyword = '[READY-FOR-REWORK]' in command\n"
+        "from pathlib import Path\n"
+        "payload = json.load(sys.stdin)\n"
+        "command = payload['tool_input']['command']\n"
+        "files = [path.read_text() for path in Path(payload['cwd']).glob('*.graphql') if path.name in command]\n"
+        "keyword = '[READY-FOR-REWORK]' in command + ''.join(files)\n"
         f"sys.exit(2 if {rule} else 0)\n"
     )
     return guard
@@ -2270,6 +2273,9 @@ def review_keyword_guard(bundle: Path, rule: str = "keyword") -> Path:
         ("keyword", True),
         ("keyword and 'graphql' in command", False),
         ("keyword and 'graphql' not in command", False),
+        ("keyword and chr(92) not in command", False),
+        ("keyword and not files", False),
+        ("keyword and 'Q=' not in command", False),
         ("True", False),
         ("missing", False),
     ],

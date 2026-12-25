@@ -738,6 +738,28 @@ def test_a_new_master_beside_a_live_front_door_reads_its_own_seat_handoff_and_la
     assert store.redis.hget(store.key("sw", "launch-assignments"), "master-3") is None
 
 
+@pytest.mark.feature("backend-master-transfer")
+def test_a_new_master_beside_a_live_front_door_confirms_the_handoff_left_in_its_seat(
+    up: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, _, rt = up
+    live = AgentRecord("master@a1b2c3-0005", MASTER, MASTER, harness="claude", seat="master@sw", started_at=5)
+    store.put_agent("sw", live)
+    rt.live.add(live.name)
+    counted(store, 2)
+    gone = [AgentRecord("master@a1b2c3-0004", MASTER, task, seat=f"{task}@sw") for task in (MASTER, "master-2")]
+    left = [transfers.record(store, "sw", agent, "recycle", "## Next\n- Go on.\n", 5) for agent in gone]
+    answers(monkeypatch)
+    assert run("sw", "master", "up", "--new") == 0
+    launched = printed(capsys)
+    [(_, task)] = rt.masters
+    occupant = next(agent for agent in store.agents("sw") if agent.name == launched["master"])
+    confirmed = transfers.confirm(store, "sw", left[1]["id"], occupant, "Go on.", 9)
+    assert task["transfer"]["id"] == left[1]["id"]
+    assert (confirmed["successor"], confirmed["continuity"]["state"]) == (occupant.name, "confirmed")
+    assert transfers.get(store, "sw", left[0]["id"]) == left[0]
+
+
 def test_a_finished_front_door_still_running_keeps_its_seat(up, monkeypatch, capsys):
     store, _, rt = up
     live = AgentRecord("master@a1b2c3-0005", MASTER, MASTER, state="finished", seat="master@sw", started_at=5)

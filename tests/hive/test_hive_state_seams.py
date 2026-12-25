@@ -349,6 +349,22 @@ def test_a_refused_mint_forgets_every_record_it_wrote(
     assert hive_state.index(client) == []
 
 
+def test_a_mint_refused_again_while_it_forgets_reports_the_first_refusal(
+    on_redis: None, client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refusals = iter(["no", "still no"])
+
+    def refuse(*_: object) -> None:
+        raise StateConflict(next(refusals))
+
+    monkeypatch.setattr(hive_state, "indexed", refuse)
+
+    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(no\)$"):
+        auth.mint(client, "laptop")
+
+    assert next(refusals, None) is None
+
+
 def test_a_refresh_that_loses_its_member_midway_leaves_it_unindexed(on_redis, client, monkeypatch):
     grant = auth.mint(client, "laptop")
     owners = iter([grant["id"], None])

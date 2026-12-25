@@ -115,7 +115,7 @@ def open_home(browser: Any) -> Iterator[Callable[..., Home]]:
 @pytest.mark.browser
 def test_a_home_row_shows_the_check_and_how_long_the_ledger_still_stays(open_home: Callable[..., Home]) -> None:
     home = open_home()
-    shown = {"test": "archive in 5 h", "last": "archive in 41 min", "work": "stays: active", "rest": "archive in 22 d"}
+    shown = {"test": "archive in 5 h", "last": "archive in 41 min", "work": "", "rest": "archive in 22 d"}
     for slug, text in shown.items():
         expect(home.row(slug).locator(".leaves")).to_have_text(text, use_inner_text=True)
         expect(home.check(slug)).to_be_checked(checked=slug in ("work", "rest"))
@@ -133,7 +133,7 @@ def test_the_archive_lists_since_when_when_it_leaves_and_both_ways_out(open_home
     since = home.page.evaluate("(at) => new Date(at).toLocaleDateString('sv')", NOW_MS - DAY)
     expect(home.row("old").locator(".deleted")).to_have_text(since)
     expect(home.row("old").locator(".leaves")).to_have_text("to the bin in 6 d", use_inner_text=True)
-    expect(home.row("kept").locator(".leaves")).to_have_text("stays: active", use_inner_text=True)
+    expect(home.row("kept").locator(".leaves")).to_have_text("", use_inner_text=True)
     expect(home.page.locator("#life-rule")).to_have_count(0)
     home.page.get_by_role("button", name="Restore Ledger old to HOME", exact=True).click()
     expect(home.page.get_by_role("status")).to_contain_text("restored to HOME")
@@ -191,7 +191,7 @@ def test_the_keyboard_sets_and_clears_the_check_and_keeps_its_place(open_home: C
     home = open_home()
     home.check("test").focus()
     home.page.keyboard.press("Space")
-    expect(home.row("test").locator(".leaves")).to_have_text("stays: active", use_inner_text=True)
+    expect(home.row("test").locator(".leaves")).to_have_text("", use_inner_text=True)
     expect(home.check("test")).to_be_checked()
     expect(home.check("test")).to_be_focused()
     home.page.keyboard.press("Space")
@@ -293,8 +293,7 @@ def test_a_phone_shows_every_row_whole_with_controls_a_finger_can_hit(
         "(els) => els.map((el) => el.getBoundingClientRect().height)"
     )
     assert sizes and min(sizes) >= 44
-    if view != "bin":
-        expect(page.locator(".life-state").first).to_be_visible()
+    expect(page.locator(".life-state")).to_have_count(0)
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
     last, nav = page.locator("li.row").last.bounding_box(), page.locator(".fabs").bounding_box()
     assert last and nav
@@ -380,7 +379,7 @@ def test_the_swarm_tab_sets_the_check_and_reads_the_new_state(open_life: Callabl
     expect(page.tab.locator("#life-rule")).to_have_count(0)
     check.focus()
     page.tab.keyboard.press("Space")
-    expect(leaves).to_have_text("stays: active")
+    expect(leaves).to_have_text("")
     expect(check).to_be_checked()
     expect(check).to_be_focused()
     check.click()
@@ -405,7 +404,7 @@ def test_the_swarm_tab_puts_a_refused_check_back_and_says_why(open_life: Callabl
     page.fails = False
     page.tab.locator("#life-active").click()
     expect(page.tab.locator("#swarm-note")).to_be_empty()
-    expect(page.tab.locator("#life-when")).to_have_text("stays: active")
+    expect(page.tab.locator("#life-when")).to_have_text("")
 
 
 @pytest.mark.browser
@@ -420,7 +419,7 @@ def test_the_swarm_tab_names_an_unreachable_server(open_life: Callable[..., Life
     ("life", "leaves", "enabled"),
     [
         (life_of("archive", False, NOW_MS + 6 * DAY), "to the bin in 6 d", True),
-        (life_of("archive", True), "stays: active", True),
+        (life_of("archive", True), "", True),
         (life_of("trash", False, NOW_MS + 29 * DAY), "deleted in 29 d", False),
     ],
 )
@@ -434,6 +433,21 @@ def test_the_swarm_tab_of_a_ledger_away_from_home_says_where_it_is(
     expect(page.tab.locator("#life-active")).to_be_enabled(enabled=enabled)
 
 
+@pytest.mark.feature("ledger-layers-page")
+@pytest.mark.browser
+def test_a_checked_box_with_no_leaving_time_shows_nothing_beside_it(
+    open_home: Callable[..., Home], open_life: Callable[..., LifePage]
+) -> None:
+    home_leaves = open_home().row("work").locator(".leaves")
+    archive_leaves = open_home("archive").row("kept").locator(".leaves")
+    for leaves in (home_leaves, archive_leaves):
+        expect(leaves).to_be_hidden()
+        expect(leaves).to_have_text("", use_inner_text=True)
+    when = open_life(life_of(active=True, leaves_at=None)).tab.locator("#life-when")
+    expect(when).to_be_hidden()
+    expect(when).to_have_text("")
+
+
 @pytest.mark.browser
 def test_the_swarm_tab_reads_the_state_again_every_minute(browser: Any) -> None:
     page = LifePage(browser, life_of(leaves_at=NOW_MS + 5 * HOUR), clock=True)
@@ -441,7 +455,7 @@ def test_the_swarm_tab_reads_the_state_again_every_minute(browser: Any) -> None:
         expect(page.tab.locator("#life-when")).to_have_text("archive in 5 h")
         page.life = life_of(active=True)
         page.tab.clock.run_for(60_500)
-        expect(page.tab.locator("#life-when")).to_have_text("stays: active")
+        expect(page.tab.locator("#life-when")).to_have_text("")
         assert page.errors == []
     finally:
         page.context.close()
