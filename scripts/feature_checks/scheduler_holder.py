@@ -16,8 +16,6 @@ def named() -> bool:
 
     now = time.time()
     store: Any = cast(Any, stores).connect()
-    rows = [
-        (on.seat, held_by(cast(seat_crons.Documented, on).document(), now)) for on in seat_crons.documents(store)
-    ]
+    rows = [(on.seat, held_by(cast(seat_crons.Documented, on).document(), now)) for on in seat_crons.documents(store)]
     judged = [(seat, row) for seat, row in rows if row.get("at", row.get("until", 0)) > now - RECENT_S]
     return bool(judged) and all(row["machine"] and row["seat"] == seat for seat, row in judged)
