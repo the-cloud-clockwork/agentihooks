@@ -4,7 +4,11 @@ commands that read it once. The commands are only read by the guard, never run."
 import os
 from unittest import mock
 
-ENGINEER = {"AGENTIHOOKS_SWARM": "probe", "AGENTIHOOKS_AGENT_NAME": "engineer@abc123-0001", "AGENTIHOOKS_SWARM_TASK": ""}
+ENGINEER = {
+    "AGENTIHOOKS_SWARM": "probe",
+    "AGENTIHOOKS_AGENT_NAME": "engineer@abc123-0001",
+    "AGENTIHOOKS_SWARM_TASK": "",
+}
 REFUSED = (
     "for i in $(seq 1 60); do gh pr checks 7; sleep 30; done",
     "for i in 1 2 3; do o=''; for r in 7 8; do o=\"$o $(gh run view $r --json status)\"; done; sleep 20; done",
