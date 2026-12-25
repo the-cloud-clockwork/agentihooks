@@ -87,6 +87,8 @@ class HubRunner:
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
+        self._own_loop = threading.Event(), threading.Event()
+        self._own_loop[1].set()
         self._detached_served: dict[str, list[str]] = {}
         self._served_lock = threading.Lock()
         self._versions = bus.state(VERSIONS)
@@ -111,16 +113,35 @@ class HubRunner:
     def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:
         if not self._looped:
             return self._round(self._main, batch, timeout_ms)
-        ended = threading.Event()
+        ended, gone = self._own_loop = threading.Event(), threading.Event()
         served: dict[str, list[str]] = {}
-        loop = threading.Thread(target=self._serve, args=(ended, served, batch, timeout_ms))
-        loop.start()
+        loop = threading.Thread(target=self._serve_own, args=(ended, gone, served, batch, timeout_ms), daemon=True)
         try:
+            loop.start()
             passes = self._round(self._main, batch, timeout_ms)
-        finally:
             ended.set()
             loop.join()
+        finally:
+            ended.set()
         return {**passes, **served}
+
+    def _serve_own(
+        self,
+        ended: threading.Event,
+        gone: threading.Event,
+        served: dict[str, list[str]],
+        batch: int,
+        timeout_ms: int,
+    ) -> None:
+        """Serve the own loop reactors for one pass and say when the loop is gone, which an interrupted join cannot
+        tell. A loop that outlived the stop gives its leases back itself."""
+        try:
+            self._serve(ended, served, batch, timeout_ms)
+        finally:
+            gone.set()
+            if self.stopped.is_set():
+                for reactor in self._looped:
+                    self._give_back(reactor.name)
 
     def _start_detached(self, batch: int, timeout_ms: int) -> None:
         for reactor in self._detached:
@@ -229,15 +250,20 @@ class HubRunner:
     def stop(self) -> None:
         """Stop the hub and release its singleton leases. Each detached loop gives its own back as it ends; one still
         running after a bounded join keeps its lease, which expires on its own instead of letting another replica run
-        beside it."""
+        beside it. The own loop reactors share one thread, so all their leases stay while one of them is at work."""
+        ended, gone = self._own_loop
         with self._lock:
             self.stopped.set()
             self._holding.clear()
+        ended.set()
         deadline = monotonic() + IDLE_S
         for loop in self._loops.values():
             loop.join(max(0.0, deadline - monotonic()))
+        kept = set(self._loops)
+        if not gone.wait(max(0.0, deadline - monotonic())):
+            kept |= {reactor.name for reactor in self._looped}
         for name in self._leases:
-            if name not in self._loops:
+            if name not in kept:
                 self._give_back(name)
 
     def _give_back(self, name: str) -> None:
