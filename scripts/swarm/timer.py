@@ -283,7 +283,7 @@ def supervise():
     return ensure_running(_scheduler_env())
 
 
-def _scheduler_env():
+def _scheduler_env() -> dict[str, str]:
     from scripts.swarm.store import child_environ
 
     return child_environ()
