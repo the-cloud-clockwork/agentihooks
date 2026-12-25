@@ -201,7 +201,10 @@ so `bash` also matches the Codex shell tools.
 `bash.<cli>` looks at the program of every simple command in the command line.
 Quoted text, heredoc bodies and redirection targets are not programs. Leading
 `VAR=value` assignments and the wrappers `sudo`, `env`, `command`, `time`, `nohup`,
-`exec` and `timeout <n>` are skipped, and the path is reduced to its basename:
+`exec` and `timeout <n>` are skipped, and the path is reduced to its basename.
+When `bash` or `sh` runs a script file, the file name counts as a program too,
+beside the shell; the script's own arguments, and shells run with `-c`, `-s` or
+`-n`, add nothing:
 
 | Command | Programs |
 |---|---|
@@ -209,6 +212,8 @@ Quoted text, heredoc bodies and redirection targets are not programs. Leading
 | `grep "a; rm x" f \| wc -l` | `grep`, `wc` |
 | `FOO=1 sudo -u bob git status` | `git` |
 | `timeout 30 /usr/bin/python3 -m x` | `python3` |
+| `bash -x scripts/argocd_app.sh sync x` | `bash`, `argocd_app.sh` |
+| `bash -c 'git push'` | `bash` |
 
 `mcp__<server>` matches the whole server here, unlike a Claude Code settings
 matcher, where the same string matches no tool.

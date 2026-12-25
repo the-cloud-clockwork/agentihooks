@@ -15,6 +15,7 @@ from scripts.swarm import (
     expert_launch,
     fencing,
     idle,
+    operator_grace,
     outage,
     profile_choice,
     prompt,
@@ -174,7 +175,7 @@ def _attempt(
     store: RedisStore, slug: str, agent: AgentRecord, worktree: str, context: "RestoreContext", transfer: dict
 ) -> "Outcome":
     if peer := waiting_peer(store, slug, agent):
-        store.put_agent(slug, replace(agent, state="finished"))
+        operator_grace.end(store, slug, agent)
         reason = f"seat {agent.seat} already waits on {peer}"
         return Outcome(
             agent.name, agent.lane, agent.task, REFUSED, reason, agent.conversation_id, context.at, transfer["id"]
@@ -225,7 +226,7 @@ def _attempt(
     )
 
 
-def decide(store, slug: str, name: str, choice: str, runtime, now_ms: int, ledger) -> Outcome:
+def decide(store: Any, slug: str, name: str, choice: str, runtime: Any, now_ms: int, ledger: Any) -> Outcome:
     agent = next((a for a in store.agents(slug) if a.name == name), None)
     if agent is None or agent.state != AWAITING:
         raise SwarmError("This agent is not awaiting a restore decision")
@@ -236,7 +237,7 @@ def decide(store, slug: str, name: str, choice: str, runtime, now_ms: int, ledge
     previous = next(r for r in store.restored(slug) if r["name"] == name)
     if choice == "fresh":
         transfers.fresh(store, slug, previous["transfer"], now_ms)
-        store.put_agent(slug, replace(agent, state="finished"))
+        operator_grace.end(store, slug, agent)
         if agent.lane != MASTER:
             ledger.update_task(slug, agent.task, {"state": "open", "claimed_by": ""})
         outcome = Outcome(

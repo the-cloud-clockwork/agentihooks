@@ -53,6 +53,13 @@ class TestMatches:
         assert not matcher.matches("Bash", {"command": "echo git"})
         assert not matcher.matches("Read", {"command": "git status"})
 
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
+    def test_cli_matches_a_script_behind_bash(self) -> None:
+        matcher = parse("bash.argocd+bash.argocd_app.sh")
+        assert matcher.matches("Bash", {"command": "scripts/argocd_app.sh sync x"})
+        assert matcher.matches("Bash", {"command": "bash scripts/argocd_app.sh sync x"})
+        assert not matcher.matches("Bash", {"command": "bash scripts/other.sh argocd_app.sh"})
+
     def test_alternation(self):
         matcher = parse("edit+write")
         assert matcher.matches("Write") and matcher.matches("Edit")
@@ -78,3 +85,48 @@ class TestCommandHeads:
     )
     def test_heads(self, command, heads):
         assert command_heads(command) == heads
+
+    @pytest.mark.parametrize(
+        "command, heads",
+        [
+            ("bash scripts/argocd_app.sh sync git", {"bash", "argocd_app.sh"}),
+            ("sh ./x.sh", {"sh", "x.sh"}),
+            ("cd x && sudo /bin/bash 'my dir/Deploy.sh' | wc -l", {"cd", "bash", "deploy.sh", "wc"}),
+            ("bash -x -euo pipefail x.sh", {"bash", "x.sh"}),
+            ("bash --rcfile rc +O extglob --norc -- x.sh", {"bash", "x.sh"}),
+            ("bash x.sh 2>&1 > out", {"bash", "x.sh"}),
+            ("bash a.sh; bash b.sh", {"bash", "a.sh", "b.sh"}),
+            ("bash x.sh 'unterminated", {"bash", "x.sh"}),
+            ('bash "scripts/x.sh" \'unterminated', {"bash", "x.sh"}),
+            ("bash 2>/dev/null x.sh", {"bash", "x.sh"}),
+            ("bash 2>&1 > out x.sh", {"bash", "x.sh"}),
+        ],
+    )
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
+    def test_a_shell_also_gives_its_script_file(self, command: str, heads: set[str]) -> None:
+        assert command_heads(command) == heads
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "bash",
+            "bash -c 'git push' git",
+            "bash -lc 'git push'",
+            "bash -s git",
+            "bash -n x.sh",
+            "bash 2>&1",
+            "bash < x.sh",
+            "bash <<< 'git push'",
+            "bash <<EOF\ngit push\nEOF",
+            "bash -x; ",
+            "bash -o; A=1",
+            "bash <(curl x.sh)",
+        ],
+    )
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
+    def test_a_shell_without_a_script_file_gives_only_itself(self, command: str) -> None:
+        assert command_heads(command) == {"bash"}
+
+    @pytest.mark.feature("tool-matcher-script-behind-shell")
+    def test_another_program_does_not_give_its_first_operand(self) -> None:
+        assert command_heads("python3 x.sh") == {"python3"}

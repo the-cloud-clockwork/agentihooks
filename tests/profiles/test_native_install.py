@@ -197,6 +197,43 @@ def test_a_persona_that_cannot_be_written_leaves_the_last_good_home(
 
 @pytest.mark.feature("profile-native-install")
 @pytest.mark.parametrize("target", TARGETS)
+def test_a_failed_first_switch_leaves_the_inline_home_with_its_rules(
+    machine: Any, doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    from scripts.targets import get_adapter
+
+    rules = Path.home() / ".claude" / "rules"
+    _write(rules / "mine.md", "MY OWN RULE\n")
+
+    def home() -> tuple[bytes, dict[str, str], dict[str, bool]]:
+        skills = {path.name: path.is_symlink() for path in _skills(target).iterdir()}
+        return _persona(target).read_bytes(), {path.name: path.read_text() for path in rules.glob("*.md")}, skills
+
+    def fail(*_args: object) -> None:
+        raise OSError("disk full")
+
+    _install(machine, target)
+    inline = home()
+    assert target != "claude" or "python-files.md" in inline[1]
+    disclose(doctrine_world["profiles"])
+
+    with monkeypatch.context() as broken, pytest.raises(OSError, match="disk full"):
+        broken.setattr(type(get_adapter(target)), "write_instructions", fail)
+        _install(machine, target)
+
+    assert home() == inline
+    assert not (_persona(target).parent / "doctrine").exists()
+
+    _install(machine, target)
+    assert home()[1] == {"mine.md": "MY OWN RULE\n"}
+
+    _undisclose(doctrine_world)
+    _install(machine, target)
+    assert home()[1] == inline[1]
+
+
+@pytest.mark.feature("profile-native-install")
+@pytest.mark.parametrize("target", TARGETS)
 def test_a_failed_return_to_the_inline_install_keeps_the_doctrine(
     machine: Any, doctrine_world: dict[str, Path], monkeypatch: pytest.MonkeyPatch, target: str
 ) -> None:

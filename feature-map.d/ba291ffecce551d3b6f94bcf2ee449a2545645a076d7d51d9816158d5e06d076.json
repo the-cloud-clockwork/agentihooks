@@ -1,0 +1,12 @@
+{
+  "id": "lab-flakes-before-repair-dropped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-flake-carries-time",
+  "behaviour": "The lab answers each flaky row with the time its flakes object was written, the budget of the swarm tick keeps that time per lab run, and the refresh that raises flaky tests drops a lab run from before the newest dev change of the test's file, as it drops an Actions run. A lab run at or after that change still counts and raises the test again, and a lab run with no known time is still counted.",
+  "seam": "scripts.ci_lab.flakes.week read over the control port by scripts.swarm.lab_control.flakes, kept by scripts.ci_budget.flakes.with_lab and judged by scripts.ci_budget.flakes.refresh",
+  "tests": [
+    "tests/ci_lab/test_flake_feed.py::test_a_lab_retry_from_before_the_repair_of_its_test_is_dropped_and_a_later_one_raises_it",
+    "tests/ci_lab/test_flake_feed.py::test_a_lab_retry_with_no_known_time_still_counts",
+    "tests/ci_lab/test_lab_flake_feed_check.py::test_the_repaired_lab_flake_check_fails_once_an_old_lab_retry_counts_again"
+  ]
+}

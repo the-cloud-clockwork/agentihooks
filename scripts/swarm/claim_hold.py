@@ -57,7 +57,7 @@ def focused(task: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fi
 def urgent(
     task: dict[str, Any], rows: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix: str, slug: str = ""
 ) -> str:
-    return scoped(task, doc) or focused(task, doc, graph, fix) or waits(task, rows, slug)
+    return fresh_proof.reason(task) or scoped(task, doc) or focused(task, doc, graph, fix) or waits(task, rows, slug)
 
 
 def waits(task: dict[str, Any], rows: dict[str, Any], slug: str = "") -> str:

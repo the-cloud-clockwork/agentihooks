@@ -7,7 +7,8 @@ A matcher is one filename-safe token; ``+`` joins alternatives:
   mcp                       any MCP tool
   mcp__<server>             every tool of one MCP server
   mcp__<server>__<tool>     one MCP tool
-  bash.<cli>                a Bash call where any simple command runs <cli>
+  bash.<cli>                a Bash call where any simple command runs <cli>,
+                            a script file run by bash or sh included
 """
 
 from __future__ import annotations
@@ -24,6 +25,9 @@ _REDIRECT_ATTACHED = re.compile(r"^\d*[<>]")
 _CONTROL_CHARS = frozenset(";&|()\n")
 _WRAPPERS = frozenset({"sudo", "env", "command", "time", "nohup", "exec"})
 _WRAPPER_ARG_FLAGS = frozenset({"-u", "-g"})
+_SCRIPT_SHELLS = frozenset({"bash", "sh"})
+_NO_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*[cns][A-Za-z]*")
+_SHELL_VALUE_FLAG = re.compile(r"[-+][A-Za-z]*[oO][A-Za-z]*|--rcfile|--init-file")
 _TRANSPARENT = frozenset({"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"})
 
 
@@ -91,7 +95,7 @@ def _parse_alternative(part: str, token: str) -> Alternative:
 
 
 def command_heads(command: str) -> frozenset[str]:
-    """Lowercased basenames of every simple command's program in *command*."""
+    """Lowercased basenames of every simple command's program in *command*, and of a script bash or sh runs."""
     if not command.strip():
         return frozenset()
     from hooks.context.credential_guard import strip_heredocs
@@ -107,7 +111,7 @@ def command_heads(command: str) -> frozenset[str]:
     after_wrapper = False
     skip = 0
     prev = ""
-    for tok in tokens:
+    for next_index, tok in enumerate(tokens, 1):
         if skip:
             skip -= 1
         elif _is_control(tok, prev):
@@ -125,10 +129,33 @@ def command_heads(command: str) -> frozenset[str]:
         elif after_wrapper and tok.startswith("-"):
             skip = 1 if tok in _WRAPPER_ARG_FLAGS else 0
         else:
-            heads.add(PurePosixPath(tok).name.lower())
+            heads |= _program_names(tok, tokens[next_index:])
             at_start, after_wrapper = False, False
         prev = tok
     return frozenset(heads)
+
+
+def _program_names(program: str, operands: list[str]) -> set[str]:
+    name = PurePosixPath(program).name.lower()
+    script = _script_name(operands) if name in _SCRIPT_SHELLS else ""
+    return {name, script} if script else {name}
+
+
+def _script_name(operands: list[str]) -> str:
+    """Lowercased basename of the script file a shell runs, empty when it runs none."""
+    rest = iter(operands)
+    for tok in rest:
+        if _is_control(tok, "") or _NO_SCRIPT_FLAG.fullmatch(tok):
+            return ""
+        if _REDIRECT_OP.match(tok) or _SHELL_VALUE_FLAG.fullmatch(tok):
+            value = next(rest, "")
+            if value == "&":
+                next(rest, "")
+            elif _is_control(value, ""):
+                return ""
+        elif not _REDIRECT_ATTACHED.match(tok) and not tok.startswith(("-", "+")):
+            return PurePosixPath(tok).name.lower()
+    return ""
 
 
 def _tokenize(text: str) -> list[str]:
@@ -147,12 +174,13 @@ def _is_control(tok: str, prev: str) -> bool:
 def _fallback_heads(text: str) -> frozenset[str]:
     from hooks.context.credential_guard import split_commands, split_stages, tokens_of, verb_index
 
-    heads = set()
+    heads: set[str] = set()
     for segment in split_commands(text):
         for stage in split_stages(segment):
             tokens = tokens_of(stage)
             index = verb_index(tokens)
             if index < len(tokens):
-                heads.add(PurePosixPath(tokens[index].lstrip("({")).name.lower())
+                operands = [token.strip("\"'") for token in tokens[index + 1 :]]
+                heads |= _program_names(tokens[index].lstrip("({"), operands)
     heads.discard("")
     return frozenset(heads)

@@ -247,7 +247,10 @@ class Disclosed(_Standing):
 
     def install_features(self, subdir: str, layers: list[tuple[str, Path]], filter_fn: Callable[[Path], bool]) -> None:
         """The plan holds the layers' skills and rules, so the harness is left only what the operator placed by hand.
-        Where a command becomes a skill folder, one a skill shares its name with stays out."""
+        Where a command becomes a skill folder, one a skill shares its name with stays out. Rules that are files of
+        their own leave in install_persona, once the persona that holds them is written."""
+        if subdir == "rules" and self.adapter.name not in SHARING:
+            return
         taken = set(self._skills()) if subdir == "commands" and self.adapter.name in SHARING else set[str]()
         self.adapter.install_features(
             subdir,
@@ -279,6 +282,8 @@ class Disclosed(_Standing):
         text = render.native_persona(compiled, self.dirs, self.adapter.markers)
         with _published(target, folder, wanted), _doctrine(self.adapter.home(), self.compiled, target):
             self.adapter.write_instructions(text, profile_chain)
+        if target not in SHARING:
+            self.adapter.install_features("rules", [], Path.is_file)
         withdraw(target, {_doctrine_path(self.adapter), *(folder / name for name in wanted)})
 
 

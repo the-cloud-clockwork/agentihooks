@@ -43,6 +43,7 @@ from scripts.feature_checks import (
     home_by_address,
     install_record_lock,
     lab_flake_feed,
+    lab_report_reads,
     ledger_light_imports,
     lost_answer,
     memory_owner_unnamed,
@@ -58,6 +59,7 @@ from scripts.feature_checks import (
     sidecar_guard,
     slave_seat_mail,
     type_gate_borders,
+    urgent_fresh_wait,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -1016,10 +1018,12 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-gate-head-base": gate_head_base.matched,
     "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
+    "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
+    "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
@@ -1096,6 +1100,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "unloaded-repo-fix-closes": _unloaded_repo_fix,
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
+    "urgent-fresh-wait-named": urgent_fresh_wait.named,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
