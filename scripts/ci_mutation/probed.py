@@ -25,8 +25,9 @@ def survivor_units(plan: dict[str, Any], name: str, memory: KillMemory | None) -
 
 def beside_files(settled: list[str], shards: dict[str, Any]) -> dict[str, int]:
     """Place each mutant the early stage settled on a shard that holds its file, or a file of such mutants on one."""
+    placed: dict[str, int | list[int]] = shards["assignments"]
     homes: dict[str, int] = {}
-    for name, held in shards["assignments"].items():
+    for name, held in placed.items():
         homes.setdefault(name.rpartition(".")[0], held[0] if isinstance(held, list) else held)
     others = sorted({name.rpartition(".")[0] for name in settled} - homes.keys())
     homes.update({module: index % shards["shards"] for index, module in enumerate(others)})

@@ -240,7 +240,9 @@ def files_together(plan: dict[str, Any], budget: float) -> dict[str, Any]:
     """Place the whole mutants of each file on as few shards as an even share of the work leaves room on, so a lost
     shard costs few files; the plan stays as it is when that pushes a shard past the budget."""
     units: dict[str, list[float]] = plan.get("unit_costs", {})
-    slices = [(cost, name, position) for name, unit in units.items() for position, cost in enumerate(unit)]
+    slices: list[tuple[float, str, int | None]] = [
+        (cost, name, position) for name, unit in units.items() for position, cost in enumerate(unit)
+    ]
     placed, loads = assign_units(slices, units, plan["shards"])
     files: dict[str, list[tuple[float, str]]] = {}
     for name, cost in sorted(plan["costs"].items(), key=lambda item: (-item[1], item[0])):
