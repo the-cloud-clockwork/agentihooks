@@ -17,7 +17,7 @@ PROFILES: dict[str, dict[str, str]] = {
     "write-contents": {"contents": "write"},
     "write-issues": {"contents": "read", "issues": "write"},
     "write-packages": {"contents": "read", "packages": "write"},
-    "publish-charts": {"checks": "read", "contents": "read", "packages": "write"},
+    "publish-charts": {"actions": "read", "checks": "read", "contents": "read", "packages": "write"},
 }
 CALLER = "caller"
 APPS = {"TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY", "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY"}

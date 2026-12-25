@@ -648,7 +648,8 @@ def test_the_fixture_is_the_candidate_with_hosted_admission_and_runners() -> Non
     for name, job in hosted["jobs"].items():
         if "secrets." in json.dumps(job):
             assert job["if"].endswith(f" && {trusted} }}}}"), name
-    assert ci_runner_trust.check(fixture.workflows()) == []
+    policy = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    assert ci_runner_trust.check(fixture.workflows(), policy) == []
 
 
 @pytest.mark.feature("protected-execution-step-state")

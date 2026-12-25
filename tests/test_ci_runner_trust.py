@@ -1501,7 +1501,7 @@ def test_actor_loader_cannot_import_checkout_modules(tmp_path):
 @pytest.mark.feature("runner-trust-isolated-path-run")
 def test_an_isolated_path_run_imports_the_executor_from_its_own_checkout(tmp_path: Path) -> None:
     source = Path(ci_runner_trust.__file__).resolve().parent
-    checkout = tmp_path / "trust" / "scripts"
+    checkout = protect(tmp_path / "trust") / "scripts"
     shutil.copytree(source / "ci_executor", checkout / "ci_executor", ignore=shutil.ignore_patterns("__pycache__"))
     for name in ("__init__.py", "gh_config.py", "ci_runner_trust.py"):
         shutil.copy(source / name, checkout / name)

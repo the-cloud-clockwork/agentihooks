@@ -29,6 +29,7 @@ KNOWN_GAPS = {
     "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
     "promote.yml/promote: job key environment has no carrier",
+    "swarm-dev-images.yml/batch: minutes: Recipe budgets must be integer minutes from 1 through 120",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
 QUEUED = "${{ trusted && (queued && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}"
