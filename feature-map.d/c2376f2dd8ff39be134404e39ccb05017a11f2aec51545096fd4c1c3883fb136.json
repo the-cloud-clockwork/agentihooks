@@ -1,0 +1,13 @@
+{
+  "id": "seat-feed-asks-once-a-round",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-left-asked-once",
+  "behaviour": "A round of the seat feed, one settle and one wait in either order, asks once which seat its agent holds and whether that seat was left, whatever the number of items it holds. The next round asks again, so an agent that left takes nothing more and its successor gets the item once.",
+  "seam": "scripts.inbox.bus SeatFeed.settle and SeatFeed.wait over the in memory event bus of scripts.events.memory, counting SeatRegistry.left on a seat store or calls of the seat reader",
+  "tests": [
+    "tests/inbox/test_seat_feed.py::test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds",
+    "tests/inbox/test_seat_feed.py::test_a_round_without_a_seat_asks_once",
+    "tests/inbox/test_seat_feed.py::test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_gets_the_item_once",
+    "tests/inbox/test_seat_feed.py::test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh"
+  ]
+}
