@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
@@ -25,19 +25,26 @@ class _Kept(dict[str, str]):
 
 
 def _held(landed: int, repairs: int) -> bool:
-    """Whether a feature stays held after a week of that many direct pushes with a changelog note and without one."""
+    """Whether a feature stays held after a week that ends with that many direct pushes with a new changelog note and
+    without one, followed by one landing at the first moment of the next week."""
     from scripts.swarm import change_class, delivery_week
 
     now = datetime.now(UTC)
-    at = delivery_week.last_complete_week(now).isoformat()
-    names = [f"note{n}" for n in range(landed)] + [f"repair{n}" for n in range(repairs)]
-    pushes = [{"activity_type": "push", "timestamp": at, "before": "b", "after": name} for name in names]
+    end = delivery_week.week_start(now)
+    last = end - timedelta(seconds=1)
+    stamps = {f"note{n}": last for n in range(landed)} | {f"repair{n}": last for n in range(repairs)} | {"note": end}
+    pushes = [
+        {"activity_type": "push", "timestamp": at.isoformat(), "before": "b", "after": name}
+        for name, at in stamps.items()
+    ]
 
     def answer(args: list[str], repo_dir: str, run: Callable[..., Any]) -> str:
         if "/activity?" in args[1]:
-            return "\n".join(json.dumps(push) for push in pushes)
+            asked = "ref=refs/heads/dev&time_period=month&" in args[1]
+            return "\n".join(json.dumps(push) for push in pushes if asked)
         if "/compare/" in args[1]:
-            return "1" if "...note" in args[1] else "0"
+            added = '"added"' in args[-1] and '"changelog.d/"' in args[-1]
+            return "1" if added and "...note" in args[1] else "0"
         return "o/r"
 
     reads = SimpleNamespace(_gh=answer, _search=lambda *_: [{"issueCount": 0, "nodes": []}], read_runs=lambda *_: [])
