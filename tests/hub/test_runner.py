@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.parse
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -1014,6 +1015,61 @@ def test_a_stalled_guard_never_holds_the_renewal_of_another_lease(bus: Bus, monk
         leases.opened.set()
         hosted.stop()
     assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
+
+
+class SlowLeases:
+    """The lease store, answering each call ``delay_s`` late and naming every lease renewed after its life ended."""
+
+    def __init__(self, store: StateStore, clock: lease.Clock) -> None:
+        self.store = store
+        self.clock = clock
+        self.delay_s = 0.0
+        self.late: list[str] = []
+        self.renewed: Counter[str] = Counter()
+
+    def get(self, key: str) -> StateEntry | None:
+        time.sleep(self.delay_s)
+        return self.store.get(key)
+
+    def create(self, key: str, value: bytes) -> int:
+        return self.store.create(key, value)
+
+    def update(self, key: str, value: bytes, revision: int) -> int:
+        time.sleep(self.delay_s)
+        held = lease.read(self.store, key)
+        if held is not None and held.expires_ms <= self.clock():
+            self.late.append(key)
+        self.renewed[key] += 1
+        return self.store.update(key, value, revision)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ttl_ms, state = 3_000, bus.state
+    leases = SlowLeases(state(lease.BUCKET), lease.wall_ms)
+    monkeypatch.setattr(bus, "state", lambda bucket: leases if bucket == lease.BUCKET else state(bucket))
+    reactors = [
+        registry.Reactor(f"reactor-{number:02d}", "swarm.*.task.>", lambda _: None, singleton=True)
+        for number in range(18)
+    ]
+    hosted = runner.HubRunner(bus, registry.Registry(reactors), "a", lease_ttl_ms=ttl_ms)
+    hosted.run_once(timeout_ms=0)
+    leases.delay_s = 0.1
+    keeper = runner.Interval(lambda: runner._renew_leases(hosted), every=ttl_ms / 1000 / 3)
+    keeper.start()
+    try:
+        deadline = time.monotonic() + 20
+        while (len(leases.renewed) < 18 or min(leases.renewed.values()) < 2) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        leases.delay_s = 0.0
+        keeper.close()
+        hosted.stop()
+    assert len(leases.renewed) == 18 and min(leases.renewed.values()) >= 2
+    assert leases.late == []
 
 
 @pytest.mark.feature("hub-lease-lock-bookkeeping")

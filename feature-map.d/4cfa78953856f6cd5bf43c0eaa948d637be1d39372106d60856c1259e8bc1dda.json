@@ -1,0 +1,10 @@
+{
+  "id": "hub-lease-renewals-side-by-side",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-renewal-one-slow-pass",
+  "behaviour": "A live hub renews its held leases side by side, so on a store that answers slowly a pass costs its slowest lease and not the sum of all, and none of 18 held leases passes its life.",
+  "seam": "scripts.hub.runner.HubRunner.renew",
+  "tests": [
+    "tests/hub/test_runner.py::test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly"
+  ]
+}
