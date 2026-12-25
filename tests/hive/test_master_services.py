@@ -134,6 +134,18 @@ def test_only_a_declared_gws_deletes_the_kept_program_that_hides_the_wrapper(
 
 
 @pytest.mark.feature("hive-master-services-restored")
+def test_a_kept_program_that_cannot_be_deleted_is_a_gws_problem_and_holds_the_wait(tmp_path: Path) -> None:
+    program = tmp_path / ".local" / "bin" / "gws"
+    program.mkdir(parents=True)
+    environ = _environ(tmp_path, OPENBAO_URL=URL)
+    assert master_services.restore(("gws",), environ, tmp_path) == ["gws: IsADirectoryError: Is a directory"]
+    assert master_services.pending(environ)
+    program.rmdir()
+    assert master_services.restore(("gws",), environ, tmp_path) == []
+    assert not master_services.pending(environ)
+
+
+@pytest.mark.feature("hive-master-services-restored")
 def test_an_absent_or_disabled_login_is_reported(
     tmp_path: Path, services: dict[str, object], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -26,6 +26,7 @@ from scripts.swarm import (
     capacity,
     fresh_checks,
     fresh_proof,
+    lab_start_check,
     master_critical,
     master_fallback,
     master_move,
@@ -386,7 +387,11 @@ def test_the_master_google_grant_check_fails_once_placement_is_ignored_or_the_to
 
 
 @pytest.mark.feature("master-google-launch")
-def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one() -> None:
+def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_worker_has_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "gws")
+    monkeypatch.setattr(shutil, "which", lambda name, **asked: "/usr/local/bin/gws")
     check = fresh_proof.CHECKS["master-google-launch"]
     assert check()
     with patch.object(master_services, "holder", return_value=[]):
@@ -401,20 +406,22 @@ def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_w
 
 
 @pytest.mark.feature("master-google-launch")
-@pytest.mark.parametrize(
-    ("declared", "found", "passed"),
-    [
-        ("openbao gws", "/usr/local/bin/gws", True),
-        ("openbao gws", "/home/worker/.local/bin/gws", False),
-        ("openbao", "/home/worker/.local/bin/gws", True),
-    ],
-)
+@pytest.mark.parametrize(("found", "passed"), [("/usr/local/bin/gws", True), ("/home/worker/.local/bin/gws", False)])
 def test_the_master_google_launch_check_fails_where_a_kept_program_hides_the_wrapper(
-    monkeypatch: pytest.MonkeyPatch, declared: str, found: str, passed: bool
+    monkeypatch: pytest.MonkeyPatch, found: str, passed: bool
 ) -> None:
-    monkeypatch.setenv(master_services.SERVICES_ENV, declared)
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao gws")
     with patch.object(shutil, "which", return_value=found):
         assert fresh_proof.CHECKS["master-google-launch"]() is passed
+
+
+@pytest.mark.feature("master-google-launch")
+def test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, "openbao")
+    with pytest.raises(lab_start_check.CannotTell, match="declares no gws"):
+        fresh_proof.CHECKS["master-google-launch"]()
+    with patch.object(master_services, "holder", return_value=[]):
+        assert not fresh_proof.CHECKS["master-google-launch"]()
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")
