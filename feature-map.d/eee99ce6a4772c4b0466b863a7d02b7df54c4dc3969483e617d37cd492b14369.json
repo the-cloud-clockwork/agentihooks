@@ -2,13 +2,15 @@
   "id": "front-door-taken-back",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-front-door-kept-seat",
-  "behaviour": "A front door master whose finished handoff the operator takes back with keep going leads the swarm again beside the other live masters: it messages its slave and relays onto a task. His handoff word ends that, a successor that already sits keeps the seat, and one asked to retire is not counted. A master recycled, moved off a lost hive, superseded or finished as a suspect lead stays ended, whatever he typed before.",
-  "seam": "scripts.swarm_v2.master_fence.Seats and Fence.apply, scripts.inbox.cli.apply, and scripts.swarm.operator_grace.end as called by master_stall.recycle, master_move._leave, master_move.supersede and tick_master._finish, each followed by the reap step",
+  "behaviour": "A front door master whose finished handoff the operator takes back with keep going leads the swarm again beside the other live masters: it messages its slave and relays onto a task. His handoff word ends that, a successor that already sits keeps the seat, and one asked to retire is not counted. A master recycled, moved off a lost hive, superseded, finished as a suspect lead, refused a second restore of a seat that already waits, after a restore or a reboot, or replaced by a fresh start stays ended, whatever he typed before; an engineer's ending touches no handoff mark, and only one module writes a master as finished.",
+  "seam": "scripts.swarm_v2.master_fence.Seats and Fence.apply, scripts.inbox.cli.apply, and scripts.swarm.operator_grace.end as called by master_stall.recycle, master_move._leave, master_move.supersede, tick_master._finish, resume._attempt, resume.decide and reboot._await_decision, each followed by the reap step",
+  "semgrep_rule": "feature-master-ending-one-module",
   "tests": [
     "tests/acceptance/test_front_door_taken_back.py::test_a_front_door_he_took_back_leads_messages_its_slave_and_relays",
     "tests/acceptance/test_front_door_taken_back.py::test_his_handoff_word_ends_it_again",
     "tests/acceptance/test_front_door_taken_back.py::test_a_seated_successor_wins_over_his_keep_going",
     "tests/acceptance/test_front_door_taken_back.py::test_one_asked_to_retire_is_not_counted",
+    "tests/acceptance/test_front_door_taken_back.py::test_an_engineer_refused_beside_a_waiting_one_ends_without_touching_handoff_marks",
     "tests/acceptance/test_front_door_taken_back.py::test_an_older_keep_going_never_brings_back_a_master_ended_for_another_reason",
     "tests/acceptance/test_front_door_taken_back.py::test_the_fresh_session_check_fails_on_each_fault"
   ]
