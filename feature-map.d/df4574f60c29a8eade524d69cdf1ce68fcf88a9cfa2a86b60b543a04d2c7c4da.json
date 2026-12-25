@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_entry_light_imports.py::test_a_ledger_command_loads_no_heavy_module_before_its_first_request",
     "tests/test_entry_light_imports.py::test_the_registered_check_fails_once_a_command_loads_a_heavy_module",
+    "tests/test_entry_light_imports.py::test_only_what_the_mutation_tool_loads_itself_is_left_out",
     "tests/test_entry_light_imports.py::test_a_ledger_command_reads_the_settings_files_before_its_own_code",
     "tests/test_entry_light_imports.py::test_loading_the_ledger_command_binds_no_port",
     "tests/test_entry_light_imports.py::test_the_entry_runs_ledger_and_api_by_their_own_invoked_name",
