@@ -2295,8 +2295,9 @@ workstation task pinned to no other hive. It then reads the rows they name and c
 local checks and the ledger's claim gate verdict, which one read, `GET focus/ids:<id>,<id>`, gives for all of them.
 A frozen root only task keeps no slot. A swarm with no such task costs one read.
 
-The hub counts these slots every 40 seconds and records a changed number as `kept_slots` on the root hive record, where
-the root hive's spokes read it.
+The hub counts these slots every 40 seconds and records the number with its time as `kept_slots` on the root hive
+record, when it changes and otherwise once a minute. The root hive's spokes read it there and, as the hub does, use no
+count older than 120 seconds.
 
 The claim's continuation reads only the tasks on the branches it may continue from, cut to `branch`,
 `branch_repo` and `pr_url` (`GET tasks?branches=<names>&fields=branch,branch_repo,pr_url`). A row the claim already

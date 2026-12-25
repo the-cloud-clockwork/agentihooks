@@ -23,6 +23,7 @@ from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
 from scripts.hive import admission as hive_admission
+from scripts.hive.registry import KEPT_SLOTS_MS
 from scripts.hub import admission_keys, admission_seats, branch_heads, lease, release
 from scripts.hub.admission_keys import CLAIM_REFUSED, REFUSAL_HOLD
 from scripts.hub.admission_keys import claiming as claiming_key
@@ -42,7 +43,7 @@ ADMITTED = "spoke-admission"
 ADMITTED_MS = 24 * 60 * 60 * 1000
 ANSWER_MS = account_slots.REQUEST_TIMEOUT_MS - 2_000
 TURN_MS, TURN_TRIES, TURN_WAIT_S = 30_000, 40, 0.05  # pragma: no mutate
-WAITING_KEPT_MS = 120_000
+WAITING_KEPT_MS = KEPT_SLOTS_MS
 BUSY = "another admission for the hive is in progress"
 SWARM_TURN = "admitting"
 SWARM_TURN_S, SWARM_WAIT_S = 30, 5  # pragma: no mutate
@@ -258,7 +259,7 @@ class Admission:
         try:
             count = self._counted(self.source.slugs())
             self._waiting = count, begun
-            registry.keep_slots(self.store.redis, readiness.ROOT, count)
+            registry.keep_slots(self.store.redis, readiness.ROOT, count, begun)
         except (Exception, SystemExit) as exc:
             print(f"hub: waiting root tasks not counted: {type(exc).__name__}: {exc}", file=sys.stderr)
 

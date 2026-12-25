@@ -33,7 +33,9 @@ class Hives:
     def __init__(self, rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, caps: dict[str, int]) -> None:
         from scripts import serena_router_daemon
 
-        self.rig, self.now, self.max_agents = rig, 0, 0
+        self.rig, self.now, self.max_agents, self.wall = rig, 0, 0, 7_000
+        monkeypatch.setattr(registry, "wall_ms", lambda: self.wall)
+        rig.admitter.clock = lambda: self.wall
         self.reading: dict[str, Any] = {"cpus": 32, "load5": 0}
         _capped(rig, monkeypatch, caps)
         monkeypatch.setattr(spoke.Spoke, "_measure", lambda _: self.reading)
@@ -178,7 +180,7 @@ def test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes(
 
     def kept() -> int:
         record: dict[str, Any] = registry.show(found.rig.redis, ROOT) or {}
-        return record.get("kept_slots", 0)
+        return registry.slots_kept(record, found.wall)
 
     found.rig.admitter.count_waiting()
     assert kept() == 1
@@ -195,6 +197,27 @@ def test_the_hub_records_the_root_slots_it_keeps_only_when_their_number_changes(
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
+def test_root_takes_any_task_again_once_the_hub_stopped_counting_the_slots_it_keeps(
+    hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    found = hives(root=1)
+    found.rig.admitter.count_waiting()
+    found.wall += registry.KEPT_SLOTS_MS // 2
+    found.rig.admitter.count_waiting()
+    monkeypatch.setattr(found.rig.admitter.view, "waiting", Mock(side_effect=SystemExit("no ledger")))
+    found.wall += registry.KEPT_SLOTS_MS - 1
+    found.rig.admitter.count_waiting()
+    found.offer(PLAIN)
+    assert found.run(ROOT) == ["empty"]
+    assert "not counted: SystemExit" in capsys.readouterr().err
+
+    monkeypatch.setattr(found.rig.admitter.view, "waiting", lambda *_: 0)
+    found.wall += 1
+    found.now += readiness.UNFIT_NAK_MS
+    assert found.run(ROOT) == ["started"]
+
+
+@pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys: pytest.CaptureFixture[str]) -> None:
     found = hives(hive_a=1)
     found.rig.admitter.count_waiting()
@@ -204,12 +227,9 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
 def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs(
-    hives: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=2, hive_b=5)
-    wall = SimpleNamespace(now=7_000)
-    monkeypatch.setattr(registry, "wall_ms", lambda: wall.now)
-    found.rig.admitter.clock = lambda: wall.now
     found.works("hive-a")
     expert_lineage.start(found.rig.store, SLUG, GOOD, "/missions/batch.md", "xhigh", "master@a1b2c3-0001", 1_000)
     found.offer(PLAIN)
@@ -220,8 +240,8 @@ def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_
     assert found.run("hive-a") == ["held"]
     assert refusals() == 1
     found.now += 30_000
-    wall.now += expert_lineage.HOLD_MS - 1
+    found.wall += expert_lineage.HOLD_MS - 1
     assert found.run("hive-a") == ["held"]
     assert refusals() == 0
-    wall.now += 1
+    found.wall += 1
     assert found.run("hive-a") == ["started"]

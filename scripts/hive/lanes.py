@@ -198,7 +198,7 @@ class HiveCount:
         if cap < 1:
             return SlotsLeft(0, 0, f"max agents is {cap} on the hive")
         live = self._live(measured)
-        kept = record.get(registry.KEPT_SLOTS, 0) if self.hive == ROOT else 0
+        kept = registry.slots_kept(record, registry.wall_ms()) if self.hive == ROOT else 0
         root_only, other = (self._beside_experts(cap - live - each) for each in (0, kept))
         return SlotsLeft(root_only, other, f"{live} of {cap} agents on the hive")
 

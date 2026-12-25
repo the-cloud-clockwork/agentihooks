@@ -39,12 +39,13 @@ JSON_FIELDS = {
     "capabilities": list,
     "drains": list,
     "members": dict,
+    "kept_slots": dict,
 }
 DRAINS_KEPT = 20
 STOPPING = "the hive is stopping"
 WANTED, SHORT_SINCE = "members_wanted", "members_short_since"
-KEPT_SLOTS = "kept_slots"
-INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE, KEPT_SLOTS)
+KEPT_SLOTS, KEPT_SLOTS_MS = "kept_slots", 120_000
+INT_FIELDS = ("max_agents", "heartbeat_at", "beat_at", "starts_claimed_at", WANTED, SHORT_SINCE)
 LEGACY = "roles"
 LEGACY_FIELDS = (LEGACY, "max_agents")
 UNSET = ("max_agents", "excluded")
@@ -524,16 +525,24 @@ def finished(client: Any, hive_id: str, now_ms: int) -> None:
     _amend(client, hive_id, stamp)
 
 
-def keep_slots(client: Any, hive_id: str, count: int) -> None:
-    """Records how many slots the hub keeps on the hive for the tasks only it takes. An unchanged count is not written
-    and a hive with no record gets none."""
+def keep_slots(client: Any, hive_id: str, count: int, now_ms: int) -> None:
+    """Records how many slots the hub keeps on the hive for the tasks only it takes, again once half of KEPT_SLOTS_MS
+    passed; an unchanged younger count or none at all is not written, and a hive with no record gets none."""
 
     def write(stored: dict[str, Any] | None) -> object:
-        if not stored or stored.get(KEPT_SLOTS, 0) == count:
+        kept = (stored or {}).get(KEPT_SLOTS) or {"count": 0, "at": now_ms}
+        fresh = not count or now_ms - kept["at"] < KEPT_SLOTS_MS // 2
+        if not stored or (kept["count"] == count and fresh):
             return hive_state.KEEP
-        return {**stored, KEPT_SLOTS: count}
+        return {**stored, KEPT_SLOTS: {"count": count, "at": now_ms}}
 
     _amend(client, hive_id, write)
+
+
+def slots_kept(record: Mapping[str, Any], now_ms: int) -> int:
+    """The slots the hub keeps on the hive, none once its count is KEPT_SLOTS_MS old, as the hub itself judges it."""
+    kept = record.get(KEPT_SLOTS) or {"count": 0, "at": 0}
+    return kept["count"] if now_ms - kept["at"] < KEPT_SLOTS_MS else 0
 
 
 def member_name() -> str:
