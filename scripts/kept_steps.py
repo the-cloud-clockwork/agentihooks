@@ -148,7 +148,7 @@ def _records(text: str) -> tuple[set[Key], list[str]]:
     for entry in cast("list[Any]", entries):
         fields = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
         if fields.keys() != FIELDS or not all(isinstance(value, str) and value.strip() for value in fields.values()):
-            problems.append(f"{RECORDS} holds a record without its {', '.join(sorted(FIELDS))}: {json.dumps(entry)}")
+            problems.append(f"{RECORDS} holds a record that must fill in {', '.join(sorted(FIELDS))}: {json.dumps(entry)}")
         else:
             found.add((fields["job"], fields["step"]))
     return found, problems
@@ -198,10 +198,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--report", action="store_true")
     options = parser.parse_args(argv)
     base, head = options.base, options.head
-    if not (base / WORKFLOW).is_file():
-        print(f"::error::the base tree {base} holds no {WORKFLOW}, so no check step can be compared")
-        return 1
     try:
+        for tree in (base, head):
+            if not (tree / WORKFLOW).is_file():
+                raise FileNotFoundError(f"the tree {tree} holds no {WORKFLOW}, so no check step can be compared")
         problems, losses = lost(ci_wiring.load(base), ci_wiring.load(head), _read(head), _read(base))
     except Exception as error:
         said = " ".join(f"{type(error).__name__}: {error}".split())

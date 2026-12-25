@@ -216,7 +216,14 @@ def test_a_landing_and_a_gate_refuse_a_loss_instead_of_reporting_it(workflow: st
 
 
 @pytest.mark.feature("check-step-loss-is-named")
-def test_a_base_without_the_workflow_is_refused(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    head = _tree(tmp_path / "head", _workflows(CHECK), "[]")
-    assert kept_steps.main(["--base", str(tmp_path / "none"), "--head", str(head), "--report"]) == 1
-    assert "no check step can be compared" in capsys.readouterr().out
+@pytest.mark.parametrize("missing", ["base", "head"])
+def test_a_base_without_the_workflow_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], missing: str
+) -> None:
+    trees = {name: _tree(tmp_path / name, _workflows(CHECK), "[]") for name in ("base", "head")}
+    (trees[missing] / ".github/workflows/test.yml").unlink()
+    assert kept_steps.main(["--base", str(trees["base"]), "--head", str(trees["head"]), "--report"]) == 2
+    printed = capsys.readouterr().out
+    assert printed.startswith("::error::The check of dropped steps failed itself and names no dropped step: ")
+    assert "no check step can be compared" in printed
+    assert "hold-the-limits" not in printed
