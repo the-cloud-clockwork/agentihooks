@@ -12,7 +12,6 @@ from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "browser-build-environment"
 MISSING, PRESENT, ABSENT = "missing", "present", "absent"
 INSTALLED = "install chromium 1\n"
 
@@ -44,7 +43,7 @@ def installs(python: Path) -> str:
     return log.read_text() if log.exists() else ""
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("browser-build-environment")
 @pytest.mark.parametrize(
     ("pythons", "lacking"),
     [
@@ -73,7 +72,7 @@ def test_the_build_is_judged_and_installed_only_in_the_environment_that_lacks_it
     assert deps_preflight.main(["browser", "--check"]) == 0
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("browser-build-environment")
 @pytest.mark.parametrize("pythons", [(ABSENT, ABSENT)], indirect=True)
 @pytest.mark.parametrize("argv", [["browser"], ["browser", "--check"]])
 def test_no_playwright_in_either_environment_fails(
@@ -86,15 +85,15 @@ def test_no_playwright_in_either_environment_fails(
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("browser-build-environment")
 def test_only_the_browser_action_takes_the_check_flag() -> None:
     with pytest.raises(SystemExit):
         deps_preflight.main(["mark-changed", "--check"])
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("browser-build-environment")
 def test_the_fresh_session_check_plays_the_two_environments(monkeypatch: pytest.MonkeyPatch) -> None:
-    check = fresh_proof.CHECKS[FEATURE]
+    check = fresh_proof.CHECKS["browser-build-environment"]
     assert check is browser_build.judged
     assert check()
     monkeypatch.setattr(browser, "spec", lambda: {"command": "python3"})
