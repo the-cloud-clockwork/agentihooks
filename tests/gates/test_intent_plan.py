@@ -414,8 +414,8 @@ class Scope:
         values = {"aligned": 0.9 if ruled else 0.1, **self.answers}
         return DecisionResult({name: Answer("noul", noul=values.get(name, 0.9)) for name in questions}, "liquid-d1")
 
-    def check(self, *comments: dict[str, Any], traced: dict[str, Any] = TRACED) -> str:
-        checked = intent.plan_check(SLUG, commented(*comments), TASK, traced, "enforce", NOW, home=self.home)
+    def check(self, *comments: dict[str, Any], traced: dict[str, Any] = TRACED, now: int = NOW) -> str:
+        checked = intent.plan_check(SLUG, commented(*comments), TASK, traced, "enforce", now, home=self.home)
         assert checked is not None
         return checked["verdict"]
 
@@ -534,3 +534,111 @@ def test_only_the_scope_questions_read_the_rulings() -> None:
     questions = intent.questions_for({**PLAN, **CHUNK})
     reading = [name for name, question in questions.items() if "scope_rulings" in question.instructions]
     assert reading == ["aligned", "overdelivers"]
+
+
+REASON = "the live roll in the proof is what the task asks for"
+
+
+def covering(by: str = MASTER, at: int = NOW + 5, text: str = f"Covered: {REASON}", **fields: Any) -> dict[str, Any]:
+    return ruling(by, at, text, **fields)
+
+
+@pytest.fixture
+def low(scope: Scope) -> Scope:
+    """A plan inside the phase whose coverage alone the classifier scores too low."""
+    scope.answers |= {"aligned": 0.9, "covers": 0.1}
+    return scope
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize("by", [MASTER, "slave@a1b2c3-0002", "master-2@a1b2c3-0003", "operator"])
+def test_a_front_door_ruling_clears_the_low_coverage_that_refused_done(low: Scope, by: str) -> None:
+    assert low.check() == "fail"
+    assert "Covered:" in low.done().reason
+    assert low.check(covering(by)) == "pass"
+    assert low.done().allowed
+    record = Verdicts(SLUG, "intent", low.home).read(TASK)
+    assert record is not None
+    assert record["covered"] == {"id": f"c-{NOW + 5}", "by": by, "at": NOW + 5, "reason": REASON}
+    assert record["reason"] == (
+        "the plan serves the phase at probability 0.90 and covers the task at probability 0.10; "
+        f"{by} ruled that the plan covers the task: {REASON}"
+    )
+    assert "missing_work" not in record
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize(
+    "comments",
+    [
+        [],
+        [covering("engineer@a1b2c3-0004")],
+        [covering(ME)],
+        [covering("ci@a1b2c3-0005")],
+        [covering(deleted=True)],
+        [covering(text="Covered:  ")],
+        [covering(text="All of it is covered: land it.")],
+        [covering(at=NOW - 5)],
+        [ruling()],
+    ],
+    ids=["none", "engineer", "claimant", "ci", "deleted", "no reason", "unmarked", "before the fail", "scope only"],
+)
+def test_a_low_coverage_without_a_front_door_ruling_stays_refused(low: Scope, comments: list[dict[str, Any]]) -> None:
+    assert [low.check(), low.check(*comments)] == ["fail", "fail"]
+    assert not low.done().allowed
+    assert low.calls == 1
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_coverage_ruling_holds_only_for_the_plan_it_was_given_on(low: Scope) -> None:
+    changed = {**TRACED, "plan_hash": "h2"}
+    given = covering()
+    assert [low.check(), low.check(given, traced=changed, now=NOW + 10)] == ["fail", "fail"]
+    assert low.check(given, traced=changed, now=NOW + 20) == "fail"
+    assert not low.done().allowed
+    assert low.check(given, covering(at=NOW + 30), traced=changed, now=NOW + 40) == "pass"
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+@pytest.mark.parametrize("beside", [{"aligned": 0.1}, {"weakens": 0.5}])
+def test_a_coverage_ruling_clears_no_other_finding(low: Scope, beside: dict[str, float]) -> None:
+    low.answers |= beside
+    assert [low.check(), low.check(covering())] == ["fail", "fail"]
+    assert not low.done().allowed
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_coverage_ruling_is_judged_once_and_kept_when_a_scope_ruling_follows(low: Scope) -> None:
+    del low.answers["aligned"]
+    given = covering()
+    assert [low.check(), low.check(given, now=NOW + 10), low.check(given, now=NOW + 20)] == ["fail"] * 3
+    assert low.calls == 2
+    assert low.check(given, ruling(at=NOW + 30), now=NOW + 40) == "pass"
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_coverage_ruling_taken_back_before_the_pass_clears_nothing(low: Scope) -> None:
+    del low.answers["aligned"]
+    assert [low.check(), low.check(covering())] == ["fail", "fail"]
+    assert low.check(covering(deleted=True), ruling(at=NOW + 6)) == "fail"
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_low_coverage_stays_refused_until_the_classifier_answers_on_the_ruling(low: Scope) -> None:
+    assert low.check() == "fail"
+    low.down = True
+    assert low.check(covering()) == "fail"
+    low.down = False
+    assert low.check(covering()) == "pass"
+
+
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_coverage_ruling_clears_plan_lines_left_out_and_no_added_scope() -> None:
+    def judged(over: float) -> dict[str, Any]:
+        decide = answered(weakens=0.1, underdelivers=0.9, overdelivers=over)
+        return intent.judged({**PLAN, **CHUNK, "coverage_ruling": {"by": MASTER, "reason": REASON}}, decide=decide)
+
+    cleared, added = judged(over=0.1), judged(over=0.5)
+    assert (cleared["verdict"], "missing_work" in cleared) == ("pass", False)
+    assert (added["verdict"], "missing_work" in added) == ("fail", False)
+    assert "leave out" not in added["reason"] and "leaves out" not in added["reason"]
