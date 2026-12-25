@@ -58,8 +58,8 @@ def violations(doors: list[FrontDoor], logins: list[tuple[str, float]]) -> list[
     roomy = [account for account, left in logins if left > 100 - reservation.master_leaves()]
     found = [TOKEN.format(slug=d.slug, name=d.name, login=roomy[0]) for d in doors if not d.login and roomy]
     used = sorted({d.login for d in doors if d.login})
-    if len(used) > 1 and logins and logins[0][0] in roomy:
-        found.append(SPREAD.format(logins=" and ".join(used), login=logins[0][0]))
+    if len(used) > 1 and set(used) <= set(roomy):
+        found.append(SPREAD.format(logins=" and ".join(used), login=roomy[0]))
     return found
 
 
