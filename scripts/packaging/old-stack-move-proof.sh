@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+work="$1"
 cli="$2"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export AGENTIHOOKS_HOME="$work/old-home"
