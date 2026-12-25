@@ -37,10 +37,12 @@ def test_the_check_fails_once_a_repeated_install_adds_a_blank_line(
 ) -> None:
     write = _common.write_persona
 
-    def one_more_blank_line(dst: Path, text: str, *markers: str) -> str:
-        return write(dst, f"{text}\n", *markers)
+    def without_the_fix(dst: Path, text: str, header: str, footer: str) -> str:
+        if dst.exists():
+            dst.write_text(dst.read_text().replace(footer, f"{footer}\n", 1))
+        return write(dst, text, header, footer)
 
-    monkeypatch.setattr(target, "write_persona", one_more_blank_line)
+    monkeypatch.setattr(target, "write_persona", without_the_fix)
     assert install_record_lock.played(Path.home()) is False
 
 
