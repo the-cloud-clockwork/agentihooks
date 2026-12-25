@@ -93,12 +93,17 @@ class SinkServer(ThreadingHTTPServer):
 class Sink:
     def __init__(self) -> None:
         self.bodies: dict[str, bytes] = {}
+        self.refusal: bytes | None = None
 
         def put(request: BaseHTTPRequestHandler) -> None:
-            self.bodies[request.path] = request.rfile.read(int(request.headers["Content-Length"]))
-            request.send_response(200)
-            request.send_header("Content-Length", "0")
+            body = request.rfile.read(int(request.headers["Content-Length"]))
+            if self.refusal is None:
+                self.bodies[request.path] = body
+            reply = self.refusal or b""
+            request.send_response(200 if self.refusal is None else 403)
+            request.send_header("Content-Length", str(len(reply)))
             request.end_headers()
+            request.wfile.write(reply)
 
         handler = type("SinkHandler", (BaseHTTPRequestHandler,), {"do_PUT": put})
         self.server = SinkServer(("127.0.0.1", 0), handler)
@@ -509,6 +514,56 @@ def test_a_refused_upload_url_ends_the_units_delivery(
     assert sink.bodies == {}
     assert found(jobs, "h1:test:a").outcome == "taken"
     assert "crashed" not in capsys.readouterr().err
+
+
+@pytest.mark.feature("lab-worker-upload-refusal-code")
+@pytest.mark.parametrize(
+    ("refusal", "reason"),
+    [
+        (
+            b"<Error><Code>SignatureDoesNotMatch</Code><Message>no match</Message><AWSAccessKeyId>AKIDLEAK</AWSAccessKeyId>"
+            b"<StringToSign>signleak</StringToSign><Resource>/bucket/objectleak</Resource></Error>",
+            "Forbidden, storage code SignatureDoesNotMatch",
+        ),
+        (b"<Error><Code>AccessDenied</Code><Message>msgleak</Message></Error>", "Forbidden, storage code AccessDenied"),
+        (
+            b"<Error><Code>AccessDenied</Code><Message>Request has expired</Message></Error>",
+            "Forbidden, storage code AccessDenied, Request has expired",
+        ),
+        (b"<Error><Code>codeleak?X-Amz-Signature=1</Code></Error>", "Forbidden"),
+        (b"", "Forbidden"),
+    ],
+    ids=["signature", "denied", "expired", "malformed", "empty"],
+)
+def test_a_refused_upload_logs_the_storage_error_code_and_never_the_signed_url_or_a_key(
+    scheduler: str,
+    jobs: queue.Queue,
+    sink: Sink,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    refusal: bytes,
+    reason: str,
+) -> None:
+    jobs.enqueue([UNIT_A], "h1", {})
+    sink.refusal = refusal
+
+    class Signed(worker.Client):
+        def upload_url(self, job: str, token: str, name: str) -> str | None:
+            return f"{super().upload_url(job, token, name)}?X-Amz-Credential=credleak&X-Amz-Signature=urlleak"
+
+    def done(lease: worker.Lease, root: Path) -> worker.Finished:
+        return finished(tmp_path, lease)
+
+    refused = worker.Worker(
+        Signed(scheduler), {"test": done}, "pod-1", 1, tmp_path, memory_bytes=100 * 1024**3, wait_ms=0, grace_s=10
+    )
+    refused.run_once()
+
+    assert refused.drain() == []
+    assert found(jobs, "h1:test:a").state == "leased"
+    logged = capsys.readouterr().err
+    assert f"ci-lab worker: unit h1:test:a crashed: <HTTPError 403: '{reason}'>\n" in logged
+    assert [word for word in ("leak", "LEAK", "X-Amz", sink.url) if word in logged] == []
 
 
 @pytest.mark.feature("lab-worker-pod-loop")

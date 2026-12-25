@@ -1,0 +1,10 @@
+{
+  "id": "lab-worker-upload-refusal-code",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-upload-refusal-logs-code",
+  "behaviour": "When the storage refuses a lab worker's report or log upload, the worker's crash line names the storage error code from the response body beside the HTTP reason, for example SignatureDoesNotMatch or AccessDenied, and adds Request has expired when the storage gives that message. Only a code of letters and digits is taken; a body without one keeps the plain HTTP reason. The signed URL, keys, signatures and the rest of the body never reach the log, and the unit's lease still reaps.",
+  "seam": "scripts.ci_lab.worker.Client.put, printed by Worker.free",
+  "tests": [
+    "tests/ci_lab/test_worker.py::test_a_refused_upload_logs_the_storage_error_code_and_never_the_signed_url_or_a_key"
+  ]
+}
