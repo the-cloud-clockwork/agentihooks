@@ -33,6 +33,7 @@ from scripts import ci_cpu_quota, ci_wiring
 from scripts.ci_lab import caches, contract, metrics, run_mutation, run_static, run_tests, venvs, worker, worktrees
 from scripts.ci_lab.outcomes import FAILED, MISSING_MANIFEST, PASSED
 from scripts.ci_lab.sandbox import PortAllocator, Sandbox, take_peak
+from scripts.ci_lab.shared_stats import Shared
 from scripts.ci_lab.static_gates import REGISTRY, SECRETS, WORKFLOW, StaticGate, commit_ids, discover
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.venvs import Build
@@ -186,6 +187,7 @@ class Pod:
     bundler: Callable[[str, str, str], bytes | None] | None = None
     trampolines: Trampolines = field(default_factory=Trampolines)
     node_cache: Path | None = None
+    records: Shared | None = None
 
     @property
     def runs(self) -> Path:
