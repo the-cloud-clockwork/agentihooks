@@ -58,6 +58,7 @@ def herdr_pane_own_account() -> bool:
 
     def kept(**environ: str) -> list[list[str]]:
         asked: list[list[str]] = []
+        pauses: list[float] = []
 
         def herdr(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
             if command[1] == "status":
@@ -67,7 +68,7 @@ def herdr_pane_own_account() -> bool:
             return subprocess.CompletedProcess(command, int(early), "resume_not_accepted" if early else "", "")
 
         def at_once(report: Callable[..., bool], *args: Any, **_: object) -> None:
-            report(*args, herdr, lambda _: None)
+            report(*args, herdr, pauses.append)
 
         with patch("hooks._async.fork_and_call", at_once), patch.object(herdr_resume, "log"):
             herdr_resume.kick({"session_id": "probe", "source": "startup"}, {**PANE, **environ})
