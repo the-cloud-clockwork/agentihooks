@@ -102,8 +102,8 @@ true
 {{- if and (not $named) (lookup "apps/v1" "StatefulSet" .root.Release.Namespace $old) }}
 {{- fail (printf "this release keeps its keys in Redis: move them with release 2.17.1581, the last one that carries python -m scripts.inbox.records_move, as docs/getting-started/kubernetes-quick-start.md says, delete the StatefulSet %s, then upgrade" $old) }}
 {{- end }}
-{{- if or (contains "@" (toString $values.hub.bus.url)) (regexMatch "\"AGENTIHOOKS_BUS_URL\":\"[^\"]*@" (toJson $values)) }}
-{{- fail "a NATS address with a login in it would stand in every pod: keep it in a Secret and name that in controller.secretEnv as AGENTIHOOKS_BUS_URL" }}
+{{- if or (contains "@" (toString $values.hub.bus.url)) (regexMatch "\"AGENTIHOOKS_BUS_(URL\":\"[^\"]*@|CREDENTIALS\":\"-----BEGIN )" (toJson $values)) }}
+{{- fail "a NATS login typed into the values would stand in every pod: keep it in a Secret and name that in controller.secretEnv, as AGENTIHOOKS_BUS_URL or AGENTIHOOKS_BUS_CREDENTIALS" }}
 {{- end }}
 {{- $plain := .plain -}}
 {{- $address := "AGENTIHOOKS_BUS_URL" -}}

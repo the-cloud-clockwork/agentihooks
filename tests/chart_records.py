@@ -50,6 +50,11 @@ BY_HAND: list[tuple[str, list[str], dict[str, Any]]] = [
         {STORE: "records", BUS: "nats", BUS_URL: HELD_URL, LOGIN: HELD_LOGIN},
     ),
     (
+        "a store whose address is left to envFromSecrets",
+        ["--set-json", f"controller.env={WORDS}", "--set-json", 'envFromSecrets=["bus"]'],
+        {STORE: "records", BUS: "nats"},
+    ),
+    (
         "an address in a Secret with no store word",
         [*OUTSIDE, *in_secret(BUS_URL)],
         {STORE: "records", BUS: "nats", BUS_URL: HELD_URL},
@@ -121,7 +126,11 @@ def store_settings(text: str) -> dict[str, dict[str, list[Any]]]:
     """What each swarm container is told of the store: every value or Secret key it gets under each name."""
     return {
         name: {
-            key: [row.get("value") or row["valueFrom"]["secretKeyRef"] for row in rows if row["name"] == key]
+            key: [
+                row["value"] if "value" in row else row["valueFrom"]["secretKeyRef"]
+                for row in rows
+                if row["name"] == key
+            ]
             for key in (STORE, BUS, BUS_URL, LOGIN)
         }
         for name, rows in containers(text).items()
@@ -181,9 +190,11 @@ def own_address_problems(chart: str) -> list[str]:
 
 def typed_login_problems(chart: str) -> list[str]:
     found: list[str] = []
-    for path in ("hub.bus.url", f"controller.env.{BUS_URL}"):
-        result = render(chart, *EVERY, "--set", f"{path}=nats://swarm:typed-word@bus.example:4222")
-        if not result.returncode or "controller.secretEnv" not in result.stderr:
+    address, inline = "nats://swarm:typed-word@bus.example:4222", "-----BEGIN NATS USER JWT-----typed-word"
+    typed = {"hub.bus.url": address, f"controller.env.{BUS_URL}": address, f"controller.env.{LOGIN}": inline}
+    for path, value in typed.items():
+        result = render(chart, *EVERY, "--set", f"{path}={value}")
+        if not result.returncode or "keep it in a Secret and name that in controller.secretEnv" not in result.stderr:
             found.append(f"a login typed in {path} is not refused with the way to a Secret")
         if "typed-word" in result.stdout + result.stderr:
             found.append(f"the login typed in {path} is printed")
