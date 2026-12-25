@@ -10,6 +10,7 @@
     "tests/scheduler/test_lease.py::test_a_lease_written_before_holders_were_named_shows_no_machine",
     "tests/scheduler/test_lease.py::test_a_dispatch_names_the_scheduler_machine_and_its_seat",
     "tests/scheduler/test_cli.py::test_cron_holder_shows_who_holds_this_scheduler_and_each_swarm_document",
-    "tests/swarm/test_seat_crons.py::test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat"
+    "tests/swarm/test_seat_crons.py::test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat",
+    "tests/swarm/test_seat_crons.py::test_every_lock_on_a_swarms_document_names_its_front_door_seat"
   ]
 }

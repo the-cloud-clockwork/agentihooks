@@ -159,6 +159,23 @@ def test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat() -> None:
     assert on.holder == Holder(on.machine, SEAT)
 
 
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+@pytest.mark.parametrize("path", ["ensure", "cancel", "drop_retired", "cancel_slave"])
+def test_every_lock_on_a_swarms_document_names_its_front_door_seat(tmp_path: Path, path: str) -> None:
+    from scripts.swarm.store import SwarmConfig
+
+    on = seat_crons.document(seat_crons.swarms(), SLUG)
+    if path == "ensure":
+        seat_crons.ensure(on, SwarmConfig(SLUG, "/work/repo", 2, 1), tmp_path)
+    elif path == "cancel":
+        seat_crons.cancel(on, SLUG)
+    elif path == "drop_retired":
+        seat_crons.drop_retired(on, SLAVE_SEAT)
+    else:
+        seat_crons.cancel_slave(on, SLAVE_SEAT)
+    assert json.loads(on.read(seat_crons.LOCK))["last_lease"]["seat"] == SEAT
+
+
 @pytest.mark.feature("master-seat-durable-crons")
 def test_a_second_start_keeps_the_same_seat_crons(env: Env) -> None:
     created()
