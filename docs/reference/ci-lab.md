@@ -2556,7 +2556,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 | `static` | `commit_ids` | The commit id context values the gate reads, among `static_gates.COMMIT_ID_FIELDS`; empty for a gate that reads none |
 | `test` | `tests` | Test id to its fingerprint from `scripts/dep_manifest.py` |
 | `test` | `opened` | Path to blob id of each file a test opened outside the manifest |
-| `test` | `invocation` | The pytest argument list, plugins included, in order |
+| `test` | `invocation` | `PYTEST_INVOCATION`, the pytest arguments that choose and grade tests, plugins included, in order |
 | `test` | `toolchain` | The toolchain above |
 | `stats` | `path` | The test file |
 | `stats` | `inputs` | Source to digest of every source the test file reaches |
@@ -3566,6 +3566,12 @@ A unit has no Docker daemon and no network. A test that needs one carries `@pyte
 batches and out of the merge group choice, while the plain tests of the same module stay.
 `PYTEST_INVOCATION` also deselects the markers, for a module that runs whole. A module that holds only
 such tests makes no unit. They run in the Tests jobs on GitHub Actions, which have Docker and the network.
+
+A test that runs past its limit, 60 seconds unless its marker says otherwise, ends as in the unit legs: `run_tests`
+adds the thread timeout method and the plugin `tests.ci_leg_evidence`, which ends the worker at once, even inside a
+native call that releases the interpreter lock, and prints the test's name and stacks in the log. These options
+only change how a hung test ends, so they stay out of the test keys. The stacks of a crash in native code are added
+at the end of the log.
 
 Browser tests run in the lab. Every unit, mutation units included, receives the worker's
 `PLAYWRIGHT_BROWSERS_PATH`, the folder of the Chromium its image holds. That Chromium belongs to one Playwright
