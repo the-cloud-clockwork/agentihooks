@@ -63,6 +63,13 @@ def _store_client(environ: MutableMapping[str, str] | None = None) -> Any:
     return store.redis_client(environ)
 
 
+def forget_store_client() -> None:
+    """Drop the one store client a process keeps, which else leads the next test to the stopped server of this one."""
+    from scripts.swarm import store
+
+    store._pooled_client.cache_clear()  # pyright: ignore[reportPrivateUsage]
+
+
 def patch_swarm_store_connect(monkeypatch: pytest.MonkeyPatch, store: Any) -> None:
     """Point scripts.swarm.store.connect at the given fake store, the port ledger_authority.fence reads through
     ports.swarm().store.connect regardless of any swarm_cli.connect patch, which only rebinds that one name."""
@@ -342,6 +349,7 @@ def _isolate_real_user_paths(
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setattr("hooks.context.operator_words._SHARED", [])
     monkeypatch.setattr("scripts.swarm.hook_redis.client", _store_client)
+    forget_store_client()
     monkeypatch.setattr("scripts.gates.modes.CACHE_S", 0)
     monkeypatch.setenv("REDIS_KEY_PREFIX", swarm_v2_isolation.RUN_PREFIX)
     for _prefixed in (
