@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import seat_cron_slot
 from scripts.inbox.store import InboxStore, now_ms
 from scripts.scheduler import commands, lease
 from scripts.scheduler.core import ABANDONED_S, PROCESS_OWNER, Scheduler
@@ -418,4 +419,5 @@ def test_the_registered_check_fails_once_a_replaced_seat_cron_loses_its_slot(
     if lost:
         monkeypatch.setattr(seat_crons, lost, nothing)
 
-    assert fresh_proof.CHECKS["seat-cron-slot-kept"]() is not bool(lost)
+    assert fresh_proof.CHECKS["seat-cron-slot-kept"] is seat_cron_slot.kept
+    assert seat_cron_slot.kept() is not bool(lost)
