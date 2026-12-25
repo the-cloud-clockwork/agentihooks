@@ -12807,12 +12807,12 @@
       "id": "front-door-launch-chain",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-launch-proven-tests",
-      "behaviour": "deployed shape: the front door master launch the swarm runtime hands to init-agent reaches claude through the launcher script, the agentihooks claude entry and the claude ai login route with Remote Control on and no token variable in its environment, and the runtime records Remote Control on, read from the report a real init-agent launch prints with its terminal start and profile canary injected; a primary login at its week reserve hands the launch to the next stored login on the same route; with every login expired no claude starts and the runtime reports the refusal.",
+      "behaviour": "deployed shape: the front door master launch the swarm runtime hands to init-agent reaches claude through the launcher script, the agentihooks claude entry and the claude ai login route with Remote Control on and no token variable in its environment, and the runtime records Remote Control on, read from the report a real init-agent launch prints with its terminal start and profile canary injected; a primary login at its week reserve hands the launch to the next stored login on the same route; with every login expired no claude starts and the launch ends with exit 3.",
       "seam": "scripts.swarm.runtime.HerdrRuntime.spawn through scripts.init_agent.main, scripts.install.cmd_claude and scripts.routing.claude_ai.launch_claude",
       "tests": [
         "tests/swarm/test_front_door_launch_chain.py::test_the_front_door_launch_execs_claude_on_the_login_slot_with_remote_control_and_no_token",
         "tests/swarm/test_front_door_launch_chain.py::test_a_primary_login_at_its_week_reserve_hands_the_front_door_launch_to_the_next_login",
-        "tests/swarm/test_front_door_launch_chain.py::test_a_front_door_whose_every_login_expired_starts_nothing_and_reports_the_refusal"
+        "tests/swarm/test_front_door_launch_chain.py::test_a_front_door_whose_every_login_expired_starts_nothing"
       ]
     },
     {

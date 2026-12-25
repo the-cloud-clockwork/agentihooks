@@ -183,11 +183,12 @@ def test_master_admission_is_refused_while_a_starting_orphan_is_in_its_window_or
     assert setup.store.execution_occupants(setup.config.slug)[orphan.seat] == orphan
 
 
-def test_controller_routes_an_unpinned_primary_master_through_hive_placement(setup):
+def test_controller_routes_an_unpinned_primary_master_through_hive_placement(setup, monkeypatch):
     from scripts.swarm import controller
     from scripts.swarm_v2.runtime.base import RuntimeRouter
     from scripts.swarm_v2.runtime.routed import RoutedRuntime
 
+    monkeypatch.setenv(controller.POD_NAME, "agentihooks-swarm-controller-0")
     task = master(setup)
     fenced = controller.FencedRuntime(
         setup.store, setup.config.slug, setup.held, RoutedRuntime(setup.herdr, RuntimeRouter([])), "compose"

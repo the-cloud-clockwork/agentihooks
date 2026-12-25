@@ -44,7 +44,7 @@ def test_tick_codex_master_records_staged_home_before_completing_launch(tmp_path
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={},
+        lanes={"master": {"agent": "codex"}},
         autonomy="delegate",
         master_agent="codex",
         codex_inbox_transport=transport,
