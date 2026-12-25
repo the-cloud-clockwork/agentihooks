@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -915,11 +916,12 @@ class Bootstrap(Boot):
         return record
 
 
-@pytest.fixture
-def umask():
-    previous = os.umask(0o022)
+@pytest.fixture(autouse=True)
+def umask() -> Iterator[None]:
+    change = os.umask
+    previous = change(0o022)
     yield
-    os.umask(previous)
+    change(previous)
 
 
 def test_the_started_supervisor_loads_a_prepared_attempt_only_the_worker_can_read(tmp_path, monkeypatch, capsys, umask):
