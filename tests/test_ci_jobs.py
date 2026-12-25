@@ -521,3 +521,18 @@ def test_a_carried_sonar_job_reads_as_superseded_by_its_own_message(protected: b
         return subprocess.CompletedProcess(argv, 0, json.dumps(note), "")
 
     assert promotion_watch.superseded("/repo", sonar, gh) is found
+
+
+def test_a_protected_job_on_the_second_page_is_found() -> None:
+    row = job(GATE, "failure")
+    jobs = [*(job(f"unit ({n})") for n in range(ci_jobs.PAGE)), *behind(row)]
+    pages: list[int] = []
+
+    def read(endpoint: str) -> dict[str, Any]:
+        page = int(endpoint.rpartition("&page=")[2])
+        pages.append(page)
+        return {"jobs": jobs[(page - 1) * ci_jobs.PAGE : page * ci_jobs.PAGE]}
+
+    run = {"id": 5, "referenced_workflows": CALLED}
+    assert ci_jobs.protected_job(read, "o/r", run, GATE) == {**row, "protected": True}
+    assert pages == [1, 2]

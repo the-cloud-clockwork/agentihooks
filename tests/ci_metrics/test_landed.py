@@ -2,6 +2,7 @@ import io
 import json
 import re
 import subprocess
+import time
 import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -298,6 +299,33 @@ def test_no_mail_address_is_stored(github: Github, store: Store, login: str | No
     github.add("agentihooks", "dev", [commit("aa1", "Change", 1, login, name)])
     assert entry.main(ARGS) == 0
     assert [row["author"] for row in store.rows()] == [stored]
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("Octo  Cat", "Octo  Cat"),
+        ("Octo octo@example.com Cat", "Octo  Cat"),
+        ("Octo\ta@b@c\u00a0Cat", "Octo\t\u00a0Cat"),
+        (" @ Octo @cat cat@ ", "Octo"),
+        ("", ""),
+    ],
+)
+@pytest.mark.feature("ci-landed-commits")
+def test_a_name_loses_only_its_mail_words(github: Github, store: Store, name: str, stored: str) -> None:
+    github.add("agentihooks", "dev", [commit("aa1", "Change", 1, None, name)])
+    assert entry.main(ARGS) == 0
+    assert [row["author"] for row in store.rows()] == [stored]
+
+
+@pytest.mark.feature("ci-landed-commits")
+def test_a_long_name_without_a_mail_sign_is_read_quickly(github: Github, store: Store) -> None:
+    name = "o" * 100_000
+    github.add("agentihooks", "dev", [commit("aa1", "Change", 1, None, name)])
+    began = time.process_time()
+    assert entry.main(ARGS) == 0
+    assert time.process_time() - began < 2
+    assert [row["author"] for row in store.rows()] == [name]
 
 
 @pytest.mark.feature("ci-landed-commits")

@@ -16,6 +16,8 @@
     "tests/ci_metrics/test_landed.py::test_a_refused_read_of_the_stored_times_refuses_the_run",
     "tests/ci_metrics/test_landed.py::test_a_history_of_many_pages_ships_every_commit_oldest_first",
     "tests/ci_metrics/test_landed.py::test_no_mail_address_is_stored",
+    "tests/ci_metrics/test_landed.py::test_a_name_loses_only_its_mail_words",
+    "tests/ci_metrics/test_landed.py::test_a_long_name_without_a_mail_sign_is_read_quickly",
     "tests/ci_metrics/test_landed.py::test_a_sink_that_takes_no_rows_fails_the_repository",
     "tests/ci_metrics/test_landed.py::test_the_mode_refuses_without_the_metrics_sink_settings"
   ]
