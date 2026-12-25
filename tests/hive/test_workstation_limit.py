@@ -23,14 +23,14 @@ OUTSIDE = [
 ]
 
 
-def fill(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int) -> None:
+def fill(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, extra: int = 0) -> None:
     slug = setup.config.slug
     workers = [setup.store.next_name(slug, "eng") for _ in range(12)]
     for number, name in enumerate(workers):
         setup.store.put_agent(
             slug, AgentRecord(name, "eng", f"held-{number}", state="working", hive=readiness.ROOT, pane_id=f"p{number}")
         )
-    names = [*workers, *OUTSIDE[:outside]]
+    names = [*workers, *OUTSIDE[:outside], *(f"quick reader {number}" for number in range(extra))]
     open_sessions = [SimpleNamespace(name=name, target="claude", status="alive") for name in names]
     monkeypatch.setattr(commands, "hive_id", lambda: readiness.ROOT)
     monkeypatch.setattr(terminate_agent, "sessions", lambda: open_sessions)
@@ -103,3 +103,19 @@ def test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation(
     request = SimpleNamespace(name="next", lane="eng", task={"id": "next"})
 
     assert placement.LOCAL_FULL in setup.launcher.reserve_room(request, selected)
+
+
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
+def test_a_workstation_past_its_limit_still_refuses_no_slave_start(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(setup, monkeypatch, 8, extra=10)
+    write_hive(setup, max_agents=0)
+    fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
+    selected = SimpleNamespace(hive=readiness.ROOT, master_placement=None, first=False)
+    request = SimpleNamespace(name="slave", lane="slave", task={"id": "slave"})
+
+    assert root_of(setup, "slave")["room"] > 0
+    assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
+    assert setup.launcher.reserve_room(request, selected) == ""
+    assert getattr(setup.launcher.select(setup.config, "slave", {"id": "slave"}), "hive", "") == readiness.ROOT
