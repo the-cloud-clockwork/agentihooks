@@ -2216,7 +2216,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     assert job["timeout-minutes"] == 26
     steps = job["steps"]
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout"))
-    assert checkout["with"]["fetch-depth"] == 0
+    assert checkout["with"]["fetch-depth"].endswith("|| 0 }}")
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
     run = next(step for step in steps if step.get("name") == "Mutate changed Python files")
     assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
@@ -2356,7 +2356,8 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
         assert not any(step.get("id") == "selection" for step in job["steps"])
     checkout = next(step for step in plan["steps"] if step.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"] == {
-        "fetch-depth": 0,
+        "fetch-depth": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && 2147483647 || 0 }}",
         "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
     assert mutation["strategy"] == {
