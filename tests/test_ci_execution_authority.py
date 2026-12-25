@@ -107,6 +107,17 @@ def test_every_public_job_authority_is_a_minimum_profile_with_catalogued_secrets
     assert {holding.profile for holding in holdings} <= set(authority.PROFILES)
 
 
+@pytest.mark.feature("dev-log-page")
+def test_only_the_publishing_job_of_the_pages_holds_the_publish_pages_set() -> None:
+    holders = [
+        f"{file}/{name}"
+        for file, workflow in workflows().items()
+        for name, job in workflow["jobs"].items()
+        if job.get("permissions", workflow.get("permissions")) == authority.PROFILES["publish-pages"]
+    ]
+    assert holders == ["pages.yml/deploy"]
+
+
 @pytest.mark.feature("protected-execution-permission-profiles")
 def test_the_inventory_reads_each_public_job_profile_and_secrets() -> None:
     public = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
