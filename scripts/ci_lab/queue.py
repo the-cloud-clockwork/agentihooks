@@ -465,13 +465,26 @@ class Queue:
         began = time.monotonic()
         order, read = self._order()
         for page in batched(order, PAGE):
-            unread = [(job, score) for job, score in page if job not in read]
-            for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
-                if record is not None:
-                    read[job] = (score, record)
+            self._keep(page, read)
             for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
+
+    def pending_slots(self) -> dict[str, int]:
+        """The slots of each pending job whose record still exists, in lease order. On records they come from the kept
+        jobs, and only a job with a new score is read."""
+        if not on_records(self.client):
+            return {job: slots for job, (slots, _) in self.slots(self.pending()).items()}
+        order, read = self._order()
+        self._keep(order, read)
+        return {job: read[job][1].requirement.slots for job, _ in order if job in read}
+
+    def _keep(self, order: Sequence[tuple[str, float]], read: dict[str, tuple[float, Job]]) -> None:
+        """Read the jobs of order that read does not hold yet and add them to it, each with its score."""
+        unread = [(job, score) for job, score in order if job not in read]
+        for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
+            if record is not None:
+                read[job] = (score, record)
 
     def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
         """The pending jobs with their scores, and those of them read before at the score they have now. What a Job

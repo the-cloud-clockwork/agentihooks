@@ -995,7 +995,7 @@ class Scheduler:
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
-        for job, (slots, _) in self.queue.slots(self.queue.pending()).items():
+        for job, slots in self.queue.pending_slots().items():
             if job in classes:
                 name = _load_class(job, classes[job])
                 pending.setdefault(name, []).append(UNIT_ESTIMATE_S * slots)

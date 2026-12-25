@@ -466,7 +466,8 @@ its grants leave when it returns (`Queue.offer`); each load forgets the offers o
 `Queue.prune`, one script that reads and deletes, so an offer a worker renews meanwhile stays.
 A queue job no live grade holds counts toward the busy slots only. The load reads only the slots
 and lease start of each pending and leased job, with `Queue.slots`: HMGET in one pipeline that
-opens no transaction, so it builds no job record however long the queue grows.
+opens no transaction, so it builds no job record however long the queue grows. On NATS records the slots of the
+pending jobs come from the queue the scheduler keeps ([Keep the queue on the bus](#keep-the-queue-on-the-bus)).
 Until the lab records measured unit durations, every estimate is the fixed `UNIT_ESTIMATE_S`.
 
 ### Load snapshot
@@ -4600,8 +4601,9 @@ scheduler's login needs `STREAM.INFO`, `STREAM.MSG.GET` and `DIRECT.GET` on `KV_
 `$KV.ci-lab-records.>`.
 
 The scheduler keeps the waiting order and the jobs it read. Each ask of a worker reads the head record of the order, and
-when that moved, only the parts of the order written since and the records of jobs with a new place. After a restart or a
-lost connection it reads the whole queue once more.
+when that moved, only the parts of the order written since and the records of jobs with a new place. Each load build
+takes the slots of the pending jobs from the same kept jobs. After a restart or a lost connection the scheduler reads the
+whole queue once more.
 
 ### Disable and enable a kind
 
