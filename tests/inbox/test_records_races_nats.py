@@ -305,6 +305,10 @@ def test_a_lagging_server_is_not_believed(
 
     monkeypatch.setattr(records, "_together", lagging)
     assert set(client.mget(keys)) == {"old"} and set(client.hgetall("big").values()) == {"old"}
+    other = StoreClient(None, lambda: records)
+    assert set(other.hgetall("big").values()) == {"old"}
+    client.hset("big", mapping={f"f{number}": "between" for number in range(600)})
+    assert set(other.hgetall("big").values()) == {"between"}
     with client.pipeline() as pipe:
         for key in keys:
             pipe.set(key, "new")
