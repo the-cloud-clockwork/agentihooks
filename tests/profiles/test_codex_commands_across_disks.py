@@ -11,7 +11,7 @@ import pytest
 from scripts.profiles import render
 from tests.test_profile_render import world as world
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("codex-commands-across-disks")]
+pytestmark = pytest.mark.unit
 
 COMMAND = "---\ndescription: Deploy\n---\nGo.\n"
 
@@ -36,6 +36,7 @@ def _skill(home: Path | None) -> Path:
     return home / "skills" / "deploy" / "SKILL.md"
 
 
+@pytest.mark.feature("codex-commands-across-disks")
 def test_a_command_on_another_disk_is_copied(command: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _refuse_links(monkeypatch, errno.EXDEV)
     skill = _skill(render.render_codex("rb-role"))
@@ -43,6 +44,7 @@ def test_a_command_on_another_disk_is_copied(command: Path, monkeypatch: pytest.
     assert skill.read_bytes() == command.read_bytes()
 
 
+@pytest.mark.feature("codex-commands-across-disks")
 def test_the_next_render_refreshes_the_copy_only_after_an_edit(command: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _refuse_links(monkeypatch, errno.EXDEV)
     render.render_codex("rb-role")
@@ -52,6 +54,7 @@ def test_the_next_render_refreshes_the_copy_only_after_an_edit(command: Path, mo
     assert render.render_codex("rb-role") is None
 
 
+@pytest.mark.feature("codex-commands-across-disks")
 @pytest.mark.usefixtures("command")
 @pytest.mark.parametrize("code", [errno.EPERM, errno.EMLINK, errno.ENOSPC])
 def test_every_other_link_error_still_stops_the_render(code: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,6 +86,7 @@ def _edit_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(render, "_commands_fresh", lambda *_: True)
 
 
+@pytest.mark.feature("codex-commands-across-disks")
 @pytest.mark.parametrize("fault", [_links_only, _copies_only, _edit_unseen])
 def test_the_fresh_session_check_fails_on_each_fault(
     fault: Callable[[pytest.MonkeyPatch], None], monkeypatch: pytest.MonkeyPatch
