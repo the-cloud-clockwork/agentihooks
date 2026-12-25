@@ -272,12 +272,10 @@ def told(found: dict, outcome: str) -> str:
     return f"The master failed its launch check within a minute on {fields}. {OUTCOMES[outcome]}"
 
 
-def findings(store: RedisStore, slug: str) -> list[Finding]:
+def findings(store: RedisStore, slug: str, rows: list[dict] | None = None) -> list[Finding]:
     groups: dict[str, dict] = {}
-    reports = [
-        json.loads(raw) for raw in hash_pages.fields(store.redis, store.key(slug, "launch-check-reports")).values()
-    ]
-    for found in sorted(reports, key=lambda report: report["at"], reverse=True):
+    rows = reports(store, slug) if rows is None else rows
+    for found in sorted(rows, key=lambda report: report["at"], reverse=True):
         for field, values in found["misses"].items():
             if field in REPORT_ONLY:
                 continue

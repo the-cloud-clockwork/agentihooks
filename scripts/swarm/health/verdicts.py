@@ -40,7 +40,8 @@ class VerdictStore:
         growth: Callable[[Finding, dict[str, Any], Any], Any] | None = None,
     ) -> list[dict[str, Any]]:
         stored = hash_pages.picked(self.redis, self.key, [finding.id for finding in found])
-        shown = []
+        shown: list[dict[str, Any]] = []
+        changed: dict[str, str] = {}
         for finding in found:
             before: Any = json.loads(stored[finding.id]) if finding.id in stored else None
             record: dict[str, Any] = {**(before or {"seen_at": now_ms, "verdict": None, "returned": False})}
@@ -75,10 +76,12 @@ class VerdictStore:
             if grew and not show and now_ms >= verdict["at"] + cooldown_ms:
                 record["returned"] = show = True
             if record != before:
-                self.redis.hset(self.key, finding.id, json.dumps(record))
+                changed[finding.id] = json.dumps(record)
             if show:
                 earlier = {k: verdict[k] for k in ("value", "note", "by", "at")} if verdict else None
                 shown.append({"id": finding.id, **finding.as_dict(), "verdict": earlier, "seen_at": record["seen_at"]})
+        if changed:
+            self.redis.hset(self.key, mapping=changed)
         return shown
 
     def judge(self, finding_id, value, note, by, now_ms):

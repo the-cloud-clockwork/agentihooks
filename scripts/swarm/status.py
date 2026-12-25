@@ -107,6 +107,14 @@ def at_once(*reads: Callable[[], Any]) -> list[Any]:
         return [answer.result() for answer in [pool.submit(copy_context().run, read) for read in reads]]
 
 
+def with_view(store: Any, slug: str, ledger: Any) -> tuple[dict[str, Any], Any]:
+    """The ledger of ``slug`` and the view of the pull requests it names."""
+    from scripts.swarm import ledger_events
+
+    doc = ledger.state(slug)
+    return doc, ledger_events.tick_view(InboxStore(store.redis), store, slug, doc)
+
+
 def section_lines(name: str, read: Callable[[], list[str]]) -> list[str]:
     """A status section's lines, or one line naming the section when the Redis role may not read its keys."""
     from scripts.storage.errors import NotPermitted
@@ -146,6 +154,14 @@ class Gathered:
     agents: list[AgentRecord]
 
 
+@dataclass(frozen=True)
+class FirstReads:
+    """The launch rows and launch check reports a caller read already, so the findings do not read them again."""
+
+    launches: list[dict[str, Any]]
+    reports: list[dict[str, Any]]
+
+
 def gather_findings(
     store: Any,
     slug: str,
@@ -154,6 +170,7 @@ def gather_findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
+    first: FirstReads | None = None,
 ) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
     if view is None:
@@ -173,7 +190,7 @@ def gather_findings(
                 "after": row.get("after"),
                 "head": row.get("head"),
             }
-            for row in store.launches(slug)
+            for row in (first.launches if first else store.launches(slug))
             if row["state"] in ("started", "failed")
         ),
     ]
@@ -189,35 +206,37 @@ def gather_findings(
     green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
     hives = registry.hives(store.redis)
-    detected = (
-        live_binding.findings(store, slug)
-        + retire_watch.findings(store, slug)
-        + stall_watch.findings(store, slug)
-        + drain_watch.findings(store, slug, limits, now_ms())
-        + launch_check.findings(store, slug)
-        + spawn_stall.findings(store, slug)
-        + harness_pin.findings(store, slug, now_ms())
-        + step_starvation.findings(store, slug, now_ms())
-        + night_watch.findings(store, slug)
-        + master_critical.findings(store, slug, now_ms())
-        + timing.call(merge_stall.findings, store, slug, config.repo, now_ms())
-        + prompt_backlog.findings(store, slug)
-        + urgent_hold.findings(store, slug)
-        + focus_unclaimed.findings(store, slug)
-        + order_waiting.findings(store, slug)
-        + ordering_dependencies.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
-        + placement_waits.findings(store, slug, now_ms())
-        + master_hive_findings.findings(store, slug, config, now_ms())
-        + standing.findings(store.redis, slug, now_ms())
-        + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
-        + hive_writes.findings(store.redis, hives)
-        + quiet_hives.findings(store.redis, now_ms(), hives)
-        + missing_pods.findings(hives, now_ms())
-        + slow_links.findings(hives, now_ms())
-        + restore_wait.findings(store, slug, now_ms())
-        + fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms())
-        + operator_grace.findings(store, slug, now_ms())
-    )
+    detectors: list[Callable[[], list[health.Finding]]] = [
+        lambda: live_binding.findings(store, slug),
+        lambda: retire_watch.findings(store, slug),
+        lambda: stall_watch.findings(store, slug),
+        lambda: drain_watch.findings(store, slug, limits, now_ms()),
+        lambda: launch_check.findings(store, slug, first.reports if first else None),
+        lambda: spawn_stall.findings(store, slug),
+        lambda: harness_pin.findings(store, slug, now_ms()),
+        lambda: step_starvation.findings(store, slug, now_ms()),
+        lambda: night_watch.findings(store, slug),
+        lambda: master_critical.findings(store, slug, now_ms()),
+        lambda: timing.call(merge_stall.findings, store, slug, config.repo, now_ms()),
+        lambda: prompt_backlog.findings(store, slug),
+        lambda: urgent_hold.findings(store, slug),
+        lambda: focus_unclaimed.findings(store, slug),
+        lambda: order_waiting.findings(store, slug),
+        lambda: ordering_dependencies.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
+        lambda: placement_waits.findings(store, slug, now_ms()),
+        lambda: master_hive_findings.findings(store, slug, config, now_ms()),
+        lambda: standing.findings(store.redis, slug, now_ms()),
+        lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
+        lambda: hive_writes.findings(store.redis, hives),
+        lambda: quiet_hives.findings(store.redis, now_ms(), hives),
+        lambda: missing_pods.findings(hives, now_ms()),
+        lambda: slow_links.findings(hives, now_ms()),
+        lambda: restore_wait.findings(store, slug, now_ms()),
+        lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
+        lambda: operator_grace.findings(store, slug, now_ms()),
+    ]
+    answers = at_once(*detectors) if first else [detector() for detector in detectors]
+    detected = [finding for found in answers for finding in found]
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
     return Gathered(health_compute.compact(snapshot), agents)
 
@@ -238,8 +257,9 @@ def findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
+    first: FirstReads | None = None,
 ) -> list[Any]:
-    gathered = gather_findings(store, slug, config, tasks, events, view, stamps)
+    gathered = gather_findings(store, slug, config, tasks, events, view, stamps, first)
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
