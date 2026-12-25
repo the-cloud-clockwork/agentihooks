@@ -175,26 +175,38 @@ def refuse(pull: "ledger_events.PullRequest | None", head: str) -> None:
     raise SwarmError(f"required checks on the current pull request head must pass before queueing{failed}")
 
 
-def require_green(url: str, head: str, run: Callable[..., Any]) -> None:
-    pull = required_view(url, run)
-    if pull is None or pull.head != head or not pull.resolved or pull.red:
-        refuse(pull, head)
-
-
-def readable_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
-    """The graded pull request, or None when its checks cannot be read. Unreadable checks hold the merge when no
-    check is known to be required and the repository declares its own gate."""
+def gated_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
+    """The required view, which holds the merge when the checks cannot be read, no check is known to be required and
+    the repository declares its own gate."""
     names: dict[str, Any] = {}
-    pull = None
+    pull = unread = None
     try:
         names = required_names(url, run)
         pull = graded_view(url, run, names)
     except SwarmError as exc:
         if "not accessible by integration" not in str(exc):
             raise
+        unread = exc
     if pull is None and not names and declares_gate(url, run):
         raise gate_hold("its checks could not be read")
+    if unread is not None:
+        raise unread
     return pull
+
+
+def require_green(url: str, head: str, run: Callable[..., Any]) -> None:
+    pull = gated_view(url, run)
+    if pull is None or pull.head != head or not pull.resolved or pull.red:
+        refuse(pull, head)
+
+
+def readable_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
+    try:
+        return gated_view(url, run)
+    except SwarmError as exc:
+        if "not accessible by integration" not in str(exc):
+            raise
+        return None
 
 
 def settle(url: str, head: str, run: Callable[..., Any], attempts: int) -> None:

@@ -131,14 +131,15 @@ def test_a_green_declared_gate_enters_the_merge_queue() -> None:
 
 
 @pytest.mark.feature("merge-pass-declared-gate")
-def test_a_declared_gate_whose_checks_cannot_be_read_holds_the_merge() -> None:
-    github = Repository([PASSED], rollup=False)
+@pytest.mark.parametrize("queue", [None, {"id": "MQ_dev"}], ids=["squash", "queue"])
+def test_a_declared_gate_whose_checks_cannot_be_read_holds_the_merge(queue: dict[str, str] | None) -> None:
+    github = Repository([PASSED], rollup=False, queue=queue)
     with pytest.raises(SwarmError) as caught:
         merge_queue.operate("queue", URL, github, attempts=3)
     assert str(caught.value) == (
         f"{OWN} must be green on the current pull request head before merging; its checks could not be read"
     )
-    assert github.merged == []
+    assert github.merged == [] and github.enqueued == []
 
 
 @pytest.mark.feature("merge-pass-declared-gate")
