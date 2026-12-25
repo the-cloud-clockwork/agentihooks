@@ -3,8 +3,7 @@ in a variable set to literal text in the same line, as literal text piped into a
 
 import re
 import shlex
-from collections.abc import Callable
-from functools import partial
+from contextlib import suppress
 from itertools import zip_longest
 from pathlib import Path
 
@@ -154,22 +153,20 @@ def _hidden(tokens: list[str]) -> str:
     return _covered(args[1:]) if _COVERAGE.fullmatch(name) and args[:1] == ["run"] else ""
 
 
-def _attempt[T](read: Callable[[], list[T]]) -> list[T]:
-    try:
-        return read()
-    except ValueError:
-        return []
-
-
 def revealed(command: str, depth: int = 0, folders: list[str] | None = None) -> Located:
     """Return the commands located finds in a command and those the command hides. A command located cannot parse
     raises ValueError as it does there; a hidden reading that does not parse adds nothing."""
-    found = located(command, depth, folders)
+    found = read = result = located(command, depth, folders)
     text = _resolved(_joined(command))
-    read = found if text == command else _attempt(partial(located, text, depth, folders))
-    scripts = [(script, folders or []) for script in _attempt(partial(_shell_scripts, text))]
+    scripts: list[tuple[str, list[str]]] = []
+    with suppress(ValueError):
+        scripts += [(script, folders or []) for script in _shell_scripts(text)]
+    if text != command:
+        with suppress(ValueError):
+            read = located(text, depth, folders)
+            result = found + read
     scripts += [(script, here) for tokens, here in read or found if (script := _hidden(tokens))]
-    result = found if read is found else found + read
     for script, here in scripts:
-        result = result + _attempt(partial(revealed, script, depth + 1, here))
+        with suppress(ValueError):
+            result = result + revealed(script, depth + 1, here)
     return result
