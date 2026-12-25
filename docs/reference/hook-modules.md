@@ -133,10 +133,11 @@ each role's `.claude/conditions`. One name can stand in several roles. Only a
 master session may change a condition.
 
 A condition stays only with a refusal on record. On 25 December 2026 the case of
-each condition with none was played once on a swarm hive: the call went to the
-installed hook command in a throwaway home, and nothing it named ran. Each
-refused, stripped or withheld its case and let a harmless call beside it through,
-so none was deleted.
+each condition with none was played on a swarm hive. The call went to the
+installed hook command in a throwaway home, and for the judge conditions to the
+check that `agentihooks judge` calls; nothing a call named ran. Each refused,
+stripped or withheld its case and let a harmless call through, `quiet_claim` only
+with the swarm set to deny. None was deleted.
 The cases and their output are in
 [the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16704).
 
