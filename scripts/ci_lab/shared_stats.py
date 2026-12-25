@@ -16,8 +16,6 @@ class Shared:
     client: Client
     seconds: float = 60.0
 
-    def fetch(
-        self, job: str, token: str, folder: Path, wanted: Sequence[Mapping[str, str]]
-    ) -> list[Mapping[str, str]]:
+    def fetch(self, job: str, token: str, folder: Path, wanted: Sequence[Mapping[str, str]]) -> list[Mapping[str, str]]:
         """Return the wanted records no object held."""
         return list(wanted)
