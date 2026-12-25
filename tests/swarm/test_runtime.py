@@ -1087,6 +1087,9 @@ def _launched(tmp_path, monkeypatch, lane, task, lanes=None, harness="claude", e
         }
     runtime.spawn(config, lane, "agent@a1b2c3-0001", task)
     passed = _passed(seen["argv"])
+    if task.get("seat", "").startswith("master-") and harness == "claude":
+        assert passed[:2] == ["--route", "claude-ai"]
+        passed = passed[2:]
     if passed[-2:] == PLAN_MODE:
         return passed[:-2]
     if passed[-2:] == ["-c", 'default_permissions="planner"'] and passed[-3].startswith("permissions.planner="):
@@ -1287,7 +1290,7 @@ def test_a_non_front_door_master_successor_launches_at_its_high_ceiling_whatever
         "handoff_envelope": {"launch": launch},
     }
     runtime.spawn(config, "master", "master@a1b2c3-0002", task)
-    assert _passed(seen["argv"]) == ["--model", "fable", "--effort", "high"]
+    assert _passed(seen["argv"]) == ["--route", "claude-ai", "--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 
@@ -1309,7 +1312,7 @@ def test_a_non_front_door_resumed_master_launches_at_its_high_ceiling_whatever_i
         effort="medium",
     )
     runtime.resume(config, master, "you were restored")
-    assert _passed(seen["runs"][0]) == ["--route", "a1", "--model", "fable", "--effort", "high"]
+    assert _passed(seen["runs"][0]) == ["--route", "claude-ai", "--model", "fable", "--effort", "high"]
     assert seen["env"]["AGENTIHOOKS_SWARM_EFFORT_RANGE"] == handed
 
 

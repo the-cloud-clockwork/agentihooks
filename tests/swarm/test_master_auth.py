@@ -7,7 +7,7 @@ import pytest
 @pytest.mark.parametrize("quota_handoff", [False, True])
 @pytest.mark.parametrize("lane", ["master", "eng"])
 @pytest.mark.parametrize("five_left,week_left,cap", [(90, 25, 6), (90, 9, 6), (4, 25, 0), (90, 25, None), (90, 25, 0)])
-def test_only_the_master_can_use_reserved_room(
+def test_reserved_room_takes_no_worker_and_a_master_takes_its_login_and_no_seat(
     tmp_path: Path, lane: str, five_left: float, week_left: float, cap: int | None, quota_handoff: bool
 ) -> None:
     from scripts.routing.reservation import SlotGate
@@ -50,58 +50,16 @@ def test_only_the_master_can_use_reserved_room(
                 "effort": "high",
             },
         }
-    if lane != "master" or five_left == 4 or week_left == 9 or not cap:
+    if lane != "master":
         with pytest.raises(SpawnError):
             runtime.spawn(config, lane, "agent", task)
         assert not seen
         return
     placed = runtime.spawn(config, lane, "agent", task)
     passed = seen[0][seen[0].index("--") + 1 :]
-    assert passed[:2] == ["--route", "reserved"]
-    assert placed.account == "reserved"
-    assert placed.route_kind == "subscription"
-    assert runtime._quota_accounts[0].sessions == 1
-    assert runtime._quota_accounts[0].cap == 0
-
-
-@pytest.mark.feature("local-master-native-login-without-front-gate")
-@pytest.mark.parametrize("login", [True, False])
-@pytest.mark.parametrize("handoff", [True, False])
-def test_a_backend_master_takes_its_token_route_with_or_without_a_valid_login(tmp_path, login, handoff):
-    from scripts.routing import native_login
-    from scripts.swarm.capacity import Account
-    from scripts.swarm.runtime import HerdrRuntime
-    from tests.swarm.profile_fixture import validated
-
-    seen = []
-
-    def run(argv, **kwargs):
-        if argv[1:] == list(native_login.COMMAND):
-            return SimpleNamespace(returncode=0 if login else 1, stdout=native_login.STATUS if login else "", stderr="")
-        seen.append(argv)
-        out = "status=started\nroute_status=routed\naccount=token\n"
-        return SimpleNamespace(returncode=0, stdout=validated(argv, out), stderr="")
-
-    runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
-    runtime._quota_accounts = [Account("claude", "token", "OPEN", 0, 90, 90, 6)]
-    config = SimpleNamespace(
-        slug="proof",
-        repo=str(tmp_path),
-        code="a1b2c3",
-        compact_limit=0,
-        lanes={"master": {"agent": "claude"}},
-        autonomy="delegate",
-    )
-    task = {"id": "master", "title": "proof", "seat": "master-2@proof"}
-    if handoff:
-        task["handoff"] = "Continue the master task."
-        task["handoff_envelope"] = {
-            "launch": {"profile": "master", "harness": "claude", "account": "token", "model": "opus", "effort": "high"}
-        }
-    placed = runtime.spawn(config, "master", "agent", task)
-    passed = seen[0][seen[0].index("--") + 1 :]
-    assert passed[:2] == ["--route", "token"]
-    assert placed.route_kind == "subscription"
+    assert passed[:2] == ["--route", "claude-ai"]
+    assert placed.route_kind == "interactive"
+    assert runtime._quota_accounts[0].sessions == 0
 
 
 @pytest.mark.parametrize("kind", ["subscription", "api", "interactive"])
@@ -266,13 +224,15 @@ def test_desired_route_survives_storage_outside_the_strict_projection():
     "lane,harness,route,desired",
     [
         ("master", "claude", None, "interactive"),
-        ("master", "claude", "subscription", ""),
+        ("master", "claude", "subscription", "interactive"),
         ("master", "codex", None, ""),
         ("eng", "claude", None, None),
     ],
 )
 @pytest.mark.parametrize("seat", ["master@proof", "master-2@proof", "master-3@proof", ""])
-def test_only_a_claude_master_without_an_ordered_route_desires_the_login(tmp_path, lane, harness, route, desired, seat):
+def test_every_claude_master_desires_the_login_whatever_route_was_ordered(
+    tmp_path, lane, harness, route, desired, seat
+):
     from scripts.routing import native_login
     from scripts.swarm.runtime import HerdrRuntime
     from tests.swarm.profile_fixture import validated
@@ -293,8 +253,7 @@ def test_only_a_claude_master_without_an_ordered_route_desires_the_login(tmp_pat
         autonomy="delegate",
     )
     task = {"id": lane, "title": "proof", "seat": seat, **({"route_kind": route} if route else {})}
-    expected = "" if lane == "master" and seat in ("master-2@proof", "master-3@proof") else desired
-    assert runtime.spawn(config, lane, "agent", task).desired_route_kind == expected
+    assert runtime.spawn(config, lane, "agent", task).desired_route_kind == desired
 
 
 @pytest.mark.parametrize("placed,kept", [("", ""), ("interactive", "interactive"), (None, "interactive")])

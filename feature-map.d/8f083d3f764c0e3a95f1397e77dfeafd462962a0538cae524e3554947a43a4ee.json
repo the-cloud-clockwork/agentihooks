@@ -16,7 +16,8 @@
     "tests/swarm/test_every_master_route.py::test_a_resumed_slave_keeps_the_account_of_its_master",
     "tests/swarm/test_every_master_route.py::test_a_backend_master_reopens_only_while_a_stored_login_has_room",
     "tests/swarm/test_every_master_route.py::test_only_a_launch_with_an_agent_name_claims_the_master_slot",
-    "tests/swarm/test_every_master_route.py::test_a_live_backend_master_on_no_stored_login_fails_the_live_check"
+    "tests/swarm/test_every_master_route.py::test_a_live_backend_master_on_no_stored_login_fails_the_live_check",
+    "tests/swarm/test_interactive_routes.py::test_every_claude_master_seat_takes_the_login_route"
   ],
   "semgrep_rule": "feature-master-no-token-route",
   "live_check": ["python", "-m", "scripts.feature_checks.front_door_login"]

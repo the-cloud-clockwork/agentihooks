@@ -14,7 +14,7 @@ def config(tmp_path):
         repo=str(tmp_path),
         code="a1b2c3",
         compact_limit=0,
-        lanes={"master": {"agent": "claude"}},
+        lanes={"eng": {"agent": "claude"}},
         autonomy="delegate",
     )
 
@@ -28,9 +28,7 @@ def test_expired_login_never_starts_a_pane(tmp_path):
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
     with pytest.raises(SpawnError, match="native Claude login is expired or missing") as raised:
-        runtime.spawn(
-            config(tmp_path), "master", "agent", {"id": "master", "seat": "master-2@proof", "route_kind": "interactive"}
-        )
+        runtime.spawn(config(tmp_path), "eng", "agent", {"id": "t1", "title": "proof", "route_kind": "interactive"})
     assert raised.value.status == "unavailable"
     assert len(calls) == 1
     assert calls[0][1:] == ["auth", "status", "--text"]
@@ -54,12 +52,12 @@ def test_status_proof_is_captured_only_after_success(tmp_path, launch_ok):
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: ("claude", "requested"))
     runtime._terminate = lambda _: None
-    task = {"id": "master", "seat": "master-2@proof", "route_kind": "interactive"}
+    task = {"id": "t1", "title": "proof", "route_kind": "interactive"}
     if launch_ok:
-        runtime.spawn(config(tmp_path), "master", "agent", task)
+        runtime.spawn(config(tmp_path), "eng", "agent", task)
     else:
         with pytest.raises(SpawnError, match="launch failed"):
-            runtime.spawn(config(tmp_path), "master", "agent", task)
+            runtime.spawn(config(tmp_path), "eng", "agent", task)
     proof = tmp_path / "proof" / "interactive-claude-status.json"
     assert proof.exists() == launch_ok
     if launch_ok:
@@ -79,7 +77,7 @@ def test_other_launches_do_not_record_native_claude_proof(tmp_path, harness, rou
 
     runtime = HerdrRuntime(home=tmp_path, run=run, choose=lambda *_: (harness, "requested"))
     chosen = config(tmp_path)
-    chosen.lanes = {"master": {"agent": harness}}
-    runtime.spawn(chosen, "master", "agent", {"id": "master", "route_kind": route})
+    chosen.lanes = {"eng": {"agent": harness}}
+    runtime.spawn(chosen, "eng", "agent", {"id": "t1", "title": "proof", "route_kind": route})
     assert len(calls) == 1
     assert not (tmp_path / "proof" / "interactive-claude-status.json").exists()

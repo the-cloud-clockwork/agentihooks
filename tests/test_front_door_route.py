@@ -34,7 +34,7 @@ def test_launch_check_command_matches_the_launch_function(capsys):
 
 
 @pytest.mark.parametrize(
-    "profile,name", [("engineer", "master 1 · rig"), ("master", "master 2 · rig"), ("master", "master-123")]
+    "profile,name", [("engineer", "master 1 · rig"), ("engineer", "master 2 · rig"), ("master", "slave@a1b2c3-0002")]
 )
 def test_other_launches_keep_their_route(profile, name):
     from scripts import front_door_route
@@ -244,7 +244,7 @@ def test_front_launch_classifies_the_title_after_other_flags(monkeypatch, named)
 
     from scripts import install
 
-    environ = {"AGENTIHOOKS_PROFILE": "master"}
+    environ = {"AGENTIHOOKS_PROFILE": "master", "AGENTIHOOKS_AGENT_NAME": "master@next"}
     args = ["--model", "opus", *(["--name", "master 1 · rig"] if named else [])]
     front = Mock(return_value=(environ, "shared", 2))
     standalone = Mock(return_value=(environ, "standalone", 1))
