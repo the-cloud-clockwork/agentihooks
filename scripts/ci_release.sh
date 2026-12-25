@@ -52,14 +52,15 @@ PY
     ;;
   notes)
     PREVIOUS=$(git tag --list 'v*' --sort=-version:refname | python3 -c 'import re, sys; print(next((t for t in map(str.strip, sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t) and t != sys.argv[1]), ""))' "v$3")
-    python3 - "$2" "$PREVIOUS" "v$3" > "$4" <<'PY'
-import os
+    PYTHONPATH="$(dirname "${BASH_SOURCE[0]}")/.." python3 - "$2" "$PREVIOUS" "v$3" > "$4" <<'PY'
 import re
 import subprocess
 import sys
 
+from scripts.ci_release_notes import BODY_LIMIT, GENERATED_ROOM, fit
+
 ref, previous, tag = sys.argv[1:]
-LIMIT = 120_000
+LIMIT = BODY_LIMIT - GENERATED_ROOM
 
 
 def git(*args):
@@ -105,22 +106,22 @@ def shortened():
     for path in added():
         age.setdefault(path, len(age))
     ranked = sorted(entries, key=lambda e: (e[1] in ("Added", "Fixed"), age.get(e[0], len(age))))
-    compare = f"https://github.com/{os.environ.get('GITHUB_REPOSITORY') or 'the-cloud-clockwork/agentihooks'}/compare"
-    text = render(entries)
-    while len(text) > LIMIT:
-        ranked.pop()
-        kept = {id(entry) for entry in ranked}
-        left = len(entries) - len(ranked)
-        text = render([entry for entry in entries if id(entry) in kept]) + (
-            f"{left} older {'entry was' if left == 1 else 'entries were'} left out to fit the size GitHub accepts; "
-            f"[every entry of this release]({compare}/{previous}...{tag}) stands in the changelog.d folder.\n"
-        )
-    return text
+    return fit(entries, ranked, render, LIMIT, (previous, tag), "the changelog.d folder")
 
 
 if entries:
     print(shortened() if len(render(entries)) > LIMIT else render(entries), end="")
 PY
+    ;;
+  unpublished)
+    RELEASED=$(cat)
+    git tag --merged "$2" --list 'v*' --sort=-version:refname | python3 -c '
+import re, sys
+tags = [t for t in map(str.strip, sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t) and t != sys.argv[1]]
+for tag in tags[:100]:
+    if tag not in sys.argv[2].split():
+        print(f"::warning title=Tag without a release::{tag} of main has no GitHub release")
+' "v$3" "$RELEASED"
     ;;
   *) exit 1 ;;
 esac
