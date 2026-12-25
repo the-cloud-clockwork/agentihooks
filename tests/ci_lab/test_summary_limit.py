@@ -8,9 +8,11 @@ import pytest
 import requests
 
 from scripts.ci_lab import checks, outcomes, scheduler
+from scripts.ci_lab.objects import S3Objects
 from scripts.ci_lab.retry import Policy
 from tests.ci_lab.test_scheduler import ACTOR, HEAD_A, SLUG, FixtureToken, Run, key, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
+from tests.ci_lab.test_store import BUCKET, Bucket
 
 lab = _lab
 UNITS = 1000
@@ -40,13 +42,14 @@ def test_github_accepts_the_completed_check_runs_of_a_grade_with_a_thousand_unit
 ) -> None:
     bodies: list[dict[str, Any]] = []
     monkeypatch.setattr(requests, "request", limited(bodies))
-    opened = lab({HEAD_A: pull_plan({"lint": tuple(unit(number) for number in range(UNITS))})}, durable=False)
+    opened = lab({HEAD_A: pull_plan({"lint": tuple(unit(number) for number in range(UNITS))})})
+    objects = S3Objects(Bucket(), BUCKET, "ci/")
     poster = checks.Checks(SLUG, FixtureToken())
     ports = scheduler.Ports(
         opened.lab.inbox, opened.lab.expander, lambda _: poster, opened.lab.hotfixes, opened.lab.kube
     )
     settings = scheduler.Settings(frozenset({ACTOR}), 0, Policy(lost=0, failed=0))
-    run = Run(opened.lab, scheduler.Scheduler(opened.lab.client, opened.lab.objects, ports, settings))
+    run = Run(opened.lab, scheduler.Scheduler(opened.lab.client, objects, ports, settings))
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
     while grants := run.lease(slots=UNITS, ttl_ms=600_000):
