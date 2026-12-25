@@ -321,6 +321,36 @@ def test_a_gate_refuses_a_changed_file_no_test_reaches_though_it_would_leave_tha
     assert not (gate.root / ".mutation-kept.json").exists()
 
 
+@pytest.mark.feature("mutation-gate-statistics-in-one-wave")
+def test_a_gate_takes_only_the_files_whose_statistics_fit_the_runners_of_one_wave(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timed(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
+        return dict.fromkeys(files, 800.0)
+
+    monkeypatch.setattr(plan, "file_seconds", timed)
+    wave = plan.BATCH_RUNNERS * plan.STATS_BUCKET_SECONDS
+    assert 3 * 800.0 < wave < 6 * 800.0 < 2 * wave
+    for graded in ("ab", "c", ""):
+        report = gate.run()
+        assert gate.graded == [f"scripts/{name}.py" for name in graded]
+        assert sorted(entry["path"] for entry in report["files"] + report["not_mutated"]) == sorted(CHANGES)
+
+
+@pytest.mark.feature("mutation-gate-statistics-in-one-wave")
+def test_a_gate_still_grades_a_file_whose_statistics_need_more_than_one_wave_alone(
+    gate: Gate, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def timed(root: Path, files: list[str], *, split: bool = False) -> dict[str, float]:
+        return dict.fromkeys(files, 3000.0)
+
+    monkeypatch.setattr(plan, "file_seconds", timed)
+    for graded in "abc":
+        gate.run()
+        assert gate.graded == [f"scripts/{graded}.py"]
+    assert gate.code == 0
+
+
 def rewrite(name: str) -> Callable[[Path, pytest.MonkeyPatch], None]:
     def change(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         (root / name).write_text((root / name).read_text() + "\n# changed\n")
