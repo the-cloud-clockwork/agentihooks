@@ -947,6 +947,41 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
+def _lab_load_reads_changes() -> bool:
+    """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
+    one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.units import Priority, Unit
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records, waiting = _LabRecords(), 450
+    records.put(GATE, ON_RECORDS.encode())
+    client = StoreClient(None, lambda: cast(Any, records))
+    engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
+    units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
+    names = engine.queue.enqueue(units, "head", {})
+    grade = {"revision": 1, "tier": int(Priority.PROMOTION), "hits": 0, "jobs": names}
+    client.hset(scheduler.RECORDS, "grade", json.dumps(grade))
+    client.hset(scheduler.REVISIONS, "grade", 1)
+    client.sadd(scheduler.LIVE, "grade")
+
+    def built() -> tuple[Any, int]:
+        before = records.sent
+        load = engine.load(1000)
+        return load, records.sent - before
+
+    first, _ = built()
+    again, quiet = built()
+    job = engine.queue.job(names[0])
+    claimed = job is not None and engine.queue.claim(job, "worker", "token", 100, 50)
+    after, changed = built()
+    records.bus._nc.stats["reconnects"] += 1
+    whole, sent = built()
+    counted = first == again and dict(first.pending_slots) == {"promotion": waiting}
+    moved = claimed and after == whole and dict(after.pending_slots) == {"promotion": waiting - 1}
+    return counted and moved and dict(after.running) == {"promotion": 1} and max(quiet, changed) < 40 and sent > waiting
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
@@ -1040,6 +1075,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-load-reads-changes": _lab_load_reads_changes,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
