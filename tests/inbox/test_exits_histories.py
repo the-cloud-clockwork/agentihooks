@@ -141,6 +141,33 @@ def test_a_sweep_returns_the_mail_of_several_gone_takers_once_their_exits_are_kn
 
 
 @pytest.mark.feature("exits-sweep-batched-histories")
+def test_a_sweep_leaves_the_mail_a_gone_master_took_to_the_master_seat(swarm: Swarm) -> None:
+    _, store, inbox = swarm
+    gone = seated(store, MASTER, "master")
+    item = take(inbox, MASTER, gone)
+    inbox.seats.record_exit(gone, MASTER, "stopped")
+    store.drop_agent("sw", gone)
+    before = inbox.history(item)
+    exits._settle_seat_notices(inbox, {inbox.get(item).address}, set())
+    assert inbox.get(item).state == "confirmed"
+    assert inbox.history(item) == before
+
+
+@pytest.mark.feature("exits-sweep-batched-histories")
+def test_a_sweep_does_not_return_again_the_mail_of_a_gone_taker_that_waits(swarm: Swarm) -> None:
+    _, store, inbox = swarm
+    gone = seated(store, SLAVE, "slave")
+    item = take(inbox, SLAVE, gone)
+    inbox.seats.record_exit(gone, SLAVE, "stopped")
+    store.drop_agent("sw", gone)
+    exits._settle_seat_notices(inbox, {SLAVE}, set())
+    returned = inbox.history(item)
+    assert inbox.get(item).state == "pending"
+    exits._settle_seat_notices(inbox, {SLAVE}, set())
+    assert inbox.history(item) == returned
+
+
+@pytest.mark.feature("exits-sweep-batched-histories")
 def test_a_notice_the_next_slave_takes_while_the_old_one_is_settled_stays_open(
     swarm: Swarm, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -235,3 +262,19 @@ def test_the_registered_check_fails_once_histories_are_read_alone_or_a_receiver_
         assert not check()
     monkeypatch.setattr(inbox_store, "last_taker", nobody)
     assert not check()
+
+
+@pytest.mark.feature("exits-sweep-batched-histories")
+@pytest.mark.parametrize("found", [(sweep_histories.NAME, ""), ("", sweep_histories.NAME)])
+def test_the_registered_check_fails_once_a_redirect_or_a_return_alone_loses_the_receiver(
+    monkeypatch: pytest.MonkeyPatch, found: tuple[str, str]
+) -> None:
+    from scripts.inbox import store as inbox_store
+
+    answers = iter(found)
+
+    def one_of_two(entries: list[dict[str, Any]]) -> str:
+        return next(answers)
+
+    monkeypatch.setattr(inbox_store, "last_taker", one_of_two)
+    assert not sweep_histories._moved()

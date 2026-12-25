@@ -14,7 +14,10 @@
     "tests/inbox/test_exits_histories.py::test_a_redirect_from_its_receiver_passes_over_an_event_noted_since",
     "tests/inbox/test_exits_histories.py::test_a_return_to_the_pool_passes_over_an_event_noted_since",
     "tests/inbox/test_exits_histories.py::test_the_last_taker_is_the_newest_who_got_or_read_the_message",
-    "tests/inbox/test_exits_histories.py::test_the_registered_check_fails_once_histories_are_read_alone_or_a_receiver_is_lost"
+    "tests/inbox/test_exits_histories.py::test_the_registered_check_fails_once_histories_are_read_alone_or_a_receiver_is_lost",
+    "tests/inbox/test_exits_histories.py::test_a_sweep_leaves_the_mail_a_gone_master_took_to_the_master_seat",
+    "tests/inbox/test_exits_histories.py::test_a_sweep_does_not_return_again_the_mail_of_a_gone_taker_that_waits",
+    "tests/inbox/test_exits_histories.py::test_the_registered_check_fails_once_a_redirect_or_a_return_alone_loses_the_receiver"
   ],
   "rules": [
     "exits-history-per-item",
