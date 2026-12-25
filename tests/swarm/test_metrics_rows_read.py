@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from scripts.feature_checks import snapshots_time_index
 from scripts.swarm import fresh_proof, metrics_ledger
 
 IMAGE = "clickhouse/clickhouse-server:24.1-alpine"
@@ -110,7 +111,8 @@ def test_a_replayed_day_is_counted_once_and_still_read_by_time_after_a_merge(cli
 
 @pytest.mark.feature("ledger-snapshots-read-by-time")
 def test_the_snapshots_table_is_born_with_the_time_index_the_writer_never_asks_for() -> None:
-    check = fresh_proof.CHECKS["snapshots-time-index"]
+    check = snapshots_time_index.born
+    assert fresh_proof.CHECKS["snapshots-time-index"] is check
     assert check()
     plain = replace(metrics_ledger.SNAPSHOTS, time_index=False)
     with patch.object(metrics_ledger, "SNAPSHOTS", plain):
