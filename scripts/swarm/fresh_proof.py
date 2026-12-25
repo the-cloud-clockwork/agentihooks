@@ -50,6 +50,7 @@ from scripts.feature_checks import (
     rollout_halt,
     rollout_two_pods,
     server_reload,
+    sidecar_guard,
     slave_seat_mail,
 )
 from scripts.storage.errors import NotPermitted
@@ -1066,6 +1067,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
+    "sidecar-size-guard": sidecar_guard.held,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
     "slave-lane-held": _slave_lane_held,
     "slave-mail-flood": slave_seat_mail.notices_end,

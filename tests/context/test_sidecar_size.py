@@ -143,3 +143,12 @@ def test_the_shipped_sidecar_fits() -> None:
     text = (sidecar.PACKAGE / sidecar.NAME).read_text()
     assert sidecar_size.sizes(text)
     assert _refusal("Write", file_path="/absent/doctrine.yaml", content=text) == ""
+
+
+@pytest.mark.feature("sidecar-size-guard")
+def test_the_registered_check_fails_once_the_guard_lets_a_long_digest_through(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof._observe("sidecar-size-guard") is True
+    monkeypatch.setitem(sidecar_size.BUDGETS, "digest", 401)
+    assert fresh_proof._observe("sidecar-size-guard") is False

@@ -14,6 +14,7 @@
     "tests/context/test_sidecar_size.py::test_a_symbol_edit_is_judged_on_its_body",
     "tests/context/test_sidecar_size.py::test_a_symbol_edit_of_the_bare_text_is_judged_by_its_name",
     "tests/context/test_sidecar_size.py::test_the_hook_refuses_the_edit",
-    "tests/context/test_sidecar_size.py::test_the_shipped_sidecar_fits"
+    "tests/context/test_sidecar_size.py::test_the_shipped_sidecar_fits",
+    "tests/context/test_sidecar_size.py::test_the_registered_check_fails_once_the_guard_lets_a_long_digest_through"
   ]
 }
