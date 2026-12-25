@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 from dataclasses import asdict
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 from scripts.feature_checks import expert_launch_pin
@@ -19,14 +20,15 @@ def _launched(lane: str) -> set[str]:
     from scripts import init_agent, select_profile
     from scripts.swarm import effort_range, expert_launch, model_pick, runtime
 
+    spawn, profile = cast(Any, runtime), cast(Any, select_profile)
     environ = {effort_range.LANE_ENV: lane, effort_range.VARIABLE: "xhigh:xhigh"}
     asked = model_pick.ModelPick(expert_launch.MODEL, MAX, source="handoff")
     picked = expert_launch.pin(lane, asked, expert_launch.HARNESS, MAX)
     return {
-        runtime._model_args(expert_launch.HARNESS, picked.__dict__, {}, ("xhigh", "xhigh"))[-1],
+        spawn._model_args(expert_launch.HARNESS, picked.__dict__, {}, ("xhigh", "xhigh"))[-1],
         effort_range.launch_args(expert_launch.HARNESS, ASKED, environ)[-1],
         init_agent.model_effort(expert_launch.HARNESS, ASKED, environ)[1],
-        select_profile._effort(expert_launch.HARNESS, MAX, lane),
+        profile._effort(expert_launch.HARNESS, MAX, lane),
     }
 
 
