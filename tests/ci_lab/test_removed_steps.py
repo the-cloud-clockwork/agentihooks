@@ -78,6 +78,9 @@ def test_an_ordinary_pull_request_keeps_every_step_of_its_base(tmp_path: Path, o
 
 RENAMED = {"name": "Renamed check", "run": "python tests/old.py"}
 REUSED = {"name": "Old check", "run": "python tests/kept.py --old"}
+EMPTIED = {"name": "Old check", "run": "echo ok"}
+ACTION = {"name": "Old check", "uses": "actions/checkout@v4"}
+NUMBERED = {"id": "second", "name": "Old check", "run": "echo ok"}
 
 
 @pytest.mark.feature("lab-gate-leaves-out-removed-steps")
@@ -87,6 +90,15 @@ REUSED = {"name": "Old check", "run": "python tests/kept.py --old"}
         pytest.param((KEPT, OLD, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-step-stays"),
         pytest.param((KEPT, REUSED, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-step-runs-another"),
         pytest.param((KEPT, RENAMED, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-renamed-step-runs-it"),
+        pytest.param((KEPT, EMPTIED, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-step-emptied"),
+        pytest.param((KEPT, ACTION, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-step-uses-an-action"),
+        pytest.param((KEPT, NUMBERED, SCAN, PACKAGED), ("tests/old.py",), {}, id="script-gone-step-gained-an-id"),
+        pytest.param(
+            (KEPT, SCAN, PACKAGED),
+            ("tests/old.py",),
+            {".github/workflows/other.yml": json.dumps({"jobs": {"other": {"steps": [EMPTIED]}}})},
+            id="script-gone-step-moved-and-emptied",
+        ),
         pytest.param((KEPT, SCAN, PACKAGED), (), {}, id="step-gone-script-stays"),
         pytest.param(
             (KEPT, SCAN, PACKAGED),
@@ -110,13 +122,22 @@ def test_a_gate_keeps_a_step_unless_the_graded_commit_removed_both_it_and_its_sc
 
 
 @pytest.mark.feature("lab-gate-leaves-out-removed-steps")
+@pytest.mark.parametrize("text", ["jobs: {other: []}", "jobs: {other: {steps: [text]}}", "2026-12-25: {}"])
+def test_a_gate_refuses_a_commit_whose_workflows_cannot_be_read(
+    tmp_path: Path, origin: tuple[Path, str, str], text: str
+) -> None:
+    with pytest.raises(ValueError, match="cannot read the workflows of the graded commit"):
+        _grade(tmp_path, origin[0], (KEPT, SCAN, PACKAGED), (), extra={".github/workflows/other.yml": text})
+
+
+@pytest.mark.feature("lab-gate-leaves-out-removed-steps")
 def test_the_check_text_of_the_job_and_of_the_whole_grade_names_each_step_left_out(lab: Callable[..., Run]) -> None:
     planned = pull_plan({"lint": (unit(1),), "semgrep": (unit(2),)})
     run = lab({HEAD_A: replace(planned, left_out=(LEFT_OUT,))})
     run.push(HEAD_A, event="pull_request", action="synchronize")
     run.tick(1000)
     named = {
-        gate: f"The graded commit removed 1 steps of its base and their scripts, so the lab left them out: {LEFT_OUT}."
+        gate: f"The graded commit removed these steps of its base with their scripts, so the lab left them out: {LEFT_OUT}."
         in output.summary
         for _, gate, _, _, output, _ in run.lab.poster.posts
         if gate in ("lint", "semgrep", scheduler.REQUIRED)
