@@ -2,13 +2,14 @@
   "id": "hub-main-reactors-own-loops",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-main-leases-own-loops",
-  "behaviour": "A running hub serves every reactor outside the wait ends on a loop thread of its own, so each free lease of a leaving hub is taken within the loop's own wait while another reactor is still at work. A loop gives its lease back when it ends: at the stop of the hub, later when it was still at work, and with a line when it ends while the hub runs, where no renewal takes the lease again. Anything a reactor raises leaves its traceback and a failed outcome, and the loop goes on. A loop rests after a round that handled nothing and starts the next round at once after one that handled an event.",
+  "behaviour": "A running hub serves every reactor outside the wait ends on a loop thread of its own, so each free lease of a leaving hub is taken within the loop's own wait while another reactor is still at work. A loop gives its lease back when it ends: at the stop of the hub, later when it was still at work, and with a line when it ends while the hub runs, where no renewal takes the lease again. Anything a reactor raises leaves its traceback and a failed outcome, and the loop goes on. A loop rests after a round that handled nothing, as long as that round took and at least two seconds, and starts the next round at once after one that handled an event.",
   "seam": "scripts.hub.registry.configured, scripts.hub.runner.HubRunner.run_once, HubRunner.renew and HubRunner.stop",
   "tests": [
     "tests/hub/test_runner.py::test_every_free_lease_of_a_leaving_hub_is_taken_while_another_reactor_is_held",
     "tests/hub/test_runner.py::test_stop_gives_back_the_lease_of_an_ended_loop_and_a_working_one_gives_its_own_back_later",
     "tests/hub/test_runner.py::test_a_loop_goes_on_after_anything_its_reactor_raises",
     "tests/hub/test_runner.py::test_a_loop_that_ends_while_the_hub_runs_says_so_and_gives_its_lease_back",
-    "tests/hub/test_runner.py::test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event"
+    "tests/hub/test_runner.py::test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event",
+    "tests/hub/test_runner.py::test_a_quiet_loop_rests_as_long_as_its_round_took"
   ]
 }

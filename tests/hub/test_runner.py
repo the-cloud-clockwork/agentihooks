@@ -812,6 +812,29 @@ def test_a_loop_rests_after_a_quiet_round_and_never_after_a_handled_event(
         hosted.stop()
 
 
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-main-reactors-own-loops")
+def test_a_quiet_loop_rests_as_long_as_its_round_took(bus: Bus, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(runner, "QUIET_S", 0.0, raising=False)
+    began, ended = list[float](), list[float]()
+
+    def poll(_: Callable[[], bool]) -> None:
+        began.append(time.monotonic())
+        time.sleep(0.3)
+        ended.append(time.monotonic())
+
+    reactor = registry.Reactor("pulls", "swarm.*.pull.polled", lambda _: None, singleton=True, poll=poll)
+    hosted = runner.HubRunner(bus, registry.Registry(detached=[reactor]), "a", clock=Clock(), lease_ttl_ms=100)
+    try:
+        hosted.run_once(timeout_ms=0)
+        deadline = time.monotonic() + 10
+        while len(began) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert began[1] - ended[0] >= 0.29
+    finally:
+        hosted.stop()
+
+
 class StalledLeases:
     """The lease store, holding the first ``call`` on ``key`` made after it is armed until it is opened."""
 

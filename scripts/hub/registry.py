@@ -86,8 +86,9 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     inbox = InboxWake(bus, clock=clock)
     grants = MasterGrants(bus, minter(os.environ), clock=clock)
     return Registry(
-        [
-            *REACTORS,
+        REACTORS,
+        own_loop=WaitEnds(clock=clock).reactors(),
+        detached=[
             Timers(bus, clock).reactor(),
             inbox.reactor(),
             inbox.expiry_reactor(),
@@ -99,7 +100,7 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             Pulls(bus, clock=clock).reactor(),
             LaunchChecks(bus, clock=clock).reactor(),
             *([grants.reactor()] if grants.configured else []),
+            Reconciler(bus, clock=clock, grants=grants).reactor(),
+            RecordSweep(clock).reactor(),
         ],
-        own_loop=WaitEnds(clock=clock).reactors(),
-        detached=[Reconciler(bus, clock=clock, grants=grants).reactor(), RecordSweep(clock).reactor()],
     )
