@@ -320,7 +320,7 @@ def test_records_that_one_answer_has_no_room_for_are_read_too(records: Records) 
 @pytest.mark.feature("swarm-record-store")
 @lets_4_mib_wait
 def test_more_records_than_the_server_lets_wait_are_read(records: Records) -> None:
-    """The server closes the connection of a reader for which more than it lets wait is waiting, here 4 MiB."""
+    """The server closes the connection of a reader for which more than its limit waits, here 4 MiB."""
     names = [key_of("many", str(number)) for number in range(15_000)]
     records.load(dict.fromkeys(names, Write(b"." * 1000)))
     assert records.under("many").keys() == {*names} and records.bus._nc.stats["reconnects"] == 0

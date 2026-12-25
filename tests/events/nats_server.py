@@ -163,7 +163,7 @@ def _in_memory(store: Path) -> Iterator[Path]:
 def running(store: Path, on_disk: bool = False, max_pending: int = 64 << 20) -> Iterator[str]:
     """Run a server on `store` and yield its url. A test that stores more than MEMORY_ROOM asks for `on_disk`.
 
-    The server closes a connection for which more than `max_pending` bytes wait, 64 MiB unless a test asks for less."""
+    The server closes a connection for which more than `max_pending` bytes wait, 64 MiB unless a test asks otherwise."""
     executable = binary()
     ports = store.parent / f"{store.name}-ports"
     ports.mkdir(parents=True, exist_ok=True)
