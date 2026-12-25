@@ -1,4 +1,5 @@
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -338,6 +339,47 @@ def test_a_slow_admission_does_not_delay_a_heartbeat_answer_on_the_same_hub(hub:
         admitting.join(30)
         client.close()
     assert admitted == [None]
+
+
+@pytest.mark.feature("hub-without-loops-answers-claims")
+def test_a_claim_reaches_the_free_hub_with_the_hubs_own_login_and_the_busy_one_once_that_is_gone(signer: Any) -> None:
+    from scripts.hive import account_slots
+    from scripts.hub import slots
+    from scripts.hub.free_hub import FreeHub
+    from tests.hive.test_nats_grant import _signed
+
+    login = _signed(signer, "hub", nats_grant.controller_claims())
+    config = BusConfig(backend="nats", url=signer.url, scoped=True, credentials=login, queue=POLICY)
+    busy, free, client = nats.open_bus(config), nats.open_bus(config), member(signer)
+    try:
+        at_work, at_rest = (FreeHub(bus, name, 15_000) for bus, name in ((busy, "busy"), (free, "free")))
+
+        def answers(name: str) -> Any:
+            return SimpleNamespace(admit=lambda slug, request: {"name": name})
+
+        slots.serve(busy, admitter=answers("busy"), free=at_work)
+        at_rest.serve(
+            lambda subject, data: slots.handle(free, subject, data, admitter=answers("free")),
+            lambda subject, data, error: b"",
+        )
+        at_rest.settle(False)
+        at_work.settle(True)
+        claim = account_slots.asker(client.for_swarm("rig"), "rig", "m1")
+        assert claim({"op": "admit", "hive": "m1", "task": "t"}) == {"name": "free"}
+        free.close()
+        assert claim({"op": "admit", "hive": "m1", "task": "t"}) == {"name": "busy"}
+    finally:
+        for bus in (client, busy, free):
+            bus.close()
+
+
+@pytest.mark.feature("hub-without-loops-answers-claims")
+def test_a_hive_may_not_hand_a_claim_to_a_hub_itself(signer: Any) -> None:
+    from tests.hive.test_nats_grant import _member, _publish_refusals
+
+    refused = _publish_refusals(signer, _member(signer, "scoped"), "_INBOX.hub-claims.free")
+
+    assert [line.lower() for line in refused] == ['nats: permissions violation for publish to "_inbox.hub-claims.free"']
 
 
 @pytest.mark.feature("hub-slot-serve-drops-abandoned-requests")
