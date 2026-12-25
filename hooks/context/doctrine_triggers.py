@@ -15,6 +15,7 @@ from hooks.targets import codex_home, copilot_home, current_target
 from scripts.claude_config import claude_home
 
 TYPE = "doctrine"
+SECTION = "section"
 INDEX = Path("doctrine", "index.json")
 
 
@@ -36,6 +37,15 @@ def _sections(home: Path) -> dict[str, dict[str, Any]]:
 def _message(doc_id: str, digest: str, home: Path) -> str:
     read = f"agentihooks doctrine read {shlex.quote(doc_id)} --home {shlex.quote(str(home))}"
     return f"=== DOCTRINE ===\n{doc_id}: {digest}\nRead it whole: {read}"
+
+
+def section_message(doc_id: str, home: Path | None = None) -> str:
+    """The digest and read command of one section of *home*, by default this session's; ValueError when it has none."""
+    root = _home() if home is None else home
+    digest = str(_sections(root).get(doc_id, {}).get("digest") or "")
+    if not digest:
+        raise ValueError(f"no digest for {doc_id} in {root}; agentihooks doctrine index lists the ids of a home")
+    return _message(doc_id, digest, root)
 
 
 def entries() -> list[dict[str, Any]]:

@@ -124,6 +124,17 @@
         ]
       }
     ],
+    "InstructionsLoaded": [
+      {
+        "matcher": "nested_traversal|path_glob_match|include|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cd /app && __PYTHON__ -m hooks"
+          }
+        ]
+      }
+    ],
     "PermissionRequest": [
       {
         "hooks": [

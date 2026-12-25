@@ -194,7 +194,9 @@ These scripts live in the operator's bundle repository.
 | MCP tool count warning | A line on the number of MCP tools; `agentihooks mcp report` stays | [`62553a4e3`](https://github.com/the-cloud-clockwork/agentihooks/commit/62553a4e353cdb07786fde23811147ab94b95f02) |
 | `hooks/context/delivery_requirements.py` | The delivery line at session start and at the end of `agentihooks init` | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | `hooks/context/compact_advisor.py` | The top consumers in the status line warning; the plain warning stays | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
+| `hooks/context/instructions_loaded.py` | Counts in the injection trace each instruction file Claude Code loads after the start | None seen: it is new on 25 December. Proof: one `instructions` row in the injection file of a session | unknown |
 | `hooks/context/ledger_decision.py` | The plan ingest line after an accepted plan; `operator_mode` holds the binding check it had | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
+| `hooks/context/sidecar_size.py` | Refuses an edit that leaves a digest, the instructions or their opening paragraph of a `doctrine.yaml` over its limit | None seen: it is new on 25 December. Proof: one refused edit in a transcript | unknown |
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 

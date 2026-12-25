@@ -6154,8 +6154,8 @@ def main() -> None:
     mcp_p = sub.add_parser("mcp", help="MCP surface area analysis and agentihooks MCP daemon lifecycle")
     mcp_p.add_argument(
         "mcp_action",
-        choices=["report", "start", "stop", "restart", "status"],
-        help="report = surface-area analysis; start/stop/restart/status = agentihooks MCP daemon",
+        choices=["report", "start", "stop", "restart", "status", "probe"],
+        help="report = surface-area analysis; start/stop/restart/status/probe = agentihooks MCP daemon",
     )
     mcp_p.add_argument("--project", default=None, help="Project path to include (report only, default: CWD)")
 

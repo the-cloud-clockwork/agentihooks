@@ -1,0 +1,21 @@
+{
+  "id": "mcp-server-lint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "The lint of the shared MCP server names a blocking registration, a reach into a private manager, an import of the old server, instructions or a docstring opening over their limit, a reading tool without the read only hint, and a server that takes duplicate names or shows error details; the shipped server has none.",
+  "seam": "python -m scripts.mcp_lint over the modules under hooks/mcp and the built server",
+  "tests": [
+    "tests/test_mcp_lint.py::test_an_import_of_the_old_server_is_a_fault",
+    "tests/test_mcp_lint.py::test_a_reach_into_a_private_manager_is_a_fault",
+    "tests/test_mcp_lint.py::test_a_module_on_the_public_server_is_clean",
+    "tests/test_mcp_lint.py::test_instructions_over_their_limit_are_a_fault",
+    "tests/test_mcp_lint.py::test_an_opening_that_does_not_end_on_a_sentence_in_time_is_a_fault",
+    "tests/test_mcp_lint.py::test_an_opening_of_exactly_the_limit_is_clean",
+    "tests/test_mcp_lint.py::test_a_blocking_registration_is_a_fault",
+    "tests/test_mcp_lint.py::test_a_long_first_docstring_paragraph_is_a_fault",
+    "tests/test_mcp_lint.py::test_a_reader_without_the_read_only_hint_is_a_fault",
+    "tests/test_mcp_lint.py::test_a_server_that_replaces_tools_and_shows_errors_has_both_faults",
+    "tests/test_mcp_lint.py::test_the_shipped_server_has_no_fault",
+    "tests/test_mcp_lint.py::test_a_registered_tool_runs_off_the_event_loop"
+  ]
+}

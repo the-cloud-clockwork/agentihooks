@@ -153,7 +153,13 @@ def workflow_unschedule(schedule_id: str) -> str:
     return _module("hooks.mcp.scheduler").answer("workflow_unschedule", lambda: unscheduled(schedule_id))
 
 
-TOOLS = (workflow_list, workflow_run, workflow_status, workflow_schedule, workflow_unschedule)
+TOOLS: tuple[Callable[..., str], ...] = (
+    workflow_list,
+    workflow_run,
+    workflow_status,
+    workflow_schedule,
+    workflow_unschedule,
+)
 
 
 def register(mcp: Any) -> None:

@@ -297,6 +297,7 @@ agentihooks enforcement set "run tests before committing" 5
 agentihooks enforcement set --local "read the operator directory" 10
 agentihooks enforcement set "cluster writes go through GitOps" 1 --matcher bash.kubectl
 agentihooks enforcement set --type rule --path rules/deploy.md
+agentihooks enforcement set --type section --section CI-MANIFESTO#2.1
 agentihooks enforcement set "release freeze" --ttl 2d
 agentihooks enforcement list [--local | --local-only]
 agentihooks enforcement clear [--local] [--id <id> | --tag <tag>]
@@ -314,6 +315,10 @@ During injection, project-local entries are added to bundle, profile, and runtim
 complete current UTF-8 file on every injection. Relative CLI paths resolve from
 the current directory. The MCP `enforcement_set` surface accepts the same `type`
 and `path` fields but requires an absolute path.
+
+`--type section --section <id>` names a [doctrine](progressive-disclosure.md) section. It is told as the section's digest
+and the command that reads it whole, both taken from the session's own home at delivery. A section the home does not
+hold, or one without a digest, is refused; a home that loses it later says `SECTION UNAVAILABLE`.
 
 ---
 
@@ -362,6 +367,8 @@ agentihooks doctrine read <id> [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
 agentihooks doctrine check [--home <home>]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
+agentihooks profile injections <transcript>... [--max-repeated <n>]
+agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
@@ -369,6 +376,22 @@ size beside its budget and exits 1 when a document names something that does not
 not change the exit code.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
+
+`injections` measures what hooks added to a Claude Code session: per hook event the deliveries, their characters and how
+many repeated a text the session already had since its start or last compaction. It counts only the transcript rows that
+hold a hook's own output, so a banner quoted in a prompt or a tool result is not counted. It adds the instruction files
+the session loaded after its start. `--max-repeated` exits 1 when a session repeats more deliveries than that.
+
+`certify` renders the profile into a scratch folder, or takes the rendered home in `--home`, and exits 1 on any fault:
+
+| Check | Holds when |
+|---|---|
+| Protected floors | The home's own PreToolUse command refuses one planted call each: push, force push, commit, reset and deletion of `main`, a merge into it, a local tag, a secret in a file or by redirect, a credential file and a cluster mutation |
+| Harmless call | The same command lets `git status` through |
+| Doctrine left out | The persona holds no on demand document whole |
+| Doctrine served | A server started for the check returns such a document whole over MCP |
+
+A harness that is not installed on the machine fails its floors, because its home then runs no hook.
 
 ---
 
@@ -1539,6 +1562,7 @@ agentihooks mcp status                    # daemon: configured vs. actually runn
 agentihooks mcp start
 agentihooks mcp restart
 agentihooks mcp stop
+agentihooks mcp probe                     # load the running daemon and read its memory
 ```
 
 ### The daemon subcommands
@@ -1549,6 +1573,13 @@ They drive the one server every session of this machine connects to; see
 `agentihooks init` starts the daemon itself, so `start` is only needed after a
 reboot on a machine with no systemd user session, where the fallback backend has
 no supervisor behind it.
+
+### `probe`
+
+`probe` sends 1,000 `tools/list` requests to the running daemon over 10 connections, then 1,000 over 30, and prints per
+level the failed requests, the median and slowest answer and the resident memory. It exits 1 when a request went
+unanswered, when the server holds more than 256 MB, or when its memory cannot be read, as on a machine without `/proc`.
+A fresh server held 108 MB after both levels on 25 December 2026.
 
 ### `status` and its exit codes
 

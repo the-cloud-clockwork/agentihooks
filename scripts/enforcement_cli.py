@@ -27,6 +27,7 @@ examples:
   agentihooks enforcement set --local "project-only reminder" 10   # current Git project
   agentihooks enforcement set "reads only against the cluster" 1 --matcher bash.kubectl   # only on kubectl calls
   agentihooks enforcement set --type rule --path rules/deploy.md     # inject the complete current file
+  agentihooks enforcement set --type section --section CI-MANIFESTO#2.1   # tell its digest and read command
   agentihooks enforcement set "release freeze" --ttl 2d              # ends after two days
   agentihooks enforcement list
   agentihooks enforcement list --local
@@ -50,12 +51,13 @@ def add_parser(sub: Any) -> None:
         "enf_args",
         nargs="*",
         default=None,
-        help="set: <message> [cadence], or [cadence] with --type rule --path <file>",
+        help="set: <message> [cadence], or [cadence] with --type rule --path <file> or --type section --section <id>",
     )
     parser.add_argument("--tag", default="", help="Optional grouping tag")
     parser.add_argument("--id", dest="enf_id", default="", help="Clear by enforcement id")
-    parser.add_argument("--type", dest="enforcement_type", choices=["message", "rule"], default="message")
+    parser.add_argument("--type", dest="enforcement_type", choices=["message", "rule", "section"], default="message")
     parser.add_argument("--path", default="", help="Rule file path for --type rule")
+    parser.add_argument("--section", default="", help="Doctrine id for --type section, told as its digest and link")
     parser.add_argument(
         "--matcher",
         default="",
@@ -93,6 +95,9 @@ def print_enforcements(entries: list[dict[str, Any]]) -> None:
             print(f"  Ends: {entry['ends_at']}")
         if entry.get("type", "message") == "rule":
             print(f"  Path: {entry.get('path', '')}")
+            continue
+        if entry.get("type") == "section":
+            print(f"  Section: {entry.get('section', '')}")
             continue
         print("  Message:")
         lines = textwrap.wrap(
@@ -164,14 +169,18 @@ def _clear(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
         print(f"Cleared all {count} enforcement(s).")
 
 
+def _cadence_word(words: list[str], takes: str) -> int:
+    if len(words) == 1 and words[0].isdigit() and int(words[0]) >= 1:
+        return int(words[0])
+    if words:
+        _fail(f"{takes} and an optional cadence, not a message.")
+    return 5
+
+
 def _rule_words(args: argparse.Namespace, words: list[str]) -> tuple[str, int, Path]:
     from hooks.context.enforcement import resolve_rule_path
 
-    cadence = 5
-    if len(words) == 1 and words[0].isdigit() and int(words[0]) >= 1:
-        cadence = int(words[0])
-    elif words:
-        _fail("type=rule takes --path and an optional cadence, not a message.")
+    cadence = _cadence_word(words, "type=rule takes --path")
     path_arg = getattr(args, "path", "") or ""
     if not path_arg:
         _fail("--path is required for type=rule.")
@@ -181,9 +190,25 @@ def _rule_words(args: argparse.Namespace, words: list[str]) -> tuple[str, int, P
         _fail(str(e))
 
 
+def _section_words(args: argparse.Namespace, words: list[str]) -> tuple[str, int, str]:
+    from hooks.context.doctrine_triggers import section_message
+
+    cadence = _cadence_word(words, "type=section takes --section")
+    section = getattr(args, "section", "") or ""
+    if not section:
+        _fail("--section is required for type=section.")
+    try:
+        section_message(section)
+    except ValueError as e:
+        _fail(str(e))
+    return "", cadence, section
+
+
 def _message_words(args: argparse.Namespace, words: list[str]) -> tuple[str, int, None]:
     if getattr(args, "path", ""):
         _fail("--path requires --type rule.")
+    if getattr(args, "section", ""):
+        _fail("--section requires --type section.")
     if not words:
         _fail('enforcement set requires a message. Example: agentihooks enforcement set "patches forbidden"')
     cadence = 5
@@ -215,8 +240,8 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
 
     words: list[str] = list(getattr(args, "enf_args", None) or [])
     enforcement_type = getattr(args, "enforcement_type", "message")
-    reader = _rule_words if enforcement_type == "rule" else _message_words
-    message, cadence, rule_path = reader(args, words)
+    readers = {"rule": _rule_words, "section": _section_words}
+    message, cadence, named = readers.get(enforcement_type, _message_words)(args, words)
     ttl_ms = _ttl_ms(args)
     matcher = getattr(args, "matcher", "") or None
     if matcher:
@@ -234,7 +259,7 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
             cwd=cwd,
             matcher=matcher,
             enforcement_type=enforcement_type,
-            path=rule_path,
+            path=named,
         )
         if enf_id and ttl_ms is not None:
             set_ttl(enf_id, ttl_ms, operator=True, local=local, cwd=cwd)
@@ -244,5 +269,5 @@ def _set(args: argparse.Namespace, local: bool, cwd: Path | None) -> None:
         _fail("failed to create enforcement.")
     scope = "local, " if local else ""
     when = f"on the first {matcher} call" if matcher else "at session start"
-    rule = f", rule={rule_path}" if rule_path else ""
+    rule = f", {enforcement_type}={named}" if named else ""
     print(f"Enforcement created: {enf_id} ({scope}told once {when} and once after each compaction{rule})")

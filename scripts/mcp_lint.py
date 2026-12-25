@@ -33,7 +33,7 @@ EVERY_TOOL = {
     "AGENTIHOOKS_SESSION_ALIASES": "1",
     "AGENTIHOOKS_DOCTRINE_SAMPLER": "borrow_caller_model",
 }
-Register = Callable[[Any], None]
+Register = Callable[[Any], object]
 Build = Callable[[], Any]
 
 

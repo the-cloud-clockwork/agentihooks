@@ -1105,9 +1105,15 @@ def main(argv: list[str] | None = None) -> int:
     render_cmd.add_argument(
         "--shared-bundle", type=Path, help="Shared bundle for --out (default: the linked shared bundle)"
     )
-    from scripts.profiles import measure
+    from scripts.profiles import certify, injections, measure
 
     measure.add_arguments(commands.add_parser("measure", help="Print a profile's first turn input tokens"))
+    told = commands.add_parser("injections", help="Measure what hooks added to a session, from its transcript")
+    injections.add_arguments(told)
+    told.set_defaults(run=injections.main)
+    floors = commands.add_parser("certify", help="Prove a rendered home holds every floor and serves its doctrine")
+    certify.add_arguments(floors)
+    floors.set_defaults(run=certify.main)
     validate = commands.add_parser("validate", help="Validate the mounted profile through its live harness")
     validate.add_argument("--canary", required=True)
     show = commands.add_parser("binding", help="Print a profile home's binding record, never an environment value")

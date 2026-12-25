@@ -9,6 +9,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 _TEXT_MAX = 300
 _ENFORCEMENT_LAYER = {
@@ -77,11 +78,16 @@ def record(session_id: str, layer: str, source: str, text: str, locator: dict | 
         log("injection trace record failed", {"error": str(e)})
 
 
-def record_enforcements(session_id: str, entries: list[dict]) -> None:
+def enforcement_text(entry: dict[str, Any]) -> str:
+    """What a stored enforcement says: its message, else the rule file or the doctrine section it names."""
+    return str(entry.get("message") or entry.get("path") or entry.get("section") or "")
+
+
+def record_enforcements(session_id: str, entries: list[dict[str, Any]]) -> None:
     for entry in entries:
         layer = _ENFORCEMENT_LAYER.get(entry.get("source", ""), "enforcement")
         locator = {"store": entry.get("store", ""), "id": entry.get("id", "")}
-        record(session_id, layer, entry.get("id", ""), entry.get("message") or entry.get("path", ""), locator)
+        record(session_id, layer, entry.get("id", ""), enforcement_text(entry), locator)
 
 
 def record_broadcast(session_id: str, msg: dict) -> None:

@@ -1,0 +1,20 @@
+{
+  "id": "enforcement-doctrine-section",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "An enforcement of type section names one doctrine document id and is told, once and again after a compaction, as the digest and read command the session's own home holds at that moment; the command and the MCP tool refuse a section the caller's home does not hold or that has no digest and store nothing, and a home that lost it says SECTION UNAVAILABLE.",
+  "seam": "agentihooks enforcement set, the enforcement_set tool, hooks.context.enforcement.get_session_start_enforcements and pretool_blocks",
+  "tests": [
+    "tests/test_enforcement_section.py::test_a_section_is_told_as_its_digest_and_its_read_command_and_again_after_a_compaction",
+    "tests/test_enforcement_section.py::test_a_matched_section_is_claimed_by_the_banner_that_went_out",
+    "tests/test_enforcement_section.py::test_the_digest_told_is_the_one_the_home_holds_now",
+    "tests/test_enforcement_section.py::test_a_home_that_lost_the_section_says_so_instead_of_going_silent",
+    "tests/test_enforcement_section.py::test_the_trace_names_the_section",
+    "tests/test_enforcement_section.py::test_the_command_stores_and_lists_a_section",
+    "tests/test_enforcement_section.py::test_the_command_refuses_a_missing_section_and_stores_nothing",
+    "tests/test_enforcement_section.py::test_a_section_without_a_digest_is_refused",
+    "tests/test_enforcement_section.py::test_the_tool_reads_the_section_from_the_home_of_the_caller",
+    "tests/test_enforcement_section.py::test_the_tool_refuses_a_missing_section",
+    "tests/test_enforcement_section.py::test_the_tool_refuses_a_caller_without_a_home"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "id": "quota-banner-by-band",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t9-1",
+  "behaviour": "The quota usage banner reaches a session when its five hour window or its week enters another band of 60, 40, 10 and 5 percent left, on a prompt or a tool call, and once more after a compaction; inside one band it stays silent, a sub agent's call leaves it for the parent, and a quota policy directive goes out whatever the band.",
+  "seam": "hooks.hook_manager on UserPromptSubmit, PreToolUse and PreCompact over the recorded quota reading",
+  "tests": [
+    "tests/context/test_quota_band.py::test_the_same_band_stays_silent_after_the_first_banner",
+    "tests/context/test_quota_band.py::test_each_level_starts_a_band_in_both_directions",
+    "tests/context/test_quota_band.py::test_either_window_can_change_the_band",
+    "tests/context/test_quota_band.py::test_a_reading_without_a_window_keeps_what_was_told_of_it",
+    "tests/context/test_quota_band.py::test_the_banner_names_no_cadence",
+    "tests/context/test_quota_band.py::test_no_reading_tells_nothing_and_uses_up_nothing",
+    "tests/context/test_quota_band.py::test_each_session_is_told_on_its_own",
+    "tests/context/test_quota_band.py::test_a_compaction_tells_the_band_once_more",
+    "tests/context/test_quota_band.py::test_the_record_leaves_with_the_session_and_with_age",
+    "tests/context/test_quota_band.py::test_a_tool_call_tells_only_a_new_band",
+    "tests/context/test_quota_band.py::test_a_sub_agent_call_does_not_use_up_the_banner_of_its_parent",
+    "tests/context/test_quota_band.py::test_a_policy_directive_goes_out_in_the_same_band",
+    "tests/context/test_quota_band.py::test_a_prompt_in_the_same_band_is_silent"
+  ]
+}

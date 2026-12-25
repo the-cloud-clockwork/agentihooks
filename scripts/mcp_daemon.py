@@ -773,6 +773,19 @@ def status() -> DaemonStatus:
     return st
 
 
+def served_pid() -> int | None:
+    """The process that serves, from its supervisor; None when neither the unit nor the pidfile names a live one."""
+    pid = read_pidfile().get("pid")
+    if resolve_backend() == "systemd":
+        command = ["systemctl", "--user", "show", "-p", "MainPID", "--value", UNIT_NAME]
+        try:
+            shown = subprocess.run(command, capture_output=True, text=True, timeout=_SYSTEMCTL_TIMEOUT).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        pid = int(shown) if shown.isdigit() else None
+    return int(pid) if pid and pid_alive(int(pid)) else None
+
+
 def _unit_transport() -> str:
     """The transport baked into the installed unit, or "" if unreadable."""
     try:
@@ -823,6 +836,12 @@ def main(action: str, python: str, cwd: str) -> int:
     if action == "stop":
         print("Stopped." if stop() else "Nothing running.")
         return 0
+
+    if action == "probe":
+        from scripts import mcp_probe
+
+        path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+        return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
 
     if action in ("start", "restart"):
         state = ensure_running(transport, python, cwd, restart=(action == "restart"))

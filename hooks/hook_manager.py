@@ -682,9 +682,9 @@ def _prompt_quota_usage(session_id: str) -> None:
 
         if QUOTA_USAGE_INJECTION_ENABLED:
             from hooks.common import inject_context as _inject_quota_usage
-            from hooks.context.quota_usage import quota_banner
+            from hooks.context.quota_usage import banner_on_change
 
-            _quota_banner = quota_banner(session_id)
+            _quota_banner = banner_on_change(session_id)
             if _quota_banner:
                 _inject_quota_usage(_quota_banner, also_log=False, skip_compression=True)
     except Exception as e:
@@ -1291,6 +1291,21 @@ def _operator_question(payload: dict) -> str:
         return _QUESTION_CHECK_FAILED if payload.get("tool_name") == "AskUserQuestion" else ""
 
 
+def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
+    tool_input = payload.get("tool_input") or {}
+    named = str(tool_input.get("file_path") or tool_input.get("relative_path") or "")
+    if not named.endswith("doctrine.yaml") and tool_name != "mcp__serena__replace_in_files":
+        return
+    try:
+        from hooks.context.sidecar_size import check
+
+        check(payload)
+    except BlockAction:
+        raise
+    except Exception as e:
+        log("sidecar size check failed", {"error": str(e)})
+
+
 def _screen_prompt(payload: dict[str, Any]) -> str:
     """The prompt guard's refusal of a shell call the harness would stop for, in a session of any kind."""
     if payload.get("tool_name") != "Bash":
@@ -1795,6 +1810,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             raise
         except Exception as e:
             log("claude_md_sanity check failed", {"error": str(e)})
+    _sidecar_size_guard(payload, tool_name)
 
     from hooks.config import RETRY_BREAKER_ENABLED
 
@@ -1829,7 +1845,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         BRAIN_ENABLED,
         BROADCAST_ENABLED,
         QUOTA_USAGE_INJECTION_ENABLED,
-        QUOTA_USAGE_TOOL_CALLS,
     )
     from hooks.targets.capabilities import can_inject_context
 
@@ -1842,7 +1857,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
     _tool_call_count = 0
-    if BRAIN_ENABLED or QUOTA_USAGE_INJECTION_ENABLED:
+    if BRAIN_ENABLED:
         try:
             from hooks.context.enforcement import increment_and_get_count
 
@@ -1854,11 +1869,11 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         _pretool_blocks.append(("alert", _recycle_ctx))
     if _quota_policy_ctx:
         _pretool_blocks.append(("alert", _quota_policy_ctx))
-    elif QUOTA_USAGE_INJECTION_ENABLED and _tool_call_count % max(1, QUOTA_USAGE_TOOL_CALLS) == 0:
+    elif QUOTA_USAGE_INJECTION_ENABLED and _can_inject_pretool and not payload.get("agent_id"):
         try:
-            from hooks.context.quota_usage import quota_banner
+            from hooks.context.quota_usage import banner_on_change
 
-            _quota_banner = quota_banner(session_id)
+            _quota_banner = banner_on_change(session_id)
             if _quota_banner:
                 _pretool_blocks.append(("other", _quota_banner))
         except Exception as e:
@@ -2667,7 +2682,20 @@ def on_pre_compact(payload: dict) -> None:
         reset_session_delivery(session_id)
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
+    try:
+        from hooks.context.quota_usage import forget_bands
+
+        forget_bands(session_id)
+    except Exception as e:
+        log("quota band compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
+
+
+def on_instructions_loaded(payload: dict[str, Any]) -> None:
+    """Handle InstructionsLoaded: count one instruction file the harness read into the session."""
+    from hooks.context.instructions_loaded import record
+
+    record(payload)
 
 
 def _request_trace_flush(payload: dict, reason: str) -> None:
@@ -2803,6 +2831,7 @@ EVENT_HANDLERS = {
     "SubagentStop": on_subagent_stop,
     "Notification": on_notification,
     "PreCompact": on_pre_compact,
+    "InstructionsLoaded": on_instructions_loaded,
     "PermissionRequest": on_permission_request,
     "PostToolUseFailure": on_post_tool_use_failure,
 }

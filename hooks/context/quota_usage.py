@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 
-from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC, QUOTA_USAGE_TOOL_CALLS
+from hooks.compat import fcntl
+from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC
 from hooks.context.account_sessions import UNROUTED, environment_account
 
 FABLE_RETRY_S = 900
@@ -94,9 +95,20 @@ def latest_snapshot(account: str) -> tuple[float, dict] | None:
     return max(_snapshots(account), key=lambda entry: entry[0], default=None)
 
 
+def _band_path(session_id: str) -> Path:
+    return AGENTIHOOKS_HOME / "quota_policy" / _snapshot_path(session_id).with_suffix(".band").name
+
+
+def forget_bands(session_id: str) -> None:
+    """Let the next prompt or tool call tell the quota again, as after a compaction."""
+    if session_id:
+        _band_path(session_id).unlink(missing_ok=True)
+
+
 def clear_session_state(session_id: str) -> None:
     if session_id:
         _snapshot_path(session_id).unlink(missing_ok=True)
+        forget_bands(session_id)
 
 
 def _own_reading(session_id: str) -> tuple[float, str, dict[str, Any]] | None:
@@ -183,12 +195,46 @@ def quota_banner(session_id: str) -> str | None:
     ]
     if not lines:
         return None
-    lines.append(f"Shown every {QUOTA_USAGE_TOOL_CALLS} tool calls")
     width = 78
     border = "═" * width
     title = f"║  {_TITLE}".ljust(width + 1) + "║"
     body = "\n".join((f"║  {line}".ljust(width + 1) + "║") for line in lines)
     return f"╔{border}╗\n{title}\n╠{border}╣\n{body}\n╚{border}╝"
+
+
+def _bands(limits: Mapping[str, Any]) -> dict[str, int]:
+    """Per measured window, how many of the levels its quota left has fallen under."""
+    from scripts.session_bands import FIVE_HOUR_BANDS
+
+    found = dict[str, int]()
+    for name in ("five_hour", "seven_day"):
+        used = (limits.get(name) or {}).get("used_percentage")
+        if isinstance(used, (int, float)):
+            found[name] = sum(100.0 - used < level for level, _ in FIVE_HOUR_BANDS)
+    return found
+
+
+def _new_band(session_id: str, bands: Mapping[str, int]) -> bool:
+    """Record the bands as told; whether any differs from the one told before. A window left unread keeps its record."""
+    path = _band_path(session_id)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        told = _stored(path)
+        if all(told.get(name) == band for name, band in bands.items()):
+            return False
+        handle.truncate(0)
+        handle.write(json.dumps({**told, **bands}))
+    return True
+
+
+def banner_on_change(session_id: str) -> str | None:
+    """The quota banner when a window entered another band since this session was last told, else None."""
+    reading = live_reading(session_id) if session_id else None
+    banner = quota_banner(session_id) if reading else None
+    if reading is None or banner is None or not _new_band(session_id, _bands(reading[2])):
+        return None
+    return banner
 
 
 def _transcript_limit(path: Path) -> dict[str, Any] | None:

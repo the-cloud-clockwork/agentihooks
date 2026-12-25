@@ -19,6 +19,18 @@ def _scope_cwd(cwd: str) -> str:
     return caller_path(cwd) if cwd else caller_folder()
 
 
+def _held_section(doc_id: str) -> str:
+    """The doctrine id when the calling session's home holds its digest; ValueError when it does not."""
+    from hooks.context.doctrine_triggers import section_message
+    from hooks.mcp import _library
+
+    home = _library.caller_root()
+    if home is None:
+        raise ValueError("a section needs a caller whose profile home keeps doctrine")
+    section_message(doc_id, home)
+    return doc_id
+
+
 def register(mcp: Any) -> None:
     @tool(mcp)
     def enforcement_set(
@@ -49,9 +61,10 @@ def register(mcp: Any) -> None:
                 bash.<cli> (e.g. bash.kubectl); join alternatives with "+".
             local: Store it in the current repository only (see above).
             cwd: Directory inside the target repository; defaults to the session's project directory.
-            type: Enforcement type: message (default) or rule.
+            type: Enforcement type: message (default), rule or section.
             path: Absolute UTF-8 rule file path required for type=rule. Its complete
-                current contents are read on every injection.
+                current contents are read on every injection. For type=section, the
+                doctrine id from doctrine_index, told as its digest and read command.
 
         Returns:
             JSON with success status and enforcement_id.
@@ -61,15 +74,17 @@ def register(mcp: Any) -> None:
 
             if not isinstance(cadence, int) or cadence < 1:
                 return json.dumps({"success": False, "error": "cadence must be int >= 1"})
-            if type not in {"message", "rule"}:
-                return json.dumps({"success": False, "error": "type must be message or rule"})
-            rule_path = None
-            if type == "rule":
+            if type not in {"message", "rule", "section"}:
+                return json.dumps({"success": False, "error": "type must be message, rule or section"})
+            named: str | Path | None = None
+            if type == "section":
+                named = _held_section(path)
+            elif type == "rule":
                 if not path:
                     return json.dumps({"success": False, "error": "path is required for type=rule"})
                 if not Path(path).expanduser().is_absolute():
                     return json.dumps({"success": False, "error": "MCP rule path must be absolute"})
-                rule_path = resolve_rule_path(path)
+                named = resolve_rule_path(path)
             elif not message.strip():
                 return json.dumps({"success": False, "error": "message is required for type=message"})
             if matcher:
@@ -87,7 +102,7 @@ def register(mcp: Any) -> None:
                 local=local,
                 cwd=_scope_cwd(cwd) if local else None,
                 enforcement_type=type,
-                path=rule_path,
+                path=named,
             )
             if enforcement_id:
                 return json.dumps(
@@ -98,7 +113,7 @@ def register(mcp: Any) -> None:
                         "tag": tag or None,
                         "matcher": matcher or None,
                         "type": type,
-                        "path": str(rule_path) if rule_path else None,
+                        "path": str(named) if named else None,
                         "scope": "local" if local else "global",
                     }
                 )

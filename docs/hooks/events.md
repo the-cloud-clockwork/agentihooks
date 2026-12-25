@@ -273,6 +273,30 @@ Configure via [`TOKEN_CONTROL_ENABLED`, `TOKEN_MONITOR_ENABLED`, `TOKEN_WARN_PCT
 
 1. Logs a pre-compaction event marker
 2. Clears the session's enforcement delivery state and matcher counts, so every enforcement is told once more on the compact start or the next prompt or tool call, and a matcher enforcement on its next matching call
+3. Forgets the quota bands told, so the next prompt or tool call shows the quota once more
+
+---
+
+## InstructionsLoaded
+
+**When:** Claude Code loads an instruction file, `CLAUDE.md` or a rule, into the session. Codex and Copilot have no such
+event.
+
+**Payload fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `session_id` | string | Session identifier |
+| `file_path` | string | The file that was loaded |
+| `memory_type` | string | The kind of instruction file |
+| `load_reason` | string | `session_start`, `nested_traversal`, `path_glob_match`, `include` or `compact` |
+
+**Handler actions:**
+
+1. Adds one `instructions` row to the session's injection trace: the file, the reason and its characters
+
+The base settings match every reason but `session_start`, because each file starts one hook process;
+`agentihooks profile measure --static` measures the start. `agentihooks profile injections` prints the counts.
 
 ---
 
