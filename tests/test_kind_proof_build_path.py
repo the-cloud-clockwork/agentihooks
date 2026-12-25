@@ -14,6 +14,7 @@ def _at(text: str) -> int:
     return SCRIPT.index(text)
 
 
+@pytest.mark.feature("kind-redis-proof-after-load")
 def test_chart_install_waits_only_for_the_images_it_runs():
     job = _at('wait "$build"\n(\n')
     started = _at("terminal=$!\n")
@@ -51,18 +52,21 @@ def _redis_step(tmp_path: Path, load: int = 0, proof: int = 0) -> tuple[int, lis
     return status, steps.read_text().splitlines()
 
 
+@pytest.mark.feature("kind-redis-proof-after-load")
 def test_the_redis_proof_starts_only_after_the_terminal_image_load_ended(tmp_path: Path) -> None:
     status, steps = _redis_step(tmp_path)
     assert status == 0
     assert steps == ["helm test swarm --logs --timeout 2m", "load ended", "redis proof swarm"]
 
 
+@pytest.mark.feature("kind-redis-proof-after-load")
 def test_a_failed_terminal_image_load_ends_the_job_before_the_redis_proof(tmp_path: Path) -> None:
     status, steps = _redis_step(tmp_path, load=3)
     assert status == 3
     assert steps[-1] == "load ended"
 
 
+@pytest.mark.feature("kind-redis-proof-after-load")
 def test_a_failed_redis_proof_prints_the_pod_events_with_their_times_and_ends_the_job(tmp_path: Path) -> None:
     status, steps = _redis_step(tmp_path, proof=1)
     assert status == 1
