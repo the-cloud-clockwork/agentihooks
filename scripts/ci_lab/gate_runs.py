@@ -33,7 +33,7 @@ class Runs:
 
         Raises FetchUnanswered when GitHub does not answer the read of the run and FetchRefused when it refuses it."""
         check = delivery["check_run"]
-        link = RUN.search(str(check.get("details_url")))
+        link = RUN.search(str(check["details_url"])) if "details_url" in check else None
         if link is None:
             return delivery
         named = self.commit(delivery["repository"]["html_url"].removeprefix(GITHUB), link[1])
