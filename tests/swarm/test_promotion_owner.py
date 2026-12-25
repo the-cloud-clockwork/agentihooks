@@ -397,7 +397,7 @@ with patch("subprocess.run", side_effect=AssertionError("temporary runner retain
     assert result.stdout.strip() == str((repo / ".git").resolve())
 
 
-def test_intake_leaves_patched_subprocess_and_lua_scripts_untouched(linked, monkeypatch):
+def test_intake_leaves_patched_subprocess_and_redis_lock_untouched(linked, monkeypatch):
     store, ledger = linked
 
     def refused(*args, **kwargs):
@@ -405,7 +405,6 @@ def test_intake_leaves_patched_subprocess_and_lua_scripts_untouched(linked, monk
 
     monkeypatch.setattr(subprocess, "run", refused)
     monkeypatch.setattr(store.redis, "lock", refused)
-    monkeypatch.setattr(store.redis, "register_script", refused)
     observe(store, ledger, DOCTOR)
     observe(store, ledger, WATCHED)
     assert [(slug, task["id"]) for slug, doc in ledger.docs.items() for task in doc["tasks"]] == [

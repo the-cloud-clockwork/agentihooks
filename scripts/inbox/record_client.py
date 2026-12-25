@@ -9,7 +9,7 @@ import contextlib
 import fnmatch
 import secrets
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from functools import cached_property, partial
 from importlib import import_module
@@ -179,9 +179,6 @@ class StoreClient:
     def run_as_one[T](self, body: Callable[[], T], keys: Iterable[str], checked: bool) -> T:
         return self.store.as_one(body, keys, checked) if self.on_records() else body()
 
-    def register_script(self, script: str | bytes) -> "Registered":
-        return Registered(self, script)
-
     def keys(self, pattern: str = "*") -> list[str]:
         return self.store.scan(pattern) if self.on_records() else self.base.keys(pattern)
 
@@ -287,16 +284,6 @@ class Listener:
         while self._held.subscribed:
             if (found := self.get_message(timeout=1.0)) is not None:
                 yield found
-
-
-class Registered:
-    """A script a caller keeps: it runs where the keys are when it is called, not where they were when it was made."""
-
-    def __init__(self, client: StoreClient, text: str | bytes) -> None:
-        self.client, self.text = client, text
-
-    def __call__(self, keys: Sequence[str] = (), args: Sequence[Any] = (), client: Any = None) -> Any:
-        return (self.client if client is None else client).eval(self.text, len(keys), *keys, *args)
 
 
 def _matches(name: str, pattern: str | None) -> bool:

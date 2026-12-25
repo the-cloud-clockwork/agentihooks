@@ -13,9 +13,10 @@ from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors import contract
 from hooks.connectors.attempt import attempt
 from hooks.connectors.contract import Connector, ConnectorError
+from hooks.connectors.project_rules import ProjectRules
 
 GROUP = "agentihooks.connectors"
-FIRST_PARTY = {"project-rules": "hooks.connectors.project_rules:ProjectRules"}
+FIRST_PARTY = {"project-rules": f"{ProjectRules.__module__}:{ProjectRules.__qualname__}"}
 
 
 def installed() -> dict[str, EntryPoint]:
