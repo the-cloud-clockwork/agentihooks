@@ -17,7 +17,7 @@ from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2 import control_service, proof_swarm
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("controller-start-rides-out-slow-store")]
+pytestmark = pytest.mark.unit
 
 HIVE = "agentihooks-swarm"
 SILENT = "nats did not answer: nats: timeout"
@@ -81,6 +81,7 @@ class _Start:
         return replica.ReplicaLock(self.store.redis, HIVE, "reader").holder()
 
 
+@pytest.mark.feature("controller-start-rides-out-slow-store")
 @pytest.mark.parametrize(
     ("failing", "owner", "steps"),
     [
@@ -100,6 +101,7 @@ def test_a_start_whose_first_two_reads_time_out_goes_on_with_the_third(
     assert capsys.readouterr().err == AGAIN.format(1) + AGAIN.format(2)
 
 
+@pytest.mark.feature("controller-start-rides-out-slow-store")
 @pytest.mark.parametrize("failing", [PROOFS, HOST])
 def test_a_start_ends_and_says_why_once_the_store_stays_silent_past_the_window(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failing: str
@@ -115,6 +117,7 @@ def test_a_start_ends_and_says_why_once_the_store_stays_silent_past_the_window(
     assert lines[-1] == f"controller: the store did not answer the start for 60s ({SILENT})"
 
 
+@pytest.mark.feature("controller-start-rides-out-slow-store")
 def test_a_start_that_lost_the_lead_while_it_waited_runs_no_further_step(monkeypatch: pytest.MonkeyPatch) -> None:
     start = _Start(monkeypatch, PROOFS, silent=1)
     client: Any = start.store.redis
@@ -126,6 +129,7 @@ def test_a_start_that_lost_the_lead_while_it_waited_runs_no_further_step(monkeyp
     assert start.holder() == "pod-b"
 
 
+@pytest.mark.feature("controller-start-rides-out-slow-store")
 def test_the_health_path_answers_while_a_real_service_start_waits_for_the_store(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
