@@ -137,6 +137,19 @@ class Recorder:
             self.tests.setdefault(function, set()).add(report.nodeid)
 
 
+def leave(work: Callable[[], int]) -> NoReturn:
+    """End this forked child with the code work returns, or as crashed when work raises."""
+    code = CRASHED
+    try:
+        code = work()
+    except Exception:
+        print_exc()
+    finally:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        _exit(code)
+
+
 class WarmLoop:
     """Replaces pytest's test loop: it forks one child per mutant over the tests collected once."""
 
@@ -179,15 +192,9 @@ class WarmLoop:
     def fork(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
         """Start the child that grades name and return its pid; the child never returns into the session."""
         pid = fork()
-        if pid:
-            return pid
-        code = CRASHED
-        try:
-            code = self.child(session, items, name)
-        finally:
-            sys.stdout.flush()
-            sys.stderr.flush()
-            _exit(code)
+        if not pid:
+            leave(partial(self.child, session, items, name))
+        return pid
 
     def child(self, session: pytest.Session, items: Mapping[str, pytest.Item], name: str) -> int:
         """Select name through the trampolines and run its covering tests, the remembered killer first."""
@@ -252,19 +259,16 @@ def apart(trace: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
     sys.stdout.flush()
     sys.stderr.flush()
     with TemporaryFile("w+") as answer:
+
+        def answered() -> int:
+            """Write what trace answers for the parent."""
+            json.dump(trace(), answer)
+            answer.flush()
+            return 0
+
         pid = fork()
         if not pid:
-            code = CRASHED
-            try:
-                json.dump(trace(), answer)
-                answer.flush()
-                code = 0
-            except Exception:
-                print_exc()
-            finally:
-                sys.stdout.flush()
-                sys.stderr.flush()
-                _exit(code)
+            leave(answered)
         status = waitpid(pid, 0)[1]
         answer.seek(0)
         text = answer.read()

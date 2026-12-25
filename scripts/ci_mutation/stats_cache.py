@@ -32,8 +32,12 @@ report = functools.partial(print, flush=True)
 encode = functools.partial(json.dumps, sort_keys=True)
 
 
+def phase_took(name: str, seconds: float) -> None:
+    report(f"{PHASE} {name} {seconds:.2f} s")
+
+
 def phase(name: str, started: float) -> None:
-    report(f"{PHASE} {name} {time.monotonic() - started:.2f} s")
+    phase_took(name, time.monotonic() - started)
 
 
 def loader_name(node: ast.AST) -> str | None:
@@ -467,18 +471,18 @@ def collect_batches(
         results = collect(paths)
         tracing += time.monotonic() - started
         if any(result["status"] != 0 for result in results):
-            phase("test run", time.monotonic() - tracing)
+            phase_took("test run", tracing)
             raise SystemExit(1)
         started = time.monotonic()
         if saved == start:
             saved += save_stats(inputs, stored, paths, results, SAVE_SECONDS - saving)
         saving += time.monotonic() - started
         fresh += results
-    phase("test run", time.monotonic() - tracing)
+    phase_took("test run", tracing)
     if saved < len(missing):
         report(f"Mutation stats cache: save stopped at {SAVE_SECONDS:.0f} s after {saved} of {len(missing)} entries")
     cap(stored.folder)
-    phase("cache save", time.monotonic() - saving)
+    phase_took("cache save", saving)
     return fresh
 
 
