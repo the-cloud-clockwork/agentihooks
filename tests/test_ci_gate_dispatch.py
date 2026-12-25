@@ -195,9 +195,9 @@ def test_a_start_refused_for_changed_workflow_files_names_the_round_that_tries_a
     said = f"dev changed its workflow files after {commits[2]}, so no run can grade it"
     if again:
         assert gate.start(REPOSITORY, commits[2]) == f"{said}; the round of a newer push starts the gate"
-        return
-    with pytest.raises(SystemExit, match=f"^{said}, and no newer push is left to start a gate$"):
-        gate.start(REPOSITORY, commits[2])
+    else:
+        with pytest.raises(SystemExit, match=f"^{said}, and no newer push is left to start a gate$"):
+            gate.start(REPOSITORY, commits[2])
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
