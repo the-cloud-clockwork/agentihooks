@@ -703,6 +703,7 @@ class Admission:
         placed = self._aside(partial(agent_hives.place, self.store, slug, name, request["hive"]))
         memory = self._aside(partial(place.seat_memory, self.store, slug, agent.seat))
         seeds = self._aside(partial(self._seeds, slug, row, doc, name))
+        asking = {"hive": request["hive"], **pod_owner.field(request.get("member", ""))}
         live = self._mark(slug, request, row, name)
         timer.mark("ledger")
         if live is None:
@@ -714,7 +715,6 @@ class Admission:
             "admitted_execution_id": agent.execution_id,
             "execution_generation": agent.generation,
         }
-        asking = {"hive": request["hive"], **pod_owner.field(request.get("member", ""))}
         unreleased = {**asking, "name": name, "task": {**row, **started}}
         try:
             beside = timer, heads.result(), seeds.result(), memory.result()

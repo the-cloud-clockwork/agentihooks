@@ -321,14 +321,17 @@ class Spoke:
         entry = self.bus.state("spoke-work").get(claim_key(event))
         state = json.loads(entry.value)
         status = state["state"]
-        if status in (ASKED, "claimed") and self._own(state):
+        own = self._own(state)
+        if status in (ASKED, "claimed") and state.get("owner") == self.config.hive:
             if (
-                status == "claimed"
+                own
+                and status == "claimed"
                 and self.clock() - self._first_seen(pending.revision) < account_slots.REQUEST_TIMEOUT_MS
             ):
                 return "busy"
-            return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
-        if status == "launching" and self._own(state):
+            if own:
+                return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
+        if status == "launching" and own:
             if not self._end_leftover(state["name"]):
                 return "uncertain"
             if record["attempt"] < self.config.policy.max_deliver:
