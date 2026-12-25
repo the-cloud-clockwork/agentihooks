@@ -19,7 +19,6 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2.masters_channel import MastersChannel
 from tests.hive import member_login
 
-PUBLIC = "redis://example.test/0"
 MASTER_SUFFIXES = (
     "swarm:proof:masters-channel",
     "swarm:proof:masters-channel:read",

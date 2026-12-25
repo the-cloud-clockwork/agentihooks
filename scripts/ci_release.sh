@@ -52,12 +52,14 @@ PY
     ;;
   notes)
     PREVIOUS=$(git tag --list 'v*' --sort=-version:refname | python3 -c 'import re, sys; print(next((t for t in map(str.strip, sys.stdin) if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", t) and t != sys.argv[1]), ""))' "v$3")
-    python3 - "$2" "$PREVIOUS" > "$4" <<'PY'
+    python3 - "$2" "$PREVIOUS" "v$3" > "$4" <<'PY'
+import os
 import re
 import subprocess
 import sys
 
-ref, previous = sys.argv[1], sys.argv[2]
+ref, previous, tag = sys.argv[1:]
+LIMIT = 120_000
 
 
 def git(*args):
@@ -69,20 +71,55 @@ if previous:
 else:
     paths = git("ls-tree", "-r", "--name-only", ref, "--", "changelog.d/").split()
 order = ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"]
-sections = {}
+entries = []
 for path in sorted(p for p in paths if p.endswith(".md") and p != "changelog.d/README.md"):
-    heading = "Changed"
+    heading, opened = "Changed", False
     for line in git("show", f"{ref}:{path}").splitlines():
         match = re.fullmatch(r"#{2,3}\s+(.+?)\s*", line)
         if match:
-            heading = match.group(1)
+            heading, opened = match.group(1), False
+        elif line.strip() and opened and not line.startswith("- "):
+            entries[-1][2].append(line)
         elif line.strip():
-            sections.setdefault(heading, []).append(line)
-out = []
-for name in sorted(sections, key=lambda n: (order.index(n) if n in order else len(order), n)):
-    out.append(f"### {name}\n\n" + "\n".join(sections[name]) + "\n")
-if out:
-    print("## Changelog\n\n" + "\n".join(out))
+            entries.append((path, heading, [line]))
+            opened = True
+
+
+def render(kept):
+    sections = {}
+    for _, heading, lines in kept:
+        sections.setdefault(heading, []).extend(lines)
+    names = sorted(sections, key=lambda n: (order.index(n) if n in order else len(order), n))
+    return "## Changelog\n\n" + "\n".join(f"### {n}\n\n" + "\n".join(sections[n]) + "\n" for n in names) + "\n"
+
+
+def added():
+    graded = re.search(r"^Graded dev revision: ([0-9a-f]{40})$", git("show", "-s", "--format=%B", ref), re.MULTILINE)
+    names = ["--format=", "--name-only", "--no-renames", "--diff-filter=A"]
+    command = ["git", "log", *names, graded.group(1) if graded else ref, "--", "changelog.d/"]
+    return subprocess.run(command, capture_output=True, text=True).stdout.split()
+
+
+def shortened():
+    age = {}
+    for path in added():
+        age.setdefault(path, len(age))
+    ranked = sorted(entries, key=lambda e: (e[1] in ("Added", "Fixed"), age.get(e[0], len(age))))
+    compare = f"https://github.com/{os.environ.get('GITHUB_REPOSITORY') or 'the-cloud-clockwork/agentihooks'}/compare"
+    text = render(entries)
+    while len(text) > LIMIT:
+        ranked.pop()
+        kept = {id(entry) for entry in ranked}
+        left = len(entries) - len(ranked)
+        text = render([entry for entry in entries if id(entry) in kept]) + (
+            f"{left} older {'entry was' if left == 1 else 'entries were'} left out to fit the size GitHub accepts; "
+            f"[every entry of this release]({compare}/{previous}...{tag}) stands in the changelog.d folder.\n"
+        )
+    return text
+
+
+if entries:
+    print(shortened() if len(render(entries)) > LIMIT else render(entries), end="")
 PY
     ;;
   *) exit 1 ;;

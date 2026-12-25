@@ -88,7 +88,7 @@ def test_tests_mutation_joins_plan_with_the_planning_install_and_replan_checks_o
         assert "-e" not in install(name)["run"].split()
     assert jobs["mutation-replan"]["steps"][0]["with"] == {
         "fetch-depth": 1,
-        "ref": "${{ github.event.pull_request.head.sha }}",
+        "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
 
 
@@ -101,7 +101,7 @@ def test_mutation_refine_checks_out_only_the_head_history_without_file_contents(
         assert checkout["with"] == {
             "fetch-depth": 2147483647,
             "filter": "blob:none",
-            "ref": "${{ github.event.pull_request.head.sha }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
         }
 
 

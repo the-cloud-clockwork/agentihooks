@@ -5,6 +5,7 @@ import time
 import urllib.error
 import urllib.parse
 import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -1014,6 +1015,120 @@ def test_a_stalled_guard_never_holds_the_renewal_of_another_lease(bus: Bus, monk
         leases.opened.set()
         hosted.stop()
     assert lease.read(leases.store, "reactor.timers") == lease.LeaseState("a", 0)
+
+
+class SlowLeases:
+    """The lease store, answering each call ``delay_s`` late and naming every lease renewed after its life ended."""
+
+    def __init__(self, store: StateStore, clock: lease.Clock) -> None:
+        self.store = store
+        self.clock = clock
+        self.delay_s = 0.0
+        self.late: list[str] = []
+        self.renewed: Counter[str] = Counter()
+
+    def get(self, key: str) -> StateEntry | None:
+        time.sleep(self.delay_s)
+        return self.store.get(key)
+
+    def create(self, key: str, value: bytes) -> int:
+        return self.store.create(key, value)
+
+    def update(self, key: str, value: bytes, revision: int) -> int:
+        time.sleep(self.delay_s)
+        held = lease.read(self.store, key)
+        if held is not None and held.expires_ms <= self.clock():
+            self.late.append(key)
+        self.renewed[key] += 1
+        return self.store.update(key, value, revision)
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ttl_ms, state = 3_000, bus.state
+    leases = SlowLeases(state(lease.BUCKET), lease.wall_ms)
+    monkeypatch.setattr(bus, "state", lambda bucket: leases if bucket == lease.BUCKET else state(bucket))
+    reactors = [
+        registry.Reactor(f"reactor-{number:02d}", "swarm.*.task.>", lambda _: None, singleton=True)
+        for number in range(18)
+    ]
+    hosted = runner.HubRunner(bus, registry.Registry(reactors), "a", lease_ttl_ms=ttl_ms)
+    hosted.run_once(timeout_ms=0)
+    leases.delay_s = 0.1
+    keeper = runner.Interval(lambda: runner._renew_leases(hosted), every=ttl_ms / 1000 / 3)
+    keeper.start()
+    try:
+        deadline = time.monotonic() + 20
+        while (len(leases.renewed) < 18 or min(leases.renewed.values()) < 2) and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        leases.delay_s = 0.0
+        keeper.close()
+        hosted.stop()
+    assert len(leases.renewed) == 18 and min(leases.renewed.values()) >= 2
+    assert leases.late == []
+
+
+def _reads(store: StateStore, name: str, expires_ms: int) -> bool:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if lease.read(store, f"reactor.{name}") == lease.LeaseState("a", expires_ms):
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def _three_leases(bus: Bus, clock: Clock) -> runner.HubRunner:
+    reactors = [
+        registry.Reactor(name, "swarm.*.task.>", lambda _: None, singleton=True)
+        for name in ("first", "second", "third")
+    ]
+    return hub(bus, reactors, "a", clock)
+
+
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_a_failed_renewal_names_its_lease_and_costs_no_other(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = Clock()
+    hosted = _three_leases(bus, clock)
+    hosted.run_once(timeout_ms=0)
+
+    def refuse() -> bool:
+        raise RuntimeError("bus down")
+
+    monkeypatch.setattr(hosted._leases["first"], "acquire", refuse)
+    clock.now += 50
+    hosted.renew()
+    store = bus.state(lease.BUCKET)
+    kept = [cast(lease.LeaseState, lease.read(store, f"reactor.{name}")) for name in ("first", "second", "third")]
+    assert [state.expires_ms - clock.now for state in kept] == [50, 100, 100]
+    assert capsys.readouterr().err.startswith("hub: the renewal of lease first failed\nTraceback")
+
+
+@pytest.mark.feature("hub-lease-renewals-side-by-side")
+def test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_ends(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(runner, "LEASE_RENEW_S", 0.2)
+    leases = _stalled_leases(bus, monkeypatch, "first")
+    clock = Clock()
+    hosted = _three_leases(bus, clock)
+    hosted.run_once(timeout_ms=0)
+    leases.call = "get"
+    try:
+        for _ in range(2):
+            clock.now += 50
+            assert _ended(_started(hosted.renew))
+            assert _reads(leases.store, "second", clock.now + 100) and _reads(leases.store, "third", clock.now + 100)
+        assert leases.entered.is_set()
+    finally:
+        leases.opened.set()
+        hosted.stop()
+    assert "hub: the renewal of lease first took " in capsys.readouterr().err
 
 
 @pytest.mark.feature("hub-lease-lock-bookkeeping")

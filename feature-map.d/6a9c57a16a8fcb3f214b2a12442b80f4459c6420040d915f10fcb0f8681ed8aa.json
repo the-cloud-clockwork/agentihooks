@@ -1,0 +1,10 @@
+{
+  "id": "lab-static-semgrep-offline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-semgrep-slowest-unit",
+  "behaviour": "A CI lab static step runs with SEMGREP_ENABLE_VERSION_CHECK set to 0 unless its own env names another value, so no Semgrep scan of a unit, the base's copy of a grader script included, waits for a version request the unit has no network for.",
+  "seam": "scripts.ci_lab.run_static.run reading the variable in a sandboxed step",
+  "tests": [
+    "tests/ci_lab/test_run_static.py::test_a_step_runs_semgrep_without_its_version_check_unless_its_env_asks_for_it"
+  ]
+}

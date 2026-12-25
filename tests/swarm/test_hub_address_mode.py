@@ -77,15 +77,19 @@ def test_the_swarm_redis_address_counts_a_hub_address_with_no_mode_as_remote(env
     assert store.redis_url(environ) == (url or store.DEFAULT_URL)
 
 
-def test_a_hub_address_with_no_mode_adopts_the_saved_hive_member(monkeypatch):
+@pytest.mark.parametrize(("held", "adopted"), [("old", True), ("new", False), ("", False)])
+def test_a_hub_address_with_no_mode_adopts_the_saved_hive_member_when_its_credential_differs(
+    monkeypatch: pytest.MonkeyPatch, held: str, adopted: bool
+) -> None:
     from scripts.hive import cli as hive_cli
 
-    saved = {"AGENTIHOOKS_HIVE_ID": "new", "AGENTIHOOKS_HIVE_REDIS_URL": "rediss://hive-new@h:1/0"}
+    saved = {"AGENTIHOOKS_HIVE_ID": "new", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "new"}
     monkeypatch.setattr(hive_cli, "saved_member", lambda environ: saved)
-    environ = {"LEDGER_URL": HUB, "AGENTIHOOKS_HIVE_REDIS_URL": HIVE_REDIS}
+    before = {"LEDGER_URL": HUB, "AGENTIHOOKS_HIVE_ID": "old", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": held}
+    environ = dict(before)
 
     store._adopt_saved_member(environ)
-    assert environ["AGENTIHOOKS_HIVE_REDIS_URL"] == "rediss://hive-new@h:1/0"
+    assert environ == ({**before, **saved} if adopted else before)
 
 
 def test_the_scheduler_namespaces_a_hub_address_with_no_mode_as_remote(hub, monkeypatch):

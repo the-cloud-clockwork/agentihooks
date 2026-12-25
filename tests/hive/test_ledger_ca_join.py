@@ -15,7 +15,6 @@ from tests.swarm_ledger.test_ledger_authority import SLUG, core
 
 cert, tls_ledger = test_ledger_tls.cert, test_ledger_tls.tls_ledger
 
-PUBLIC = "redis://hive.example:6380/2"
 MEMBER_REDIS = "redis://" + "member@h:1/0"
 
 

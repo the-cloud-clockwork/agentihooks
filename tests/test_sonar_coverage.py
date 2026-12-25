@@ -136,7 +136,7 @@ def test_a_dev_gate_analysis_fetches_only_the_history_of_the_graded_commit() -> 
     steps, _ = _sonar_steps()
     checkout = steps[0]["with"]
     assert set(checkout) == {"ref", "fetch-depth"}
-    assert checkout["ref"] == "${{ github.sha }}"
+    assert checkout["ref"] == "${{ github.event.inputs.head || github.sha }}"
     depth = str(checkout["fetch-depth"])
     assert depth.endswith("&& 2147483647 || 0 }}")
     events = ("push", "pull_request", "merge_group", "workflow_dispatch")

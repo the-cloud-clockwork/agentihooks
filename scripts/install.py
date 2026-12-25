@@ -6338,11 +6338,11 @@ notes:
             source_checkout=_is_source_checkout(),
         )
         if rc == 0 and not args.check:
-            _seed_user_env_file()
-            state = _load_state()
-            state["version"] = version_after_upgrade()
-            state["updated_at"] = datetime.now(timezone.utc).isoformat()
-            _save_state(state)
+            version = version_after_upgrade()
+            with _sync_lock():
+                _seed_user_env_file()
+                state = {**_load_state(), "version": version, "updated_at": datetime.now(timezone.utc).isoformat()}
+                _save_state(state)
         sys.exit(rc)
     elif args.command == "uninstall":
         uninstall_global(args)

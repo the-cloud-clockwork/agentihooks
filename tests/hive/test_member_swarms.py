@@ -22,7 +22,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.unit
 
 SIGNER = "agentihooks/hub/nats-signer"
-PUBLIC = "rediss://hive.example:6380/2"
 
 
 @pytest.fixture

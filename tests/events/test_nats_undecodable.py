@@ -44,6 +44,7 @@ def test_an_undecodable_head_is_dead_lettered_and_the_next_head_is_read(payload:
             for _ in range(3):
                 try:
                     heads.extend(inbox.heads())
+                    inbox.confirm()
                 except (ValueError, RecursionError, nats.nats_payload.PayloadTooLarge) as error:
                     errors.append(type(error).__name__)
                     time.sleep(0.04)

@@ -1,9 +1,11 @@
 import faulthandler
+import importlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,14 @@ def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float
         stream.flush()
 
 
-__all__ = ["append_completed", "pytest_configure", "pytest_configure_node"]
+__all__ = [
+    "append_completed",
+    "pytest_configure",
+    "pytest_configure_node",
+    "pytest_handlecrashitem",
+    "pytest_testnodedown",
+    "pytest_timeout_set_timer",
+]
 
 
 class LegEvidence:
@@ -69,6 +78,74 @@ class LegEvidence:
 
 
 STATE = pytest.StashKey[LegEvidence]()
+EXIT = os._exit
+
+
+def timeout_report(worker: dict[str, Any]) -> Path:
+    return Path(os.environ["CI_LEG_EVIDENCE"]) / f"timeout-{worker['testrunuid']}-{worker['workerid']}.txt"
+
+
+def timeout_label(nodeid: str) -> str:
+    return f"Timeout: {nodeid} ran past its"
+
+
+def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None:
+    """Write what pytest-timeout prints to the report, since a worker's standard output is thrown away."""
+    try:
+        capture = item.config.pluginmanager.get_plugin("capturemanager")
+        if capture is not None:
+            capture.suspend_global_capture()
+        report.parent.mkdir(parents=True, exist_ok=True)
+        with report.open("w") as stream:
+            stream.write(f"{timeout_label(item.nodeid)} {settings.timeout:g} second limit\n")
+            stream.flush()
+            os.dup2(stream.fileno(), 1)
+    finally:
+        replaced = os._exit
+        setattr(os, "_exit", EXIT)
+        try:
+            importlib.import_module("pytest_timeout").timeout_timer(item, settings)
+        finally:
+            setattr(os, "_exit", replaced)
+
+
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> bool | None:
+    worker = getattr(item.config, "workerinput", None)
+    if worker is None or settings.method != "thread" or "CI_LEG_EVIDENCE" not in os.environ:
+        return None
+    timer = threading.Timer(settings.timeout, end_timed_out_worker, (item, settings, timeout_report(worker)))
+
+    def cancel() -> None:
+        timer.cancel()
+        timer.join()
+
+    setattr(item, "cancel_timeout", cancel)
+    timer.start()
+    return True
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    if not error or "CI_LEG_EVIDENCE" not in os.environ:
+        return
+    report = timeout_report(node.workerinput)
+    terminal = node.config.pluginmanager.get_plugin("terminalreporter")
+    if terminal is not None and report.is_file():
+        terminal.write_line(report.read_text(errors="replace"))
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_handlecrashitem(crashitem: str, report: Any) -> None:
+    """Name the crash of a worker that ended a test at its limit a timeout; one with no timeout banner died later."""
+    if "CI_LEG_EVIDENCE" not in os.environ:
+        return
+    written = timeout_report(report.node.workerinput)
+    if not written.is_file():
+        return
+    first, _, stacks = written.read_text(errors="replace").partition("\n")
+    if first.startswith(timeout_label(crashitem)) and "+ Timeout +" in stacks:
+        report.longrepr = first
 
 
 @pytest.hookimpl(optionalhook=True)

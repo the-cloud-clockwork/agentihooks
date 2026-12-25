@@ -174,5 +174,5 @@ def test_every_module_that_makes_a_redis_client_loads_the_backend() -> None:
         if named & MAKES_A_CLIENT or called & {"Redis", "StrictRedis"}:
             makers[str(path.relative_to(ROOT))] = _loads_the_backend(tree)
     host = str((drill / "host.py").relative_to(ROOT))
-    assert {"hooks/_redis.py", "scripts/swarm/store.py", "scripts/hive/daemon.py", host} <= makers.keys()
+    assert {"hooks/_redis.py", "scripts/swarm/store.py", host} <= makers.keys()
     assert [name for name, loads in makers.items() if not loads] == []

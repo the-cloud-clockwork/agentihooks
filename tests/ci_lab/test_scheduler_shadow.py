@@ -140,6 +140,7 @@ def test_the_bus_inbox_hands_each_completed_check_to_its_observer_in_delivery_or
     seen: list[Mapping[str, Any]] = []
     inbox = scheduler.BusInbox(Consumer([*deliveries]), observe=seen.append)
     assert inbox.heads() == [scheduler.Head(bare, HEAD_B)]
+    inbox.confirm()
     assert seen == [first.data, second.data]
     assert [delivery.acked for delivery in deliveries] == [True, True, True]
     assert [delivery.termed for delivery in deliveries] == [False, False, False]

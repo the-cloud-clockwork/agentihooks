@@ -100,11 +100,11 @@ HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the
 NEWER_RUNS = (
     f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
 )
-NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
+NEWER_JQ = f".workflow_runs[] | {{id, {dev_red.GRADED_JQ}}} | @json"
 CONTAINS = ("ahead", "identical")
 REPAIRED = "dev gate run {run_id} failed only on checks a newer dev gate run already passed"
 UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
-UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
+UNTAKEN_RUNS_JQ = f".workflow_runs[] | {{id, status, conclusion, {dev_red.GRADED_JQ}, html_url, created_at}} | @json"
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
 WAITING = ("queued", "pending")

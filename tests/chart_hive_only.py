@@ -33,9 +33,8 @@ CONTROL_PODS = {
 ENABLED = ["--set", "hub.enabled=true", "--set", "api.enabled=true", "--set", "githubWebhook.enabled=true"]
 ENABLED += ["--set-json", 'ledger.env={"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@db/ledger"}']
 ENABLED += ["--set", "githubWebhook.secretName=webhook", "--set", "hive.join.enabled=true"]
-ENABLED += ["--set", "hive.join.tlsSecretName=join-tls", "--set", "hive.join.memberRedisUrl=rediss://redis.test:6379/0"]
+ENABLED += ["--set", "hive.join.tlsSecretName=join-tls"]
 ENABLED += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/24"}}]']
-ENABLED += ["--set", "hive.join.redisSecret.name=redis-admin", "--set", "hive.join.redisSecret.key=url"]
 
 
 def documents(chart: str, *extra: str) -> list[dict]:

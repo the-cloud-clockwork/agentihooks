@@ -356,6 +356,19 @@ def test_uploads_mint_presigned_put_urls_for_a_jobs_report_and_log() -> None:
     assert re.fullmatch("[0-9a-f]{64}", query["X-Amz-Signature"][0])
 
 
+@pytest.mark.feature("lab-stats-shared-between-workers")
+def test_uploads_mint_a_get_and_a_put_url_for_a_shared_stats_record() -> None:
+    signer: lease_api.UploadSigner = objects.Uploads(objects.S3Objects(s3_client(), BUCKET, "ci/"), expires_s=600)
+    name = "a" * 64
+
+    read, write = (urlsplit(signer.record_url(method, name)) for method in ("get", "put"))
+
+    assert read.path == write.path == f"/lab-bucket/ci/lab/stats-records/{name}.json.gz"
+    signatures = [parse_qs(url.query)["X-Amz-Signature"] for url in (read, write)]
+    assert signatures[0] != signatures[1]
+    assert parse_qs(read.query)["X-Amz-SignedHeaders"] == ["host"]
+
+
 def test_uploads_expire_after_fifteen_minutes_by_default() -> None:
     url = objects.Uploads(objects.S3Objects(s3_client(), BUCKET, "")).upload_url("h1:test:k", "report")
     query = parse_qs(urlsplit(url).query)

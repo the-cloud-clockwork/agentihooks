@@ -55,7 +55,7 @@ def test_one_invite_joins_a_machine_and_saves_the_refreshed_nats_grant(invitatio
     assert saved["AGENTIHOOKS_HIVE_ID"] == "fixture-member"
     assert saved["AGENTIHOOKS_HIVE_URL"] == "https://hub.example.test"
     assert saved["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"] == "fixture-invite"
-    assert saved["AGENTIHOOKS_HIVE_REDIS_URL"] == "redis://refreshed.example.test/0"
+    assert "AGENTIHOOKS_HIVE_REDIS_URL" not in saved
     assert saved["AGENTIHOOKS_BUS_SCOPED"] == "1"
     assert saved["AGENTIHOOKS_DEPLOYMENT"] == "distributed"
     creds = Path(saved["AGENTIHOOKS_BUS_CREDENTIALS"])

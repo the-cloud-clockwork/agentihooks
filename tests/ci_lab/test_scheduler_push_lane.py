@@ -53,13 +53,13 @@ def _restarted(run: Run, quiet_ms: int = 0) -> Run:
     return Run(run.lab, run.lab.build(quiet_ms, Policy()))
 
 
-def _pushed(run: Run, head: str, ref: str = "refs/heads/dev") -> None:
+def _pushed(run: Run, head: str, ref: str = "refs/heads/dev", at: int = 0) -> None:
     payload = {
         "ref": ref,
         "before": BASE,
         "after": head,
         "deleted": False,
-        "repository": {"html_url": REPO},
+        "repository": {"html_url": REPO, **({"pushed_at": at} if at else {})},
         "sender": {"login": ACTOR},
     }
     deliveries = [Delivery(envelope(event)) for event in webhooks.head_events("push", payload)]
@@ -106,6 +106,28 @@ def test_a_newer_push_to_dev_replaces_the_push_waiting_on_the_dev_lane(lab: Call
     assert list(waiting) == [DEV_LANE]
     assert json.loads(waiting[DEV_LANE])["request"]["head"] == HEAD_B
     assert run.grades() == []
+
+
+@pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
+def test_a_late_repeat_of_an_older_push_replaces_neither_the_waiting_push_nor_the_live_grade(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)
+    _pushed(run, HEAD_A, at=100)
+    run.tick(1000)
+    _pushed(run, HEAD_B, at=200)
+    run.tick(1100)
+    _pushed(run, HEAD_A, at=100)
+    late = f"left out {HEAD_A} on dev: a newer event of its lane came before it"
+    assert late in run.tick(1200)
+    assert json.loads(run.lab.client.hget(scheduler.WAITING, DEV_LANE))["request"]["head"] == HEAD_B
+    run.tick(1700)
+    _pushed(run, HEAD_A, at=100)
+    assert late in run.tick(1800)
+    run.tick(2400)
+    [grade] = run.grades()
+    assert (grade.head, grade.superseded) == (HEAD_B, False)
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")

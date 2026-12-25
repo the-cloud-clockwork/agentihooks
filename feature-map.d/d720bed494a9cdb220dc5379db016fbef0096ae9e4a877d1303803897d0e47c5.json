@@ -3,11 +3,13 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-client-keeps-stop-order",
   "behaviour": "A stop order whose signal handler raises an exit with a number or no code during a ledger read, a ledger write or a write queued while the server is down leaves the ledger client as that same exit, so the program ends; an exit with a text, the way the ledger refuses, still becomes its ledger error with the same words.",
-  "seam": "scripts.swarm.ledger_client.LedgerClient._call and _offline_write over a ledger module whose call and queue raise the exit",
+  "seam": "scripts.swarm.ledger_client.LedgerClient._call and _offline_write over a ledger module whose call and queue raise the exit; scripts.feature_checks.ledger_stop_order.kept",
   "tests": [
     "tests/swarm/test_ledger_client_stop_order.py::test_a_stop_order_during_a_read_stays_the_same_exit",
     "tests/swarm/test_ledger_client_stop_order.py::test_a_stop_order_during_a_write_stays_the_same_exit",
     "tests/swarm/test_ledger_client_stop_order.py::test_a_stop_order_while_a_write_is_queued_stays_the_same_exit",
-    "tests/swarm/test_ledger_client_stop_order.py::test_a_full_outbox_is_still_an_unreachable_ledger"
+    "tests/swarm/test_ledger_client_stop_order.py::test_a_full_outbox_is_still_an_unreachable_ledger",
+    "tests/swarm/test_ledger_stop_order_check.py::test_the_registered_check_ends_a_new_process_by_its_stop_signal",
+    "tests/swarm/test_ledger_stop_order_check.py::test_the_check_fails_once_the_ledger_client_mixes_up_a_stop_and_a_refusal"
   ]
 }

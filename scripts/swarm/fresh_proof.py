@@ -44,16 +44,21 @@ from scripts.feature_checks import (
     hive_pod_parts,
     hive_pod_terminals,
     hive_start_keeps_drain,
+    hive_start_listed,
     home_by_address,
     install_record_lock,
+    lab_event_kept,
     lab_flake_feed,
     lab_report_reads,
+    landings_lift_hold,
     late_look_up,
     ledger_light_imports,
+    ledger_stop_order,
     lost_answer,
     master_lane_harness,
     memory_owner_unnamed,
     memory_packs_projects,
+    merge_own_gate,
     mutation_beside,
     mutation_copy_links,
     page_burst_load,
@@ -62,6 +67,8 @@ from scripts.feature_checks import (
     removed_hook_text,
     rollout_halt,
     rollout_two_pods,
+    seat_feed_round,
+    seat_mail_stores,
     server_reload,
     shell_script_trigger,
     sidecar_guard,
@@ -946,8 +953,44 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
+def _lab_load_reads_changes() -> bool:
+    """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
+    one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.units import Priority, Unit
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records, waiting = _LabRecords(), 450
+    records.put(GATE, ON_RECORDS.encode())
+    client = StoreClient(None, lambda: cast(Any, records))
+    engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
+    units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
+    names = engine.queue.enqueue(units, "head", {})
+    grade = {"revision": 1, "tier": int(Priority.PROMOTION), "hits": 0, "jobs": names}
+    client.hset(scheduler.RECORDS, "grade", json.dumps(grade))
+    client.hset(scheduler.REVISIONS, "grade", 1)
+    client.sadd(scheduler.LIVE, "grade")
+
+    def built() -> tuple[Any, int]:
+        before = records.sent
+        load = engine.load(1000)
+        return load, records.sent - before
+
+    first, _ = built()
+    again, quiet = built()
+    job = engine.queue.job(names[0])
+    claimed = job is not None and engine.queue.claim(job, "worker", "token", 100, 50)
+    after, changed = built()
+    records.bus._nc.stats["reconnects"] += 1
+    whole, sent = built()
+    counted = first == again and dict(first.pending_slots) == {"promotion": waiting}
+    moved = claimed and after == whole and dict(after.pending_slots) == {"promotion": waiting - 1}
+    return counted and moved and dict(after.running) == {"promotion": 1} and max(quiet, changed) < 40 and sent > waiting
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
+    "another-seat-mail-stores": seat_mail_stores.named,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-doctrine-digested": bundle_digests.digested,
@@ -994,6 +1037,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-store-outage": fresh_checks.hive_store_outage,
     "home-served-by-address": home_by_address.served,
     "ledger-light-imports": ledger_light_imports.light,
+    "ledger-stop-order-kept": ledger_stop_order.kept,
     "hold-expiry-verdict": _hold_expiry,
     "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
@@ -1015,10 +1059,12 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-pod-terminals": hive_pod_terminals.reached,
     "hive-request-names-pod": _hive_request_names_pod,
     "hive-start-keeps-drain": hive_start_keeps_drain.holds,
+    "hive-start-listed-swarm": hive_start_listed.holds,
     "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
     "mcp-server-reload": server_reload.answered,
+    "merge-waits-own-gate": merge_own_gate.held,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
@@ -1032,12 +1078,14 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-gate-head-base": gate_head_base.matched,
     "lab-gate-stored-first": gate_stored_first.kept,
+    "lab-event-kept": lab_event_kept.kept,
     "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
     "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-load-reads-changes": _lab_load_reads_changes,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
@@ -1048,6 +1096,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "landing-tries-again": fresh_checks.landing_tries_again,
+    "landings-lift-hold": landings_lift_hold.lifted,
     "local-session-names-one-read": fresh_checks.local_session_names_one_read,
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-answer-settled": lost_answer.told_as_it_ends,
@@ -1103,6 +1152,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
     "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
+    "seat-feed-asks-once": seat_feed_round.once,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "shell-script-trigger": shell_script_trigger.named,

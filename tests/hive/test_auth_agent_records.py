@@ -1,8 +1,10 @@
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from scripts.hive import auth
+from tests.hive import member_login
 
 SLUG = "alpha"
 WORKER = "engineer@323133-0256"
@@ -69,13 +71,10 @@ def test_an_unknown_member_is_refused_issue(client):
         auth.issue_agent(client, "0123456789abcdef", SLUG, WORKER)
 
 
-def test_a_failed_mint_forgets_the_holder_record(client):
-    with (
-        patch.object(auth.secrets, "token_hex", return_value="0123456789abcdef"),
-        patch.object(auth, "_set_user", side_effect=auth.redis_acl.Refused("refused")),
-    ):
-        with pytest.raises(auth.HiveError):
-            auth.mint(client, "laptop")
+def test_a_failed_mint_forgets_the_holder_record(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    member_login.refuse_index_once(monkeypatch, "refused")
+    with patch.object(auth.secrets, "token_hex", return_value="0123456789abcdef"), pytest.raises(auth.HiveError):
+        auth.mint(client, "laptop")
 
     assert auth.hive_state.read(auth._store(client), "holder.0123456789abcdef") is None
 

@@ -11,7 +11,6 @@ from scripts.swarm.store import RedisStore
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SLUG = "demo"
 
 
@@ -414,7 +413,6 @@ def test_a_renamed_hive_is_ended_by_its_old_name(
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli, "_signer", lambda: None)
     monkeypatch.setattr(cli, "_unlist", lambda member: [])
-    monkeypatch.setattr(auth, "user_left", lambda client, member: "")
     monkeypatch.setattr(nats_grant, "retire", lambda client, signer, member, end: (ended.append(member) or [], None))
     monkeypatch.setattr(nats_grant, "end_logins", lambda client, signer, member, until: ended.append(member) or "")
 

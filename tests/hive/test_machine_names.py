@@ -12,7 +12,6 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
 
 URL = "https://hive.example:8770"
-PUBLIC = "redis://hive.example:6380/2"
 CLOUD = "ssh://worker@203.0.113.9:22"
 
 

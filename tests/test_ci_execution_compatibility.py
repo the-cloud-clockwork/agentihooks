@@ -28,7 +28,13 @@ KNOWN_GAPS = {
     "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
     "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
+    "pages.yml/build: its permissions have no protected profile",
+    "pages.yml/build: step Setup Pages: action actions/configure-pages@v5 has no carrier",
+    "pages.yml/build: step Build with Jekyll: action actions/jekyll-build-pages@v1 has no carrier",
+    "pages.yml/build: step Upload artifact: action actions/upload-pages-artifact@v3 has no carrier",
     "promote.yml/promote: job key environment has no carrier",
+    "publish-pypi.yml/verify: its permissions have no protected profile",
+    "publish-pypi.yml/verify: its permissions do not grant the executor contents read",
     "swarm-dev-images.yml/batch: minutes: Recipe budgets must be integer minutes from 1 through 120",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"

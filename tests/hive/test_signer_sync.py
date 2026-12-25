@@ -20,7 +20,6 @@ pytestmark = pytest.mark.unit
 
 SIGNER = "agentihooks/hub/nats-signer"
 TARGET = "agentihooks-swarm/agentihooks-swarm-nats-signer"
-PUBLIC = "rediss://hive.example:6380/2"
 SYNCED = f"requested a sync of the signer record {TARGET}"
 SIGNER_FIELDS = ("operator_seed", "account_seed", "system_credentials", "url")
 
@@ -135,7 +134,6 @@ def test_an_invite_without_a_sync_target_or_a_scoped_record_runs_no_sync(admin: 
         admin,
         bao,
         _scoped(None),
-        PUBLIC,
         run=lambda command, **kwargs: runs.append(command) or subprocess.CompletedProcess(command, 0),
     )
     del fake.records[SIGNER][member_swarms.FIELD]
@@ -144,7 +142,6 @@ def test_an_invite_without_a_sync_target_or_a_scoped_record_runs_no_sync(admin: 
             admin,
             bao,
             _scoped(),
-            PUBLIC,
             run=lambda command, **kwargs: runs.append(command) or subprocess.CompletedProcess(command, 0),
         )
     assert runs == []
@@ -265,9 +262,7 @@ def test_the_invite_command_passes_the_signer_sync_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[invite.Request] = []
-    monkeypatch.setattr(
-        invite, "invite", lambda redis, bao, request, local_redis_url: seen.append(request) or "invited"
-    )
+    monkeypatch.setattr(invite, "invite", lambda redis, bao, request: seen.append(request) or "invited")
     assert cli.main(["invite", "hive-ab23", "--url", URL, "--swarm", "rig"]) == 0
     assert [request.sync for request in seen] == [TARGET]
 

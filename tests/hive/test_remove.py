@@ -20,7 +20,6 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger.ledger_workspace import folder
 
-PUBLIC = "redis://hive.example:6380/2"
 TARGET = "ssh://worker@10.10.30.207:2222"
 SLUG = "demo"
 SEAT = f"eng-1@{SLUG}"

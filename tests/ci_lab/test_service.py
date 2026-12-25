@@ -21,6 +21,9 @@ class Signer:
     def upload_url(self, job: str, name: str) -> str:
         return f"https://objects.test/{job}/{name}"
 
+    def record_url(self, method: str, name: str) -> str:
+        return f"https://objects.test/{method}/{name}"
+
 
 @pytest.fixture
 def jobs() -> queue.Queue:

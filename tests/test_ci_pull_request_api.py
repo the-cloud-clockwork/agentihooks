@@ -338,11 +338,10 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_nats.py",
         "tests/chart_network.py",
         "tests/chart_records.py",
-        "tests/chart_redis.py",
         "tests/chart_scheduler_state.py",
         "tests/chart_scratch_swarms.py",
         "tests/chart_secrets.py",
-        "tests/chart_state_copy.py",
+        "tests/chart_state_buckets.py",
         "tests/chart_workers.py",
         "tests/ci_charts/api_checker_mutation.py",
         "tests/ci_charts/api_rollout.py",
@@ -836,20 +835,31 @@ def test_no_job_skips_on_a_tree_another_run_passed():
     assert "steps.lookup" not in (ROOT / ".github/workflows/test.yml").read_text()
 
 
-def test_sonar_scans_the_graded_revision_without_reading_the_dev_head():
-    steps = _jobs()["sonar"]["steps"]
+def _steps_reading_the_dev_head(steps: list[dict]) -> list[str]:
     dev_head = re.compile(r"refs/heads/dev|origin[ /]\+?dev\b|:dev\b|github\.event\.after")
     push_to_dev = "github.ref == 'refs/heads/dev'"
-    expression_fields = ("if", "timeout-minutes")
     hazards = []
     for step in steps:
         scoped = dict(step)
-        for field in expression_fields:
-            if field in scoped and isinstance(scoped[field], str):
+        for field in ("if", "timeout-minutes"):
+            if isinstance(scoped.get(field), str):
                 scoped[field] = scoped[field].replace(push_to_dev, "")
+        inputs = scoped.get("with", {})
+        if step.get("uses", "").startswith("actions/checkout@") and isinstance(inputs.get("fetch-depth"), str):
+            scoped["with"] = {**inputs, "fetch-depth": inputs["fetch-depth"].replace(push_to_dev, "")}
         if dev_head.search(json.dumps(scoped)):
             hazards.append(step.get("name", step.get("uses")))
-    assert hazards == []
+    return hazards
+
+
+def test_sonar_scans_the_graded_revision_without_reading_the_dev_head() -> None:
+    steps = _jobs()["sonar"]["steps"]
+    assert _steps_reading_the_dev_head(steps) == []
+    checkout = steps[0]
+    assert checkout["uses"] == "actions/checkout@v4"
+    for ref in ("refs/heads/dev", "${{ github.ref == 'refs/heads/dev' && github.ref || github.sha }}"):
+        moved = {**checkout, "with": {**checkout["with"], "ref": ref}}
+        assert _steps_reading_the_dev_head([moved]) == ["actions/checkout@v4"]
     assert all("steps.current" not in step.get("if", "") for step in steps)
     scan = next(step for step in steps if step.get("name") == "SonarQube Scan")
     gate = next(step for step in steps if step.get("name") == "SonarQube Quality Gate")

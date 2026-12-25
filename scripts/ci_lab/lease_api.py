@@ -41,6 +41,9 @@ BACKLOG = 128
 LENGTH = "Content-Length"
 AUTHORIZATION = "Authorization"
 UPLOADS = frozenset({"report", "log"})
+RECORDING = frozenset({"stats", "mutant"})
+RECORD_METHODS = frozenset({"get", "put"})
+RECORD = re.compile(r"[0-9a-f]{64}")
 
 Reply = tuple[int, dict[str, Any]]
 Answer = Callable[[str, str, bytes, str | None], Reply]
@@ -54,6 +57,8 @@ def unbundled(sha: str) -> bytes | None:
 
 class UploadSigner(Protocol):
     def upload_url(self, job: str, name: str) -> str: ...
+
+    def record_url(self, method: str, name: str) -> str: ...
 
 
 class BadRequest(Exception):
@@ -191,6 +196,19 @@ def _upload_url(leases: Leases, signer: UploadSigner, query: str, raw: bytes) ->
     return 200, {"url": signer.upload_url(job, fields["name"])}
 
 
+def _stats_urls(leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
+    data = _body(raw)
+    job, method, names = _text(data, "job"), _text(data, "method"), _listed(data, "names")
+    if not leases.owns(job, _text(data, "token")):
+        return _refused()
+    record = leases.queue.job(job)
+    if record is None or record.unit.kind not in RECORDING or method not in RECORD_METHODS:
+        raise BadRequest
+    if any(not RECORD.fullmatch(name) for name in names):
+        raise BadRequest
+    return 200, {"urls": {name: signer.record_url(method, name) for name in names}}
+
+
 def _bundle(bundler: Bundler, leases: Leases, signer: UploadSigner, query: str, raw: bytes) -> Reply:
     data = _body(raw)
     job = _text(data, "job")
@@ -212,6 +230,7 @@ ROUTES: dict[tuple[str, str], Callable[[Leases, UploadSigner, str, bytes], Reply
     ("POST", "/complete"): _complete,
     ("POST", "/crash"): _crash,
     ("GET", "/upload-url"): _upload_url,
+    ("POST", "/stats-urls"): _stats_urls,
 }
 BUNDLE_ROUTE = ("POST", "/bundle")
 

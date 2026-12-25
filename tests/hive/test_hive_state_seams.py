@@ -15,7 +15,6 @@ from tests.hive import member_login
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SOURCES = Path(__file__).resolve().parents[2] / "scripts" / "hive"
 
 
@@ -335,45 +334,17 @@ def test_a_service_credential_expires_at_its_recorded_instant(bus, client, monke
     assert not auth.controller(client, credential)
 
 
-@pytest.mark.parametrize(("redis_backend", "source"), [(True, "Redis"), (False, "the hive state store")])
-def test_a_refusal_names_the_backend_that_refused(monkeypatch, redis_backend, source):
-    monkeypatch.setattr(hive_state, "on_redis", lambda bucket=hive_state.RECORDS: redis_backend)
-
-    assert str(auth._refused(RuntimeError("down"), "the new member")) == f"{source} refused the new member (down)"
-
-
-def test_a_refused_mint_forgets_every_record_it_wrote(on_redis, client, monkeypatch):
-    from scripts.hive import redis_acl
-
+def test_a_refused_mint_forgets_every_record_it_wrote(
+    on_redis: None, client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(auth.secrets, "token_hex", lambda size: "m1")
-    issued = iter(["password", "ledger"])
-    monkeypatch.setattr(auth.secrets, "token_urlsafe", lambda: next(issued))
+    monkeypatch.setattr(auth.secrets, "token_urlsafe", lambda: "ledger")
+    member_login.refuse_index_once(monkeypatch, "no")
 
-    def refused(redis):
-        raise redis_acl.Refused("no")
-
-    monkeypatch.setattr(auth.redis_acl, "save", refused)
-    with pytest.raises(auth.HiveError, match=r"^the hive state store refused the new member \(no\)$"):
+    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(no\)$"):
         auth.mint(client, "laptop")
 
     assert auth.ledger_member(client, "ledger") is None
-    assert auth.member(client, "m1") is None
-    assert hive_state.index(client) == []
-
-
-@pytest.mark.parametrize("read", ["acl_whoami", "acl_getuser"])
-def test_a_mint_that_cannot_read_its_own_redis_rights_leaves_no_member(bus, client, monkeypatch, read):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    monkeypatch.setattr(auth.secrets, "token_hex", lambda size: "m1")
-
-    def down(*_):
-        raise RedisConnectionError("down")
-
-    monkeypatch.setattr(client, read, down)
-    with pytest.raises(auth.StoreRefused, match=r"^the hive state store refused the new member \(down\)$"):
-        auth.mint(client, "laptop")
-
     assert auth.member(client, "m1") is None
     assert hive_state.index(client) == []
 

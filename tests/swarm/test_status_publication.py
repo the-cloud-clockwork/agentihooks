@@ -15,7 +15,7 @@ def test_empty_status_has_a_valid_plan_shape(store):
 
 def test_status_findings_read_the_pull_request_view_it_is_handed(store, monkeypatch):
     seen = []
-    monkeypatch.setattr(status, "findings", lambda *args: seen.append(args[-1]) or [])
+    monkeypatch.setattr(status, "findings", lambda *args: seen.append(args[5]) or [])
 
     def view(url):
         return None

@@ -238,7 +238,7 @@ def endpoint(
         monkeypatch.delenv(name)
     pooled: Any = store._pooled_client  # pyright: ignore[reportPrivateUsage]
     pooled.cache_clear()
-    given = argparse.Namespace(tls_cert=None, tls_key=None, redis_url=None, host="127.0.0.1", port=0)
+    given = argparse.Namespace(tls_cert=None, tls_key=None, host="127.0.0.1", port=0)
     serve: Any = cli._serve  # pyright: ignore[reportPrivateUsage]
     thread = threading.Thread(target=serve, args=(given,), daemon=True)
     thread.start()
@@ -264,7 +264,7 @@ def test_a_hive_joins_beats_and_is_removed(
     lines = (home / ".agentihooks" / auth.ENV_FILE).read_text().splitlines()
     saved = dict(line.partition("=")[::2] for line in lines)
     assert saved["AGENTIHOOKS_BUS_CREDENTIALS"]
-    del saved["AGENTIHOOKS_HIVE_REDIS_URL"]
+    assert not saved.keys() & set(URLS)
     run(home, "-c", BEAT, **{**saved, "AGENTIHOOKS_DEPLOYMENT": "distributed"})
     beaten: Any = registry.show(swarm, member["id"])
     assert beaten["heartbeat_at"]
@@ -366,13 +366,12 @@ def test_nats_trust_reads_and_writes_the_revocations_in_nats(
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_redis_users_are_skipped_once_no_redis_answers(swarm: StoreClient, asked: list[str]) -> None:
+def test_a_member_is_minted_refreshed_and_ended_with_no_redis_asked(swarm: StoreClient, asked: list[str]) -> None:
     grant = auth.mint(swarm, "laptop")
-    tried = len(asked)
-    assert auth.refresh(swarm, grant["ledger_credential"], store.DEFAULT_URL)["id"] == grant["id"]
-    auth.regrant(swarm)
+    assert auth.refresh(swarm, grant["ledger_credential"])["id"] == grant["id"]
+    auth.settle_masters(swarm, {auth.MASTERS_ENV: grant["id"]})
     auth.revoke(swarm, grant["id"])
-    assert tried > 0 and len(asked) == tried
+    assert auth.member(swarm, grant["id"]) is None and asked == []
 
 
 @pytest.mark.feature("swarm-without-redis")
@@ -448,8 +447,7 @@ def test_the_ways_into_the_store_take_no_url(
     assert scope.member({**member, "AGENTIHOOKS_HIVE_ID": "", "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == ""
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
     assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == "m1"
-    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": "redis"}) == ""
-    assert config.REDIS_URL_ENV not in config.required_names()
+    assert not set(URLS) & set(config.required_names())
     started = Mock()
     monkeypatch.setattr(scheduler_service.subprocess, "Popen", started)
     monkeypatch.setattr(scheduler_service, "_unit_owns", Mock(return_value=False))

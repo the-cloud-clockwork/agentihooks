@@ -258,9 +258,9 @@ def test_every_job_the_dev_push_had_runs_on_the_gate() -> None:
 
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
 def test_the_gate_refuses_a_base_that_compares_nothing() -> None:
-    [admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    [_, admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
     assert admit["env"]["GATE_BASE"] == "${{ inputs.base }}"
-    assert '"$GATE_BASE" == "$GITHUB_SHA"' in admit["run"]
+    assert '"$GATE_BASE" == "${GATE_HEAD:-$GITHUB_SHA}"' in admit["run"]
     assert "^[0-9a-f]{40}$" in admit["run"]
     assert _workflow("test.yml")["jobs"]["hierarchy-cpu"]["with"] == {"base": "${{ inputs.base }}"}
 
@@ -270,6 +270,8 @@ def test_the_gate_and_the_short_run_key_the_tree_type_gate_alike() -> None:
     short = view(_workflow("dev-short.yml")["jobs"]["type-gate-tree"])
     gate = _workflow("test.yml")["jobs"]["type-gate-tree"]
     steps = [{key: value for key, value in step.items() if key != "shell"} for step in short["steps"]]
+    assert steps[0]["with"].pop("ref") == "${{ github.sha }}"
+    assert gate["steps"][0]["with"].pop("ref") == "${{ github.event.inputs.head || github.sha }}"
     assert steps == gate["steps"]
     assert any(step.get("uses") == "./.github/actions/input-key" for step in steps)
 

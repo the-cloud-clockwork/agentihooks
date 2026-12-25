@@ -503,10 +503,11 @@ class Admission:
         record: Any = registry.show(self.store.redis, request["hive"])  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record is None:
             return ""
-        harnesses = offer_quota.permitted(self.store.config(slug), request["lane"], task)
+        config, lane = self.store.config(slug), request["lane"]
+        harnesses = offer_quota.permitted(config, lane, task)
         if admission_seats.available(record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
-        return "no free account seat on the asking hive"
+        return "no free account seat on the asking hive" if harnesses else offer_quota.refusal(config, lane, task)
 
     def _refusal_held(self, slug: str, request: dict[str, Any]) -> str:
         """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity or release or

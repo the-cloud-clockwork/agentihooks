@@ -179,7 +179,7 @@ def test_a_refresh_mints_master_and_state_admin_grants_from_the_deployment(
 def test_the_env_file_keeps_the_state_bus_buckets_across_a_refresh(tmp_path: Any, listed: str) -> None:
     from dotenv import dotenv_values
 
-    grant = {"id": "ab12", "ledger_credential": "led", "redis_url": "redis://h:1/0", "state_bus_buckets": listed}
+    grant = {"id": "ab12", "ledger_credential": "led", "state_bus_buckets": listed}
 
     for _ in range(2):
         path = auth.write_env(tmp_path, "http://hive.example:8770", grant)

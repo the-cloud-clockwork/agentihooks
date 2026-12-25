@@ -41,6 +41,8 @@ def labels(live: list[dict[str, Any]]) -> dict[str, str]:
     """Each live hive's row name by hive id: the name the hive registry holds, the one hive list prints, and its
     member names instead when another live hive shares that name and it has members. Hives with no name yet all stay
     unnamed."""
+    # Important operator order. Do not change. Every hive carries a random four character code like jr63, on the page,
+    # in herdr and everywhere else, every time. Never a number or a count.
     base = {hive["id"]: hive["name"] for hive in live}
     shared = Counter(name for name in base.values() if name != ports.hive().hive_names.UNNAMED)
     named = {hive["id"]: ", ".join(sorted(hive.get("members") or {})) for hive in live}
@@ -59,6 +61,9 @@ def seats(
     counted: dict[str, dict[str, int]] = {hive["id"]: {} for hive in live}
     for slug in store.slugs():
         for agent in store.agents(slug):
+            # Important operator order. Do not change. A hive always shows the total of its agents. An agent counts as
+            # running from the moment it is triggered and its new Claude or Codex session starts, even while it still
+            # reads its instructions. Never any mathematics on this page.
             if agent.state in GONE:
                 continue
             counts = counted.setdefault(agent.hive or host(agent) or here, {})

@@ -106,6 +106,60 @@ def test_release_notes_assemble_every_fragment_added_since_the_previous_tag(tmp_
     assert _notes(repo, "1.0.2") == ""
 
 
+@pytest.mark.feature("release-notes-fit-github-limit")
+@pytest.mark.parametrize("graded", ["dev", "absent"])
+def test_notes_over_the_github_limit_keep_the_newest_entries_whole_and_count_the_rest(
+    tmp_path: Path, graded: str
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, {"changelog.d/old.md": "### Fixed\n\n- released before\n"}, "old")
+    _git(repo, "tag", "v1.0.0")
+    _git(repo, "branch", "released")
+    headings = {"b-oldest": "Changed", "c-middle": "Added", "z-newest": "Fixed"}
+    entries = {name: f"- {name} {name[0] * 50_000}\nwrapped end of {name}\n" for name in headings}
+    for name, heading in headings.items():
+        _commit(repo, {f"changelog.d/{name}.md": f"### {heading}\n\n- small {name}\n{entries[name]}"}, name)
+    dev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    _git(repo, "checkout", "-q", "released")
+    _git(repo, "read-tree", "-u", "--reset", dev)
+    _git(repo, "commit", "-qm", f"Promote\n\nGraded dev revision: {dev if graded == 'dev' else 'f' * 40}")
+
+    notes = _notes(repo, "1.0.1")
+
+    dropped = "c-middle" if graded == "dev" else "z-newest"
+    body = "".join(
+        f"### {headings[name]}\n\n- small {name}\n{'' if name == dropped else entries[name]}\n"
+        for name in ("c-middle", "b-oldest", "z-newest")
+    )
+    assert len(notes) <= 120_000
+    assert notes == (
+        f"## Changelog\n\n{body}"
+        "1 older entry was left out to fit the size GitHub accepts; "
+        "[every entry of this release](https://github.com/the-cloud-clockwork/agentihooks/compare/v1.0.0...v1.0.1)"
+        " stands in the changelog.d folder.\n"
+    )
+
+
+@pytest.mark.feature("release-notes-fit-github-limit")
+def test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    _commit(repo, {"changelog.d/old.md": "### Fixed\n\n- released before\n"}, "old")
+    _git(repo, "tag", "v1.0.0")
+    files = {f"changelog.d/f-{number:03}.md": f"### Fixed\n\n- entry {'x' * 300}\n" for number in range(600)}
+    _commit(repo, files, "six hundred")
+
+    notes = _notes(repo, "1.0.1")
+
+    kept = notes.count("- entry ")
+    assert 0 < kept < 600
+    assert len(notes) <= 120_000
+    assert f"\n{600 - kept} older entries were left out " in notes
+
+
 @pytest.mark.parametrize("api_status", [0, 1])
 def test_verified_tag_publication_uses_app_rest_when_git_is_refused(tmp_path, api_status):
     step = next(

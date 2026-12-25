@@ -1,5 +1,6 @@
-"""Live check that an uninstall beside an install loses no entry of the install record and that a repeated install keeps
-the bytes of the Codex and Copilot instruction files, played by the installed code in a new process and a new home."""
+"""Live check that an update or an uninstall beside an install loses no entry of the install record, that a repeated
+install keeps the bytes of the Codex and Copilot instruction files and that an uninstall leaves a person's text there,
+played by the installed code in a new process and a new home."""
 
 import argparse
 import importlib
@@ -7,6 +8,8 @@ import json
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -17,7 +20,8 @@ SECONDS = 120
 BESIDE_SECONDS = 5
 PROFILE = "default"
 WRITTEN = {"codex": ".codex/AGENTS.md", "copilot": ".copilot/copilot-instructions.md"}
-MINE = "\n## My notes\n\nMINE\n"
+ABOVE = "# Mine\n\nABOVE\n\n"
+BELOW = "\n## My notes\n\nBELOW\n"
 PLAY = """
 import sys
 from pathlib import Path
@@ -28,20 +32,35 @@ sys.exit(not install_record_lock.played(Path(sys.argv[1])))
 
 
 def _same_bytes(install: Any, home: Path, target: str) -> bool:
-    """Whether two more installs leave the instruction file, with a person's text at its end, as it was."""
+    """Whether two more installs leave the instruction file, with a person's text above and below, as it was."""
     arguments = argparse.Namespace(profile=PROFILE, settings_profile="", install_target=target)
     install.install_global(arguments)
     persona = home / WRITTEN[target]
-    persona.write_text(persona.read_text() + MINE)
+    persona.write_text(ABOVE + persona.read_text() + BELOW)
     before = persona.read_bytes()
     for _ in range(2):
         install.install_global(arguments)
     return persona.read_bytes() == before
 
 
-def _entry_kept(install: Any, home: Path) -> bool:
-    """Whether a project install that starts before the first write of an uninstall is on record after both ended."""
-    project = home / "project"
+def _update(install: Any) -> None:
+    """The update command, whose upgrade is taken as done."""
+    with (
+        patch("scripts.updater.run_update", return_value=0),
+        patch("scripts.updater.version_after_upgrade", return_value="0"),
+        patch.object(sys, "argv", ["agentihooks", "update"]),
+        suppress(SystemExit),
+    ):
+        install.main()
+
+
+def _uninstall(install: Any) -> None:
+    install.uninstall_global(argparse.Namespace(yes=True))
+
+
+def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> bool:
+    """Whether a project install that starts before the first write of ``command`` is on record after both ended."""
+    project = home / command.__name__
     project.mkdir()
     arguments = argparse.Namespace(path=str(project), profile=PROFILE)
     beside = threading.Thread(target=install.install_project, args=(arguments,), daemon=True)
@@ -54,14 +73,19 @@ def _entry_kept(install: Any, home: Path) -> bool:
         save(state)
 
     with patch.object(install, "_save_state", save_after_the_install_had_its_chance):
-        install.uninstall_global(argparse.Namespace(yes=True))
+        command(install)
         beside.join(SECONDS)
-    targets = json.loads(install.STATE_JSON.read_text())["targets"]
-    return list(targets.get("projects", {})) == [str(project.resolve())] and targets["global"] == {}
+    return str(project.resolve()) in json.loads(install.STATE_JSON.read_text())["targets"].get("projects", {})
+
+
+def _only_its_own_removed(install: Any, home: Path) -> bool:
+    """Whether an uninstall left a person's text and no entry of the global install."""
+    left = [(home / written).read_text() == ABOVE + BELOW for written in WRITTEN.values()]
+    return all(left) and json.loads(install.STATE_JSON.read_text())["targets"]["global"] == {}
 
 
 def played(home: Path) -> bool:
-    """Whether both hold for the installer of this process, whose own home must be ``home``."""
+    """Whether all of it holds for the installer of this process, whose own home must be ``home``."""
     install: Any = importlib.import_module("scripts.targets._common")._install_module()
     if Path.home() != home or not install.STATE_JSON.is_relative_to(home):
         raise RuntimeError("the installer of this process does not write into the given home")
@@ -73,11 +97,16 @@ def played(home: Path) -> bool:
         patch.object(install, "_resolve_hooks_python", return_value=Path(sys.executable)),
         patch("hooks.lifecycle.timer.reconcile_units", return_value=""),
     ):
-        return all([_same_bytes(install, home, target) for target in WRITTEN]) and _entry_kept(install, home)
+        return (
+            all([_same_bytes(install, home, target) for target in WRITTEN])
+            and _entry_kept(install, home, _update)
+            and _entry_kept(install, home, _uninstall)
+            and _only_its_own_removed(install, home)
+        )
 
 
 def held() -> bool:
-    """Whether both hold in a new process that knows only an empty home and finds no command to run."""
+    """Whether all of it holds in a new process that knows only an empty home and finds no command to run."""
     with TemporaryDirectory() as folder:
         home, commands = Path(folder).resolve() / "home", Path(folder).resolve() / "commands"
         home.mkdir()

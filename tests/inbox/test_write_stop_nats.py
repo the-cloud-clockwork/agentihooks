@@ -15,8 +15,8 @@ import redis as redis_py
 
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.hive import auth, cli, hive_state, redis_acl, write_stop
-from scripts.inbox import records_move
+from scripts.hive import auth, hive_state
+from scripts.inbox import records_move, redis_acl, write_stop
 from scripts.inbox.record_client import GATE, ON_RECORDS, ON_REDIS, StoreClient
 from scripts.inbox.record_store import Answering
 from scripts.storage.errors import NotPermitted, StoreGone
@@ -76,6 +76,19 @@ class RealRedis:
         return redis_py.Redis(port=self.port, username=name, password=PW, decode_responses=True)
 
 
+def user_of(admin: Any, member_id: str) -> None:
+    """The Redis user an earlier release gave a member, with the rights the caller's own login lets it hand out."""
+    admin.acl_setuser(
+        f"hive-{member_id}",
+        enabled=True,
+        reset=True,
+        passwords=[f"+{PW}"],
+        categories=write_stop.ACL_CATEGORIES,
+        keys=write_stop.member_keys(admin, write_stop.acl_keys(member_id)),
+        channels=write_stop.ACL_PATTERNS,
+    )
+
+
 @pytest.fixture
 def server(tmp_path: Path) -> Iterator[RealRedis]:
     assert shutil.which("redis-server"), "redis-server is required on PATH"
@@ -85,7 +98,7 @@ def server(tmp_path: Path) -> Iterator[RealRedis]:
         found.start()
         admin = found.user("swarm")
         hive_state.indexed(admin, "m1", True)
-        auth._set_user(admin, "m1", PW)
+        user_of(admin, "m1")
         redis_acl.save(admin)
         admin.set(f"{ROOT}:text", "kept")
         admin.set(f"{HIVE}:controller", "kept")
@@ -178,7 +191,7 @@ def test_nobody_writes_the_swarms_keys_on_redis_while_they_are_in_nats(
     assert server.user("ci-lab").set("agentihooks-ci:queue", "x") and admin.set("agentihooks-ci:queue", "y")
     saved = records.get(records_move.RIGHTS).value
     assert saved is not None and DIGEST.encode() not in saved and PW.encode() not in saved
-    auth.regrant(admin)
+    write_stop.regrant(admin)
     assert allowed(server) == []
 
     server.stop()
@@ -204,7 +217,7 @@ def test_a_hive_that_joined_or_became_a_master_during_the_stop_writes_after_the_
     records_move.move(admin, records, ON_RECORDS, settle_s=0)
     auth.settle_masters(client, {auth.MASTERS_ENV: "m1"})
     hive_state.indexed(client, "m2", True)
-    auth._set_user(client, "m2", PW)
+    user_of(admin, "m2")
     joined, master = server.user("hive-m2"), server.user(MEMBER)
     new = f"{ROOT}:{auth.MASTER_FAMILIES[0]}:new"
     assert joined.get(f"{ROOT}:text") == "kept"
@@ -217,70 +230,12 @@ def test_a_hive_that_joined_or_became_a_master_during_the_stop_writes_after_the_
 
 
 @pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize("refusal", ["a wrong login", "too many connections"])
-def test_a_redis_that_refuses_the_caller_is_not_taken_for_one_that_is_gone(
-    server: RealRedis, records: Answering, refusal: str
-) -> None:
-    admin = server.user("swarm")
-    client = StoreClient(admin, lambda: records)
-    records_move.move(admin, records, ON_RECORDS, settle_s=0)
-    hive = auth.mint(client, "laptop")["id"]
-    if refusal == "too many connections":
-        admin.config_set("maxclients", 1)
-    refused = redis_py.Redis(port=server.port, username="swarm", password=PW if "many" in refusal else "wrong")
-    with pytest.raises(auth.HiveError, match="incomplete"):
-        auth.revoke(StoreClient(refused, lambda: records), hive)
-    assert f"hive-{hive}" in admin.acl_users() and not redis_acl.left(client, f"hive-{hive}")
-
-    auth.revoke(client, hive)
-    assert f"hive-{hive}" not in admin.acl_users() and auth.user_left(client, hive) == ""
-
-
-@pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize("later", ["the hive endpoint", "a second revoke"])
-def test_a_hive_revoked_while_redis_is_down_is_named_and_loses_its_user_once_redis_answers(
-    server: RealRedis,
-    records: Answering,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    later: str,
-) -> None:
-    client = StoreClient(server.user("swarm"), lambda: records)
-    records_move.move(server.user("swarm"), records, ON_RECORDS, settle_s=0)
-    hive = auth.mint(client, "laptop")["id"]
-    client.delete(f"{HIVE}:nats-revoked")
-    monkeypatch.setattr(cli, "redis_client", lambda: client)
-    server.stop()
-    assert cli.main(["revoke", hive]) == 0
-    assert f"revoked {hive} except its Redis user hive-{hive}" in capsys.readouterr().out
-    assert auth.member(client, hive) is None
-
-    server.start()
-    assert f"hive-{hive}" in server.user("swarm").acl_users()
-    client = StoreClient(server.user("swarm"), lambda: records)
-    if later == "a second revoke":
-        assert cli.main(["revoke", hive]) == 0
-        assert f"revoked {hive}\n" in capsys.readouterr().out
-    else:
-        auth.end_left(client)
-    assert not redis_acl.left(client, f"hive-{hive}")
-    server.stop()
-    server.start()
-    users = server.user("swarm").acl_users()
-    assert f"hive-{hive}" not in users and MEMBER in users
-
-
-@pytest.mark.feature("swarm-record-store")
 def test_a_move_back_drops_the_user_of_a_hive_that_is_not_in_the_index(server: RealRedis, records: Answering) -> None:
     admin = server.user("swarm")
     hive = auth.mint(admin, "laptop")["id"]
+    user_of(admin, hive)
     records_move.move(admin, records, ON_RECORDS, settle_s=0)
-    client = StoreClient(admin, lambda: records)
-    server.stop()
-    auth.revoke(client, hive)
-    client.delete(redis_acl.LEFT)
-    server.start()
-    admin = server.user("swarm")
+    auth.revoke(StoreClient(admin, lambda: records), hive)
     named = "hive users on Redis whose hive is not in the index"
     assert records_move.counts(admin, records)[named] == [f"hive-{hive}"]
 

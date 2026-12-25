@@ -556,7 +556,9 @@ def test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout(
 def test_the_gate_run_names_its_base_in_its_title_and_checks_the_grader_out_at_it() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     assert workflow["run-name"] == (
-        "${{ github.event_name == 'workflow_dispatch' && inputs.base && format('Tests since {0}', inputs.base) || '' }}"
+        "${{ github.event_name == 'workflow_dispatch' && inputs.base && "
+        "(inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || "
+        "format('Tests since {0}', inputs.base)) || '' }}"
     )
     steps = workflow["jobs"]["lab-verdict"]["steps"]
     assert steps[0]["with"]["path"] == "grader"

@@ -1,0 +1,18 @@
+{
+  "id": "inbox-list-names-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-mail-list-names-store",
+  "behaviour": "The list of another seat's messages reads every store that can hold them, leaves out the copies that were passed on and names the stores in one line. When the login may not read one of them, one line says so and no message is shown. The list writes nothing to the store of another hive, and the list of the own seat stays as it was.",
+  "seam": "agentihooks msg inbox --of over the inbox stores of the swarm host and of each hive",
+  "tests": [
+    "tests/inbox/test_member_mail.py::test_the_list_of_another_seat_shows_a_passed_on_message_open_and_names_the_stores_it_read",
+    "tests/inbox/test_member_mail.py::test_a_message_passed_on_while_another_seat_is_listed_is_shown_once_and_open",
+    "tests/inbox/test_member_mail.py::test_the_list_of_a_hive_seat_reads_the_store_of_its_hive_from_the_workstation",
+    "tests/inbox/test_member_mail.py::test_a_list_the_login_may_not_read_says_so_in_one_line_and_shows_no_message",
+    "tests/inbox/test_member_mail.py::test_a_hive_lists_a_lost_record_of_another_store_without_writing_there",
+    "tests/inbox/test_member_mail.py::test_the_list_of_the_own_seat_reads_its_own_store_and_names_none",
+    "tests/inbox/test_seat_mail_stores_check.py::test_the_registered_check_passes_on_the_list_as_it_is",
+    "tests/inbox/test_seat_mail_stores_check.py::test_the_check_fails_once_the_list_reads_only_its_own_store",
+    "tests/inbox/test_seat_mail_stores_check.py::test_the_check_fails_once_the_list_shows_the_copy_that_was_passed_on"
+  ]
+}

@@ -7,8 +7,6 @@ import pytest
 
 from scripts.hive import auth, server
 
-PUBLIC = "redis://hive.example:6380/2"
-
 
 @pytest.fixture
 def admin():
@@ -102,22 +100,3 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
     monkeypatch.setattr(admin, "hget", _raises(getattr(exceptions, kind)("Timeout reading from socket")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})
-
-
-def test_the_hive_endpoint_redis_client_drops_connections_made_before_its_bound() -> None:
-    import fakeredis
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
-    admin: Any = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-    admin.set_retry(Retry(NoBackoff(), 3))
-    early = admin.connection_pool.get_connection()
-    admin.connection_pool.release(early)
-
-    with server.make_server(admin, "127.0.0.1", 0):
-        late = admin.connection_pool.get_connection()
-
-    assert late is not early
-    assert (late.socket_timeout, late.socket_connect_timeout) == (server.REDIS_TIMEOUT_S, server.REDIS_TIMEOUT_S)
-    assert late.retry.get_retries() == 0
-    assert admin.get_retry().get_retries() == 0

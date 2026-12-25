@@ -28,7 +28,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -90,7 +90,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -261,7 +261,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
 
       - uses: actions/setup-python@v5
         with:
@@ -362,7 +362,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event.inputs.head || github.sha }}
           fetch-depth: 0
           filter: blob:none
 
@@ -397,8 +397,8 @@ jobs:
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py
 
-      - name: The state cutover hook renders only when enabled, before the sync, with the controller login
-        run: python tests/chart_state_copy.py
+      - name: The fleet state lists reach every workload and wrong lists are refused
+        run: python tests/chart_state_buckets.py
 
       - name: Check out the protected grader
         env:

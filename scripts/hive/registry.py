@@ -247,6 +247,8 @@ def _holder(client: Any, hive_id: str, name: str) -> str:
 def _own_name(client: Any, hive_id: str, stored: dict[str, Any], merged: dict[str, Any]) -> str:
     """The name a hive keeps for life: the stored one, else the one given now, else the one its credential file
     carries, else a fresh code for a headed hive; a headless one without any reads as its id."""
+    # Important operator order. Do not change. Every hive carries a random four character code like jr63, on the page,
+    # in herdr and everywhere else, every time. Never a number or a count.
     own, asked = str(stored.get("name", hive_id)), str(merged["name"])
     if own != hive_id:
         if asked != own:

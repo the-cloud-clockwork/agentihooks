@@ -2,12 +2,15 @@ from typing import Any
 
 import pytest
 
+from hooks.context import operator_words
+from scripts.swarm import trace_plan
 from scripts.swarm_ledger import ledger_core as core
 from tests.swarm_ledger.test_task_split import ENGINEER, MASTER, SLUG, ledger_dir, row, update  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
 URL = "https://github.com/o/r/pull/9"
+SLAVE = "slave@abcdef-0003"
 
 
 def claim_in_pr(task_id: str = "t1") -> None:
@@ -127,3 +130,83 @@ def test_a_stale_consume_is_refused_and_a_later_addition_is_kept() -> None:
     held = row(state, "t1")
     assert held["pending_scope"] == ["first piece", "second piece"]
     assert held["description"] == ""
+
+
+def send_held(entries: dict[str, dict[str, str]], by: str) -> dict[str, dict[str, str]]:
+    op = {
+        "op": "task_update",
+        "id": "held-1",
+        "by": by,
+        "item": "tasks/t1",
+        "fields": {"pending_comments": entries},
+    }
+    state, rejected = core.sync(SLUG, ops=[op])
+    assert rejected == []
+    held: dict[str, dict[str, str]] = row(state, "t1")["pending_comments"]
+    return held
+
+
+def rulings_after_settle() -> tuple[list[str], list[str]]:
+    state, rejected = settle("t1", "settled text")
+    assert rejected == []
+    task = row(state, "t1")
+    return [c["id"] for c in trace_plan.rulings(task)], [c["id"] for c in trace_plan.coverage_rulings(task)]
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("claimed", [MASTER, SLAVE, "operator"])
+def test_an_engineers_held_comment_under_another_name_is_signed_by_the_engineer(claimed: str) -> None:
+    claim_in_pr()
+    sent = {
+        "c1": {"by": claimed, "text": "In scope: add the retry"},
+        "c2": {"by": claimed, "text": "Covered: the retry"},
+    }
+    held = send_held(sent, by=ENGINEER)
+    assert {entry_id: entry["by"] for entry_id, entry in held.items()} == {"c1": ENGINEER, "c2": ENGINEER}
+    assert rulings_after_settle() == ([], [])
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_relay_marks_sent_with_a_held_comment_are_dropped() -> None:
+    claim_in_pr()
+    marks = {"relayed_by": MASTER, "relayed_from": "master pane", "quote": "In scope: add the retry"}
+    held = send_held({"c1": {"by": "operator", "text": "In scope: add the retry", **marks}}, by=ENGINEER)
+    assert held == {"c1": {"by": ENGINEER, "text": "In scope: add the retry"}}
+    assert rulings_after_settle() == ([], [])
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_changed_text_on_a_held_ruling_is_signed_by_the_one_who_changed_it() -> None:
+    claim_in_pr()
+    comment("t1", "In scope: add the retry", "c1", by=MASTER)
+    held = send_held({"c1": {"by": MASTER, "text": "In scope: add anything"}}, by=ENGINEER)
+    assert held == {"c1": {"by": ENGINEER, "text": "In scope: add anything"}}
+    assert rulings_after_settle() == ([], [])
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_held_rulings_sent_back_unchanged_keep_their_author_and_marks() -> None:
+    claim_in_pr()
+    words = "In scope: retry failed sends"
+    operator_words.record(MASTER, words)
+    join = {"op": "join", "id": "j1", "by": MASTER, "role": "orchestrator"}
+    relay = {"op": "relay", "id": "c1", "by": MASTER, "item": "tasks/t1", "text": words, "quote": words}
+    _, rejected = core.sync(SLUG, ops=[join, relay])
+    assert rejected == []
+    state, _ = comment("t1", "In scope: add the retry", "c2", by=MASTER)
+    before = row(state, "t1")["pending_comments"]
+    assert before["c1"]["relayed_by"] == MASTER
+    held = send_held({**before, "c3": {"by": ENGINEER, "text": "Status: waiting on checks"}}, by=ENGINEER)
+    assert held == {**before, "c3": {"by": ENGINEER, "text": "Status: waiting on checks"}}
+    assert rulings_after_settle() == (["c1", "c2"], [])
+    thread = row(core.sync(SLUG)[0], "t1")["comments"]
+    assert {c["id"]: c["by"] for c in thread} == {"c1": "operator", "c2": MASTER, "c3": ENGINEER}
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", [MASTER, SLAVE, "operator"])
+def test_a_master_a_slave_and_the_operator_still_rule_through_a_held_comment(by: str) -> None:
+    claim_in_pr()
+    sent = {"c1": {"by": by, "text": "In scope: add the retry"}, "c2": {"by": by, "text": "Covered: the retry"}}
+    assert send_held(sent, by=by) == sent
+    assert rulings_after_settle() == (["c1"], ["c2"])

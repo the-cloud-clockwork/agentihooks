@@ -794,6 +794,11 @@ without the variable keeps the stored list; an empty list removes every master g
 - **Master pool.** A member pools mail across live masters only while every live master's inbox sits in the same
   keys as the sender's. When their inboxes span the controller and a member, or two members, the item goes to its
   address unpooled.
+- **List of another seat.** `agentihooks msg inbox --of ADDRESS` reads the main store, the store of the hive the
+  address's agent is placed on and the store of the hive the command runs on. It leaves out the copies the relay
+  withdrew, shows each message once and names the stores it read in one line on stderr. When the login may not read
+  one of them, one line says so and no message is listed. On a hive it only reads the other stores and writes nothing
+  there.
 
 The flow for an engineer that a member runs and the master on the swarm host:
 
@@ -2368,7 +2373,7 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `rows` | Reading the rows it names and the running rows |
 | `parts` | Reading its phase and the overview, or the whole document for a `plan` task |
 | `withdrawal` | The local checks and the ledger's claim gate verdict |
-| `placement` | Whether the asking hive may run the task |
+| `placement` | Whether the asking hive may run the task and has a free account seat for it. When no harness is permitted at all, the held answer names the lane, the harness it is set to and the one the task requires |
 | `cap` | The lane agent, required harness and profile check |
 | `turn` | What is left of the root slot count, which starts beside `withdrawal`, then waiting for the hive's admission turn |
 | `full` | The admission kept for a repeat ask, then whether the hive has room beside its kept root slots and, on a hive that takes experts, room for each running expert lineage with no live expert, by its max agents and by its measured room and for at most fifteen minutes at a time, what is left of the check for a free account seat, which starts beside `turn`, then waiting for the swarm's admission lock |
@@ -2447,6 +2452,10 @@ release tags of GitHub. A `hub: waiting root tasks not counted:` line names why 
 A hub also saves its ledger copies, so a restarted container starts from them. A save encodes a whole ledger, 83 MB on
 25 December, 1.2 seconds on one machine and 3.7 on a busy one. A running hub saves every 200 ledger changes, and a read
 with nothing to save waits for no save. Until then each hub saved every 30 seconds and every read waited for it.
+
+All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. Every hub writes a
+`hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
+used, largest first; `ended` is what threads that are gone used.
 
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
@@ -3750,6 +3759,7 @@ release, or one whose claim thread stopped, is passed over with `hive <hive> doe
 on to the next hive. So is a hive whose login does not list the swarm, with `hive <hive> does not claim starts of swarm
 <swarm>`; when no other hive is left, the wait of the seat keeps that reason. The `member_swarms` field of the hub NATS
 signer record holds each member's list. A hive on a release that names no swarms is taken to claim every swarm's starts.
+The fresh session check `hive-start-listed-swarm` plays a start with and without a hive that lists the swarm.
 A placed start the hive does not answer within 300 seconds, or the longer time a master login has, ends its execution,
 and the seat is free for the next start.
 

@@ -12,7 +12,6 @@ pytestmark = pytest.mark.unit
 
 SLUG = "alpha"
 WORKER = "engineer@323133-7776"
-PUBLIC = "redis://hive.example:6380/2"
 
 
 @pytest.fixture

@@ -158,6 +158,17 @@ def test_a_step_runs_one_type_checker_at_a_time_unless_its_env_names_another_cou
     assert run_static.run(named, head, base, grader, settings).log.read_text() == "3\n"
 
 
+@pytest.mark.feature("lab-static-semgrep-offline")
+def test_a_step_runs_semgrep_without_its_version_check_unless_its_env_asks_for_it(
+    tmp_path: Path, settings: run_static.Settings
+) -> None:
+    head, base, grader = _folders(tmp_path)
+    result = run_static.run(_step('echo "$SEMGREP_ENABLE_VERSION_CHECK"\n'), head, base, grader, settings)
+    assert result.log.read_text() == "0\n"
+    named = _step('echo "$SEMGREP_ENABLE_VERSION_CHECK"\n', (("SEMGREP_ENABLE_VERSION_CHECK", "1"),))
+    assert run_static.run(named, head, base, grader, settings).log.read_text() == "1\n"
+
+
 @pytest.mark.feature("lab-static-step-tools")
 def test_ruff_passes_on_a_head_tree_that_refuses_writes(tmp_path: Path, settings: run_static.Settings) -> None:
     head, base, grader = _folders(tmp_path)

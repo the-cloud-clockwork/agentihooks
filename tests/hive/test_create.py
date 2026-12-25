@@ -199,7 +199,6 @@ def world(tmp_path, monkeypatch):
         _bao(bao),
         environ,
         "root",
-        "redis://127.0.0.1:6379/0",
         run=run,
         clock=lambda: now[0],
         sleep=lambda seconds: now.__setitem__(0, now[0] + seconds),

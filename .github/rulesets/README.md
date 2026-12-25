@@ -4,17 +4,10 @@ These JSON files are update payloads for the existing repository rulesets,
 using the [GitHub REST API](https://docs.github.com/en/rest/repos/rules#update-a-repository-ruleset).
 They contain writable settings only.
 
-Do not apply `dev-no-delete.json` or `dev-history.json` before the release that
-follows 24 December 2026. Until then both still hold the older rules with a
-required check, and `dev-no-delete.json` a pull request rule and a merge queue,
-which GitHub no longer enforces. The new bytes are announced in
-`tests/registry/FROZEN_GATES.json` and land once `main` holds the announcement.
-The paragraph below describes the live rules and those new bytes.
-
 `dev-no-delete.json` and `dev-history.json` both protect `dev` with the same
 three rules: no deletion, no force push and linear history. Work lands on
 `dev` by direct push, so neither file holds a merge queue, a pull request rule
-or a required check.
+or a required check, and `tests/test_rulesets.py` refuses one.
 Both files list bypass actors in `pull_request` mode: `dev-no-delete` the
 repository admin role (`RepositoryRole` 5) and the agenticore GitHub App
 (`Integration`, its app id from the OpenBao `k8s/agenticore` field

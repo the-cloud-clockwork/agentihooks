@@ -11,7 +11,6 @@ from scripts.hive import auth, cli, invite, machine, names, registry
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SHAPE = re.compile(r"hive-[a-z2-9]{4}")
 
 
@@ -122,7 +121,7 @@ def test_every_way_to_give_a_name_refuses_one_outside_the_rule(redis: Any, given
     unread: Any = None
     for give in (
         lambda: registry.update(redis, "box", [f"name={given}"]),
-        lambda: invite.invite(redis, unread, invite.Request(given, "k8s/x"), PUBLIC),
+        lambda: invite.invite(redis, unread, invite.Request(given, "k8s/x")),
         lambda: machine.add(redis, "box", "ssh://worker@x", given, delivery, herdr()),
     ):
         registry.update(redis, "box", ["ui=yes"])

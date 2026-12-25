@@ -3,7 +3,10 @@ the list its NATS login is granted from, so a command that writes any other key 
 
 from typing import Any
 
-from scripts.hive import auth
+import pytest
+
+from scripts.events.bus import StateConflict
+from scripts.hive import auth, hive_state
 from scripts.swarm.keyspace import ROOT
 
 CATEGORIES = ("+@all", "-@admin", "-@dangerous")
@@ -27,3 +30,14 @@ def login(admin: Any, member_id: str, master: bool = False) -> dict[str, str]:
         channels=CHANNELS,
     )
     return {"username": username, "password": word}
+
+
+def refuse_index_once(monkeypatch: pytest.MonkeyPatch, why: str) -> None:
+    """Let the store refuse the next write of the hive index, and answer again after it."""
+    indexed = hive_state.indexed
+
+    def refuse(client: object, member_id: str, present: bool) -> None:
+        monkeypatch.setattr(hive_state, "indexed", indexed)
+        raise StateConflict(why)
+
+    monkeypatch.setattr(hive_state, "indexed", refuse)

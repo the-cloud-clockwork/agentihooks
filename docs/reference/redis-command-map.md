@@ -6,6 +6,10 @@ nav_order: 45
 
 # Redis command map and grant check
 
+This page is about releases up to 2.17.1581, whose chart could name a Redis. The
+chart takes no Redis and no `redis.roles` any more, and no CI job runs the check
+below.
+
 `python -m scripts.swarm.redis_commands` prints, for each swarm consumer, the
 Redis commands its code can send and the scheduler keys it writes. antoncore's
 `Swarm Redis privileges (Redis 7)` CI job builds this map from agentihooks

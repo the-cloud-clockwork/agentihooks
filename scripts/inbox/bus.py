@@ -7,6 +7,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
+from typing import Any
 
 from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
 from scripts.events.config import BusConfig
@@ -301,7 +302,9 @@ def publish(item, names=None) -> None:
 class SeatFeed:
     """Keep durable receipts until Redis records session confirmation or explicit settlement."""
 
-    def __init__(self, opener: Callable[[], Bus], store, me: str, session: str, seat: Callable[[], str] | None = None):
+    def __init__(
+        self, opener: Callable[[], Bus], store: Any, me: str, session: str, seat: Callable[[], str] | None = None
+    ) -> None:
         self._opener = opener
         self._store = store
         self._seat = seat or (lambda: seat_of(store, me))
@@ -309,12 +312,22 @@ class SeatFeed:
         self._bus = None
         self._consumers: dict[str, SeatConsumer] = {}
         self._retry_at = 0.0
+        self._opens = ""
+        self._answer: str | None = None
         self.held: dict[str, Receipt] = {}
 
-    def _bind(self) -> SeatConsumer | None:
+    def _bind(self, step: str) -> SeatConsumer | None:
+        """The step called first in this feed's life opens every round and asks for the seat; the other step uses that
+        answer once, so a round asks once and no answer reaches the next round."""
+        self._opens = self._opens or step
+        opening = step == self._opens
+        address = None if opening else self._answer
+        self._answer = None
         if self._bus is None and time.monotonic() < self._retry_at:
             return None
-        address = self._seat()
+        if address is None:
+            address = self._seat()
+            self._answer = address if opening else None
         if not address:
             return None
         consumer = self._consumers.get(address)
@@ -327,7 +340,7 @@ class SeatFeed:
 
     def wait(self, timeout_ms: int) -> bool:
         try:
-            consumer = self._bind()
+            consumer = self._bind("wait")
             receipts = consumer.fetch(FEED_BATCH, timeout_ms) if consumer is not None else []
         except Exception as exc:
             raise self._lost(exc) from exc
@@ -340,7 +353,7 @@ class SeatFeed:
     def settle(self) -> list[str]:
         settled = []
         try:
-            consumer = self._bind()
+            consumer = self._bind("settle")
             for item_id, receipt in list(self.held.items()):
                 if self._pending(item_id):
                     continue
@@ -367,6 +380,7 @@ class SeatFeed:
 
     def close(self) -> None:
         bus, self._bus = self._bus, None
+        self._answer = None
         self._consumers.clear()
         self.held.clear()
         _drop(bus)

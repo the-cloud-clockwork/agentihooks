@@ -1450,7 +1450,7 @@
       "id": "lab-retire-stale-pull-request-heads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and posts nothing; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a plant branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads and never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
+      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and posts nothing; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a plant branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads and never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
       "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over fakeredis with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
       "rules": [
         "lab-pull-request-head-without-lane"
@@ -1510,7 +1510,10 @@
         "tests/ci_lab/test_scheduler_stale_heads.py::test_a_listing_without_the_lab_app_settings_raises_an_os_error",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_the_listing_asks_the_lab_app_for_read_access_to_pull_requests_and_refs",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_the_service_scheduler_lists_wanted_heads_through_the_lab_app",
-        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_first_pass_retires_a_resolved_merge_grade_by_its_head"
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_first_pass_retires_a_resolved_merge_grade_by_its_head",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_a_late_repeat_of_a_close_leaves_the_head_of_the_reopened_pull_request_waiting",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_a_late_push_of_a_closed_pull_request_gets_no_new_work",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_a_pull_request_head_keeps_the_time_github_states_from_the_delivery_and_the_listing_to_the_inbox"
       ]
     },
     {
@@ -5056,6 +5059,7 @@
         "tests/swarm/test_tick_load.py::test_the_budget_only_shrinks_against_its_base",
         "tests/swarm/test_tick_load.py::test_the_base_budget_fetches_dev_when_origin_dev_is_missing",
         "tests/swarm/test_tick_load.py::test_a_lab_tree_with_no_origin_holds_the_budget_to_the_commit_its_lease_names",
+        "tests/swarm/test_tick_load.py::test_a_budget_lowered_on_dev_after_the_head_left_it_is_not_the_heads_base",
         "tests/swarm/test_tick_load.py::test_a_raised_budget_is_refused",
         "tests/swarm/test_tick_load.py::test_an_equal_or_lower_budget_is_accepted"
       ],
@@ -14193,7 +14197,7 @@
       "id": "lab-intake-drain",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-intake-drain",
-      "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged if a later fetch or observer fails. Remaining heads are read on the next call so release and admission can continue each pass.",
+      "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged until the pass confirms that it stored them. A rerequested check the bus delivers twice is graded once, and a later rerequest is graded again. Remaining heads are read on the next call so release and admission can continue each pass.",
       "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a paginated bus consumer and a controlled monotonic clock",
       "rules": [
         "lab-intake-single-batch"
@@ -14203,7 +14207,8 @@
         "tests/ci_lab/test_scheduler_intake.py::test_a_short_or_empty_batch_ends_intake_without_another_fetch",
         "tests/ci_lab/test_scheduler_intake.py::test_a_full_completed_check_batch_does_not_hide_the_head_in_the_next_batch",
         "tests/ci_lab/test_scheduler_intake.py::test_intake_stops_at_its_deadline_and_the_next_call_reads_the_remaining_heads",
-        "tests/ci_lab/test_scheduler_intake.py::test_a_later_batch_failure_leaves_all_collected_heads_unacknowledged"
+        "tests/ci_lab/test_scheduler_intake.py::test_a_later_batch_failure_leaves_all_collected_heads_unacknowledged",
+        "tests/ci_lab/test_scheduler_intake.py::test_a_rerequest_the_bus_delivers_twice_is_graded_once_and_a_later_rerequest_is_graded_again"
       ]
     },
     {

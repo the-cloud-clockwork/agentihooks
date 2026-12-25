@@ -365,10 +365,11 @@ def test_worker_smoke_runs_independent_proofs_in_parallel_and_compares_every_inv
     assert compare["steps"][0]["uses"] == "actions/checkout@v4"
     assert compare["steps"][1]["env"]["PROOF_STATUS"] == "${{ needs.worker-image.result }}"
     assert '[[ "$PROOF_STATUS" == success ]]' in compare["steps"][1]["run"]
-    assert any(
-        'smoke.sh "$RUNNER_TEMP/worker-image-evidence" compare "$GITHUB_SHA"' in step.get("run", "")
-        for step in compare["steps"]
-    )
+    graded = "${{ github.event.inputs.head || github.sha }}"
+    assert compare["steps"][0]["with"]["ref"] == graded
+    [inventories] = [step for step in compare["steps"] if "smoke.sh" in step.get("run", "")]
+    assert 'smoke.sh "$RUNNER_TEMP/worker-image-evidence" compare "$GRADED"' in inventories["run"]
+    assert inventories["env"] == {"GRADED": graded}
 
 
 def test_worker_smoke_shares_one_versioned_scanner_cache_across_independent_proofs():

@@ -93,7 +93,7 @@ def test_a_grade_ref_head_with_ten_unanswered_fetches_answers_a_failed_grade_onl
         run.tick(at)
         assert shown(run) == []
     run.tick(1009)
-    fetches = "10 manifest fetches in a row got no answer or a server error, the last: GET runs answered 502"
+    fetches = "10 fetches in a row got no answer or a server error, the last: GET runs answered 502"
     assert shown(run) == [("pull_request", "failure", f"FetchRefused: {fetches}")]
 
 

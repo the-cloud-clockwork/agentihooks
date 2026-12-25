@@ -224,7 +224,7 @@ spec:
               else:
                   raise SystemExit("the swarm's store or the ledger never came up")
           env:
-            {{- include "swarm.env" (dict "root" . "role" "controller") | nindent 12 }}
+            {{- include "swarm.env" (dict "root" .) | nindent 12 }}
             {{- include "swarm.controllerStoreEnv" . | nindent 12 }}
           {{- include "swarm.envFrom" . | nindent 10 }}
           resources:
@@ -236,7 +236,7 @@ spec:
           {{- include "swarm.containerSecurity" . | nindent 10 }}
           command: [agentihooks, swarm-jump, prepare, --state, /run/jump/state]
           env:
-            {{- include "swarm.env" (dict "root" . "role" "controller") | nindent 12 }}
+            {{- include "swarm.env" (dict "root" .) | nindent 12 }}
             {{- include "swarm.controllerStoreEnv" . | nindent 12 }}
             - name: AGENTIHOOKS_TERMINAL_CA_KEY
               value: /run/secrets/terminal-ca/{{ $ca.key }}
@@ -327,7 +327,7 @@ spec:
             {{- end }}
             {{- toYaml .Values.controller.livenessProbe | nindent 12 }}
           env:
-            {{- include "swarm.env" (dict "root" . "role" "controller" "sets" (list .Values.controller.env .Values.controller.secretEnv)) | nindent 12 }}
+            {{- include "swarm.env" (dict "root" . "sets" (list .Values.controller.env .Values.controller.secretEnv)) | nindent 12 }}
             {{- include "swarm.databaseEnv" (dict "root" . "env" .Values.controller.env "secretEnv" .Values.controller.secretEnv) | nindent 12 }}
             - name: AGENTIHOOKS_HOME
               value: /run/agentihooks

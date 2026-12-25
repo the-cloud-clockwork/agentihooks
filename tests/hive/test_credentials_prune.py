@@ -15,7 +15,6 @@ pytestmark = pytest.mark.unit
 
 SLUG = "alpha"
 WORKER = "engineer@323133-1628"
-PUBLIC = "redis://hive.example:6380/2"
 THREE = "m3"
 THREE_LEDGER = "ledger-three"
 CURRENT = f"{auth.PREFIX}:state:credentials:current"

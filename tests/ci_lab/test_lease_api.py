@@ -24,6 +24,10 @@ class Signer:
         self.calls.append((job, name))
         return f"https://objects.test/{job}/{name}?signed"
 
+    def record_url(self, method: str, name: str) -> str:
+        self.calls.append((method, name))
+        return f"https://objects.test/{method}/{name}?signed"
+
 
 class Clock:
     def __init__(self) -> None:

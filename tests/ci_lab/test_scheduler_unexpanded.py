@@ -158,7 +158,7 @@ def test_a_held_head_whose_manifest_fetch_gets_ten_server_errors_in_a_row_posts_
     for at in range(1000, 1009):
         assert run.tick(at)[-1] == f"holding {HEAD_A}: {error}"
     assert run.lab.poster.posts == []
-    fetches = f"10 manifest fetches in a row got no answer or a server error, the last: {error}"
+    fetches = f"10 fetches in a row got no answer or a server error, the last: {error}"
     assert run.tick(1009)[-1] == f"cannot expand {HEAD_A}: {fetches}"
     reason = f"cannot expand {HEAD_A} against {BASE}: {fetches}"
     output = Output(

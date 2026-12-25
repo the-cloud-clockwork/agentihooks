@@ -4,7 +4,6 @@ import pytest
 
 from scripts.hive import auth, cli, machine, registry
 
-PUBLIC = "redis://hive.example:6380/2"
 TARGET = "ssh://worker@10.10.30.207:2222"
 URL = "https://hive.example:8770"
 

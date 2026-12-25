@@ -96,7 +96,7 @@ spec:
             - name: http
               containerPort: {{ $port }}
           env:
-            {{- include "swarm.env" (dict "root" . "role" "ledger" "sets" (list .Values.ledger.env .Values.ledger.secretEnv)) | nindent 12 }}
+            {{- include "swarm.env" (dict "root" . "sets" (list .Values.ledger.env .Values.ledger.secretEnv)) | nindent 12 }}
             - name: LEDGER_HOST
               value: 0.0.0.0
             - name: LEDGER_PORT
