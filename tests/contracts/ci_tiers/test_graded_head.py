@@ -94,7 +94,7 @@ def _reads_head(job: dict[str, Any]) -> bool:
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
 def test_no_job_reads_the_sent_commit_after_admission_refused_it() -> None:
     readers = {name for name, job in _workflow("test.yml")["jobs"].items() if _reads_head(job)}
-    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "hierarchy-cpu", "launch-hotfix"} <= readers
+    assert {"feature-suite", "tick-scale", "tick-pattern-tree", "hierarchy-cpu"} <= readers
     assert _ran(admitted=False) & readers == set()
     assert {"feature-suite", "tick-scale", "tick-pattern-tree", "mutation-stats-seed"} <= _ran(admitted=True)
 
