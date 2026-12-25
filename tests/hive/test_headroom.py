@@ -84,6 +84,7 @@ def test_measure_reads_the_five_minute_load_and_available_memory(proc, monkeypat
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "sessions": {"claude": [], "codex": []},
         "pending": 0,
         "measured_at": 77_000,
     }
@@ -122,6 +123,33 @@ def test_measure_reads_an_empty_worktree_root_or_floor_as_unset_like_wt_sh(proc,
 def test_measure_counts_the_agent_processes_in_the_process_table_it_reads(proc, agents):
     agents.update({"claude": {11: "a", 12: "b"}, "codex": {13: "c"}})
     assert headroom.measure(1, proc)["agents"] == {"claude": 2, "codex": 1}
+
+
+def session(proc: Path, pid: int, name: str = "", program: str = "claude") -> None:
+    folder = proc / str(pid)
+    folder.mkdir()
+    (folder / "comm").write_text(f"{program}\n")
+    (folder / "cmdline").write_bytes(f"{program}\0".encode())
+    (folder / "environ").write_bytes(f"HOME=/h\0AGENTIHOOKS_AGENT_NAME={name}\0".encode() if name else b"HOME=/h\0")
+
+
+@pytest.mark.feature("one-agent-count-per-hive")
+def test_measure_names_every_open_session_and_leaves_the_count_behind_the_limit_as_it_is(
+    proc: Path, agents: dict[str, dict[int, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    session(proc, 11, "engineer@1")
+    session(proc, 12)
+    session(proc, 13, "ci@1", "codex")
+    session(proc, 14, "master@1")
+    session(proc, 15, "ended", "bash")
+    agents.update({"claude": {11: "a", 12: "a"}, "codex": {13: "c"}})
+    monkeypatch.setattr(headroom.account_sessions, "handed_off_pids", lambda: {11, 14, 15, 16})
+
+    measured = headroom.measure(1, proc)
+
+    assert measured is not None
+    assert measured["sessions"] == {"claude": ["", "engineer@1", "master@1"], "codex": ["ci@1"]}
+    assert measured["agents"] == {"claude": 2, "codex": 1}
 
 
 def test_measure_rounds_the_memory_total_down_to_whole_megabytes(proc):
@@ -167,6 +195,7 @@ def test_publish_expires_with_the_heartbeat(redis, proc, monkeypatch):
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "sessions": {"claude": [], "codex": []},
         "pending": 0,
         "measured_at": 5_000,
     }
@@ -260,8 +289,8 @@ def test_hive_list_shows_live_headroom_beside_each_hive(redis, monkeypatch, caps
     redis.set(headroom.key("old"), json.dumps({**record, "measured_at": 9_999}))
     assert cli.main(["list"]) == 0
     assert capsys.readouterr().out == (
-        "box\tstale\tui=no\tworkers=0 of 0 (auto)\texcluded=master\tcpus=8\tload5=1.00\tavailable-mb=512\trelease=unknown\n"
-        "old\tstale\tui=no\tworkers=0 of unknown (auto)\texcluded=master\theadroom=missing\trelease=unknown\n"
+        "box\tstale\tui=no\tworkers=0 of 0 (auto)\\tagents=0\\texcluded=master\tcpus=8\tload5=1.00\tavailable-mb=512\trelease=unknown\n"
+        "old\tstale\tui=no\tworkers=0 of unknown (auto)\\tagents=0\\texcluded=master\theadroom=missing\trelease=unknown\n"
     )
 
 
@@ -352,6 +381,7 @@ def test_measure_adds_the_pod_memory_and_cpu_limits_beside_the_node_reading(proc
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "sessions": {"claude": [], "codex": []},
         "pending": 0,
         "measured_at": 5,
     }
