@@ -14,6 +14,7 @@ from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
 from scripts.swarm_v2 import deployed, ledger_writer, operator_auth, standby, telemetry
+from scripts.swarm_v2 import starting as start_api
 from scripts.swarm_v2.api import artifacts, health
 from scripts.swarm_v2.api.executions import ExecutionsAPI
 from scripts.swarm_v2.api.recovery import PATH as RECOVERY_PATH
@@ -354,7 +355,7 @@ def starting(environ: Mapping[str, str]) -> Generator[list[ThreadingHTTPServer]]
     """Answer the live probe on the API port until the block ends, so a start that waits for a silent store is not
     ended by it. Closing and clearing the yielded servers frees the port sooner."""
     port = environ.get(PORT_ENV, "")
-    servers = [serve(standby.Starting(), HOST, int(port))] if port.isdigit() and 0 < int(port) <= MAX_PORT else []
+    servers = [serve(start_api, HOST, int(port))] if port.isdigit() and 0 < int(port) <= MAX_PORT else []
     for server in servers:
         threading.Thread(target=server.serve_forever, name=f"{THREAD}-starting", daemon=True).start()
     try:
