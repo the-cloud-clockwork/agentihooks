@@ -1,5 +1,7 @@
 """The fresh session check that no hook of the installed build speaks the text of the removed modules."""
 
+from pathlib import Path
+
 import pytest
 
 from scripts.feature_checks import removed_hook_text
@@ -71,6 +73,13 @@ def test_the_session_reaches_what_made_each_deleted_module_speak(
     planted = SPEAKER.format(text=text, when=when) + removed_hook_text.SESSION
     monkeypatch.setattr(removed_hook_text, "SESSION", planted)
     assert removed_hook_text.silent() is False
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_the_session_starts_no_cleanup_sweep_of_the_machine(tmp_path: Path) -> None:
+    assert removed_hook_text.KEPT in removed_hook_text.told(tmp_path / "home", "claude")
+    assert (tmp_path / "home/.agentihooks").is_dir()
+    assert not (tmp_path / "home/.agentihooks/gc.stamp").exists()
 
 
 @pytest.mark.feature("hook-modules-marked")

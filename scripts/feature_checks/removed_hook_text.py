@@ -58,6 +58,7 @@ def tell(event, **fields):
 with (
     patch("hooks._redis.get_redis", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
+    patch("hooks.lifecycle.guard.kick"),
     patch("hooks.lifecycle.start_kicks.kick"),
 ):
     tell("SessionStart", source="startup")
