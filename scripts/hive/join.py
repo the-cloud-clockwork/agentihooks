@@ -5,7 +5,7 @@ from pathlib import Path
 from dotenv import dotenv_values
 
 from scripts import openbao_kv
-from scripts.hive import auth, pod_identity, registry, server
+from scripts.hive import auth, own_bus, pod_identity, registry, server
 from scripts.swarm_ledger import ledger_ca
 
 SETTINGS = (
@@ -72,6 +72,7 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
     bus = grant if grant.get("nats_credentials") else auth.kept_bus(home, grant["id"]) or {}
     if values.get(SCOPED) == "1" and bus and not bus.get("bus_scoped"):
         raise auth.HiveError("the hive offered an unscoped bus credential; ask its hub to list this member's swarms")
+    grant = own_bus.kept(grant, selected, environ, cli._saved_env(environ))
     save(home, url, {**grant, "ledger_credential": credential}, selected)
     ledger_ca.place(home, grant.get("ledger_ca"), environ)
     return grant["id"]

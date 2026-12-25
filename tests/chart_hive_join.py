@@ -76,6 +76,8 @@ def container_problems(container: dict, values: dict) -> list[str]:
             {"name": "AGENTIHOOKS_NATS_TRUSTED_OPERATOR", "value": join["natsSigner"]["trustedOperator"]},
         ]
         mounts.append({"name": "nats-signer", "mountPath": SIGNER_MOUNT, "readOnly": True})
+    elif values["hub"]["bus"]["scoped"]:
+        expected_env.append({"name": "AGENTIHOOKS_BUS_SCOPED", "value": "1"})
     if container.get("env") != expected_env:
         problems.append(f"the hive join env is {json.dumps(container.get('env'), sort_keys=True)}")
     if container.get("volumeMounts") != mounts:

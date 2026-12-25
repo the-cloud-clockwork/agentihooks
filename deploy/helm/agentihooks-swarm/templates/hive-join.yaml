@@ -94,6 +94,9 @@ spec:
               value: file:/nats-signer
             - name: AGENTIHOOKS_NATS_TRUSTED_OPERATOR
               value: {{ $signer.trustedOperator | quote }}
+            {{- else if .Values.hub.bus.scoped }}
+            - name: AGENTIHOOKS_BUS_SCOPED
+              value: "1"
             {{- end }}
           ports:
             - name: join

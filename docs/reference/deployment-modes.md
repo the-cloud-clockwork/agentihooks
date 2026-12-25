@@ -997,8 +997,9 @@ agentihooks hive install
 - The ledger answers only the host names in `SWARM_PUBLIC_URL` and `SWARM_ALLOWED_HOSTS`.
 - `deploy/compose/host.yaml` publishes the stack's NATS on `SWARM_BIND:SWARM_NATS_PORT` (default port 4222) behind that
   login. The connection is not encrypted, so publish it only on an encrypted private network, such as a tailnet.
-- Each member reaches the swarm's keys there: set `AGENTIHOOKS_SWARM_STORE=records`, `AGENTIHOOKS_BUS=nats` and
-  `AGENTIHOOKS_BUS_URL=nats://swarm:<that password>@swarm.example.internal:4222` in its `~/.agentihooks/.env`. Every
+- Each member reaches the swarm's keys there. The join answer never sends an address that holds a password, so set `AGENTIHOOKS_SWARM_STORE=records`, `AGENTIHOOKS_BUS=nats` and
+  `AGENTIHOOKS_BUS_URL=nats://swarm:<that password>@swarm.example.internal:4222` in its `~/.agentihooks/.env`; see
+  [What the answer carries](../pillars/hives.md#what-the-answer-carries). Every
   member then shares one login that may write every key; for a login per hive use the Helm chart with
   `hive.join.natsSigner`.
 - The hive endpoint always serves TLS. When the store stops answering, the endpoint
