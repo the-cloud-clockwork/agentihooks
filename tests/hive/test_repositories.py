@@ -9,7 +9,6 @@ import pytest
 from scripts import install
 from scripts.hive import daemon, repositories
 
-FEATURE = "hive-holds-listed-repositories"
 HOST = "https://example.invalid/owner/"
 
 
@@ -47,7 +46,7 @@ def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return root
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_every_listed_repository_is_cloned_at_its_branch(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -65,7 +64,7 @@ def test_every_listed_repository_is_cloned_at_its_branch(
     assert not (root / ".cloning").exists()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_a_failed_clone_is_named_and_the_others_land(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -78,7 +77,7 @@ def test_a_failed_clone_is_named_and_the_others_land(
     assert sorted(path.name for path in root.iterdir()) == ["one"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_a_held_checkout_is_recovered_under_any_folder_name_and_never_cloned_over(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,7 +93,7 @@ def test_a_held_checkout_is_recovered_under_any_folder_name_and_never_cloned_ove
     assert not (root / "one").exists()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_a_folder_that_holds_something_else_is_named_and_kept(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -106,7 +105,7 @@ def test_a_folder_that_holds_something_else_is_named_and_kept(
     assert [path.name for path in (root / "one").iterdir()] == ["notes"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_a_clone_under_way_is_no_checkout_of_the_hive(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -125,7 +124,7 @@ def test_a_clone_under_way_is_no_checkout_of_the_hive(
     assert (root / "one" / ".git").is_dir()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 @pytest.mark.parametrize(
     "bad",
     [
@@ -148,7 +147,7 @@ def test_a_line_that_cannot_be_used_is_said_without_its_address_and_the_rest_is_
     assert "word" not in said
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 @pytest.mark.parametrize("content", ["{", "{}", "null"])
 def test_an_unreadable_list_is_said_and_reads_as_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], content: str
@@ -158,7 +157,7 @@ def test_an_unreadable_list_is_said_and_reads_as_empty(
     assert "hive: repositories.json cannot be read" in capsys.readouterr().err
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_no_bundle_and_no_list_clone_nothing(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -170,7 +169,7 @@ def test_no_bundle_and_no_list_clone_nothing(
     assert capsys.readouterr().err == ""
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 @pytest.mark.parametrize(("hive", "expected"), [("root", []), ("member", ["hold", "lab"])])
 def test_the_workstation_never_clones_and_every_other_hive_does(
     monkeypatch: pytest.MonkeyPatch, hive: str, expected: list[str]
@@ -183,7 +182,7 @@ def test_the_workstation_never_clones_and_every_other_hive_does(
     assert calls == expected
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_the_hive_beats_while_a_clone_still_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     release, begun = threading.Event(), threading.Event()
     beats: list[str] = []
