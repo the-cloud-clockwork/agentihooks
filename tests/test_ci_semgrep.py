@@ -771,7 +771,7 @@ if [[ "$(wc -l < "$STUBS/calls")" == 1 ]]; then
   printf '%s' "$FIRST_REPORT" > "$report"
   exit "$FIRST_EXIT"
 fi
-printf '%s' '{"results": [], "errors": []}' > "$report"
+printf '%s' '{"results": [], "errors": [], "paths": {"scanned": ["a.py"]}}' > "$report"
 """
 TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
 
