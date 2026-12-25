@@ -294,28 +294,34 @@ def test_an_entry_refreshed_without_a_held_copy_copies_on_write(tmp_path):
 def test_refreshed_rebuilds_the_held_copy_by_the_same_paths_and_releases_it(monkeypatch, held, built):
     calls = []
 
-    def fake(connection, slug, value, paths):
-        calls.append((connection, slug, value, paths))
+    def fake(connection, slug, value, paths, ahead):
+        calls.append((connection, slug, value, paths, ahead))
         return None if built is None else {**value, "paths": paths}
 
+    reads = []
+    monkeypatch.setattr(writer_copy.refresh, "read_ahead", lambda *asked: reads.append(asked) or "ahead")
     monkeypatch.setattr(writer_copy.refresh, "refreshed", fake)
     cached = Entry(1, None, {"state": 1}, writer=held)
     state, writer = writer_copy.refreshed("db", "ledger", cached, {"p"})
     assert cached.writer is None
+    assert reads == [("db", "ledger", {"p"})]
     if built is None:
         assert (state, writer) == (None, None)
-        assert calls == [("db", "ledger", {"state": 1}, {"p"})]
+        assert calls == [("db", "ledger", {"state": 1}, {"p"}, "ahead")]
     elif held is None:
         assert (state, writer) == ({"state": 1, "paths": {"p"}}, None)
         assert len(calls) == 1
     else:
         assert state == {"state": 1, "paths": {"p"}}
         assert writer == {"_meta": {}, "paths": {"p"}}
-        assert calls[1] == ("db", "ledger", {"_meta": {}}, {"p"})
+        assert calls[1] == ("db", "ledger", {"_meta": {}}, {"p"}, "ahead")
 
 
 def test_refreshed_reads_the_stored_events_into_the_rebuilt_copy_only_when_it_keeps_events(monkeypatch):
-    monkeypatch.setattr(writer_copy.refresh, "refreshed", lambda connection, slug, value, paths: copy.deepcopy(value))
+    monkeypatch.setattr(writer_copy.refresh, "read_ahead", lambda *asked: None)
+    monkeypatch.setattr(
+        writer_copy.refresh, "refreshed", lambda connection, slug, value, paths, ahead: copy.deepcopy(value)
+    )
     monkeypatch.setattr(
         writer_copy, "read_events", lambda connection, slug, log: [*log, {"rev": 2, "from": (connection, slug)}]
     )
