@@ -1,0 +1,232 @@
+"""The backup of the message server: a copy in the object store, proven by a restore, with a login that only reads."""
+
+import asyncio
+import io
+import json
+import os
+import secrets
+from collections.abc import Iterator
+from pathlib import Path
+
+import nats
+import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+
+from hooks.memory import archive
+from scripts import bus_backup
+from scripts.cli_delegates import delegated_cli
+from tests.events import nats_server
+
+pytestmark = pytest.mark.unit
+
+NAMES = ("AGENTIHOOKS-INBOX", "KV_names")
+PAYLOAD = secrets.token_hex(16)
+LOGIN = secrets.token_hex(16)
+STORE_LOGIN = secrets.token_hex(16)
+COUNTS = ["AGENTIHOOKS-INBOX: 1 messages", "KV_names: 2 messages"]
+
+
+class Bucket:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.down = False
+
+    def _reached(self) -> None:
+        if self.down:
+            raise EndpointConnectionError(endpoint_url="http://store.invalid")
+
+    def _held(self, key: str) -> bytes:
+        self._reached()
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return self.objects[key]
+
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes) -> None:
+        self._reached()
+        self.objects[Key] = Body
+
+    def head_object(self, *, Bucket: str, Key: str) -> dict[str, int]:
+        return {"ContentLength": len(self._held(Key))}
+
+    def get_object(self, *, Bucket: str, Key: str, Range: str) -> dict[str, io.BytesIO]:
+        start, _, end = Range.removeprefix("bytes=").partition("-")
+        return {"Body": io.BytesIO(self._held(Key)[int(start) : int(end) + 1])}
+
+    def list_objects_v2(self, *, Bucket: str, Prefix: str) -> dict[str, list[dict[str, str]]]:
+        self._reached()
+        return {"Contents": [{"Key": key} for key in self.objects if key.startswith(Prefix)]}
+
+
+async def _seed(url: str) -> None:
+    client = await nats.connect(url)
+    js = client.jetstream()
+    kv = await js.create_key_value(bucket="names", history=1)
+    for key in ("one", "two", "one"):
+        await kv.put(key, PAYLOAD.encode())
+    await js.add_stream(name="AGENTIHOOKS-INBOX", subjects=["inbox.>"])
+    await js.publish("inbox.first", PAYLOAD.encode())
+    await js.create_key_value(bucket="not-asked-for")
+    await client.close()
+
+
+@pytest.fixture
+def source(tmp_path: Path) -> Iterator[str]:
+    """A server whose backup user may do the two calls on the two named streams alone; yields its address and port."""
+    allowed = [f"$JS.API.STREAM.{call}.{name}" for call in ("INFO", "MSG.GET") for name in NAMES]
+    permissions = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX_BACKUP.>"]}}
+    users = [{"user": "admin", "password": LOGIN}, {"user": "backup", "password": LOGIN, "permissions": permissions}]
+    settings = {
+        "jetstream": {"store_dir": str(tmp_path / "source"), "max_file_store": nats_server.STORE_LIMIT},
+        "authorization": {"users": users},
+    }
+    config = tmp_path / "source.conf"
+    config.write_text(json.dumps(settings))
+
+    def command(port: int) -> list[str]:
+        return [nats_server.binary(), "-c", str(config), "-a", "127.0.0.1", "-p", str(port)]
+
+    with nats_server.on_free_port(command, tmp_path / "source.log") as port:
+        asyncio.run(_seed(f"nats://admin:{LOGIN}@127.0.0.1:{port}"))
+        yield f"127.0.0.1:{port}"
+
+
+@pytest.fixture
+def bucket(monkeypatch: pytest.MonkeyPatch) -> Bucket:
+    held = Bucket()
+    monkeypatch.setattr("boto3.client", lambda *_, **__: held)
+    settings = {
+        "AGENTIHOOKS_BUS_URL": "nats://127.0.0.1:1",
+        "AGENTIHOOKS_BACKUP_STREAMS": " ".join(NAMES),
+        "AGENTIHOOKS_BACKUP_INBOX": "_INBOX_BACKUP",
+        "SWARM_BACKUP_BUCKET": "drill",
+        "MINIO_ENDPOINT": "http://store.invalid",
+        "MINIO_ACCESS_KEY_ID": "drill",
+        "MINIO_SECRET_ACCESS_KEY": STORE_LOGIN,
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.delenv("AGENTIHOOKS_BUS_CREDENTIALS", raising=False)
+    return held
+
+
+@pytest.fixture
+def live(source: str, bucket: Bucket, monkeypatch: pytest.MonkeyPatch) -> Bucket:
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://backup:{LOGIN}@{source}")
+    return bucket
+
+
+def _ended(capsys: pytest.CaptureFixture[str], *argv: str) -> tuple[int, list[str]]:
+    code = bus_backup.main(list(argv))
+    shown = capsys.readouterr()
+    for hidden in (PAYLOAD, LOGIN, STORE_LOGIN):
+        assert hidden not in shown.out + shown.err
+    return code, shown.out.splitlines()
+
+
+def _failed(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
+    code, lines = _ended(capsys, *argv)
+    assert code == 1
+    return lines[-1]
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_the_command_is_registered() -> None:
+    assert delegated_cli(["bus-backup"]) is bus_backup.main
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_run_stores_a_copy_restores_it_and_ends_ok(live: Bucket, capsys: pytest.CaptureFixture[str]) -> None:
+    code, lines = _ended(capsys, "run")
+    assert (code, lines[:-1]) == (0, COUNTS)
+    assert lines[-1].startswith("OK ")
+    assert lines[-1].endswith(" restored, 2 streams, 3 messages")
+    assert live.objects
+    assert all(key.startswith("message-server/") for key in live.objects)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_kept_copy_is_restored_again_without_the_live_server(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken = _ended(capsys, "run")
+    monkeypatch.delenv("AGENTIHOOKS_BUS_URL")
+    assert _ended(capsys, "check") == taken
+    assert _ended(capsys, "check", taken[1][-1].split()[1]) == taken
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_damaged_or_lost_part_of_a_copy_fails_the_check(live: Bucket, capsys: pytest.CaptureFixture[str]) -> None:
+    _ended(capsys, "run")
+    part = next(key for key, data in live.objects.items() if data.startswith(b"[{"))
+    live.objects[part] = live.objects[part][:-1] + b" "
+    assert _failed(capsys, "check") == f"FAILED: {archive.ALTERED}"
+    del live.objects[part]
+    assert _failed(capsys, "check") == f"FAILED: {archive.MISSING}"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_copy_that_does_not_restore_is_never_the_newest_one(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    differs = {"status": "partial", "lost": {"KV_names": ["digest", "messages"]}}
+    monkeypatch.setattr(bus_backup.backup_jetstream, "drill", lambda *_: differs)
+    assert _failed(capsys, "run") == "FAILED: the restored copy differs: KV_names in digest and messages"
+    assert _failed(capsys, "check") == "FAILED: the store holds no proven copy"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_stream_the_server_lost_fails_the_run(
+    source: str, live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://admin:{LOGIN}@{source}")
+    monkeypatch.setenv("AGENTIHOOKS_BACKUP_STREAMS", "KV_names KV_lost")
+    assert _failed(capsys, "run") == "FAILED: there is no stream KV_lost"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("name", ["KV_swarm-records", "KV_swarm-login-records", "KV_hive-credentials"])
+def test_a_stream_with_logins_never_reaches_the_store(
+    name: str, bucket: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bus_backup.shutil, "which", lambda _: "/bin/true")
+    monkeypatch.setenv("AGENTIHOOKS_BACKUP_STREAMS", f"KV_names {name}")
+    assert _failed(capsys, "run") == f"FAILED: {name} holds logins and stays out of the object store"
+    assert bucket.objects == {}
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_missing_server_program_fails_before_anything_is_copied(
+    bucket: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bus_backup.shutil, "which", lambda _: None)
+    assert _failed(capsys, "run") == "FAILED: there is no nats-server program to restore a copy with"
+    assert bucket.objects == {}
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("name", ["AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BACKUP_STREAMS", "MINIO_ENDPOINT"])
+def test_a_missing_setting_is_named(
+    name: str, bucket: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bus_backup.shutil, "which", lambda _: "/bin/true")
+    monkeypatch.delenv(name)
+    assert _failed(capsys, "run") == f"FAILED: {name} is not set"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_an_error_from_outside_is_shown_by_its_kind_alone(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    live.down = True
+    assert _failed(capsys, "run") == "FAILED: EndpointConnectionError"
+    monkeypatch.setenv("AGENTIHOOKS_BUS_CREDENTIALS", os.fspath(tmp_path / PAYLOAD))
+    assert _failed(capsys, "run") == "FAILED: FileNotFoundError"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_throwaway_server_that_ends_at_once_fails_the_check(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ended(capsys, "run")
+    monkeypatch.setattr(bus_backup.shutil, "which", lambda _: "/bin/false")
+    assert _failed(capsys, "check") == "FAILED: the throwaway server did not start"
