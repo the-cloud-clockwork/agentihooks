@@ -34,6 +34,7 @@ from scripts.feature_checks import (
     ledger_light_imports,
     removed_hook_text,
     rollout_halt,
+    rollout_two_pods,
     server_reload,
     slave_seat_mail,
 )
@@ -934,6 +935,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
     "rollout-halt-by-release": rollout_halt.listed,
+    "rollout-two-pods": rollout_two_pods.waits_for_both,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,

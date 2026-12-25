@@ -12,6 +12,9 @@
     "tests/hive/test_rollout.py::test_a_two_pod_hive_is_never_restamped_or_unpaused",
     "tests/hive/test_rollout.py::test_a_two_pod_hive_holds_the_lease_for_both_pods_and_waits_as_much_longer",
     "tests/hive/test_rollout.py::test_the_acquire_hook_reads_its_lease_length_from_its_arguments",
-    "tests/hive/test_rollout.py::test_the_two_pod_check_fails_once_the_gate_frees_too_early_or_holds_too_short"
+    "tests/hive/test_rollout_two_pods.py::test_the_registered_two_pod_check_passes_on_the_gate_as_it_is",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_a_pod_of_the_old_release_frees_the_lease",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_the_lease_is_as_short_as_for_one_pod",
+    "tests/hive/test_rollout_two_pods.py::test_the_two_pod_check_fails_once_the_gate_never_frees_the_lease"
   ]
 }

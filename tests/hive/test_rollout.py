@@ -1247,27 +1247,3 @@ def test_the_acquire_hook_reads_its_lease_length_from_its_arguments(monkeypatch:
     monkeypatch.setattr(sys, "argv", ["rollout", "acquire", "--deployment", MEMBERS, "--lease-seconds", "5400"])
     module.main()
     assert calls == [module.Hive(workers=MEMBERS, lease_seconds=5400)]
-
-
-@pytest.mark.feature("hive-two-pods")
-@pytest.mark.parametrize("fault", ["the revision of a pod is ignored", "the lease is as short as for one pod"])
-def test_the_two_pod_check_fails_once_the_gate_frees_too_early_or_holds_too_short(
-    monkeypatch: pytest.MonkeyPatch, fault: str
-) -> None:
-    from dataclasses import replace
-
-    from scripts.swarm import fresh_proof
-
-    module = rollout()
-    check = fresh_proof.CHECKS["rollout-two-pods"]
-    assert check() is True
-    if fault == "the revision of a pod is ignored":
-        monkeypatch.setattr(module, "member_reading", lambda *args: {"worker-0/a": 0, "worker-1/b": 0})
-    else:
-        acquire = module.acquire
-
-        def short(*args: Any, hive: Any, **kwargs: Any) -> None:
-            acquire(*args, hive=replace(hive, lease_seconds=module.LEASE_SECONDS), **kwargs)
-
-        monkeypatch.setattr(module, "acquire", short)
-    assert check() is False
