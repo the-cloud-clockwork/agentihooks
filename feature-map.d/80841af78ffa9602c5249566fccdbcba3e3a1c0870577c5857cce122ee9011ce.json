@@ -9,6 +9,7 @@
     "tests/hive/test_controller_launch.py::test_a_hive_that_does_not_look_for_starts_gets_none",
     "tests/hive/test_controller_launch.py::test_a_hive_whose_login_does_not_list_the_swarm_gets_none_of_its_starts",
     "tests/hive/test_controller_launch.py::test_a_hive_that_names_no_limit_gets_the_starts_of_any_swarm",
+    "tests/hive/test_controller_launch.py::test_the_registered_listed_swarm_check_passes_and_fails_once_the_list_is_not_read",
     "tests/hive/test_controller_launch.py::test_an_ended_start_frees_its_row_while_no_hive_takes_the_next",
     "tests/hive/test_controller_launch.py::test_a_launch_left_on_a_seat_is_ended_from_its_deadline_only",
     "tests/hive/test_orders.py::test_the_launch_order_path_is_gone"
