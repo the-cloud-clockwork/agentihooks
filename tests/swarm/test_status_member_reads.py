@@ -1,5 +1,6 @@
 """The swarm status command reads the hive member records once per run and prints the same text."""
 
+import json
 import threading
 import time
 from collections.abc import Iterator
@@ -10,11 +11,13 @@ import pytest
 
 from scripts.gates import catalog, modes, progress
 from scripts.hive import auth, registry
+from scripts.routing import master_account
 from scripts.swarm import (
     agent_reads,
     capacity,
     cli,
     commands,
+    hash_pages,
     idle,
     ledger_events,
     model_pick,
@@ -168,6 +171,52 @@ def test_agents_are_listed_afresh_outside_a_status_run(monkeypatch: pytest.Monke
         started(store, 2)
         assert len(store.agents("sw")) == 2
     assert len(store.agents("sw")) == 3
+
+
+@pytest.mark.feature("swarm-status-first-reads-together")
+def test_one_plain_status_run_reads_each_heavy_hash_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = swarm(monkeypatch, 2)
+    missed = {"profile": {"expected": "frontend", "actual": "master", "reason": {}}}
+    report = {"agent": "engineer@a1b2c3-0001", "task": "t0", "at": NOW_MS, "state": "failed", "elapsed_ms": 9}
+    store.redis.hset(store.key("sw", "launch-check-reports"), "t0", json.dumps({**report, "misses": missed}))
+    scanned: list[str] = []
+    fields = hash_pages.fields
+
+    def counted(client: Any, key: str, *given: Any) -> dict[Any, Any]:
+        scanned.append(key)
+        return fields(client, key, *given)
+
+    monkeypatch.setattr(hash_pages, "fields", counted)
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+    assert scanned.count(store.key("sw", "launch-check-reports")) == 1
+    shown = capsys.readouterr().out
+    assert "launch  engineer@a1b2c3-0001  failed  9ms\n  profile  enforced  expected frontend; observed master" in shown
+    assert "launch check 1" in shown
+
+
+@pytest.mark.feature("swarm-status-first-reads-together")
+def test_one_plain_status_run_looks_the_live_masters_up_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = swarm(monkeypatch, 2)
+    looked: list[Any] = []
+
+    def live(environ: Any) -> tuple[master_account.MasterAccount, ...]:
+        looked.append(environ)
+        return (master_account.MasterAccount("claude", "one"),)
+
+    def accounts(environ: Any, *_: Any, **__: Any) -> list[Any]:
+        master_account.load_live(environ)
+        master_account.load_live(environ)
+        return []
+
+    monkeypatch.setattr(master_account, "_live", live)
+    monkeypatch.setattr(capacity, "accounts", accounts)
+    asked = SimpleNamespace(slug="sw", json=False)
+    cli.cmd_status(store, asked)
+    assert len(looked) == 1
+    cli.cmd_status(store, asked)
+    assert len(looked) == 2
 
 
 @pytest.mark.feature("swarm-status-first-reads-together")
