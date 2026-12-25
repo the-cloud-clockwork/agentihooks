@@ -101,7 +101,7 @@ from scripts.ci_lab.pods import Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
-from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids
+from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, CLOSED, DEV_REF, HEAD_SUBJECT, HeadEvent, gate_heads
@@ -200,7 +200,6 @@ ALWAYS_SKIPPABLE = frozenset({"unit-lost", "unit-rerun", "queue-baseline", "unit
 PUSH_SKIPPABLE = frozenset({"type-gate", "lint", "lint-actions", "semgrep", "test-count", "collect"})
 HEAD_FIELDS = tuple(item.name for item in fields(HeadEvent) if item.default is MISSING)
 STATIC = "static"
-WHOLE_TREE = "."
 DURATIONS = ".test_durations"
 NOTES = "outside/"
 DEV = "dev"
@@ -427,6 +426,10 @@ class Inbox(Protocol):
 
     def heads(self) -> list[Head]:
         """Return the heads that arrived since the last call."""
+        ...
+
+    def confirm(self) -> None:
+        """Take the gate heads of the last call as stored."""
         ...
 
 
@@ -1153,6 +1156,7 @@ class Scheduler:
                 actions.append(f"ignored {request.head}: a push that named no branch asks for no grade")
                 continue
             actions.append(self._hold(request, head.lane, DEV_REF if request.gate else head.ref, now_ms))
+        self.ports.inbox.confirm()
         self._reconciled(reconciled, now_ms)
         return actions
 
@@ -2081,16 +2085,17 @@ class BusInbox:
         self.batch = batch
         self.timeout_ms = timeout_ms
         self.observe = observe
+        self.unconfirmed: list[Delivery] = []
 
     def heads(self) -> list[Head]:
         """Return heads from successive batches until a short fetch or the intake deadline. A head's lane is the lane
         its envelope names, else its branch, else the head itself, and its ref the grade ref a lab remote notice names.
         An envelope missing a required head field is terminated with a logged warning. Completed checks reach the
-        observer in delivery order; heads are acknowledged after the whole intake succeeds, so a later fetch or
-        observer failure leaves them replayable.
-        """
+        observer in delivery order; heads are acknowledged after the whole intake succeeds, gate heads only by
+        `confirm`, so a later fetch or observer failure leaves them replayable."""
         heads: list[Head] = []
         read: list[Delivery] = []
+        self.unconfirmed = []
         deadline = time.monotonic() + INTAKE_SECONDS
         while time.monotonic() < deadline:
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
@@ -2099,18 +2104,16 @@ class BusInbox:
                 if delivery.event.type == CHECKS:
                     if gates := self._observe(delivery, data):
                         heads += gates
-                        read.append(delivery)
+                        self.unconfirmed.append(delivery)
                     continue
-                missing = [name for name in HEAD_FIELDS if name not in data]
-                if missing:
+                if missing := [name for name in HEAD_FIELDS if name not in data]:
                     logging.getLogger(__name__).warning(
                         "terminated lab head %s missing %s", delivery.event.id, ", ".join(missing)
                     )
                     delivery.term()
                     continue
-                event = HeadEvent(
-                    *(str(data[name]) for name in HEAD_FIELDS), pull_number=int(data.get("pull_number", 0))
-                )
+                number = int(data.get("pull_number", 0))
+                event = HeadEvent(*(str(data[name]) for name in HEAD_FIELDS), pull_number=number)
                 lane = str(data.get("lane") or data.get("branch") or event.head)
                 heads.append(Head(event, lane, str(data.get("ref") or "")))
                 read.append(delivery)
@@ -2119,6 +2122,11 @@ class BusInbox:
         for delivery in read:
             delivery.ack()
         return heads
+
+    def confirm(self) -> None:
+        """Acknowledge the events of the gate heads the last call returned."""
+        for delivery in self.unconfirmed:
+            delivery.ack()
 
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check to the observer and return the gate heads it names, acknowledging a check that names
@@ -2136,14 +2144,6 @@ class BusInbox:
         if not gates:
             delivery.ack()
         return gates
-
-
-def _within(files: Mapping[str, str], paths: Sequence[str]) -> dict[str, str]:
-    """Return the files under the paths, each a file or a folder; `.` names the whole tree."""
-    if WHOLE_TREE in paths:
-        return dict(files)
-    folders = tuple(path.removesuffix("/") + "/" for path in paths)
-    return {path: blob for path, blob in files.items() if path in paths or path.startswith(folders)}
 
 
 def _frame_required(tier: int, scope: str) -> tuple[str, ...]:
@@ -2486,7 +2486,7 @@ class MirrorExpander:
                 continue
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
             inputs = StaticInputs(
-                gate.name, _within(head, gate.paths), _within(diffed, gate.base_paths), grader, toolchain, ids
+                gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit = ""
