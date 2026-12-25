@@ -108,6 +108,7 @@ def test_the_switch_off_leaves_one_hive_without_pods(redis: Any, monkeypatch: py
 def test_the_fresh_session_check_fails_once_a_pod_acts_for_its_sibling_or_leaves_a_stop_forever(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    from scripts.feature_checks import hive_pod_owner
     from scripts.swarm import fresh_proof
 
     if fault == "acts for a sibling":
@@ -117,4 +118,5 @@ def test_the_fresh_session_check_fails_once_a_pod_acts_for_its_sibling_or_leaves
     if fault == "always on":
         monkeypatch.setattr(pod_identity, "enabled", lambda *args: True)
 
-    assert fresh_proof.CHECKS["hive-pod-owner-acts"]() is not bool(fault)
+    assert fresh_proof.CHECKS["hive-pod-owner-acts"] is hive_pod_owner.left_to_owner
+    assert hive_pod_owner.left_to_owner() is not bool(fault)
