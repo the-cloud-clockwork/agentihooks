@@ -12,7 +12,7 @@ from scripts.swarm import master_fallback, master_launch
 from scripts.swarm.store import MASTER, AgentRecord, SwarmError
 from scripts.tick.steps import masters
 from tests.swarm.test_cli import env  # noqa: F401
-from tests.swarm.test_master_launch import ResumingRuntime, gone_master, up  # noqa: F401
+from tests.swarm.test_master_launch import ResumingRuntime, gone_master, stored_master_login, up  # noqa: F401
 
 pytestmark = pytest.mark.unit
 
