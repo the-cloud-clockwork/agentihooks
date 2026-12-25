@@ -4571,6 +4571,7 @@ def _collect_all_managed_mcp_servers() -> dict:
     return merged
 
 
+@_sync_lock()
 def uninstall_global(args: argparse.Namespace) -> None:
     """Remove all agentihooks artifacts installed by 'install global'."""
     yes: bool = args.yes
@@ -4817,7 +4818,6 @@ def uninstall_global(args: argparse.Namespace) -> None:
     print()
     _uninstall_cli_tool()
 
-    # --- Done ---
     print()
     print("Uninstall complete.")
     print()
