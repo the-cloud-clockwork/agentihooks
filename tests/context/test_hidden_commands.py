@@ -50,6 +50,7 @@ def test_the_hidden_commands_are_read(command: str, hidden: list[list[str]]) -> 
 
 
 @pytest.mark.feature("local-test-guard-hidden-forms")
+@pytest.mark.wall_clock
 def test_a_long_run_of_digits_before_a_redirect_reads_fast() -> None:
     command = f"echo {'1' * 20000} 2>&1 | eval pytest -q"
     start = time.perf_counter()
