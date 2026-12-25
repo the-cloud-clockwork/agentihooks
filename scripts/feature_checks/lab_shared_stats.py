@@ -21,6 +21,11 @@ CONTEXT = {"schema": 1, "sources": {}, "options": [], "runtime": None, "inventor
 TEST_ONLY = ("pytest", "scripts.ci_lab.run_mutation")
 
 
+def _unsigned(path: str, expires_s: int) -> str:
+    """Return an object's path as its URL."""
+    return path
+
+
 class _Lab:
     """Workers over one object store and the installed lease API, each with a tree and a folder of its own."""
 
@@ -30,18 +35,16 @@ class _Lab:
         self.silent = False
         self.traced: list[str] = []
 
-    def send(self, client: Any, path: str, body: Mapping[str, object] | None) -> dict[str, Any]:
+    def send(self, path: str, body: Mapping[str, object]) -> dict[str, Any]:
         """Answer a worker's call from the lease API, which holds one stats unit."""
         from scripts.ci_lab import lease_api, objects
 
-        leases: Any = SimpleNamespace(
-            owns=lambda job, token: token == "token",
-            queue=SimpleNamespace(job=lambda job: SimpleNamespace(unit=SimpleNamespace(kind="stats"))),
-        )
-        store: Any = SimpleNamespace(download_url=lambda path, _: path, upload_url=lambda path, _: path)
+        leases: Any = Mock()
+        leases.queue.job.return_value.unit.kind = "stats"
+        store: Any = Mock(download_url=_unsigned, upload_url=_unsigned)
         return lease_api.respond(leases, objects.Uploads(store), "POST", path, json.dumps(body).encode())[1]
 
-    def call(self, shared: Any, url: str, data: bytes | None = None) -> bytes:
+    def call(self, url: str, data: bytes | None = None) -> bytes:
         """Get or put one object of the store, which answers nothing while it is silent."""
         if self.silent:
             raise URLError("silent")
@@ -59,7 +62,7 @@ class _Lab:
         (tree / TEST).parent.mkdir(parents=True, exist_ok=True)
         cache.mkdir(exist_ok=True)
         (tree / TEST).write_text(text)
-        stored = self.stored_stats(tree, cache, CONTEXT, {})
+        stored: Any = self.stored_stats(tree, cache, CONTEXT, {})
         inputs = {TEST: stored.current_digest(TEST, {})}
         key = stored.identity(TEST, inputs, {}, False)
 
@@ -78,10 +81,8 @@ class _Lab:
         settings, lease = SimpleNamespace(cache=cache), SimpleNamespace(job="job", token="token")
         with (
             patch.object(self.executors, "_run", run),
-            patch.object(Client, "_send", lambda client, path, body: self.send(client, path, body)),
-            patch.object(
-                self.shared_stats.Shared, "_send", lambda shared, url, data=None: self.call(shared, url, data)
-            ),
+            patch.object(Client, "_send", self.send),
+            patch.object(self.shared_stats.Shared, "_send", self.call),
             patch("builtins.print"),
         ):
             result, _ = self.executors._recorded(pod, settings, lease, tree, tree, tree, {})
@@ -91,7 +92,7 @@ class _Lab:
 def taken() -> bool:
     """Whether a second worker traces nothing a first one recorded, while other content, a broken object and a silent
     store each cost one trace and leave the answer as it is."""
-    missing = {} if find_spec("pytest") else {name: Mock() for name in TEST_ONLY}
+    missing: dict[str, Any] = {} if find_spec("pytest") else {name: Mock() for name in TEST_ONLY}
     with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
         executors = importlib.import_module("scripts.ci_lab.executors")
         shared_stats = importlib.import_module("scripts.ci_lab.shared_stats")
