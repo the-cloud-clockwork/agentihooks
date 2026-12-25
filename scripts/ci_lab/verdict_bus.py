@@ -120,7 +120,7 @@ def _bus(environ: Mapping[str, str], provision: bool) -> tuple[Bus, Callable[[st
 
 
 def opened(environ: Mapping[str, str], client: Any, objects: Objects) -> Store:
-    """Return the verdict store the environment names: over the lab's records, or its two buckets once the switch is on."""
+    """Return the verdict store the environment names: over the lab's records, or two buckets once the switch is on."""
     if environ.get(SWITCH) != "true":
         return Store(client, objects)
     _, state = _bus(environ, provision=False)

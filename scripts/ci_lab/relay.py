@@ -3,8 +3,8 @@
 `Relay.tick` reads the lab remote's head notices from its own consumer and keeps each trusted actor's pushed
 `refs/grade/*` head that names a `branch=<name>` push option outside the protected branches pending in the lab's
 records, per head and branch, until a grade of that head closes. A green grade pushes the sha, fetched from the lab
-remote when GitHub lacks it, to `origin refs/heads/<branch>` with an App token holding contents and workflows write, never forced,
-dispatches the `lab/<gate>` check run of every gate and the required check, completed, with the grade's run and
+remote when GitHub lacks it, to `origin refs/heads/<branch>` with an App token holding contents and workflows write,
+never forced, dispatches the `lab/<gate>` check run of every gate and the required check, completed, with the grade's run and
 verdicts, to the Lab check workflow, which posts it as the lab App, once across restarts by keeping a mark for
 each check run on the grade's state, and opens the branch's draft pull request
 into dev with a token holding pull requests write, or names the open one the push updated. A red grade relays nothing
