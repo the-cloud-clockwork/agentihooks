@@ -351,7 +351,7 @@ release of an automatic panic, resume the lab only when that swarm's panic pause
 the pull request head hotfix and records the lab's reply under `lab` in the queue journal. The swarm sends these
 orders to the host of the lab address set with `agentihooks swarm <slug> set lab-url=<address>`, with the token from
 `CI_LAB_CONTROL_TOKEN` on its own host. `scripts.swarm.lab_control.lab` rebuilds that address on port `8801`, dropping
-any port and path it names, so one `lab-url` that names port 8800 serves both. Each order times out after 3 seconds, the flake read after 60.
+any port and path it names, so one `lab-url` that names port 8800 serves these orders and the [capacity read](#how-the-swarm-reads-it). Each order times out after 3 seconds, the flake read after 60.
 An object store that cannot be read ends a `/flakes` request with no answer, which the swarm reads as a lab it cannot
 reach.
 
@@ -591,8 +591,10 @@ host and no credentials:
 agentihooks swarm example-swarm set lab-url=http://lab:8800
 ```
 
-Each tick pass, `scripts.swarm.lab_capacity.capture` reads `<lab-url>/capacity` with a three
-second timeout. It stores the swarm's lab block in Redis as `url`, `at`, `capacity`, `error` and
+Each tick pass, `scripts.swarm.lab_capacity.capture` reads `/capacity` on the metrics port, `9108`, of the
+host `lab-url` names, dropping any port and path it names, with a three second timeout. A network policy
+can therefore keep the lease port, `8800`, closed to the swarm. It stores the swarm's lab block in
+Redis as `url`, `at`, `capacity`, `error` and
 `error_at`, and ships one `lab_capacity` row per class. A failed read keeps the last capacity
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
 Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
@@ -629,7 +631,7 @@ pool document, the queue wait gauge and the swarm reading the claim hold reads.
 | The predicted wait is shorter than the longest queued unit | The rule shares queued seconds across slots | Expected; read it as when the class's queue drains |
 | `predicted_wait_s` is `0.0` while every slot is busy | Nothing of that class is queued | Expected; only queued work of the class adds wait |
 | A long hotfix queue leaves the pull request wait unchanged | Each class is predicted on its own | Expected; read each class's wait |
-| The lab block shows an `error` and an old `at` | The last read failed and the last capacity was kept | Check `lab-url` and that the scheduler answers `/capacity`; a reading older than ten minutes never holds a claim |
+| The lab block shows an `error` and an old `at` | The last read failed and the last capacity was kept | Check `lab-url` and that the scheduler's port `9108` answers `/capacity` from the swarm's controller; a reading older than ten minutes never holds a claim |
 
 ## Alerts and dashboard
 
