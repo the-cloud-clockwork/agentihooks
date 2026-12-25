@@ -145,6 +145,7 @@ from scripts.feature_checks import (
     week_only_caps,
     week_only_ranking,
     worker_tools_copy,
+    workflow_secret_names,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -1320,6 +1321,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
     "worker-tools-registry-copy": worker_tools_copy.read_first,
+    "workflow-secret-names": workflow_secret_names.told_apart,
 }
 
 

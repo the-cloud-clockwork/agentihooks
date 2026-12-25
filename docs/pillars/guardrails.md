@@ -99,7 +99,7 @@ The secrets scanner intercepts credentials before they can enter tool calls, log
 | `private_key` | PEM-encoded RSA, EC, OPENSSH, PGP private keys |
 | `bearer_token` | `Authorization: Bearer <token>` headers |
 | `db_url_creds` | `postgres://user:pass@host`, `mysql://`, `mongodb://` URLs |
-| `generic_secret` | `PASSWORD=`, `API_KEY=`, `SECRET=` assignments with 8+ char literal values (quotes excluded); comparisons (`==`, `===`) and code values such as `settings.x`, `get_secret()` or `Optional[str]` are not flagged |
+| `generic_secret` | `PASSWORD=`, `API_KEY=`, `SECRET=` assignments with 8+ char literal values (quotes excluded); comparisons (`==`, `===`) and code values such as `settings.x`, `get_secret()` or `Optional[str]` are not flagged, and neither is a workflow line that only declares a secret (`required: true` or `false` alone below its name) or passes it as `secrets.NAME`; a value glued to that reference or given as its quoted fallback is |
 
 In `strict` mode, three additional patterns activate:
 
