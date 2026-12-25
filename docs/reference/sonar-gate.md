@@ -125,7 +125,7 @@ Python XML still covers `hooks` and `scripts`; JavaScript LCOV still includes
 node and browser captures. The optimization changes coverage preparation only:
 Sonar sensors, rules, scan inputs and Delivery L2 conditions remain enabled.
 
-For full scope runs, `Build the test dependency manifest` independently combines
+For full gate runs whose admission succeeded, `Build the test dependency manifest` independently combines
 the original per test contexts with `--keep` into
 `$RUNNER_TEMP/dep-manifest/.coverage`, outside the scanned checkout. The manifest
 builder needs those contexts to associate tests with code. Using the flattened
