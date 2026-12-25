@@ -28,15 +28,23 @@ def kept() -> bool:
     from scripts.ci_lab import scheduler
 
     order: list[str] = []
-    delivery = MagicMock(event=_event())
-    delivery.ack.side_effect = lambda: order.append("confirmed")
-    consumer = MagicMock()
+
+    def stored(*_: object) -> None:
+        order.append("stored")
+
+    def confirmed() -> None:
+        order.append("confirmed")
+
+    delivery: Any = MagicMock(event=_event())
+    delivery.ack.side_effect = confirmed
+    consumer: Any = MagicMock()
     consumer.fetch.return_value = [delivery]
     lab: Any = MagicMock()
     lab.ports.inbox = scheduler.BusInbox(consumer)
-    lab.ports.hotfixes.return_value = frozenset()
+    lab.ports.hotfixes.return_value = frozenset[str]()
     lab.settings.served, lab.settings.trusted = None, frozenset({"probe"})
     lab._reconcile.return_value = ([], [])
-    lab._hold.side_effect = lambda *_: order.append("stored")
-    scheduler.Scheduler._intake(lab, 0)
+    lab._hold.side_effect = stored
+    installed: Any = scheduler.Scheduler
+    installed._intake(lab, 0)
     return order == ["stored", "confirmed"]
