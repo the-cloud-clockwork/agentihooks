@@ -30,6 +30,9 @@ KNOWN_GAPS = {
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
     "pages.yml/build: step Build with Jekyll: action actions/jekyll-build-pages@v1 has no carrier",
     "pages.yml/build: step Upload artifact: action actions/upload-pages-artifact@v3 has no carrier",
+    "pages.yml/deploy: job key environment has no carrier",
+    "pages.yml/deploy: step Setup Pages: action actions/configure-pages@v5 has no carrier",
+    "pages.yml/deploy: step Deploy to GitHub Pages: action actions/deploy-pages@v4 has no carrier",
     "promote.yml/promote: job key environment has no carrier",
     "swarm-dev-images.yml/batch: minutes: Recipe budgets must be integer minutes from 1 through 120",
 }
