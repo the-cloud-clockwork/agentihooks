@@ -85,6 +85,23 @@ quotes or in a heredoc with an unquoted delimiter, and a heredoc that becomes
 the script of `bash -c` or `python3 -c`. Quote the delimiter, as in `<<'E'`,
 when the text holds backticks or `$(`.
 
+## Runs behind another command
+
+The guard follows a runner through the forms that hide it:
+
+| Form | Example refused |
+|---|---|
+| `eval` | `eval 'pytest -q'` |
+| `xargs` | `ls tests \| xargs pytest` |
+| A variable set in the same command | `R=pytest; $R -q` |
+| `echo` or `printf` text piped into a shell | `echo 'pytest -q' \| bash` |
+| `coverage run`, also as `python3 -m coverage run` | `coverage run -m pytest` |
+| A line continued with a backslash | `python3 \`, then `-m pytest` on the next line |
+
+It reads only what the command spells out. `eval "$(agentihooks accounts env)"`,
+`curl ... | sh` and a variable set from a substitution pass, and so does a runner
+that is only an argument, as in `ls | xargs grep pytest`.
+
 ## Commands that remain refused
 
 With local tests disabled, these examples are blocked:

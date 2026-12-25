@@ -6,6 +6,9 @@
   "seam": "hooks.context.local_test_guard.check_local_tests on a PreToolUse Bash payload",
   "tests": [
     "tests/context/test_local_test_guard.py::test_a_run_behind_a_hidden_form_is_blocked",
-    "tests/context/test_local_test_guard.py::test_a_command_that_looks_like_a_hidden_run_passes"
+    "tests/context/test_local_test_guard.py::test_a_command_that_looks_like_a_hidden_run_passes",
+    "tests/context/test_hidden_test_runs_check.py::test_the_registered_check_passes_also_where_local_runs_are_allowed",
+    "tests/context/test_hidden_test_runs_check.py::test_the_check_fails_once_every_command_is_refused",
+    "tests/context/test_hidden_test_runs_check.py::test_the_check_fails_once_a_hidden_run_passes"
   ]
 }

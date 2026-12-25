@@ -64,6 +64,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix at session start, or in up to three later tries of the same session when the store did not answer | None seen. Proof: one receipt with its session id | unknown |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
+| `hooks/context/hidden_commands.py` | Support of `local_test_guard` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | None seen. Proof: one join report in the swarm record | unknown |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
