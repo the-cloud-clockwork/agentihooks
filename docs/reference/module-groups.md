@@ -200,7 +200,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Swarm controller service
 
 - `scripts/swarm`: `command_runner`, `commands`, `controller`, `controller_probes`, `holder_pod`, `lease`, `redis_grace`, `replica`
-- `scripts/swarm_v2`: `__init__`, `auth_context`, `authority`, `contracts`, `control_service`, `controller`, `deployed`, `hosted_ledger`, `keyspace`, `operator_auth`, `records`, `standby`, `telemetry`
+- `scripts/swarm_v2`: `__init__`, `auth_context`, `authority`, `contracts`, `control_service`, `controller`, `deployed`, `hosted_ledger`, `keyspace`, `operator_auth`, `records`, `standby`, `starting`, `telemetry`
 - `scripts/swarm_v2/api`: `__init__`, `artifacts`, `broadcasts`, `commands`, `executions`, `health`, `readiness`, `recovery`, `server`, `tasks`
 
 ### Swarm state store and fencing

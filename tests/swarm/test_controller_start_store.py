@@ -18,7 +18,7 @@ from scripts.storage.errors import StoreSilent
 from scripts.swarm import commands, controller, lease, redis_grace, replica
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger_link
-from scripts.swarm_v2 import control_service, proof_swarm, standby
+from scripts.swarm_v2 import control_service, proof_swarm, standby, starting
 
 pytestmark = pytest.mark.unit
 
@@ -183,6 +183,16 @@ def test_the_health_path_answers_while_a_real_service_start_waits_for_the_store(
         assert reads == [name, name]
     finally:
         service.stop()
+
+
+@pytest.mark.feature("controller-start-rides-out-slow-store")
+@pytest.mark.parametrize(
+    ("method", "path"), [("POST", "/v2/health/live"), ("GET", "/v2/health/ready"), ("GET", "/v2/tasks")]
+)
+def test_a_starting_controller_answers_the_live_probe_and_refuses_the_rest(method: str, path: str) -> None:
+    assert starting.route("GET", "/v2/health/live", "None", None) == (200, {"probe": "shallow", "status": "starting"})
+    status, refused = starting.route(method, path, "None", None)
+    assert (status, refused["error_class"], refused["message"]) == (503, "dependency_unavailable", standby.NO_LEADER)
 
 
 @pytest.mark.feature("controller-start-rides-out-slow-store")
