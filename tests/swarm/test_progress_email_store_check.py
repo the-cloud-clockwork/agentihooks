@@ -75,6 +75,7 @@ def test_the_check_fails_once_the_command_keeps_one_computer_apart_or_shows_the_
 ) -> None:
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    assert fresh_proof.CHECKS[CHECK]()
     change, main = progress_email.change, progress_email.main
 
     def apart(store: Any, repo: str, home: Path, edit: Any) -> Any:

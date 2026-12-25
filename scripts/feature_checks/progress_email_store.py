@@ -49,10 +49,11 @@ def shared() -> bool:
     def overdue(home: Path) -> bool:
         return seat_crons.missed_check(progress_email.read(Mock(), REPO, home), now.timestamp()) is not None
 
-    states = Mock(get=kept.get, create=write, update=write)
+    states, homes = Mock(get=kept.get, create=write, update=write), Mock()
     with (
         TemporaryDirectory() as root,
         patch.dict(os.environ),
+        patch.object(Path, "home", homes),
         patch.object(progress_email, "AtomicStateStore", Mock(return_value=states)),
         patch.object(progress_email.swarm_store, "connect", Mock()),
         patch.object(skill, "subprocess", Mock(run=_command)),
@@ -61,7 +62,8 @@ def shared() -> bool:
         def at(computer: str) -> Path:
             home = Path(root, computer)
             home.mkdir(exist_ok=True)
-            os.environ.update(HOME=str(home), AGENTIHOOKS_AGENT_NAME=computer)
+            homes.return_value = home
+            os.environ["AGENTIHOOKS_AGENT_NAME"] = computer
             return home
 
         try:
