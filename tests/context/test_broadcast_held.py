@@ -9,7 +9,6 @@ from hooks import hook_manager
 from hooks.context import broadcast
 from hooks.targets import emitter
 
-pytestmark = pytest.mark.feature("standing-broadcast-sent-once")
 SID = "held-session"
 SIGNALS = "[Active Signals]\none signal"
 
@@ -44,12 +43,14 @@ def prompt(capsys: pytest.CaptureFixture[str]) -> Callable[..., str]:
     return said
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_the_same_text_is_sent_once(prompt: Callable[..., str]) -> None:
     _publish()
     assert "one signal" in prompt()
     assert prompt() == ""
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_the_same_text_under_a_new_id_is_not_sent_again(prompt: Callable[..., str]) -> None:
     _publish()
     assert "one signal" in prompt()
@@ -61,6 +62,7 @@ def test_the_same_text_under_a_new_id_is_not_sent_again(prompt: Callable[..., st
     assert not broadcast.get_pretool_context(SID)
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_changed_text_is_sent_at_once_and_so_is_the_text_that_returns(
     prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -74,6 +76,7 @@ def test_changed_text_is_sent_at_once_and_so_is_the_text_that_returns(
     assert prompt() == ""
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_a_compaction_sends_the_text_once_more(prompt: Callable[..., str]) -> None:
     _publish()
     assert "one signal" in prompt() and "one signal" in prompt("other")
@@ -82,6 +85,7 @@ def test_a_compaction_sends_the_text_once_more(prompt: Callable[..., str]) -> No
     assert prompt() == "" and prompt("other") == ""
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_the_compaction_of_a_sub_agent_keeps_what_its_session_holds(prompt: Callable[..., str]) -> None:
     _publish()
     assert "one signal" in prompt() and "one signal" in prompt("helper")
@@ -91,11 +95,13 @@ def test_the_compaction_of_a_sub_agent_keeps_what_its_session_holds(prompt: Call
 
 
 @pytest.mark.parametrize("severity", ["critical", "nuclear"])
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_a_critical_message_keeps_its_repeat(prompt: Callable[..., str], severity: str) -> None:
     _publish(severity=severity)
     assert "one signal" in prompt() and "one signal" in prompt()
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_a_fleet_message_repeats_until_it_is_acknowledged(prompt: Callable[..., str]) -> None:
     fleet = {"swarm": "s", "broadcast_id": "b", "session": SID, "revision": 1}
     entry = {"id": "f1", "message": "freeze", "severity": "alert", "persistent": True, "fleet": fleet}
@@ -106,6 +112,7 @@ def test_a_fleet_message_repeats_until_it_is_acknowledged(prompt: Callable[..., 
 
 
 @pytest.mark.parametrize("switch", ["BROADCAST_PERSISTENT_THROTTLE", "BROADCAST_DEDUP_BY_HASH"])
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_either_switch_brings_the_repeat_back(
     prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch, switch: str
 ) -> None:
@@ -114,6 +121,7 @@ def test_either_switch_brings_the_repeat_back(
     assert "one signal" in prompt() and "one signal" in prompt()
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_text_the_event_budget_left_out_comes_with_the_next_prompt(
     prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -133,6 +141,7 @@ def test_text_the_event_budget_left_out_comes_with_the_next_prompt(
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_text_a_tool_call_brought_is_not_repeated_by_the_prompt(prompt: Callable[..., str]) -> None:
     said = broadcast.get_broadcast_context(SID, _publish())
     assert said
@@ -140,6 +149,7 @@ def test_text_a_tool_call_brought_is_not_repeated_by_the_prompt(prompt: Callable
     assert prompt() == ""
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_text_cut_from_a_tool_call_comes_with_the_prompt(prompt: Callable[..., str]) -> None:
     said = broadcast.get_broadcast_context(SID, _publish())
     assert said
@@ -147,6 +157,7 @@ def test_text_cut_from_a_tool_call_comes_with_the_prompt(prompt: Callable[..., s
     assert "one signal" in prompt()
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_text_only_a_sub_agent_saw_still_reaches_its_session(prompt: Callable[..., str]) -> None:
     said = broadcast.get_broadcast_context(SID, _publish())
     assert said
@@ -155,6 +166,7 @@ def test_text_only_a_sub_agent_saw_still_reaches_its_session(prompt: Callable[..
     assert "one signal" in prompt()
 
 
+@pytest.mark.feature("standing-broadcast-sent-once")
 def test_a_tool_call_records_what_its_context_carried(
     prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
