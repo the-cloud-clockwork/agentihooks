@@ -246,6 +246,52 @@ def test_a_check_that_asks_for_no_gate_grade_reads_no_run(monkeypatch: pytest.Mo
     assert opened == []
 
 
+ON_DEV = {"details_url": RUN_LINK, "check_suite": {"head_branch": "dev"}}
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+@pytest.mark.parametrize(
+    ("event", "title", "head"),
+    [
+        ("workflow_dispatch", f"Tests of {PICKED} since {'c' * 40}", PICKED),
+        ("workflow_dispatch", f"Tests since {'c' * 40}", HEAD_A),
+        ("push", f"Tests of {PICKED} since {'c' * 40}", HEAD_A),
+    ],
+    ids=["names-a-commit", "names-none", "push-title"],
+)
+def test_the_shadow_recorder_sees_the_checks_of_a_gate_run_on_the_commit_it_graded(
+    monkeypatch: pytest.MonkeyPatch, event: str, title: str, head: str
+) -> None:
+    opened = titled(monkeypatch, Titled({"event": event, "display_title": title, "head_sha": HEAD_A}))
+    seen: list[Mapping[str, Any]] = []
+    deliveries = [recorded(name=name, **ON_DEV) for name in ("lint", "type-gate")]
+    assert scheduler.BusInbox(Consumer(deliveries), observe=seen.append).heads() == []
+    assert [(check["check_run"]["name"], check["check_run"]["head_sha"]) for check in seen] == [
+        ("lint", head),
+        ("type-gate", head),
+    ]
+    assert opened == ["acme/widgets"]
+    assert all(delivery.acked for delivery in deliveries)
+
+
+@pytest.mark.feature("lab-reads-graded-commit")
+def test_the_checks_of_a_gate_run_github_does_not_answer_for_ask_once_a_pass_and_are_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github = Titled({"event": "workflow_dispatch", "display_title": f"Tests of {PICKED} since {'c' * 40}"})
+    github.error = FetchUnanswered("GET actions/runs/71 answered 502")
+    opened = titled(monkeypatch, github)
+    seen: list[Mapping[str, Any]] = []
+    deliveries = [recorded(name=name, **ON_DEV) for name in ("lint", "type-gate")]
+    inbox = scheduler.BusInbox(Redelivering(deliveries), batch=3, observe=seen.append)
+    assert inbox.heads() == []
+    assert (seen, opened, [delivery.acked for delivery in deliveries]) == ([], ["acme/widgets"], [False, False])
+    github.error = None
+    assert inbox.heads() == []
+    assert [check["check_run"]["head_sha"] for check in seen] == [PICKED, PICKED]
+    assert all(delivery.acked for delivery in deliveries)
+
+
 @pytest.mark.feature("lab-gate-head-grade")
 def test_the_authority_job_runs_on_a_gate_run_of_dev_under_the_name_the_lab_reads() -> None:
     job = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"][webhooks.GATE_JOB]
