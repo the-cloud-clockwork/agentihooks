@@ -2690,11 +2690,11 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
    `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
-   negative mark (`queue._lag`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
+   negative mark (`Queue.enqueue`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
    its sequence number, so it leases before the Semgrep and other units earlier branches still wait
    for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
-   `queue.GATE`, an eighth of a class band, ahead, so it leases before every branch unit that was not
-   reaped, also when a branch already waits for the same unit. Units with the same lead keep their
+   `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
+   reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
    order. The mutation units of a hotfix or pull request grade enter the pull request class
    with the mark `queue.LAG` in the atomic enqueue (`Queue.enqueue`), so they lease after every
    unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
@@ -2712,7 +2712,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   that was not reaped, except a release gate's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
    number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job

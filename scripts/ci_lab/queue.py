@@ -448,8 +448,8 @@ class Queue:
         return int(self._prune(keys=[_key("offers")], args=[since_ms]))
 
     def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
-        """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped, while
-        attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
+        """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped but behind
+        those of a release gate, while attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
         expiring retention_ms later; empty when it no longer expired."""
         keys = [
             _job(job.id),

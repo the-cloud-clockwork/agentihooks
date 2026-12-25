@@ -43,7 +43,7 @@ RANKS = len(CLASSES)
 BAND = 2**40
 LAG = BAND // 2
 FRONT = BAND // 4
-GATE = BAND // 8
+GATE = 3 * BAND // 8
 LEAD = 2**13
 QUEUE = CLASSES.index("queue")
 
