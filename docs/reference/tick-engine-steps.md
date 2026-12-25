@@ -1429,8 +1429,7 @@ These steps return writes. Every domain constant lives in `scripts.tick.steps.ta
 Each step reads the pass state and leaves it as read. `difficulty.sizes(doc)`
 yields each unsized open task's fields (at most `PER_TICK`, five, per pass);
 `grouping.releases(slug, store, doc)` returns each lead no agent delivers with the reason
-and its members; `fleet_red.holds` returns new holds, lifted marks and listing
-saves; `dispatcher.rank_decision` returns one `Ranking`;
+and its members; `dispatcher.rank_decision` returns one `Ranking`;
 `phases.phase_changes(doc)` returns `PhaseChange` items projected from the pass
 document with no ledger read (see
 [One ledger read per pass](tick-ledger-view.md#one-ledger-read-per-pass));
@@ -1597,10 +1596,10 @@ guarded on a revision number:
 3. The next pass reads revision 2, returns a write expecting it, and the write
    lands: `t1` is at revision 3 with `M from revision 2` and nothing is dropped.
 
-`tests/tick/test_apply_rank.py`, `tests/tick/test_apply_phases.py`,
-`tests/tick/test_apply_fleet_red.py` and `tests/tick/test_apply_stall.py` run
+`tests/tick/test_apply_rank.py`, `tests/tick/test_apply_phases.py` and
+`tests/tick/test_apply_stall.py` run
 the same drop and recompute for a rank pass whose heads another pass moved, a
-phase checkbox another writer moved, a hold a seat claimed mid pass and a
+phase checkbox another writer moved and a
 stall of a master another master replaced.
 
 ### Writing a step that returns writes
@@ -1794,7 +1793,6 @@ The delivered proof and limitations are recorded in
 | `tests/tick/test_apply.py` | The dropped write and its recompute, sequential and parallel; writes without an applier pass through; both appliers write while their guard holds, drop a moved guard and turn a refused ledger call into a conflict; appliers need a ledger and a swarm; the size pass and grouping release return guarded writes and leave the document as read; a write step keeps every attribute of its call step |
 | `tests/tick/test_apply_rank.py` | The rank pass returns one write guarded on the heads it read; the applier takes it while the saved heads hold, takes a proposing pass whatever the heads, drops moved heads, and the engine keeps applied actions after the step actions and beside a later dropped write |
 | `tests/tick/test_apply_phases.py` | A write per checkbox guarded on the done state read; the applier marks the box and sets the checkbox, writes through without a held view, and drops a moved, lost or refused checkbox |
-| `tests/tick/test_apply_fleet_red.py` | Guarded hold writes, lifted and listing writes; the applier posts while the task stays open and unclaimed, drops a moved or claimed task, and forgets a failed notice so the next pass posts it again |
 | `tests/tick/test_apply_stall.py` | The stall pass decides and writes nothing; the applier drops a stall once another master holds the seat, recomputed on the next pass |
 | `tests/swarm/test_tick_groups.py` | The group sites run in the order of the table above |
 | `tests/tick/test_observe.py` | The `start`, `pass setup` and `observe` steps in their groups and orders, the stopped branch endings, the observe calls with the pass state, and a raising step holding its exception and stopping the later steps |
@@ -1815,7 +1813,7 @@ The delivered proof and limitations are recorded in
 | --- | --- |
 | `Undeclared step timing` at import | Declare that exact step name in `FLOORS` before constructing its `CallStep` |
 | A step is `late` while its call remains active | The waiting budget expired; the worker keeps running and its result is discarded. Check the live report and the call before changing the measured declaration |
-| `settle`, `fleet red notice` or `retire idle master` takes longer than forty seconds to start | Check the site barriers of the [flat pass graph](#the-flat-pass-graph) first; the forty second assertion grades the prerequisite path, not the sequential pass wall time |
+| `settle` or `retire idle master` takes longer than forty seconds to start | Check the site barriers of the [flat pass graph](#the-flat-pass-graph) first; the forty second assertion grades the prerequisite path, not the sequential pass wall time |
 | Changing `interval_s` or `AGENTIHOOKS_TICK_CADENCE` does not reduce call frequency | Only intervals above 60 seconds rest a step, and only while the pass records to the swarm store. Read the stored ends with `timing.step_ends`; a step that ends `late` or `held` stores no end and stays due every pass. See [Interval enforcement](#interval-enforcement) |
 | `Interval of <step> above 60s writes pass:<key>` at registration | The step writes the pass state, which every later step of the pass reads; declare it at `CRITICAL_S` |
 | A wide or slow step runs on every pass | Its last run never ended `ok` or `failed`, the store or swarm is missing from the pass, or reading `tick:step-ran` fails. Read `timing.step_ends` for the swarm and the step's outcome rows in `tick-report` |

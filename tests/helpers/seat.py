@@ -25,7 +25,7 @@ LAUNCHED_AT = 1_000
 
 def view(store: RedisStore, ledger: Any, slug: str) -> readiness.Snapshot:
     """The snapshot hub admission rechecks, read from the test ledger in place of ``readiness.Source``: every task is
-    admitted, so the running swarm state and the release, apply and fleet red waits are not consulted."""
+    admitted, so the running swarm state is not consulted."""
     doc = ledger.state(slug)
     rows = {task["id"]: task for task in doc["tasks"]}
     return readiness.Snapshot(

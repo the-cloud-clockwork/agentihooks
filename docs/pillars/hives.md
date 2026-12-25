@@ -2018,7 +2018,7 @@ A task is offered when all of these hold:
   the operator ordered elsewhere, the receipt a fix waits for or the restriction on new features (see
   [Why a task cannot be claimed](swarm.md#why-a-task-cannot-be-claimed)).
 - No running agent and no recorded claimant holds it.
-- The swarm is `running`, and no release wait, apply wait or fleet red hold holds the task.
+- The swarm is `running`.
 
 The offers are sorted by three keys, in this order:
 
@@ -2207,8 +2207,8 @@ steps (`admission_view.withdrawal`):
 1. The local checks of `readiness.withdrawal` on the narrow rows: the task is gone; it is claimed, because an
    unfinished agent of the swarm holds it or the swarm store names a claimant; it is not `open`; it is at another
    claim generation or moved to another lane; it is out of scope or merged into another task; a dependency is not
-   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; the swarm is not
-   `running`; or a release, apply or fleet red wait holds it.
+   done; a claim hold holds it, such as an ordered focus elsewhere or a fix waiting for its receipt; or the swarm is
+   not `running`.
 2. Only when the local checks pass, the claim gate verdict the ledger judges over its stored state, focus
    records and phases included, so no gate is judged on a partial document. The hold on features in the swarm, tick,
    hive, gates and ledger areas is judged only here, because it reads whether the operator ordered the task's phase,
