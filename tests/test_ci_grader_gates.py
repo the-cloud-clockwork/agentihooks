@@ -478,6 +478,27 @@ def test_the_charts_floors_grade_against_the_dev_head_the_merge_ref_was_built_on
     assert _git(repo, "rev-parse", call[call.index("--base") + 1]) == revisions["parent"]
 
 
+@pytest.mark.feature("type-gate-grader-from-the-released-base")
+@pytest.mark.parametrize("run,graded_by", [("gate", "event"), ("default base", "tip"), ("pull request", "event")])
+def test_the_type_gate_grader_is_the_released_base_never_the_newest_dev(
+    tmp_path: Path, run: str, graded_by: str
+) -> None:
+    repo, revisions = _pull_request(tmp_path, moved=True, merged=False)
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    step = _steps("test.yml", "type-gate")[GRADER_CHECKOUT]
+    assert "needs." not in step["env"]["GRADER"], (
+        "another job names the grader, so dev's newest commit can grade itself"
+    )
+    contexts = {
+        "gate": {"event_name": "workflow_dispatch", "inputs": {"base": revisions["event"]}},
+        "default base": {"event_name": "workflow_dispatch", "inputs": {"base": "origin/dev"}},
+        "pull request": _context(revisions["event"]),
+    }
+    _run_step(step, repo, runner, contexts[run])
+    assert _git(runner / "grader", "rev-parse", "HEAD") == revisions[graded_by]
+
+
 @pytest.mark.feature("graders-follow-the-merge-base-of-the-graded-tree")
 def test_only_the_listed_grader_checkouts_still_read_the_pull_request_event_base() -> None:
     workflows = {path.name: yaml.safe_load(path.read_text()) for path in (ROOT / ".github/workflows").glob("*.yml")}
