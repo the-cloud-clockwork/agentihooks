@@ -26,6 +26,7 @@ from hooks.context import profile_chain
 from scripts.feature_checks import (
     bundle_digests,
     bundle_skill_words,
+    controller_slow_start,
     direct_fix_wait,
     dispatcher_launch_apart,
     front_door_taken_back,
@@ -923,6 +924,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-ended-rows": fresh_checks.codex_ended_rows,
     "commit-close-outcome": fresh_checks.commit_close_outcome,
+    "controller-start-slow-store": controller_slow_start.rides_out,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
     "direct-fix-waits-alone": direct_fix_wait.alone,
