@@ -17,6 +17,8 @@ from scripts.hive import account_slots, admission, execution_stop, nats_grant, p
 from scripts.hive.spoke import Committed, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness
+from scripts.swarm.execution import TERMINAL_STATES
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord
 from scripts.swarm_v2.runtime.base import SpawnRequest
 
 LANES = ("eng", "ci", "review", "plan")
@@ -99,6 +101,21 @@ def fit(store: Any, hive: str) -> Callable[[Envelope], bool]:
     return lambda event: readiness.fits(event, hive, capabilities)
 
 
+def swarm_room(store: Any, slug: str) -> Callable[[str], tuple[int, int]]:
+    """Reads the swarm's live agents across every hive, masters and the named agent left out, and its max agents; a
+    swarm with no limit reads no agent."""
+
+    def read(launching: str) -> tuple[int, int]:
+        ceiling: int = store.config(slug).max_agents
+        if not ceiling:
+            return 0, 0
+        agents: list[AgentRecord] = store.agents(slug)
+        live = [agent for agent in agents if agent.lane not in (MASTER, SLAVE) and agent.state not in TERMINAL_STATES]
+        return sum(agent.name != launching for agent in live), ceiling
+
+    return read
+
+
 class InScope:
     """A swarm store that lists only the swarms the hive's bus credential is scoped to."""
 
@@ -129,7 +146,9 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
         for lane in taken:
             if (slug, lane) not in held:
                 tasks = LaneTasks(bus, hive, store.config)
-                spoke_config = SpokeConfig(config, lane, hive, fit=fit(store, hive), committed=committed)
+                spoke_config = SpokeConfig(
+                    config, lane, hive, fit=fit(store, hive), committed=committed, swarm_room=swarm_room(store, slug)
+                )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)
                 print(f"hive spoke for swarm {slug} lane {lane} takes {queue}", file=sys.stderr)

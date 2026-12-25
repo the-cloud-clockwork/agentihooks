@@ -95,6 +95,7 @@ def test_kept_lane_spokes_read_live_counts_and_settings_across_hives() -> None:
     configs = {slug: SwarmConfig(slug, "/repo", 1, 1, engine="events", max_agents=3) for slug in ("a", "b")}
     agents = [
         AgentRecord("master", "master", "", hive="hive-a"),
+        AgentRecord("slave", "slave", "", hive="hive-a"),
         AgentRecord("one", "eng", "", hive="hive-a", harness="claude"),
         AgentRecord("two", "ci", "", hive="hive-b", harness="codex", state="starting"),
         AgentRecord("ended", "plan", "", state="ended"),

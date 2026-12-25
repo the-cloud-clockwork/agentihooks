@@ -260,9 +260,15 @@ def room(
     pending: int = 0,
     max_agents: int | None = None,
     first: bool = False,
+    swarm_running: int = 0,
+    swarm_max_agents: int = 0,
 ) -> Room:
+    """The agents a reading still admits. ``swarm_agents`` and ``max_agents`` bound the hive's resource share, while a
+    positive ``swarm_max_agents`` leaves no room once ``swarm_running`` agents of the swarm run across every hive."""
     if measured is None or any(field not in measured for field in CORE_FIELDS):
         return Room(0, MISSING, NO_READING)
+    if 0 < swarm_max_agents <= swarm_running:
+        return Room(0, MAX_AGENTS, f"{swarm_running} of {swarm_max_agents} agents in the swarm")
     free, floor = measured.get("disk_free_gb"), measured.get("disk_floor_gb")
     if free is not None and floor is not None and free < floor:
         return Room(0, DISK, f"{free} GB free on the agent home, below the {floor} GB worktree floor")
