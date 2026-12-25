@@ -1,0 +1,10 @@
+{
+  "id": "reuse-template-leaves-out-old-file-contents",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reuse-checkout-lighter",
+  "behaviour": "The protected grader admits the reuse job of the Tests workflow when, on a dispatch on dev, its checkout leaves out the file contents of old commits. It does so only with the stall limit and the one retry of the other checkouts of this kind.",
+  "seam": "scripts.gate_protected.grade over the job template scripts/ci_reuse_job.yml",
+  "tests": [
+    "tests/test_gate_protected_reuse_depth.py::test_the_protected_grader_admits_the_reuse_job_without_old_file_contents_only_with_its_stall_limit_and_retry"
+  ]
+}
