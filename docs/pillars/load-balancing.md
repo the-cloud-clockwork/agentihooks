@@ -387,6 +387,16 @@ are exempt from the worker reservation; their normal account eligibility and
 quota limits still apply. Other accounts keep their normal routing rules, and
 workers can use their tokens or the configured API capacity.
 
+The live masters are looked up on the message server, and a look up can fail,
+most often because a hook gives the server one second to answer. A launch and a
+handoff target then hold every declared master login at once. A running worker
+is not ordered away by the failure alone: its session keeps the accounts of its
+last answered look up and asks again at the next tool call. Once no look up has
+answered for two minutes since the first failure, every declared master login
+holds for it too, together with the accounts of that last answer. The swarm tick
+waits the same two minutes before it warns a worker whose account only a failed
+look up holds.
+
 For example, with one master and 65% of its account's week used, workers may
 still use that account. A second master lowers the ceiling to 60%, so the same
 65% reading now closes it to workers. With three masters, workers stop selecting
