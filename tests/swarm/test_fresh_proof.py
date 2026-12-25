@@ -526,7 +526,7 @@ def test_a_later_root_that_admits_the_session_proves_the_fix_when_the_first_one_
     other.symlink_to(source)
     live = {source: 9_000, other: 1_000}
     monkeypatch.setattr(fresh_proof.profile_chain, "bundle_roots", lambda state: [("", other)])
-    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: fresh_proof.Runtime("o/r", revision, live[root]))
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run=None: fresh_proof.Runtime("o/r", revision, live[root]))
     monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
     fresh_proof.require(store, "s", fix())
     [receipt] = fresh_proof.record(store, "sess", "startup", 5_000, source)
