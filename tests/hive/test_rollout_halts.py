@@ -103,6 +103,36 @@ def test_a_lease_is_halted_for_every_hive_its_holder_release_runs(
     assert bool(rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE})) is listed
 
 
+@pytest.mark.feature("hive-rollout-halt-by-name")
+@pytest.mark.parametrize("fault", ["", "by id", "exact name only", "bare prefix", "first hive only", "never", "always"])
+def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hive(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    row = {"namespace": "probe", "name": "lease", "holder": "hives/fleet"}
+
+    def matches(hive: dict[str, Any]) -> bool:
+        made = str(hive["made_as"])
+        return {
+            "by id": hive["id"] == "fleet",
+            "exact name only": made == "fleet",
+            "bare prefix": made.startswith("fleet"),
+            "first hive only": made == "fleet" or made.startswith("fleet-"),
+            "never": False,
+            "always": True,
+        }[fault]
+
+    def wrong(store: Any, slug: str, environ: Any) -> list[dict[str, str]]:
+        held = [hive for hive in registry.hives(None) if matches(hive)]
+        judged = held[:1] if fault == "first hive only" else held
+        return [row] if any(slug in hive["master_swarms"] for hive in judged) else []
+
+    if fault:
+        monkeypatch.setattr(rollout_halts, "halted", wrong)
+    assert fresh_proof.CHECKS["rollout-halt-by-release"]() is not bool(fault)
+
+
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     registry.update(store.redis, "swarm-hive-001", [f"master-swarms={SLUG}"])
     _kubectl(monkeypatch, _lease_json("swarm-hive-001/swarm-hive-001", renewed=9_000.0))
