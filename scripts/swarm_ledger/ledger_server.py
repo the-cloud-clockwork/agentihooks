@@ -1141,7 +1141,8 @@ def keep_parts(interval: float = KEEP_S) -> None:
     from scripts.swarm_ledger.repository import refresh
 
     while True:
-        for slug in [row["slug"] for row in ledger_summaries()[: refresh.LEDGERS_KEPT]]:
+        for row in ledger_summaries()[: refresh.LEDGERS_KEPT]:
+            slug = row["slug"]
             try:
                 for name in summary.PART_READS:
                     if name != "marks":

@@ -149,16 +149,20 @@ def test_a_started_server_reads_the_parts_before_the_first_visit_without_the_mes
         waits.append(interval)
         raise Stopped
 
-    def refused(*_: Any) -> None:
-        raise AssertionError("the keeper asked the message store")
+    store_reads: list[str] = []
+
+    def holds(slug: str) -> tuple[str, bool]:
+        store_reads.append(slug)
+        return "", False
 
     with monkeypatch.context() as patched:
         patched.setattr(ledger_server, "ledger_summaries", lambda: [{"slug": "gone"}, {"slug": SLUG}])
         patched.setattr(ledger_server, "scheduled_wait", stop)
-        patched.setattr(ledger_server, "doctor_holds", refused)
-        patched.setattr(ledger_server, "swarm_store", refused)
+        patched.setattr(ledger_server, "doctor_holds", holds)
+        patched.setattr(ledger_server, "swarm_store", lambda: store_reads.append("store"))
         with pytest.raises(Stopped):
             ledger_server.keep_parts()
+    assert store_reads == []
     assert waits == [ledger_server.KEEP_S]
     assert "keep parts gone" in capsys.readouterr().err
     asked.clear()
