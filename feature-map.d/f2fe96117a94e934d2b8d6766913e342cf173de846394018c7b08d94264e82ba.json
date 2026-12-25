@@ -1,0 +1,12 @@
+{
+  "id": "lab-broken-batch-is-red",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-batch-no-tests-ran",
+  "behaviour": "A CI lab test batch whose pytest run breaks before its collected tests end is red and its log says why, whatever code pytest exits with; a run that breaks once and then passes is a flake; a file that holds no test, a file skipped whole and grouped tests stay green.",
+  "seam": "scripts.ci_lab.run_tests.run over a tree whose files break the run",
+  "tests": [
+    "tests/ci_lab/test_broken_batch.py::test_a_batch_that_breaks_before_its_tests_end_is_red_and_says_why",
+    "tests/ci_lab/test_broken_batch.py::test_a_batch_that_breaks_once_and_then_passes_is_a_flake",
+    "tests/ci_lab/test_broken_batch.py::test_a_file_whose_collected_tests_all_ended_is_green_at_the_first_attempt"
+  ]
+}
