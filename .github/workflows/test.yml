@@ -2440,6 +2440,8 @@ jobs:
           git archive "$GITHUB_SHA" .github/actions/pattern-download | tar -x -C .workflow-revision
 
       - name: Wait for every planned shard
+        id: planned-shards
+        continue-on-error: true
         shell: bash
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -2484,6 +2486,10 @@ jobs:
         shell: bash
         run: |
           IFS=, read -ra shards <<< "${SHARDS//[][ ]/}"
+          if (( ${#shards[@]} == 0 )); then
+            echo "::error::No shard plan to require reports of."
+            exit 1
+          fi
           missing=()
           for shard in "${shards[@]}"; do
             for kind in durations flakes; do
@@ -2537,6 +2543,13 @@ jobs:
         env:
           REPORT: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && '--report' || '' }}
         run: python3 -m tests.shard_budget $REPORT shard-reports/durations-*/durations.json
+
+      - name: Require every planned shard to pass
+        if: ${{ !cancelled() && steps.planned-shards.outcome != 'success' }}
+        shell: bash
+        run: |
+          echo "::error::A planned unit shard did not pass; the step Wait for every planned shard names it."
+          exit 1
 
   sonar-prepare:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && needs.select.result == 'success' && needs.select.outputs.scope != 'none' && needs.select.outputs.sonar != 'skip' && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}

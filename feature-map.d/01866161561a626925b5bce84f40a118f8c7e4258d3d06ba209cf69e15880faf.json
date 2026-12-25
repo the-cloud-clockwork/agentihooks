@@ -1,0 +1,13 @@
+{
+  "id": "red-unit-leg-hides-no-shard-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-one-run-every-fault",
+  "behaviour": "When a planned unit leg did not pass, shard-check still downloads the shard reports and runs its own checks, that no report is missing, that every collected test ran in exactly one shard and that every leg fits its deadline. A closing step then ends the job red. The promotion watch reads that step as a consequence of a lost shard.",
+  "seam": "The steps of shard-check in the Tests workflow and MISSING_SHARD_SIGNS in scripts.swarm.promotion_watch",
+  "tests": [
+    "tests/swarm/test_promotion_watch.py::test_a_shard_check_closed_red_for_a_lost_shard_files_no_task",
+    "tests/test_ci_shard_grading.py::test_a_red_planned_shard_leaves_the_reports_read_and_the_job_red",
+    "tests/test_ci_shard_grading.py::test_the_closing_step_of_the_shard_check_runs_unless_every_shard_passed",
+    "tests/test_ci_shard_grading.py::test_the_report_check_refuses_an_unknown_shard_plan"
+  ]
+}

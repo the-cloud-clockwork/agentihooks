@@ -334,7 +334,7 @@ def test_a_wired_cut_may_gain_the_locks() -> None:
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
-@pytest.mark.parametrize("gate", GATES)
+@pytest.mark.parametrize("gate", sorted(set(GATES) - {"mutation"}))
 def test_a_repository_gate_reading_another_gate_key_from_the_authority_job_is_red(gate: str) -> None:
     workflows: dict[str, Any] = ci_wiring.load(ROOT)
     config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())

@@ -70,6 +70,7 @@ MISSING_SHARD_SIGNS = (
     "baseline shard coverage missing: ",
     "No flake reports under ",
     "Wait for every planned shard",
+    "Require every planned shard to pass",
 )
 REFRESH_JOB = "refresh-durations"
 LOST_SAMPLES_SIGN = "kept no samples from durations-"

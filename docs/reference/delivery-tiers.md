@@ -746,11 +746,13 @@ The budget grades each shard on its `elapsed.json` seconds and picks the step fr
 
 ### Running the shard budget
 
-`shard-check` runs it as its last step, `Check every shard's test time fits the Run tests deadline`, on every event except `merge_group`, over every downloaded `durations-3.12-*` artifact:
+`shard-check` runs it as its last check, `Check every shard's test time fits the Run tests deadline`, on every event except `merge_group`, over every downloaded `durations-3.12-*` artifact:
 
 ```bash
 python -m tests.shard_budget $REPORT shard-durations/*/durations.json
 ```
+
+A unit leg that did not pass stops none of the job's checks: they grade the reports that exist, and the closing step `Require every planned shard to pass` ends the job red.
 
 | Event | `REPORT` | A shard over its limit |
 |---|---|---|

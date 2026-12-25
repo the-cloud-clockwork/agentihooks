@@ -319,6 +319,22 @@ def test_a_home_job_beside_the_short_checks_downloads_only_the_files_it_runs(
     assert ran.returncode == 0, ran.stderr
 
 
+@pytest.mark.feature("dev-push-selects-from-the-last-green-short-run")
+def test_the_selection_starts_at_once_and_finds_the_last_green_short_run_in_every_commit() -> None:
+    jobs = _workflow("dev-short.yml")["jobs"]
+    assert _needs(jobs["select"]) == set()
+    assert set(json.loads(jobs["select"]["with"]["command"])) == {"job", "minutes"}
+    assert jobs["select"]["permissions"] == jobs["base"]["permissions"]
+    steps = yaml.safe_load((ROOT / ".github/jobs/dev-push/select/action.yml").read_text())["runs"]["steps"]
+    checkout, lookup = jobs["base"]["steps"]
+    assert steps[1] == {**checkout, "with": {**checkout["with"], "path": "history"}}
+    assert steps[2] == {**lookup, "shell": "bash -e {0}", "working-directory": "history"}
+    given = {step["name"]: step["env"]["BASE"] for step in steps if "BASE" in step.get("env", {})}
+    assert given == dict.fromkeys(
+        ("Reach the base", "Select the tests the change reaches"), "${{ steps.base.outputs.base }}"
+    )
+
+
 @pytest.mark.feature("dev-push-runs-the-short-set")
 @pytest.mark.parametrize("job", ["docs", "lint", "select"])
 @pytest.mark.parametrize(("age", "reached"), [(1, 3), (4, 6)])
@@ -327,7 +343,9 @@ def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_ba
 ) -> None:
     steps = yaml.safe_load((ROOT / f".github/jobs/dev-push/{job}/action.yml").read_text())["runs"]["steps"]
     assert steps[0]["with"] == {"ref": "${{ github.sha }}", "fetch-depth": 300, "persist-credentials": False}
-    assert steps[1]["env"] == {"BASE": "${{ fromJSON(inputs.context).base }}"}
+    [reach] = [step for step in steps if step.get("name") == "Reach the base"]
+    source = "steps.base.outputs.base" if job == "select" else "fromJSON(inputs.context).base"
+    assert reach["env"] == {"BASE": f"${{{{ {source} }}}}"}
 
     def git(folder: Path, *args: str) -> str:
         return subprocess.check_output(["git", "-C", str(folder), *args], text=True).strip()
@@ -345,7 +363,7 @@ def test_the_short_jobs_fetch_recent_history_and_all_of_dev_only_for_an_older_ba
     git(clone, "fetch", "-q", "--no-tags", "--depth=3", "origin", f"+{head}:refs/remotes/origin/dev")
     git(clone, "checkout", "-q", head)
     environment = {**os.environ, "BASE": base, "GITHUB_SHA": head}
-    subprocess.run(["bash", "-e", "-c", steps[1]["run"]], cwd=clone, env=environment, check=True)
+    subprocess.run(["bash", "-e", "-c", reach["run"]], cwd=clone, env=environment, check=True)
     assert git(clone, "merge-base", base, "HEAD") == base
     assert git(clone, "rev-list", "--count", "HEAD") == str(reached)
     assert git(clone, "for-each-ref", "--format=%(refname)") == "refs/remotes/origin/dev"

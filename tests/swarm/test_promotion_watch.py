@@ -1427,6 +1427,22 @@ def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_file_no_task(sto
     assert "the jobs shard-check (3.12), sonar failed for want of their unit shard output" in text
 
 
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> None:
+    ledger = Ledger()
+    found = [
+        ("shard-check (3.12)", failed_steps("Require every planned shard to pass"), []),
+        (
+            "unit (3.12, 2)",
+            failed_steps("Check out the graded commit, attempt 2", "Upload the flake report"),
+            CHECKOUT_408,
+        ),
+    ]
+    refresh(store, ledger, outage_run(found, 40713867099))
+    assert ledger.added == []
+    assert "the jobs shard-check (3.12) failed for want of their unit shard output" in outage_alert(ledger)
+
+
 def test_a_shard_wait_failure_files_its_own_fixer_when_no_unit_shard_lost_its_runner(store):
     ledger = Ledger()
     wait = ("shard-check (3.12)", failed_steps("Wait for every planned shard"), [])

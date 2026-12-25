@@ -3233,7 +3233,8 @@ its own fixer beside the lost shard.
 | `head shard coverage missing: ` | `tests/coverage_ratchet.py` in `coverage-ratchet` | `The coverage ratchet cannot grade: head shard coverage missing: <path>` |
 | `baseline shard coverage missing: ` | `tests/coverage_baseline.py` in `coverage-baseline` | `Cannot record the coverage baseline: baseline shard coverage missing: <path>` |
 | `No flake reports under ` | `tests/flake_budget.py` in `flake-budget` | `No flake reports under <folder>` |
-| `Wait for every planned shard` | the failed step name in `shard-check`, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
+| `Require every planned shard to pass` | the failed step name in `shard-check`, its last step, after `scripts.ci_gate_shards` found a unit shard that did not succeed and the job ran its own checks | `A planned unit shard did not pass; the step Wait for every planned shard names it.` |
+| `Wait for every planned shard` | the same in a run from before the closing step existed, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
 | `kept no samples from durations-` | `tests/refresh_durations.py` in `refresh-durations` | `refresh durations: ...; run 900 kept no samples from durations-3.11-2, durations-3.11-6` |
 
 The consumer names and signs are fixed in `scripts.swarm.promotion_watch` (`SHARD_JOB`, `SHARD_CONSUMERS`,
@@ -5577,11 +5578,7 @@ A `while` or `until` loop of an eng or ci agent that reads GitHub check status i
 A loop over GitHub check status polls what the swarm already waits on. Run agentihooks swarm my-swarm wait --on checks <pr url> or <run url> and end the turn; the swarm ends the wait when the checks finish or turn red and tells you through the inbox. Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.
 ```
 
-The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, still runs. It leaves one row in the swarm's gate log with gate `counted-check-loop`, kind `observe`, the agent, its task and the text above. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read and a loop that only lists runs to find a run number leave no row. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed. List the rows with:
-
-```bash
-jq -r 'select(.gate? == "counted-check-loop") | [.agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
-```
+The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a loop that only lists runs to find a run number and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
 
 ##### Full `gh run view` refusal
 

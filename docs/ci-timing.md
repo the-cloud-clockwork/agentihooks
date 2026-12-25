@@ -2056,6 +2056,12 @@ Proofs workflow triggered only by `workflow_dispatch`. A new proof job and its
 new `proof` option need no grader change. A head that adds another trigger to
 Proofs, or renames it, is graded like any other workflow.
 
+A workflow named `Mutation` that starts on `workflow_dispatch` alone may use one
+block, `MUTATION_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a dispatch on
+`dev` joins the single `mutation-dev` group, where one run goes at a time, is
+never cancelled and the newest waiting one is next. A dispatch on any other
+branch stays on a hosted lane. No other name, event or form is admitted.
+
 The Tests workflow may drop its push to `dev` and nothing else from its events.
 It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
