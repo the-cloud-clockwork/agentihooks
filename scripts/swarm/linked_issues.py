@@ -1,7 +1,7 @@
 """Close the issues a merged ready pull request settles: GitHub closes them only on a merge into the default branch."""
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from scripts.swarm import stack
@@ -45,7 +45,9 @@ def refuse_unnamed(url: str, body: str, row: dict[str, Any], task: Callable[[str
         )
 
 
-def settle(url, finished, rows):
+def settle(url: str, finished: list[str], rows: Mapping[str, dict[str, Any]]) -> list[str]:
+    """Close the issues the finished tasks record, and those the body of a pull request ``url`` names, unless an open
+    task still records one; a commit link has no body to read."""
     recorded = [rows[task]["issue_url"] for task in finished if rows[task].get("issue_url")]
     held = {row.get("issue_url") for task, row in rows.items() if task not in finished and row.get("state") != "done"}
     issues, actions = ([], []) if COMMIT_LINK.fullmatch(url) else named(url)

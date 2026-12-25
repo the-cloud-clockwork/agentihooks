@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from scripts.feature_checks import direct_fix_wait
 from scripts.swarm import cli, fresh_proof, linked_issues, ready
 from scripts.swarm.store import SwarmError
 from tests.helpers.seat import SLUG, seat_agent
@@ -205,7 +206,7 @@ def test_the_direct_fix_check_fails_once_the_wait_or_its_close_is_gone() -> None
         return []
 
     check = fresh_proof.CHECKS["direct-fix-waits-alone"]
-    assert check()
+    assert check is direct_fix_wait.alone and check()
     for name, broken in (("wait_fresh", refuse), ("wait_fresh", release), ("_close_fresh", idle)):
         with patch.object(ready, name, broken):
             assert not check()
