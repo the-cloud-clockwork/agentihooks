@@ -166,14 +166,24 @@ def test_the_throwaway_computer_gets_no_mail_brain_or_secret_store_setting(monke
 
     def computer(kind: str, base: dict[str, str]) -> Any:
         given.append(base)
-        raise smoke.Red("stop here")
+        raise smoke.Red(f"stop here {leaked}")
 
     monkeypatch.setattr(smoke, "computer", computer)
-    withheld = ("SMTP_SERVER", "SENDER_EMAIL", "BRAIN_URL", "KB_URL", "OPENBAO_TOKEN", "REDIS_URL")
-    base = {"PATH": "/bin", **dict.fromkeys(withheld, "live")}
-    record = cut.play(base, lambda text: None)
-    assert given == [{"PATH": "/bin"}]
-    assert (record["passed"], record["stage"], record["why"]) == (False, "throwaway computer", "stop here")
+    leaked, said = "ghp_" + "a1B2" * 9, list[str]()
+    withheld = (
+        "SMTP_SERVER",
+        "SENDER_EMAIL",
+        "BRAIN_URL",
+        "OPENBAO_TOKEN",
+        "REDIS_URL",
+        "AH_CX_TOKEN_a",
+        "AWS_PROFILE",
+    )
+    base = {"PATH": "/bin", "AH_CC_TOKEN_a": "quota", **dict.fromkeys(withheld, "live")}
+    record = cut.play(base, said.append)
+    assert given == [{"PATH": "/bin", "AH_CC_TOKEN_a": "quota"}]
+    assert (record["passed"], record["stage"], record["why"][:9]) == (False, "throwaway computer", "stop here")
+    assert leaked not in record["why"] + "".join(said)
 
 
 @pytest.mark.feature("hand-started-master-smoke")
@@ -184,16 +194,23 @@ def test_the_cut_ends_only_the_command_and_only_once_its_session_runs(
 
     killed: list[tuple[int, int]] = []
     started: list[str] = []
-    command = SimpleNamespace(pid=41, poll=lambda: None, wait=lambda: None)
-    rig: Any = SimpleNamespace(folder=tmp_path, environ={"HOME": "/h"}, started=[command])
-    rig.serve = lambda name, *_args, **_kwargs: started.append(name)
+    ended: list[int | None] = [None]
+    rig: Any = SimpleNamespace(folder=tmp_path, environ={"HOME": "/h"}, started=[])
+
+    def serve(name: str, *_args: str, **_kwargs: Any) -> None:
+        started.append(name)
+        pid = 41 if name == "master-up" else 40
+        rig.started.append(SimpleNamespace(pid=pid, poll=lambda: ended[0], wait=lambda: None))
+
+    rig.serve = serve
+    serve("hive")
     monkeypatch.setattr(cut.os, "kill", lambda pid, sent: killed.append((pid, sent)))
     live = cut.Live(rig)
     answers = iter([False, True])
     monkeypatch.setattr(live, "_session", lambda: next(answers))
     live.cut()
-    assert killed == [(41, signal.SIGKILL)] and started == ["master-up", "tick"]
-    command.poll = lambda: 0
+    assert killed == [(41, signal.SIGKILL)] and started == ["hive", "master-up", "tick"]
+    ended[0] = 0
     with pytest.raises(smoke.Red, match="ended before its session"):
         live.cut()
     assert len(killed) == 1

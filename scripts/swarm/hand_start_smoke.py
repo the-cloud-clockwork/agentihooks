@@ -3,8 +3,8 @@ command killed once the session runs, then the record made whole by the hive tha
 page.
 
 It runs on the throwaway computer of ``seat_words_smoke``, with its own home, herdr server, store, ledger server and hive
-daemon, so no live swarm, pane or setting is touched, and without the mail, brain, secret store and hook store settings,
-so its slave reaches nobody. A stage that does not come in its rounds makes the run red.
+daemon, so no live swarm, pane or setting is touched. Of the settings here it gets only what a program needs to run and
+the Claude quota tokens its sessions run on: no mail, brain or secret store, so its slave reaches nobody. A stage that does not come in its rounds makes the run red.
 """
 
 import argparse
@@ -29,7 +29,11 @@ RECORDED = ("state", "harness", "model", "effort", "hive", "pane_id", "execution
 FIELDS = ("name", "seat", *RECORDED, "started_at", "launched_at")
 GONE = ("finished", "ended")
 HIVE_ROUNDS, TICKS = 1, 2
-WITHHELD = ("SMTP_", "SENDER_", "BRAIN_", "KB_", "OPENBAO_", "REDIS_")
+GIVEN = (
+    *("PATH", "HOME", "USER", "LOGNAME", "LANG", "TERM", "TZ", "TMPDIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"),
+    *("SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS"),
+)
+GIVEN_KINDS = ("LC_", "AH_CC_TOKEN_")
 LOCK_S, STEP_S = 420, 2
 RED_SHOWN = 1500
 
@@ -234,9 +238,12 @@ def whole(record: Mapping[str, Any]) -> bool:
 def play(base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
     """The record of one live run: whether it passed, the second each stage came at, the last thing it saw, and for a
     red one the stage that did not come and why."""
+    from hooks.secrets import redact
+
     record: dict[str, Any] = {"passed": False, "stage": "throwaway computer", "times": {}, "at": int(time.time())}
+    given = {key: value for key, value in base.items() if key in GIVEN or key.startswith(GIVEN_KINDS)}
     try:
-        with smoke.computer("cut", {key: base[key] for key in base if not key.startswith(WITHHELD)}) as rig:
+        with smoke.computer("cut", given) as rig:
             try:
                 live = Live(rig)
                 live.ground()
@@ -250,8 +257,8 @@ def play(base: Mapping[str, str], say: Callable[[str], None]) -> dict[str, Any]:
                 record["logs"] = logs(rig.folder)
                 raise
     except smoke.BROKEN as error:
-        record["why"] = str(error)[:900]
-        say(f"red at {record['stage']}: {str(error)[:300]}")
+        record["why"] = str(redact(str(error), mode="strict"))[:900]
+        say(f"red at {record['stage']}: {record['why'][:300]}")
     return record
 
 
