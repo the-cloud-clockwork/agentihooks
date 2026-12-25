@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import subprocess
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 TEST = "tests/test_probe.py::test_probe"
@@ -26,7 +26,7 @@ def _raised(retried: str) -> int:
     store: Any = Mock(redis=Mock(get=Mock(return_value=None), exists=Mock(return_value=0)))
     found = {"over_budget": [{"test": TEST, "runs": ["1", "2"]}]}
     with patch.object(flakes, "read_budget", Mock(return_value=found)):
-        flakes.refresh("probe", SwarmConfig("probe", "/gone", 1, 0), store, ledger, NOW_MS, ask)
+        cast(Any, flakes).refresh("probe", SwarmConfig("probe", "/gone", 1, 0), store, ledger, NOW_MS, ask)
     return ledger.followup.call_count
 
 
