@@ -7,12 +7,13 @@ from typing import Any
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
+from scripts.feature_checks import seat_timer_moves
 from scripts.inbox.store import InboxStore
 from scripts.scheduler import cli, commands
 from scripts.scheduler.core import ABANDONED_S, Entry, Scheduler
 from scripts.scheduler.slots import InboxSlot
 from scripts.storage.errors import NotPermitted
-from scripts.swarm import seat_crons
+from scripts.swarm import fresh_proof, seat_crons
 from scripts.swarm.store import RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -221,3 +222,26 @@ def test_a_session_timer_stays_on_its_host_and_fires_there(world: World) -> None
     assert world.texts(SESSION) == []
     _pass(host, DUE)
     assert world.texts(SESSION) == [TEXT]
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
+@pytest.mark.parametrize("broken", ["", "stays", "folds"])
+def test_the_registered_check_fails_once_a_seat_timer_stays_or_folds(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    insert = getattr(seat_crons, "_insert")
+
+    def folding(row: dict[str, Any], kept: dict[str, Any]) -> None:
+        if not kept["entries"]:
+            insert(row, kept)
+
+    def staying(row: dict[str, Any]) -> str:
+        return ""
+
+    if broken == "stays":
+        monkeypatch.setattr(seat_crons, "_seat_slug", staying)
+    if broken == "folds":
+        monkeypatch.setattr(seat_crons, "_insert", folding)
+
+    assert fresh_proof.CHECKS["seat-timer-moves"] is seat_timer_moves.moved
+    assert seat_timer_moves.moved() is not bool(broken)
