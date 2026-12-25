@@ -23,7 +23,7 @@ SEAT = "expert-1@sw"
 STARTED = f"started detached expert launch 4321 in seat {SEAT}"
 _fixtures = (store, runtime, child)
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("expert-seat-launch-detached")]
+pytestmark = pytest.mark.unit
 
 
 def _registered() -> Any:
@@ -54,6 +54,7 @@ def _spawned(store: RedisStore, number: int = 1) -> str:
     return f"spawned expert {expert.name} on lineage expert-1 as its expert number {number}"
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_slow_expert_launch_does_not_hold_the_placement_lock(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -73,6 +74,7 @@ def test_a_slow_expert_launch_does_not_hold_the_placement_lock(
     assert [lane for lane, _, _ in runtime.spawned] == ["expert"]
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_pass_during_a_launch_starts_no_second_expert_and_the_next_one_reports_it_once(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -93,6 +95,7 @@ def test_a_pass_during_a_launch_starts_no_second_expert_and_the_next_one_reports
     assert len(runtime.spawned) == 1
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_failed_launch_is_reported_with_its_reason_by_the_next_pass_and_tried_again(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -111,6 +114,7 @@ def test_a_failed_launch_is_reported_with_its_reason_by_the_next_pass_and_tried_
     assert len(runtime.spawned) == 1
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_successor_launch_that_finds_no_room_waits_and_hands_its_transfer_back(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -132,6 +136,7 @@ def test_a_successor_launch_that_finds_no_room_waits_and_hands_its_transfer_back
     assert go(store, runtime, NOW + 3 * MINUTE) == [_spawned(store, 2)]
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_launch_that_outlives_its_reservation_gets_no_second_expert(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -149,6 +154,7 @@ def test_a_launch_that_outlives_its_reservation_gets_no_second_expert(
     assert (len(runtime.spawned), expert.state) == (1, "working")
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_ends(
     store: RedisStore, runtime: SlowRuntime, child: Child, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +169,7 @@ def test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_end
     assert popen.call_count == 2
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_an_expert_whose_lineage_stops_during_its_launch_is_ended_once_the_launch_is_over(
     store: RedisStore, runtime: SlowRuntime, child: Child
 ) -> None:
@@ -198,6 +205,7 @@ def _fill(store: RedisStore, runtime: SlowRuntime, monkeypatch: pytest.MonkeyPat
     runtime.full = True
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 @pytest.mark.parametrize(
     ("change", "line"),
     [
@@ -222,6 +230,7 @@ def test_a_child_places_nothing_when_its_launch_no_longer_fits(
     assert seat_launch.reserved(store, "sw") == set()
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_the_step_starts_no_launch_while_panic_holds(
     store: RedisStore, runtime: SlowRuntime, child: Child, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,6 +241,7 @@ def test_the_step_starts_no_launch_while_panic_holds(
     assert (child.started, seat_launch.reserved(store, "sw"), experts(store)) == ([], set(), [])
 
 
+@pytest.mark.feature("expert-seat-launch-detached")
 def test_the_expert_step_stays_placing_and_writes_the_launch_lines_of_its_lane() -> None:
     step = _registered()
     assert step.placing is True
