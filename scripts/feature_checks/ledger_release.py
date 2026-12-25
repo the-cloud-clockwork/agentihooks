@@ -8,7 +8,7 @@ import yaml
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 JOB = "ledger-equivalence"
 CALLED = "release-equivalence.yml"
-REPLAYS = {f"bash base/tests/swarm_ledger/equivalence.sh {part}" for part in ("plant", "store", "page")}
+REPLAYS = {f'bash "$GRADER/tests/swarm_ledger/equivalence.sh" {part}' for part in ("plant", "store", "page")}
 
 
 def _waits(job: dict[str, Any]) -> bool:

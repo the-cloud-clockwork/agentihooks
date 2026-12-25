@@ -56,6 +56,39 @@ A pull request or hotfix grade runs lab units only for the jobs the pull request
 
 A long lab wait is back pressure, never a red. Each tick pass reads the lab's capacity document. When its predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20), the Doctor raises its `lab-behind` verdict; no claim is held. A reading older than ten minutes raises nothing. Nobody retries or dispatches to catch up. [Lab wait and capacity](../ci-timing.md#lab-wait-and-capacity) shows how to read the wait.
 
+## Ledger comparison at promotion
+
+The gate run calls `release-equivalence.yml` as `ledger-equivalence`. When a file under `scripts/swarm_ledger`, under
+`tests/swarm_ledger` or the workflow itself changed since the released revision, it replays the same recorded requests
+and page steps on the released revision and on the graded head and compares the stored answers and the pages. Otherwise
+the job passes at once. `promotion-ready` and `promote` need its success, so a difference nobody declared holds the
+release. A push to `dev` never starts it and waits for nothing. The released revision's own copy of the check grades; the
+head's copy grades only while the released revision cannot read declared changes yet, and the run warns about it.
+
+### Declare a wanted ledger change
+
+Add one JSON file of your own to `scripts/swarm_ledger/expected_changes/`, named after the task, in the same landing as
+the change. The run counts every file the released revision lacks or holds with other content, so all wanted changes
+since the last release count together and nobody edits another author's file. It prints each reason.
+
+```json
+{
+  "reviewed_by": ["spec-reader"],
+  "added": [{"selector": "#sec-orders", "order": "Operator: show the open orders", "matches": 1}],
+  "stored": [{"path": "stored.owner", "order": "Operator: keep who made the ledger", "matches": 11}]
+}
+```
+
+| List | Names | Counts |
+|---|---|---|
+| `removed` | a CSS `selector`, or a `request` as `METHOD /path`, that only the released page has | the most the released page shows at once, or the requests it makes |
+| `added` | the same, that only the new page has | the same on the new page |
+| `stored` | the `path` of a stored answer that differs, list positions written as `[]`, such as `stored.tasks[].owner` or `response.body.owner` | the places that differ over the whole replay |
+
+A red run prints each undeclared path of the stored answers with its count, ready to copy. `reviewed_by`, `order` and an
+exact `matches` are required. A path names that one place, never what lies below it. When a later change alters what an
+unreleased file names, correct that file. A file that has been released has no effect and can be deleted.
+
 ## Hierarchy CPU proof at promotion
 
 The Tests workflow calls `Hierarchy CPU proof` as `hierarchy-cpu` on the gate's

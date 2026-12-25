@@ -47,6 +47,16 @@ jobs:
         with:
           path: base
           ref: ${{ steps.base.outputs.sha }}
+      - name: Pick the released grader
+        id: grader
+        if: steps.base.outputs.changed == 'true'
+        run: |
+          if [[ -f base/tests/swarm_ledger/expected_changes.py ]]; then
+            echo "GRADER=$PWD/base" >> "$GITHUB_ENV"
+          else
+            echo "::warning::The released revision cannot read declared changes yet; the head copy grades this run."
+            echo "GRADER=$PWD/head" >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-python@v5
         if: steps.base.outputs.changed == 'true'
         with:
@@ -65,17 +75,17 @@ jobs:
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
       - name: Plant a dropped checkbox update and a dropped chat recipient in copies of head
         if: steps.base.outputs.changed == 'true'
-        run: bash base/tests/swarm_ledger/equivalence.sh plant
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" plant
       - name: Compare the ledger storage of the released revision and head
         if: steps.base.outputs.changed == 'true'
-        run: bash base/tests/swarm_ledger/equivalence.sh store
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" store
       - name: Install the page replay browser
         if: steps.base.outputs.changed == 'true'
         timeout-minutes: 6
         uses: ./base/.github/actions/browser-cache
       - name: Compare the ledger pages of the released revision and head
         if: steps.base.outputs.changed == 'true'
-        run: bash base/tests/swarm_ledger/equivalence.sh page
+        run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" page
       - uses: ./head/.github/actions/retry-upload
         if: always() && steps.base.outputs.changed == 'true'
         with:
