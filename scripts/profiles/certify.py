@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NamedTuple, cast
@@ -32,7 +32,7 @@ HOOK_FILES = {
     "codex": ("hooks.json", "PreToolUse"),
     "copilot": (str(Path("hooks", "agentihooks.json")), "preToolUse"),
 }
-HOME_VARIABLES = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES))
+HOME_VARIABLES: dict[str, str] = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES))
 OURS = ("-m hooks", "agentihooks-hook.sh")
 INHERITED = ("AGENTIHOOKS_", "AH_", "CLAUDE", "CODEX_", "COPILOT_", "MCP_", "ALLOWED_TOOLS")
 PLANTED_KEY = "AKIA" + "Q7W3E8R2T6Y1U5P9"
@@ -181,7 +181,7 @@ def _free_port() -> int:
 
 
 @contextlib.contextmanager
-def serving(env: Mapping[str, str], log: Path) -> Iterator[tuple[int, int]]:
+def serving(env: Mapping[str, str], log: Path) -> Generator[tuple[int, int]]:
     """The shared MCP server of this checkout on a free port; yields the port and the process."""
     from scripts.mcp_daemon import port_open
 
