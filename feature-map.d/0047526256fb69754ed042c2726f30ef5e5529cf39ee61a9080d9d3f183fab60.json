@@ -8,6 +8,8 @@
     "tests/test_ci_release_equivalence.py::test_only_the_gate_run_compares_the_released_ledger_with_the_graded_head",
     "tests/test_ci_release_equivalence.py::test_only_a_successful_comparison_lets_the_release_out",
     "tests/test_ci_release_equivalence.py::test_the_comparison_starts_when_a_ledger_file_changed_since_the_release",
-    "tests/test_ci_release_equivalence.py::test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_change"
+    "tests/test_ci_release_equivalence.py::test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_change",
+    "tests/swarm/test_ledger_release_check.py::test_the_registered_check_sees_the_comparison_hold_the_release",
+    "tests/swarm/test_ledger_release_check.py::test_the_registered_check_answers_no_once_a_difference_could_pass"
   ]
 }
