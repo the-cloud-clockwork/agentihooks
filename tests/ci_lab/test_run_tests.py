@@ -32,7 +32,7 @@ NATIVE_HANG = """import ctypes
 import pytest
 
 
-@pytest.mark.timeout(1)
+@pytest.mark.timeout(4)
 def test_hung():
     mutex = ctypes.create_string_buffer(64)
     lock = ctypes.CDLL(None).pthread_mutex_lock
@@ -48,7 +48,7 @@ def helper_that_holds():
     threading.Event().wait()
 
 
-@pytest.mark.timeout(1)
+@pytest.mark.timeout(4)
 def test_hung():
     threading.Thread(target=helper_that_holds, daemon=True).start()
     threading.Event().wait()
@@ -60,7 +60,7 @@ import pytest
 from scripts.plant import two
 
 
-@pytest.mark.parametrize("number", range(12))
+@pytest.mark.parametrize("number", range(20))
 def test_other(number):
     time.sleep(0.5)
     assert two() == 2
@@ -418,13 +418,13 @@ def test_a_hung_test_ends_at_its_limit_with_its_name_and_stacks(
 ) -> None:
     test = "tests/test_plant.py::test_hung"
     tree = _tree(tmp_path / "tree", {"tests/test_plant.py": source})
-    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), timeout=20)
+    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), timeout=25)
 
     verdict = run_tests.run((test,), tree, VENV, 1, lab)
 
     log = verdict.log.read_text()
     assert (verdict.outcome, verdict.attempts, set(verdict.durations)) == ("failed", 2, {test}), log
-    assert f"Timeout: {test} ran past its 1 second limit" in log
+    assert f"Timeout: {test} ran past its 4 second limit" in log
     assert [stack for stack in stacks if stack not in log] == [], log
 
 
@@ -442,7 +442,7 @@ def test_a_slow_test_inside_its_own_limit_is_not_ended(tmp_path: Path) -> None:
 @pytest.mark.feature("lab-ends-a-native-hang")
 def test_the_other_worker_keeps_its_tests_and_coverage_when_a_hung_one_is_replaced(tmp_path: Path) -> None:
     hung = "tests/test_plant.py::test_hung"
-    others = [f"tests/test_others.py::test_other[{number}]" for number in range(12)]
+    others = [f"tests/test_others.py::test_other[{number}]" for number in range(20)]
     files = {
         "tests/test_plant.py": NATIVE_HANG,
         "tests/test_others.py": OTHERS,
@@ -455,7 +455,7 @@ def test_the_other_worker_keeps_its_tests_and_coverage_when_a_hung_one_is_replac
 
     log = verdict.log.read_text()
     assert (verdict.outcome, verdict.broad) == ("failed", False), log
-    assert "1 failed, 12 passed" in log, log
+    assert "1 failed, 20 passed" in log, log
     data = coverage.CoverageData(str(verdict.coverage))
     data.read()
     assert set(others) <= {context.split("|")[0] for context in data.measured_contexts()}
