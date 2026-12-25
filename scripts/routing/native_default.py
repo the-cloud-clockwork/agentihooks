@@ -100,6 +100,19 @@ def _binding(agent: str, source: Path, home: Path, environ: Mapping[str, str]) -
         binding.request(Path(report), profile, agent, home)
 
 
+def _state(source: Path, target: Path) -> None:
+    """Write the marks of ``source`` that Claude's setup was done and which folders are trusted, never its account, a
+    key or a server; a configuration folder that holds its own state keeps it."""
+    from scripts.profiles import render
+
+    if target.exists():
+        return
+    marks = render._seed(source)  # pyright: ignore[reportPrivateUsage]
+    marks.pop("oauthAccount", None)
+    target.touch(0o600)
+    target.write_text(json.dumps(marks))
+
+
 def prepare(agent: str, environ: Mapping[str, str]) -> dict[str, str]:
     variable, credential = {"claude": ("CLAUDE_CONFIG_DIR", ".credentials.json"), "codex": ("CODEX_HOME", "auth.json")}[
         agent
@@ -117,6 +130,8 @@ def prepare(agent: str, environ: Mapping[str, str]) -> dict[str, str]:
     _configuration(source, home)
     if agent == "codex":
         _codex_trust(source, home)
+    if agent == "claude":
+        _state(ordinary.with_name(".claude.json"), home / ".claude.json")
     shutil.copy2(login, home / credential)
     (home / credential).chmod(0o600)
     _binding(agent, source, home, environ)
