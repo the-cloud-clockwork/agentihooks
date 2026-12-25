@@ -16,8 +16,6 @@ SERVICE = "ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev"
 WORKER = "ghcr.io/the-cloud-clockwork/agentihooks-worker:dev"
 Done = subprocess.CompletedProcess[bytes]
 
-pytestmark = pytest.mark.feature("service-pod-code-compare")
-
 
 def _carries(content: bytes) -> Done:
     return Done([], 0, f"{hashlib.sha256(content).hexdigest()}  {INSTALLED}\n".encode(), b"")
@@ -75,6 +73,7 @@ def cluster(monkeypatch: pytest.MonkeyPatch) -> Start:
     return start
 
 
+@pytest.mark.feature("service-pod-code-compare")
 def test_every_service_that_carries_the_file_as_of_the_commit_passes(
     cluster: Start, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -90,6 +89,7 @@ def test_every_service_that_carries_the_file_as_of_the_commit_passes(
 
 
 @pytest.mark.parametrize("answer,state", [(_carries(b"older\n"), "differs"), (ABSENT, "absent")])
+@pytest.mark.feature("service-pod-code-compare")
 def test_a_service_without_that_file_content_fails_even_beside_an_unread_one(
     cluster: Start, capsys: pytest.CaptureFixture[str], answer: Done, state: str
 ) -> None:
@@ -102,6 +102,7 @@ def test_a_service_without_that_file_content_fails_even_beside_an_unread_one(
 @pytest.mark.parametrize(
     "answer", [REFUSED, NO_PROGRAM, Done([], 0, b"", b""), subprocess.TimeoutExpired("kubectl", 1), OSError("gone")]
 )
+@pytest.mark.feature("service-pod-code-compare")
 def test_a_failed_read_is_never_a_verdict_on_the_file(
     cluster: Start, capsys: pytest.CaptureFixture[str], answer: Done | Exception
 ) -> None:
@@ -113,6 +114,7 @@ def test_a_failed_read_is_never_a_verdict_on_the_file(
     assert second == "same  hub/hub"
 
 
+@pytest.mark.feature("service-pod-code-compare")
 def test_each_container_of_our_images_is_read_by_name_and_no_other(
     cluster: Start, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -126,6 +128,7 @@ def test_each_container_of_our_images_is_read_by_name_and_no_other(
     assert len(made.read()) == 2
 
 
+@pytest.mark.feature("service-pod-code-compare")
 def test_one_pod_of_another_namespace_can_be_named(cluster: Start, capsys: pytest.CaptureFixture[str]) -> None:
     made = cluster(api={"api": (SERVICE, _carries(WANTED))}, hub={"hub": (SERVICE, _carries(b"older\n"))})
 
@@ -134,6 +137,7 @@ def test_one_pod_of_another_namespace_can_be_named(cluster: Start, capsys: pytes
     assert all(command[command.index("-n") + 1] == "agentihooks" for command in made.calls if command[0] == "kubectl")
 
 
+@pytest.mark.feature("service-pod-code-compare")
 def test_nothing_read_is_not_a_pass(cluster: Start, capsys: pytest.CaptureFixture[str]) -> None:
     cluster(nats={"nats": ("nats:2.12-alpine", ABSENT)})
 
@@ -142,6 +146,7 @@ def test_nothing_read_is_not_a_pass(cluster: Start, capsys: pytest.CaptureFixtur
 
 
 @pytest.mark.parametrize("failing", ["blob", "listed"])
+@pytest.mark.feature("service-pod-code-compare")
 def test_an_unknown_commit_or_an_unreachable_cluster_reads_no_pod(
     cluster: Start, capsys: pytest.CaptureFixture[str], failing: str
 ) -> None:
@@ -166,6 +171,7 @@ def test_an_unknown_commit_or_an_unreachable_cluster_reads_no_pod(
         [FILE],
     ],
 )
+@pytest.mark.feature("service-pod-code-compare")
 def test_unsafe_input_is_refused_before_any_call(cluster: Start, argv: list[str]) -> None:
     made = cluster(api={"api": (SERVICE, _carries(WANTED))})
 
@@ -175,6 +181,7 @@ def test_unsafe_input_is_refused_before_any_call(cluster: Start, argv: list[str]
     assert made.calls == []
 
 
+@pytest.mark.feature("service-pod-code-compare")
 def test_the_command_is_registered_and_the_guard_lets_it_through() -> None:
     assert delegated_cli(["pod-code"]) is pod_code.main
     assert check_kubectl_mutation_command(f"agentihooks pod-code {FILE} --commit abc1234") is None
