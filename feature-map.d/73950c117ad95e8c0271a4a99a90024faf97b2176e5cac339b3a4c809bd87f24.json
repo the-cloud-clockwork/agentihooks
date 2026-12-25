@@ -5,6 +5,7 @@
   "behaviour": "No shipped profile names a connector, so no session gets connector text unless a user's own profile asks for it.",
   "seam": "the profile.yml files under profiles",
   "tests": [
+    "tests/connectors/test_by_home_check.py::test_the_registered_check_holds_and_fails_on_each_planted_fault",
     "tests/connectors/test_profile_key.py::test_no_shipped_profile_names_a_connector"
   ]
 }
