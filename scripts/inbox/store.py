@@ -193,7 +193,7 @@ class InboxStore:
     def key(self, *parts: str) -> str:
         return ":".join((self.prefix, *parts))
 
-    def home(self, address):
+    def home(self, address: str) -> str:
         """The hive member whose keys hold address's inbox: the member that runs it or its seat's occupant."""
         from scripts.hive import scope
 
