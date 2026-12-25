@@ -14,6 +14,8 @@
     "tests/test_docs_hook_modules.py::test_every_hook_module_and_condition_stands_once_with_a_mark",
     "tests/test_removed_hook_text_check.py::test_the_registered_check_passes_on_hooks_without_the_removed_text",
     "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_a_removed_text",
+    "tests/test_removed_hook_text_check.py::test_the_session_reaches_what_made_each_deleted_module_speak",
+    "tests/test_removed_hook_text_check.py::test_the_session_starts_no_cleanup_sweep_of_the_machine",
     "tests/test_removed_hook_text_check.py::test_the_registered_check_fails_once_a_session_is_told_nothing"
   ]
 }

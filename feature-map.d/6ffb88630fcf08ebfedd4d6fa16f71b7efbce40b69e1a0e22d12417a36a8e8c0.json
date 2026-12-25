@@ -2,7 +2,7 @@
   "id": "lab-stats-shared-between-workers",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-stats-shared-store",
-  "behaviour": "A CI lab worker that lacks a mutation statistics record takes it from the lab's object store when another worker made it for the same content of the test file and all it reaches, and stores each record it made itself; a store or scheduler that refuses, does not answer or holds a broken object costs a trace and never changes a unit's outcome.",
+  "behaviour": "A CI lab worker that lacks a mutation statistics record takes it from the lab's object store when another worker made it for the same content of the test file and all it reaches, and stores each record it made itself; a store or scheduler that refuses, does not answer or holds a broken object costs a trace and never changes a unit's outcome. The fresh session check lab-shared-stats plays this with the installed worker and lease API.",
   "seam": "executors.mutation of workers with their own trees and folders over one lease API and one HTTP object store, with the real mutation runner",
   "tests": [
     "tests/ci_lab/test_shared_stats.py::test_a_second_worker_traces_nothing_the_first_one_recorded",
@@ -16,6 +16,7 @@
     "tests/ci_lab/test_shared_stats.py::test_no_store_call_starts_once_the_time_is_over",
     "tests/ci_lab/test_shared_stats.py::test_the_lease_api_signs_record_urls_only_for_the_holder_of_a_mutation_unit",
     "tests/ci_lab/test_store.py::test_uploads_mint_a_get_and_a_put_url_for_a_shared_stats_record",
-    "tests/ci_lab/test_shared_stats.py::test_a_runner_that_cannot_name_its_records_costs_a_trace_and_no_verdict"
+    "tests/ci_lab/test_shared_stats.py::test_a_runner_that_cannot_name_its_records_costs_a_trace_and_no_verdict",
+    "tests/ci_lab/test_shared_stats.py::test_the_registered_check_fails_once_the_workers_do_not_share"
   ]
 }

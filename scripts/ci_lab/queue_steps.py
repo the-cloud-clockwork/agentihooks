@@ -1,11 +1,10 @@
-"""The lab queue's scripts once more, as steps on NATS records.
+"""The changes of the lab queue, as steps on NATS records.
 
-Each body does what the script of its name in scripts.ci_lab.queue does, with the same keys, arguments and answer. It
-may run more than once, so it changes nothing but the records."""
+Each body gets an object with the redis-py command names. It may run more than once, so it changes nothing but the
+records."""
 
 import json
-from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any
@@ -31,8 +30,6 @@ __all__ = [
     "enqueue",
     "extend",
     "finish",
-    "in_turn",
-    "on_records",
     "prune",
     "reap",
     "retire",
@@ -47,31 +44,16 @@ FRONT = BAND // 4
 QUEUE = CLASSES.index("queue")
 
 
-def on_records(client: Any) -> bool:
-    """Whether the lab's keys are NATS records now; a plain Redis client knows of none."""
-    asked = getattr(client, "on_records", None)
-    return asked is not None and asked()
-
-
-@contextmanager
-def in_turn(client: Any, turn: Lock) -> Generator[None, None, None]:
-    """One write of the queue at a time while its keys are records, where two at once refuse each other. The scheduler
-    is the queue's only writer. Redis takes them in turn by itself. The count of a finished job stays out of the
-    turn: it changes one record, which no worker writes once the job finished."""
-    if not on_records(client):
-        yield
-        return
-    with turn:
-        yield
-
-
 @dataclass(frozen=True)
 class Change:
-    """One atomic change of the queue: its script on Redis, its body on records. client may be a pipeline, which is
-    executed in turn by whoever opened it. ahead names keys the body will read, so records are read together."""
+    """One atomic change of the queue. client may be a pipeline, which is executed in turn by whoever opened it. ahead
+    names keys the body will read, so records are read together.
+
+    The queue's writes take turns, since two at once refuse each other and the scheduler is the queue's only writer. The
+    count of a finished job has a turn of its own: it changes one record, which no worker writes once the job
+    finished."""
 
     client: Any
-    text: str
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
     turn: Lock = field(default_factory=Lock)
 
@@ -79,10 +61,10 @@ class Change:
         def body(redis: "Commands") -> int | str:
             return self.body(redis, keys, args)
 
-        script = Script(self.text, (*keys, *ahead), tuple(args))
+        script = Script("", (*keys, *ahead), tuple(args))
         if client is not None:
             return step(client, body, script)
-        with in_turn(self.client, self.turn):
+        with self.turn:
             return step(self.client, body, script)
 
 

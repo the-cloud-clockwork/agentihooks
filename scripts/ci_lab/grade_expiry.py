@@ -1,7 +1,7 @@
 """The expiry of closed lab grades: a grade hash expires `CLOSED_S` after its grade closes or leaves the live set.
 
 `Backfill` gives that expiry once to the grade hashes closed before it existed: the evidence head markers name the
-closed runs, since the lab's Redis user may not scan, and `DONE` records that the backfill finished.
+closed runs, so no key is scanned, and `DONE` records that the backfill finished.
 """
 
 import json

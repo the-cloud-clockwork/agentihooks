@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_steps_nats.py::test_one_job_goes_through_every_change_of_the_queue[redis]": {
+    "reader": "Standards reader",
+    "reason": "The CI lab keeps its queue in NATS records only and loads no Redis client; the records case of each test stays."
+  }
+}

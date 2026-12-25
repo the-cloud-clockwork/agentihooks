@@ -5,8 +5,8 @@ table's rows under their event ids, never waits on ClickHouse, and drops a new e
 wait. `flush`, which the scheduler runs every `FLUSH_S` seconds on its own thread, posts a table's create and widen
 statements until both succeed once, then its waiting rows as JSONEachRow inserts of at most `metrics_outbox.BATCH`
 rows, and keeps the rows of a refused post for the next flush. An error a flush raises is logged with its traceback
-before it ends that thread. Rows still waiting when the process ends are lost; Redis and the object store keep every
-shadow row.
+before it ends that thread. Rows still waiting when the process ends are lost; the lab's records and the object
+store keep every shadow row.
 """
 
 import json

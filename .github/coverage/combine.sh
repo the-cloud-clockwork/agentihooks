@@ -8,17 +8,20 @@ fi
 shards="$2"
 
 reports=()
+missing=0
 config="$(dirname "$0")/coverage.ini"
 for ((shard=1; shard<=shards; shard++)); do
     report=".coverage-shards/coverage-3.12-$shard/.coverage"
     if [[ ! -s "$report" ]]; then
         echo "::error::Missing coverage for shard $shard"
-        exit 1
+        missing=1
+        continue
     fi
     reports+=("$report")
     reused=".coverage-shards/coverage-3.12-$shard/reused-coverage/.coverage"
     if [[ -s "$reused" ]]; then reports+=("$reused"); fi
 done
+if (( missing )); then exit 5; fi
 for carried in .coverage-shards/branch-*/*/.coverage*; do
     if [[ -s "$carried" ]]; then reports+=("$carried"); fi
 done

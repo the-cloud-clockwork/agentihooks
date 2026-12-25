@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
   "behaviour": "While a pull request head that is no plant waits out its quiet window and its class is not paused, each scheduler pass asks ahead for its test merge through a port that reads nothing. The background resolver starts a resolution for a head that has none, leaves one that waits for a thread, runs or found a merge alone, and starts again when the finished one found no merge or failed. The read at the end of the window returns the answer that waited, also past its fresh window, so the head starts on the first pass after its window with no hold. A head with no pull request, a plant, a hotfix head and a head of a paused class are asked nothing, and the merges port is never read while a head is quiet.",
-  "seam": "scripts.ci_lab.merges.Background.ask over a resolver the test holds and releases; scripts.ci_lab.scheduler.Scheduler.tick over a fake Redis with a mock ask ahead port, and with a real Background behind the merges port and the ask ahead port; and scripts.ci_lab.scheduler.build wiring the ask ahead port to the ask of the Background it reads merges through",
+  "seam": "scripts.ci_lab.merges.Background.ask over a resolver the test holds and releases; scripts.ci_lab.scheduler.Scheduler.tick over a store double with a mock ask ahead port, and with a real Background behind the merges port and the ask ahead port; and scripts.ci_lab.scheduler.build wiring the ask ahead port to the ask of the Background it reads merges through",
   "rules": [
     "lab-release-skips-a-quiet-head-unasked"
   ],

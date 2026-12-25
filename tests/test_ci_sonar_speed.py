@@ -630,6 +630,75 @@ def test_a_failed_background_merge_fails_the_wait(tmp_path):
     assert "Missing coverage for shard 3" in waited.stdout
 
 
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_a_merge_failure_that_names_no_shard_never_reaches_the_scan(tmp_path: Path) -> None:
+    tree, temp, bin_dir = _merge_tree(tmp_path, 'echo "::error::The page captures are broken"\nexit 5\n')
+    waited = _wait_merge(tree, temp, bin_dir, _start_merge(tree, temp, bin_dir))
+    assert waited.returncode == 5
+
+
+_FINAL = "Require every shard's coverage"
+_LOST = ["::error::Missing coverage for shard 5", "::error::Missing coverage for shard 9"]
+
+
+def _steps_without_coverage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: str
+) -> dict[str, subprocess.CompletedProcess[str]]:
+    tree, temp, bin_dir = _merge_tree(tmp_path, (_ROOT / ".github/coverage/combine.sh").read_text())
+    for shard in range(1, 21):
+        if shard not in (5, 9):
+            folder = tree / f".coverage-shards/coverage-3.12-{shard}"
+            folder.mkdir(parents=True)
+            (folder / ".coverage").write_text("held")
+    exported = temp / "env"
+    exported.touch()
+    monkeypatch.setenv("GITHUB_ENV", str(exported))
+    done = {"wait": _wait_merge(tree, temp, bin_dir, _start_merge(tree, temp, bin_dir))}
+    for line in exported.read_text().splitlines():
+        monkeypatch.setenv(*line.split("=", 1))
+    for name in ("scan", "gate"):
+        (tmp_path / name).mkdir()
+    done["scan"], _, _ = _scan(tmp_path / "scan", cached=True)
+    done["gate"], _ = _gate(tmp_path / "gate", ["SUCCESS"], gate=gate, hotspots={"hotspots": [_HOTSPOT]})
+    done["final"] = _run(_step(_FINAL), tree, bin_dir, RUNNER_TEMP=str(temp))
+    return done
+
+
+_HOTSPOT = {"component": "agentihooks:hooks/a.py", "line": 7, "ruleKey": "python:S5852", "message": "Slow pattern"}
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+@pytest.mark.parametrize("gate", ["OK", "ERROR"])
+def test_missing_coverage_still_grades_security_and_ends_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, gate: str
+) -> None:
+    done = _steps_without_coverage(tmp_path, monkeypatch, gate)
+    assert done["wait"].returncode == 0, done["wait"].stdout + done["wait"].stderr
+    assert done["scan"].returncode == 0, done["scan"].stdout + done["scan"].stderr
+    assert "-Dsonar.coverage.exclusions=**/*" in (tmp_path / "scan/scan").read_text().split()
+    assert (done["gate"].returncode == 0) == (gate == "OK")
+    assert ("hooks/a.py:7 python:S5852 Slow pattern" in done["gate"].stdout) == (gate == "ERROR")
+    assert (tmp_path / "gate/output").read_text() == ""
+    assert done["final"].returncode == 1
+    assert [line for line in done["final"].stdout.splitlines() if line.startswith("::error::")] == _LOST
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_a_scan_with_every_shard_keeps_grading_coverage(tmp_path: Path) -> None:
+    result, _, _ = _scan(tmp_path, cached=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "sonar.coverage.exclusions" not in (tmp_path / "scan").read_text()
+
+
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_the_missing_coverage_verdict_follows_the_security_conditions() -> None:
+    names = [step.get("name") for step in _sonar()["steps"]]
+    final = _step(_FINAL)
+    assert names.index("Hold the Delivery L2 conditions") < names.index(_FINAL)
+    assert final["if"] == "always() && env.SONAR_COVERAGE_MISSING == 'true'"
+    assert "continue-on-error" not in final
+
+
 @pytest.mark.parametrize("pid", ["", "999999999"], ids=["merge-never-started", "merge-died"])
 def test_a_merge_that_leaves_no_status_fails_the_wait_at_once(tmp_path, pid):
     tree, temp, bin_dir = _merge_tree(tmp_path, "")

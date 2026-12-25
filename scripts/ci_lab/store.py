@@ -1,4 +1,4 @@
-"""The lab verdict store: a write once Redis index over the content addressed report and log objects."""
+"""The lab verdict store: a write once index over the content addressed report and log objects."""
 
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -18,7 +18,7 @@ __all__ = [
     "UNFILED",
     "Index",
     "Read",
-    "RedisIndex",
+    "RecordsIndex",
     "Store",
     "Verdict",
 ]
@@ -71,8 +71,8 @@ class Index(Protocol):
         ...
 
 
-class RedisIndex:
-    """The verdict index in the lab's Redis, read one entry per call."""
+class RecordsIndex:
+    """The verdict index in the lab's records, read one entry per call."""
 
     def __init__(self, client: Any) -> None:
         self.client = client
@@ -89,13 +89,13 @@ class RedisIndex:
 
 
 class Store:
-    """Verdicts by unit key: a write once Redis index over the report and log objects it rebuilds from. An entry of an
+    """Verdicts by unit key: a write once index over the report and log objects it rebuilds from. An entry of an
     `EXPIRING` kind lives `EXPIRY_S` from its write, which no read renews; an entry of any other kind never expires."""
 
     def __init__(self, client: Any, objects: Objects, index: Index | None = None) -> None:
         self.client = client
         self.objects = objects
-        self.index = index or RedisIndex(client)
+        self.index = index or RecordsIndex(client)
 
     def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
         """Return the stored verdict, or None for an unknown key, a disabled kind or a bypassed negative verdict."""

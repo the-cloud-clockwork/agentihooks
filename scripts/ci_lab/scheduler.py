@@ -212,7 +212,6 @@ INTAKE_SECONDS = 10
 QUIET_MS = 30_000
 STARTS_PER_PASS = 8
 LOOKED_AT_PER_PASS = 24
-DRAINED_PER_PASS = 500
 REWRITTEN = 900
 UNANSWERED_FETCHES = 10
 UNMERGED_TRIES = 4
@@ -588,7 +587,7 @@ class State:
 
 
 def stored_grade(client: Any, key: str) -> StoredGrade | None:
-    """Return the grade stored at key as Redis holds it: its hash fields, a JSON string written whole, which answers
+    """Return the grade stored at key as the store holds it: its hash fields, a JSON string written whole, which answers
     HGETALL with a wrong type error and is read with GET, or None for no grade; any other error is raised."""
     from scripts.storage.errors import StoreRefused
 
@@ -932,7 +931,7 @@ class Unmerged(ValueError):
 
 
 class Scheduler:
-    """The lab's grading over its Redis state, verdict store, object store and ports."""
+    """The lab's grading over its store state, verdict store, object store and ports."""
 
     _swept = False
 
@@ -947,8 +946,6 @@ class Scheduler:
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
         self._quiets: dict[str, _Quiet] = {}
-        self._undrained: list[str] = []
-        self._drained = False
         self._expiry = grade_expiry.Backfill(client, objects, GRADES, LIVE)
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self._reconciliation = reconciliation.Reconciliation()
@@ -957,9 +954,10 @@ class Scheduler:
 
     def tick(self, now_ms: int) -> list[str]:
         """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, drain a batch
-        of the old global done set, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the budget admits, then
-        advance every live grade, counting each finished job in the most urgent tier of the live grades holding it."""
+        merge group grades whose merge group was ejected, intake, release quiet lanes, reap expired leases, give a
+        batch of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units
+        the budget admits, then advance every live grade, counting each finished job in the most urgent tier
+        of the live grades holding it."""
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
@@ -971,7 +969,6 @@ class Scheduler:
             *self._release(now_ms),
             *merged_retirement.retire(retirement),
             *self._reap(now_ms),
-            *self._drain(),
             *self._expiry.step(),
         ]
         self._survey()
@@ -1844,22 +1841,6 @@ class Scheduler:
                 release(self.queue, self.ports.pods, job.worker)
         return actions
 
-    def _drain(self) -> list[str]:
-        """Give the jobs the old global done set names the retention, at most DRAINED_PER_PASS a pass, until a read
-        finds it empty; the set is read whole once its last read is drained, since the lab's Redis user may not pop
-        or scan a set, and is never read again in this process once it reads empty."""
-        if self._drained:
-            return []
-        if not self._undrained:
-            self._undrained = self.queue.undrained()
-        batch = self._undrained[-DRAINED_PER_PASS:]
-        del self._undrained[-DRAINED_PER_PASS:]
-        if not batch:
-            self._drained = True
-            return []
-        settled = self.queue.drain(batch, self.settings.retention_ms)
-        return [f"drained {len(batch)} jobs of the old done set, {settled} settled, {len(self._undrained)} left"]
-
     def _admit(self, now_ms: int) -> list[str]:
         actions: list[str] = []
         held = sorted((quiet.tier, run) for run, quiet in self._quiets.items() if quiet.held)
@@ -2240,7 +2221,7 @@ def note_outside(objects: Objects, repo: str, commit: str, tests: Sequence[str],
 
 def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
     """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
-    job's lease reads it there and no Redis record holds it; return how many this call wrote."""
+    job's lease reads it there and no store record holds it; return how many this call wrote."""
     return sum(
         objects.write_once(unit_path(unit.kind, unit.key, "manifest"), unit.manifest.encode())
         for unit in units
@@ -2733,7 +2714,7 @@ class MirrorExpander:
 
 class _Unshipped(metrics.Sink):
     """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
-    table rows are dropped while each shadow row still lands in Redis and the object store."""
+    table rows are dropped while each shadow row still lands in the lab's records and the object store."""
 
     def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
         """Drop the rows."""
@@ -2755,7 +2736,7 @@ def _shadow_observer(
     scheduler: Scheduler, sources: shadow.Sources, repository: str, sink: metrics.Sink
 ) -> Callable[[Mapping[str, Any]], None]:
     """Return the observer that folds each completed check of the repository into a shadow recorder on the
-    scheduler's Redis, objects and registry, writing its lab_shadow rows to sink; a check of another repository is
+    scheduler's records, objects and registry, writing its lab_shadow rows to sink; a check of another repository is
     left unrecorded."""
     recorder = shadow.Shadow(scheduler.client, scheduler.objects, sink, scheduler.registry, sources)
     compared = _slug(repository).removesuffix(".git")
@@ -2835,8 +2816,8 @@ def serve(
     grace_s: float = redis_grace.DEFAULT_GRACE_S,
 ) -> int:
     """Run passes every interval, forever when passes is zero, ticking the relay after each pass and printing each
-    action of both; a Redis or verdict index error ends only its pass, which prints one line naming the pass and the
-    error, and the next pass runs on schedule. Once Redis errors have failed every pass for grace_s seconds, print one
+    action of both; a store or verdict index error ends only its pass, which prints one line naming the pass and the
+    error, and the next pass runs on schedule. Once store errors have failed every pass for grace_s seconds, print one
     line naming that window and return 1; return 0 when the passes run out."""
     from scripts.storage.errors import StoreError
 
@@ -2851,7 +2832,7 @@ def serve(
             outage.ended()
         except StoreError as error:
             if not outage.tolerated():
-                print(f"exiting past the {grace_s:g}s Redis grace window: {type(error).__name__}: {error}", flush=True)
+                print(f"exiting past the {grace_s:g}s store grace window: {type(error).__name__}: {error}", flush=True)
                 return 1
             print(f"pass {done + 1} skipped on {type(error).__name__}: {error}", flush=True)
         except verdict_bus.VerdictsUnreachable as error:

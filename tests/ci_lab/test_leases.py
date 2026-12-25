@@ -1,7 +1,9 @@
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -31,16 +33,16 @@ class Clock:
 
 
 @pytest.fixture
-def server():
-    import fakeredis
+def server() -> Any:
+    from tests.store_double import StoreServer
 
-    return fakeredis.FakeServer()
+    return StoreServer()
 
 
-def client(server):
-    import fakeredis
+def client(server: Any) -> Any:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
+    return StoreDouble(server)
 
 
 @pytest.fixture
@@ -72,27 +74,29 @@ def gate(name: str) -> Unit:
     return Unit(kind="static", key=name.replace("/", "-"), members=(name,))
 
 
-def lease_reads(jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    reads: list[list[str]] = []
-    read = jobs.leased
+def solo_reads(lab: leases.Leases, monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """What the lab answers each time it reads whether a worker holds a solo unit."""
+    reads: list[bool] = []
+    read = lab._holds_solo  # pyright: ignore[reportPrivateUsage]
 
-    def counted() -> list[str]:
-        reads.append(read())
+    def counted(worker: str) -> bool:
+        reads.append(read(worker))
         return reads[-1]
 
-    monkeypatch.setattr(jobs, "leased", counted)
+    monkeypatch.setattr(lab, "_holds_solo", counted)
     return reads
 
 
-def page_reads(jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
-    pages: list[dict[str, object]] = []
-    read = jobs.client.zrangebyscore
+def page_reads(jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """How many pending jobs each read of the walk asks for."""
+    pages: list[int] = []
+    read = jobs.jobs
 
-    def counted(*arguments: object, **options: object) -> object:
-        pages.append(options)
-        return read(*arguments, **options)
+    def counted(names: Sequence[str]) -> Iterator[queue.Job | None]:
+        pages.append(len(names))
+        return read(names)
 
-    monkeypatch.setattr(jobs.client, "zrangebyscore", counted)
+    monkeypatch.setattr(jobs, "jobs", counted)
     return pages
 
 
@@ -149,18 +153,11 @@ def test_lease_stops_at_free_slots(jobs: queue.Queue, lab: leases.Leases) -> Non
 def test_lease_stops_reading_once_slots_run_out(
     jobs: queue.Queue, lab: leases.Leases, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    jobs.enqueue([unit("a"), unit("b"), unit("c"), unit("d")], "h1", {})
-    reads: list[str] = []
-    read = jobs.job
-
-    def counted(job: str) -> queue.Job | None:
-        reads.append(job)
-        return read(job)
-
-    monkeypatch.setattr(jobs, "job", counted)
+    jobs.enqueue([unit(f"{number:03}") for number in range(queue.PAGE + 1)], "h1", {})
+    pages = page_reads(jobs, monkeypatch)
 
     assert len(lab.lease("w1", 2, frozenset(), 0)) == 2
-    assert reads == ["h1:test:a", "h1:test:b"]
+    assert pages == [queue.PAGE]
 
 
 @pytest.mark.feature("lab-lease-class-order")
@@ -180,13 +177,8 @@ def test_a_lease_poll_reads_one_page_of_a_long_pending_order(
     jobs.enqueue([unit(f"{number:03}") for number in range(queue.PAGE * 2 + 1)], "h1", {}, rank=1)
     pages = page_reads(jobs, monkeypatch)
 
-    def whole(*arguments: object, **options: object) -> object:
-        raise AssertionError("a lease poll read the whole pending set")
-
-    monkeypatch.setattr(jobs.client, "zrange", whole)
-
     assert [grant.job for grant in lab.lease("w1", 2, frozenset(), 0)] == ["h1:test:000", "h1:test:001"]
-    assert [page["num"] for page in pages] == [queue.PAGE]
+    assert pages == [queue.PAGE]
 
 
 @pytest.mark.feature("lab-lease-class-order")
@@ -257,13 +249,17 @@ def test_a_positive_wait_bounds_selection_and_returns_claimed_grants(
     pending = [unit(f"{number:03}") for number in range(64)]
     needs = {item.key: queue.Requirement(slots=3) for item in pending} if selection == "unsuitable" else {}
     jobs.enqueue(pending, "h1", needs, rank=1)
-    read = jobs.job
+    waiting = jobs.waiting
     claim = jobs.claim
     claimed = False
 
-    def reading(job: str) -> queue.Job | None:
+    def reading(read: Callable[[], queue.Job | None]) -> queue.Job | None:
         clock.now += 10
-        return read(job)
+        return read()
+
+    def walking() -> Iterator[tuple[str, Callable[[], queue.Job | None]]]:
+        for job_id, read in waiting():
+            yield job_id, partial(reading, read)
 
     def claiming(job: queue.Job, worker: str, token: str, expires_ms: int, leased_ms: int, memory_bytes: int) -> bool:
         nonlocal claimed
@@ -273,7 +269,7 @@ def test_a_positive_wait_bounds_selection_and_returns_claimed_grants(
         claimed = claimed or result
         return result
 
-    monkeypatch.setattr(jobs, "job", reading)
+    monkeypatch.setattr(jobs, "waiting", walking)
     monkeypatch.setattr(jobs, "claim", claiming)
     grants = lab.lease("w1", 2, frozenset(), 25)
 
@@ -289,24 +285,26 @@ def test_expiry_between_candidate_operations_preserves_an_earlier_grant(
 ) -> None:
     pending = [unit(f"{number:03}") for number in range(2)]
     jobs.enqueue(pending, "h1", {}, rank=1)
-    ordered = jobs.ordered
-    read = jobs.job
+    waiting = jobs.waiting
     manifest = lab.manifests
     deadline = clock.now + wait_ms
     reads: list[str] = []
     manifests: list[str] = []
 
-    def ordering() -> Iterator[str]:
-        for number, job_id in enumerate(ordered()):
+    def walking() -> Iterator[tuple[str, Callable[[], queue.Job | None]]]:
+        for number, (job_id, read) in enumerate(waiting()):
             if number == 1 and phase == "ordered":
                 clock.now = deadline
-            yield job_id
 
-    def reading(job_id: str) -> queue.Job | None:
-        reads.append(job_id)
-        if job_id == "h1:test:001" and phase == "job":
-            clock.now = deadline
-        return read(job_id)
+            def reading(
+                job_id: str = job_id, read: Callable[[], queue.Job | None] = read, late: bool = number == 1
+            ) -> queue.Job | None:
+                reads.append(job_id)
+                if late and phase == "job":
+                    clock.now = deadline
+                return read()
+
+            yield job_id, reading
 
     def loading(item: Unit) -> str:
         manifests.append(item.key)
@@ -314,8 +312,7 @@ def test_expiry_between_candidate_operations_preserves_an_earlier_grant(
             clock.now = deadline
         return manifest(item)
 
-    monkeypatch.setattr(jobs, "ordered", ordering)
-    monkeypatch.setattr(jobs, "job", reading)
+    monkeypatch.setattr(jobs, "waiting", walking)
     lab.manifests = loading
     grants = lab.lease("w1", 2, frozenset(), wait_ms)
 
@@ -687,12 +684,11 @@ def test_units_of_other_kinds_fill_a_worker_whatever_their_members_name(jobs: qu
 
 
 @pytest.mark.feature("lab-type-gate-one-per-worker")
-def test_a_lease_of_units_that_share_a_worker_reads_no_lease_record(
+def test_a_lease_of_units_that_share_a_worker_never_asks_what_the_worker_holds(
     jobs: queue.Queue, lab: leases.Leases, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     jobs.enqueue([unit("a"), gate(FORMAT_GATE)], "h1", {})
-    reads: list[str] = []
-    monkeypatch.setattr(jobs, "leased", lambda: reads.append("leased") or [])
+    reads = solo_reads(lab, monkeypatch)
 
     assert len(lab.lease("w1", 2, frozenset(), 0)) == 2
     assert reads == []
@@ -705,14 +701,14 @@ def test_one_take_grants_a_worker_one_type_gate_unit_and_reads_its_leases_once(
     for head in ("h1", "h2", "h3"):
         jobs.enqueue([gate(TYPE_GATE)], head, {})
     jobs.enqueue([gate(FORMAT_GATE)], "h3", {})
-    reads = lease_reads(jobs, monkeypatch)
+    reads = solo_reads(lab, monkeypatch)
 
     grants = lab.lease("w1", 5, frozenset(), 0)
 
     assert [grant.job for grant in grants] == [f"h1:{TYPE_JOB}", "h3:static:lint-format-check"]
     assert [grant.slots for grant in grants] == [1, 1]
     assert jobs.pending() == [f"h2:{TYPE_JOB}", f"h3:{TYPE_JOB}"]
-    assert reads == [[]]
+    assert reads == [False]
 
 
 @pytest.mark.feature("lab-type-gate-one-per-worker")

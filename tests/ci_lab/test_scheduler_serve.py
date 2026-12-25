@@ -3,17 +3,16 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.verdict_bus import VerdictsUnreachable
+from scripts.storage.errors import StoreGone, StoreSilent
 from tests.ci_lab.test_scheduler import FLUSHED, HEAD_A, CountingRelay, Run, SilentRelay, Stdout, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
-TIMEOUT = RedisTimeoutError("Timeout reading from socket")
-SKIPPED = "skipped on TimeoutError: Timeout reading from socket"
+TIMEOUT = StoreSilent("Timeout reading from socket")
+SKIPPED = "skipped on StoreSilent: Timeout reading from socket"
 
 
 @dataclass
@@ -62,7 +61,7 @@ def test_serve_skips_a_pass_whose_tick_raises_a_redis_error_and_runs_the_next_on
     monkeypatch.setattr(sys, "stdout", out)
     relaying = CountingRelay(out)
     tick = run.engine.tick
-    failures = [RedisTimeoutError("Timeout reading from socket")]
+    failures = [StoreSilent("Timeout reading from socket")]
 
     def flaky(now_ms: int) -> list[str]:
         if failures:
@@ -76,7 +75,7 @@ def test_serve_skips_a_pass_whose_tick_raises_a_redis_error_and_runs_the_next_on
     assert scheduler.serve(run.engine, relaying, 0.25, 2, lambda: 2.5, sleep) == 0
     assert relaying.ticks == 1
     assert out.events == [
-        "pass 1 skipped on TimeoutError: Timeout reading from socket",
+        "pass 1 skipped on StoreSilent: Timeout reading from socket",
         "\n",
         FLUSHED,
         "slept 0.25",
@@ -101,7 +100,7 @@ def test_serve_skips_a_pass_whose_relay_tick_raises_a_redis_error_and_runs_the_n
     monkeypatch.setattr(sys, "stdout", out)
     relaying = CountingRelay(out)
     relay_tick = relaying.tick
-    failures = [RedisConnectionError("Connection reset by peer")]
+    failures = [StoreGone("Connection reset by peer")]
 
     def flaky() -> list[str]:
         if failures:
@@ -118,7 +117,7 @@ def test_serve_skips_a_pass_whose_relay_tick_raises_a_redis_error_and_runs_the_n
         f"received {HEAD_A} on feature",
         "\n",
         FLUSHED,
-        "pass 1 skipped on ConnectionError: Connection reset by peer",
+        "pass 1 skipped on StoreGone: Connection reset by peer",
         "\n",
         FLUSHED,
         "slept 0.25",
@@ -160,7 +159,7 @@ def test_serve_exits_1_once_redis_errors_outlast_the_grace_window(
     assert out.events == printed(
         f"pass 1 {SKIPPED}",
         f"pass 2 {SKIPPED}",
-        "exiting past the 2s Redis grace window: TimeoutError: Timeout reading from socket",
+        "exiting past the 2s store grace window: StoreSilent: Timeout reading from socket",
     )
 
 
@@ -193,7 +192,7 @@ def test_a_good_pass_resets_the_grace_window(lab: Callable[..., Run], monkeypatc
         "tick at 2000",
         f"pass 4 {SKIPPED}",
         f"pass 5 {SKIPPED}",
-        "exiting past the 2s Redis grace window: TimeoutError: Timeout reading from socket",
+        "exiting past the 2s store grace window: StoreSilent: Timeout reading from socket",
     )
 
 

@@ -1,13 +1,14 @@
 {
   "id": "dev-log-page",
   "origin": "inventory",
-  "behaviour": "The docs site publishes a Dev Log page at /devlog/ listing every commit on dev from the last 31 days, newest first and grouped by day, each with its time, plain title, changelog note when the commit added one, commit link and release status (which stable tag shipped it, or unreleased), unreleased changes called out in their own section at the top; the GitHub Pages workflow regenerates it on every push to dev or main, reading dev's git history and its stable tags with no model calls.",
+  "behaviour": "The docs site publishes a Dev Log page at /devlog/ listing every commit on dev from the last 31 days, newest first and grouped by day, each with its time, plain title, changelog note when the commit added one, commit link and release status (which stable tag shipped it, or unreleased), unreleased changes called out in their own section at the top; the GitHub Pages workflow regenerates it on every push to main, so once a release, reading dev's git history and its stable tags with no model calls.",
   "seam": "scripts.dev_changelog.build_entries and render_page over a real git repository's commit log, changelog.d fragments and release tag trailers",
   "tests": [
     "tests/test_dev_changelog.py::test_build_entries_orders_newest_first_strips_titles_and_marks_releases",
     "tests/test_dev_changelog.py::test_an_entry_shows_its_time_title_link_note_and_release",
     "tests/test_dev_changelog.py::test_the_page_lists_unreleased_entries_first_then_every_day_once",
     "tests/test_dev_changelog.py::test_the_command_writes_the_page_of_the_named_window",
-    "tests/test_dev_changelog.py::test_the_command_needs_a_repository_and_a_destination"
+    "tests/test_dev_changelog.py::test_the_command_needs_a_repository_and_a_destination",
+    "tests/test_ci_docs_build.py::test_only_a_push_to_main_or_a_dispatch_publishes_the_pages"
   ]
 }

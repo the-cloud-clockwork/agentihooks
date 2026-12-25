@@ -12,9 +12,10 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import fresh_proof, lab_start_check
+from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
 
+READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 PR = "https://github.com/o/r/pull/12"
@@ -86,6 +87,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     monkeypatch.setattr(profile_chain, "read_state", lambda: state)
     monkeypatch.setattr(stores, "redis_client", lambda environ=None: rounds)
     monkeypatch.setattr(merge_queue, "rest", runner_settings())
+    monkeypatch.setattr(ledger_events, "view", READ_PULL)
     monkeypatch.setattr(lab_start_check, "pods", lambda: [pod()])
     monkeypatch.setattr(
         enforcement,

@@ -46,32 +46,15 @@ def _fetched(client: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], l
     a pipeline, asks for."""
     records: list[str] = []
     documents: list[str] = []
-    command, pipeline = client.execute_command, client.pipeline
 
-    def note(args: tuple[Any, ...]) -> None:
-        name, key = str(args[0]).upper(), str(args[1])
+    def note(*args: Any) -> None:
+        name, key = str(args[0]), str(args[1]) if len(args) > 1 else ""
         if name == "HMGET" and key == scheduler.RECORDS:
             records.extend(str(run) for run in args[2:])
         if name in {"GET", "HGETALL"} and key.startswith(scheduler.GRADES):
             documents.append(key.removeprefix(scheduler.GRADES))
 
-    def direct(*args: Any, **options: Any) -> Any:
-        note(args)
-        return command(*args, **options)
-
-    def piped(*args: Any, **options: Any) -> Any:
-        pipe = pipeline(*args, **options)
-        stack = pipe.execute_command
-
-        def stacked(*args: Any, **kwargs: Any) -> Any:
-            note(args)
-            return stack(*args, **kwargs)
-
-        pipe.execute_command = stacked
-        return pipe
-
-    monkeypatch.setattr(client, "execute_command", direct)
-    monkeypatch.setattr(client, "pipeline", piped)
+    monkeypatch.setattr(client.server, "on_command", note)
     return records, documents
 
 

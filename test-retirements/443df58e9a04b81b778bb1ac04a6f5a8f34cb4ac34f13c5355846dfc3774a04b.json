@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_verdict_expiry.py::test_clear_takes_the_expiry_off_every_entry_of_the_two_kinds": {
+    "reader": "Standards reader",
+    "reason": "The head removes the command verdict-expiry, which only worked on an old lab Redis; the tests of the expiry itself stay."
+  }
+}

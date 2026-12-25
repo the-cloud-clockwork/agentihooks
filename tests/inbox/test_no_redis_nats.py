@@ -490,17 +490,17 @@ def test_the_scheduler_runs_and_drops_a_wake_nobody_waits_for(swarm: StoreClient
 
 
 @pytest.mark.feature("swarm-without-redis")
-def test_the_lab_says_that_it_needs_its_own_redis(swarm: StoreClient, tmp_path: Path) -> None:
-    for url in ("", "redis://127.0.0.1:1/0"):
-        done = subprocess.run(
-            [sys.executable, "-m", "scripts.ci_lab", "scheduler"],
-            cwd=CHECKOUT,
-            env=environ(tmp_path, CI_LAB_REDIS_URL=url),
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert done.returncode == 1
-        assert done.stderr.startswith(
-            "the CI lab keeps its queue in a Redis of its own, and none answers at CI_LAB_REDIS_URL"
-        )
+def test_the_lab_refuses_a_redis_of_its_own_and_names_the_last_release_that_reads_it(
+    swarm: StoreClient, tmp_path: Path
+) -> None:
+    done = subprocess.run(
+        [sys.executable, "-m", "scripts.ci_lab", "scheduler"],
+        cwd=CHECKOUT,
+        env=environ(tmp_path, CI_LAB_REDIS_URL="redis://127.0.0.1:1/0"),
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert done.stderr.startswith("CI_LAB_REDIS_URL names a Redis")
+    assert "Release 2.17.1581 is the last" in done.stderr

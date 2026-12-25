@@ -922,7 +922,7 @@
       "id": "lab-worker-manifest",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2808",
-      "behaviour": "Each leased test batch carries the dependency records selected for its key, which the scheduler stores once under the unit key in the object store when the batch is held for a job and reads back into the lease API reply. Records stored by an earlier release, queued, held or never recorded, reach their worker after the one off compaction. A worker with an empty work volume executes the batch using those records without a shared local manifest or another batch's records. Unlisted test modules carry an empty test record map.",
+      "behaviour": "Each leased test batch carries the dependency records selected for its key, which the scheduler stores once under the unit key in the object store when the batch is held for a job and reads back into the lease API reply. A worker with an empty work volume executes the batch using those records without a shared local manifest or another batch's records. Unlisted test modules carry an empty test record map.",
       "seam": "expand_tests units through Scheduler, the object store, Leases, lease API, worker Client and test executor",
       "tests": [
         "tests/ci_lab/test_worker_manifest.py::test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume"
@@ -943,33 +943,13 @@
       "id": "lab-manifest-records-bounded",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-restore-redis-flood",
-      "behaviour": "No lab grade state or job hash in Redis carries a test batch manifest, so their size does not grow with a batch's dependency records; a grade state stored with slot manifests reads and saves without them, and scheduler startup reads and rewrites no stored grade or job.",
+      "behaviour": "No lab grade state or job hash carries a test batch manifest, so their size does not grow with a batch's dependency records; a grade state stored with slot manifests reads and saves without them, and scheduler startup reads and rewrites no stored grade or job.",
       "seam": "Scheduler grade start, state parse and save, Scheduler construction, Queue enqueue, keep_manifests and stored_manifest",
       "tests": [
         "tests/ci_lab/test_manifest_records.py::test_a_started_grade_keeps_its_batch_manifest_out_of_redis_and_its_lease_carries_it",
         "tests/ci_lab/test_manifest_records.py::test_a_scheduler_start_rewrites_no_stored_grade_or_job",
         "tests/ci_lab/test_manifest_records.py::test_a_grade_state_stored_with_slot_manifests_reads_and_saves_without_them",
         "tests/ci_lab/test_manifest_records.py::test_a_lease_reads_the_stored_manifest_of_a_test_unit_only"
-      ]
-    },
-    {
-      "id": "lab-manifest-compaction",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-restore-redis-flood",
-      "behaviour": "python -m scripts.ci_lab compact moves every test batch manifest a live grade state slot or a queued, leased or finished job hash carries to its unit's object store path and removes it from Redis, without SCAN, slices a missing one for an unfinished test slot from the packed manifest of its grade's commit, counts batches whose commit has none, keeps a grade state the scheduler wrote meanwhile and prints its counts.",
-      "seam": "scripts.ci_lab.compact over the lab Redis records and object store",
-      "tests": [
-        "tests/ci_lab/test_compact.py::test_compaction_moves_each_manifest_redis_carries_to_its_unit_and_strips_it_everywhere",
-        "tests/ci_lab/test_compact.py::test_compaction_counts_each_manifest_and_record_of_every_live_grade_and_pending_or_leased_job",
-        "tests/ci_lab/test_compact.py::test_compaction_moves_a_job_manifest_whose_grade_slot_carries_none",
-        "tests/ci_lab/test_compact.py::test_compaction_slices_the_manifest_an_unfinished_test_slot_lacks_from_its_grades_packed_manifest",
-        "tests/ci_lab/test_compact.py::test_compaction_slices_the_manifest_of_a_test_slot_stored_with_an_empty_one",
-        "tests/ci_lab/test_compact.py::test_compaction_counts_the_batches_whose_grade_commit_has_no_packed_manifest",
-        "tests/ci_lab/test_compact.py::test_compaction_slices_nothing_for_a_grade_state_stored_before_it_kept_a_manifest_commit",
-        "tests/ci_lab/test_compact.py::test_compaction_slices_no_manifest_for_a_finished_test_slot",
-        "tests/ci_lab/test_compact.py::test_compaction_keeps_a_grade_state_the_scheduler_wrote_meanwhile",
-        "tests/ci_lab/test_compact.py::test_the_compact_command_compacts_the_lab_redis_its_environment_names",
-        "tests/ci_lab/test_compact.py::test_the_compact_command_help_names_its_invocation"
       ]
     },
     {
@@ -1411,7 +1391,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retire-gone-merge-groups",
       "behaviour": "The CI lab scheduler ends a merge group grade whose merge group is gone: at the start of every pass Scheduler.tick lists the merge group refs of each repository that has a live merge group grade once and closes each such grade whose head no ref carries, so its grade document and its origin are deleted, the run leaves the live set with its revision and its demand record and the pending jobs of its head are dropped unless another live grade of any repository grades the same head, while its leased jobs keep their leases, each running to completion or, once its lease expires, requeued and lost as the lost retries allow, with no check run posted, no evidence or passed tree recorded and no graded head counted. A grade whose merge group ref is listed keeps its units and its verdict, a grade pushed to a grade ref and a grade of any other class are never retired, and a ref listing git cannot produce within its timeout retires nothing of that repository while the gone grades of every other repository are retired. The scheduler keeps the origin of each live grade, its class, repository, head and grade ref, written at grade start, filled once from the grade document of a live run that has none and removed for a run that is no longer live, so a steady pass reads no grade document for this step.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with an expander that lists merge group heads, scripts.ci_lab.queue.Queue.drop over fakeredis and scripts.ci_lab.scheduler.MirrorExpander.groups over a git origin fixture",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store with an expander that lists merge group heads, scripts.ci_lab.queue.Queue.drop over the store double and scripts.ci_lab.scheduler.MirrorExpander.groups over a git origin fixture",
       "rules": [
         "lab-pass-skips-merge-group-retire"
       ],
@@ -1451,7 +1431,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
       "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and posts nothing; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a plant branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads and never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
-      "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over fakeredis with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
+      "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over the store double with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
       "rules": [
         "lab-pull-request-head-without-lane"
       ],
@@ -1521,7 +1501,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
       "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, pull request, queue, promotion, backfill, and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
-      "seam": "scripts.ci_lab.queue.Queue.enqueue, ordered, reap and retry and scripts.ci_lab.leases.Leases.lease over fakeredis, and scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers",
+      "seam": "scripts.ci_lab.queue.Queue.enqueue, waiting, reap and retry and scripts.ci_lab.leases.Leases.lease over the store double, and scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers",
       "tests": [
         "tests/ci_lab/test_queue.py::test_a_more_urgent_rank_sorts_ahead_of_work_enqueued_earlier",
         "tests/ci_lab/test_queue.py::test_an_unranked_job_keeps_its_counter_score_and_sorts_after_every_ranked_one",
@@ -1542,11 +1522,11 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
       "behaviour": "A CI lab worker holds one strict type gate unit at a time: a lease grants a static gate of the job type-gate only to a worker that holds no live lease on another one, in the same take or a later one, until that lease completes or is reaped, while another worker takes the next one and every other unit is granted as before at one slot. The rule is read from the unit when the lease is taken, so a unit enqueued earlier is held to it; the worker's leases are read once per take and only when such a unit is met; and every discovered gate that runs the type checker belongs to a job the rule names. A lab static step runs with AGENTIHOOKS_TYPE_WORKERS set to 1 unless its own env names another count, so the unit runs one basedpyright checker at a time.",
-      "seam": "scripts.ci_lab.leases.Leases.lease and solo over fakeredis, scripts.ci_lab.static_gates.discover over the repository's workflow, and scripts.ci_lab.run_static.run reading the variable in a sandboxed step",
+      "seam": "scripts.ci_lab.leases.Leases.lease and solo over the store double, scripts.ci_lab.static_gates.discover over the repository's workflow, and scripts.ci_lab.run_static.run reading the variable in a sandboxed step",
       "tests": [
         "tests/ci_lab/test_leases.py::test_static_gates_of_other_jobs_fill_a_worker_at_one_slot_each",
         "tests/ci_lab/test_leases.py::test_units_of_other_kinds_fill_a_worker_whatever_their_members_name",
-        "tests/ci_lab/test_leases.py::test_a_lease_of_units_that_share_a_worker_reads_no_lease_record",
+        "tests/ci_lab/test_leases.py::test_a_lease_of_units_that_share_a_worker_never_asks_what_the_worker_holds",
         "tests/ci_lab/test_leases.py::test_one_take_grants_a_worker_one_type_gate_unit_and_reads_its_leases_once",
         "tests/ci_lab/test_leases.py::test_a_worker_that_holds_a_type_gate_unit_takes_the_next_one_only_after_it_completes",
         "tests/ci_lab/test_leases.py::test_another_worker_takes_the_type_gate_unit_a_worker_that_holds_one_leaves",
@@ -1580,8 +1560,8 @@
       "id": "lab-scheduler-grade-demand-records",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-labload-demand-records",
-      "behaviour": "Every save of a live lab grade writes the grade fields that changed, increments its revision in the revisions hash and writes the demand record of that revision (revision, tier, hits, job ids, equal to the demand of the stored grade) in one watched transaction that retries when another writer changes the grade; a failed transaction changes none of the three. A grade that completes or is forgotten leaves the live set with neither revision nor record, a save of a closed grade removes both in the transaction that writes its fields, and compaction bumps the revision and rewrites the record of each grade it strips.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.save, Scheduler.tick and scripts.ci_lab.compact.compact over the scheduler lab fixture on fakeredis, reading the stored grade, the REVISIONS and RECORDS hash fields and comparing the record with the tier, hits and job ids of the parsed stored grade",
+      "behaviour": "Every save of a live lab grade writes the grade fields that changed, increments its revision in the revisions hash and writes the demand record of that revision (revision, tier, hits, job ids, equal to the demand of the stored grade) in one watched transaction that retries when another writer changes the grade; a failed transaction changes none of the three. A grade that completes or is forgotten leaves the live set with neither revision nor record, and a save of a closed grade removes both in the transaction that writes its fields.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.save, Scheduler.tick over the scheduler lab fixture on the store double, reading the stored grade, the REVISIONS and RECORDS hash fields and comparing the record with the tier, hits and job ids of the parsed stored grade",
       "tests": [
         "tests/ci_lab/test_scheduler_demand_records.py::test_a_save_stores_the_document_with_its_next_revision_and_the_demand_record_of_that_revision",
         "tests/ci_lab/test_scheduler_demand_records.py::test_the_first_save_of_a_grade_without_a_revision_records_revision_one",
@@ -1589,16 +1569,15 @@
         "tests/ci_lab/test_scheduler_demand_records.py::test_a_save_racing_another_writer_of_the_grade_retries_and_records_the_revision_it_stored",
         "tests/ci_lab/test_scheduler_demand_records.py::test_a_completed_grade_leaves_the_live_set_with_neither_revision_nor_record_and_a_closed_save_writes_none",
         "tests/ci_lab/test_scheduler_demand_records.py::test_a_closed_save_removes_a_revision_and_record_left_beside_its_grade",
-        "tests/ci_lab/test_scheduler_demand_records.py::test_a_forgotten_grade_leaves_the_live_set_with_neither_revision_nor_record",
-        "tests/ci_lab/test_compact.py::test_compaction_bumps_the_revision_and_rewrites_the_record_of_each_grade_it_strips"
+        "tests/ci_lab/test_scheduler_demand_records.py::test_a_forgotten_grade_leaves_the_live_set_with_neither_revision_nor_record"
       ]
     },
     {
       "id": "lab-scheduler-pass-moves-changed-grades",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-grade-state-load",
-      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open job states come from one plain pipeline that builds no job; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from Redis.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.states over fakeredis",
+      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open job states come from one plain pipeline that builds no job; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from the lab's records.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.states over the store double",
       "tests": [
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_it",
@@ -1620,7 +1599,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2755",
       "behaviour": "The CI lab scheduler reads its live grades one at a time: a pass, the load that GET /capacity and every metrics scrape answer from, and the grades of a commit each hold at most one parsed live grade beside the one being read, however many grades are live, and admission keeps only the tier and run of each grade with held units and reads it again as it admits it, most urgent tier first, so the scheduler's memory no longer grows with the live set.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick, Scheduler.load and Scheduler.grades_of over fakeredis and the local object store, counting the parsed grades alive at once through scripts.ci_lab.scheduler._parse",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick, Scheduler.load and Scheduler.grades_of over the store double and the local object store, counting the parsed grades alive at once through scripts.ci_lab.scheduler._parse",
       "tests": [
         "tests/ci_lab/test_scheduler_memory.py::test_a_pass_and_a_load_hold_one_parsed_live_grade_at_a_time_however_many_grades_hold_units"
       ]
@@ -1629,8 +1608,8 @@
       "id": "lab-scheduler-job-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-pipelined-slot-reads",
-      "behaviour": "A scheduler pass reads the job of each open slot, one with no outcome, not held and naming a job, through Queue.jobs: HGETALL in Redis pipelines that open no transaction, at most 500 ids each, in slot order and within one grade at a time, each batch read only once the one before it was taken. Queue.jobs yields exactly the Job or None that Queue.job returns for each id, duplicates and missing records included, so collected, held, empty, missing, leased and finished slots keep the outcomes serial reads gave them.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, counting direct job reads and the job reads of each pipeline, and scripts.ci_lab.queue.Queue.jobs against Queue.job on pending, leased, done, lost, legacy and missing records",
+      "behaviour": "A scheduler pass reads the job of each open slot, one with no outcome, not held and naming a job, through Queue.jobs: HGETALL in pipelines that open no transaction, at most 500 ids each, in slot order and within one grade at a time, each batch read only once the one before it was taken. Queue.jobs yields exactly the Job or None that Queue.job returns for each id, duplicates and missing records included, so collected, held, empty, missing, leased and finished slots keep the outcomes serial reads gave them.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double, counting direct job reads and the job reads of each pipeline, and scripts.ci_lab.queue.Queue.jobs against Queue.job on pending, leased, done, lost, legacy and missing records",
       "tests": [
         "tests/ci_lab/test_scheduler_job_reads.py::test_a_pass_preserves_collected_missing_empty_and_started_slots",
         "tests/ci_lab/test_scheduler_job_reads.py::test_a_pass_reads_only_open_jobs_in_nontransactional_batches_of_at_most_500",
@@ -1642,8 +1621,8 @@
       "id": "lab-scheduler-load-measure",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-parse-measure",
-      "behaviour": "python -m scripts.ci_lab.load_measure runs Scheduler.load a fixed number of builds, three unless --builds says otherwise, on one scheduler over the scheduler Redis that CI_LAB_REDIS_URL names, and prints one JSON object with the build count, the live grade count (the live set size, which also counts a live run whose grade document is gone), each build's processor and wall seconds, the grade parses the builds ran, each build's grade documents fetched and demand record bytes read, and a note that the figures leave out the offer prune round trip; the first build reads every live demand record, later builds read only records whose revision moved, and every build fetches and parses the document of each live grade with no record. It sends only read commands, directly and through pipelines, and no script: the measured scheduler's queue keeps every worker offer, so a stale offer stays stored, and each build returns the load a plain Scheduler.load returns on the same data. Every field it prints is named in the CI lab reference, and the module level scheduler parser, record reader and document reader are put back after the builds, also when a build raises.",
-      "seam": "scripts.ci_lab.load_measure.main over fakeredis through redis.Redis.from_url, load_measure.measure with injected process and wall clocks, and load_measure.measured_scheduler against Scheduler.load on the same lab data",
+      "behaviour": "python -m scripts.ci_lab.load_measure runs Scheduler.load a fixed number of builds, three unless --builds says otherwise, on one scheduler over the lab's records, and prints one JSON object with the build count, the live grade count (the live set size, which also counts a live run whose grade document is gone), each build's processor and wall seconds, the grade parses the builds ran, each build's grade documents fetched and demand record bytes read, and a note that the figures leave out the offer prune round trip; the first build reads every live demand record, later builds read only records whose revision moved, and every build fetches and parses the document of each live grade with no record. It sends only read commands, directly and through pipelines, and no script: the measured scheduler's queue keeps every worker offer, so a stale offer stays stored, and each build returns the load a plain Scheduler.load returns on the same data. Every field it prints is named in the CI lab reference, and the module level scheduler parser, record reader and document reader are put back after the builds, also when a build raises.",
+      "seam": "scripts.ci_lab.load_measure.main over the store double through lab_records.opened, load_measure.measure with injected process and wall clocks, and load_measure.measured_scheduler against Scheduler.load on the same lab data",
       "tests": [
         "tests/ci_lab/test_load_measure.py::test_the_measure_prints_three_builds_with_the_documents_fetched_and_record_bytes_read_by_each",
         "tests/ci_lab/test_load_measure.py::test_the_measure_sends_only_read_commands_directly_and_through_pipelines_and_keeps_the_stale_offer",
@@ -1653,21 +1632,11 @@
       ]
     },
     {
-      "id": "lab-scheduler-load-reads",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-load-slots-only",
-      "behaviour": "The load that every CI lab metrics scrape and GET /capacity answer from, and that admission reads each pass, reads on plain Redis only the slots and lease start of each pending and leased job, with HMGET in pipelines that open no transaction, and builds no job; a job whose record is gone counts nowhere. A queue of tens of thousands of jobs no longer costs a full parsed job per id on every scrape.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.load over fakeredis and the local object store, counting every job built, every direct Redis command that names a job record and every pipeline opened",
-      "tests": [
-        "tests/ci_lab/test_scheduler_memory.py::test_a_load_reads_each_queued_job_s_slots_and_lease_start_through_pipelines_and_builds_no_job"
-      ]
-    },
-    {
       "id": "lab-scheduler-cached-snapshot",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-metrics-cached-snapshot",
       "behaviour": "The CI lab scheduler's metrics port 9108 answers GET /metrics from the last load snapshot a metrics.Latest holds instead of building a full load per request: listen starts the first build at bind and a Latest.read before any build builds it once however many reads meet that build, later reads answer at once with the last finished snapshot and set ci_lab_load_age_seconds to the seconds since its build started, never below zero, and the port's own serve loop starts one daemon build at a time once the last build started REFRESH_MS ago, so a failed build keeps the last snapshot and the next waits an interval. The series a scrape serves equal a fresh Scheduler.load of the same state.",
-      "seam": "scripts.ci_lab.scheduler.listen over fakeredis read through GET /metrics with a counting Scheduler.load and a movable clock; scripts.ci_lab.metrics.Latest with a recording build; metrics.observe_age; metrics.serve with actions run from service_actions",
+      "seam": "scripts.ci_lab.scheduler.listen over the store double read through GET /metrics with a counting Scheduler.load and a movable clock; scripts.ci_lab.metrics.Latest with a recording build; metrics.observe_age; metrics.serve with actions run from service_actions",
       "tests": [
         "tests/ci_lab/test_scheduler_snapshot.py::test_a_scrape_serves_the_series_of_a_fresh_load_build_of_the_same_state",
         "tests/ci_lab/test_scheduler_snapshot.py::test_two_scrapes_in_a_row_build_the_load_once",
@@ -1686,7 +1655,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-capacity-cached",
       "behaviour": "The CI lab scheduler port 8800 answers GET /capacity from the same metrics.Latest load snapshot the metrics port 9108 serves instead of building a full load per request: two capacity reads in a row build the load once, a capacity read and a metrics scrape share one build, the capacity document equals a fresh Scheduler.load of the same state, a capacity read after the metrics port's serve loop refreshed the snapshot serves that newer build, and GET /grades/<sha> still reads the grade store on every request.",
-      "seam": "scripts.ci_lab.scheduler.listen over fakeredis read through GET /capacity, GET /grades/<sha> and GET /metrics with a counting Scheduler.load and a movable clock",
+      "seam": "scripts.ci_lab.scheduler.listen over the store double read through GET /capacity, GET /grades/<sha> and GET /metrics with a counting Scheduler.load and a movable clock",
       "tests": [
         "tests/ci_lab/test_scheduler_snapshot.py::test_two_capacity_reads_in_a_row_build_the_load_once",
         "tests/ci_lab/test_scheduler_snapshot.py::test_a_capacity_read_and_a_scrape_share_one_load_build",
@@ -1700,7 +1669,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-labload-cold-start",
       "behaviour": "The CI lab scheduler starts its first load build in a daemon thread when listen binds its ports, with no read, and no read waits for it: until that build finishes GET /capacity on ports 8800 and 9108 answers 503 with {\"error\": \"the load snapshot is not built yet\"} and GET /metrics answers 200 with the registry alone, carrying no load series and no load age; once it finishes both ports serve that build. metrics.Latest.start starts the first build only once, and metrics.Latest.peek answers None at once before the first build finishes and the finished snapshot after.",
-      "seam": "scripts.ci_lab.scheduler.listen over fakeredis with a held Scheduler.load read through GET /capacity and GET /metrics; scripts.ci_lab.metrics.Latest.start and Latest.peek with a held recording build; metrics.respond and service.Routes.respond with a snapshot answering None",
+      "seam": "scripts.ci_lab.scheduler.listen over the store double with a held Scheduler.load read through GET /capacity and GET /metrics; scripts.ci_lab.metrics.Latest.start and Latest.peek with a held recording build; metrics.respond and service.Routes.respond with a snapshot answering None",
       "tests": [
         "tests/ci_lab/test_scheduler_snapshot.py::test_listen_starts_the_first_build_at_bind_and_no_read_waits_for_it",
         "tests/ci_lab/test_metrics.py::test_start_builds_the_first_load_on_a_daemon_thread_with_no_read_and_starts_it_once",
@@ -1718,7 +1687,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2761",
       "behaviour": "One CI lab scheduler pass looks at up to twenty four waiting heads whose quiet window ended, the most urgent class first (hotfix, pull request, queue, promotion, backfill) and the longest waiting first within a class, and starts, retires or drops at most eight of them. A head still in its quiet window or held by a pause takes no place among those looked at; a head put back for its manifest fetch, pending or unanswered, takes one of the twenty four but none of the eight, so the pass moves on to the next waiting head instead of stalling on it. The other heads keep waiting for a later pass, so the same pass still admits the started heads' held units to the queue however many heads wait.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with a fake expander, holding more waiting heads than one pass starts",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store with a fake expander, holding more waiting heads than one pass starts",
       "tests": [
         "tests/ci_lab/test_scheduler_release.py::test_each_pass_starts_eight_waiting_heads_in_class_order_and_admits_their_units_in_the_same_pass",
         "tests/ci_lab/test_scheduler_release.py::test_the_eight_heads_a_pass_starts_are_the_longest_waiting_and_quiet_or_paused_heads_take_no_place",
@@ -1735,7 +1704,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2614",
       "behaviour": "A head the CI lab scheduler cannot expand shows a lab status: when Scheduler.tick releases a held head and its expander raises a ValueError, KeyError, YAML error, schema validation error or failed git command, the scheduler drops the head as before and posts one completed required check run with conclusion failure on that head, named lab-shadow/required since a head with no plan has no authoritative gates, whose summary names the head, its base and the expansion error; a head pushed to a grade ref posts no check run, because GitHub does not hold that head.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with a raising expander and a recording Poster behind scripts.ci_lab.scheduler.Ports.checks, read through the posts and the repositories the poster was asked for",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with a raising expander and a recording Poster behind scripts.ci_lab.scheduler.Ports.checks, read through the posts and the repositories the poster was asked for",
       "tests": [
         "tests/ci_lab/test_scheduler_unexpanded.py::test_a_head_that_cannot_expand_posts_a_failed_required_check_naming_its_reason",
         "tests/ci_lab/test_scheduler_unexpanded.py::test_a_grade_ref_head_that_cannot_expand_posts_no_check_run"
@@ -1746,7 +1715,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-mirror-missing-head-fallback",
       "behaviour": "A head no node mirror can hold is retired instead of graded: before Scheduler.tick expands a released head it asks the expander whether a ref every node mirror fetches reaches the head, which MirrorExpander.reachable answers true when a refs/heads or refs/pull/<n>/head ref of the repository names the head or the dev branch head, fetched into the mirror, descends from it, never fetching the head itself; a head no such ref reaches places no unit, so no worker leases one, its retirement is an action naming the repository and the head, and a pull request head also posts one completed lab-shadow/required check run with conclusion failure carrying that reason, tried once, its refusal by the App token, GitHub or the network recorded in the retirement action and never retried while the pass goes on, while a hotfix, merge group, promotion or backfill head posts nothing; a head pushed to a grade ref is never asked, since the lab remote serves it.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with a recording reachable check, read through the leases, the recording Poster behind scripts.ci_lab.scheduler.Ports.checks, a poster that raises GitAuthRefused, PostRefused or a requests connection error on the retired head, and the grades; scripts.ci_lab.scheduler.MirrorExpander.reachable over a local repository with a live and a deleted and pruned merge queue branch and pull request head and merge refs; Scheduler.tick through a real MirrorExpander over that repository",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with a recording reachable check, read through the leases, the recording Poster behind scripts.ci_lab.scheduler.Ports.checks, a poster that raises GitAuthRefused, PostRefused or a requests connection error on the retired head, and the grades; scripts.ci_lab.scheduler.MirrorExpander.reachable over a local repository with a live and a deleted and pruned merge queue branch and pull request head and merge refs; Scheduler.tick through a real MirrorExpander over that repository",
       "tests": [
         "tests/ci_lab/test_scheduler_uncarried.py::test_a_pull_request_head_no_mirror_ref_reaches_leases_no_unit_and_posts_one_failure",
         "tests/ci_lab/test_scheduler_uncarried.py::test_a_hotfix_head_no_mirror_ref_reaches_is_retired_without_a_post",
@@ -1767,7 +1736,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-check-post-auth-crash",
       "behaviour": "A CI lab scheduler pass whose check run post is refused, by the GitHub App token, by GitHub or by the network, keeps running: it records the refusal as a pass action and keeps grading, and the first pass after a one minute hold posts the check run again. An answer of 422 is final for that body, which is not sent again. A refused App token or network failure holds the posts of every grade of that repository and of no other repository; a refusal GitHub answers holds only that grade's posts, kept in the grade state so a restarted scheduler keeps the hold, while the other grades keep posting. A grade whose units are all final stays live until every one of its check runs is posted, so a refused completed post closes the grade on the later pass that posts it, and a check run already posted completed is never posted twice. The failed required check of a head that cannot expand is tried once outside the holds, and its refusal is recorded and never retried, since the dropped head keeps no grade.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store with a fake poster that raises GitAuthRefused, PostRefused or a requests connection error on chosen posts",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store with a fake poster that raises GitAuthRefused, PostRefused or a requests connection error on chosen posts",
       "tests": [
         "tests/ci_lab/test_scheduler_posts.py::test_a_refused_check_run_post_is_recorded_and_the_pass_keeps_grading",
         "tests/ci_lab/test_scheduler_posts.py::test_a_grade_whose_completed_post_is_refused_stays_live_until_a_later_pass_posts_it",
@@ -1786,8 +1755,8 @@
       ],
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-redis-timeout-exit",
-      "behaviour": "A Redis error raised by one CI lab scheduler pass, in the scheduler tick or the relay tick, ends only that pass: serve prints one flushed line naming the skipped pass and the error, counts the pass, sleeps the interval and runs the next pass on schedule. Any other error still ends serve. One Redis read timeout no longer ends the scheduler process, as it did on 21 November.",
-      "seam": "scripts.ci_lab.scheduler.serve over fakeredis through the lab fixture with an injected clock and sleep, a scheduler tick or relay tick that raises a redis TimeoutError or ConnectionError on the first pass, and a tick that raises a ValueError",
+      "behaviour": "A store error raised by one CI lab scheduler pass, in the scheduler tick or the relay tick, ends only that pass: serve prints one flushed line naming the skipped pass and the error, counts the pass, sleeps the interval and runs the next pass on schedule. Any other error still ends serve. One store read timeout no longer ends the scheduler process, as it did on 21 November.",
+      "seam": "scripts.ci_lab.scheduler.serve over the store double through the lab fixture with an injected clock and sleep, a scheduler tick or relay tick that raises StoreSilent or StoreGone on the first pass, and a tick that raises a ValueError",
       "tests": [
         "tests/ci_lab/test_scheduler_serve.py::test_serve_skips_a_pass_whose_tick_raises_a_redis_error_and_runs_the_next_on_schedule",
         "tests/ci_lab/test_scheduler_serve.py::test_serve_skips_a_pass_whose_relay_tick_raises_a_redis_error_and_runs_the_next_on_schedule",
@@ -8027,7 +7996,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-unit-outcomes-shared",
       "behaviour": "A CI lab lease completes only with an outcome a worker reports: passed, failed, gate_failed, survived, crash or cannot_run. Any other outcome, lost and dropped included, is refused: the job stays leased with no outcome and the scheduler stores no verdict for it. A worker executor that answers an unknown outcome raises, so its lease is reaped.",
-      "seam": "scripts.ci_lab.leases.Leases.complete over fakeredis, scripts.ci_lab.scheduler.Scheduler.tick after a refused completion, and scripts.ci_lab.worker.Finished",
+      "seam": "scripts.ci_lab.leases.Leases.complete over the store double, scripts.ci_lab.scheduler.Scheduler.tick after a refused completion, and scripts.ci_lab.worker.Finished",
       "tests": [
         "tests/ci_lab/test_leases.py::test_complete_refuses_an_unknown_outcome_and_records_nothing",
         "tests/ci_lab/test_leases.py::test_complete_records_every_outcome_a_worker_reports",
@@ -8073,7 +8042,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-worker-deletion-cost",
       "behaviour": "A lab worker's pod carries the controller.kubernetes.io/pod-deletion-cost annotation at the busy cost while the worker holds a lease, so a scale down of the worker ReplicaSet removes idle workers first. A lease poll that grants a job patches the pod busy and one that grants nothing patches nothing; the completion or reap of the worker's last lease clears the annotation, the end of one of several leases leaves it, and a grant that lands while the clear is in flight marks the pod busy again. The patch is one JSON merge patch on the pod in the service account's namespace; a refused or unreachable API server answers false and never fails a grant, a completion or a tick. Outside a cluster the port patches nothing.",
-      "seam": "scripts.ci_lab.leases.Leases.lease, Leases.complete and Leases.reap over fakeredis with a fake Kubernetes client, scripts.ci_lab.scheduler.Scheduler.tick through its reap pass, scripts.ci_lab.scheduler.build wiring the pods port, and scripts.ci_lab.pods.KubePods over a fake opener",
+      "seam": "scripts.ci_lab.leases.Leases.lease, Leases.complete and Leases.reap over the store double with a fake Kubernetes client, scripts.ci_lab.scheduler.Scheduler.tick through its reap pass, scripts.ci_lab.scheduler.build wiring the pods port, and scripts.ci_lab.pods.KubePods over a fake opener",
       "tests": [
         "tests/ci_lab/test_leases.py::test_a_granting_poll_marks_the_worker_pod_busy_and_a_poll_granting_nothing_patches_nothing",
         "tests/ci_lab/test_leases.py::test_the_worker_pod_cost_clears_only_when_its_last_lease_completes",
@@ -8139,7 +8108,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-verdict-outside-to-manifest",
       "behaviour": "A graded lab job whose uploaded report lists files its batch opened outside the manifest writes one note per batch tests and sorted list into its repository's manifest folder under the manifest commit its grade keyed on, whatever its graded outcome. The next stored manifest read of that commit merges each of its notes into the outside list of each test record it names, sorted and without duplicates, skipping tests the manifest lacks, so the following test unit key changes when one of those files changes, and a change to one of those files invalidates the tests whose records list it. A report without the list or with an empty list writes no note.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.scheduler.StoredManifests, scripts.ci_lab.expand_tests.units, scripts.ci_lab.interaction.invalidated and tests.dep_manifest.invalidated",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, scripts.ci_lab.scheduler.StoredManifests, scripts.ci_lab.expand_tests.units, scripts.ci_lab.interaction.invalidated and tests.dep_manifest.invalidated",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_test_verdict_outside_list_reaches_the_stored_records_and_the_following_key",
         "tests/ci_lab/test_scheduler.py::test_a_note_joins_the_outside_list_a_stored_or_fetched_record_already_holds",
@@ -8171,7 +8140,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-outside-notes-per-commit",
       "behaviour": "A lab grade keeps the dev commit of the dependency manifest its test units were keyed on, and a graded job's outside note is stored under that commit in its repository's manifest folder. A stored manifest read merges only the notes of the returned manifest's commit, so a note written while grades keyed on an older manifest leaves the outside lists and test unit keys of a newer commit unchanged.",
-      "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, scripts.ci_lab.scheduler.StoredManifests and scripts.ci_lab.expand_tests.units",
+      "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand, scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, scripts.ci_lab.scheduler.StoredManifests and scripts.ci_lab.expand_tests.units",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_note_of_an_older_manifest_commit_leaves_a_newer_commit_key_unchanged",
         "tests/ci_lab/test_scheduler.py::test_a_grade_that_keyed_no_manifest_writes_no_outside_note",
@@ -8183,7 +8152,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/flake-lab-store",
       "behaviour": "The lab scheduler stores the flake rows of a passed flaky unit once, as JSON lines in the unit's flakes object lab/flakes/<kind>/<digest>.jsonl, after its verdict. A red verdict, a passed verdict that is not flaky and a report with no flake rows leave no flakes object. A second remember of the same unit keeps the first flakes object and the stored verdict, and the write once refusal never fails the verdict write. Reindex counts only unit reports, so a flakes object adds no verdict.",
-      "seam": "scripts.ci_lab.objects.flakes_path, scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, and scripts.ci_lab.store.Store.reindex",
+      "seam": "scripts.ci_lab.objects.flakes_path, scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, and scripts.ci_lab.store.Store.reindex",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_only_a_passed_flaky_unit_with_flake_rows_writes_its_flakes_object",
         "tests/ci_lab/test_scheduler.py::test_a_second_remember_of_a_flaky_unit_keeps_the_first_flakes_object_and_verdict",
@@ -14151,13 +14120,13 @@
       "id": "lab-shadow-comparison",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/lab-shadow",
-      "behaviour": "The CI lab shadow recorder reads check_run.completed deliveries: a github-actions check run gives the Actions verdict of the gate its job name maps to (unit* to tests, mutation* to mutation, a static job to its gate id, anything else listed unmapped, each name stored once per scheduler process) and a lab-shadow check run from the lab's GitHub App gives the lab verdict and its grader revision; each side folds failing when any of its check runs failed, the row of a gate and head holding both lands in Redis, the object store and the lab_shadow table, a turn into a mismatch counts ci_lab_verdict_mismatch_total, and the shadow report prints heads compared and mismatches per gate since a grader revision.",
+      "behaviour": "The CI lab shadow recorder reads check_run.completed deliveries: a github-actions check run gives the Actions verdict of the gate its job name maps to (unit* to tests, mutation* to mutation, a static job to its gate id, anything else listed unmapped, each name stored once per scheduler process) and a lab-shadow check run from the lab's GitHub App gives the lab verdict and its grader revision; each side folds failing when any of its check runs failed, the row of a gate and head holding both lands in the lab's records, the object store and the lab_shadow table, a turn into a mismatch counts ci_lab_verdict_mismatch_total, and the shadow report prints heads compared and mismatches per gate since a grader revision.",
       "seam": "scripts.ci_lab.shadow gate_of, static_jobs, Shadow.observe and Shadow.record, rows, report and main through python -m scripts.ci_lab shadow report",
       "tests": [
         "tests/ci_lab/test_shadow.py::test_every_actions_check_run_of_a_pull_request_head_maps_to_a_gate_or_is_listed_unmapped",
         "tests/ci_lab/test_shadow.py::test_shards_fold_into_one_row_that_counts_each_turn_into_a_mismatch",
         "tests/ci_lab/test_shadow.py::test_the_report_counts_heads_compared_and_mismatches_per_gate_since_a_grader_revision",
-        "tests/ci_lab/test_shadow.py::test_the_report_command_reads_the_lab_redis",
+        "tests/ci_lab/test_shadow.py::test_the_report_command_reads_the_labs_records",
         "tests/ci_lab/test_shadow.py::test_a_repeated_unmapped_name_reaches_the_store_once_and_a_failed_write_is_tried_again"
       ]
     },
@@ -14184,7 +14153,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/lab-scheduler",
       "behaviour": "The CI lab scheduler grades an admitted head in passes of Scheduler.tick: a head whose every unit the verdict store answers enqueues nothing and completes its check runs at once; a newer head of the same lane drops the older head's pending units, carries its running jobs and reuses its stored verdicts; an expired lease requeues once and a second loss leaves the grade neutral, without a verdict; a unit that cannot run leaves the grade neutral and stores no verdict; and the grade's conclusion folds the gates by the Gate Required rules of the test workflow, matching every recorded case.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, and scripts.ci_lab.scheduler.fold against the recorded cases in tests/fixtures/ci_lab/gate_required.json",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, and scripts.ci_lab.scheduler.fold against the recorded cases in tests/fixtures/ci_lab/gate_required.json",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_fully_cached_head_enqueues_nothing_and_completes_at_once",
         "tests/ci_lab/test_scheduler.py::test_a_newer_head_drops_pending_units_and_reuses_carried_verdicts",
@@ -14226,7 +14195,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2629",
       "behaviour": "The CI lab scheduler expands test units, one per batch of dependency manifest tests keyed by their fingerprints on the head tree. An ordinary pull request or hotfix head gets none; a plant pull request runs the listed batches and unlisted module units for the test modules it adds or changes. A merge group head runs the interaction rule over its entries with the entry limit of the grader's delivery.yaml and the batches the verdict store holds, and runs only the batches holding an invalidated test unless a clause sends it to the whole suite. A merge group head also runs one unit per test module its entries change that the head holds and the manifest lists no test of, its member the module path, keyed as a broad test over the measured and test trees, whether the rule chose a unit set or the whole suite; the test executor grades such a member, which the manifest records no files for. A promotion or backfill head runs every batch. A head that needs test units and has no stored manifest cannot expand. A finished unit whose outcome the retry policy allows another run goes back to pending with one more attempt, so a crashed worker's unit reruns once before it leaves the grade neutral, without a verdict.",
-      "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.expand_tests.units, scripts.ci_lab.expand_tests.unlisted_units, scripts.ci_lab.run_tests.outside, scripts.ci_lab.queue.Queue.retry and scripts.ci_lab.scheduler.Scheduler.tick over fakeredis",
+      "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.expand_tests.units, scripts.ci_lab.expand_tests.unlisted_units, scripts.ci_lab.run_tests.outside, scripts.ci_lab.queue.Queue.retry and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
       "tests": [
         "tests/ci_lab/test_expand_tests.py::test_each_batch_is_one_test_unit_keyed_by_its_fingerprints_opened_files_and_toolchain",
         "tests/ci_lab/test_queue.py::test_retry_moves_a_finished_job_back_to_pending_with_one_more_attempt",
@@ -14277,7 +14246,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-expand-syntax-error",
       "behaviour": "A promotion or backfill head whose changed measured Python file does not parse is dropped from the lab scheduler pass with cannot expand, the head and the syntax error, like any other expansion failure, and the pass goes on to start the next held head. Before the guard the syntax error that mutation expansion raises while it compares the file against its base left Scheduler.tick and the serve loop, ended the scheduler process and lost the rest of that pass, with the head already taken off the waiting hash and no check posted.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with a scripts.ci_lab.scheduler.MirrorExpander on a git origin fixture whose promotion head breaks a measured Python file",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with a scripts.ci_lab.scheduler.MirrorExpander on a git origin fixture whose promotion head breaks a measured Python file",
       "tests": [
         "tests/ci_lab/test_scheduler_unexpanded.py::test_a_promotion_head_whose_changed_python_does_not_parse_is_dropped_and_the_pass_starts_the_next_head"
       ]
@@ -14355,7 +14324,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-ci-lab-scheduler-service",
       "behaviour": "The agentihooks ci-lab-scheduler command runs the CI lab scheduler service and keeps the offline self test behind --self-test; the service reads the runtime config at CI_LAB_RUNTIME_CONFIG before it connects, serves the lease API, GET /capacity and GET /grades/<sha> on the scheduler port and GET /metrics on the metrics port, both from one load built from the pending and leased queue jobs, the classes of the live grades holding them, the free slots workers offered on a lease poll within the ready window; a grade lookup returns every open and closed grade of one full commit sha and refuses anything else; the swarm image carries the locked git package the mirror expander runs.",
-      "seam": "scripts.ci_lab.contract.scheduler, scripts.ci_lab.scheduler.main and listen, scripts.ci_lab.service.Routes, scripts.ci_lab.scheduler.Scheduler.load and grades_of over fakeredis and the local object store, scripts.ci_lab.leases.Leases.lease offers and the root Dockerfile shell packages",
+      "seam": "scripts.ci_lab.contract.scheduler, scripts.ci_lab.scheduler.main and listen, scripts.ci_lab.service.Routes, scripts.ci_lab.scheduler.Scheduler.load and grades_of over the store double and the local object store, scripts.ci_lab.leases.Leases.lease offers and the root Dockerfile shell packages",
       "tests": [
         "tests/ci_lab/test_contract.py::test_the_scheduler_command_runs_the_service_and_keeps_the_self_test",
         "tests/ci_lab/test_scheduler.py::test_main_reads_the_runtime_config_serves_both_ports_and_runs_the_passes",
@@ -14378,7 +14347,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2683",
       "behaviour": "The lab scheduler's GET /metrics on 9108 reports ci_lab_mirror_age_seconds as the seconds since the epoch second in the node mirror's fetched-at stamp, read at each scrape with the scheduler's millisecond clock and never below zero, and holds no sample while the stamp is missing or holds no whole number; it reports ci_lab_github_rate_remaining as the x-ratelimit-remaining header of the latest check runs or dispatch answer that carries a number, rate limited and refused answers included, from the check runs poster the scheduler builds and the dispatch poster the relay builds over the scheduler's registry.",
-      "seam": "scripts.ci_lab.scheduler.listen with the node mirror path main passes, read through GET /metrics over fakeredis; scripts.ci_lab.checks.Checks and scripts.ci_lab.checks.Dispatches over a stubbed requests.request with the scheduler's registry; scripts.ci_lab.scheduler.build and scripts.ci_lab.relay.build poster wiring",
+      "seam": "scripts.ci_lab.scheduler.listen with the node mirror path main passes, read through GET /metrics over the store double; scripts.ci_lab.checks.Checks and scripts.ci_lab.checks.Dispatches over a stubbed requests.request with the scheduler's registry; scripts.ci_lab.scheduler.build and scripts.ci_lab.relay.build poster wiring",
       "tests": [
         "tests/ci_lab/test_scheduler_gauges.py::test_the_exposition_reports_the_node_mirror_age_from_its_fetched_at_stamp",
         "tests/ci_lab/test_scheduler_gauges.py::test_the_exposition_reports_the_github_calls_left_from_each_check_runs_answer",
@@ -14390,7 +14359,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2642",
       "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past their estimate from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over fakeredis and the local object store, scripts.ci_lab.metrics.observe_load and observe_unit, scripts.ci_lab.queue.Queue.claim and tally, scripts.ci_lab.leases.Leases.lease, scripts.ci_lab.worktrees.Worktrees.lease and own, scripts.ci_lab.caches.report and read, scripts.ci_lab.metrics.respond and Registry.render",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over the store double and the local object store, scripts.ci_lab.metrics.observe_load and observe_unit, scripts.ci_lab.queue.Queue.claim and tally, scripts.ci_lab.leases.Leases.lease, scripts.ci_lab.worktrees.Worktrees.lease and own, scripts.ci_lab.caches.report and read, scripts.ci_lab.metrics.respond and Registry.render",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_the_exposition_asks_for_the_running_and_waiting_slots_after_a_pass",
         "tests/ci_lab/test_scheduler.py::test_the_exposition_counts_the_workers_that_polled_within_the_ready_window_after_a_pass",
@@ -14420,7 +14389,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/ops-chaos-worker-loss",
       "behaviour": "A CI lab worker killed mid unit stops heartbeating, so its lease expires and the next scheduler pass requeues the unit once and counts it in ci_lab_units_redelivered_total; the dead worker's token can neither extend nor complete the unit; a second worker leases and finishes it, the grade concludes from that run with nothing counted in ci_lab_units_lost_total, its verdict is stored, and the gate's check run and Gate Required each post one completed result.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over fakeredis and the local object store, with two workers leasing, heartbeating and completing through scripts.ci_lab.leases.Leases",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over the store double and the local object store, with two workers leasing, heartbeating and completing through scripts.ci_lab.leases.Leases",
       "tests": [
         "tests/ci_lab/test_redelivery.py::test_a_worker_killed_mid_unit_is_redelivered_once_and_its_verdict_posts_once"
       ]
@@ -14429,8 +14398,8 @@
       "id": "lab-scheduler-reindex-on-start",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/ops-dr-rebuild",
-      "behaviour": "With CI_LAB_REINDEX_ON_START set to true the CI lab scheduler rebuilds its verdict index from the report objects in the bucket before it serves, so a scheduler restarted after a Redis loss answers its stored verdicts again, and it prints and flushes reindexed N verdicts with the number of index entries it added; unset or any other value starts the scheduler without a reindex and prints nothing.",
-      "seam": "scripts.ci_lab.scheduler.main over fakeredis and the local object store, with scripts.ci_lab.store.Store.reindex",
+      "behaviour": "With CI_LAB_REINDEX_ON_START set to true the CI lab scheduler rebuilds its verdict index from the report objects in the bucket before it serves, so a scheduler restarted after its records are lost answers its stored verdicts again, and it prints and flushes reindexed N verdicts with the number of index entries it added; unset or any other value starts the scheduler without a reindex and prints nothing.",
+      "seam": "scripts.ci_lab.scheduler.main over the store double and the local object store, with scripts.ci_lab.store.Store.reindex",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_main_rebuilds_the_verdict_index_before_serving_only_when_reindex_on_start_is_true"
       ]
@@ -14440,7 +14409,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2685",
       "behaviour": "The CI lab scheduler checks GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID and GITHUB_APP_PRIVATE_KEY before it builds any dependency client; when any is unset or empty it prints ci-lab scheduler refuses to start, naming each missing setting, to stderr and exits 1, instead of starting and dropping every head as cannot expand at its first manifest fetch or check post.",
-      "seam": "scripts.ci_lab.scheduler.main with the Redis, object store, bus, scheduler and relay builders stubbed to fail when called",
+      "seam": "scripts.ci_lab.scheduler.main with the store, object store, bus, scheduler and relay builders stubbed to fail when called",
       "tests": [
         "tests/ci_lab/test_scheduler_start.py::test_main_refuses_to_start_naming_each_missing_github_app_setting"
       ]
@@ -14449,8 +14418,8 @@
       "id": "lab-scheduler-check-run-restart",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2511",
-      "behaviour": "The CI lab scheduler keeps the id of each check run it posted on the grade's state in Redis, and before it posts a check whose state holds an id it seeds the repository's poster with that id and the status it last posted, so a scheduler restarted mid grade advances the existing check run in place instead of opening a duplicate; a seeded check run keeps the forward only guard of its seeded status.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with a real scripts.ci_lab.checks.Checks on mocked requests, restarted mid grade, and scripts.ci_lab.checks.Checks.seed over mocked requests",
+      "behaviour": "The CI lab scheduler keeps the id of each check run it posted on the grade's state, and before it posts a check whose state holds an id it seeds the repository's poster with that id and the status it last posted, so a scheduler restarted mid grade advances the existing check run in place instead of opening a duplicate; a seeded check run keeps the forward only guard of its seeded status.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with a real scripts.ci_lab.checks.Checks on mocked requests, restarted mid grade, and scripts.ci_lab.checks.Checks.seed over mocked requests",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_restarted_scheduler_advances_the_stored_check_runs_with_no_new_create",
         "tests/ci_lab/test_checks.py::test_a_seeded_check_run_is_advanced_in_place_from_its_seeded_status"
@@ -14475,7 +14444,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-authoritative-post",
       "behaviour": "The CI lab scheduler posts the check run of each gate that the grader revision's delivery.yaml lists as authoritative for the grade's class as lab/<gate>, the name the lab-verdict job waits for, and every other gate and the required check as lab-shadow/<gate>: a pull request or hotfix grade takes lab.authoritative and a merge group grade lab.queue.authoritative from its base, so a head never widens either list, and a promotion or backfill grade lists none. The grade's state keeps the list, so a scheduler restarted mid grade seeds and advances each check run under the name it was opened with.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror and a recording poster, and with a real scripts.ci_lab.checks.Checks on mocked requests, restarted mid grade, and scripts.ci_lab.scheduler.authoritative_gates over lab blocks",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with scripts.ci_lab.scheduler.MirrorExpander on a file git mirror and a recording poster, and with a real scripts.ci_lab.checks.Checks on mocked requests, restarted mid grade, and scripts.ci_lab.scheduler.authoritative_gates over lab blocks",
       "tests": [
         "tests/ci_lab/test_authoritative_checks.py::test_a_pull_request_grade_posts_the_gates_its_base_lists_as_authoritative_as_lab_and_the_rest_as_lab_shadow",
         "tests/ci_lab/test_authoritative_checks.py::test_a_head_listing_a_gate_itself_and_a_dev_push_grade_post_every_check_as_lab_shadow",
@@ -14491,7 +14460,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-check-diagnostics",
       "behaviour": "The CI lab scheduler puts the stored log of each failed static unit of a gate, secret patterns redacted, on that gate's check run, and the check run text shows the last 4096 characters of each such log in a fenced block under its unit key ahead of the unit key listing, the blocks together within half of GitHub's 65535 character limit and, past it, the blocks that fit and a note that the later ones are left out, so a plant proof that reads only the check run sees which diagnostic failed the gate. A passing unit, a failed unit with no stored or an empty log and the required check add no log, and their text is the unit key listing alone.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, the local object store and a recording poster, and scripts.ci_lab.checks.render over outputs",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double, the local object store and a recording poster, and scripts.ci_lab.checks.render over outputs",
       "tests": [
         "tests/ci_lab/test_static_check_logs.py::test_a_failed_static_unit_s_gate_check_carries_the_tail_of_its_stored_log_with_secrets_redacted",
         "tests/ci_lab/test_static_check_logs.py::test_a_failed_static_unit_answered_from_the_store_carries_its_stored_log_tail",
@@ -14507,8 +14476,8 @@
       "id": "lab-relay-check-run-restart",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-relay-run-id-seed",
-      "behaviour": "The CI lab relay posts each relayed check run of a grade ref head once across a restart of the scheduler process that hosts it: it saves a mark for each check run it dispatches on the grade's state in Redis under that check run's name as soon as GitHub accepts the dispatch, and before it tests whether a check run was posted it seeds the repository's poster with the mark it saved under that name, so a relay retried after a restart, such as one whose pull request call failed after its posts, opens no second completed check run; the ids the scheduler stores under gate names for its own posts never seed it, so a grade the scheduler posted shadow check runs for still gets every lab check run.",
-      "seam": "scripts.ci_lab.relay.build over a real scripts.ci_lab.scheduler.Scheduler on fakeredis with a real scripts.ci_lab.checks.Dispatches on mocked requests, built again over the same Redis as a restart, ticked through scripts.ci_lab.relay.Relay.tick, and scripts.ci_lab.relay.relay over recording ports",
+      "behaviour": "The CI lab relay posts each relayed check run of a grade ref head once across a restart of the scheduler process that hosts it: it saves a mark for each check run it dispatches on the grade's state under that check run's name as soon as GitHub accepts the dispatch, and before it tests whether a check run was posted it seeds the repository's poster with the mark it saved under that name, so a relay retried after a restart, such as one whose pull request call failed after its posts, opens no second completed check run; the ids the scheduler stores under gate names for its own posts never seed it, so a grade the scheduler posted shadow check runs for still gets every lab check run.",
+      "seam": "scripts.ci_lab.relay.build over a real scripts.ci_lab.scheduler.Scheduler on the store double with a real scripts.ci_lab.checks.Dispatches on mocked requests, built again over the same store as a restart, ticked through scripts.ci_lab.relay.Relay.tick, and scripts.ci_lab.relay.relay over recording ports",
       "tests": [
         "tests/ci_lab/test_relay.py::test_a_restarted_relay_posts_no_second_completed_check_run",
         "tests/ci_lab/test_relay.py::test_a_relayed_grade_holding_the_scheduler_s_own_check_run_ids_still_posts_every_lab_check_run"
@@ -14585,7 +14554,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-map-lab-and-metrics-tests",
       "behaviour": "The CI lab relay builder wires the scheduler client, registry and grade reader, the trusted bus consumer, repository mirror pushers and pull request clients, and check posters cached per repository; it creates the mirror store directory and strips trailing slashes from the configured lab URL.",
-      "seam": "scripts.ci_lab.relay.build over a fake Redis client, test bus consumer, scheduler, LocalObjects and temporary mirror stores",
+      "seam": "scripts.ci_lab.relay.build over a store double, test bus consumer, scheduler, LocalObjects and temporary mirror stores",
       "tests": [
         "tests/ci_lab/test_relay.py::test_build_wires_the_relay_to_the_scheduler_grades_the_mirror_and_the_lab_url"
       ]
@@ -14595,7 +14564,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-push-publishes-dep-manifest",
       "behaviour": "When no packed dependency manifest is stored for one of the newest commits on the first parent chain of a head's base, the CI lab scheduler fetches it before expanding test units: it finds the dev push run of the Tests workflow for that commit, downloads the run's dep-manifest-packed artifact with a token its own GitHub App scopes to actions read, and stores the packed file once at lab/manifests/<owner>--<name>/<commit>.json, so a stored commit is never fetched again. A commit without such a run or artifact, an expired artifact, an archive GitHub answers is gone and a manifest recorded for another commit fetch nothing; a request GitHub refuses with an answer other than a server error, or an archive without a readable packed.json, drops the head with its reason.",
-      "seam": "scripts.ci_lab.manifests.fetch over a fake GitHub client, scripts.ci_lab.manifests.Actions and Fetcher over mocked requests and App token minting, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.scheduler.Scheduler.tick over fakeredis",
+      "seam": "scripts.ci_lab.manifests.fetch over a fake GitHub client, scripts.ci_lab.manifests.Actions and Fetcher over mocked requests and App token minting, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
       "tests": [
         "tests/ci_lab/test_manifests.py::test_fetch_answers_the_packed_manifest_the_dev_push_tests_run_of_the_commit_kept",
         "tests/ci_lab/test_manifests.py::test_fetch_answers_none_for_a_commit_whose_dev_push_run_kept_no_manifest",
@@ -14617,7 +14586,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2655",
       "behaviour": "When GitHub never answers the CI lab scheduler's fetch of the packed dependency manifest a head's expansion needs, a request timeout or a token mint without an answer included, or answers it with a server error, the fetch raises FetchUnanswered and the scheduler keeps the head waiting in its lane with the quiet window restarted, so the first pass after that window fetches the manifest again and grades the head once GitHub answers. A definite missing manifest, none stored or fetched for the newest commits on the first parent chain of the head's base, still drops the head with its reason.",
-      "seam": "scripts.ci_lab.manifests.Actions over mocked requests and token minting, and scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, with a scheduler.MirrorExpander over a git origin fixture reading scheduler.StoredManifests through manifests.Fetcher and Actions over mocked requests, and with an expander that raises an unanswered fetch and then a missing manifest",
+      "seam": "scripts.ci_lab.manifests.Actions over mocked requests and token minting, and scripts.ci_lab.scheduler.Scheduler.tick over the store double, with a scheduler.MirrorExpander over a git origin fixture reading scheduler.StoredManifests through manifests.Fetcher and Actions over mocked requests, and with an expander that raises an unanswered fetch and then a missing manifest",
       "tests": [
         "tests/ci_lab/test_manifests.py::test_actions_marks_a_request_github_never_answered_or_answered_with_a_server_error_unanswered",
         "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_head_whose_manifest_fetch_times_out_waits_out_its_window_again_and_a_later_pass_grades_it",
@@ -14629,7 +14598,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-head-fetch-error-cap",
       "behaviour": "The CI lab scheduler caps how long a held head waits on a manifest fetch GitHub never answers or answers with a server error: it counts those fetches in a row in the head's waiting entry, holds the head again after each of the first nine, and on the tenth drops the head and posts one completed required check run with conclusion failure, named lab-shadow/required, whose summary names the head, its base, the ten unanswered fetches and the last error, as for any other expansion failure. A fetch still running and the same head arriving again keep the count; a new head of the lane and a started grade clear it.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with an expander that raises an unanswered or pending fetch on the passes a test scripts and expands on any later pass, and a recording Poster behind scripts.ci_lab.scheduler.Ports.checks, read through the actions, the posts and the waiting hash",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with an expander that raises an unanswered or pending fetch on the passes a test scripts and expands on any later pass, and a recording Poster behind scripts.ci_lab.scheduler.Ports.checks, read through the actions, the posts and the waiting hash",
       "rules": [
         "lab-unanswered-fetch-holds-forever"
       ],
@@ -14671,7 +14640,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2703",
       "behaviour": "The CI lab scheduler service fetches packed dependency manifests off its pass, at most four at once: a fetch a head's expansion needs starts on a worker thread, and while it runs the scheduler keeps the head waiting in its lane with its quiet window unchanged, so the next pass reads the finished fetch. A pass whose manifest fetch GitHub never answers still reaps expired leases and advances live grades within one request timeout. A failed fetch answers once, so the head waits out its window again; a fetch that found a manifest answers every call for five minutes after it started and one that found none for an hour, so a search past a commit with no manifest does not fetch it on every pass.",
-      "seam": "scripts.ci_lab.manifests.Background over a released fake fetch and a set clock, and scripts.ci_lab.scheduler.Scheduler.tick over fakeredis, with a scheduler.MirrorExpander over a git origin fixture reading the default scheduler.StoredManifests through a manifests.Fetcher that never answers, and with an expander that raises a pending fetch",
+      "seam": "scripts.ci_lab.manifests.Background over a released fake fetch and a set clock, and scripts.ci_lab.scheduler.Scheduler.tick over the store double, with a scheduler.MirrorExpander over a git origin fixture reading the default scheduler.StoredManifests through a manifests.Fetcher that never answers, and with an expander that raises a pending fetch",
       "tests": [
         "tests/ci_lab/test_manifests.py::test_background_raises_pending_while_a_fetch_runs_and_answers_it_until_it_goes_stale",
         "tests/ci_lab/test_manifests.py::test_background_answers_a_failed_fetch_once_and_fetches_it_again_on_the_next_call",
@@ -14701,7 +14670,7 @@
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/swarm-panic-and-priority",
       "behaviour": "The CI lab scheduler serves POST /priority, /pause, /resume and /flakes on its control port alone, never on the lease port, and only to a request carrying the bearer token in CI_LAB_CONTROL_TOKEN, refusing any other token and every request when the lab has none with 401 and no change; a priority marks heads hotfix for six hours so a head marked by its commit or its lane grades in the hotfix class; a pause holds every waiting head of its class but the excepted heads and lanes, leaving other classes alone, until resume lifts every pause. The lab reference page names every route of the lease and control route tables on its port, and the not found answer a control path gets on the lease port.",
-      "seam": "scripts.ci_lab.lease_api.command, answer_control and serve_control over fakeredis, scripts.ci_lab.scheduler.listen, scripts.ci_lab.control and Scheduler.tick with paused classes and priority marks, and scripts.ci_lab.lease_api CONTROL, ROUTES and BUNDLE_ROUTE against docs/reference/ci-lab.md",
+      "seam": "scripts.ci_lab.lease_api.command, answer_control and serve_control over the store double, scripts.ci_lab.scheduler.listen, scripts.ci_lab.control and Scheduler.tick with paused classes and priority marks, and scripts.ci_lab.lease_api CONTROL, ROUTES and BUNDLE_ROUTE against docs/reference/ci-lab.md",
       "tests": [
         "tests/ci_lab/test_lease_api.py::test_the_control_port_answers_only_the_control_routes",
         "tests/ci_lab/test_lease_api.py::test_a_control_route_refuses_any_other_authorization",
@@ -14753,7 +14722,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-record-grades",
       "behaviour": "When the CI lab scheduler closes a grade because every unit is final, it records the grade through the evidence printer: the grade document under its run and an empty marker under its head, carrying the grade inputs and one unit per unit of the grade with the grade run that used its verdict, so the evidence printer shows the grade by run and the head index lists it; a grade still waiting on a unit records nothing.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis and the local object store, read back through scripts.ci_lab.evidence.show and scripts.ci_lab.evidence.head_prefix",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double and the local object store, read back through scripts.ci_lab.evidence.show and scripts.ci_lab.evidence.head_prefix",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_a_folded_grade_is_recorded_so_show_finds_it_by_run_and_head",
         "tests/ci_lab/test_scheduler.py::test_a_grade_is_recorded_only_when_its_last_unit_is_final",
@@ -17919,7 +17888,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
       "behaviour": "A plant pull request grade folds by the Gate Required rules as a run of the full suite: its plan carries scope full and exactly the pull request jobs plus split, unit and shard-check, so its required check is success when every gate passes, with no test unit or with passing ones, and failure when a test unit or a static gate fails.",
-      "seam": "scripts.ci_lab.scheduler.frame for a plant pull request, and Scheduler.tick over fakeredis posting the checks of a plant grade",
+      "seam": "scripts.ci_lab.scheduler.frame for a plant pull request, and Scheduler.tick over the store double posting the checks of a plant grade",
       "rules": [
         "lab-pull-frame-names-unit-job-outside-its-scope"
       ],
@@ -19173,6 +19142,16 @@
       "id": "hive-password-per-pod",
       "reason": "Hive members have no Redis user or password any more, so no pod keeps one of its own; every pod of a hive signs in to NATS with a login of the one member, covered by hive-members-without-redis and hive-refresh-names-its-pod.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-hive-access-users"
+    },
+    {
+      "id": "lab-manifest-compaction",
+      "reason": "The command only moved test batch manifests out of an old lab Redis; the lab keeps its state in NATS records, which never held one.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
+    },
+    {
+      "id": "lab-scheduler-load-reads",
+      "reason": "It held how a load reads the pending jobs of a plain Redis, which the lab no longer has; lab-load-reads-changes holds the read on records.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
     }
   ]
 }

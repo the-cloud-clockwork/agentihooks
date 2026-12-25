@@ -266,6 +266,22 @@ def test_missing_shard_coverage_is_red(tmp_path):
     assert "Missing coverage for shard 4" in result.stdout
 
 
+@pytest.mark.feature("sonar-security-without-coverage")
+def test_the_merge_names_every_missing_shard_with_its_own_exit_code(tmp_path: Path) -> None:
+    folder = tmp_path / ".coverage-shards/coverage-3.12-2"
+    folder.mkdir(parents=True)
+    (folder / ".coverage").write_text("held")
+    result = subprocess.run(
+        ["bash", str(ROOT / ".github/coverage/combine.sh"), "--downloaded", "4"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 5
+    assert result.stdout.splitlines() == [f"::error::Missing coverage for shard {shard}" for shard in (1, 3, 4)]
+
+
 @pytest.mark.parametrize("args", [["42", "8"], []], ids=["run-id", "no-arguments"])
 def test_combine_refuses_anything_but_downloaded_coverage(tmp_path, args):
     result = subprocess.run(

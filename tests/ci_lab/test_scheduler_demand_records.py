@@ -4,9 +4,9 @@ from dataclasses import replace
 from typing import Any, NoReturn
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 
 from scripts.ci_lab import scheduler
+from scripts.storage.errors import StoreGone
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as lab
 
@@ -67,7 +67,7 @@ def test_a_failed_save_transaction_leaves_the_document_revision_and_record_as_th
     pipeline = client.pipeline
 
     def refused() -> NoReturn:
-        raise RedisConnectionError("Connection reset by peer")
+        raise StoreGone("Connection reset by peer")
 
     def failing(*args: Any, **options: Any) -> Any:
         pipe = pipeline(*args, **options)
@@ -75,7 +75,7 @@ def test_a_failed_save_transaction_leaves_the_document_revision_and_record_as_th
         return pipe
 
     monkeypatch.setattr(client, "pipeline", failing)
-    with pytest.raises(RedisConnectionError):
+    with pytest.raises(StoreGone):
         grading.engine.save(replace(state, tier=1))
     monkeypatch.undo()
     assert before[1] is not None

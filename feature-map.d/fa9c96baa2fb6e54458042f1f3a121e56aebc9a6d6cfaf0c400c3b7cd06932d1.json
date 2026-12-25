@@ -1,7 +1,7 @@
 {
   "id": "lab-queue-on-records",
   "origin": "inventory",
-  "behaviour": "The lab queue enqueues, drops, retires, claims, extends, finishes, reaps, retries, demotes, tallies and prunes, and the merged retirement registers a proof and clears a lane, with the same answers and stored state whether the lab's keys are in Redis or in NATS records. A grade is enqueued 400 units a pipeline with one answer a unit. On records a lease poll takes the pending order once and the jobs 64 at a time, leaves out what another worker claimed since, and the scheduler's writes take turns, all but the count of a finished job; on Redis the poll reads as before. The queue imports no NATS client on plain Redis.",
+  "behaviour": "The lab queue enqueues, drops, retires, claims, extends, finishes, reaps, retries, demotes, tallies and prunes, and the merged retirement registers a proof and clears a lane on NATS records. A grade is enqueued 400 units a pipeline with one answer a unit. A lease poll takes the pending order once and the jobs 64 at a time, leaves out what another worker claimed since, and the scheduler's writes take turns, all but the count of a finished job.",
   "seam": "scripts.ci_lab.queue_steps, scripts.ci_lab.queue.Queue and scripts.ci_lab.merged_retirement.register and replay, over a real nats-server",
   "tests": [
     "tests/ci_lab/test_queue_steps_nats.py::test_a_large_grade_is_enqueued_in_order_and_again_once_its_jobs_crashed",
@@ -11,7 +11,6 @@
     "tests/ci_lab/test_queue_steps_nats.py::test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_reads_it_again",
     "tests/ci_lab/test_queue_steps_nats.py::test_a_poll_that_runs_out_of_time_keeps_what_it_was_granted",
     "tests/ci_lab/test_queue_steps_nats.py::test_only_one_of_finishing_and_reaping_a_job_at_once_wins",
-    "tests/ci_lab/test_queue_steps_nats.py::test_the_queue_works_on_plain_redis_where_nats_is_not_installed",
     "tests/ci_lab/test_queue_steps_nats.py::test_the_queue_tests_hold_on_records"
   ]
 }

@@ -10,11 +10,9 @@ import argparse
 import json
 import os
 import re
-import socket
 import sys
 from collections.abc import Mapping, Sequence
 from typing import NamedTuple
-from urllib.parse import urlsplit
 
 from scripts.ci_lab.remote import checkout
 
@@ -22,14 +20,13 @@ SCHEDULER_PORT = 8800
 CONTROL_PORT = 8801
 METRICS_PORT = 9108
 SELF_TEST = "--self-test"
-STORE_S = 5.0
 
 BUS_PREFIX = "AGENTIHOOKS_BUS"
 MINIO_PREFIX = "CI_LAB_MINIO_"
 SECRET_PREFIX = "CI_LAB_SECRET_"
 GITHUB_APP_PREFIX = "GITHUB_APP_"
 REDIS_URL = "CI_LAB_REDIS_URL"
-RECORDS = "CI_LAB_RECORDS"
+LAST_ON_REDIS = "2.17.1581"
 RUNTIME_CONFIG = "CI_LAB_RUNTIME_CONFIG"
 LAB_URL = "CI_LAB_URL"
 IMAGE_FILE = "CI_LAB_IMAGE_FILE"
@@ -114,7 +111,7 @@ SCHEDULER = Service(
     name="scheduler",
     ports=(SCHEDULER_PORT, CONTROL_PORT, METRICS_PORT),
     prefixes=(BUS_PREFIX, MINIO_PREFIX, GITHUB_APP_PREFIX),
-    names=(REDIS_URL, RECORDS, RUNTIME_CONFIG, LAB_URL, IMAGE_FILE),
+    names=(RUNTIME_CONFIG, LAB_URL, IMAGE_FILE),
     metrics=METRICS,
 )
 WORKER = Service(
@@ -194,22 +191,20 @@ def run(service: Service, argv: Sequence[str], environ: Mapping[str, str]) -> in
     return 0
 
 
-def on_records(environ: Mapping[str, str]) -> bool:
-    """Whether the lab's queue and grades are in NATS records instead of its Redis."""
-    return environ.get(RECORDS) == "true"
-
-
 def store_missing(environ: Mapping[str, str]) -> bool:
-    """Whether the Redis that holds the lab's queue is not there, said on stderr; it is given STORE_S to answer. A lab
-    on records needs none."""
-    if on_records(environ):
-        return False
-    url = urlsplit(environ.get(REDIS_URL) or "")
-    try:
-        socket.create_connection((url.hostname or "", url.port or 6379), STORE_S).close()
-    except (OSError, ValueError) as error:
+    """Whether the environment names no NATS for the lab's queue and grades, or still names the Redis an older release
+    kept them in, said on stderr."""
+    if environ.get(REDIS_URL):
         print(
-            f"the CI lab keeps its queue in a Redis of its own, and none answers at {REDIS_URL}: {type(error).__name__}",
+            f"{REDIS_URL} names a Redis, and the CI lab keeps its queue and grades in NATS. Release {LAST_ON_REDIS} is "
+            f"the last whose lab reads that Redis: let it finish its queue there, then remove {REDIS_URL}; the lab "
+            "starts with an empty queue in NATS",
+            file=sys.stderr,
+        )
+        return True
+    if environ.get(BUS_PREFIX) != "nats":
+        print(
+            f"the CI lab keeps its queue and grades in NATS: set {BUS_PREFIX}=nats and {BUS_PREFIX}_URL",
             file=sys.stderr,
         )
         return True

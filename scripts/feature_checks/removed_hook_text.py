@@ -1,5 +1,6 @@
 """Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
-helper start, a prompt, an accepted plan and twenty tool calls on Claude and Codex, in a new process with an empty home."""
+helper start, a seated prompt, an accepted plan, a failed install, an Opus helper and twenty tool calls in all on Claude
+and Codex, in a new process whose home holds only a crowded MCP file."""
 
 import os
 import subprocess
@@ -10,19 +11,44 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 TARGETS = ("claude", "codex")
-KEPT = "session_id is `removed-hook-text`"
+KEPT = "session_id is `removed-hook-text-"
 RULE = "a rule body of the project"
-REMOVED = ("Delivery requirements:", "LEDGER DECISION", "CI MANIFESTO", "RULES IMPORTANT!!", RULE)
+REMOVED = (
+    "TOOL MEMORY",
+    "DEPENDENCY INSTALL",
+    "SEAT NOTES:",
+    "Default effort:",
+    "Consider using sonnet for this agent type",
+    "TOKEN CONTROL ACTIVE",
+    "MCP overhead",
+    "Delivery requirements:",
+    "LEDGER DECISION",
+    "CI MANIFESTO",
+    "RULES IMPORTANT!!",
+    RULE,
+)
 SESSION = """
+import json
+import os
 import sys
-from unittest.mock import patch
+import uuid
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from hooks import hook_manager
 from hooks.targets import emitter
 
-base = {"session_id": "removed-hook-text", "cwd": sys.argv[1]}
-plan = ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"})
+base = {"session_id": f"removed-hook-text-{uuid.uuid4().hex}", "cwd": sys.argv[1]}
+calls = [
+    ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),
+    ("Bash", {"command": "pip install requests"}, {"stdout": "", "stderr": "No matching distribution", "exitCode": 1}),
+    ("Agent", {"subagent_type": "Explore", "model": "opus", "prompt": "look"}, {"content": "done"}),
+]
 echo = ("Bash", {"command": "echo step"}, {"stdout": "step", "stderr": "", "exitCode": 0})
+servers = {f"server{number}": {"command": "true"} for number in range(50)}
+(Path.home() / ".claude.json").write_text(json.dumps({"mcpServers": servers}), encoding="utf-8")
+seat = {"AGENTIHOOKS_SWARM": "demo-swarm", "AGENTIHOOKS_AGENT_NAME": "engineer@323133-4958"}
+stored = ("_confirm_inbox", "_inject_refocus", "_swarm_heartbeat", "_swarm_ledger")
 
 
 def tell(event, **fields):
@@ -32,13 +58,15 @@ def tell(event, **fields):
 with (
     patch("hooks._redis.get_redis", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
+    patch("hooks.lifecycle.guard.kick"),
     patch("hooks.lifecycle.start_kicks.kick"),
 ):
     tell("SessionStart", source="startup")
     tell("SubagentStart", agent_id="helper")
-    tell("UserPromptSubmit", prompt="Implement the plan.")
+    with patch.dict(os.environ, seat), patch.multiple(hook_manager, **{step: Mock() for step in stored}):
+        tell("UserPromptSubmit", prompt="Implement the plan.")
     for number in range(20):
-        name, given, result = echo if number else plan
+        name, given, result = calls[number] if number < len(calls) else echo
         call = {"tool_name": name, "tool_input": given, "tool_use_id": f"call-{number}"}
         tell("PreToolUse", **call)
         tell("PostToolUse", **call, tool_response=result)
