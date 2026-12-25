@@ -1190,12 +1190,12 @@ files a pull request selects) of the Tests workflow run pytest with these per
 test limits:
 
 ```text
---timeout=60 --timeout-method=thread -o faulthandler_timeout=45
+--timeout=60 --timeout-method=thread
 ```
 
-At 45 seconds faulthandler prints the stack of every thread and the test runs
-on. At 60 seconds pytest-timeout prints the stacks again and ends the worker
-process, so pytest-xdist reports the worker crashed and the test fails.
+At 60 seconds pytest-timeout ends the worker process, so pytest-xdist names the
+test, reports the worker crashed and the test fails. The stacks pytest-timeout
+prints in a worker do not reach the job log.
 `pyproject.toml` sets no per test limit, so a local run has none.
 
 Before the split, one test replayed all fifteen scenarios through both entry

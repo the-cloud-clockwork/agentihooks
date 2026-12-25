@@ -328,7 +328,7 @@ def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
         (job, step)
         for job in workflow["jobs"].values()
         for step in job.get("steps", [])
-        if "-o faulthandler_timeout=" in step.get("run", "")
+        if "--timeout-method=thread" in step.get("run", "")
     ]
     assert {step["name"] for _, step in callers} == {"Run tests", "Run the selected tests"}
     for job, step in callers:
