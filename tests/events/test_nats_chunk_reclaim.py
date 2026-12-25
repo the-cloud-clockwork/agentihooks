@@ -318,13 +318,15 @@ def test_sweep_is_due_once_per_idle_period():
 def sweeping_store(scoped):
     js = SimpleNamespace(_nc=SimpleNamespace(max_payload=2048), _prefix="$JS.API")
     common = {"_create_chunk": mock.AsyncMock(), "_reclaim": mock.AsyncMock(), "_history": mock.AsyncMock()}
-    common["_swept"] = datetime.datetime.now(datetime.UTC) - nats_payload.IDLE
+    swept = datetime.datetime.now(datetime.UTC) - nats_payload.IDLE
     if scoped:
         root = SimpleNamespace(_nc=js._nc, _js=js)
-        store = SimpleNamespace(_root=root, _swarm="crew", _bucket="b", _stream="S", _revision_base=0, **common)
+        store = SimpleNamespace(
+            _root=root, _swarm="crew", _bucket="b", _stream="S", _revision_base=0, _swept=swept, **common
+        )
         store._write_raw = mock.AsyncMock(return_value=1)
         return store, lambda: nats_state.ScopedStateStore._write(store, "k", b"small", 0), store._history
-    store = SimpleNamespace(_js=js, _bucket="b", _chunked=True, _key_history=mock.AsyncMock(), **common)
+    store = SimpleNamespace(_js=js, _bucket="b", _swept=swept, _chunked=True, _key_history=mock.AsyncMock(), **common)
     store._kv = SimpleNamespace(create=mock.AsyncMock(return_value=1))
     return store, lambda: nats.NatsStateStore._write(store, "k", b"small", 0, "conflict"), store._key_history
 
