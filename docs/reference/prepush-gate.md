@@ -204,6 +204,13 @@ lint of the full gate red, not a `Dev push` run.
 | `removed feature needs a retired record: [...]` | Add a record under `retired`, or bring the entry back. |
 | `retired record removed: [...]` | Bring the record back. |
 
+## Frozen gate warning
+
+When the push gives a file listed in `tests/registry/FROZEN_GATES.json` content that the registry on `origin/main` does
+not accept, the gate warns and names the file, because the promotion to `main` refuses it and the branch tests do not show
+it. It never refuses the push. Put the content back, or announce its blob on `main` first. A checkout without
+`origin/main` is not judged.
+
 ## Deleted skills stage
 
 When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate runs a `deleted skills`
