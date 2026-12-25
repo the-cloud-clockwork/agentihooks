@@ -142,17 +142,21 @@ def _decision(decision: Decision) -> str:
 
 
 def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats) -> list[str]:
+    """One pass. The order of the tasks and the claim view cost seconds of processor on a large ledger, so they are made
+    once and only for a pass with a full lane."""
     from scripts.swarm import capacity
 
     caps = capacity.caps(capacity.read(store, slug), config, plan_cap_floor.open_plans(doc["tasks"]))
-    dispatched, agents, full = yielding(store, slug, doc, dispatcher.claim_key(config, doc)), store.agents(slug), {}
-    claims = None
+    agents, full = store.agents(slug), {}
+    dispatched = claims = None
     occupancy = []
     for lane, cap in caps.items():
         holders = [a for a in agents if a.lane == lane and seats.holds(a)]
         occupancy.append((lane, len(holders), cap))
         if cap and len(holders) >= cap:
-            claims = claims if claims is not None else seats.claim_view(slug, store, doc, dispatched)
+            if not full:
+                dispatched = yielding(store, slug, doc, dispatcher.claim_key(config, doc))
+                claims = seats.claim_view(slug, store, doc, dispatched)
             full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
     return step(slug, store, seats.rows, doc, LaneSnapshot(full, tuple(occupancy)), now_ms, seats.placement)
 
@@ -162,7 +166,7 @@ def yielding(store, slug: str, doc: dict, dispatched):
     if dispatched is None or not any(t.get("rank") == URGENT and t.get("state") == "open" for t in doc["tasks"]):
         return dispatched
 
-    handoffs = store.handoff_tasks(slug, [task["id"] for task in doc["tasks"]])
+    handoffs = store.handoff_tasks(slug, [task["id"] for task in doc["tasks"] if task.get("state") == "open"])
 
     def key(task):
         band, position = dispatched(task)
