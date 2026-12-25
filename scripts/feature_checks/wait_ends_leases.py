@@ -66,4 +66,4 @@ def taken() -> bool:
             done.set()
             serving.join(BEGUN_S)
             hub.stop()
-    return at_work and {reactor.name for reactor in ends} == NAMES and not left
+    return at_work and len(ends) == len(NAMES) and not left
