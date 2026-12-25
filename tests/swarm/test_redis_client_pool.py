@@ -1,13 +1,17 @@
 """scripts.swarm.store's one client per process: cached by pid, pinged fresh before every handoff."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from inspect import unwrap
+from pathlib import Path
+from typing import cast
 
 import pytest
 
 from scripts.inbox import record_client
 from scripts.storage.errors import StoreGone
 from scripts.swarm import store
+from tests.conftest import _isolate_real_user_paths
 from tests.store_double import StoreServer
 
 ENVIRON = {
@@ -52,6 +56,24 @@ def test_a_child_process_does_not_reuse_the_parents_client(
     assert second is not first
     monkeypatch.setattr(os, "getpid", lambda: 100)
     assert store.redis_client(dict(ENVIRON)) is first
+
+
+def test_a_test_starts_without_the_client_an_earlier_one_opened(
+    server: StoreServer, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    earlier = store.redis_client(dict(ENVIRON))
+    root = tmp_path / "nested"
+    root.mkdir()
+    setup = cast(
+        Callable[[Path, pytest.MonkeyPatch, pytest.FixtureRequest], Iterator[None]], unwrap(_isolate_real_user_paths)
+    )
+
+    with pytest.MonkeyPatch.context() as isolated:
+        fixture = setup(root, isolated, request)
+        next(fixture)
+        next(fixture, None)
+
+    assert store.redis_client(dict(ENVIRON)) is not earlier
 
 
 def test_the_client_is_pinged_fresh_before_every_handoff(server: StoreServer) -> None:
