@@ -713,7 +713,7 @@ def _fenced_record_keys(client: object) -> list[str]:
     port = RedisRecords(client, touched=states.watch_key)
     sections = (*fencing.LOADED, fencing.ARCHIVE, fencing.ARCHIVED_NAMES)
     writes = tuple(RecordWrite("put", section, "k", -1, {}) for section in sections)
-    keys, _ = port.batch_call("proof", FencedBatch(writes, LeaseFence("owner", 1, 0)))
+    keys = port.batch_keys("proof", FencedBatch(writes, LeaseFence("owner", 1, 0)))
     return [*keys, states.watch_key, states.revision_key]
 
 

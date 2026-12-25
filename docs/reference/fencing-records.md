@@ -11,14 +11,14 @@ intent, used to rewrite one JSON document per swarm: the swarm's fencing documen
 Each write sent the whole document to Redis and appended another whole copy to the swarm's history list. Redis keeps the
 current value alone now, since nothing read those lists; the `bus` backend keeps 64 revisions. Since
 [pull request 9249](https://github.com/the-cloud-clockwork/agentihooks/pull/9249), a swarm moved onto per record keys
-writes only the records a change touched, in one Lua script that checks the controller lease and the revision of every
+writes only the records a change touched, in one atomic step that checks the controller lease and the revision of every
 record involved, then writes all of them or none.
 
 The layout is chosen per swarm:
 
 | Layout | When | Where a fenced write goes |
 |---|---|---|
-| `records` | The swarm was migrated with `python -m scripts.swarm.records_migration` and the state backend is Redis | One hash per section under the swarm's hash tag, written by the fenced batch script |
+| `records` | The swarm was migrated with `python -m scripts.swarm.records_migration` and the state backend is Redis | One hash per section under the swarm's hash tag, written by the fenced batch |
 | `document` | Every swarm not yet migrated, and every swarm on the `bus` state backend | The whole fencing document, as described in [Current execution reads](../swarm-v2/execution-identity.md#current-execution-reads) |
 
 Callers do not choose. `fencing.read`, `fencing.write` and `lease.fenced` read the swarm's document entry and follow
@@ -60,7 +60,7 @@ On the whole document adapter, a `sections` or `record` call limited to `executi
 
 ## Redis keys
 
-Every key of a migrated swarm carries the swarm slug as its hash tag, so one script call can read and write all of them.
+Every key of a migrated swarm carries the swarm slug as its hash tag, so one step can read and write all of them.
 `AGENTIHOOKS_SWARM_KEY_PREFIX` replaces `agentihooks`:
 
 | Key | Type | Holds |
@@ -81,7 +81,7 @@ stay in place; see [Fencing state after the move](#fencing-state-after-the-move)
 
 ## The fenced batch
 
-`RedisRecords.fenced_batch` runs one Lua script. Inside that script:
+`RedisRecords.fenced_batch` runs one atomic step on NATS records (`scripts.inbox.record_step.step`). Inside that step:
 
 1. When the batch carries a lease fence, it reads `lease` from the meta hash and refuses with `FENCE_STALE` when there
    is no lease, the owner differs (only when the fence names one), the epoch differs, or `expires_at` is at or before
@@ -92,8 +92,8 @@ stay in place; see [Fencing state after the move](#fencing-state-after-the-move)
    revision into the `<slug>:records` field of the `fencing` bucket's `current` hash, and appends one entry to the
    fence log stream.
 
-Redis runs the script atomically, so a refusal at step 1 or 2 leaves every key unchanged. The adapter maps
-`FENCE_STALE` to `StaleLease` and `FENCE_CONFLICT` to `RevisionConflict`, and raises any other script error unchanged.
+The step stores its changes together or not at all, so a refusal at step 1 or 2 leaves every key unchanged. The adapter maps
+`FENCE_STALE` to `StaleLease` and `FENCE_CONFLICT` to `RevisionConflict`, and raises any other store error unchanged.
 
 The stamp in step 3 makes a records write abort any transaction that watches the `fencing` bucket's `current` hash,
 the same way a document write does.
@@ -126,7 +126,7 @@ rows a change read but did not write are never checked.
 
 Outcomes:
 
-| Script answer | `fencing.write` does |
+| Batch answer | `fencing.write` does |
 |---|---|
 | Committed | Returns the change's result |
 | `RevisionConflict` on the records layout, `StateConflict` on the document layout | Sleeps 1 to 32 milliseconds at random while attempts remain, reads again and reruns `change`, up to 16 attempts, then raises `SwarmError("the swarm fencing state kept changing; nothing was committed")`; see [Retries after a fencing conflict](../swarm-v2/execution-identity.md#retries-after-a-fencing-conflict) |
@@ -239,4 +239,4 @@ pull request's changelog fragment, `changelog.d/engineer-323133-4900.md`.
 | `per record fencing keys need the Redis state backend` | `AGENTIHOOKS_STATE_BACKEND` is `bus` | Bus deployments keep the document layout; no migration applies |
 | The migration prints `0` | The swarm is already migrated | Nothing to do; check `layout` as above |
 | A process shows fencing state that stopped changing after the move | It runs code from before pull request 9249 and reads the document | Restart it on the current release |
-| A `ResponseError` other than `FENCE_STALE` or `FENCE_CONFLICT` | Redis refused the script, for example a script cache or permission error | The adapter re-raises it unchanged; read the message and the Redis user's permissions |
+| A `StoreRefused` other than `FENCE_STALE` or `FENCE_CONFLICT` | The store refused the step, for example a key of another type or a missing permission | The adapter re-raises it unchanged; read the message and the permissions of the NATS login |

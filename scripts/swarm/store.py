@@ -11,7 +11,7 @@ from itertools import batched, compress
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.config import refuse_redis
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCulture
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
@@ -43,33 +43,6 @@ RETIRED_PARTS = (
     "unbound-since",
 )
 HISTORY_KEPT = 2000
-DUMP_KEYS = """
-local read = {
-  string = function(key) return redis.call('GET', key) end,
-  hash = function(key) return redis.call('HGETALL', key) end,
-  list = function(key) return redis.call('LRANGE', key, 0, -1) end,
-  set = function(key) return redis.call('SMEMBERS', key) end,
-  zset = function(key) return redis.call('ZRANGE', key, 0, -1, 'WITHSCORES') end,
-}
-local values = tonumber(ARGV[1])
-local out, members, at = {}, {}, 2
-for index = 1, values do
-  local key = KEYS[index]
-  local kind = redis.call('TYPE', key)['ok']
-  local value = false
-  if read[kind] then value = read[kind](key) end
-  out[index] = {kind, value, redis.call('PTTL', key)}
-end
-for index = values + 1, #KEYS do
-  local count, found = tonumber(ARGV[at]), {}
-  for offset = 1, count do
-    if redis.call('SISMEMBER', KEYS[index], ARGV[at + offset]) == 1 then found[#found + 1] = ARGV[at + offset] end
-  end
-  members[#members + 1] = found
-  at = at + count + 1
-end
-return {out, members}
-"""
 DUMP_READERS = 16
 DISPATCH = "dispatch"
 AUTONOMY = ("manual", "assist", "delegate", "full")
@@ -1182,7 +1155,7 @@ def _dump(
 
 
 def _raw(commands: "Commands", kind: str, key: str) -> Any:
-    """What DUMP_KEYS answers for a key of this kind."""
+    """The stored value of a key of this kind, as _DECODE reads it."""
     if kind == "string":
         return commands.get(key)
     if kind == "hash":
@@ -1199,17 +1172,16 @@ def _raw(commands: "Commands", kind: str, key: str) -> Any:
 def _dump_batch(
     redis: Any, keys: list[str], sets: dict[str, list[str]]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
-    """Every key's type, value and time to live and which candidates each set holds, read in one atomic script so no
-    write lands between two reads."""
+    """Every key's type, value and time to live and which candidates each set holds, read in one step so no write
+    lands between two reads."""
     pairs = [(key, candidates) for key, candidates in sets.items() if candidates]
-    flat = [word for _, candidates in pairs for word in (str(len(candidates)), *candidates)]
 
     def body(commands: "Commands") -> list[Any]:
         rows = [(kind := commands.type(key), _raw(commands, kind, key), commands.pttl(key)) for key in keys]
         held = [compress(words, commands.smismember(key, words)) for key, words in pairs]
         return [rows, [[*found] for found in held]]
 
-    rows, found = step(redis, body, Script(DUMP_KEYS, (*keys, *(key for key, _ in pairs)), (len(keys), *flat)))
+    rows, found = step(redis, body, (*keys, *(key for key, _ in pairs)))
     dumped = {}
     for key, (kind, raw, ttl_ms) in zip(keys, rows):
         if kind in _DECODE:
@@ -1220,7 +1192,7 @@ def _dump_batch(
 
 def _inbox_group(mail: InboxStore, address: str) -> tuple[list[str], dict[str, list[str]]]:
     """The keys of one inbox address, its items and journal, with its checks in the shared waiting, indexed,
-    open-indexed, reopened exits and wake sets, so one script reads them together."""
+    open-indexed, reopened exits and wake sets, so one step reads them together."""
     keys, _ = mail.keys_at([address])
     item = mail.key("item", "")
     sets = {mail.key(shared): [address] for shared in ("waiting", "indexed", "open-indexed", REOPENED_EXITS)}

@@ -6,7 +6,7 @@ import time
 import urllib.error
 from typing import TYPE_CHECKING, Any
 
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm.store import RedisStore
 from scripts.swarm_ledger import ledger
 from scripts.swarm_ledger.api import client as hub_client
@@ -18,23 +18,6 @@ if TYPE_CHECKING:
 
 RECEIPTS_KEY = "hosted-ledger-receipts"
 RECEIPT_TTL = 86400
-RECEIPTS_SCRIPT = """
-local now, ttl = tonumber(ARGV[1]), tonumber(ARGV[2])
-if redis.call('TYPE', KEYS[1]).ok == 'string' then
-    local old = cjson.decode(redis.call('GET', KEYS[1]))
-    redis.call('DEL', KEYS[1])
-    for id, record in pairs(old.operations) do
-        record.generation, record.expires_at = old.generation, now + ttl
-        redis.call('HSET', KEYS[1], id, cjson.encode(record))
-    end
-end
-if ARGV[3] ~= '' then redis.call('HSET', KEYS[1], ARGV[3], ARGV[4]) end
-local records = redis.call('HGETALL', KEYS[1])
-for i = 1, #records, 2 do
-    if cjson.decode(records[i + 1]).expires_at <= now then redis.call('HDEL', KEYS[1], records[i]) end
-end
-redis.call('EXPIRE', KEYS[1], ttl)
-"""
 CHANGED = "the task specification changed; refresh and retry"
 REUSED = "the operation ID was already used for different content"
 
@@ -57,7 +40,7 @@ def keep_receipts(client: Any, key: str, now: float, operation_id: str = "", rec
                 commands.hdel(key, held)
         commands.expire(key, RECEIPT_TTL)
 
-    step(client, body, Script(RECEIPTS_SCRIPT, (key,), (now, RECEIPT_TTL, operation_id, receipt)))
+    step(client, body, (key,))
 
 
 def _unavailable(error: BaseException) -> GrantRefused:

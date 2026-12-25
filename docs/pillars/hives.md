@@ -853,7 +853,7 @@ member executions from what each member reports:
 
 ### Sessions report and the account cap
 
-Every launch that takes an account slot reserves it against the account's cap in one Redis script. The script
+Every launch that takes an account slot reserves it against the account's cap in one atomic step. The step
 counts the account's sessions as:
 
 1. the sessions every live hive reports for the account in its sessions report, `<root>:hive:<id>:sessions`, where

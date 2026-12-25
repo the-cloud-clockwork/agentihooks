@@ -4,23 +4,12 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.events.envelope import Envelope
 from scripts.hub.registry import Reactor
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm import spawn_counts
 from scripts.swarm.store import RedisStore, connect
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
-
-_COUNT = """
-if redis.call('HSETNX', KEYS[1], ARGV[1], ARGV[2]) == 0 then
-    return 0
-end
-if redis.call('HGET', KEYS[3], ARGV[2]) == ARGV[1] then
-    redis.call('HDEL', KEYS[3], ARGV[2])
-end
-redis.call('HSETNX', KEYS[2], ARGV[2], ARGV[3])
-return redis.call('HINCRBY', KEYS[2], ARGV[2], 1)
-"""
 
 RESUME_FIELDS = ("conversation_id", "overlays")
 
@@ -38,7 +27,7 @@ def count_life(client: Any, keys: tuple[str, ...], start: str, task: str, spent:
         commands.hsetnx(lives, task, spent)
         return commands.hincrby(lives, task, 1)
 
-    return step(client, body, Script(_COUNT, keys, (start, task, spent)))
+    return step(client, body, keys)
 
 
 class Claims:

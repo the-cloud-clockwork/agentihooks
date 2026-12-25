@@ -45,7 +45,7 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
         return scan(match=match, count=count, **kwargs)
 
     def chunked(name: str, *rest: Any) -> None:
-        if name == "EVAL" and rest[0] == restore_parts.DROP:
+        if name == "EVAL" and rest[0] == f"{restore_parts._Lease.drop.__qualname__}.<locals>.body":
             deleted.append(rest[1] - 2)
 
     def listed(*args: Any, **kwargs: Any) -> list[str]:

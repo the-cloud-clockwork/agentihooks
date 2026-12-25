@@ -4,10 +4,8 @@ locks, launch capacity and swarm marks, each call admitted only while its deadli
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields
-from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.inbox.record_step import step
 from scripts.swarm import lease as leases
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import STORE_READS, UndeclaredEffect
@@ -101,8 +99,6 @@ class StoreCoordination:
         return value
 
     def _operation(self, operation: str) -> Callable[..., Any]:
-        if operation == "redis.run_step":
-            return partial(step, self._redis())
         target: Any = self.store
         for part in operation.split("."):
             if part.startswith("_"):
