@@ -237,7 +237,7 @@ def _list_due(pushed: Pushed, rest: list[Item], now: int) -> bool:
     return since >= redelivery_ms() or (since >= MINUTE_MS and any(item.id not in pushed.listed for item in rest))
 
 
-def _held(store, item_id):
+def _held(store: InboxStore, item_id: str) -> bool:
     try:
         return store.get(item_id).state in UNREAD
     except InboxError:
