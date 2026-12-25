@@ -23,21 +23,47 @@ from tests.swarm.test_tick import FakeLedger
 store = quota_store
 
 
+def _git(root: Path, *args: str, check: bool = True) -> str:
+    return subprocess.run(["git", *args], cwd=root, check=check, capture_output=True, text=True).stdout
+
+
+def _base_source(root: Path) -> str:
+    """The capacity module at the commit where HEAD left dev, or at HEAD's parent in a shallow checkout that holds no
+    common commit, so the base is never newer than HEAD."""
+    base = _git(root, "merge-base", "HEAD", "origin/dev", check=False).strip() or "HEAD^"
+    return _git(root, "show", f"{base}:scripts/swarm/capacity.py")
+
+
 @pytest.fixture
 def base_capacity(tmp_path: Path) -> ModuleType:
-    root = Path(__file__).resolve().parents[2]
-    base = "origin/dev"
-    source = subprocess.run(
-        ["git", "show", f"{base}:scripts/swarm/capacity.py"], cwd=root, check=True, capture_output=True, text=True
-    ).stdout
     target = tmp_path / "base_capacity.py"
-    target.write_text(source)
+    target.write_text(_base_source(Path(__file__).resolve().parents[2]))
     spec = importlib.util.spec_from_file_location("scripts.swarm._quota_base", target)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
+@pytest.mark.parametrize("shared", [True, False], ids=["common base", "no common commit"])
+def test_the_base_stays_the_heads_own_when_dev_moves_on_after_it(tmp_path: Path, shared: bool) -> None:
+    def commit(source: str) -> None:
+        module.write_text(source)
+        _git(tmp_path, "add", ".")
+        _git(tmp_path, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "c")
+
+    module = tmp_path / "scripts/swarm/capacity.py"
+    module.parent.mkdir(parents=True)
+    _git(tmp_path, "init", "-q", "-b", "head")
+    commit("base")
+    _git(tmp_path, "checkout", "-q", *(["-b", "dev"] if shared else ["--orphan", "dev"]))
+    commit("moved on")
+    _git(tmp_path, "update-ref", "refs/remotes/origin/dev", "dev")
+    _git(tmp_path, "checkout", "-q", "head")
+    commit("head")
+    assert _base_source(tmp_path) == "base"
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
