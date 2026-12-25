@@ -67,7 +67,13 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     from scripts.swarm import store as stores
     from scripts.swarm.commands import hive_id
     from tests.swarm.test_chart_refuses_redis import helm as published_chart
-    from tests.swarm.test_fresh_checks import RUNNER_TABLE, progress_email_bundle, runner_settings, starvation_store
+    from tests.swarm.test_fresh_checks import (
+        RUNNER_TABLE,
+        progress_email_bundle,
+        review_keyword_guard,
+        runner_settings,
+        starvation_store,
+    )
     from tests.swarm.test_lab_start_check import pod
     from tests.swarm.test_progress_email_store_check import with_email_skill
     from tests.test_bundle_digests import digested_home
@@ -76,6 +82,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
+    review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
