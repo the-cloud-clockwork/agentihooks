@@ -27,9 +27,9 @@ def fill(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, 
     slug = setup.config.slug
     workers = [setup.store.next_name(slug, "eng") for _ in range(12)]
     for number, name in enumerate(workers):
-        setup.store.put_agent(
-            slug, AgentRecord(name, "eng", f"held-{number}", state="working", hive=readiness.ROOT, pane_id=f"p{number}")
-        )
+        seat = f"eng-{number + 1}@{slug}"
+        record = AgentRecord(name, "eng", f"held-{number}", seat=seat, state="working", hive=readiness.ROOT)
+        setup.store.put_agent(slug, record)
     names = [*workers, *OUTSIDE[:outside], *(f"quick reader {number}" for number in range(extra))]
     open_sessions = [SimpleNamespace(name=name, target="claude", status="alive") for name in names]
     monkeypatch.setattr(commands, "hive_id", lambda: readiness.ROOT)
