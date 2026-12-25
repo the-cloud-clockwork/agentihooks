@@ -102,6 +102,29 @@ def test_a_disclosed_chain_installs_its_compiled_output(
         assert tomllib.loads((home / "config.toml").read_text())["project_doc_max_bytes"] > size
 
 
+@pytest.mark.feature("codex-start-file-limit-owner")
+@pytest.mark.parametrize("disclosed", [False, True])
+@pytest.mark.parametrize("his", [None, 65_536, 200_000])
+def test_an_install_and_an_uninstall_keep_the_limit_the_operator_set(
+    machine: Any, doctrine_world: dict[str, Path], his: int | None, disclosed: bool
+) -> None:
+    if disclosed:
+        disclose(doctrine_world["profiles"])
+    config = Path.home() / ".codex" / "config.toml"
+    if his is not None:
+        config.write_text(f"project_doc_max_bytes = {his}\n{config.read_text()}")
+
+    def limit() -> int | None:
+        return tomllib.loads(config.read_text()).get("project_doc_max_bytes")
+
+    for _ in range(2):
+        _install(machine, "codex")
+        found = limit()
+        assert found is not None and (found == his if his else found >= 65_536)
+    _uninstall(machine)
+    assert limit() == his
+
+
 @pytest.mark.feature("profile-native-install")
 @pytest.mark.parametrize("target", TARGETS)
 def test_an_inline_install_migrates_only_its_recorded_links(
