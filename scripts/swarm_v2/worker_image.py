@@ -79,7 +79,7 @@ def print_download(name: str, host: str, payload: bytes, started: float) -> None
     print(f"{name}: {len(payload)} bytes from {host} in {time.monotonic() - started:.1f} seconds", flush=True)
 
 
-def fetch_copy(name: str, artifact: dict, give_up: float) -> bytes | None:
+def fetch_copy(name: str, artifact: dict[str, str], give_up: float) -> bytes | None:
     host, _, repository = artifact["copy"].partition("/")
     started = time.monotonic()
     deadline = min(started + ATTEMPT_SECONDS, give_up)
@@ -98,7 +98,7 @@ def fetch_copy(name: str, artifact: dict, give_up: float) -> bytes | None:
     return payload
 
 
-def fetch_public(name: str, artifact: dict, give_up: float) -> bytes:
+def fetch_public(name: str, artifact: dict[str, str], give_up: float) -> bytes:
     started = time.monotonic()
     for attempt in range(DOWNLOAD_ATTEMPTS):
         try:
@@ -121,7 +121,7 @@ def fetch_public(name: str, artifact: dict, give_up: float) -> bytes:
     return payload
 
 
-def fetch(name: str, artifact: dict, cache: Path | None) -> bytes:
+def fetch(name: str, artifact: dict[str, str], cache: Path | None) -> bytes:
     cached = cache / artifact["sha256"] if cache else None
     if cached and cached.is_file():
         payload = cached.read_bytes()
