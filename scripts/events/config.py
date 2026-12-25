@@ -21,7 +21,7 @@ STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
 CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
 REDIS_ENVS = ("REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL")
 NO_NATS = (
-    "the swarm keeps its keys in NATS records and this process names no NATS server; set AGENTIHOOKS_BUS=nats and "
+    "the swarm keeps its keys in NATS records and this process has no NATS settings; set AGENTIHOOKS_BUS=nats and "
     "AGENTIHOOKS_BUS_URL, or AGENTIHOOKS_SWARM_REDIS_URL for a swarm that is still on Redis"
 )
 SCOPED_STATE_BUCKETS = (

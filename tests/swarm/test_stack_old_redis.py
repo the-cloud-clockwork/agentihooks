@@ -64,6 +64,6 @@ def test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis(home: Pa
 def test_the_address_of_a_named_redis_is_still_followed(home: Path) -> None:
     named = "rediss://keys.example:6379/0"
     values = stack_env.settings(home / ".env", {"AGENTIHOOKS_SWARM_REDIS_URL": named})
-    client = stack_env.client_env(values, home)
+    client = stack_env.client_env(values)
     assert f"AGENTIHOOKS_SWARM_REDIS_URL={named}\n" in client
     assert "AGENTIHOOKS_SWARM_STORE=" not in client

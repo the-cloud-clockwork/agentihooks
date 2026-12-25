@@ -4,6 +4,7 @@ import datetime
 import functools
 import hashlib
 import logging
+import re
 import sys
 import threading
 import time
@@ -821,6 +822,7 @@ class NatsStateStore:
 async def _first_connect(url: str, config: BusConfig) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
+    shown = re.sub(r"//[^/@]*@", "//", url)
     try:
         client = await nats_client.connect(
             url,
@@ -831,11 +833,11 @@ async def _first_connect(url: str, config: BusConfig) -> Client:
         )
     except NoServersError as error:
         raise ConnectionError(
-            f"nats: no server at {url} answered the first connect within {FIRST_CONNECT_RETRIES} retries"
+            f"nats: no server at {shown} answered the first connect within {FIRST_CONNECT_RETRIES} retries"
         ) from error
     except TimeoutError as error:
         raise TimeoutError(
-            f"nats: the server at {url} did not finish the connect handshake within {FIRST_CONNECT_S} s"
+            f"nats: the server at {shown} did not finish the connect handshake within {FIRST_CONNECT_S} s"
         ) from error
     lifecycle.client = client
     client.options.update(allow_reconnect=True, max_reconnect_attempts=-1, reconnect_time_wait=RECONNECT_WAIT_S)

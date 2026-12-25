@@ -596,10 +596,10 @@ if [[ $restarts != 0 ]]; then
 fi
 printf 'controller restarts: 0\n'
 passed=""
-for _ in {1..60}; do
+for _ in {1..30}; do
   passed="$(kubectl logs "${controller[@]}" -c controller --tail=-1 | grep -F '"event": "controller_pass_end"' | grep -m 1 -F '"outcome": "ok"' || true)"
   [[ -n $passed ]] && break
-  sleep 1
+  sleep 2
 done
 if [[ -z $passed || -n "$(kubectl get pods -o name | grep -i redis || true)" ]]; then
   printf 'the controller finished no pass on the bundled NATS, or a Redis pod runs beside it: %s\n' "$passed" >&2

@@ -84,7 +84,7 @@ class Plain(dict[str, str]):
 @pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize(
     ("setting", "answer"),
-    [(None, "Redis False"), ("redis", "Redis False"), ("records", "ModuleNotFoundError")],
+    [(None, "Redis False"), ("redis", "Redis False"), ("records", "StoreGone")],
 )
 def test_the_client_is_plain_redis_while_the_setting_is_off(setting: str | None, answer: str) -> None:
     environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}

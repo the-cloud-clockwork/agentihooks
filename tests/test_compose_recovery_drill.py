@@ -95,15 +95,16 @@ def test_the_swarm_image_job_runs_the_recovery_drill_on_the_built_image():
 def test_the_recovery_drill_binds_ports_apart_from_the_other_compose_scenarios():
     script = drill()
     assert 'SWARM_PORT="${SWARM_PORT:-38765}"' in script
-    assert 'SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-36379}"' in script
+    assert "SWARM_REDIS" not in script
     assert "trap cleanup EXIT" in script
     assert "docker compose down --volumes" in script
 
 
 def test_the_recovery_drill_restores_the_cold_backup_before_the_hub_reconciles():
     script = drill()
-    backup = script.index("volume 'tar -C /data -cf /backup/jetstream.tar .'")
-    restore = script.index("volume 'find /data -mindepth 1 -delete && tar -C /data -xf /backup/jetstream.tar'")
+    kept = 'find . -type d -name "KV_swarm-*" -prune -o -type f'
+    backup = script.index(f"volume 'cd /data && tar -cf /backup/jetstream.tar $({kept} -print)'")
+    restore = script.index(f"volume 'cd /data && {kept} -exec rm {{}} + && tar -xf /backup/jetstream.tar'")
     assert script.index("drill seed t1 t2 t3 t4 t5") < backup < script.index("drill done t1") < restore
     final_settle = script.index('"t1": {"ledger": "done", "claim": null, "launches": 1,')
     assert restore < script.index("drill beat") < script.index("drill die t2 t4") < final_settle

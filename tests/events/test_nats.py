@@ -634,6 +634,15 @@ def test_an_unreachable_bus_raises_and_logs_no_connect_attempt(caplog):
     assert [record.getMessage() for record in caplog.records if record.name.startswith("nats")] == []
 
 
+@pytest.mark.feature("stack-starts-on-records")
+def test_an_unreachable_bus_never_names_the_login_of_its_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nats, "FIRST_CONNECT_RETRIES", 1)
+    plain = nats_server.closed_url()
+    with pytest.raises(ConnectionError) as raised:
+        nats.open_bus(BusConfig(backend="nats", url=plain.replace("//", "//swarm:kept@")))
+    assert str(raised.value) == f"nats: no server at {plain} answered the first connect within 1 retries"
+
+
 @pytest.mark.wall_clock
 def test_an_unreachable_bus_gives_up_within_seconds():
     started = time.monotonic()

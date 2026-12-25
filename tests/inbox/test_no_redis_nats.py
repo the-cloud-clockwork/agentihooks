@@ -447,7 +447,8 @@ def test_the_ways_into_the_store_take_no_url(
     assert scope.member({**member, "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == "m1"
     assert scope.member({**member, "AGENTIHOOKS_HIVE_ID": "", "AGENTIHOOKS_SWARM_REDIS_URL": store.DEFAULT_URL}) == ""
     assert scope.member({**member, "AGENTIHOOKS_DEPLOYMENT": "local"}) == ""
-    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == ""
+    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": ""}) == "m1"
+    assert scope.member({**member, "AGENTIHOOKS_SWARM_STORE": "redis"}) == ""
     assert config.REDIS_URL_ENV not in config.required_names()
     started = Mock()
     monkeypatch.setattr(scheduler_service.subprocess, "Popen", started)

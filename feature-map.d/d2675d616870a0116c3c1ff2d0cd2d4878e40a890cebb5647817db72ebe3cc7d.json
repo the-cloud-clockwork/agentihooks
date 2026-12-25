@@ -21,6 +21,10 @@
     "tests/test_stack_without_redis.py::test_the_nats_port_is_published_only_behind_a_required_login",
     "tests/swarm/test_stack_old_redis.py::test_an_older_stack_on_redis_is_refused_and_left_as_it_was",
     "tests/swarm/test_stack_old_redis.py::test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis",
-    "tests/swarm/test_stack_old_redis.py::test_the_address_of_a_named_redis_is_still_followed"
+    "tests/swarm/test_stack_old_redis.py::test_the_address_of_a_named_redis_is_still_followed",
+    "tests/swarm/test_stack_init.py::test_adopt_refuses_a_host_whose_own_redis_holds_the_keys_and_records_nothing",
+    "tests/swarm/test_stack_shared_database.py::test_adoption_refuses_a_host_loopback_redis_and_changes_nothing",
+    "tests/swarm/test_stack_shared_database.py::test_every_compose_process_follows_the_one_redis_the_settings_name",
+    "tests/events/test_nats.py::test_an_unreachable_bus_never_names_the_login_of_its_address"
   ]
 }

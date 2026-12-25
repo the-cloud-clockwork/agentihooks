@@ -611,10 +611,10 @@ def test_schedule_registers_the_tick_and_starts_the_scheduler_runner(monkeypatch
     monkeypatch.setattr(
         service,
         "ensure_running",
-        lambda environ: seen.append(("runner", environ["AGENTIHOOKS_SWARM_REDIS_URL"], environ["SCHEDULE_MARKER"])),
+        lambda environ: seen.append(("runner", environ.get("AGENTIHOOKS_SWARM_REDIS_URL"), environ["SCHEDULE_MARKER"])),
     )
     assert real_schedule("the proof") is True
-    assert seen == [("tick", "redis"), ("runner", "redis://127.0.0.1:6379/0", "kept")]
+    assert seen == [("tick", "redis"), ("runner", None, "kept")]
 
     seen.clear()
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://swarm:6379/3")
