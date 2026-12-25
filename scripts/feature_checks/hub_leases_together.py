@@ -4,6 +4,7 @@ memory: each renewal waits between its read and its write until every other one 
 import io
 import threading
 from contextlib import redirect_stdout, suppress
+from typing import cast
 
 LEASES = 18
 MEET_S = 3.0
@@ -13,6 +14,7 @@ LATER_MS = 5_000
 
 def together() -> bool:
     """Whether the renewals of 18 held leases meet inside one pass and each lease ends it with a whole new life."""
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.memory import MemoryBus
     from scripts.hub import lease, registry, runner
@@ -27,7 +29,7 @@ def together() -> bool:
             meeting.wait(MEET_S)
         return LATER_MS
 
-    bus = MemoryBus(BusConfig(backend="memory"), lambda: 0)
+    bus = cast(Bus, MemoryBus(BusConfig(backend="memory"), lambda: 0))
     names = [f"probe-{number:02d}" for number in range(LEASES)]
     reactors = [registry.Reactor(name, "swarm.*.task.>", lambda _: None, singleton=True) for name in names]
     hub = runner.HubRunner(bus, registry.Registry(reactors), "probe", clock, TTL_MS)
