@@ -118,3 +118,8 @@ def _fold(name: str, parts: dict[str, Job]) -> Job | None:
     waiting: Job = {"status": "queued", "conclusion": None, "completed_at": None, "steps": []}
     runner = dict.fromkeys(("runner_id", "runner_name", "runner_group_id", "runner_group_name"))
     return {**admission, **shared, **waiting, **runner}
+
+
+def planted_notice(inbox: Any) -> None:
+    """Planted for the proof of issue 16698, on a branch that never lands."""
+    inbox.send("sw", "ci", "planted", ref="planted-notice")
