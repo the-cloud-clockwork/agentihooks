@@ -5136,12 +5136,12 @@ jobs:
           python-version: "3.12"
 
       - name: Name the graded commit as dev
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
         run: git update-ref refs/remotes/origin/dev HEAD
 
       # A test workspace borrows this checkout's objects and cannot fetch a missing one.
       - name: Fetch the old list a test reads
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
         env: *low-speed
         run: git log -1 -m -p --format= -- tests/redis_double_allowed.txt > /dev/null
 

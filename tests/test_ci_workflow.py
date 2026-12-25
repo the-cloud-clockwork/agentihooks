@@ -2431,13 +2431,18 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         )
         and step.get("with", {}).get("path") != ".mutation-stats-cache"
         and step.get("name") != "Restore latest dev durations"
+        and "actions/checkout@" not in step.get("uses", "")
     ]
     stats_steps = [
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
-        and step.get("name") != "Restore latest dev durations"
+        and step.get("name") not in ("Restore latest dev durations", "Fetch the old list a test reads")
+        and "actions/checkout@" not in step.get("uses", "")
     ]
+    checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]
+    assert len(checkouts) == 3
+    assert len({(step["with"]["ref"], step["with"]["fetch-depth"]) for step in checkouts}) == 1
     assert stats_steps[: len(setup)] == setup
     collect = stats_steps[len(setup)]
     cache_steps = [step for step in stats["steps"] if step.get("with", {}).get("path") == ".mutation-stats-cache"]
@@ -2730,14 +2735,18 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
         "needs.mutation-replan.result == 'success'",
         "steps.stats-arrival.outputs.missing != ''",
     )
+    first = stats["steps"][0]
+    assert first["id"] == "checkout" and "if" not in first and skipped in stats["if"]
     for job in (stats, mutation):
-        guarded = {step.get("id") for step in job["steps"] if step["if"] == skipped or step["if"] in unguarded}
+        steps = [step for step in job["steps"] if step is not first]
+        guarded = {step.get("id") for step in steps if step["if"] == skipped or step["if"] in unguarded}
+        guarded.add("checkout")
         assert all(
             step["if"] == skipped
             or step["if"] in unguarded
             or (retry := re.fullmatch(r"steps\.(.+)\.outcome == 'failure'", step["if"])) is not None
             and retry[1] in guarded
-            for step in job["steps"]
+            for step in steps
         )
     steps = {step.get("name"): step for step in mutation["steps"]}
     assert steps["Mutate changed Python files"]["if"] == f"github.event_name == 'pull_request' && {skipped}"

@@ -82,8 +82,9 @@ def test_a_statistics_part_fetches_the_old_list_a_test_reads_before_it_runs_test
     fetch = steps[names.index("Fetch the old list a test reads")]
     collect = next(index for index, step in enumerate(steps) if "--stats-part" in step.get("run", ""))
     assert steps.index(fetch) < collect
-    assert [enabled(fetch["if"], event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
-    assert not enabled(fetch["if"], "workflow_dispatch", {}, ref="refs/heads/feature")
+    dev_gate = fetch["if"].removesuffix(" && needs.mutation-plan.outputs.forwarded != 'true'")
+    assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
+    assert not enabled(dev_gate, "workflow_dispatch", {}, ref="refs/heads/feature")
 
     def git(folder: Path, *command: str) -> str:
         identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
@@ -123,7 +124,7 @@ def test_a_dev_gate_names_the_graded_commit_as_dev_before_the_first_fetch(job: s
     assert checkout < named < fetches[0]
     forwarded = "needs.mutation-plan.outputs.forwarded != 'true'"
     condition = steps[named]["if"]
-    assert (forwarded in condition) == (steps[checkout].get("if") == forwarded)
+    assert (forwarded in condition) == (job == "mutation-stats" or steps[checkout].get("if") == forwarded)
     dev_gate = condition.removesuffix(f" && {forwarded}")
     assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
     assert not enabled(dev_gate, "workflow_dispatch", {}, ref="refs/heads/feature")
