@@ -3754,7 +3754,8 @@ jobs:
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: |
-          timeout 180 uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]' \
+          echo basedpyright > "$RUNNER_TEMP/self-plant-excludes.txt"
+          timeout 180 uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt --excludes "$RUNNER_TEMP/self-plant-excludes.txt" -e '.[dev,all]' \
             || echo "::warning::The install of the mutation gate failed or ran past its time limit, so its self plant may fail for that reason alone."
 
       - name: Prove the mutation gate kills with the real test and fails with a weakened one
