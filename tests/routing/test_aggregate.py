@@ -179,12 +179,11 @@ def test_local_backend_counts_other_hives_and_unreported_launches_like_the_reser
 
 @pytest.mark.parametrize("connected", [False, True])
 def test_hive_held_tolerates_swarm_redis_failure(monkeypatch, connected):
-    from redis.exceptions import ConnectionError
-
     from hooks.context.account_sessions import hive_held
+    from scripts.storage.errors import StoreGone
 
     def unavailable(*args):
-        raise ConnectionError("unavailable")
+        raise StoreGone("unavailable")
 
     monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: object())
     monkeypatch.setattr("scripts.routing.aggregate.elsewhere", unavailable)

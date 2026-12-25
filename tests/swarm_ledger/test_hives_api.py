@@ -404,10 +404,10 @@ def test_an_unreachable_swarm_store_answers_storage_error():
     ("method", "path", "payload"), [("GET", "/api/v1/hives", None), ("PATCH", "/api/v1/hives/pod", {"ui": "no"})]
 )
 def test_a_redis_drop_after_the_store_opens_answers_storage_error(store, monkeypatch, method, path, payload):
-    import redis
+    from scripts.storage import errors
 
     def drop(*args, **kwargs):
-        raise redis.ConnectionError("Connection reset by peer")
+        raise errors.StoreGone("Connection reset by peer")
 
     monkeypatch.setattr(store.redis, "hgetall", drop)
     assert refusal(request(method, path, payload), store) == (503, "storage_error", "The swarm store is unreachable")

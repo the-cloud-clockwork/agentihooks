@@ -107,10 +107,10 @@ def test_unreachable_redis_lets_the_tool_call_through_silently(store, monkeypatc
 
 
 def test_a_redis_failure_mid_call_lets_the_tool_call_through_silently(store, monkeypatch, capsys):
-    import redis
+    from scripts.storage import errors
 
     def broken(address):
-        raise redis.ConnectionError("gone")
+        raise errors.StoreGone("gone")
 
     store.send("alice", "bob", "review my branch")
     monkeypatch.setattr(store, "pending_mail", broken)

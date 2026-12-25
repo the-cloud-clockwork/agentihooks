@@ -367,9 +367,8 @@ def test_invalid_cap_is_refused_before_writes(
 def test_learning_refuses_after_bounded_watch_conflicts(
     env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import WatchError
-
     from scripts.inbox.seats import LEARNED_WRITE_ATTEMPTS, SeatError
+    from scripts.storage.errors import Changed
 
     store, _, _ = env
     monkeypatch.setenv("AGENTIHOOKS_SEAT_LEARNED_CAP", "1")
@@ -384,7 +383,7 @@ def test_learning_refuses_after_bounded_watch_conflicts(
 
         def execute(*values: Any, **options: Any) -> Any:
             attempts.append(1)
-            raise WatchError("forced conflict")
+            raise Changed("forced conflict")
 
         monkeypatch.setattr(pipe, "execute", execute)
         return pipe

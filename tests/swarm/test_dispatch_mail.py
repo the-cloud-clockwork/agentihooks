@@ -140,9 +140,8 @@ def test_information_does_not_activate_or_retain_a_dispatcher(mailbox, capsys):
 
 
 def test_send_response_loss_replays_one_item_and_duplicate_delivery_retains_one_owner(mailbox, monkeypatch, capsys):
-    from redis.exceptions import ConnectionError
-
     from scripts.inbox import outbox
+    from scripts.storage.errors import StoreGone
 
     store, inbox = mailbox
     original = cli.apply
@@ -152,7 +151,7 @@ def test_send_response_loss_replays_one_item_and_duplicate_delivery_retains_one_
         attempts.append(record["item"])
         result = original(mail, record)
         if len(attempts) == 1:
-            raise ConnectionError("response lost after acceptance")
+            raise StoreGone("response lost after acceptance")
         return result
 
     monkeypatch.setattr(cli, "apply", lose_response)

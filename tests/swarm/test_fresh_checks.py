@@ -547,13 +547,12 @@ def test_the_hook_cache_check_fails_once_a_compaction_a_lifetime_or_the_files_ar
 
 @pytest.mark.feature("hive-survives-store-outage")
 def test_the_hive_store_outage_check_fails_once_an_outage_escapes_or_any_error_is_kept() -> None:
-    from redis import exceptions
-
     from scripts.hive import daemon_failures
+    from scripts.storage import errors as exceptions
 
     check = fresh_proof.CHECKS["hive-store-outage"]
     assert check()
-    with patch.object(daemon_failures, "lost", return_value=(exceptions.ConnectionError, exceptions.TimeoutError)):
+    with patch.object(daemon_failures, "lost", return_value=(exceptions.StoreGone, exceptions.StoreSilent)):
         with pytest.raises(Exception, match="503"):
             check()
     with patch.object(daemon_failures, "lost", return_value=(Exception,)):
@@ -1652,8 +1651,7 @@ def starvation_store(
     """A store whose one swarm ran a pass a minute, the last ``ago_s`` ago, each with a step starvation round of the
     given calls, or none, ``lead_ms`` before the pass ended, ``newer`` rows of another step after it and ``refused``
     passes that ran no step behind it. Each stream read gets no answer in time ``late`` times before its answer."""
-    from redis.exceptions import TimeoutError as Late
-
+    from scripts.storage.errors import StoreSilent as Late
     from tests.store_double import StoreDouble
 
     store = RedisStore(StoreDouble())

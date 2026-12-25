@@ -821,9 +821,8 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
 ) -> None:
     from types import SimpleNamespace
 
-    from redis.exceptions import NoPermissionError
-
     from scripts.hive import headroom, registry
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm import cli
 
     store = _store()
@@ -833,7 +832,7 @@ def test_status_names_the_hive_admission_section_a_hive_redis_role_cannot_read(
 
     def refused(*command: Any) -> None:
         if any(str(part) == headroom.key("other") for part in command[1:]):
-            raise NoPermissionError("No permissions to access a key")
+            raise NotPermitted("No permissions to access a key")
 
     store.redis.server.on_command = refused
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
@@ -2838,7 +2837,7 @@ def test_a_master_snapshot_never_reads_for_an_undeclared_or_token_account(monkey
 
 @pytest.mark.parametrize("error", ["redis", "os"])
 def test_an_unreachable_settings_store_reads_no_master_snapshot(monkeypatch, tmp_path, error):
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     _interactive_master(monkeypatch, tmp_path, {"main": 1})
 

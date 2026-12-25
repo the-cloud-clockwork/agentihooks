@@ -398,8 +398,7 @@ def test_old_tick_cannot_release_a_new_epochs_lock(store):
 
 
 def test_tick_lock_conflicts_fail_closed(store, monkeypatch):
-    from redis.exceptions import WatchError
-
+    from scripts.storage.errors import Changed
     from scripts.swarm import controller, lease
 
     held = lease.acquire(store, "sw", "home")
@@ -408,7 +407,7 @@ def test_tick_lock_conflicts_fail_closed(store, monkeypatch):
 
     def conflicting_pipeline():
         pipe = pipeline()
-        pipe.execute = lambda: (_ for _ in ()).throw(WatchError("conflict"))
+        pipe.execute = lambda: (_ for _ in ()).throw(Changed("conflict"))
         return pipe
 
     monkeypatch.setattr(store.redis, "pipeline", conflicting_pipeline)

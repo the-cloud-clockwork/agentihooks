@@ -543,9 +543,8 @@ def test_balance_names_the_route_of_a_second_master_seat_acting_as_the_front_doo
 def test_balance_shows_no_route_while_the_swarm_redis_is_unreachable(
     monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from scripts.routing.master_account import MasterAccount
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from scripts.swarm import store
 
     def refused(environ: object = None) -> NoReturn:

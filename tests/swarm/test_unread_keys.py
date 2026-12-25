@@ -154,14 +154,14 @@ def test_a_key_the_scan_returns_twice_counts_once(client: Any, monkeypatch: pyte
 def test_a_lost_connection_asks_for_another_run(
     client: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError as Lost
+    from scripts.storage.errors import StoreGone as Lost
 
     def lost(cursor: int, count: int) -> tuple[int, list[str]]:
         raise Lost("Connection closed by server.")
 
     monkeypatch.setattr(client, "scan", lost)
     assert unread_keys.main([]) == 1
-    assert capsys.readouterr().err == "unread-keys: stopped by ConnectionError; run it again to go on\n"
+    assert capsys.readouterr().err == "unread-keys: stopped by StoreGone; run it again to go on\n"
 
 
 @pytest.mark.feature("unread-redis-keys")

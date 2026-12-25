@@ -133,7 +133,7 @@ def test_a_sweep_that_took_a_full_page_goes_on_in_the_next_pass(
 def test_a_sweep_that_failed_is_tried_again_in_the_next_pass(
     store: InboxStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     ended(store, close(store))
     at = after_life()

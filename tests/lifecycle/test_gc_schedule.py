@@ -169,12 +169,11 @@ def test_scheduled_lists_only_live_gc_entries(scheduler):
 
 
 def test_unreachable_redis_reports_and_starts_no_runner(monkeypatch, systemctl):
-    from redis.exceptions import ConnectionError
-
     from hooks.lifecycle import maintenance, timer
+    from scripts.storage.errors import StoreGone
 
     def refused():
-        raise ConnectionError("refused")
+        raise StoreGone("refused")
 
     running = Mock()
     monkeypatch.setattr(timer, "_scheduler", refused)

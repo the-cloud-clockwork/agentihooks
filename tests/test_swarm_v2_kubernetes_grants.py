@@ -342,7 +342,7 @@ def test_a_grant_the_controller_did_not_issue_takes_no_config_map():
 
 
 def test_a_grant_the_store_cannot_check_takes_no_config_map():
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     def unreachable(token):
         raise RedisDown("store unreachable")

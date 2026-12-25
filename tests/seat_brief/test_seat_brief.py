@@ -297,7 +297,7 @@ def test_a_store_failure_prints_the_error_and_exits_one(
 def test_a_redis_error_while_reading_prints_the_error_and_exits_one(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     def refused() -> RedisStore:
         raise RedisConnectionError("Connection refused")

@@ -30,7 +30,7 @@ def swarm(monkeypatch):
 @pytest.fixture
 def lost(monkeypatch):
     """The next n inbox writes lose their Redis connection before they land."""
-    import redis
+    from scripts.storage import errors
 
     original = InboxStore.send
     left = []
@@ -38,7 +38,7 @@ def lost(monkeypatch):
     def send(self, *args, **kwargs):
         if left:
             left.pop()
-            raise redis.ConnectionError("connection lost before the send landed")
+            raise errors.StoreGone("connection lost before the send landed")
         return original(self, *args, **kwargs)
 
     monkeypatch.setattr(InboxStore, "send", send)
@@ -186,19 +186,18 @@ def test_a_say_naming_nobody_while_redis_is_up_is_refused_not_queued(swarm, monk
 
 
 def test_a_redis_error_outside_a_say_to_agents_is_raised(swarm, monkeypatch):
-    import redis
-
+    from scripts.storage import errors
     from scripts.swarm import cli
 
     store, _ = swarm
 
     def lost(slug):
-        raise redis.ConnectionError("connection lost")
+        raise errors.StoreGone("connection lost")
 
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", BOSS.name)
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(store, "agents", lost)
-    with pytest.raises(redis.ConnectionError):
+    with pytest.raises(errors.StoreGone):
         cli.main([SLUG, "say", "for the page", "--to", "operator"])
     assert not outbox.waiting()
 

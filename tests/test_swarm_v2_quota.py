@@ -406,7 +406,7 @@ class Racing:
 
 
 def test_a_concurrent_newer_publish_wins_the_retry(world):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     token, rival = world.token(), world.token()
     raced = []
@@ -415,7 +415,7 @@ def test_a_concurrent_newer_publish_wins_the_retry(world):
         if not raced:
             raced.append(1)
             world.quota.publish(rival, HARNESS, dict(EXHAUSTED))
-            raise WatchError
+            raise Changed
 
     kept = world.observer(Racing(world.store, race)).publish(token, HARNESS, dict(STALE_FULL))
     assert kept.observed_ms == EXHAUSTED["observed_ms"]
@@ -423,14 +423,14 @@ def test_a_concurrent_newer_publish_wins_the_retry(world):
 
 
 def test_writes_give_up_after_their_attempts(world):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     token = world.token()
     attempts = []
 
     def fail():
         attempts.append(1)
-        raise WatchError
+        raise Changed
 
     observer = world.observer(Racing(world.store, fail))
     assert refusal(observer.publish, token, HARNESS, dict(STALE_FULL)) == "dependency_unavailable"
@@ -487,10 +487,10 @@ def test_an_aged_fleet_observation_reaches_routing_as_unknown_never_full(world, 
 
 
 def test_an_unreachable_fleet_store_falls_back_to_the_local_cache(monkeypatch):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     def unreachable(environ):
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     monkeypatch.setattr("scripts.swarm.store.redis_client", unreachable)
     assert quota.fleet_observations({quota.FLAG: "1"}) == []

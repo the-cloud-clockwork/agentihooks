@@ -52,8 +52,7 @@ def test_a_pass_whose_stack_close_raises_still_releases_its_tick_lock(
 def test_a_pass_whose_lock_release_fails_leaves_a_lock_the_next_pass_of_this_process_takes(
     env: tuple[Any, Any, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisDown
-
+    from scripts.storage.errors import StoreGone as RedisDown
     from scripts.swarm import tick_stop
 
     store, ledger, rt = env
@@ -74,7 +73,7 @@ def test_a_pass_whose_lock_release_fails_leaves_a_lock_the_next_pass_of_this_pro
             release(*args)
 
     monkeypatch.setattr(controller, "release_tick_lock", failing_release)
-    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["Redis operation failed: ConnectionError"]
+    assert cli.run_tick(store, "sw", ledger, rt, FakeHerdr({})) == ["Redis operation failed: StoreGone"]
     assert store.redis.get(store.key("sw", "tick-lock")) == failed[0]
     assert failed[0] not in tick_stop._HELD
     actions = cli.run_tick(store, "sw", ledger, rt, FakeHerdr({}))

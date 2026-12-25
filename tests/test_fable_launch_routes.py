@@ -287,8 +287,7 @@ def test_unnamed_subagents_keep_parent_model_inheritance(
 def test_swarm_fallback_survives_separate_and_unavailable_settings(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], settings: str, expected: str
 ) -> None:
-    from redis.exceptions import ConnectionError
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
     from tests.store_double import StoreDouble
 
@@ -321,7 +320,7 @@ def test_swarm_fallback_survives_separate_and_unavailable_settings(
     if settings == "unavailable":
 
         def unavailable(*args: Any) -> Any:
-            raise ConnectionError("store unavailable")
+            raise StoreGone("store unavailable")
 
         monkeypatch.setattr(store, "redis_client", unavailable)
         monkeypatch.setattr("hooks._redis.get_redis", unavailable)

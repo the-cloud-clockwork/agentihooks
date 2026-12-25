@@ -205,7 +205,7 @@ def test_occupants_use_the_requested_host_clock_and_unexpired_reservations(
 def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     monkeypatch.setattr(local_slots, "live", lambda: set())
     clock = Mock(return_value=12345)
@@ -218,7 +218,7 @@ def test_a_successor_retries_a_conflicting_transaction_and_watches_all_budgets(
         watch = Mock(wraps=pipe.watch)
         pipe.watch = watch
         if not watches:
-            watch.side_effect = WatchError()
+            watch.side_effect = Changed()
         watches.append(watch)
         return pipe
 

@@ -105,7 +105,7 @@ def test_a_dropped_agent_keeps_a_row_that_is_not_known_to_have_exited(bindings: 
 def test_a_drop_stands_when_its_row_cannot_be_deleted_and_the_tick_deletes_it(
     bindings: BindingStore, monkeypatch: pytest.MonkeyPatch, error: str
 ) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     raised = {"ConnectionError": RedisConnectionError, "InboxContention": InboxContention}[error]
     agent = listed(bindings, "eng-1")

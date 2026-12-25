@@ -426,14 +426,14 @@ class Clashing:
         self.redis, self.clashes = redis, clashes
 
     def pipeline(self):
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
         pipe = self.redis.pipeline()
         if self.clashes:
             self.clashes -= 1
 
             def clash():
-                raise WatchError("changed")
+                raise Changed("changed")
 
             pipe.execute = clash
         return pipe

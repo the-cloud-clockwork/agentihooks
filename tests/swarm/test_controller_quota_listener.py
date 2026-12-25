@@ -62,10 +62,10 @@ def test_a_press_is_answered_by_the_wait_it_ends_while_another_host_leads(
 def test_the_listener_subscribes_again_after_a_failure(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     stop = threading.Event()
-    subscriptions = Mock(side_effect=[ConnectionError("connection lost"), pressed_while_waiting(store, stop, [])])
+    subscriptions = Mock(side_effect=[StoreGone("connection lost"), pressed_while_waiting(store, stop, [])])
     monkeypatch.setattr(quota_refresh, "RETRY_S", 0)
     monkeypatch.setattr(store.redis, "pubsub", subscriptions)
     quota_refresh.listen(store, lambda slug, row: "", stop)

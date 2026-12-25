@@ -254,14 +254,14 @@ def test_a_concurrent_write_is_retried_and_admission_stays_bounded(monkeypatch):
 
 
 def test_a_conflict_that_never_settles_raises(monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     store, gate, _ = make()
     calls = []
 
     def conflicted(*args):
         calls.append(args)
-        raise WatchError("conflict")
+        raise Changed("conflict")
 
     monkeypatch.setattr(gate, "_admit", conflicted)
     with pytest.raises(SwarmError, match="^pending admission kept conflicting; retry on the next tick$"):

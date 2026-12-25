@@ -214,8 +214,7 @@ def test_fleet_slots_need_redis():
 
 
 def test_fleet_slots_fail_open_when_redis_breaks_mid_read():
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()

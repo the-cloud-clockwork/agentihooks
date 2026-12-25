@@ -119,7 +119,7 @@ def test_fresh_successor_receipt_uses_the_initial_clock_without_an_extra_tick() 
 def test_failed_successor_release_retries_a_conflicting_transaction(
     setup: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     monkeypatch.setattr(local_slots, "live", lambda: set())
     request = local_slots.Successor("host", setup.config.slug, "new", 2)
@@ -132,7 +132,7 @@ def test_failed_successor_release_retries_a_conflicting_transaction(
         watch = Mock(wraps=pipe.watch)
         pipe.watch = watch
         if not watches:
-            watch.side_effect = WatchError()
+            watch.side_effect = Changed()
         watches.append(watch)
         return pipe
 

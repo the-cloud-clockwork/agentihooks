@@ -563,7 +563,7 @@ def test_the_saver_keeps_a_listing_saved_since_the_step_read_none(store: RedisSt
 
 
 def test_the_saver_drops_its_write_on_a_redis_timeout() -> None:
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent as RedisTimeoutError
 
     def timed_out(*args: object, **kwargs: object) -> object:
         raise RedisTimeoutError("slow")

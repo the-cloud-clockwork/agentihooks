@@ -344,7 +344,7 @@ def test_an_operator_launched_name_is_refused_an_item_claim(launched):
 
 
 def test_the_claim_check_lets_the_claim_through_when_redis_is_down():
-    from redis import ConnectionError as Down
+    from scripts.storage.errors import StoreGone as Down
 
     def down():
         raise Down("no redis")

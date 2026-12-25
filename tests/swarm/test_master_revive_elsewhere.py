@@ -267,10 +267,10 @@ def test_a_request_in_a_swarm_the_pass_did_not_tick_ends_no_wait(swarm: RedisSto
 def test_a_store_that_cannot_answer_leaves_the_wait_running(
     swarm: RedisStore, naps: list[float], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import redis
+    from scripts.storage import errors
 
     def refused(*args: Any) -> bool:
-        raise redis.ConnectionError("refused")
+        raise errors.StoreGone("refused")
 
     monkeypatch.setattr(revive_requests, "fresh", refused)
     controller._cadence_wait(0.0, swarm, [SLUG], set())

@@ -87,12 +87,11 @@ def test_doctor_with_an_unregistered_peer_has_no_watched_master_sources(doctor):
 
 @pytest.mark.parametrize("failure", ["redis", "missing"])
 def test_watched_quote_lookup_fails_closed_when_its_registry_is_unavailable(doctor, monkeypatch, failure):
-    from redis.exceptions import TimeoutError
-
+    from scripts.storage.errors import StoreSilent
     from scripts.swarm.naming import NameRegistry
     from scripts.swarm.store import SwarmError
 
-    error = TimeoutError("Timeout reading from socket") if failure == "redis" else SwarmError("no swarm doctor")
+    error = StoreSilent("Timeout reading from socket") if failure == "redis" else SwarmError("no swarm doctor")
 
     def unavailable(self, name):
         raise error

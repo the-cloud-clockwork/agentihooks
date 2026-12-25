@@ -7,8 +7,7 @@ from scripts.inbox.store import InboxStore, Item, _fields
 
 @pytest.mark.parametrize("count", [0, 1, 500, 501, 2001])
 def test_seat_mailbox_listing_bounds_index_reads(count: int) -> None:
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
+    from scripts.storage.errors import StoreGone as RedisConnectionError
     from tests.store_double import StoreDouble
 
     store = InboxStore(StoreDouble())
