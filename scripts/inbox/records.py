@@ -13,12 +13,13 @@ import secrets
 import time
 import zlib
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
 from typing import Any, Protocol
 
+from nats.errors import Error as NatsError
 from nats.errors import TimeoutError as BusTimeout
 from nats.js import api
 from nats.js.errors import APIError
@@ -420,13 +421,18 @@ class Records:
             if last.headers.get(OPERATION) is None
         }
 
-    async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
-        if not self._by_consumer:
-            return await self._by_name(await self._subjects(wanted))
+    async def _mark(self) -> str:
+        """The subject of a message stored now, behind every one the server was sent before it."""
         mark = f"{self._prefix}{CHECKS}.{secrets.token_hex(8)}"
         answer = await self._bus._nc.request(mark, b"", timeout=COMMIT_S, headers={LIFE: f"{MARK_LIFE_S}s"})
         if error := json.loads(answer.data).get("error"):
             raise APIError.from_error(error)
+        return mark
+
+    async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
+        if not self._by_consumer:
+            return await self._by_name(await self._subjects(wanted))
+        mark = await self._mark()
         found, held = await asyncio.gather(
             nats_batch.headers_up_to(self._bus._js, self._stream, [wanted], mark), self._subjects(wanted)
         )
@@ -600,8 +606,9 @@ class Records:
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
-        """A lost answer is settled by reading one written record back: it names the step that wrote it. So is a refusal,
-        which may be one of another thread that came while the answer was lost."""
+        """A lost answer is settled by reading the written records back: any of them names the step that wrote it, also
+        when another step replaced the others. So is a refusal, which may be one of another thread that came while the
+        answer was lost."""
         try:
             yield
         except APIError as error:
@@ -609,9 +616,17 @@ class Records:
                 raise StateConflict(f"a record of {self._stream} changed meanwhile") from error
             raise
         except (BusTimeout, StateRefused):
-            if not step.writes:
+            if not step.writes or not (self._holds(step, name) or self._holds_after_all(step, name)):
                 raise
-            [found], _ = self._run(self._last_all([next(iter(step.writes))]))
-            headers: dict[str, str] = (found and found.headers) or {}
-            if headers.get(STEP) != name:
-                raise
+
+    def _holds(self, step: Step, name: str) -> bool:
+        found, _ = self._run(self._last_all([*step.writes]))
+        return any(last is not None and (last.headers or {}).get(STEP) == name for last in found)
+
+    def _holds_after_all(self, step: Step, name: str) -> bool:
+        """Whether step is stored once the server took every message sent before now, the last of step's too: it takes
+        those of a stream in turn and answers the mark after them."""
+        with suppress(NatsError, StateRefused):
+            self._run(self._mark())
+            return self._holds(step, name)
+        return False
