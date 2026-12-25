@@ -1,0 +1,27 @@
+{
+  "id": "live-master-messages-any-holder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-masters-message-any-holder",
+  "behaviour": "Any live master seat messages the holder of any ledger task, by send, reply, hand over or swarm say. When another seat owns the task, the message is kept in the ledger's cross write record with its writer and message id, and the owning seat gets one information line on its own seat; a record that fails leaves the message sent. A slave's message is judged and recorded as its own master's. A master without a live seat, one whose seat a successor took and one replaced while it was silent stay refused, and so does a master at another master's slave.",
+  "seam": "scripts.swarm_v2.master_fence.check_send and crossed as called by scripts.inbox.cli.apply, InboxStore.close with a hand over and scripts.swarm.delivery, and the cross_message ledger op through master_fence.Fence",
+  "tests": [
+    "tests/swarm_v2/test_master_crossing.py::test_seat_two_reaches_a_holder_of_the_front_doors_phase_and_the_owner_gets_one_line",
+    "tests/swarm_v2/test_master_crossing.py::test_the_front_door_reaches_a_holder_of_seat_twos_phase",
+    "tests/swarm_v2/test_master_crossing.py::test_the_owner_of_a_task_messages_its_holder_with_no_record_and_no_line",
+    "tests/swarm_v2/test_master_crossing.py::test_a_reply_a_say_and_a_replayed_say_reach_the_holder_and_are_recorded",
+    "tests/swarm_v2/test_master_crossing.py::test_an_item_handed_to_the_holders_seat_is_recorded",
+    "tests/swarm_v2/test_master_crossing.py::test_a_replayed_send_is_recorded_once",
+    "tests/swarm_v2/test_master_crossing.py::test_a_slave_writes_as_its_own_master",
+    "tests/swarm_v2/test_master_crossing.py::test_a_slave_whose_master_has_no_live_seat_is_refused_as_that_master",
+    "tests/swarm_v2/test_master_crossing.py::test_a_slave_still_messages_every_master_and_every_other_slave",
+    "tests/swarm_v2/test_master_crossing.py::test_a_master_without_a_live_seat_is_refused",
+    "tests/swarm_v2/test_master_crossing.py::test_a_master_whose_seat_a_successor_took_is_refused",
+    "tests/swarm_v2/test_master_crossing.py::test_a_master_another_one_replaced_while_it_was_silent_is_refused",
+    "tests/swarm_v2/test_master_crossing.py::test_a_live_master_is_still_refused_at_another_masters_slave",
+    "tests/swarm_v2/test_master_crossing.py::test_a_record_that_fails_leaves_the_message_sent_and_a_fail_open_row",
+    "tests/swarm_v2/test_master_crossing.py::test_the_ledger_refuses_the_record_of_a_seat_that_is_not_live_or_no_master",
+    "tests/swarm_v2/test_master_crossing.py::test_the_ledger_refuses_the_record_of_a_task_it_does_not_hold",
+    "tests/swarm_v2/test_master_crossing.py::test_a_malformed_record_is_rejected",
+    "tests/swarm_v2/test_master_crossing.py::test_the_client_names_the_record_after_the_message"
+  ]
+}
