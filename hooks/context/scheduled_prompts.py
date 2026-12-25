@@ -7,6 +7,7 @@ Each prompt is kept under the session and under the agent process, so a cleared 
 import json
 import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,6 +15,7 @@ SCHEDULERS = ("CronCreate", "ScheduleWakeup")
 KEPT = 50
 NOTIFICATION = "<task-notification>"
 CHANNEL = "<channel source="
+SLOW_STEPS = frozenset({"confirm_inbox", "swarm_ledger", "quota_policy", "refocus"})
 AUTOMATED = (
     "Automated prompt: a session cron, scheduled task, nudge or swarm delivery fired this, not the operator. "
     "Act on it and write nothing to the operator."
@@ -28,6 +30,17 @@ def queued(prompt: object) -> bool:
     """Whether the prompt is a channel item or a task notification. The harness queues these and runs the prompt hook
     for each one before the model gets a step, so the hook leaves out what the next tool call or stop runs too."""
     return str(prompt or "").lstrip().startswith((CHANNEL, NOTIFICATION))
+
+
+def runner(run: Callable[..., Any], prompt: object, typed: bool) -> Callable[..., Any]:
+    """Run itself, or for a queued prompt nobody typed one that leaves out the slow steps."""
+    if typed or not queued(prompt):
+        return run
+
+    def quick(name: str, *step: Any) -> Any:
+        return None if name in SLOW_STEPS else run(name, *step)
+
+    return quick
 
 
 def _path(session_id: str) -> Path:
