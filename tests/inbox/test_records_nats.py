@@ -557,6 +557,25 @@ def test_a_login_that_may_ask_for_direct_answers_opens_no_consumer_for_a_long_re
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_login_without_direct_answers_dates_the_held_records_through_one_consumer(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kept, dropped, never = (key_of("row", name) for name in ("kept", "dropped", "never"))
+    records.load({name: Write(b"x", notes={WRITTEN: "7"}) for name in (kept, dropped)})
+    monkeypatch.setattr(records, "_direct", False)
+    records.run(lambda step: step.drop(dropped))
+    consumer, consumers = nats_batch._consumer, list[list[str]]()
+
+    async def counted(js: Any, stream: str, group: list[str], *args: Any) -> Any:
+        consumers.append(group)
+        return await consumer(js, stream, group, *args)
+
+    monkeypatch.setattr(nats_batch, "_consumer", counted)
+    assert records.written([kept, dropped, never]) == {kept: 7}
+    assert len(consumers) == 1
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_a_listing_ends_when_a_record_it_counted_ends_its_life_before_it_was_sent(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -139,6 +139,13 @@ def test_a_section_without_a_digest_is_refused(home: Path, tmp_path: Path, monke
     assert _stored(tmp_path) == []
 
 
+@pytest.mark.feature("enforcement-doctrine-section")
+@pytest.mark.parametrize("named", [None, ""])
+def test_a_section_enforcement_that_names_no_section_is_not_stored(tmp_path: Path, named: str | None) -> None:
+    assert enforcement.add_enforcement("read this", 5, enforcement_type="section", path=named) is None
+    assert _stored(tmp_path) == []
+
+
 @pytest.fixture
 def tool(monkeypatch: pytest.MonkeyPatch, home: Path) -> Any:
     from hooks.mcp import _library
