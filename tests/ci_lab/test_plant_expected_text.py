@@ -13,7 +13,7 @@ from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, StaticGate, discover
 from scripts.feature_checks import plant_expected_text
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("lab-plant-expected-text")]
+pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
 PLANTS = {path.stem: json.loads(path.read_text()) for path in sorted((ROOT / "tests/ci_lab/plants").glob("*.json"))}
 RUFF = {"ruff check": ("check",), "ruff format": ("format", "--check")}
@@ -37,6 +37,7 @@ def ruff_output(tool: str, spec: dict[str, Any], folder: Path) -> str:
     return printed
 
 
+@pytest.mark.feature("lab-plant-expected-text")
 @pytest.mark.parametrize("name", sorted(PLANTS))
 def test_the_expected_text_of_a_planted_fault_is_text_its_check_prints(
     gates: list[StaticGate], tmp_path: Path, name: str
@@ -57,6 +58,7 @@ def test_the_expected_text_of_a_planted_fault_is_text_its_check_prints(
     ), f"{name} expects {text!r}, which {spec['gate']} never prints"
 
 
+@pytest.mark.feature("lab-plant-expected-text")
 def test_the_fresh_session_check_tells_a_stale_text_from_a_printed_one() -> None:
     assert plant_expected_text.told_apart()
     assert fresh_proof.CHECKS["lab-plant-expected-text"] is plant_expected_text.told_apart
