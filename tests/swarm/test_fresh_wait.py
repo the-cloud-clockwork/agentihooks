@@ -226,3 +226,26 @@ def test_the_tick_sends_the_finding_to_the_master(store: RedisStore) -> None:
     ledger_events.findings_pass(inbox, store, "sw", shown, {"phases": [], "tasks": [], "_meta": {"rev": 1}})
     [item] = inbox.pending_items("master@sw")
     assert "fresh check overdue rose from 0 to 1" in item.text
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_the_registered_check_fails_once_a_wait_is_raised_early_late_or_never(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import fresh_wait_overdue
+    from scripts.swarm.health import fresh_wait
+
+    check = fresh_proof.CHECKS["fresh-wait-overdue"]
+    assert check is fresh_wait_overdue.raised and check()
+    real = fresh_wait.findings
+
+    def never(*args: Any) -> list[Finding]:
+        return []
+
+    def early(store: Any, slug: str, tasks: Any, stamps: Any, now_ms: int) -> list[Finding]:
+        return real(store, slug, tasks, stamps, now_ms + 1)
+
+    def late(store: Any, slug: str, tasks: Any, stamps: Any, now_ms: int) -> list[Finding]:
+        return real(store, slug, tasks, stamps, now_ms - 1)
+
+    for broken in (never, early, late):
+        monkeypatch.setattr(fresh_wait, "findings", broken)
+        assert not check()
