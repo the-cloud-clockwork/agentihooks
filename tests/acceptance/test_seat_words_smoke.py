@@ -365,3 +365,22 @@ def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_
     bao: Any = openbao_kv.from_env(HIVE)
     assert login.publish(bao, target, 99) is False
     assert json.dumps(kept) == before
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_throwaway_folder_and_its_login_are_gone_even_when_ending_a_program_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(_rig: smoke.Rig) -> None:
+        raise PermissionError("a program of another user")
+
+    monkeypatch.setattr(smoke, "_furnish", lambda rig: (Path(rig.environ["HOME"]) / ".claude").mkdir(parents=True))
+    monkeypatch.setattr(smoke.Rig, "serve", lambda *_: pytest.fail("reached"))
+    monkeypatch.setattr(smoke.Rig, "end", refused)
+    seeded: dict[str, dict[str, Any]] = {login.GRANT: {"accessToken": "a"}, login.ACCOUNT: {}}
+    with (
+        pytest.raises((PermissionError, pytest.fail.Exception)),
+        smoke.computer("quick", {"HOME": str(tmp_path)}, seeded),
+    ):
+        pass
+    assert not list((tmp_path / "scratchpad").iterdir())
