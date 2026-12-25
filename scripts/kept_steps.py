@@ -148,7 +148,9 @@ def _records(text: str) -> tuple[set[Key], list[str]]:
     for entry in cast("list[Any]", entries):
         fields = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
         if fields.keys() != FIELDS or not all(isinstance(value, str) and value.strip() for value in fields.values()):
-            problems.append(f"{RECORDS} holds a record that must fill in {', '.join(sorted(FIELDS))}: {json.dumps(entry)}")
+            problems.append(
+                f"{RECORDS} holds a record that must fill in {', '.join(sorted(FIELDS))}: {json.dumps(entry)}"
+            )
         else:
             found.add((fields["job"], fields["step"]))
     return found, problems
