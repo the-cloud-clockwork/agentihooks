@@ -6,6 +6,7 @@
   "seam": "fresh_proof.CHECKS over render.native_plan of the plain profile and doctrine.read",
   "tests": [
     "tests/test_plain_profile_check.py::test_the_check_fails_once_a_floor_leaves_the_start_or_the_whole_text_loads",
-    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_moved_rule_is_not_read_back_whole"
+    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_moved_rule_is_not_read_back_whole",
+    "tests/test_plain_profile_check.py::test_the_check_fails_once_a_floor_is_emptied"
   ]
 }

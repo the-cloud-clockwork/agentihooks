@@ -36,7 +36,8 @@ def on_demand() -> bool:
         moved = [name for name in texts if name.startswith("rule/") and compiled.placed[name] == "demand"]
 
         def starts(name: str) -> bool:
-            return name in texts and quarantine.passages(texts[name]).strip() in start
+            body = quarantine.passages(texts.get(name, "")).strip()
+            return bool(body) and body in start
 
         kept = all(doctrine.read(home, name) == texts[name] and not starts(name) for name in moved)
         return bool(moved) and kept and all(map(starts, FLOORS))

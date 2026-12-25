@@ -59,3 +59,11 @@ def test_the_check_fails_once_a_moved_rule_is_not_read_back_whole(
         doctrine, "read", lambda home, name: read(home, name)[:-2] if name == MOVED else read(home, name)
     )
     assert fresh_proof.CHECKS["plain-profile-on-demand"]() is False
+
+
+@pytest.mark.feature("plain-profile-on-demand")
+def test_the_check_fails_once_a_floor_is_emptied(tmp_path: Path) -> None:
+    loaded_bundle(tmp_path / "bundle")
+    with_plain_profile(tmp_path / "bundle")
+    (tmp_path / "bundle" / ".claude" / "rules" / "wsl-restart.md").write_text("\n")
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is False
