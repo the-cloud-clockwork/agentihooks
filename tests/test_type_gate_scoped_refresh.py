@@ -32,6 +32,7 @@ def _measured(monkeypatch: pytest.MonkeyPatch, counts: dict[str, int]) -> list[l
         return {path: counts[path] for path in files or [] if counts.get(path)}
 
     monkeypatch.setattr(type_gate, "measure", measure)
+    monkeypatch.setattr(type_gate, "settled", lambda _head, counted, _allowed: counted)
     monkeypatch.setattr(type_gate, "_basedpyright_version", lambda: type_gate.BASEDPYRIGHT_VERSION)
     return asked
 
@@ -134,7 +135,7 @@ def test_a_scoped_refresh_keeps_every_other_record_byte_identical(
 def test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    same = {f"tests/test_{index:04}.py": "" for index in range(150)}
+    same = {f"tests/test_{index:04}.py": "" for index in range(300)}
     same["tests/test_0100_user.py"] = "from hooks import lib\n"
     allowed = {"hooks/lib.py": 500, "tests/test_0100_user.py": 500}
     base = _tree(tmp_path / "base", {**same, "hooks/lib.py": "x = 1\n"}, allowed)
@@ -150,10 +151,10 @@ def test_a_scoped_refresh_writes_the_full_refresh_counts_from_the_same_checker_r
 
     scoped = type_gate.load(head) or {}
     everything = type_gate.load(full) or {}
-    assert scoped == {"hooks/lib.py": 1, "tests/test_0100_user.py": 26}
+    assert scoped == {"hooks/lib.py": 1, "tests/test_0100_user.py": 103}
     assert {path: everything[path] for path in scoped} == scoped
-    assert [len(checked) for checked in whole] == [77, 76]
-    assert sorted(runs) == [whole[0][:2], whole[1][:27]]
+    assert [len(checked) for checked in whole] == [125, 178]
+    assert runs == [whole[0][:104]]
 
 
 @pytest.mark.feature("type-baseline-scoped-refresh")

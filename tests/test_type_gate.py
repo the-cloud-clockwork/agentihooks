@@ -595,8 +595,8 @@ def _record_checks(monkeypatch: pytest.MonkeyPatch, root: Path) -> list[list[str
 
 
 @pytest.mark.feature("type-gate-repeatable-counts")
-@pytest.mark.parametrize(("count", "sizes"), [(100, [100]), (101, [51, 50]), (201, [67, 67, 67])])
-def test_measure_checks_at_most_a_hundred_sources_per_checker_process_and_sums_their_counts(
+@pytest.mark.parametrize(("count", "sizes"), [(200, [200]), (201, [122, 79]), (401, [122, 1, 3, 45, 126, 88, 16])])
+def test_measure_checks_at_most_two_hundred_sources_per_checker_process_and_sums_their_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int, sizes: list[int]
 ) -> None:
     files = _test_sources(tmp_path, count)
@@ -630,9 +630,8 @@ def test_a_file_counts_the_same_errors_whichever_other_files_the_gate_checks(
 def _border_tree(root: Path) -> Path:
     steps = ["def step_0(n: int):\n    return n\n"]
     steps += [f"def step_{n}(n: int):\n    return step_{n - 1}(n)\n" for n in range(1, 21)]
-    fillers = [f"hooks/filler_{index:02}.py" for index in range(48)] + [
-        f"tests/test_{index:02}.py" for index in range(49)
-    ]
+    fillers = [f"hooks/filler_{index:02}.py" for index in range(97)]
+    fillers += [f"tests/test_{index:03}.py" for index in range(200)]
     user = "from hooks.chain import step_20\n\nvalue = step_20(1)\nprint(value + 1)\n"
     files = {"hooks/chain.py": "\n\n".join(steps), "hooks/user.py": user, **dict.fromkeys(fillers, "")}
     return _tree(root, files, {})
@@ -643,14 +642,48 @@ def test_an_added_empty_file_that_moves_the_group_borders_changes_no_other_file_
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     head = _border_tree(tmp_path)
-    groups = [type_gate.runs(type_gate.sources(head))]
+    assert len(type_gate.sources(head)) == 300
     before = type_gate.main(["--tree", "--head", str(head)]), capsys.readouterr().out
     (head / "hooks/added.py").write_text("")
-    groups.append(type_gate.runs(type_gate.sources(head)))
     after = type_gate.main(["--tree", "--head", str(head)]), capsys.readouterr().out
-    assert [[run.index("hooks/user.py") for run in runs if "hooks/user.py" in run] for runs in groups] == [[50], [0]]
     assert before == (0, "0 type errors in 0 files, 0 allowed, 0 errors\n")
     assert after == before
+
+
+@pytest.mark.feature("type-gate-one-context")
+def test_an_added_file_read_before_another_adds_no_error_to_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = _border_tree(tmp_path)
+    (head / "hooks/added.py").write_text("from hooks.chain import step_20\n\nprint(step_20(1))\n")
+    assert type_gate.measure(head).get("hooks/chain.py", 0) > 0
+    type_gate.main(["--tree", "--head", str(head)])
+    assert "hooks/chain.py" not in capsys.readouterr().out
+
+
+@pytest.mark.feature("type-gate-one-context")
+def test_more_files_above_their_records_than_a_second_count_takes_keep_their_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _test_sources(tmp_path, 41)
+    runs = _record_checks(monkeypatch, tmp_path)
+    counts = dict.fromkeys(files, 2)
+    assert type_gate.settled(tmp_path, counts, {}) == counts
+    assert runs == []
+    assert type_gate.settled(tmp_path, counts, {files[0]: 2}) == {**dict.fromkeys(files, 1), files[0]: 2}
+    assert sorted(runs) == [[path] for path in files[1:]]
+
+
+@pytest.mark.feature("type-gate-one-context")
+def test_an_added_file_leaves_the_files_before_every_other_source_as_they_were() -> None:
+    def before(files: list[str]) -> dict[str, list[str]]:
+        return {path: run[:index] for run in type_gate.runs(files) for index, path in enumerate(run)}
+
+    files = [f"tests/test_{index:04}.py" for index in range(1000)]
+    for place in range(0, 1000, 50):
+        added = f"tests/test_{place:04}_added.py"
+        after = before(sorted([*files, added]))
+        assert {path: [near for near in after[path] if near != added] for path in files} == before(files)
 
 
 @pytest.mark.feature("type-gate-one-context")
@@ -673,10 +706,10 @@ def test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_grade
 ) -> None:
     files = _test_sources(tmp_path, 201)
     runs = _record_checks(monkeypatch, tmp_path)
-    assert type_gate.measure(tmp_path, [files[120], files[30], files[100]]) == dict.fromkeys(
-        [files[30], files[100], files[120]], 1
+    assert type_gate.measure(tmp_path, [files[150], files[30], files[130]]) == dict.fromkeys(
+        [files[30], files[130], files[150]], 1
     )
-    assert sorted(runs) == [files[:31], files[67:121]]
+    assert sorted(runs) == [files[:31], files[122:151]]
 
 
 @pytest.mark.feature("type-gate-one-context")
@@ -685,7 +718,7 @@ def test_the_gate_checks_four_runs_at_once(tmp_path: Path, monkeypatch: pytest.M
     monkeypatch.setattr(type_gate.os, "sched_getaffinity", lambda _pid: set(range(16)), raising=False)
     monkeypatch.setattr(type_gate.os, "getloadavg", lambda: (0.0, 0.0, 0.0), raising=False)
     monkeypatch.setattr(type_gate, "memory_left_mb", lambda: None)
-    _test_sources(tmp_path, 800)
+    _test_sources(tmp_path, 600)
     barrier = threading.Barrier(4, timeout=5)
     lock = threading.Lock()
     active = peak = calls = 0
