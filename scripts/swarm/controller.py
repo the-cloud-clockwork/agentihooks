@@ -649,6 +649,8 @@ DRAINING = threading.Event()
 STOPPING = threading.Event()
 LOST_EXIT = 75
 REVIVE_CHECK_S = 5.0
+START_PAUSE_S = 1.0
+LONGEST_START_PAUSE_S = 8.0
 
 
 def _halt() -> NoReturn:
@@ -746,6 +748,46 @@ def _reached(outage: redis_grace.Outage) -> RedisStore:
             continue
         outage.ended()
         return store
+
+
+def _started[T](
+    step: Callable[[], T],
+    store: RedisStore,
+    environ: Mapping[str, str],
+    lock: replica.ReplicaLock | None,
+    outage: redis_grace.Outage,
+) -> T:
+    """Run one step between taking the lead and the first pass, again after a growing pause while the store does not
+    answer. The window is half the grace, so the controller ends with this reason before the replica beat ends it as
+    lost."""
+    window, pause = redis_grace.Outage(outage.grace_s / 2, outage.clock), START_PAUSE_S
+    while True:
+        try:
+            if window.since is not None and lock is not None and not lock.take():
+                _lost()
+            return step()
+        except store_errors() as exc:
+            if not window.tolerated():
+                raise Unreachable(f"the store did not answer the start for {window.grace_s:.0f}s ({exc})") from exc
+            print(
+                f"controller: the store did not answer the start, trying again after {pause:.0f}s: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+        _wait_alive(store, environ, pause)
+        pause = min(pause * 2, LONGEST_START_PAUSE_S)
+
+
+def _wait_alive(store: RedisStore, environ: Mapping[str, str], seconds: float) -> None:
+    """Wait on the local clock while the standby servers answer the health path, so the liveness probe does not end a
+    start that waits for the store."""
+    from scripts.swarm_v2 import control_service
+
+    servers = control_service.stand_by(environ, store)
+    try:
+        sleep(seconds)
+    finally:
+        control_service.close(servers)
 
 
 def _journal_pass(number: int, outcome: str) -> None:
@@ -922,8 +964,10 @@ def main(argv: list[str]) -> int:
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
             _lead(store, os.environ, lock)
-        proof_swarm.run(os.environ, store)
-        service = control_service.host(os.environ, store, commands.hive_id())
+        _started(lambda: proof_swarm.run(os.environ, store), store, os.environ, lock, outage)
+        service = _started(
+            lambda: control_service.host(os.environ, store, commands.hive_id()), store, os.environ, lock, outage
+        )
         return _passes(store, service, proof_swarm, args.once, outage, lock)
     except SwarmError as exc:
         print(f"controller: {exc}", file=sys.stderr)
