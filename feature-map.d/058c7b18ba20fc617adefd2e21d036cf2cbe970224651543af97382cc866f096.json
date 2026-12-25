@@ -13,6 +13,7 @@
     "tests/inbox/test_channel_backlog.py::test_a_control_notice_under_the_operators_name_waits_in_the_list",
     "tests/inbox/test_channel_backlog.py::test_new_mail_behind_a_list_is_named_in_the_next_list_a_minute_later",
     "tests/inbox/test_channel_backlog.py::test_a_list_nobody_acted_on_is_sent_again_after_the_redelivery_window",
+    "tests/inbox/test_channel_backlog.py::test_a_redelivery_window_of_zero_repeats_the_list_no_more_than_once_a_minute",
     "tests/inbox/test_channel_backlog.py::test_arrivals_one_by_one_are_held_to_five_pushes_a_minute_though_each_is_confirmed",
     "tests/inbox/test_channel_backlog.py::test_a_list_whose_write_failed_is_sent_by_the_next_pass",
     "tests/inbox/test_channel_backlog.py::test_the_last_items_behind_a_list_come_whole",
