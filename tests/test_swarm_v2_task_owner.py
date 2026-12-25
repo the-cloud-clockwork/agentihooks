@@ -522,6 +522,7 @@ def test_a_backend_master_replies_to_a_claimant_item_it_took_from_the_master_poo
     assert world.refusals() == 0
 
 
+@pytest.mark.feature("pooled-claimant-reply")
 def test_a_pooled_reply_tells_the_owner_nothing_and_a_new_message_to_the_claimant_does(
     world: cases.World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -541,6 +542,7 @@ def test_a_pooled_reply_tells_the_owner_nothing_and_a_new_message_to_the_claiman
     assert world.refusals() == 0
 
 
+@pytest.mark.feature("pooled-claimant-reply")
 def test_a_backend_master_cannot_answer_a_claimant_item_the_pool_gave_the_front_door(
     world: cases.World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -570,6 +572,10 @@ def waiting_on_the_backend_master(world, age_s, state="pending", fyi=False):
     return item
 
 
+@pytest.mark.parametrize(
+    ("age_s", "state", "fyi"),
+    [(None, "", False), (299, "pending", False), (301, "read", False), (301, "pending", True)],
+)
 def test_the_front_door_cannot_message_a_backend_masters_slave_while_that_master_keeps_up(world, age_s, state, fyi):
     if age_s is not None:
         waiting_on_the_backend_master(world, age_s, state, fyi)
@@ -585,6 +591,7 @@ def test_the_front_door_cannot_message_a_backend_masters_slave_while_that_master
     assert world.refusals() == 1
 
 
+@pytest.mark.parametrize("state", ["pending", "delivered", "confirmed"])
 def test_the_front_door_messages_a_backend_masters_slave_once_its_item_is_unread_past_the_wake_window(world, state):
     waiting_on_the_backend_master(world, 301, state)
     _, address = paired_slave(world)
