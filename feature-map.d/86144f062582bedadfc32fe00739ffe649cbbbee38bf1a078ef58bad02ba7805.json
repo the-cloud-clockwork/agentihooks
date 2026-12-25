@@ -13,6 +13,7 @@
     "tests/test_master_login_no_token.py::test_the_registered_check_sees_both_routes_refuse_a_master_with_no_login",
     "tests/test_master_login_no_token.py::test_the_registered_check_fails_once_a_master_takes_a_pool_token",
     "tests/test_master_login_no_token.py::test_the_registered_check_fails_once_a_master_starts_without_a_login",
+    "tests/test_master_login_no_token.py::test_the_registered_check_sees_a_direct_start_and_keeps_to_its_own_home",
     "tests/test_claude_ai_route.py::test_a_refused_login_fails_the_route_with_its_reason",
     "tests/test_claude_ai_route.py::test_the_flag_of_an_older_forced_start_never_reaches_claude",
     "tests/test_master_claude_login.py::test_a_login_needs_no_pool_token_and_off_every_worker_token_never_declares",

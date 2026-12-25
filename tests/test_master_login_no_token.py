@@ -14,6 +14,7 @@ from scripts import claude_quota_balancer as router
 from scripts import install, master_logins, openbao_kv, terminate_agent
 from scripts import master_claude_login as login
 from scripts import master_login_chain as chain
+from scripts.claude_config import claude_home
 from scripts.feature_checks import front_door_login, master_login_refused
 from scripts.hive import account_slots, daemon, registry
 from scripts.routing import claude_ai, native_login
@@ -222,3 +223,20 @@ def test_the_registered_check_fails_once_a_master_starts_without_a_login(
 ) -> None:
     monkeypatch.setattr(module, "launch_claude", lambda *_: None)
     assert master_login_refused.refused() is False
+
+
+@pytest.mark.feature("master-login-no-token")
+@pytest.mark.parametrize("module", [login, claude_ai])
+def test_the_registered_check_sees_a_direct_start_and_keeps_to_its_own_home(
+    monkeypatch: pytest.MonkeyPatch, module: Any
+) -> None:
+    homes = list[set[Path]]()
+
+    def starts(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
+        homes.append({Path(environ["HOME"]), Path.home(), claude_home().parent, router._cache_path(environ).parents[1]})
+        os.execvpe("no-such-claude", ["no-such-claude"], dict(environ))
+        raise router.RoutingError(login.NO_LOGIN)
+
+    monkeypatch.setattr(module, "launch_claude", starts)
+    assert master_login_refused.refused() is False
+    assert [len(found) for found in homes] == [1]
