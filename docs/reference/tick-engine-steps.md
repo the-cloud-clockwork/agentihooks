@@ -1194,8 +1194,9 @@ test limits:
 ```
 
 At 60 seconds pytest-timeout ends the worker process, so pytest-xdist names the
-test, reports the worker crashed and the test fails. The stacks pytest-timeout
-prints in a worker do not reach the job log.
+test, reports the worker crashed and the test fails. The timeout banner and the
+stacks go to a `timeout-` file in the leg evidence, and the job log shows them
+above the crash.
 `pyproject.toml` sets no per test limit, so a local run has none.
 
 Before the split, one test replayed all fifteen scenarios through both entry
@@ -1837,7 +1838,7 @@ The delivered proof and limitations are recorded in
 | `site hook <site> read pass box <key> without declaring it` as a warning from the `scripts.tick.hook_reads` logger | The live hook of `<site>` read `<key>` outside its set in `TICK_HOOK_READS` or `WRAPPER_HOOK_READS`; the read still answered. Declare the key as shown under [Site hook reads](#site-hook-reads). The line naming `wrapper phases` and `doc` comes from the phases hook's own read of the pass state it stored, described in that section |
 | `UndeclaredHookRead: site hook <site> read pass box <key> without declaring it` | The same read with `AGENTIHOOKS_TICK_HOOK_READS=enforce`; declare the key as shown under [Site hook reads](#site-hook-reads) |
 | `<n> registered steps never ran: [<names>]` from the covering pass edges test | No scenario in `COVERING` runs the named steps; add a scenario that runs them to `COVERING`. See [The pass edges test](#the-pass-edges-test) |
-| A `test_pass_edges` case prints a thread dump at 45 seconds or its worker crashes at 60 seconds in CI | Each case replays one scenario, named in its id, and took at most 6.49 seconds when the split landed; that scenario's replay has slowed. A stack dump is one sample of where each thread was, not proof of a hang |
+| The worker of a `test_pass_edges` case crashes at 60 seconds in CI | Each case replays one scenario, named in its id, and took at most 6.49 seconds when the split landed; that scenario's replay has slowed. A stack dump is one sample of where each thread was, not proof of a hang |
 | A critical step is recorded late with no error | It needs a slow lane step, so it was handed off and waited for that step while the critical deadline ran out. Drop the need or keep the needed step critical |
 | `swarm_tick_step_abandoned` in the tick journal | That step was still running at its budget or its lane deadline and the writes it names were dropped. Its worker may still finish its external calls. One line now and then is a slow call; the same step on most passes means its budget is below its real wall time, see [The abandoned write journal line](#the-abandoned-write-journal-line) |
 | A step is late in `tick-report` but no `swarm_tick_step_abandoned` line exists | The step declares no write beyond its own `actions:<name>` domain, or it was dropped before it started because a step it needs was dropped or its lane had expired. Neither loses writes |

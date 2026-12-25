@@ -1,9 +1,11 @@
 import faulthandler
+import importlib
 import json
 import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -18,7 +20,13 @@ def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float
         stream.flush()
 
 
-__all__ = ["append_completed", "pytest_configure", "pytest_configure_node"]
+__all__ = [
+    "append_completed",
+    "pytest_configure",
+    "pytest_configure_node",
+    "pytest_testnodedown",
+    "pytest_timeout_set_timer",
+]
 
 
 class LegEvidence:
@@ -69,6 +77,48 @@ class LegEvidence:
 
 
 STATE = pytest.StashKey[LegEvidence]()
+
+
+def timeout_report(worker: dict[str, Any]) -> Path:
+    return Path(os.environ["CI_LEG_EVIDENCE"]) / f"timeout-{worker['testrunuid']}-{worker['workerid']}.txt"
+
+
+def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None:
+    """Write what pytest-timeout prints to the report, since a worker's standard output is thrown away."""
+    try:
+        capture = item.config.pluginmanager.get_plugin("capturemanager")
+        if capture is not None:
+            capture.suspend_global_capture()
+        with report.open("w") as stream:
+            os.dup2(stream.fileno(), 1)
+    finally:
+        importlib.import_module("pytest_timeout").timeout_timer(item, settings)
+
+
+@pytest.hookimpl(tryfirst=True, optionalhook=True)
+def pytest_timeout_set_timer(item: pytest.Item, settings: Any) -> bool | None:
+    worker = getattr(item.config, "workerinput", None)
+    if worker is None or settings.method != "thread" or "CI_LEG_EVIDENCE" not in os.environ:
+        return None
+    timer = threading.Timer(settings.timeout, end_timed_out_worker, (item, settings, timeout_report(worker)))
+
+    def cancel() -> None:
+        timer.cancel()
+        timer.join()
+
+    setattr(item, "cancel_timeout", cancel)
+    timer.start()
+    return True
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_testnodedown(node: Any, error: object) -> None:
+    if not error or "CI_LEG_EVIDENCE" not in os.environ:
+        return
+    report = timeout_report(node.workerinput)
+    terminal = node.config.pluginmanager.get_plugin("terminalreporter")
+    if terminal is not None and report.is_file():
+        terminal.write_line(report.read_text(errors="replace"))
 
 
 @pytest.hookimpl(optionalhook=True)
