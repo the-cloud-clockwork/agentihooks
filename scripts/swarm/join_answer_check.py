@@ -10,10 +10,11 @@ STACK = {
     "AGENTIHOOKS_SWARM_STORE": "records",
     "AGENTIHOOKS_BUS": "nats",
     "AGENTIHOOKS_BUS_URL": "nats://probe:4222",
-    "AGENTIHOOKS_BUS_CREDENTIALS": "openbao:probe",
 }
+REFERENCE = {"AGENTIHOOKS_BUS_CREDENTIALS": "openbao:probe"}
 LOGIN = {**STACK, "AGENTIHOOKS_BUS_URL": "nats://probe:probe@probe:4222"}
-SAVED = {**STACK, "AGENTIHOOKS_BUS_BIND": "1"}
+BOUND = {"AGENTIHOOKS_BUS_BIND": "1"}
+NAMES = {**STACK, **REFERENCE, **BOUND}.keys()
 
 
 def _saved(settings: dict[str, str]) -> dict[str, str | None]:
@@ -33,9 +34,11 @@ def _saved(settings: dict[str, str]) -> dict[str, str | None]:
             }
         )
         saved = dotenv_values(Path(folder) / auth.ENV_FILE, interpolate=False)
-    return {name: value for name, value in saved.items() if name in SAVED}
+    return {name: value for name, value in saved.items() if name in NAMES}
 
 
 def sends_own_bus() -> bool:
     """Whether the member saves the stack's own settings, and none of them once the address holds a login."""
-    return _saved(STACK) == SAVED and _saved(LOGIN) == {}
+    plain = {**STACK, "AGENTIHOOKS_BUS_CREDENTIALS": ""}
+    signed = {**STACK, **REFERENCE}
+    return _saved(plain) == {**STACK, **BOUND} and _saved(signed) == {**signed, **BOUND} and _saved(LOGIN) == {}
