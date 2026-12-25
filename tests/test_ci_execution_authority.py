@@ -84,6 +84,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
     assert authority.PROFILES == {
         "read": {"contents": "read"},
         "read-actions": {"actions": "read", "contents": "read"},
+        "read-checks": {"actions": "read", "checks": "read", "contents": "read"},
         "read-pull-requests": {"actions": "read", "contents": "read", "pull-requests": "read"},
         "dispatch": {"actions": "write"},
         "write-actions": {"actions": "write", "contents": "read"},
@@ -91,6 +92,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
         "write-contents": {"contents": "write"},
         "write-issues": {"contents": "read", "issues": "write"},
         "write-packages": {"contents": "read", "packages": "write"},
+        "publish-charts": {"checks": "read", "contents": "read", "packages": "write"},
     }
     maps = [json.dumps(profile, sort_keys=True) for profile in authority.PROFILES.values()]
     assert len(set(maps)) == len(maps)
@@ -492,8 +494,9 @@ def test_the_authority_report_fails_on_an_unrepresented_job_or_executor(
     (folder / "notes.txt").write_text("ignored")
     assert report.main(["--root", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        "Execution authority: 1 public jobs, 1 beyond the read profile, 1 with their own permissions, 0 profiles, "
-        "1 secret consumers, 1 named secrets, 3 problems",
+        "Execution authority: 2 public jobs, 1 beyond the read profile, 1 with their own permissions, 1 profiles, "
+        "2 secret consumers, 3 named secrets, 3 problems",
+        "read: 1 public jobs",
         "::error::deploy.yml/ship: its permissions have no protected profile",
         "::error::execute: its permissions are not a protected profile",
         "::error::execute: secret or write authority runs only behind the trusted admission guard",

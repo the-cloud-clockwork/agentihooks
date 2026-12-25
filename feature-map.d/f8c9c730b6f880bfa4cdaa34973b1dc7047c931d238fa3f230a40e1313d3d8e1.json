@@ -1,6 +1,6 @@
 {
   "id": "own-jobs-run-at-home",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home",
   "behaviour": "Every workflow job of the operator, his Apps and the merge queue runs on a home runner set. A job names a hosted machine only when .github/hosted-reasons.json says why it stays there, and the runner class check refuses a hosted job without a reason, a reason for a job that is not hosted, and a job of a home class that names a hosted machine. The small jobs around a dev push download only the files they run, since the home line is slower than GitHub's.",
   "seam": "scripts.ci_runner_classes.check and its command over .github/runner-classes.json and .github/hosted-reasons.json",

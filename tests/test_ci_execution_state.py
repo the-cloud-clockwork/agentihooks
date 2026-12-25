@@ -138,7 +138,10 @@ def test_catalogue_recipes_render_their_current_steps_apart_from_declared_state(
 
 @pytest.mark.feature("protected-execution-step-state")
 def test_candidate_changes_only_by_declared_state_outputs_and_the_state_recipe() -> None:
-    assert _digest(_current(candidate_contract())) == CANDIDATE
+    contract = _current(candidate_contract())
+    assert contract["jobs"]["admission"]["runs-on"] == ci_runner_trust.home("light")
+    contract["jobs"]["admission"]["runs-on"] = "ubuntu-latest"
+    assert _digest(contract) == CANDIDATE
 
 
 @pytest.mark.feature("protected-execution-step-state")

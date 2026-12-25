@@ -391,7 +391,9 @@ def _call_problems(key: str, job: dict[Any, Any], inherited: object) -> list[str
 
 
 def _executor_job(file: str, job: dict[Any, Any]) -> bool:
-    return _calls_executor(job.get("uses", "")) or file == EXECUTOR_FILE and job.get("runs-on") == ADMITTED_RUNNER
+    if _calls_executor(job.get("uses", "")):
+        return True
+    return file == EXECUTOR_FILE and job.get("runs-on") in (ADMITTED_RUNNER, home("light"))
 
 
 def _undeclared_reads(file: str, workflow: dict[Any, Any], declared: Collection[str]) -> list[str]:
