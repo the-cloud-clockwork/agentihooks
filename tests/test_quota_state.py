@@ -6,9 +6,9 @@ from scripts.swarm.health.findings import Limits
 
 
 def test_a_claude_account_with_no_five_hour_window_routes_on_its_week() -> None:
-    assert balancer._state("allowed", QuotaWindow(), QuotaWindow(38.0, None)) == ("NORMAL", 62.0)
-    assert balancer._state("allowed", QuotaWindow(), QuotaWindow()) == ("UNKNOWN", None)
-    assert balancer._state("rejected", QuotaWindow(), QuotaWindow(38.0, None)) == ("BLOCKED", 0.0)
+    assert balancer._state("allowed", QuotaWindow(38.0, None)) == ("NORMAL", 62.0)
+    assert balancer._state("allowed", QuotaWindow()) == ("UNKNOWN", None)
+    assert balancer._state("rejected", QuotaWindow(38.0, None)) == ("BLOCKED", 0.0)
     result = ProbeResult("a", "allowed", "NORMAL", 62.0, QuotaWindow(), QuotaWindow(38.0, None))
     assert balancer.account_cap(result) == session_bands.OPEN
 

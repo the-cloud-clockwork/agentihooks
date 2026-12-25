@@ -1591,10 +1591,8 @@ jobs:
       requeue: ${{ steps.confirm-requeue-plan.outputs.run }}
       restored: ${{ steps.confirm-requeue-plan.outputs.legs }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.head || github.sha }}
-          fetch-depth: 0
+      - *count-checkout
+      - *count-checkout-retry
 
       - *python
       - *day
