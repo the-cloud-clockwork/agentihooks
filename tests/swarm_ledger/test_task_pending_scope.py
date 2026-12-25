@@ -132,10 +132,10 @@ def test_a_stale_consume_is_refused_and_a_later_addition_is_kept() -> None:
     assert held["description"] == ""
 
 
-def send_held(entries: dict[str, dict[str, str]], by: str, op_id: str = "held-1") -> dict[str, dict[str, str]]:
+def send_held(entries: dict[str, dict[str, str]], by: str) -> dict[str, dict[str, str]]:
     op = {
         "op": "task_update",
-        "id": op_id,
+        "id": "held-1",
         "by": by,
         "item": "tasks/t1",
         "fields": {"pending_comments": entries},
@@ -197,6 +197,8 @@ def test_held_rulings_sent_back_unchanged_keep_their_author_and_marks(monkeypatc
     held = send_held({**before, "c3": {"by": ENGINEER, "text": "Status: waiting on checks"}}, by=ENGINEER)
     assert held == {**before, "c3": {"by": ENGINEER, "text": "Status: waiting on checks"}}
     assert rulings_after_settle() == (["c1", "c2"], [])
+    thread = row(core.sync(SLUG)[0], "t1")["comments"]
+    assert {c["id"]: c["by"] for c in thread} == {"c1": "operator", "c2": MASTER, "c3": ENGINEER}
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
