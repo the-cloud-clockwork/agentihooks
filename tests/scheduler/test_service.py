@@ -1352,7 +1352,7 @@ def test_the_wait_pass_starts_no_scheduler_after_a_refused_exit_while_its_ping_a
         return call
 
     client = SimpleNamespace(ping=command("ping", True), hget=command("hget", None))
-    monkeypatch.setattr(store, "_pooled_client", lambda factory, url, pid: client)
+    monkeypatch.setattr(store, "_pooled_client", lambda pid: client)
     probes: list[tuple[list[str], dict[str, object]]] = []
 
     def probe(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:

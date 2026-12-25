@@ -275,7 +275,7 @@ class TestFormatters:
             "profile": {"name": "test", "bundle": "(none)", "ok": True},
             "hooks": {"total": 10, "expected": 10, "ok": True},
             "python": {"path": "/usr/bin/python3", "ok": True},
-            "redis": {"connected": False, "session_count": 0, "ok": False},
+            "store": {"connected": False, "ok": False},
             "otel": {"enabled": False, "ok": True},
             "guardrails": {
                 "active": 6,
@@ -466,7 +466,7 @@ class TestFormatterTargetLines:
             "profile": self.RESULT,
             "hooks": {"total": 10, "expected": 10, "ok": True},
             "python": {"path": "/x/python", "ok": True},
-            "redis": {"connected": False, "session_count": 0, "ok": False},
+            "store": {"connected": False, "ok": False},
             "otel": {"enabled": False, "ok": True},
             "guardrails": {"active": 0, "total": 0, "details": {}, "ok": True},
             "mcp": {"total": 0, "enabled": 0, "disabled": 0, "servers": {}, "ok": True},

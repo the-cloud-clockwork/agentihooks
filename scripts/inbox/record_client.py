@@ -184,6 +184,7 @@ class StoreClient:
         return Listener(self, record_bell.Bell(self.store.records.bus))
 
     def lock(self, name: str, timeout: float | None = None, blocking_timeout: float | None = None) -> Any:
+        self.on_records()
         return Lock(self, name, timeout, blocking_timeout)
 
     def pipeline(self, transaction: bool = True, shard_hint: Any = None) -> "StorePipeline":

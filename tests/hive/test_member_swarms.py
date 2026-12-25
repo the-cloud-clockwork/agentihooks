@@ -381,7 +381,7 @@ def test_an_unknown_credential_is_left_to_the_refresh_refusal(admin):
 
 
 def test_the_member_lookup_reports_a_redis_failure(admin, monkeypatch):
-    from redis.exceptions import ConnectionError as Unreachable
+    from scripts.storage.errors import StoreGone as Unreachable
 
     def refuse(*args):
         raise Unreachable("down")

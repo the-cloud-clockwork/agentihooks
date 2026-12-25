@@ -828,10 +828,9 @@ def test_supervise_starts_the_scheduler_with_the_swarm_redis(monkeypatch):
 
 def _supervisor(monkeypatch, record, order, drained=True):
     from scripts.scheduler import service
-    from scripts.swarm.store import redis_url
 
     def swarm(environ):
-        assert environ["AGENTIHOOKS_SWARM_REDIS_URL"] == redis_url(os.environ)
+        assert environ == dict(os.environ)
         return environ
 
     monkeypatch.setattr(service, "holder", lambda environ: swarm(environ) and record)

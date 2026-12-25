@@ -20,7 +20,7 @@ import pytest
 import yaml
 
 from scripts.events import nkey
-from scripts.events.config import ON_REDIS, BusConfig
+from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.feature_checks import swarm_without_redis
 from scripts.hive import nats_grant, nats_trust
@@ -454,12 +454,12 @@ def test_the_live_check_reads_the_keys_with_no_redis(
     assert swarm_without_redis.main() == 0
     assert "read from NATS with no Redis" in capsys.readouterr().out
     records: Answering = open_records()
-    records.run(lambda step: step.put(GATE, ON_REDIS.encode()))
-    assert swarm_without_redis.main() == 0
-    assert "still needs one" in capsys.readouterr().out
+    records.run(lambda step: step.put(GATE, b"redis"))
+    assert swarm_without_redis.main() == 1
+    assert "whose gate says redis" in capsys.readouterr().out
     monkeypatch.setenv("AGENTIHOOKS_BUS", "redis")
-    with pytest.raises(StoreGone):
-        swarm_without_redis.main()
+    assert swarm_without_redis.main() == 1
+    assert "cannot be read from NATS" in capsys.readouterr().out
     assert asked == []
 
 

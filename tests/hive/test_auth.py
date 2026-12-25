@@ -31,17 +31,10 @@ STARTER_KEYS = (expert_lineage.SEQUENCE, expert_lineage.MISSIONS, expert_lineage
 
 
 @pytest.fixture
-def redis_lib():
-    import redis
-
-    return redis
-
-
-@pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def test_a_minted_member_has_a_ledger_credential_and_no_redis_user(admin):

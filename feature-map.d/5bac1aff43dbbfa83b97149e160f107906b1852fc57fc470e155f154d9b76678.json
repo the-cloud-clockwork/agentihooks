@@ -1,10 +1,9 @@
 {
   "id": "redis-clients-follow-the-gate",
   "origin": "inventory",
-  "behaviour": "Every place in scripts and hooks that opens a Redis client is on a list that says how it follows the swarm's keys to NATS, or which other data it holds; a new one fails the check. So is every place outside the hooks that takes the hooks' own client.",
+  "behaviour": "Every place in scripts and hooks that makes a store client or opens a bucket of records is on a list that says which keys it reads; a new one fails the check, so none reads the swarm's keys past the gate that opens them.",
   "seam": "The source of scripts and hooks",
   "tests": [
-    "tests/swarm/test_clients_follow_the_gate.py::test_every_place_that_opens_redis_follows_the_gate_or_holds_other_data",
-    "tests/swarm/test_clients_follow_the_gate.py::test_only_known_places_outside_the_hooks_take_the_hooks_own_client"
+    "tests/swarm/test_clients_follow_the_gate.py::test_only_known_places_open_the_records"
   ]
 }

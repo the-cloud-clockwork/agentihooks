@@ -296,13 +296,12 @@ def test_a_lease_written_before_holders_were_named_shows_no_machine(state: Redis
 
 @pytest.mark.feature("scheduler-lease-names-its-holder")
 def test_a_dispatch_names_the_scheduler_machine_and_its_seat(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
     from scripts.scheduler import lease
     from scripts.scheduler.core import Scheduler
+    from tests.store_double import StoreDouble
 
     monkeypatch.setattr(lease, "Thread", Mock())
-    store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True), "scheduler")
+    store = RedisStateStore(StoreDouble(), "scheduler")
     scheduler = Scheduler(store, machine="vm", seat="master@sw")
     scheduler.timer(owner="operator", payload="notice", delay=1, now=0).start(now=0)
     assert scheduler.run_due(now=1) == 1

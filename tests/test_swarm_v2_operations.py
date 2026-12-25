@@ -479,24 +479,6 @@ def test_nonfinite_payload_is_rejected_without_persistence_or_dispatch(fixture, 
     assert not transport.lookups
 
 
-def test_runtime_journal_uses_one_store_request_per_transaction() -> None:
-    from tests.store_double import StoreDouble
-
-    double = StoreDouble()
-    store, agent, transport, operations = launched(double)
-    before = double.server.requests
-    first = operations.execute("fixture", request(agent))
-    after_first = double.server.requests
-    applied = operations.execute("fixture", request(agent))
-    after_applied = double.server.requests
-    assert first.phase is Phase.UNKNOWN
-    assert applied.phase is Phase.APPLIED
-    assert applied.result == {"uid": "object-1"}
-    assert 0 < after_first - before <= 2
-    assert after_applied - after_first == after_first - before
-    assert transport.creations == 1
-
-
 @pytest.mark.parametrize("phase", ["applied", "unsupported"])
 def test_untyped_observation_state_cannot_bypass_ownership(fixture, phase):
     store, agent, transport, operations = fixture

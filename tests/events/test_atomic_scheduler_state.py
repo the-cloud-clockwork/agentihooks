@@ -21,12 +21,15 @@ def test_another_writer_changing_the_bucket_cannot_starve_one_document() -> None
     original = watched.create("mine", b"first")
     races: list[int] = []
     evals: list[int] = []
+    begun: list[int] = []
 
     def racing(*command: Any) -> None:
-        if command[0] in ("WATCH", "EVAL"):
+        if command[0] == "WATCH":
+            begun.append(1)
+        elif command[0] == "EVAL" or (begun and command[0] == "HGET"):
+            evals.extend([1] if command[0] == "EVAL" else [])
+            begun.clear()
             races.append(int(other.incr(watched.revision_key)))
-        if command[0] == "EVAL":
-            evals.append(1)
 
     server.on_command = racing
     with pytest.raises(StateConflict, match="kept changing"):

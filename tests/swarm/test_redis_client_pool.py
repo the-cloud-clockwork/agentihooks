@@ -1,6 +1,7 @@
 """scripts.swarm.store's one client per process: cached by pid, pinged fresh before every handoff."""
 
 import os
+from collections.abc import Iterator
 
 import pytest
 
@@ -18,7 +19,7 @@ ENVIRON = {
 
 
 @pytest.fixture(autouse=True)
-def _cleared() -> None:
+def _cleared() -> Iterator[None]:
     store._pooled_client.cache_clear()
     yield
     store._pooled_client.cache_clear()

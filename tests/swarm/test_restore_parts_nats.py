@@ -1,4 +1,4 @@
-"""A snapshot that does not fit one step on NATS records goes back in parts; in memory it stays one transaction."""
+"""A snapshot that does not fit one step on NATS records goes back in parts."""
 
 import json
 from collections.abc import Callable, Iterator
@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 
 from scripts.swarm import fencing, restore_parts
-from scripts.swarm import store as store_module
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
@@ -77,21 +76,6 @@ def test_a_swarm_over_one_steps_limit_is_restored_whole_and_again_over_itself(st
         assert everything(store.redis) == held
         assert store.redis.pttl(store.key("sw", "claim", "t1")) > 0
     assert store.slugs() == ["sw"]
-
-
-@pytest.mark.feature("swarm-restore-in-parts")
-def test_a_memory_restore_that_fails_leaves_the_old_swarm_as_it_was(
-    monkeypatch: pytest.MonkeyPatch, saved: Saved
-) -> None:
-    from tests.store_double import StoreDouble
-
-    store = RedisStore(StoreDouble())
-    store.create(SwarmConfig("sw", "/repo", 1, 1))
-    before = everything(store.redis)
-    monkeypatch.setitem(store_module._WRITE, "list", _fail)
-    with pytest.raises(ConnectionError):
-        store.restore("sw", saved[0])
-    assert everything(store.redis) == before
 
 
 @pytest.mark.feature("swarm-restore-in-parts")

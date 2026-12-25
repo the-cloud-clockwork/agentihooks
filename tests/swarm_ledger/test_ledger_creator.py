@@ -139,7 +139,7 @@ def test_a_proof_ledger_runs_on_a_scratch_folder_and_a_spare_port(monkeypatch, t
     as_lane(monkeypatch, "eng")
     monkeypatch.setenv("LEDGER_PORT", "8883")
     if redis is None:
-        monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL")
+        monkeypatch.delenv("AGENTIHOOKS_SWARM_REDIS_URL", raising=False)
     else:
         monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", redis)
     new(monkeypatch, tmp_path, tmp_path / "scratch", 1)

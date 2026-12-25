@@ -72,9 +72,9 @@ IMPORTED = {
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    found = fakeredis.FakeRedis(decode_responses=True)
+    found = StoreDouble()
     for key in [*READ, *UNIMPORTED, *(key for keys in UNREAD.values() for key in keys)]:
         found.set(key, "held")
     for bucket, machines in IMPORTED.items():
@@ -211,7 +211,7 @@ def test_a_key_used_since_it_was_given_seven_days_never_ends_sooner(
     assert unread_keys.main(SOONER) == 0
     assert "unread-keys: 1 keys to end in 600 s" in capsys.readouterr().out
     assert unread_keys.main([*SOONER, "--apply"]) == 0
-    assert client.expiretime(written) == GIVEN_AT + 7 * 86400
+    assert client.pexpiretime(written) // 1000 == GIVEN_AT + 7 * 86400
     assert client.ttl(quiet) <= 600
 
 
@@ -223,10 +223,10 @@ def test_a_key_written_while_the_command_runs_stops_it_and_ends_nothing(
     client.expireat(key, GIVEN_AT + 7 * 86400)
 
     def written_meanwhile(_: Any, keys: list[str]) -> list[float]:
-        client.append(key, "again")
+        client.set(key, "again")
         return [0.0 for _ in keys]
 
     monkeypatch.setattr(unread_keys, "_used_s", written_meanwhile)
     assert unread_keys.main([*SOONER, "--apply"]) == 1
     assert "run it again to go on" in capsys.readouterr().err
-    assert client.expiretime(key) == GIVEN_AT + 7 * 86400
+    assert client.pexpiretime(key) // 1000 == GIVEN_AT + 7 * 86400

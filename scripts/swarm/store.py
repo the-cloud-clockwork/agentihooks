@@ -1072,25 +1072,7 @@ class RedisStore:
     def restore(self, slug: str, state: dict[str, Any], source: str = "") -> None:
         """Replace the swarm's own keys and fencing document with the exported ones and write back seats and inbox.
         source names the snapshot for a restore that ends part way."""
-        from scripts.swarm import fencing
-
-        if restore_parts.on_records(self.redis):
-            return restore_parts.run(self, slug, state, source)
-        with self.redis.pipeline() as pipe:
-            pipe.delete(*self.redis.scan_iter(match=self.key(slug, "*")), *state["keys"])
-            pipe.delete(*restore_parts.marks(self, slug))
-            pipe.delete(self.seats.legacy_listed(slug), self.seats.exits_listed(slug), self.memory.learned_listed(slug))
-            for key, entry in state["keys"].items():
-                write_back(pipe, key, entry)
-            for key, found in state["members"].items():
-                pipe.sadd(key, *found)
-            for key, ends in state.get("endings", {}).items():
-                if ends:
-                    pipe.zadd(key, ends)
-            pipe.execute()
-        fencing.replace(self, slug, state.get("fencing"))
-        self.names.names_state.restore(state.get("names", {}))
-        self.ensure_code(slug)
+        restore_parts.run(self, slug, state, source)
 
 
 def _fields(config):

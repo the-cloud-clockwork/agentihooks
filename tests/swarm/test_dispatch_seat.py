@@ -897,9 +897,8 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
     """Refuse each command on a key the grant of a hive member leaves out, as its login would."""
     from fnmatch import fnmatchcase
 
-    from redis.exceptions import NoPermissionError
-
     from scripts.hive import auth
+    from scripts.storage.errors import NotPermitted
     from tests.hive import member_login
     from tests.redis_key_guard import READS
 
@@ -916,7 +915,7 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
             allowed = readable + writable if name in READS else writable
         for key in keys:
             if not any(fnmatchcase(key, pattern) for pattern in allowed):
-                raise NoPermissionError("No permissions to access a key")
+                raise NotPermitted("No permissions to access a key")
 
     monkeypatch.setattr(store.redis.server, "on_command", validate)
     monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "distributed")
@@ -925,12 +924,12 @@ def hive_member(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
 
 
 def test_the_hive_member_rules_refuse_a_key_outside_the_grant(monkeypatch):
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     store = swarm()
     hive_member(monkeypatch, store)
     assert store.config(SLUG).slug == SLUG
-    with pytest.raises(NoPermissionError, match="No permissions to access a key"):
+    with pytest.raises(NotPermitted, match="No permissions to access a key"):
         store.redis.delete(store.key(SLUG, "dispatcher-quota-lanes"))
     store.redis.delete(store.key(SLUG, "claim", "t1"))
 

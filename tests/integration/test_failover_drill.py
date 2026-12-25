@@ -89,7 +89,11 @@ def host_command(host: str, action: str, mode: str, fault: str = "") -> tuple[st
         "-e",
         "AGENTIHOOKS_BUS=nats",
         "-e",
-        "AGENTIHOOKS_BUS_URL=nats://nats:4222",
+        "AGENTIHOOKS_BUS_URL=nats://nats:4225",
+        "-e",
+        "AGENTIHOOKS_SWARM_STORE=records",
+        "-e",
+        "AGENTIHOOKS_SWARM_STORE_CREATE=1",
         "-e",
         f"FAILOVER_FAULT={fault}",
         "--entrypoint",
@@ -211,11 +215,11 @@ def test_isolation_is_read_from_the_containers(docker: Docker, running: bool, ne
         inspected("vm", True, ["net"], [mount("own"), mount("both"), mount("read", "bind", False)]),
         inspected("station", running, networks, [mount("both"), mount("home", "bind")]),
     ]
-    docker.answer = lambda args: json.dumps(hosts) if args[0] == "inspect" else "redis\nnats\ncluster\n"
+    docker.answer = lambda args: json.dumps(hosts) if args[0] == "inspect" else "nats\ncluster\n"
     subject = drill.Drill("net", "image", 3)
     subject.containers = ["vm", "station"]
     assert subject.isolation("station") == {
-        "shared": ["cluster", "nats", "redis"],
+        "shared": ["cluster", "nats"],
         "writable_mounts": ["both", "home"],
         "workstation": state,
     }
@@ -312,7 +316,7 @@ class World:
             return json.dumps(
                 [inspected(name, self.states[name], ["net"] if name in self.connected else []) for name in args[1:]]
             )
-        return "cluster\nnats\nredis\n" if args[0] == "ps" else ""
+        return "cluster\nnats\n" if args[0] == "ps" else ""
 
     def trace(self) -> list[str]:
         steps: list[str] = []
@@ -409,7 +413,7 @@ def test_each_scenario_takes_its_own_steps_and_keeps_what_it_saw(docker: Docker,
     assert observed == {
         "target": target,
         "isolation": {
-            "shared": ["cluster", "nats", "redis"],
+            "shared": ["cluster", "nats"],
             "writable_mounts": [],
             "workstation": "reachable" if scenario in ("drain", "scheduler-death") else "killed and disconnected",
         },
@@ -652,7 +656,8 @@ ONCE = ("run", "--rm", "--network", "net", "--label", "agentihooks.failover=net"
 NATS = (
     *COMMON,
     *("agentihooks.failover.service=nats", "--network-alias", "nats"),
-    *("mirror.gcr.io/library/nats:2.15.1-alpine", "--jetstream"),
+    *("--entrypoint", "sh", "mirror.gcr.io/library/nats:2.15.1-alpine", "-c"),
+    'for port in $(seq 4222 4232); do nats-server --jetstream --port "$port" --store_dir "/tmp/$port" & done; wait',
 )
 CLUSTER = (
     *COMMON,
@@ -661,6 +666,7 @@ CLUSTER = (
     *("-e", "AGENTIHOOKS_DEPLOYMENT=local", "-e", "LEDGER_DIR=/data", "-e", "LEDGER_HOST=0.0.0.0"),
     *("-e", "LEDGER_PORT=8765", "-e", "SWARM_RELOAD=0", "-e", "SWARM_ALLOWED_HOSTS=cluster:8765"),
     *("-e", "AGENTIHOOKS_BUS=nats", "-e", "AGENTIHOOKS_BUS_URL=nats://nats:4222"),
+    *("-e", "AGENTIHOOKS_SWARM_STORE=records", "-e", "AGENTIHOOKS_SWARM_STORE_CREATE=1"),
     *("--entrypoint", "python", "image", "-m", "workstation_failover.services"),
 )
 STATE = (*RUNNING, "cluster-id")
