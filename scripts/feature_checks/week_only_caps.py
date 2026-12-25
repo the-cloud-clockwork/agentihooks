@@ -30,7 +30,7 @@ def kept() -> bool:
             patch.object(account_sessions, "sessions_by_account", return_value={}),
         ):
             [row] = cast(Any, capacity)._claude(environ, NOW_S, refresh=False, worker=True)
-        drained = drain_watch.draining(capacity.record(row), Limits(), NOW_S)
+        drained = cast(Any, drain_watch).draining(capacity.record(row), Limits(), NOW_S)
         return row.state, row.cap, drained, approved.draining(row.week_left)
 
     spent_five, spent_week = read(1.0, 50.0), read(100.0, 4.0)
