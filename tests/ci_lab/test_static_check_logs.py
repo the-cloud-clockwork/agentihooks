@@ -105,4 +105,5 @@ def test_a_gate_whose_static_units_pass_or_keep_no_log_posts_only_its_unit_keys(
     assert checks.render(output(run, "lint"))["text"] == f"- static `{first.key}`\n- static `{second.key}`\n"
     assert checks.render(output(run, "type-gate"))["text"] == f"- static `{unlogged.key}`\n"
     assert checks.render(output(run, "semgrep"))["text"] == f"- static `{empty.key}`\n"
-    assert checks.render(output(run, "unit"))["text"] == f"- test `{tested.key}`\n"
+    log = f"Log tail of test `{tested.key}`:\n```\nfailed test unit log\n\n```\n"
+    assert checks.render(output(run, "unit"))["text"] == f"{log}- test `{tested.key}`\n"
