@@ -1492,8 +1492,7 @@ def test_the_tests_gate_may_start_requiring_the_postgres_scenario_on_pull_reques
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     head = copy.deepcopy(base)
     gate = head["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
-    gate["steps"] = ci_reuse.postgres_required(gate["steps"])
+    gate["steps"] = ci_reuse.postgres_required(getattr(gate_protected, "_without_lab_refresh")(gate["steps"]))
     assert '"sonar", "writer-lock"]' in gate["steps"][0]["run"]
     config = json.loads((_ROOT / ".github/gate-wiring.json").read_text())
     policy = json.loads((_ROOT / ".github/workflows/trusted-actors.json").read_text())
@@ -1506,8 +1505,7 @@ def test_the_tests_gate_may_skip_sonar_when_selection_marks_the_pull_request_tes
 
     head = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = head["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
-    steps = gate["steps"]
+    gate["steps"] = steps = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
@@ -1540,8 +1538,7 @@ def test_the_tests_gate_may_require_ledger_load_when_selection_marks_a_ledger_se
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"]["select"]["outputs"]["ledger"] = "${{ steps.select.outputs.ledger }}"
     gate = head["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
-    gate["steps"] = ci_reuse.ledger_required(gate["steps"])
+    gate["steps"] = ci_reuse.ledger_required(getattr(gate_protected, "_without_lab_refresh")(gate["steps"]))
     assert '+ (if .select.outputs.ledger == "run" then ["ledger-load"] else [] end)' in gate["steps"][0]["run"]
     if weakened:
         gate["steps"][0]["run"] = gate["steps"][0]["run"].replace('["ledger-load"] else []', "[] else []")
@@ -1556,8 +1553,7 @@ def test_a_base_skipping_sonar_on_test_only_changes_still_refuses_a_head_that_dr
 
     base = {path.name: yaml.safe_load(path.read_text()) for path in (_ROOT / ".github/workflows").glob("*.yml")}
     gate = base["test.yml"]["jobs"]["gate-required"]
-    gate["steps"] = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
-    steps = gate["steps"]
+    gate["steps"] = steps = getattr(gate_protected, "_without_lab_refresh")(gate["steps"])
     if "sonar-prepare" in gate["needs"]:
         steps = ci_reuse.sonar_preparation(steps, reverse=True)
         assert steps is not None
