@@ -2,11 +2,13 @@ import json
 import subprocess
 import time
 from collections.abc import Iterator
+from dataclasses import replace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
-from scripts.swarm import metrics_ledger
+from scripts.swarm import fresh_proof, metrics_ledger
 
 IMAGE = "clickhouse/clickhouse-server:24.1-alpine"
 FIRST_MS = 1_790_000_000_000
@@ -108,7 +110,10 @@ def test_a_replayed_day_is_counted_once_and_still_read_by_time_after_a_merge(cli
 
 @pytest.mark.feature("ledger-snapshots-read-by-time")
 def test_the_snapshots_table_is_born_with_the_time_index_the_writer_never_asks_for() -> None:
-    index = "INDEX by_time ts TYPE minmax GRANULARITY 1"
-    assert index in metrics_ledger.SNAPSHOTS.ddl()
-    assert "INDEX" not in metrics_ledger.SNAPSHOTS.widen()
-    assert "INDEX" not in metrics_ledger.EVENTS.ddl()
+    check = fresh_proof.CHECKS["snapshots-time-index"]
+    assert check()
+    plain = replace(metrics_ledger.SNAPSHOTS, time_index=False)
+    with patch.object(metrics_ledger, "SNAPSHOTS", plain):
+        assert not check()
+    with patch.object(metrics_ledger, "EVENTS", metrics_ledger.SNAPSHOTS):
+        assert not check()
