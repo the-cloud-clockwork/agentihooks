@@ -14,7 +14,6 @@ watch: Any = promotion_watch
 shared: Any = test_promotion_watch
 GREEN, JOBS, PROMOTED, RED = shared.GREEN, shared.JOBS, shared.PROMOTED, shared.RED
 SHA, SLUG, Ledger, filed, refresh = shared.SHA, shared.SLUG, shared.Ledger, shared.filed, shared.refresh
-FEATURE = "promotion-fixer-closes-pinned"
 FIX, OTHER, OLDER = "1" * 40, "2" * 40, "3" * 40
 FAILED_TEST = "tests/swarm/test_a.py::test_the_claim[one two]"
 PATCH = "@@ -10,3 +10,4 @@ def test_the_claim(value):\n     a = 1\n+    assert a == value"
@@ -90,7 +89,7 @@ GATE = "SonarQube Quality Gate; Quality Gate has FAILED (ERROR). Detailed inform
 LOST = "Hold every line the base ran; 3 lines the base ran are no longer run by any head test"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 @pytest.mark.parametrize(
     ("job", "cause", "why"),
     [
@@ -112,7 +111,7 @@ def test_a_finding_of_a_standing_check_or_an_untaken_job_closes_without_a_test_a
     assert not [url for url in calls if "/commits" in url]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 @pytest.mark.parametrize(
     ("job", "cause"),
     [
@@ -133,7 +132,7 @@ def test_lost_coverage_and_every_other_kind_stay_open_without_a_test(store: Redi
     assert "stays open" in ledger.comments[0][2]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_filed_fixer_carries_the_regression_flag(store: RedisStore) -> None:
     ledger: Any = Ledger()
     refresh(store, ledger, red_run)
@@ -144,7 +143,7 @@ def test_a_filed_fixer_carries_the_regression_flag(store: RedisStore) -> None:
         ledger_kinds.check(fields)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 @pytest.mark.parametrize("state", ["open", "blocked"])
 def test_a_green_run_leaves_a_fixer_whose_commit_added_no_test_open_and_names_the_test(
     store: RedisStore, state: str
@@ -168,7 +167,7 @@ def store_seen(store: Any) -> str:
     return store.redis.get(watch.key(SLUG, "seen"))
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_red_run_on_the_cause_of_a_fixer_left_open_files_no_second_one(store: RedisStore) -> None:
     ledger, task = filed_fixer(store)
     green(store, ledger, github([(SHA, "The red one")]))
@@ -183,7 +182,7 @@ def test_a_red_run_on_the_cause_of_a_fixer_left_open_files_no_second_one(store: 
     assert "Promotion red: helm-kind" not in [fields["title"] for _, fields, _ in ledger.added[before:]]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 @pytest.mark.parametrize("named", ["task promo-900-0", "refs #77"])
 def test_a_green_run_closes_a_fixer_whose_commit_changed_a_test(store: RedisStore, named: str) -> None:
     ledger, task = filed_fixer(store, issue_url="https://github.com/o/r/issues/77")
@@ -195,7 +194,7 @@ def test_a_green_run_closes_a_fixer_whose_commit_changed_a_test(store: RedisStor
     assert filed(store) == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_test_changed_before_the_red_run_pins_nothing(store: RedisStore) -> None:
     ledger, task = filed_fixer(store)
     commits = [(OTHER, "Other work"), (SHA, "The red one"), (OLDER, f"task {task['id']}")]
@@ -203,7 +202,7 @@ def test_a_test_changed_before_the_red_run_pins_nothing(store: RedisStore) -> No
     assert task["state"] == "open"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 @pytest.mark.parametrize(
     ("row", "closes"),
     [
@@ -226,7 +225,7 @@ def test_a_commit_of_another_task_pins_a_failed_unit_test_only_by_changing_that_
         assert ledger_comments.problems(text, "comment") == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_fixer_filed_before_the_contract_closes_without_a_test_and_reads_no_commit(store: RedisStore) -> None:
     ledger, task = filed_fixer(store, contract={})
     calls: list[str] = []
@@ -235,7 +234,7 @@ def test_a_fixer_filed_before_the_contract_closes_without_a_test_and_reads_no_co
     assert not [url for url in calls if "/commits" in url]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_failed_read_closes_no_fixer_and_the_run_is_judged_again_at_most_three_passes(
     store: RedisStore, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -256,7 +255,7 @@ def test_a_failed_read_closes_no_fixer_and_the_run_is_judged_again_at_most_three
     assert (task["state"], store_seen(store)) == ("open", "901")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_run_read_after_a_failed_pass_closes_its_pinned_fixer(store: RedisStore) -> None:
     ledger, task = filed_fixer(store)
     answer = github([(FIX, f"task {task['id']}"), (SHA, "The red one")], {FIX: [changed("tests/swarm/test_b.py")]})
@@ -271,7 +270,7 @@ def test_a_run_read_after_a_failed_pass_closes_its_pinned_fixer(store: RedisStor
     assert (task["state"], store_seen(store)) == ("done", "901")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_the_commits_are_read_once_for_all_fixers_and_no_further_than_the_bound(store: RedisStore) -> None:
     ledger, task = filed_fixer(store)
     ledger.tasks.append({**task, "id": "promo-900-1"})
@@ -281,7 +280,7 @@ def test_the_commits_are_read_once_for_all_fixers_and_no_further_than_the_bound(
     assert len([url for url in calls if "/commits?" in url]) == 10
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("promotion-fixer-closes-pinned")
 def test_a_red_run_then_green_runs_close_the_fixer_only_once_a_test_landed(store: RedisStore) -> None:
     ledger, task = filed_fixer(store)
     fix = (FIX, f"Repair the chart; task {task['id']}")

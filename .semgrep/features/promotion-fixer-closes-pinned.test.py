@@ -1,0 +1,43 @@
+from scripts.swarm import done_gate, fixer_pin
+
+
+def closes_every_fixer(ledger, slug, tasks):
+    for task in tasks:
+        # ruleid: promotion-fixer-closes-pinned
+        ledger.update_task(slug, task["id"], dict(done_gate.DONE), by="swarm", if_state=("open",))
+
+
+def closes_with_its_own_fields(ledger, slug, task):
+    # ruleid: promotion-fixer-closes-pinned
+    ledger.update_task(slug, task["id"], {"state": "done", "awaiting": ""}, by="swarm")
+
+
+def asks_and_closes_anyway(ledger, slug, tasks, pins):
+    for task in tasks:
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            print(verdict.text)
+        # ruleid: promotion-fixer-closes-pinned
+        ledger.update_task(slug, task["id"], dict(done_gate.DONE), by="swarm")
+
+
+def closes_only_the_pinned(ledger, slug, tasks, pins):
+    for task in tasks:
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            print(verdict.text)
+            continue
+        # ok: promotion-fixer-closes-pinned
+        ledger.update_task(slug, task["id"], dict(done_gate.DONE), by="swarm")
+
+
+def files_without_the_contract(ledger, slug):
+    # ruleid: promotion-fixer-carries-contract
+    fields = {"task": "promo-1-0", "lane": "ci", "kind": "ci", "rank": "urgent"}
+    ledger.add_task(slug, fields, "swarm")
+
+
+def files_with_the_contract(ledger, slug):
+    # ok: promotion-fixer-carries-contract
+    fields = {"task": "promo-1-0", "kind": "ci", "contract": dict(fixer_pin.CONTRACT)}
+    ledger.add_task(slug, fields, "swarm")
