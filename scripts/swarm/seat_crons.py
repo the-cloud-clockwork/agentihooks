@@ -498,7 +498,7 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []
-    with held(on.state, on.name(LOCK), WAIT_S if wait_s is None else wait_s):
+    with held(on.state, on.name(LOCK), WAIT_S if wait_s is None else wait_s, on.holder):
         live = {front: aimed(on, front), side: aimed(on, side)}
         _drop(on, [view for views in live.values() for view in views if view["expression"] in RETIRED])
         _drop(on, _reports(live[side]))
@@ -522,7 +522,7 @@ def cancel(on: Scheduler, slug: str) -> None:
     """Cancel every live cron aimed at the swarm's front door seat and its slave seat, the listed ones and any other a
     master added, so a stopped swarm keeps no seat cron."""
     front = front_door.seat(slug)
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S, on.holder):
         _drop(on, aimed(on, front) + aimed(on, slave_seats.slave_seat_address(slug, front)))
 
 
@@ -582,14 +582,14 @@ def _reports(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def drop_retired(on: Scheduler, slave: str) -> None:
     """Cancel the retired 30 minute slave report cron the code once aimed at a slave seat."""
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S, on.holder):
         _drop(on, _reports(aimed(on, slave)))
 
 
 def cancel_slave(on: Scheduler, slave: str) -> None:
     """Cancel the crons a retired slave made by hand on its seat; the standing crons the code owns stay, because the
     seat outlives its agent."""
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S, on.holder):
         _drop(on, [view for view in aimed(on, slave) if view["owner"] not in CODE_OWNERS])
 
 

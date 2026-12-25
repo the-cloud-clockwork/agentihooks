@@ -75,7 +75,9 @@ def held_by(document: dict[str, Any], now: float) -> dict[str, Any]:
     lease, last = document.get("lease"), document.get("last_lease")
     if lease:
         return {"state": "held" if lease["expires"] > now else "expired", **_named(lease), "until": lease["expires"]}
-    return {"state": "released", **_named(last), "at": last["at"]} if last else {"state": "none", **_named({})}
+    if last:
+        return {"state": "released", **_named(last), "at": last["at"]}
+    return {"state": "none", "machine": "", "seat": ""}
 
 
 def _change(state: StateStore, name: str, change) -> None:
