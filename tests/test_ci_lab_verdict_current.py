@@ -239,6 +239,19 @@ def test_gate_required_reads_the_lab_grades_through_the_reviewed_steps() -> None
     assert aggregate["name"] == "Require every gate to succeed"
 
 
+@pytest.mark.feature("lab-grade-replaces-only-a-skipped-check")
+def test_the_fresh_session_check_fails_once_a_green_lab_grade_replaces_a_red_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import lab_grade_skipped_only
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["lab-grade-skipped-only"] is lab_grade_skipped_only.kept
+    assert lab_grade_skipped_only.kept() is True
+    monkeypatch.setattr(verdict, "PASSED", (*verdict.PASSED, "failure"))
+    assert lab_grade_skipped_only.kept() is False
+
+
 @pytest.mark.feature("lab-gate-reads-late-grades")
 def test_the_late_read_refuses_an_unnamed_app(tmp_path: Path) -> None:
     _, needs, _ = gate_needs("failure")

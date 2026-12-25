@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_lab_verdict_current.py::test_a_green_lab_grade_never_replaces_a_red_github_check",
     "tests/test_ci_lab_verdict_current.py::test_a_lab_grade_still_decides_beside_a_green_github_check",
-    "tests/test_ci_lab_verdict_current.py::test_gate_required_reads_the_lab_grades_through_the_reviewed_steps"
+    "tests/test_ci_lab_verdict_current.py::test_gate_required_reads_the_lab_grades_through_the_reviewed_steps",
+    "tests/test_ci_lab_verdict_current.py::test_the_fresh_session_check_fails_once_a_green_lab_grade_replaces_a_red_check"
   ]
 }
