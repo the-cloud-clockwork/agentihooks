@@ -85,6 +85,18 @@ def held_comment_op(
     return True
 
 
+def signed_comments(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    """Sign each held comment the write adds or changes with its writer; one sent back unchanged keeps its author."""
+    if not fields.get("pending_comments"):
+        return fields
+    held = task.get("pending_comments", {})
+    signed = {
+        entry_id: entry if held.get(entry_id) == entry else {"by": by, "text": entry["text"]}
+        for entry_id, entry in fields["pending_comments"].items()
+    }
+    return {**fields, "pending_comments": signed}
+
+
 def flush_pending_comments(task: dict[str, Any], fields: dict[str, Any], ctx: ScopeContext) -> None:
     if fields.get("pending_comments") != {} or not task.get("pending_comments"):
         return

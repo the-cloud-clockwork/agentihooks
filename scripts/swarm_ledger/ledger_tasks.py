@@ -939,7 +939,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
     op = _normalized(op)
-    fields = _update_fields(task, op["fields"])
+    fields = ports.swarm().delivery_scope.signed_comments(task, _update_fields(task, op["fields"]), op["by"])
     _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)
