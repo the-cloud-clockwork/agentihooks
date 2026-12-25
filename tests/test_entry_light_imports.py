@@ -46,6 +46,22 @@ def test_the_registered_check_fails_once_a_command_loads_a_heavy_module(monkeypa
 
 
 @pytest.mark.feature("ledger-command-light-imports")
+@pytest.mark.parametrize(("also", "loaded"), [("", []), (", install", ["scripts.install"])], ids=["alone", "heavy"])
+def test_only_what_the_mutation_tool_loads_itself_is_left_out(
+    also: str, loaded: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mutated = ledger_light_imports.FIRST_REQUEST.replace(
+        "from scripts import entry", f"import mutmut.mutation.trampoline\nfrom scripts import entry{also}"
+    )
+    monkeypatch.setattr(ledger_light_imports, "FIRST_REQUEST", mutated)
+    socket, found = ledger_light_imports.first_request(tmp_path, "comment")
+    assert socket == ledger_light_imports.SOCKET
+    assert "importlib.metadata" not in found
+    assert [name for name in found if name in loaded] == loaded
+    assert loaded or found == []
+
+
+@pytest.mark.feature("ledger-command-light-imports")
 def test_a_ledger_command_reads_the_settings_files_before_its_own_code(tmp_path: Path) -> None:
     (tmp_path / ".agentihooks").mkdir()
     (tmp_path / ".agentihooks" / ".env").write_text("LIGHT_IMPORTS_PROBE=from-the-settings-file\n")
