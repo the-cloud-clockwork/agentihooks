@@ -1,7 +1,9 @@
-"""The lab opens its queue and grades in Redis or, once switched, in the NATS bucket the hub creates."""
+"""The lab opens its queue and grades in the NATS bucket the hub creates, and nowhere else."""
 
+import ast
 import runpy
 import socket
+import subprocess
 import sys
 from collections.abc import Iterator
 from functools import partial
@@ -23,6 +25,20 @@ from scripts.inbox.record_client import GATE, ON_RECORDS
 from tests.ci_lab.test_queue import unit
 from tests.events.nats_server import running
 
+ROOT = Path(__file__).resolve().parents[2]
+WITHOUT_REDIS = """
+import importlib, pkgutil, sys
+sys.modules["redis"] = None
+import scripts.ci_lab as lab
+for module in pkgutil.walk_packages(lab.__path__, "scripts.ci_lab."):
+    if not module.name.endswith("__main__"):
+        importlib.import_module(module.name)
+from scripts.ci_lab.queue import Queue
+from scripts.ci_lab.units import Unit
+from tests.store_double import StoreDouble
+jobs = Queue(StoreDouble())
+print(*jobs.enqueue([Unit("test", "a", ("tests/a.py::t",), "")], "head", {}), len(jobs.pending()))
+"""
 GRADE = {"run": "one", "tier": 3, "conclusion": "", "units": {"test:a": {"kind": "test", "key": "a", "held": True}}}
 
 
@@ -33,7 +49,7 @@ def url(tmp_path: Path) -> Iterator[str]:
 
 
 def _environ(url: str) -> dict[str, str]:
-    return {contract.RECORDS: "true", "AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": url}
+    return {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": url}
 
 
 def _hub_start(url: str) -> None:
@@ -73,16 +89,62 @@ def test_the_lab_does_not_start_without_the_bucket(url: str) -> None:
 
 
 @pytest.mark.feature("lab-records-store")
-@pytest.mark.parametrize("switch", [None, "", "1", "True"])
-def test_any_other_switch_opens_the_labs_redis(monkeypatch: pytest.MonkeyPatch, switch: str | None) -> None:
-    import redis
+@pytest.mark.parametrize("left_over", [{}, {"CI_LAB_RECORDS": ""}, {"CI_LAB_RECORDS": "false"}])
+def test_a_lab_with_no_store_named_opens_its_nats_records(url: str, left_over: dict[str, str]) -> None:
+    _hub_start(url)
+    records = lab_records.opened(_environ(url) | left_over).store.records
+    assert (records.bucket, records.get(GATE).value) == (LAB_BUCKET, ON_RECORDS.encode())
 
-    def from_url(url: str, **options: Any) -> tuple[str, dict[str, Any]]:
-        return url, options
 
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
-    environ = {contract.REDIS_URL: "redis://lab"} | ({} if switch is None else {contract.RECORDS: switch})
-    assert lab_records.opened(environ) == ("redis://lab", {"decode_responses": True})
+@pytest.mark.feature("lab-records-store")
+def test_no_lab_module_loads_the_redis_client() -> None:
+    modules = {path: ast.parse(path.read_text()) for path in (ROOT / "scripts/ci_lab").rglob("*.py")}
+    named = {
+        (path.relative_to(ROOT).as_posix(), name)
+        for path, tree in modules.items()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        for name in (getattr(node, "module", None) or "", *(alias.name for alias in node.names))
+        if name.split(".")[0] == "redis" or name.endswith("redis_backend")
+    }
+    assert modules and named == set()
+
+
+@pytest.mark.feature("lab-records-store")
+def test_every_lab_module_loads_and_its_queue_runs_where_the_redis_client_is_not_installed() -> None:
+    found = subprocess.run([sys.executable, "-c", WITHOUT_REDIS], cwd=ROOT, capture_output=True, text=True)
+    assert (found.returncode, found.stderr) == (0, "")
+    assert found.stdout.split() == ["head:test:a", "1"]
+
+
+@pytest.mark.feature("lab-records-store")
+@pytest.mark.parametrize(
+    ("named", "said"),
+    [
+        ({"CI_LAB_REDIS_URL": "redis://lab", "AGENTIHOOKS_BUS": "nats"}, "Release 2.17.1581 is the last"),
+        ({"AGENTIHOOKS_BUS": "memory"}, "set AGENTIHOOKS_BUS=nats"),
+        ({}, "set AGENTIHOOKS_BUS=nats"),
+    ],
+)
+def test_a_lab_that_names_a_redis_or_no_nats_does_not_start_and_says_what_to_do(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], named: dict[str, str], said: str
+) -> None:
+    def started(argv: list[str], environ: Any) -> int:
+        raise AssertionError("the scheduler started")
+
+    monkeypatch.setattr(scheduler, "main", started)
+    for name in ("CI_LAB_REDIS_URL", "AGENTIHOOKS_BUS"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in named.items():
+        monkeypatch.setenv(name, value)
+    assert contract.scheduler([]) == 1
+    assert said in capsys.readouterr().err
+    for command in (["scheduler"], ["audit"]):
+        monkeypatch.setattr(sys, "argv", ["ci_lab", *command])
+        with pytest.raises(SystemExit) as ended:
+            runpy.run_module("scripts.ci_lab", run_name="__main__")
+        assert ended.value.code == 1
+        assert said in capsys.readouterr().err
 
 
 @pytest.mark.feature("lab-records-store")
@@ -92,8 +154,8 @@ def test_a_lab_on_records_starts_without_asking_for_a_redis(monkeypatch: pytest.
 
     monkeypatch.setattr(socket, "create_connection", refused)
     monkeypatch.setattr(scheduler, "main", lambda argv, environ: 7)
-    monkeypatch.delenv(contract.REDIS_URL, raising=False)
-    monkeypatch.setenv(contract.RECORDS, "true")
+    monkeypatch.delenv("CI_LAB_REDIS_URL", raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     assert contract.scheduler([]) == 7
     monkeypatch.setattr(sys, "argv", ["ci_lab", "scheduler"])
     with pytest.raises(SystemExit) as ended:
