@@ -2,8 +2,8 @@
   "id": "hive-master-lane-harness",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-lane-harness-kept",
-  "behaviour": "A master start on a hive takes only an account of the harness the master lane is set to, whatever its handoff, a forced start or a move off a claude ai login carries. Set to Codex with no open Codex account it waits and names the lane setting. A lane with no setting, or set to Claude, chooses as before.",
-  "seam": "HiveLaunch.select for the master lane in scripts/hive/launch.py",
+  "behaviour": "A master start on a hive takes only an account of the harness the master lane is set to, whatever its handoff, a forced start or a move off a claude ai login carries. Set to Codex with no open Codex account it waits and names the lane setting. A lane with no setting, or set to Claude, chooses as before. A Codex master is not recorded as one that wants the claude ai login. The fresh session check master-lane-harness plays the choice.",
+  "seam": "HiveLaunch.select and admit for the master lane in scripts/hive/launch.py",
   "tests": [
     "tests/hive/test_master_lane_harness.py::test_a_master_lane_set_to_codex_takes_the_codex_account_beside_an_open_claude_login",
     "tests/hive/test_master_lane_harness.py::test_an_explicit_route_keeps_a_codex_master_lane_off_the_claude_account_its_handoff_names",
@@ -11,6 +11,8 @@
     "tests/hive/test_master_lane_harness.py::test_a_full_codex_account_is_named_and_only_a_forced_master_takes_it",
     "tests/hive/test_master_lane_harness.py::test_a_codex_master_is_held_to_the_cap_of_the_codex_slot_of_a_shared_account_name",
     "tests/hive/test_master_lane_harness.py::test_the_recorded_master_and_its_start_carry_the_harness_of_the_lane",
-    "tests/hive/test_master_lane_harness.py::test_a_master_lane_without_a_codex_setting_still_takes_the_claude_login"
+    "tests/hive/test_master_lane_harness.py::test_a_master_lane_without_a_codex_setting_still_takes_the_claude_login",
+    "tests/hive/test_master_lane_harness.py::test_a_codex_account_whose_reservation_is_full_is_not_tried_again_under_another_spelling",
+    "tests/hive/test_master_lane_harness.py::test_the_registered_lane_check_passes_and_fails_once_the_lane_is_not_read"
   ]
 }

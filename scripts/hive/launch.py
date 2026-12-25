@@ -27,7 +27,7 @@ from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_five_floor, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import capacity, launch_endings, lease, profile_choice
+from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -44,7 +44,9 @@ EXPIRED = "hive launch acknowledgement expired"
 LATE = "hive launch reservation expired"
 ACCOUNT_FULL = "account reservation is full"
 MASTER_FLOOR = "{account} is at the master floor with {left:.0f}% of its {window} left"
-NO_MASTER_SLOT = f"no {placement.HIVE} for {placement.MASTER} advertises a claude slot"
+CLAUDE = "claude"
+NO_MASTER_SLOT = f"no {placement.HIVE} for {placement.MASTER} advertises a {CLAUDE} slot"
+LANE_ONLY = "; the master lane is set to {harness} and takes no other account"
 
 
 @dataclass(frozen=True)
@@ -207,6 +209,11 @@ def _master_logins(hives: list[dict[str, Any]], front: bool) -> list[dict[str, A
             }
         kept.append(hive)
     return kept
+
+
+def _master_harness(config: SwarmConfig) -> str:
+    """The harness the master lane is set to, Claude when it is not set."""
+    return affinity.desired(config) or CLAUDE
 
 
 def _master_closed(row: capacity.Account) -> bool:
@@ -454,7 +461,7 @@ class HiveLaunch:
         hives, listed = self.hives(), config.master_hives
         if lane == SLAVE and task.get("hive") in listed:
             listed = [task["hive"]]
-        elif task.get(placement.LOGIN_ONLY):
+        elif task.get(placement.LOGIN_ONLY) and _master_harness(config) == CLAUDE:
             signed_in = {hive["id"] for hive in hives if placement.live(hive, now) and placement.hosts_login(hive)}
             listed = [name for name in listed if name in signed_in] or listed
         front = lane != placement.MASTER or front_door.holds(self.slug, task.get("seat", ""))
@@ -489,7 +496,8 @@ class HiveLaunch:
         if required and pinned not in ("auto", required):
             wait = placement.Wait(f"lane harness {pinned} cannot run a task that requires {required}", role)
             return self._record_wait(lane, task, wait)
-        harness = required or saved.get("harness") or pinned
+        lane_set = lane == placement.MASTER and pinned != "auto"
+        harness = required or ("" if lane_set else saved.get("harness")) or pinned
         auto = harness == "auto"
         if auto:
             harness = getattr(self.herdr, "_quota_tasks", {}).get(task["id"]) or "claude"
@@ -572,39 +580,48 @@ class HiveLaunch:
         task: dict[str, Any],
         refused: frozenset[str] = frozenset(),
     ) -> Selection | placement.Wait:
-        """Place the master ``task`` on a hive, refusing every Claude account closed for a master, at the master floor
-        or for a reason the worker drain floor does not explain, unless the task is a forced start, and every
-        ``harness:account`` key in ``refused`` whose reservation already turned this launch away. A slot is taken on an
-        account with a free seat; a forced start takes any Claude account's slot when no account has one."""
+        """Place the master ``task`` on a hive, only on an account of the master lane's harness, refusing every such
+        account closed for a master, at the master floor or for a reason the worker drain floor does not explain, unless
+        the task is a forced start, and every ``harness:account`` key in ``refused`` whose reservation already turned
+        this launch away. A slot is taken on an account with a free seat; a forced start takes any such account's slot
+        when no account has one."""
         front = front_door.holds(self.slug, task.get("seat", ""))
+        harness = _master_harness(config)
+        claude = harness == CLAUDE
+        rows = [row for row in rows if row.harness == harness]
         closed = frozenset(
-            placement.account_key(row.name)
-            for row in rows
-            if row.harness == "claude" and _master_closed(row) and not task.get("forced")
-        ) | frozenset(placement.account_key(key.removeprefix("claude:")) for key in refused)
-        accounts = {
-            placement.account_key(row.name): row for row in rows if row.harness == "claude" and capacity.free_seats(row)
-        }
+            placement.account_key(row.name) for row in rows if _master_closed(row) and not task.get("forced")
+        ) | frozenset(placement.account_key(key.removeprefix(f"{harness}:")) for key in refused)
+        accounts = {placement.account_key(row.name): row for row in rows if capacity.free_seats(row)}
         if not accounts and task.get("forced"):
-            accounts = {placement.account_key(row.name): row for row in rows if row.harness == "claude"}
+            accounts = {placement.account_key(row.name): row for row in rows}
         available = [
-            {**hive, "slots": [slot for slot in hive["slots"] if placement.account_key(slot["account"]) in accounts]}
-            for hive in _master_logins(hives, front)
+            {
+                **hive,
+                "slots": [
+                    slot
+                    for slot in hive["slots"]
+                    if slot["harness"] == harness and placement.account_key(slot["account"]) in accounts
+                ],
+            }
+            for hive in _master_logins(hives, front and claude)
         ]
-        login_only = bool(front and hives and task.get(placement.LOGIN_ONLY) and not task.get("forced"))
+        login_only = bool(claude and front and hives and task.get(placement.LOGIN_ONLY) and not task.get("forced"))
         if login_only:
             available = [hive for hive in available if placement.hosts_login(hive)]
-        selected = placement.place_master("claude", "", config.repo, available, now, front, closed)
+        selected = placement.place_master(harness, "", config.repo, available, now, front, closed)
         if login_only and not placement.on_login(selected):
             return placement.Wait(placement.NO_MASTER_LOGIN)
         if isinstance(selected, placement.Wait):
-            return _floored(
-                selected if hives else placement.Wait(f"no live hive takes {placement.MASTER}"), rows, hives
-            )
+            if not hives:
+                return placement.Wait(f"no live hive takes {placement.MASTER}")
+            if not claude:
+                return replace(selected, reason=selected.reason + LANE_ONLY.format(harness=harness))
+            return _floored(selected, rows, hives)
         if selected.route_kind == placement.MASTER_LOGIN:
-            account = capacity.Account("claude", selected.account, "room", 0, None, None, kind=placement.MASTER_LOGIN)
+            account = capacity.Account(harness, selected.account, "room", 0, None, None, kind=placement.MASTER_LOGIN)
         elif selected.route_kind == "interactive":
-            account = capacity.Account("claude", selected.account, "room", 0, None, None, 1, kind="interactive")
+            account = capacity.Account(harness, selected.account, "room", 0, None, None, 1, kind="interactive")
         else:
             row = accounts[placement.account_key(selected.account)]
             account = replace(row, name=selected.account, cap=_slot_cap(available, selected, row.cap))
@@ -929,7 +946,9 @@ class HiveLaunch:
             hive=selected.hive,
             runtime_target={"host_id": selected.hive},
             route_kind=selected.route_kind,
-            desired_route_kind="interactive" if selected.master_placement is not None else "",
+            desired_route_kind=(
+                "interactive" if selected.master_placement is not None and selected.account.harness == CLAUDE else ""
+            ),
         )
         previous = self.store.execution_occupants(self.slug).get(agent.seat)
         ended = previous and (

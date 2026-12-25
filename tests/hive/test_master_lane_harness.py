@@ -115,7 +115,7 @@ def test_the_recorded_master_and_its_start_carry_the_harness_of_the_lane(
     monkeypatch.setattr(setup.launcher, "wait", lambda order: sent.append(order))
     setup.launcher.start(request, setup.launcher.select(config, "master", task), task)
     record = setup.store.execution_occupants(config.slug)["master@fixture"]
-    assert (record.harness, record.account) == ("codex", "business")
+    assert (record.harness, record.account, record.desired_route_kind) == ("codex", "business", "")
     assert [(order.harness, order.slot, order.route_kind) for order in sent] == [("codex", "business", "subscription")]
 
 
@@ -124,3 +124,31 @@ def test_the_recorded_master_and_its_start_carry_the_harness_of_the_lane(
 def test_a_master_lane_without_a_codex_setting_still_takes_the_claude_login(setup: Any, agent: str) -> None:
     config = lane(setup, agent)
     assert chosen(setup.launcher.select(config, "master", FRONT)) == ("claude", "login", "master-login")
+
+
+@pytest.mark.feature("hive-master-lane-harness")
+def test_a_codex_account_whose_reservation_is_full_is_not_tried_again_under_another_spelling(setup: Any) -> None:
+    from scripts.hive import placement
+
+    config = lane(setup, "codex", slots=[{**SLOTS[1], "account": "my-business"}])
+    setup.herdr._quota_accounts = [replace(setup.herdr._quota_accounts[-1], name="my_business")]
+    assert chosen(setup.launcher.select(config, "master", FRONT)) == ("codex", "my-business", "subscription")
+    refused = frozenset({"codex:my-business"})
+    assert isinstance(setup.launcher._select(config, "master", FRONT, accounts=refused), placement.Wait)
+
+
+@pytest.mark.feature("hive-master-lane-harness")
+@pytest.mark.parametrize("read", [True, False])
+def test_the_registered_lane_check_passes_and_fails_once_the_lane_is_not_read(
+    monkeypatch: pytest.MonkeyPatch, read: bool
+) -> None:
+    from scripts.feature_checks import master_lane_harness
+    from scripts.hive import launch
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["master-lane-harness"] is master_lane_harness.holds
+    if read:
+        assert master_lane_harness.holds() is True
+    else:
+        monkeypatch.setattr(launch, "_master_harness", lambda config: "claude")
+    assert master_lane_harness.probe() is read
