@@ -86,16 +86,27 @@ def test_a_failed_backend_launch_fails_its_transfer_and_the_next_launch_takes_th
 
 
 @pytest.mark.feature("backend-master-transfer")
-def test_a_backend_launch_with_no_room_gives_its_transfer_back(swarm: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_backend_launch_with_no_room_gives_its_transfer_back(
+    swarm: Any, monkeypatch: pytest.MonkeyPatch, answers: bool
+) -> None:
     row, runtime = _left(swarm, 1), FakeRuntime()
+    taken: list[str] = []
 
     def refused(*_given: Any) -> None:
+        taken.append(transfers.get(swarm, SLUG, row["id"])["successor"])
         raise SpawnError("no listed master hive is live: root", "unavailable")
+
+    def unanswered() -> set[str]:
+        raise OSError("herdr does not answer")
 
     with monkeypatch.context() as full:
         full.setattr(runtime, "spawn", refused)
+        if not answers:
+            full.setattr(runtime, "live_names", unanswered)
         _fill(swarm, runtime, 5)
-    assert transfers.list_transfers(swarm, SLUG) == [{**transfers.get(swarm, SLUG, row["id"]), "successor": ""}]
+    assert [bool(name) for name in taken] == [True]
+    assert [each["successor"] for each in transfers.list_transfers(swarm, SLUG)] == [""]
     _fill(swarm, runtime, 6)
 
     [(name, _)] = runtime.masters

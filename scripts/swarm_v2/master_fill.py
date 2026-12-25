@@ -129,11 +129,11 @@ def place(
             slug, config, store, runtime, seat_spawn.Seat(MASTER, seat_name), now_ms, prepare
         )
     except seat_spawn.SeatFailed as failed:
-        if not seat_spawn.may_live(runtime, failed.record.name):
-            if seat_spawn.room_refused(failed.error):
-                transfers.detach(store, slug, failed.record)
-            else:
-                transfers.failed(store, slug, failed.record)
+        if seat_spawn.room_refused(failed.error):
+            transfers.detach(store, slug, failed.record)
+            store.drop_agent(slug, failed.record.name)
+        elif not seat_spawn.may_live(runtime, failed.record.name):
+            transfers.failed(store, slug, failed.record)
             store.drop_agent(slug, failed.record.name)
         raise
     record = tick.placed_record(store.execution_occupants(slug).get(record.seat, record), placed)
