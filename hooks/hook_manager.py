@@ -1901,9 +1901,9 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("brain_adapter tool-call refresh failed", {"error": str(e)})
 
-    from hooks.context import broadcast as _broadcast
+    from hooks.context.broadcast import pretool_blocks, record_told
 
-    _pretool_blocks.extend(_broadcast.pretool_blocks(payload, session_id, _can_inject_pretool))
+    _pretool_blocks.extend(pretool_blocks(payload, session_id, _can_inject_pretool))
 
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
@@ -1916,8 +1916,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     _pretool_context = _fit_pretool(_pretool_blocks)
     _enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
-    if _can_inject_pretool:
-        _broadcast.record_told(session_id, _pretool_context, payload.get("agent_id", ""))
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -1951,6 +1949,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
                 "pretool context dropped — no PreToolUse context channel on this target",
                 {"blocks": len(_pretool_blocks)},
             )
+    if _can_inject_pretool and (_emitter.forced() or _emitter.has_buffered()):
+        _emitter.when_last_sent(partial(record_told, session_id, _pretool_context, payload.get("agent_id", "")))
 
 
 _NEAR_CREDENTIAL = re.compile(

@@ -166,13 +166,10 @@ def test_text_only_a_sub_agent_saw_still_reaches_its_session(prompt: Callable[..
     assert "one signal" in prompt()
 
 
-@pytest.mark.feature("standing-broadcast-sent-once")
-def test_a_tool_call_records_what_its_context_carried(
-    prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+@pytest.fixture
+def _only_broadcasts(monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks import config
 
-    monkeypatch.setattr(emitter, "_forced", True)
     for flag in (
         "BRAIN_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
@@ -181,8 +178,36 @@ def test_a_tool_call_records_what_its_context_carried(
         "QUOTA_USAGE_INJECTION_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
+
+
+@pytest.mark.usefixtures("_only_broadcasts")
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_tool_call_records_what_its_context_carried(
+    prompt: Callable[..., str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(emitter, "_forced", True)
     _publish()
     hook_manager.on_pre_tool_use({"session_id": SID, "tool_name": "Unknown", "tool_input": {}})
     assert "one signal" in capsys.readouterr().out
     monkeypatch.setattr(emitter, "_forced", False)
     assert prompt() == ""
+
+
+@pytest.mark.usefixtures("_only_broadcasts")
+@pytest.mark.parametrize(("cap", "held"), [(60, False), (None, True)])
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_text_the_host_cut_from_a_tool_call_comes_with_the_prompt(
+    prompt: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    cap: int | None,
+    held: bool,
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "copilot")
+    monkeypatch.setattr(emitter, "capability_cap", lambda event: cap)
+    _publish()
+    hook_manager.on_pre_tool_use({"session_id": SID, "tool_name": "Unknown", "tool_input": {}})
+    emitter.flush("PreToolUse")
+    assert ("one signal" in capsys.readouterr().out) is held
+    monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+    assert ("one signal" in prompt()) is not held
