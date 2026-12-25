@@ -3,25 +3,35 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A state store asks the message server to list names. Each program that writes one key then makes the stream
-      leader list every subject of the bucket, which holds every read and write of that stream for its time and
-      is answered with 100000 names at most. A store asks only for the stored parts of its own key through
-      nats_payload.reclaim; the parts nobody names are removed by the hub's leased part sweep alone.
+      The message server is asked to list the names of a whole state stream. Each such question holds every read and
+      write of that stream for its time and is answered with 100000 names at most. A state store asks only for the
+      stored parts of its own key through nats_payload.reclaim. The hub's leased part sweep asks for the names of
+      parts, reads the key a part names from its header, and asks for the names of all keys in _named alone, for
+      parts that name no key.
     paths:
       include:
-        - /scripts/events/nats.py
-        - /scripts/events/nats_state.py
+        - /scripts/events/*.py
         - state-store-lists-names.py
-    patterns:
-      - pattern-either:
-          - pattern-inside: |
-              class NatsStateStore:
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  class NatsStateStore:
+                      ...
+              - pattern-inside: |
+                  class ScopedStateStore:
+                      ...
+          - pattern-either:
+              - pattern: $MODULE.sweep(...)
+              - pattern: $MODULE.subjects_under(...)
+              - pattern: $MODULE.reclaim_all(...)
+              - pattern: $JS.stream_info(..., subjects_filter=$WANTED, ...)
+              - pattern: nats_sweep.$CALL(...)
+      - patterns:
+          - pattern: $MODULE.subjects_under($JS, $STREAM, $WANTED)
+          - metavariable-regex:
+              metavariable: $WANTED
+              regex: ^f"\{\w+\}>"$
+          - pattern-not-inside: |
+              async def _named(...):
                   ...
-          - pattern-inside: |
-              class ScopedStateStore:
-                  ...
-      - pattern-either:
-          - pattern: $MODULE.sweep(...)
-          - pattern: $MODULE.subjects_under(...)
-          - pattern: $JS.stream_info(..., subjects_filter=$WANTED, ...)
-          - pattern: nats_sweep.$CALL(...)

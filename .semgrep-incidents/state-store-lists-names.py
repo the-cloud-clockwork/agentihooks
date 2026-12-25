@@ -13,7 +13,9 @@ class NatsStateStore:
         # ruleid: state-store-lists-names
         await nats_payload.sweep(self._js, "stream", "prefix.", self._history, datetime.datetime.now(datetime.UTC))
         # ruleid: state-store-lists-names
-        await nats_batch.subjects_under(self._js, "stream", "prefix.>")
+        await nats_batch.subjects_under(self._js, "stream", "prefix._chunks.>")
+        # ruleid: state-store-lists-names
+        await nats_payload.reclaim_all(self._js, "stream", "prefix.")
         return revision
 
     async def _opened(self) -> Any:
@@ -32,6 +34,14 @@ class ScopedStateStore:
         return len(info.state.subjects or {})
 
 
-async def stale(js: Any) -> list[str]:
+async def _stale(js: Any, prefix: str) -> list[str]:
     # ok: state-store-lists-names
-    return await nats_batch.subjects_under(js, "stream", "prefix._chunks.>")
+    parts = await nats_batch.subjects_under(js, "stream", f"{prefix}_chunks.>")
+    # ruleid: state-store-lists-names
+    keys = await nats_batch.subjects_under(js, "stream", f"{prefix}>")
+    return parts + keys
+
+
+async def _named(js: Any, prefix: str) -> list[str]:
+    # ok: state-store-lists-names
+    return await nats_batch.subjects_under(js, "stream", f"{prefix}>")

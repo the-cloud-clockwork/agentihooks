@@ -201,7 +201,7 @@ def _filters(bus: Any, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _written_before(bus: Any, store: Any, scoped: bool, key: str) -> tuple[bytes, bytes]:
-    """A large value whose parts name no key, as a build before the key header stored it, and the value its key holds."""
+    """A large value whose parts name no key, as a build before the key header stored it, with what its key holds."""
     limit = bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
 
     async def part(name: str, data: bytes) -> None:
@@ -293,5 +293,34 @@ def test_a_large_value_keeps_its_parts_in_a_stream_of_more_than_100000_names(
         live, held = _written_before(hub, store, True, "zz")
         hub._loop.run(store._write_raw("zz", held, 0))
     monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    asked = _filters(hub, monkeypatch)
     _poll(hub)
     assert store.get("zz").value == live
+    assert (f"{prefix}>" in asked) is not named
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("scoped", [False, True])
+def test_a_large_value_under_a_long_key_is_stored(hub: Any, scoped: bool) -> None:
+    store, _stream, _prefix = _opened(hub, scoped)
+    key, value = "k" * 1500, _large(hub, "long")
+    store.create(key, value)
+    assert store.get(key).value == value
+
+
+@pytest.mark.feature("state-part-names-key")
+def test_a_key_in_another_script_is_named_and_asks_for_no_key_names(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.events import nats_batch
+
+    store, stream, prefix = _opened(hub, True)
+    key, kept = "ключ-π/100%", _large(hub, "script")
+    store.create(key, kept)
+    names = hub._loop.run(nats_batch.subjects_under(hub._js, stream, f"{prefix}_chunks.>"))
+    stored = [hub._loop.run(hub._js.get_last_msg(stream, name)).headers or {} for name in names]
+    assert [nats_payload.named_key(headers) for headers in stored] == [key, key]
+    monkeypatch.setattr(nats_payload, "IDLE", datetime.timedelta())
+    asked = _filters(hub, monkeypatch)
+    _poll(hub)
+    assert asked
+    assert [wanted for wanted in asked if not wanted.endswith("._chunks.>")] == []
+    assert store.get(key).value == kept

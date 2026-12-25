@@ -175,26 +175,49 @@ def test_history_visits_each_sequence_and_preserves_empty_values():
     assert js.get_msg.await_args_list == [mock.call("stream", seq=seq, subject="key", next=True) for seq in (1, 2, 5)]
 
 
+PART_WRITERS = [
+    (nats.NatsStateStore, SimpleNamespace(_js="js", _bucket="b"), "$KV.b.chunk", "KV_b"),
+    (
+        nats_state.ScopedStateStore,
+        SimpleNamespace(_root=SimpleNamespace(_js="js"), _stream="S", _subject=lambda key: f"p.{key}"),
+        "p.chunk",
+        "S",
+    ),
+]
+
+
+@pytest.mark.feature("state-part-names-key")
 @pytest.mark.parametrize("code", [10071, 10164])
-def test_a_losing_chunk_create_returns_quietly(code, monkeypatch):
+@pytest.mark.parametrize(("store_type", "store", "subject_name", "stream"), PART_WRITERS)
+def test_a_losing_chunk_create_returns_quietly(store_type, store, subject_name, stream, code, monkeypatch):
     lost = nats.APIError(code=400, err_code=code, description="wrong last sequence")
     publish = mock.AsyncMock(side_effect=[None, lost])
     monkeypatch.setattr(nats_payload, "publish", publish)
-    store = SimpleNamespace(_js="js", _bucket="b")
-    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"first")) is None
-    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"second")) is None
-    headers = {"Nats-Expected-Last-Subject-Sequence": "0", "AgentiHooks-State-Key": "key"}
+    assert asyncio.run(store_type._create_chunk(store, "a key/1", "chunk", b"first")) is None
+    assert asyncio.run(store_type._create_chunk(store, "a key/1", "chunk", b"second")) is None
+    headers = {"Nats-Expected-Last-Subject-Sequence": "0", "AgentiHooks-State-Key": "a%20key%2F1"}
     assert publish.await_args_list == [
-        mock.call("js", "$KV.b.chunk", data, stream="KV_b", headers=headers) for data in (b"first", b"second")
+        mock.call("js", subject_name, data, stream=stream, headers=headers) for data in (b"first", b"second")
     ]
 
 
-def test_a_chunk_create_that_fails_otherwise_is_raised(monkeypatch):
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize(("store_type", "store", "subject_name", "stream"), PART_WRITERS)
+def test_a_chunk_create_that_fails_otherwise_is_raised(store_type, store, subject_name, stream, monkeypatch):
     refused = nats.APIError(code=503, err_code=10077, description="insufficient storage")
     monkeypatch.setattr(nats_payload, "publish", mock.AsyncMock(side_effect=refused))
-    store = SimpleNamespace(_js="js", _bucket="b")
     with pytest.raises(nats.APIError):
-        asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"first"))
+        asyncio.run(store_type._create_chunk(store, "key", "chunk", b"first"))
+
+
+@pytest.mark.feature("state-part-names-key")
+@pytest.mark.parametrize("key", ["plain", "a key/1", "ключ-π/100%", "%41"])
+def test_the_key_a_part_names_reads_back_as_it_was_written(key):
+    headers = nats_payload.part_headers(key)
+    assert headers["AgentiHooks-State-Key"].isascii()
+    assert nats_payload.named_key(headers) == key
+    assert nats_payload.named_key({}) == ""
+    assert nats_payload.named_key({"AgentiHooks-State-Key": "ключ"}) == ""
 
 
 def test_scoped_reclaim_compares_local_sequences_after_migration():

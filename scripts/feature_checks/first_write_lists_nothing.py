@@ -45,7 +45,7 @@ class _Server:
         return [] if offset else [SimpleNamespace(config=config)]
 
     async def get_last_msg(self, stream: str, name: str) -> SimpleNamespace:
-        return SimpleNamespace(time=self.written, seq=1, data=b"small")
+        return SimpleNamespace(time=self.written, seq=1, data=b"small", headers=None)
 
     async def get_msg(self, stream: str, **asked: Any) -> SimpleNamespace:
         from scripts.events.nats_payload import NotFoundError

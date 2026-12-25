@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import secrets
+import urllib.parse
 import zlib
 from collections.abc import Awaitable, Callable
 
@@ -20,6 +21,8 @@ KV_HEADER_BUDGET = 1024
 IDLE = datetime.timedelta(minutes=15)
 STAGED = re.compile(r"_chunks\.([0-9a-f]{32}\.\d+\.[0-9a-f]{32})\.\d+")
 KEY = "AgentiHooks-State-Key"
+LAST_SUBJECT_SEQUENCE = "Nats-Expected-Last-Subject-Sequence"
+LOST_CREATE = (10071, 10164)
 
 
 def validate(client: Client, subject: str, data: bytes, headers: dict[str, str] | None = None) -> None:
@@ -67,8 +70,20 @@ def owner(key: str) -> str:
 
 
 def part_headers(key: str) -> dict[str, str]:
-    """The headers of a stored part of a large value: it is stored once only, and it names the key it belongs to."""
-    return {"Nats-Expected-Last-Subject-Sequence": "0", KEY: key}
+    """The headers of a stored part of a large value: it is stored once only, and it names the key it belongs to, in
+    a form that holds any key in the plain letters a header takes."""
+    return {LAST_SUBJECT_SEQUENCE: "0", KEY: urllib.parse.quote(key, safe="")}
+
+
+def named_key(headers: dict[str, str]) -> str:
+    """The key a stored part names; empty when it names none or holds another form than part_headers writes."""
+    named = headers.get(KEY, "")
+    return urllib.parse.unquote(named) if named.isascii() else ""
+
+
+def room(max_payload: int, key: str) -> int:
+    """The bytes one message of a value of key may hold: the server limit less the headers a stored part carries."""
+    return max_payload - KV_HEADER_BUDGET - len(urllib.parse.quote(key, safe=""))
 
 
 async def encode(

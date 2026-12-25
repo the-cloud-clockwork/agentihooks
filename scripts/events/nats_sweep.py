@@ -8,7 +8,7 @@ import re
 import sys
 from collections.abc import Callable
 from contextlib import suppress
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
@@ -70,8 +70,9 @@ async def _stale(js: JetStreamContext, stream: str, prefix: str) -> list[str]:
             groups.setdefault(part[1], []).append(name)
     idle: dict[str, str] = {}
     for token, names in groups.items():
-        if (key := await _idle(js, stream, token, names)) is not None:
-            idle[token] = key
+        newest = await _newest(js, stream, names)
+        if newest is not None and _old(newest):
+            idle[token] = _key(newest, token)
     named: set[str] = set()
     for key in {key for key in idle.values() if key}:
         named |= await _held(js, stream, f"{prefix}{key}")
@@ -80,17 +81,24 @@ async def _stale(js: JetStreamContext, stream: str, prefix: str) -> list[str]:
     return [name for token in idle if token not in named for name in groups[token]]
 
 
-async def _idle(js: JetStreamContext, stream: str, token: str, names: list[str]) -> str | None:
-    """The key the last part of a group names, once the group is old enough that no writer is still about to name it.
-    Empty when the part names no key, as a build before the key header stored it, or a key that is not the group's."""
+async def _newest(js: JetStreamContext, stream: str, names: list[str]) -> Any:
+    """The last part of a group as the stream holds it, or None when a writer removed it meanwhile."""
     newest = max(names, key=lambda name: int(name.rsplit(".", 1)[1]))
     try:
-        last = await js.get_last_msg(stream, newest)
+        return await js.get_last_msg(stream, newest)
     except NotFoundError:
         return None
-    if last.time is None or datetime.datetime.now(datetime.UTC) - last.time < nats_payload.IDLE:
-        return None
-    key: str = (last.headers or {}).get(nats_payload.KEY, "")
+
+
+def _old(part: Any) -> bool:
+    """Whether a part is old enough that no writer is still about to name its group."""
+    return part.time is not None and datetime.datetime.now(datetime.UTC) - part.time >= nats_payload.IDLE
+
+
+def _key(part: Any, token: str) -> str:
+    """The key a part names, when that key is the one its group stands under; else empty, as for a part a build
+    before the key header stored."""
+    key = nats_payload.named_key(part.headers or {})
     return key if nats_payload.owner(key) == token.split(".")[0] else ""
 
 

@@ -67,7 +67,6 @@ QUEUE_SUBJECT = "agentihooks.queue"
 MSG_ID = "Nats-Msg-Id"
 KV_HISTORY = 64
 WRONG_LAST_SEQUENCE = 10071
-LOST_CREATE = (WRONG_LAST_SEQUENCE, 10164)
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
@@ -729,7 +728,7 @@ class NatsStateStore:
                 self._js, subject, value, stream=stream, headers=nats_payload.part_headers(owner)
             )
         except APIError as error:
-            if error.err_code not in LOST_CREATE:
+            if error.err_code not in nats_payload.LOST_CREATE:
                 raise
 
     async def _read_chunk(self, key: str) -> bytes:
@@ -775,7 +774,7 @@ class NatsStateStore:
         return self._run(erase())
 
     async def _write(self, key: str, value: bytes, last: int, conflict: str) -> int:
-        limit = self._js._nc.max_payload - nats_payload.KV_HEADER_BUDGET
+        limit = nats_payload.room(self._js._nc.max_payload, key)
         part = functools.partial(self._create_chunk, key)
         value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), chunked=self._chunked)
         try:

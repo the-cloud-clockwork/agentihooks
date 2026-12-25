@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 REVISION = "AgentiHooks-State-Revision"
 REVISION_BASE = "agentihooks_revision_base"
 IMPORT_PENDING = "agentihooks_import_pending"
-LAST_SUBJECT_SEQUENCE = "Nats-Expected-Last-Subject-Sequence"
+LAST_SUBJECT_SEQUENCE = nats_payload.LAST_SUBJECT_SEQUENCE
 HISTORY = 64
 
 
@@ -106,7 +106,7 @@ class ScopedStateStore:
             raise StateConflict(f"state key {key!r} exists") from exc
 
     async def _write(self, key: str, value: bytes, last: int) -> int:
-        limit = self._root._nc.max_payload - nats_payload.KV_HEADER_BUDGET
+        limit = nats_payload.room(self._root._nc.max_payload, key)
         pages = nats_batch.in_streams_account(self._root._js)
         part = functools.partial(self._create_chunk, key)
         value = await nats_payload.encode(part, value, limit, nats_payload.scope(key, last), pages)
@@ -143,7 +143,7 @@ class ScopedStateStore:
         try:
             await nats_payload.publish(self._root._js, self._subject(key), value, stream=self._stream, headers=headers)
         except APIError as exc:
-            if exc.err_code != 10071:
+            if exc.err_code not in nats_payload.LOST_CREATE:
                 raise
 
     async def _read_chunk(self, key: str) -> bytes:
