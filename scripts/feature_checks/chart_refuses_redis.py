@@ -29,11 +29,11 @@ def refused() -> bool:
 
     with TemporaryDirectory(prefix="published-chart-") as folder:
         pulled = helm("pull", CHART, "--version", NEWEST, "--destination", folder)
-        if pulled.returncode:
-            raise CannotTell(f"cannot tell, the published chart was not read: helm pull exited {pulled.returncode}")
-        [chart] = Path(folder).glob("*.tgz")
-        plain = helm("template", "swarm", str(chart))
-        named = helm("template", "swarm", str(chart), "--set", NAMED)
+        charts = [str(chart) for chart in Path(folder).glob("*.tgz")]
+        if pulled.returncode or len(charts) != 1:
+            raise CannotTell(f"cannot tell, helm pull exited {pulled.returncode} and left {len(charts)} charts")
+        plain = helm("template", "swarm", *charts)
+        named = helm("template", "swarm", *charts, "--set", NAMED)
     if plain.returncode or STORE not in plain.stdout or "redis" in plain.stdout.lower():
         return False
     return named.returncode != 0 and all(text in named.stderr for text in REFUSAL)
