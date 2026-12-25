@@ -27,6 +27,7 @@ SCENARIOS = {"dev-unmoved": (False, False), "dev-moved": (True, False), "head-me
 EVENT_BASE_GRADERS = {
     ("test.yml", "lab-authority", "grader"),
     ("test.yml", "lab-verdict", "grader"),
+    ("test.yml", "gate-required", "grader"),
     ("test.yml", "select", "provenance-grader"),
     ("test.yml", "select", GRADER_CHECKOUT),
     ("test.yml", "sonar-prepare", "Carry the pull request runs' coverage of the reused tests"),

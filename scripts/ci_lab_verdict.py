@@ -229,7 +229,7 @@ def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str)
     job: Mapping[str, Any] = needs["lab-verdict"]
     outputs: Mapping[str, str] = job["outputs"]
     grades = lab_outputs(grader_root, outputs["authoritative"], fetch, app, 0.0)
-    red = {f"lab_{gate}" for gate, ran in needs.items() if ran["result"] not in PASSED}
+    red = {f"lab_{gate}" for gate, ran in needs.items() if ran is not job and ran["result"] not in PASSED}
     grades = {name: "" if name in red else grade for name, grade in grades.items()}
     return {**needs, "lab-verdict": {**job, "outputs": {**outputs, **grades}}}
 

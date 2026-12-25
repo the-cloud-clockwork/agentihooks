@@ -26,6 +26,7 @@ ELSEWHERE = {
     ("test.yml", "select"),
     ("test.yml", "lab-authority"),
     ("test.yml", "lab-verdict"),
+    ("test.yml", "gate-required"),
     ("test.yml", "queue-fail-fast"),
     ("test.yml", "test-summary"),
 }
