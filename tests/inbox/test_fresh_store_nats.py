@@ -10,9 +10,9 @@ from typing import Any
 
 import pytest
 
-from scripts.events.config import BusConfig
+from scripts.events.config import ON_REDIS, BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, ON_REDIS, StoreClient, open_records
+from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, ON_RECORDS, StoreClient, open_records
 from scripts.inbox.record_store import Answering
 from tests.events.nats_server import running
 

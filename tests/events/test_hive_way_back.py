@@ -26,9 +26,9 @@ def url(tmp_path: Path) -> Iterator[str]:
 
 @pytest.fixture
 def redis() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture

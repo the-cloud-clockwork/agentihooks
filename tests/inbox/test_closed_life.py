@@ -273,10 +273,24 @@ def _given(first: int, last: int) -> Sooner:
     return Sooner(first, last, 600)
 
 
-def _all(redis: Any) -> dict[str, Any]:
-    from scripts.inbox.records_move import read_page
+_KIND_READ: dict[str, Any] = {
+    "string": lambda redis, key: redis.get(key),
+    "hash": lambda redis, key: redis.hgetall(key),
+    "list": lambda redis, key: redis.lrange(key, 0, -1),
+    "set": lambda redis, key: sorted(redis.smembers(key)),
+    "zset": lambda redis, key: redis.zrange(key, 0, -1, withscores=True),
+    "stream": lambda redis, key: redis.xrange(key),
+}
 
-    return read_page(redis, redis.keys("*"))
+
+def _all(redis: Any) -> dict[str, tuple[str, Any, int]]:
+    """Every key's type, value and expiry, for before and after comparisons that must see a TTL move as a change."""
+    found: dict[str, tuple[str, Any, int]] = {}
+    for key in redis.keys("*"):
+        kind = redis.type(key)
+        if kind != "none":
+            found[key] = (kind, _KIND_READ[kind](redis, key), max(redis.pexpiretime(key), 0))
+    return found
 
 
 @pytest.mark.feature("inbox-closed-life")

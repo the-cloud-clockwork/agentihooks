@@ -1,4 +1,4 @@
-"""A snapshot that does not fit one step on NATS records goes back in parts; on Redis it stays one transaction."""
+"""A snapshot that does not fit one step on NATS records goes back in parts; in memory it stays one transaction."""
 
 import json
 from collections.abc import Callable, Iterator
@@ -30,20 +30,20 @@ def records(url: str, request: pytest.FixtureRequest) -> Iterator[RedisStore]:
         yield RedisStore(client)
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def store(request: pytest.FixtureRequest) -> RedisStore:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        return RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    if request.param == "memory":
+        return RedisStore(StoreDouble())
     return request.getfixturevalue("records")
 
 
 def exported(fillers: int) -> Saved:
-    """An exported swarm with that many keys more, and all its Redis held."""
-    import fakeredis
+    """An exported swarm with that many keys more, and all its store held."""
+    from tests.store_double import StoreDouble
 
-    source = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    source = RedisStore(StoreDouble())
     seed(source, "sw")
     source.redis.mset({source.key("sw", "filler", str(number)): number for number in range(fillers)})
     fencing.read(source, "sw")
@@ -80,12 +80,12 @@ def test_a_swarm_over_one_steps_limit_is_restored_whole_and_again_over_itself(st
 
 
 @pytest.mark.feature("swarm-restore-in-parts")
-def test_a_redis_restore_that_fails_leaves_the_old_swarm_as_it_was(
+def test_a_memory_restore_that_fails_leaves_the_old_swarm_as_it_was(
     monkeypatch: pytest.MonkeyPatch, saved: Saved
 ) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
+    store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     before = everything(store.redis)
     monkeypatch.setitem(store_module._WRITE, "list", _fail)

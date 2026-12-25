@@ -1,4 +1,4 @@
-"""A document of the atomic state store is written the same on Redis, by the script, and on NATS records, by the step."""
+"""A document of the atomic state store is written the same in memory, by the double, and on NATS records, by the step."""
 
 import random
 from collections.abc import Callable, Iterator
@@ -35,14 +35,14 @@ def answer(act: Callable[[], int]) -> int | str:
 
 @pytest.mark.feature("atomic-state-on-records")
 def test_random_writes_answer_and_store_the_same(url: str) -> None:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     pick, answers = random.Random(9), list[int | str]()
-    redis: Any = fakeredis.FakeRedis(decode_responses=True)
+    memory: Any = StoreDouble()
     with opened(url, "documents") as records:
-        plain = [AtomicStateStore(client, "documents") for client in (redis, records)]
+        plain = [AtomicStateStore(client, "documents") for client in (memory, records)]
         shown = [
-            AtomicStateStore(client, "documents", projection=lambda value: value[:2]) for client in (redis, records)
+            AtomicStateStore(client, "documents", projection=lambda value: value[:2]) for client in (memory, records)
         ]
         for number in range(150):
             stores, key = pick.choice((plain, plain, shown, shown, shown)), pick.choice(("a", "b", "c"))
@@ -50,7 +50,7 @@ def test_random_writes_answer_and_store_the_same(url: str) -> None:
             revision = pick.choice((held.revision if held else 0, held.revision if held else 0, 1))
             act, value = pick.choice(("create", "update", "update", "delete")), f"text {number}".encode()
             if pick.random() < 0.1:
-                for client in (redis, records):
+                for client in (memory, records):
                     client.incr(plain[0].revision_key)
             found: list[int | str] = []
             for store in stores:
@@ -61,11 +61,11 @@ def test_random_writes_answer_and_store_the_same(url: str) -> None:
                 else:
                     found.append(answer(lambda store=store: store.delete(key, revision)))
             assert found[0] == found[1], (number, act)
-            assert sorted(records.keys("*")) == sorted(redis.keys("*"))
+            assert sorted(records.keys("*")) == sorted(memory.keys("*"))
             for name in (plain[0]._current, plain[0]._projected):
-                assert records.hgetall(name) == redis.hgetall(name)
+                assert records.hgetall(name) == memory.hgetall(name)
             for name in (plain[0]._revision, plain[0]._published):
-                assert records.get(name) == redis.get(name)
+                assert records.get(name) == memory.get(name)
             answers.append(found[0])
     assert sum(isinstance(found, int) for found in answers) > 30
     assert sum(isinstance(found, str) for found in answers) > 30

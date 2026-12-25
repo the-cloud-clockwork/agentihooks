@@ -73,16 +73,14 @@ DROPPED = (
     "LEDGER_",
     "SWARM_",
     "OPENBAO_",
+    "REDIS_",
 )
 LOGIN_S = 3600
 NO_LOGIN = "nothing was played: no stored claude ai login is valid for an hour more; the hive tries again later"
 MODEL, MASTER_MODEL = "haiku", "sonnet"
-STORE = """
-import sys
-from fakeredis import TcpFakeServer
-TcpFakeServer(("127.0.0.1", int(sys.argv[1])), server_type="redis").serve_forever()
-"""
-STORE_PACKAGE = "fakeredis[lua]>=2.30"
+NO_NATS_SERVER = (
+    "nats-server is not on PATH; it must be installed on this machine to start the throwaway computer's own store"
+)
 FOUND = """
 import sys
 from scripts.swarm.store import SwarmConfig, connect
@@ -247,6 +245,14 @@ def listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+def nats_binary() -> str:
+    """The nats-server binary this computer starts its throwaway store with; Red when none is on PATH."""
+    found = shutil.which("nats-server")
+    if found is None:
+        raise Red(NO_NATS_SERVER)
+    return found
+
+
 def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str, str]:
     """What programs of the throwaway computer see. With no quota token the quick master starts on the seeded login;
     the ledger master takes that login by its route, which asks for a token to be there for its workers."""
@@ -259,7 +265,10 @@ def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str,
         "AGENTIHOOKS_HOME": str(home / ".agentihooks"),
         "GH_CONFIG_DIR": str(home / ".config" / "gh"),
         "AGENTIHOOKS_DEPLOYMENT": "local",
-        "AGENTIHOOKS_SWARM_REDIS_URL": f"redis://127.0.0.1:{free_port()}/0",
+        "AGENTIHOOKS_BUS": "nats",
+        "AGENTIHOOKS_BUS_URL": f"nats://127.0.0.1:{free_port()}",
+        "AGENTIHOOKS_SWARM_STORE": "records",
+        "AGENTIHOOKS_SWARM_STORE_CREATE": "1",
         "LEDGER_DIR": str(home / "ledgers"),
         "LEDGER_PORT": str(free_port()),
         "HERDR_SOCKET_PATH": str(folder / "h.sock"),
@@ -401,11 +410,10 @@ class Ledger(Master):
     name = ""
 
     def seat(self) -> None:
-        port = self.rig.environ["AGENTIHOOKS_SWARM_REDIS_URL"].split(":")[2].split("/")[0]
-        program = self.rig.folder / "store.py"
-        program.write_text(STORE)
-        served = ("uv", "run", "--no-project", "--with", STORE_PACKAGE, "python", str(program), port)
-        self.rig.serve("store", *served, environ=os.environ)
+        port = self.rig.environ["AGENTIHOOKS_BUS_URL"].rpartition(":")[2]
+        store = self.rig.folder / "store"
+        store.mkdir()
+        self.rig.serve("store", nats_binary(), "-js", "-a", "127.0.0.1", "-p", port, "-sd", str(store))
         wait("the throwaway store", START_S, lambda: listening(int(port)))
         self.rig.cli("ledger", "serve", "--ensure")
         self.rig.run(sys.executable, "-c", FOUND, self.slug, str(self.rig.folder / "project"))
@@ -706,7 +714,7 @@ def after_update(redis: Any, now: float) -> bool:
         return False
     checked_at = now
     here = image()
-    if not here or not all(shutil.which(program) for program in ("claude", "herdr", "uv")):
+    if not here or not all(shutil.which(program) for program in ("claude", "herdr", "nats-server")):
         return False
     from scripts.swarm.store import RedisStore
 
