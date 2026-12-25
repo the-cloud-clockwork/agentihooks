@@ -14,7 +14,6 @@ from scripts.ci_mutation.stats import SharedStats, stats_key, write_part
 pytestmark = pytest.mark.unit
 
 GATE = Path(__file__).parent / "fixtures" / "mutation_gate_plan.json"
-FEATURE = "mutation-gate-keeps-files-on-few-shards"
 
 Plan = dict[str, Any]
 
@@ -77,7 +76,7 @@ def shards_of(plan: Plan, module: str) -> set[int]:
     return {shard for shards in held for shard in (shards if isinstance(shards, list) else [shards])}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_a_lost_shard_leaves_only_the_few_files_it_held_incomplete() -> None:
     plan = probed.probed_plan(gate_plan(), SHARD_BUDGET)
     answered = reports(plan)
@@ -90,7 +89,7 @@ def test_a_lost_shard_leaves_only_the_few_files_it_held_incomplete() -> None:
         assert len(incomplete) <= 8
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_the_shards_of_a_gate_that_keeps_files_together_stay_inside_their_limit() -> None:
     early = gate_plan()
     plan = probed.probed_plan(early, SHARD_BUDGET)
@@ -104,7 +103,7 @@ def test_the_shards_of_a_gate_that_keeps_files_together_stay_inside_their_limit(
     assert plan["assignments"].keys() == early["assignments"].keys()
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_the_slices_of_one_mutant_stay_on_distinct_shards_while_other_files_stay_together() -> None:
     survivor = "scripts.a.x_f__mutmut_1"
     whole = {f"scripts.{name}.x_g__mutmut_{index}": 30.0 for name in "ab" for index in range(40)}
@@ -115,7 +114,7 @@ def test_the_slices_of_one_mutant_stay_on_distinct_shards_while_other_files_stay
     assert max(plan["shard_worker_seconds"]) <= sum(plan["shard_worker_seconds"]) / 6 + 30
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_a_mutant_the_early_stage_settled_goes_to_a_shard_of_its_file() -> None:
     whole = {f"scripts.{name}.x_g__mutmut_{index}": 500.0 for name in "abc" for index in range(3)}
     settled = [f"scripts.{name}.x_f__mutmut_{index}" for name in ("b", "only") for index in range(6)]
@@ -127,7 +126,7 @@ def test_a_mutant_the_early_stage_settled_goes_to_a_shard_of_its_file() -> None:
     assert all(plan["costs"][name] == 0.0 for name in settled)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("mutation-gate-keeps-files-on-few-shards")
 def test_only_a_gate_that_keeps_results_places_mutants_by_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("mutmut.configuration._config", None)
