@@ -41,10 +41,14 @@ def _taken(**listed: list[str]) -> str:
     request = SpawnRequest(
         SwarmConfig(SWARM, SWARM, 1, 1), "master", "master@probe-0001", {"id": "master", "seat": "master@probe"}
     )
+
+    def show(_: object, name: str) -> dict[str, Any]:
+        return hives[name]
+
     with (
         patch.object(launcher, "hives", return_value=list(hives.values())),
         patch.object(launcher, "user_bundle_refusal", return_value=""),
-        patch.object(registry, "show", side_effect=lambda _redis, name: hives[name]),
+        patch.object(registry, "show", show),
         patch.object(launch.placement_waits, "observe"),
         patch.object(launch, "hosted_profiles", return_value={name: frozenset({"master"}) for name in hives}),
         patch.object(launch.lease, "now_ms", return_value=NOW),
