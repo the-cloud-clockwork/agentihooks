@@ -96,7 +96,7 @@ def test_a_unit_another_grade_of_the_head_began_counts_from_the_start_of_the_gat
     runs: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = runs({HEAD_A: pull_plan({"lint": UNITS})})
-    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: "c" * 40, raising=False)
+    monkeypatch.setattr(run.lab.expander, "gate_base", lambda repo, head: "1" * 40, raising=False)
     run.push(HEAD_A, event="notice")
     run.tick(1_000)
     [first] = run.lease(ttl_ms=600_000)
