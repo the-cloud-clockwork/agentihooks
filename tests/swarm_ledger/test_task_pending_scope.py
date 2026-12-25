@@ -2,9 +2,9 @@ from typing import Any
 
 import pytest
 
+from hooks.context import operator_words
 from scripts.swarm import trace_plan
 from scripts.swarm_ledger import ledger_core as core
-from scripts.swarm_ledger import ledger_relay
 from tests.swarm_ledger.test_task_split import ENGINEER, MASTER, SLUG, ledger_dir, row, update  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -185,12 +185,14 @@ def test_changed_text_on_a_held_ruling_is_signed_by_the_one_who_changed_it() -> 
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
-def test_held_rulings_sent_back_unchanged_keep_their_author_and_marks(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_held_rulings_sent_back_unchanged_keep_their_author_and_marks() -> None:
     claim_in_pr()
     words = "In scope: retry failed sends"
-    monkeypatch.setattr(ledger_relay, "orchestrator_words", lambda op, ctx: words)
+    operator_words.record(MASTER, words)
+    join = {"op": "join", "id": "j1", "by": MASTER, "role": "orchestrator"}
     relay = {"op": "relay", "id": "c1", "by": MASTER, "item": "tasks/t1", "text": words, "quote": words}
-    core.sync(SLUG, ops=[relay])
+    _, rejected = core.sync(SLUG, ops=[join, relay])
+    assert rejected == []
     state, _ = comment("t1", "In scope: add the retry", "c2", by=MASTER)
     before = row(state, "t1")["pending_comments"]
     assert before["c1"]["relayed_by"] == MASTER
