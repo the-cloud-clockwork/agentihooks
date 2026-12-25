@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import json
 import random
 from types import SimpleNamespace
@@ -99,7 +100,8 @@ def test_future_revision_conflict_preserves_an_inflight_writer(bus, monkeypatch)
 
     async def overlap():
         limit = bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
-        staged = await nats_payload.encode(store._create_chunk, value, limit, nats_payload.scope("deadlines", revision))
+        part = functools.partial(store._create_chunk, "deadlines")
+        staged = await nats_payload.encode(part, value, limit, nats_payload.scope("deadlines", revision))
         before = await bus._js.stream_info(stream, subjects_filter=pattern)
         with pytest.raises(StateConflict):
             await store._write("deadlines", refused, revision + 100, "future revision")
@@ -173,12 +175,26 @@ def test_history_visits_each_sequence_and_preserves_empty_values():
     assert js.get_msg.await_args_list == [mock.call("stream", seq=seq, subject="key", next=True) for seq in (1, 2, 5)]
 
 
-def test_a_losing_chunk_create_returns_quietly():
-    create = mock.AsyncMock(side_effect=[1, nats.KeyWrongLastSequenceError()])
-    store = SimpleNamespace(_kv=SimpleNamespace(create=create))
-    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "chunk", b"first")) is None
-    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "chunk", b"second")) is None
-    assert create.await_args_list == [mock.call("chunk", b"first"), mock.call("chunk", b"second")]
+@pytest.mark.parametrize("code", [10071, 10164])
+def test_a_losing_chunk_create_returns_quietly(code, monkeypatch):
+    lost = nats.APIError(code=400, err_code=code, description="wrong last sequence")
+    publish = mock.AsyncMock(side_effect=[None, lost])
+    monkeypatch.setattr(nats_payload, "publish", publish)
+    store = SimpleNamespace(_js="js", _bucket="b")
+    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"first")) is None
+    assert asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"second")) is None
+    headers = {"Nats-Expected-Last-Subject-Sequence": "0", "AgentiHooks-State-Key": "key"}
+    assert publish.await_args_list == [
+        mock.call("js", "$KV.b.chunk", data, stream="KV_b", headers=headers) for data in (b"first", b"second")
+    ]
+
+
+def test_a_chunk_create_that_fails_otherwise_is_raised(monkeypatch):
+    refused = nats.APIError(code=503, err_code=10077, description="insufficient storage")
+    monkeypatch.setattr(nats_payload, "publish", mock.AsyncMock(side_effect=refused))
+    store = SimpleNamespace(_js="js", _bucket="b")
+    with pytest.raises(nats.APIError):
+        asyncio.run(nats.NatsStateStore._create_chunk(store, "key", "chunk", b"first"))
 
 
 def test_scoped_reclaim_compares_local_sequences_after_migration():
@@ -215,7 +231,8 @@ def test_a_writer_that_stopped_leaves_no_parts_once_its_key_is_written_again(bus
     revision = store.create("deadlines", b"small")
     limit = bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
     scope = nats_payload.scope("deadlines", revision)
-    bus._loop.run(nats_payload.encode(store._create_chunk, large(bus, "crashed"), limit, scope))
+    part = functools.partial(store._create_chunk, "deadlines")
+    bus._loop.run(nats_payload.encode(part, large(bus, "crashed"), limit, scope))
     assert chunk_bytes(bus, stream, pattern) > 0
     store.update("deadlines", b"next", revision)
     assert chunk_bytes(bus, stream, pattern) == 0

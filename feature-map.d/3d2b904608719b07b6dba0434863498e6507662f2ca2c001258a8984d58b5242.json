@@ -1,0 +1,17 @@
+{
+  "id": "state-part-names-key",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-record-backup-slow-run",
+  "behaviour": "A stored part of a large state value names the key it belongs to in a header, written by both stores. The hub's part sweep reads that key from the newest part of a group that is fifteen minutes old and checks only that key's kept revisions, so it asks the message server for the names of parts and never for the names of the keys, whatever the size of the stream. A part that names no key, written by a build before the header, or whose named key does not match the group it stands in, is handled as before: the sweep asks for the names of the keys, page by page, and removes the part only when no kept revision names it. A large value keeps its parts through a sweep in a stream of more than 100000 names. No state store lists names itself.",
+  "seam": "scripts.events.nats.NatsStateStore._create_chunk; scripts.events.nats_state.ScopedStateStore._create_chunk; scripts.events.nats_sweep.sweep through scripts.hub.record_sweep.RecordSweep.poll, against a real server with the hub's login; the subject filters of the stream state questions the bus sends",
+  "tests": [
+    "tests/events/test_nats_sweep.py::test_a_stored_part_names_its_key",
+    "tests/events/test_nats_sweep.py::test_the_hub_asks_for_no_key_names_when_old_parts_name_their_key",
+    "tests/events/test_nats_sweep.py::test_a_part_that_names_another_key_is_not_removed_on_that_key",
+    "tests/events/test_nats_sweep.py::test_the_hub_still_removes_old_parts_that_name_no_key",
+    "tests/events/test_nats_sweep.py::test_a_large_value_keeps_its_parts_in_a_stream_of_more_than_100000_names"
+  ],
+  "rules": [
+    "state-store-lists-names"
+  ]
+}

@@ -1,0 +1,27 @@
+rules:
+  - id: state-store-lists-names
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A state store asks the message server to list names. Each program that writes one key then makes the stream
+      leader list every subject of the bucket, which holds every read and write of that stream for its time and
+      is answered with 100000 names at most. A store asks only for the stored parts of its own key through
+      nats_payload.reclaim; the parts nobody names are removed by the hub's leased part sweep alone.
+    paths:
+      include:
+        - /scripts/events/nats.py
+        - /scripts/events/nats_state.py
+        - state-store-lists-names.py
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              class NatsStateStore:
+                  ...
+          - pattern-inside: |
+              class ScopedStateStore:
+                  ...
+      - pattern-either:
+          - pattern: $MODULE.sweep(...)
+          - pattern: $MODULE.subjects_under(...)
+          - pattern: $JS.stream_info(..., subjects_filter=$WANTED, ...)
+          - pattern: nats_sweep.$CALL(...)
