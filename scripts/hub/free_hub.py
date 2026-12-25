@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from typing import Any, cast
 
-from scripts.events.bus import SERVE_WAITED_MS, NoResponders, PayloadTooLarge
+from scripts.events.bus import SERVE_WAITED_MS, PayloadTooLarge, unheard
 from scripts.hive.account_slots import REQUEST_TIMEOUT_MS
 from scripts.hub import lease
 
@@ -43,7 +43,9 @@ class FreeHub:
         try:
             left = max(1, REQUEST_TIMEOUT_MS - waited)
             return cast(bytes, self._bus.request(f"{ADDRESS}.{free.holder}", json.dumps(sent).encode(), left))
-        except NoResponders:
+        except TimeoutError as error:
+            if not unheard(error):
+                raise
             self._free = None
             return None
 

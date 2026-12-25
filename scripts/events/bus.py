@@ -7,6 +7,7 @@ from .config import QueuePolicy
 from .envelope import Envelope
 
 SERVE_WAITED_MS: ContextVar[int] = ContextVar("serve_waited_ms", default=0)
+NO_RESPONDERS = "no responders for"
 
 
 class StateConflict(Exception):
@@ -29,8 +30,9 @@ class NoStream(Exception):
     """No stream takes the subject a message was published on; sending it again fails until a stream takes it."""
 
 
-class NoResponders(TimeoutError):
-    """Nobody serves the subject of a request, so no handler saw it."""
+def unheard(error: TimeoutError) -> bool:
+    """Whether a request ended because nobody serves its subject, so no handler saw it."""
+    return str(error).startswith(NO_RESPONDERS)
 
 
 @dataclass(frozen=True)

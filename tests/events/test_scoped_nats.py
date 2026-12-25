@@ -1,12 +1,12 @@
+import importlib
 from dataclasses import replace
-from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from nats import errors as nats_errors
 
 from scripts.events import nats
-from scripts.events.bus import StateConflict
+from scripts.events.bus import PayloadTooLarge, StateConflict
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
@@ -346,22 +346,30 @@ def test_a_claim_reaches_the_free_hub_with_the_hubs_own_login_and_the_busy_one_o
     from scripts.hive import account_slots
     from scripts.hub import slots
     from scripts.hub.free_hub import FreeHub
-    from tests.hive.test_nats_grant import _signed
 
-    login = _signed(signer, "hub", nats_grant.controller_claims())
+    class Answers:
+        def __init__(self, name: str) -> None:
+            self.name = name
+
+        def admit(self, slug: str, request: dict[str, Any]) -> dict[str, str]:
+            return {"name": self.name}
+
+    def own(subject: str, data: bytes) -> bytes:
+        return slots.handle(free, subject, data, admitter=cast(Any, Answers("free")))
+
+    def refused(subject: str, data: bytes, error: PayloadTooLarge) -> bytes:
+        return b""
+
+    grants: Any = importlib.import_module("tests.hive.test_nats_grant")
+    login: str = grants._signed(signer, "hub", nats_grant.controller_claims())
     config = BusConfig(backend="nats", url=signer.url, scoped=True, credentials=login, queue=POLICY)
-    busy, free, client = nats.open_bus(config), nats.open_bus(config), member(signer)
+    busy: Any = nats.open_bus(config)
+    free: Any = nats.open_bus(config)
+    client: Any = member(signer)
     try:
-        at_work, at_rest = (FreeHub(bus, name, 15_000) for bus, name in ((busy, "busy"), (free, "free")))
-
-        def answers(name: str) -> Any:
-            return SimpleNamespace(admit=lambda slug, request: {"name": name})
-
-        slots.serve(busy, admitter=answers("busy"), free=at_work)
-        at_rest.serve(
-            lambda subject, data: slots.handle(free, subject, data, admitter=answers("free")),
-            lambda subject, data, error: b"",
-        )
+        at_work, at_rest = FreeHub(busy, "busy", 15_000), FreeHub(free, "free", 15_000)
+        slots.serve(busy, admitter=cast(Any, Answers("busy")), free=at_work)
+        at_rest.serve(own, refused)
         at_rest.settle(False)
         at_work.settle(True)
         claim = account_slots.asker(client.for_swarm("rig"), "rig", "m1")
@@ -375,9 +383,9 @@ def test_a_claim_reaches_the_free_hub_with_the_hubs_own_login_and_the_busy_one_o
 
 @pytest.mark.feature("hub-without-loops-answers-claims")
 def test_a_hive_may_not_hand_a_claim_to_a_hub_itself(signer: Any) -> None:
-    from tests.hive.test_nats_grant import _member, _publish_refusals
+    grants: Any = importlib.import_module("tests.hive.test_nats_grant")
 
-    refused = _publish_refusals(signer, _member(signer, "scoped"), "_INBOX.hub-claims.free")
+    refused: list[str] = grants._publish_refusals(signer, grants._member(signer, "scoped"), "_INBOX.hub-claims.free")
 
     assert [line.lower() for line in refused] == ['nats: permissions violation for publish to "_inbox.hub-claims.free"']
 
