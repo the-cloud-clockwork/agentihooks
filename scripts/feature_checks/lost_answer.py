@@ -45,7 +45,7 @@ class _Server:
 
 
 def _told(loses: bool) -> bool:
-    """Whether a claim is told as stored when the server reaches it late, or never when it loses it."""
+    """Whether the store tells a claim whose answer was lost as stored, over a server that loses it or stores it late."""
     from nats.errors import TimeoutError as BusTimeout
 
     from scripts.inbox.records import Records, Step
