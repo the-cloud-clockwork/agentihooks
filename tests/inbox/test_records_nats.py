@@ -20,9 +20,7 @@ from scripts.inbox.records import ANSWERS, Record, Records, Step, Write, key_of,
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
-stores_more_than_memory_holds = pytest.mark.parametrize(
-    "url", [pytest.param(True, id=pytest.HIDDEN_PARAM)], indirect=True
-)
+stores_more_than_memory_holds = pytest.mark.parametrize("url", [True], indirect=True, ids=["on-disk"])
 
 
 @pytest.fixture
