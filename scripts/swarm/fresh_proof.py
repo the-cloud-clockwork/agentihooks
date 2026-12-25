@@ -37,7 +37,7 @@ from scripts.feature_checks import (
     server_reload,
     slave_seat_mail,
 )
-from scripts.swarm import fresh_checks, hash_pages, lab_room_check, lab_start_check
+from scripts.swarm import fresh_checks, hash_pages, lab_backlog_check, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
@@ -897,6 +897,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
     "lab-heavy-unit-room": lab_room_check.room_kept,
+    "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
