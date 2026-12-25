@@ -1,4 +1,4 @@
-"""Refuse a landing that changes a fresh session check until GitHub holds a green run of the test of all of them.
+"""Warn of a landing that changes a fresh session check while GitHub holds no green run of the test of all of them.
 
 The run counts when it is of the landing's branch, ran the whole test file and held the change to the checks the landing
 makes. The change is compared, not the files: a rebase on a dev that registered another check keeps the proof."""
@@ -10,6 +10,7 @@ import subprocess
 import time
 import zipfile
 from collections.abc import Callable, Iterable
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -18,7 +19,12 @@ from scripts.ci_budget import rate_limit
 from scripts.ci_proof_legs import covers, normalized
 from scripts.ci_proof_outcome import RECORD
 
-CHECKS = ("scripts/swarm/fresh_proof.py", "scripts/feature_checks")
+CHECKS = (
+    "scripts/swarm/fresh_proof.py",
+    "scripts/swarm/fresh_checks.py",
+    "scripts/swarm/*_check.py",
+    "scripts/feature_checks/*",
+)
 TEST = "tests/swarm/test_fresh_proof.py"
 REPORT = "proof-reports"
 RUNS = 30
@@ -27,9 +33,8 @@ LIMIT_WAIT_S = 60
 
 
 def touches(names: Iterable[str]) -> bool:
-    """Whether one of these files is the register of the checks or a module of one."""
-    register, folder = CHECKS
-    return any(name == register or name.startswith(f"{folder}/") for name in names)
+    """Whether one of these files is the register of the checks or the code of one."""
+    return any(fnmatchcase(name, pattern) for name in names for pattern in CHECKS)
 
 
 def command(branch: str) -> str:
@@ -84,6 +89,21 @@ def refusal(root: Path, base: str, repository: str, branch: str) -> str:
     return f"no green run of {TEST} on the branch"
 
 
+def keep(root: Path, branch: str, tool: str, said: str) -> None:
+    """Add the landing to the gate log of the swarm it is made in, where a later refusal is judged before it holds."""
+    from scripts.gates import base, log
+
+    rows = cast(Any, log)
+    try:
+        who = cast(Any, base).Who.from_env()
+        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True)
+        if who.swarm:
+            reason = f"branch={branch or '?'} head={head.stdout.strip()} {said}"
+            rows.append(who.swarm, rows.Row.of("fresh-checks", "observe", who, tool, reason))
+    except Exception as error:
+        print(f"ci_prepush: fresh session checks notice not logged: {error}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base", required=True)
@@ -95,15 +115,15 @@ def main(argv: list[str] | None = None) -> int:
         said = refusal(Path.cwd(), args.base, args.repository, args.branch)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as error:
         detail = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
-        words = detail.decode(errors="replace").strip() if isinstance(detail, bytes) else detail
-        said = f"GitHub did not answer whether {TEST} ran green: {words or repr(error)}"
+        words = detail.decode(errors="replace") if isinstance(detail, bytes) else detail
+        said = f"GitHub did not answer whether {TEST} ran green: {' '.join((words or repr(error)).split())}"
     if not said:
         print(f"{TEST} ran green on {args.branch} with this change to the checks")
         return 0
-    print(f"::error::{said}")
     print(
-        f"This landing changes a fresh session check. With the change pushed to the branch run: {command(args.branch)}"
+        f"::warning::{said}; this landing changes a fresh session check, run and land on green: {command(args.branch)}"
     )
+    keep(Path.cwd(), args.branch, "landing", said)
     return 1
 
 

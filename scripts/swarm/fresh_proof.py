@@ -1152,7 +1152,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "plan-relinked-named-slice": _plan_relinked_named_slice,
     "plan-relinked-slice": _plan_relinked_slice,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
-    "prepush-fresh-checks": lambda: prepush_fresh_checks.waits(),
+    "prepush-fresh-checks": lambda: prepush_fresh_checks.told(),
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "prepush-map-entries": fresh_checks.prepush_map_entries,
     "prepush-type-proof": fresh_checks.prepush_type_proof,

@@ -1,5 +1,5 @@
-"""Live check that a landing which changes a fresh session check waits for the green run of the test of all of them: it
-is refused while GitHub holds no run and goes once one is green, and a push of the branch itself plans no such step."""
+"""Live check that a landing which changes a fresh session check is told while GitHub holds no green run of the test of
+all of them, hears nothing once one is green, and that a push which changes no check asks nothing."""
 
 import io
 import json
@@ -7,10 +7,10 @@ import subprocess
 import zipfile
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 
 SETTINGS = ("user.name=probe", "user.email=probe@example.invalid", "commit.gpgsign=false", "core.hooksPath=/dev/null")
-STEP = "fresh session checks"
 REMOTE = "https://github.com/probe/probe.git"
 
 
@@ -47,27 +47,26 @@ def _answers(path: str, head: str) -> bytes:
     return packed.getvalue()
 
 
-def _refused(root: Path, head: str) -> bool:
+def _missing(root: Path, head: str) -> bool:
     from scripts.ci_prepush import fresh_checks_proof
 
     with patch.object(fresh_checks_proof, "_read", side_effect=lambda path: _answers(path, head)):
         return bool(fresh_checks_proof.refusal(root, "base", "probe/probe", "new"))
 
 
-def waits() -> bool:
-    """Whether the step is planned for a landing alone, refuses without a run and passes on a green one. The hold counts
-    as in force."""
+def told() -> bool:
+    """Whether a push asks about its fresh checks only when it changes one, and the answer names a missing run and is
+    silent on a green one."""
     from scripts import ci_prepush
 
-    with TemporaryDirectory() as folder, patch.object(ci_prepush, "_redis", return_value=None):
-        root = Path(folder) / "repo"
-        root.mkdir()
+    with TemporaryDirectory() as folder:
+        root = Path(folder)
         _git(root, "init", "-q", "-b", "base")
         _commit(root, "A = 1\n")
         _git(root, "remote", "add", "origin", REMOTE)
         _git(root, "checkout", "-q", "-b", "new")
+        _git(root, "commit", "-q", "--allow-empty", "-m", "no check")
+        quiet = not cast(Any, ci_prepush)._fresh_checks_command(root, "base", "new")
         head = _commit(root, "A = 2\n")
-        landing, push = (
-            STEP in dict(ci_prepush.plan(root, "base", Path(folder), landing=landing)) for landing in (True, False)
-        )
-        return landing and not push and _refused(root, "") and not _refused(root, head)
+        asked = bool(cast(Any, ci_prepush)._fresh_checks_command(root, "base", "new"))
+        return quiet and asked and _missing(root, "") and not _missing(root, head)

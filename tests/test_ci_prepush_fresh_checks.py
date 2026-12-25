@@ -1,9 +1,8 @@
-"""A landing that changes a fresh session check waits for the green run of the test of all of them on its branch."""
+"""A landing that changes a fresh session check is told so and logged until the test of all of them ran green."""
 
 import io
 import json
 import subprocess
-import sys
 import zipfile
 from collections.abc import Callable
 from importlib import import_module
@@ -19,8 +18,7 @@ from tests.test_ci_prepush import GITHUB, _commit, _git, _Runner, repo
 
 __all__ = ["repo"]
 
-STEP = "fresh session checks"
-HOLD = "_fresh_checks_step"
+MODULE = "scripts.ci_prepush.fresh_checks_proof"
 CHECK = "scripts/ci_prepush/fresh_checks_proof.py"
 REGISTER = "scripts/swarm/fresh_proof.py"
 TEST = "tests/swarm/test_fresh_proof.py"
@@ -28,12 +26,13 @@ RUNS = "https://github.com/the-cloud-clockwork/agentihooks/actions/runs"
 COMMAND = f"gh workflow run proofs.yml --ref eng/one -f proof=tests -f tests={TEST}"
 REGISTERED = "CHECKS = [\n    1,\n    2,\n]\n"
 Row = tuple[int, str, str | None, list[str]]
-Grade = Callable[[Path], int]
+Land = Callable[[Path], str]
 
 
 @pytest.fixture
 def push(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A branch that registers one more check than its base, with GitHub holding no type proof workflow."""
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "probe")
     monkeypatch.setattr(merge_queue, "graphql", lambda *_, **__: {"resource": None})
     _git(repo, "remote", "add", "origin", GITHUB)
     _commit(repo, {CHECK: "", REGISTER: REGISTERED}, "register")
@@ -51,9 +50,7 @@ def _archive(paths: list[str]) -> bytes:
     packed = io.BytesIO()
     with zipfile.ZipFile(packed, "w") as archive:
         archive.writestr("nested/report.json", json.dumps({"tests": 3}))
-        archive.writestr(
-            "proof-reports-leg-1-attempt-1/focused-leg-1.json", json.dumps({"leg": 1, "attempt": 1, "paths": paths})
-        )
+        archive.writestr("proof-reports-leg-1-attempt-1/focused-leg-1.json", json.dumps({"leg": 1, "paths": paths}))
     return packed.getvalue()
 
 
@@ -86,84 +83,98 @@ def _github(monkeypatch: pytest.MonkeyPatch, rows: list[Row] | Exception) -> lis
     return reads
 
 
-@pytest.fixture
-def grade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Grade:
-    """Run the step as a landing does, from the repository root; a plan without the step refuses nothing."""
+def _logged() -> list[dict[str, Any]]:
+    kept = Path.home() / ".agentihooks/swarm/probe/gates/log.jsonl"
+    rows = [json.loads(line) for line in kept.read_text().splitlines()] if kept.exists() else []
+    return [row for row in rows if row["gate"] == "fresh-checks"]
 
-    def run(root: Path) -> int:
-        command = dict(ci_prepush.plan(root, "base", tmp_path / "grade", landing=True)).get(STEP)
-        if command is None:
-            return 0
-        assert command[:3] == [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof"]
-        monkeypatch.chdir(root)
-        return import_module(command[2]).main(command[3:])
+
+@pytest.fixture
+def land(monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> Land:
+    """Check a landing, which always goes, with GitHub asked in this process, and return its warnings."""
+
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        if command[2] != MODULE:
+            return subprocess.CompletedProcess(command, 0)
+        monkeypatch.chdir(cwd)
+        return subprocess.CompletedProcess(command, import_module(command[2]).main(command[3:]))
+
+    def run(root: Path) -> str:
+        assert ci_prepush.run(root, "base", execute, landing=True) == 0
+        assert ci_prepush.lands(root)
+        return "\n".join(line for line in capfd.readouterr().out.splitlines() if line.startswith("::warning::"))
 
     return run
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-def test_a_landing_without_a_run_of_the_test_is_refused_with_the_one_command(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_landing_without_a_run_of_the_test_goes_with_the_one_command_and_one_log_row(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     reads = _github(monkeypatch, [(3, _head(push), "success", [])])
 
-    assert grade(push) == 1
-    said = capsys.readouterr().out
-    assert "::error::no green run" in said
+    said = land(push)
+
+    assert said.startswith("::warning::no green run")
     assert said.count(COMMAND) == 1
     assert "branch=eng%2Fone" in reads[0]
+    (row,) = _logged()
+    assert (row["kind"], row["tool"]) == ("observe", "landing")
+    assert row["reason"].startswith(f"branch=eng/one head={_head(push)} no green run")
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
 @pytest.mark.parametrize("paths", [[f"{TEST}::test_one"], ["tests/test_alpha.py"]], ids=["one-test", "another-file"])
 def test_a_green_run_that_did_not_run_the_whole_test_file_counts_for_nothing(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, paths: list[str]
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, paths: list[str]
 ) -> None:
     _github(monkeypatch, [(3, _head(push), "success", paths)])
 
-    assert grade(push) == 1
+    assert land(push).startswith("::warning::no green run")
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-def test_a_red_run_newer_than_a_green_one_is_refused_with_its_link(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_a_red_run_newer_than_a_green_one_is_named_with_its_link(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _github(monkeypatch, [(4, _head(push), "failure", [TEST]), (3, _head(push), "success", [TEST])])
 
-    assert grade(push) == 1
-    said = capsys.readouterr().out
-    assert f"::error::red run {RUNS}/4" in said
+    said = land(push)
+
+    assert said.startswith(f"::warning::red run {RUNS}/4")
     assert COMMAND in said
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
+@pytest.mark.parametrize(
+    "changed", ["scripts/feature_checks/fresh.py", "scripts/swarm/fresh_checks.py", "scripts/swarm/lab_room_check.py"]
+)
 def test_a_green_run_of_an_older_change_is_stale(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, changed: str
 ) -> None:
     proven = _head(push)
-    _commit(push, {"scripts/feature_checks/fresh.py": "F = 1\n"}, "a check module")
+    _commit(push, {changed: "F = 1\n"}, "the code of a check")
     _github(monkeypatch, [(3, proven, "success", [TEST]), (2, "0" * 40, "success", [TEST])])
 
-    assert grade(push) == 1
-    said = capsys.readouterr().out
-    assert f"::error::stale run {RUNS}/3" in said
+    said = land(push)
+
+    assert said.startswith(f"::warning::stale run {RUNS}/3")
     assert COMMAND in said
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
 @pytest.mark.parametrize("paths", [[TEST], ["tests/test_alpha.py", "tests/swarm"]], ids=["the-file", "its-folder"])
-def test_a_green_run_at_the_head_lets_the_landing_go(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, paths: list[str]
+def test_a_green_run_at_the_head_is_silent(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, paths: list[str]
 ) -> None:
     reads = _github(monkeypatch, [(3, _head(push), "success", paths)])
 
-    assert grade(push) == 0
-    assert len(reads) == 3
+    assert (land(push), _logged(), len(reads)) == ("", [], 3)
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
 def test_a_green_run_still_counts_after_other_work_and_a_rebase_on_a_dev_that_registered_its_own_check(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     proven = _head(push)
     _commit(push, {"scripts/alpha.py": "A = 2\n"}, "other work")
@@ -174,61 +185,52 @@ def test_a_green_run_still_counts_after_other_work_and_a_rebase_on_a_dev_that_re
     reads = _github(monkeypatch, [(3, proven, "success", [TEST])])
 
     assert _head(push) != proven
-    assert grade(push) == 0
-    assert len(reads) == 3
+    assert (land(push), len(reads)) == ("", 3)
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-def test_a_run_that_has_not_ended_is_named_and_refused(
-    push: Path, grade: Grade, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_a_run_that_has_not_ended_is_named(push: Path, land: Land, monkeypatch: pytest.MonkeyPatch) -> None:
     _github(monkeypatch, [(3, _head(push), None, [])])
 
-    assert grade(push) == 1
-    assert f"{RUNS}/3" in capsys.readouterr().out
+    assert f"{RUNS}/3 has not ended" in land(push)
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
 @pytest.mark.parametrize(
     "fault",
     [
-        subprocess.CalledProcessError(1, ["gh"], stderr=b"HTTP 502: bad gateway"),
+        subprocess.CalledProcessError(1, ["gh"], stderr=b"HTTP 502: bad\ngateway"),
         subprocess.TimeoutExpired(["gh"], 30),
         FileNotFoundError("gh"),
     ],
     ids=["refused", "slow", "no-gh"],
 )
-def test_a_github_that_does_not_answer_is_said_and_refused(
-    push: Path,
-    grade: Grade,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    fault: Exception,
+def test_a_github_that_does_not_answer_is_said_and_logged(
+    push: Path, land: Land, monkeypatch: pytest.MonkeyPatch, fault: Exception
 ) -> None:
     _github(monkeypatch, fault)
 
-    assert grade(push) == 1
-    said = capsys.readouterr().out
-    assert "::error::GitHub did not answer" in said
+    said = land(push)
+
+    assert said.startswith("::warning::GitHub did not answer")
+    assert COMMAND in said
     assert "502" in said or not isinstance(fault, subprocess.CalledProcessError)
+    assert len(_logged()) == 1
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-def test_a_landing_that_touches_no_check_has_no_such_step_and_asks_nothing(
-    push: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_landing_that_touches_no_check_asks_nothing(push: Path, land: Land, monkeypatch: pytest.MonkeyPatch) -> None:
     reads = _github(monkeypatch, [])
     _git(push, "reset", "-q", "--hard", "base")
-    _commit(push, {"README.md": "words\n"}, "words")
+    _commit(push, {"scripts/swarm/other.py": "O = 1\n"}, "no check")
 
-    assert STEP not in dict(ci_prepush.plan(push, "base", tmp_path / "grade", landing=True))
+    assert (land(push), _logged(), reads) == ("", [], [])
     assert ci_prepush.run(push, "base", _Runner()) == 0
     assert ci_prepush.lands(push)
-    assert reads == []
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-def test_a_push_of_the_branch_goes_with_the_command_and_its_pass_is_none_for_a_landing(
+def test_a_push_of_the_branch_is_told_the_command_and_its_landing_still_asks(
     push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     reads = _github(monkeypatch, [])
@@ -239,9 +241,6 @@ def test_a_push_of_the_branch_goes_with_the_command_and_its_pass_is_none_for_a_l
     assert ci_prepush.passed(push)
     assert not ci_prepush.lands(push)
 
-    assert ci_prepush.run(push, "base", _Runner(), landing=True) == 0
-    assert ci_prepush.lands(push)
-
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
 def test_a_check_of_commits_dev_already_holds_says_nothing(push: Path, capfd: pytest.CaptureFixture[str]) -> None:
@@ -250,19 +249,3 @@ def test_a_check_of_commits_dev_already_holds_says_nothing(push: Path, capfd: py
     assert ci_prepush.run(push, "base", _Runner()) == 0
     assert "::warning::" not in capfd.readouterr().out
     assert ci_prepush.lands(push)
-
-
-@pytest.mark.feature("prepush-fresh-checks-proof")
-@pytest.mark.parametrize(("status", "planned"), [("watching", True), ("kept", True), ("retired", False)])
-def test_the_step_is_left_out_once_its_hold_is_retired(
-    push: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, planned: bool
-) -> None:
-    from scripts.swarm import hold_expiry
-    from tests.store_double import StoreDouble
-
-    redis = StoreDouble()
-    metric = hold_expiry.HOLDS[HOLD].metric
-    redis.set(f"{hold_expiry.KEY}:{HOLD}", f'{{"metric": "{metric}", "status": "{status}"}}')
-    monkeypatch.setattr(ci_prepush, "_redis", lambda: redis)
-
-    assert (STEP in dict(ci_prepush.plan(push, "base", tmp_path / "grade", landing=True))) is planned
