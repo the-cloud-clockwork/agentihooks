@@ -1,19 +1,18 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from scripts import ci_budget
 from scripts.ci_budget.__main__ import main
+from tests.contracts.ci_tiers.test_workflow import enabled
 
 pytestmark = pytest.mark.unit
 
 _ROOT = Path(__file__).resolve().parents[1]
 START = "2026-10-09T07:00:00Z"
-ON_ADMITTED_DISPATCH = (
-    "${{ always() && github.event_name == 'workflow_dispatch' && needs.admission.result == 'success' }}"
-)
 
 
 def _job(name, created, completed, conclusion="success"):
@@ -52,6 +51,16 @@ def _workflow_jobs():
 
     workflow = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     return ci_gate_queue.normalize({"test.yml": workflow})["test.yml"]["jobs"]
+
+
+def _runs_only_on_an_admitted_dispatch(condition: str) -> bool:
+    ran = {
+        (event, admission)
+        for event in ("workflow_dispatch", "pull_request", "merge_group", "push")
+        for admission in ("success", "failure", "skipped")
+        if enabled(condition, event, {"admission": SimpleNamespace(result=admission)})
+    }
+    return ran == {("workflow_dispatch", "success")}
 
 
 def test_seconds_reads_github_timestamps_as_utc():
@@ -225,7 +234,7 @@ def test_the_longest_chain_of_budgets_to_gate_required_fits_fifteen_minutes() ->
     collected = {**ci_budget.BUDGETS, **ci_budget.COLLECTED_BUDGETS, **skipped}
 
     def chain(job: str, budgets: dict[str, int]) -> int:
-        if job == ci_budget.SELF and jobs[job]["if"] == ON_ADMITTED_DISPATCH:
+        if job == ci_budget.SELF and _runs_only_on_an_admitted_dispatch(jobs[job]["if"]):
             return 0
         needs = jobs[job].get("needs", [])
         needs = [needs] if isinstance(needs, str) else needs
@@ -307,7 +316,8 @@ def test_stage_budget_runs_after_every_gate_need_and_gate_required_needs_it() ->
     graded = set(gate["needs"]) - {ci_budget.SELF, ci_budget.WATCHER} - beside
     assert set(job["needs"]) == graded | {"sonar-after-unit", "admission"}
     assert ci_budget.SELF in gate["needs"]
-    assert job["if"] == ON_ADMITTED_DISPATCH
+    assert _runs_only_on_an_admitted_dispatch(job["if"])
+    assert "always()" in job["if"]
     assert "permissions" not in job and "continue-on-error" not in job
     mint, read, report = job["steps"][1:]
     assert mint["uses"] == "actions/create-github-app-token@v3.2.0"
