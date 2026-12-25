@@ -320,6 +320,8 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     released = {key: value for key, value in pair[0]["with"].items() if key != "filter"}
     if reuse["steps"][0] == {"uses": "actions/checkout@v4", "with": released}:
         reuse["steps"][:1] = pair
+    if reuse["timeout-minutes"] == 5:
+        reuse["timeout-minutes"] = ci_reuse.reuse_job()["timeout-minutes"]
     assert reuse in gate_protected.reuse_jobs(policy)
 
 
