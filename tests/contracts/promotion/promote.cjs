@@ -202,7 +202,7 @@ test('logs every unsettled job beyond one hundred without another jobs request',
   assert.ok(polls[0].includes('promote / promote in_progress'));
   for (let id = 0; id < 110; id++) assert.ok(polls[0].includes(`extra-${id} queued`));
   assert.equal(polls[1], 'Promotion grade poll: current promote jobs=1; unsettled jobs=promote / promote in_progress');
-  assert.equal(f.pages.filter(args => args.run_id === 42).length, 3);
+  assert.equal(f.pages.filter(args => args.run_id === 42).length, 2);
 });
 
 test('keeps the snapshot grade pending until the original grade completes', async () => {
