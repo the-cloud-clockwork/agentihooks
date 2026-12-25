@@ -11,7 +11,9 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("dispatch-seat-launch-detached")
-@pytest.mark.parametrize("fault", ["", "in the pass", "waited for", "beside a reservation", "not tried again"])
+@pytest.mark.parametrize(
+    "fault", ["", "in the pass", "waited for", "beside a reservation", "over another", "not tried again"]
+)
 def test_the_dispatcher_check_needs_a_launch_apart_from_the_pass(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     start = seat_launch.start
 
@@ -24,7 +26,13 @@ def test_the_dispatcher_check_needs_a_launch_apart_from_the_pass(monkeypatch: py
         vars(seat_launch)["subprocess"].Popen.return_value.wait()
         return actions
 
-    if fault == "in the pass":
+    def over_another(slug: str, config: Any, store: Any, *rest: Any) -> list[str]:
+        store.redis.set.side_effect = None
+        return start(slug, config, store, *rest)
+
+    if fault == "over another":
+        monkeypatch.setattr(seat_launch, "start", over_another)
+    elif fault == "in the pass":
         monkeypatch.setattr(seat_launch, "start", in_the_pass)
     elif fault == "waited for":
         monkeypatch.setattr(seat_launch, "start", waited_for)
