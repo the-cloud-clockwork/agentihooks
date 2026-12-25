@@ -7,6 +7,9 @@
   "tests": [
     "tests/context/test_local_test_guard.py::test_the_quoted_text_of_a_message_is_not_a_command",
     "tests/context/test_local_test_guard.py::test_a_real_run_beside_or_behind_quoted_text_stays_blocked",
-    "tests/context/test_local_test_guard.py::test_a_run_a_heredoc_really_starts_is_blocked"
+    "tests/context/test_local_test_guard.py::test_a_run_a_heredoc_really_starts_is_blocked",
+    "tests/context/test_quoted_message_text_check.py::test_the_registered_check_passes_also_where_local_runs_are_allowed",
+    "tests/context/test_quoted_message_text_check.py::test_the_check_fails_once_every_command_is_refused",
+    "tests/context/test_quoted_message_text_check.py::test_the_check_fails_once_a_real_run_passes"
   ]
 }

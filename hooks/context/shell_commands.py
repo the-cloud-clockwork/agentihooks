@@ -1,6 +1,8 @@
 import re
 import shlex
+from collections.abc import Iterator
 from pathlib import Path
+from typing import cast
 
 __all__ = [
     "Path",
@@ -48,6 +50,19 @@ _LAUNCH_OPTIONS = {"--project", "--directory", "-C", "--cwd", "--with", "--pytho
 _SHELLS = frozenset({"sh", "bash", "dash", "zsh", "ksh"})
 _SHELL_FLAG = re.compile(r"^-[A-Za-z]+$")
 _SUBSTITUTIONS = re.compile(r"\$\(([^()]*)\)|`([^`]+)`")
+_PLAIN = re.compile(
+    r"""\\.\#?|\$'(?:\\.|[^'\\])*'|'[^']*'|\$?\(\(|\$\(|[()"\n]|<<<|<<-?|(?<![^\s;|&(])\#[^\n]*""", re.DOTALL
+)
+_FRAME_TOKENS = {
+    '"': re.compile(r"""\\.|\$\(\(|\$\(|\"""", re.DOTALL),
+    "((": re.compile(r"\([^()]*\)|\)"),
+}
+_FRAMES = {'"': ['"'], "(": ["("], "$(": ["$("], "((": ["((", "(("], "$((": ["((", "(("]}
+_CLOSERS = {'"': '"', "(": ")", "$(": ")", "((": ")"}
+_DELIMITER = re.compile(rf"[ \t]*({_WORD.pattern})")
+_QUOTED = re.compile(r"""\\.|'[^']*'|"(?:\\.|[^"\\])*\"""", re.DOTALL)
+_MASK = {ord(character): 0xE000 + index for index, character in enumerate(_SEPARATORS + "{}")}
+_UNMASK = {masked: character for character, masked in _MASK.items()}
 
 
 _FROZEN_COMMANDS = (
@@ -283,13 +298,84 @@ def _word_end(text: str) -> int:
     return _WORD.match(text).end()
 
 
+def _bodies(command: str, position: int, delimiters: list[str]) -> tuple[list[str], int]:
+    """Return the heredoc texts that start at position, one for each delimiter, and where the last one ends."""
+    bodies = []
+    for delimiter in delimiters:
+        end = re.compile(rf"^\t*{re.escape(delimiter)}\r?$", re.MULTILINE).search(command, position)
+        bodies.append(command[position : end.start() if end else None])
+        position = min(end.end() + 1, len(command)) if end else len(command)
+    return bodies, position
+
+
+def _heredoc_spans(command: str) -> list[tuple[int, int, bool, str]]:
+    """Return each outermost command substitution that holds a heredoc: its start, its end, whether it stands in
+    double quotes and the heredoc text it holds."""
+    frames: list[str] = []
+    delimiters: list[str] = []
+    bodies: list[str] = []
+    spans = []
+    start = position = 0
+    while found := _FRAME_TOKENS.get(frames[-1] if frames else "", _PLAIN).search(command, position):
+        token, position = found[0], found.end()
+        if frames and token == _CLOSERS[frames[-1]]:
+            if frames.pop() == "$(" and "$(" not in frames and bodies:
+                spans.append((start, position, '"' in frames, "".join(bodies).rstrip("\n")))
+        elif token in _FRAMES:
+            if token == "$(" and "$(" not in frames:
+                start, bodies = found.start(), []
+            frames += _FRAMES[token]
+        elif token in {"<<", "<<-"}:
+            word = cast(re.Match[str], _DELIMITER.match(command, position))
+            position = word.end()
+            delimiters += shlex.split(word[1])[:1]
+        elif token == "\n" and delimiters:
+            texts, position = _bodies(command, position, delimiters)
+            bodies, delimiters = bodies + texts, []
+    return spans
+
+
+def _filled(command: str) -> tuple[str, list[str]]:
+    """Return the command with each outermost substitution that holds a heredoc replaced by the heredoc text as one
+    quoted word, and the scripts those substitutions run."""
+    kept, scripts, last = [], [], 0
+    for start, end, quoted, text in _heredoc_spans(command):
+        word = shlex.quote(text)
+        kept += [command[last:start], f'"{word}"' if quoted else word]
+        scripts.append(command[start + 2 : end - 1])
+        last = end
+    return "".join([*kept, command[last:]]), scripts
+
+
+def _body_line(lines: Iterator[str], delimiter: str) -> str | None:
+    """Return the next line of a heredoc's text, or None at its delimiter or at the end of the command."""
+    line = next(lines, None)
+    return None if line is None or line.rstrip("\r\n").lstrip("\t") == delimiter else line
+
+
+def _heredoc_runs(
+    readers: list[tuple[list[str], list[str]]], body: str, depth: int
+) -> list[tuple[list[str], list[str]]]:
+    """Return the commands a heredoc's text runs in the shells and Python interpreters that read it."""
+    result = []
+    for tokens, here in readers:
+        name = Path(tokens[0]).name
+        if name in _SHELLS:
+            result.extend(located(body, depth + 1, here))
+        elif re.fullmatch(r"python[\d.]*|pypy[\d.]*", name):
+            result.append(([name, "-c", body], here))
+    return result
+
+
 def _heredocs(command: str, depth: int, folders: list[str]) -> tuple[str, list[tuple[list[str], list[str]]]]:
-    result, kept, quote = [], [], None
+    result, kept, quote, carried = [], [], None, ""
     lines = iter(command.splitlines(keepends=True))
     for line in lines:
+        carried = carried if quote else ""
         start, quote = _heredoc_marker(line, quote)
         if start is None:
             kept.append(line)
+            carried += line
             continue
         if line[start] == "#":
             kept.append(line[:start] + "\n")
@@ -302,25 +388,19 @@ def _heredocs(command: str, depth: int, folders: list[str]) -> tuple[str, list[t
         rest = tail[end:]
         cut, _ = _heredoc_marker(rest, None)
         rest = rest if cut is None else rest[:cut]
-        body = []
-        for content in lines:
-            if content.rstrip("\r\n").lstrip("\t") == delimiters[0]:
-                break
-            body.append(content)
+        body = "".join(iter(lambda: _body_line(lines, delimiters[0]), None))
         kept.append(prefix + rest + "\n")
-        readers = located(prefix, depth + 1, folders)
+        readers = located(carried + prefix, depth + 1, folders)
         if rest.lstrip().startswith("|"):
             readers += located(rest, depth + 1, readers[-1][1] if readers else folders)
-        for tokens, here in readers:
-            name = Path(tokens[0]).name
-            if name in _SHELLS:
-                result.extend(located("".join(body), depth + 1, here))
-            elif re.fullmatch(r"python[\d.]*|pypy[\d.]*", name):
-                result.append(([name, "-c", "".join(body)], here))
+        result.extend(_heredoc_runs(readers, body, depth))
+        if tail[:end] == delimiters[0]:
+            for script in _substitutions(body, ""):
+                result.extend(located(script, depth + 1, folders))
     return "".join(kept), result
 
 
-def _substitutions(command: str) -> list[str]:
+def _substitutions(command: str, quotes: str = "'\"") -> list[str]:
     scripts, quote, end = [], None, 0
     for index, character in enumerate(command):
         if index < end:
@@ -333,7 +413,7 @@ def _substitutions(command: str) -> list[str]:
             scripts.append(match[1] or match[2] or "")
             end = match.end()
             continue
-        if character in {"'", '"'}:
+        if character in quotes:
             if quote is None:
                 quote = character
             elif quote == character:
@@ -350,12 +430,21 @@ def _operators(token: str) -> list[str]:
     return found
 
 
+def _masked(quoted: re.Match[str]) -> str:
+    """Return a quoted or escaped piece of a command with its separators hidden from the lexer. A continued line keeps
+    its own, and so does a piece that only closes a substitution, as the last one of "$(a "$(b)")" does."""
+    text = quoted[0]
+    closes = text[0] == '"' and ")" in text and not text.strip('"' + _SEPARATORS)
+    return text if closes or text == "\\\n" else text.translate(_MASK)
+
+
 def located(command: str, depth: int = 0, folders: list[str] | None = None) -> list[tuple[list[str], list[str]]]:
     if depth > 10:
         raise ValueError("Shell wrapper nesting exceeds ten levels")
     base = list(folders or [])
+    command, scripts = _filled(command)
     command, result = _heredocs(command, depth, base)
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=_SEPARATORS)
+    lexer = shlex.shlex(_QUOTED.sub(_masked, command), posix=True, punctuation_chars=_SEPARATORS)
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -368,7 +457,7 @@ def located(command: str, depth: int = 0, folders: list[str] | None = None) -> l
             or any(word.startswith(">") for word in tokens[position + 1 : position + 2])
         )
         if not token or (token.strip(_SEPARATORS) and token not in _GROUPS) or redirect:
-            words.append(token)
+            words.append(token.translate(_UNMASK))
             continue
         pairs, current = _expand(words, depth, current)
         result.extend(pairs)
@@ -392,7 +481,7 @@ def located(command: str, depth: int = 0, folders: list[str] | None = None) -> l
                 sequence = sequence if operator in {"&&", "||"} else current
     pairs, _ = _expand(words, depth, current)
     result.extend(pairs)
-    for script in _substitutions(command):
+    for script in _substitutions(command) + scripts:
         result.extend(located(script, depth + 1, base))
     return result
 

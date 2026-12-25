@@ -804,6 +804,8 @@ def test_the_quoted_text_of_a_message_is_not_a_command(command: str, monkeypatch
         'agentihooks cron add "$(echo "a b"; pytest -q)"',
         'agentihooks cron add "$(echo $(pytest -q))"',
         "python3 -c \"$(cat <<'E'\nimport pytest; pytest.main()\nE\n)\"",
+        'D="$(dirname "$(readlink -f x)")" pytest -q',
+        'D="$(dirname "$(readlink -f x)"\n)" pytest -q',
         "agentihooks cron add 'one; two'; pytest -q",
         "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\"; pytest -q",
         "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\" | mutmut run",
