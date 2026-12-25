@@ -186,7 +186,7 @@ then, so nothing more can land. A listing the service did not answer, listed
 coverage that never downloads and a queued shard do not spend that minute. They
 hold the wait to its deadline of 44 minutes.
 It never fails the job itself, so a shard still missing reaches `combine.sh`,
-which names it.
+which names every missing shard and exits 5.
 
 `combine.sh` moves each `flat-<report>` it finds into its combine input and
 flattens only the reports that have no flat copy. After the last shard lands,
@@ -195,10 +195,28 @@ scan. A failed part fails the merge with its exit code and leaves no
 `coverage.xml`.
 
 `Merge shard coverage` runs in the background while the proxy starts.
-`Wait for the coverage merge` must succeed before `SonarQube Scan` starts. The
+`Wait for the coverage merge` must succeed before `SonarQube Scan` starts; exit 5,
+missing shard coverage, is the one merge failure it lets pass, as
+[A scan without coverage](#a-scan-without-coverage) describes. The
 independent `dep-manifest` job builds the test dependency manifest after
 `unit`, alongside dev Sonar. Its success remains required. The coverage merge
 wait has a five minute timeout.
+
+### A scan without coverage
+
+When a shard hands over no coverage, the job still reports bugs, vulnerabilities,
+hotspots and duplication, so one gate run names every red at once:
+
+1. `Wait for the coverage merge` prints one `Missing coverage for shard N` line per
+   missing shard and sets `SONAR_COVERAGE_MISSING`.
+2. `SonarQube Scan` adds `-Dsonar.coverage.exclusions=**/*`, so the partial figures
+   are never graded and unreported files do not count as zero percent.
+3. `SonarQube Quality Gate` grades the other conditions and prints its findings when
+   red. It writes no `analysis` output, so the revision is never promoted.
+4. `Require every shard's coverage` names the missing shards again and fails the job,
+   whatever the quality gate said.
+
+Any other merge failure still stops the job before the scan.
 
 ### Workflow configuration
 
@@ -277,8 +295,8 @@ gh run download "$RUN_ID" \
 
 | Failure or symptom | Inspection |
 |---|---|
-| `Missing coverage for shard N` | Read `Take each shard's coverage as it lands` for the artifacts it logged as landed, and compare the expected count with them; an optional reused report does not replace the required primary database. |
-| `Shards N had neither coverage nor a flake report after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. A shard that left only a flake report is not in this list; the merge still names it when it is the first without coverage. |
+| `Missing coverage for shard N` | The job is red for this alone when `SonarQube Quality Gate` passed. Read `Take each shard's coverage as it lands` for the artifacts it logged as landed, and compare the expected count with them; an optional reused report does not replace the required primary database. |
+| `Shards N had neither coverage nor a flake report after S s` | The coverage wait gave up on shards that never uploaded coverage or a flake report, such as a shard that lost its runner, or whose listed coverage never downloaded. Read those shard jobs. A rerun of `sonar` alone takes any coverage they left at once and gives up after another minute on a shard that left none. A shard that left only a flake report is not in this list; the merge still names it. |
 | Coverage merge fails or ends without a status | Read the log printed by the merge wait for flattening, combine, XML or LCOV errors. Keep the wait and all coverage inputs. |
 | Merge wait times out | Inspect the merge process and runner resource timings; the short background launch step does not measure merge completion. |
 | No browser or node coverage | Inspect the shard capture artifacts and the LCOV diagnostic; retain both input types required for that scope. |

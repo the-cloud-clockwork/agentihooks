@@ -3209,6 +3209,8 @@ In a run with at least one lost job, a failed job joins the outage cause in eith
 
 A consumer that lost its own runner is a lost job and is named once, among the lost jobs. Any other failed job,
 including a consumer whose error carries no sign, files its own fixer.
+The Sonar job still scans when shard coverage is missing, so a `sonar` whose `SonarQube Quality Gate` step failed files
+its own fixer beside the lost shard.
 
 | Missing shard sign | Printed by | Example failure annotation |
 |---|---|---|

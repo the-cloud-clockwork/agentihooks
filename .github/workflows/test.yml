@@ -2994,7 +2994,13 @@ jobs:
             sleep 0.2
           done
           cat "$RUNNER_TEMP/combine.log"
-          exit "$(< "$RUNNER_TEMP/combine.status")"
+          status=$(< "$RUNNER_TEMP/combine.status")
+          if [[ "$status" == 5 ]]; then
+            echo "SONAR_COVERAGE_MISSING=true" >> "$GITHUB_ENV"
+            echo "::notice::Shard coverage is missing, so this scan grades every condition but coverage and the job ends red."
+            exit 0
+          fi
+          exit "$status"
 
       # Runs the CLI directly: sonarqube-scan-action never finds its tool cache entry, since a four part version is not semver.
       - name: SonarQube Scan
@@ -3017,6 +3023,7 @@ jobs:
           fi
           read -ra extra <<< "$ARGS"
           [[ ! -x "${SONAR_NODE:-}" ]] || extra+=("-Dsonar.nodejs.executable=$SONAR_NODE")
+          [[ "${SONAR_COVERAGE_MISSING:-}" != true ]] || extra+=("-Dsonar.coverage.exclusions=**/*")
           threads=$(python "$GITHUB_WORKSPACE/scripts/ci_cpu_quota.py")
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             export SONAR_SCANNER_JAVA_OPTS="$SONAR_SCANNER_JAVA_OPTS -XX:ActiveProcessorCount=$threads"
@@ -3092,6 +3099,10 @@ jobs:
               "project=$scope&inNewCodePeriod=true&status=TO_REVIEW&ps=100" 2> /dev/null || true
             exit 1
           fi
+          if [[ "${SONAR_COVERAGE_MISSING:-}" == true ]]; then
+            echo "Every graded condition passed; coverage was not graded. $dashboard"
+            exit 0
+          fi
           echo "Quality Gate has PASSED. $dashboard"
           echo "analysis=$analysis" >> "$GITHUB_OUTPUT"
 
@@ -3124,6 +3135,12 @@ jobs:
             echo "::error::The analysis was not graded on the Delivery L2 conditions. Foreign: ${foreign:-none}. Missing: ${missing:-none}."
             exit 1
           fi
+
+      - name: Require every shard's coverage
+        if: always() && env.SONAR_COVERAGE_MISSING == 'true'
+        run: |
+          grep '^::error::Missing coverage for shard ' "$RUNNER_TEMP/combine.log"
+          exit 1
 
       - name: Show the Sonar proxy log
         if: failure() && steps.proxy.outputs.pid != ''
