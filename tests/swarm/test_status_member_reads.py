@@ -1,0 +1,94 @@
+"""The swarm status command reads the hive member records once per run and prints the same text."""
+
+import time
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.gates import catalog, modes
+from scripts.hive import auth, registry
+from scripts.swarm import capacity, cli, commands, idle, model_pick, status
+from scripts.swarm.health import merge_stall
+from scripts.swarm.store import RedisStore
+from tests.swarm.test_status_batched_reads import opened, started
+from tests.swarm.test_tick import FakeLedger
+
+pytestmark = pytest.mark.unit
+
+NOW_S = 1_800_000_000
+NOW_MS = NOW_S * 1000
+LAB = "https://github.com/the-cloud-clockwork/agentihooks/runs/123"
+EXPECTED = ""
+
+
+def swarm(monkeypatch: pytest.MonkeyPatch, count: int) -> RedisStore:
+    """A swarm seen from a host that is no hive member, with ``count`` agents over seven hives and two waits."""
+    for name in ("AGENTIHOOKS_HIVE_ID", "AGENTIHOOKS_HIVE_URL", "AGENTIHOOKS_HIVE_REDIS_URL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(time, "time", lambda: float(NOW_S))
+    store = opened()
+    store.update("sw", code="a1b2c3")
+    agents = [started(store, number) for number in range(count)]
+    for hive, name in (("m1", "hive-jr63"), ("m2", "hive-k7m2")):
+        registry.update(store.redis, hive, [f"name={name}"])
+        registry.beat(store.redis, hive, {"heartbeat_at": NOW_MS, "beat_at": NOW_MS})
+    store.names.alias("sw-eng-90", agents[1].name)
+    on = {"kind": "lab", "target": LAB}
+    idle.declare_wait(store.redis, "sw", "sw-eng-90", NOW_MS + 600_000, "lab grade", NOW_MS, on=on)
+    idle.declare_wait(store.redis, "sw", agents[2].name, NOW_MS + 600_000, "a short pause", NOW_MS)
+    rows = [{"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in agents]
+    seen = {"repo": "", "queue": 0, "merged": 0, "failed": "none observed", "at": NOW_MS}
+    no_accounts: list[Any] = []
+    monkeypatch.setattr(merge_stall, "observe", lambda repo, at: seen)
+    monkeypatch.setattr(capacity, "accounts", lambda *_, **__: no_accounts)
+    monkeypatch.setattr(commands, "hive_id", lambda: "")
+    monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger(rows))
+    monkeypatch.setattr(status.HerdrRuntime, "live_names", lambda _: {agent.name for agent in agents})
+    return store
+
+
+@pytest.fixture
+def member_reads(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """One entry per read of the hive member records."""
+    asked: list[Any] = []
+    real = auth.members
+
+    def members(client: Any) -> dict[str, dict[str, Any]]:
+        asked.append(client)
+        return real(client)
+
+    monkeypatch.setattr(auth, "members", members)
+    return asked
+
+
+@pytest.mark.feature("swarm-status-reads-members-once")
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+@pytest.mark.parametrize("count", [3, 9])
+def test_one_status_run_reads_the_hive_members_once_for_every_agent(
+    monkeypatch: pytest.MonkeyPatch, member_reads: list[Any], count: int, as_json: bool
+) -> None:
+    store = swarm(monkeypatch, count)
+    asked = SimpleNamespace(slug="sw", json=as_json)
+    member_reads.clear()
+    cli.cmd_status(store, asked)
+    assert len(member_reads) == 1
+    cli.cmd_status(store, asked)
+    assert len(member_reads) == 2
+
+
+@pytest.mark.feature("swarm-status-reads-members-once")
+def test_plain_status_prints_every_line_for_agents_on_several_hives(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = swarm(monkeypatch, 4)
+    config = store.config("sw")
+    shown_modes = "  ".join(f"{name}={modes.label(mode)}" for name, mode in catalog.current(config.gates).items())
+    capsys.readouterr()
+
+    cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
+
+    shown = capsys.readouterr().out
+    shown = shown.replace(shown_modes, "GATE MODES")
+    shown = shown.replace(f"master model {model_pick.master_model(config, 'claude')}", "master model MODEL")
+    assert shown == EXPECTED

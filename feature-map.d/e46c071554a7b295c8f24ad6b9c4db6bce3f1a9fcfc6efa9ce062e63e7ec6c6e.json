@@ -1,0 +1,11 @@
+{
+  "id": "swarm-status-reads-members-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "One run of the swarm status command, plain or as JSON, reads the hive member records once however many agents it shows, so its time on a host that is no hive member does not grow with agents times hives, the next run reads them again, and every line it prints stays the same.",
+  "seam": "scripts.swarm.cli.cmd_status",
+  "tests": [
+    "tests/swarm/test_status_member_reads.py::test_one_status_run_reads_the_hive_members_once_for_every_agent",
+    "tests/swarm/test_status_member_reads.py::test_plain_status_prints_every_line_for_agents_on_several_hives"
+  ]
+}
