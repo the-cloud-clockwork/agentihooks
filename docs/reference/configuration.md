@@ -255,9 +255,7 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
 | `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy |
-| `AGENTIHOOKS_HANDOFF_5H_PCT` | `99` | 5-hour used % that triggers the quota policy |
-| `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % (tighter of 5h and 7d) a handoff target needs |
-| `AGENTIHOOKS_WAIT_MIN_WEEK_LEFT` | `10` | 7-day left % that makes a spent 5-hour window wait for its reset instead of stopping |
+| `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Week left % a handoff target needs |
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails. The first stored one is where a hive with no current slot starts, and the first entry is the primary login of the reserve; after that masters and `--route claude-ai` stay on the hive's current slot until 98% of its week is used and take the next number with room (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |

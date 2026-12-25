@@ -357,17 +357,14 @@ def test_a_codex_session_hears_it_and_its_early_warning_is_armed_again(
 
 @pytest.mark.feature("quota-message-keeps-its-record")
 @pytest.mark.parametrize(
-    ("action", "trigger", "used", "limit"),
-    [("handoff", "week", 98.5, 98), ("stop", "week", 31, 30), ("wait", "five_hour", 99.5, 99)],
+    ("action", "used", "limit"),
+    [("handoff", 98.5, 98), ("stop", 31, 30)],
 )
 @pytest.mark.parametrize("hook", ["prompt", "tool", "after tool"])
 def test_each_directive_of_the_hook_keeps_its_record(
-    clock: Clock, monkeypatch: pytest.MonkeyPatch, hook: str, action: str, trigger: str, used: float, limit: float
+    clock: Clock, monkeypatch: pytest.MonkeyPatch, hook: str, action: str, used: float, limit: float
 ) -> None:
-    week = trigger == "week"
-    decision = quota_policy.Decision(
-        action, trigger, "", 0 if week else used, used if week else 10, RESET, RESET, None, (), limit if week else 98
-    )
+    decision = quota_policy.Decision(action, "week", "", used, RESET, None, (), limit)
     monkeypatch.setattr(quota_policy, "handed_off_block", lambda session: None)
     monkeypatch.setattr(quota_policy, "evaluate", lambda session: decision)
     if hook == "prompt":
@@ -377,10 +374,9 @@ def test_each_directive_of_the_hook_keeps_its_record(
     else:
         directive = quota_policy.posttool_context(SID, "Bash", "/")
     assert directive is not None and directive.startswith("QUOTA ")
-    name = "seven_day" if week else "five_hour"
     for left, told in ((limit, False), (limit - 1, True)):
         clock.now += 60
-        window = {name: {"used_percentage": left, "resets_at": RESET}}
+        window = {"seven_day": {"used_percentage": left, "resets_at": RESET}}
         quota_usage.record_rate_limits(SID, window, api_ms=left)
         assert (quota_refresh.notice(SID) is not None) is told
 

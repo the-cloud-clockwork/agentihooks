@@ -153,8 +153,8 @@ transport `email` and the agent name; a refused send is recorded there with
 transport `refused` and its `reason`. Neither holds credentials.
 
 At 98% of the week the quota policy hands the master's seat off, and the successor
-runs the same chain on the next slot with room. The policy also still has a line at
-99% of five hours; no Claude account reports that window any more.
+runs the same chain on the next slot with room. The five hour window never moves a
+seat.
 
 Each claim takes an epoch above the one stored in OpenBao. With `--openbao`, and
 at each master launch and Stop where `OPENBAO_URL` and `OPENBAO_TOKEN` are set,

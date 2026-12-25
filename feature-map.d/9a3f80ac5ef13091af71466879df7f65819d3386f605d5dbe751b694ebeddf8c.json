@@ -4,8 +4,8 @@
   "operator_words": "Weekly quota only; no five hour gate.",
   "ordered_at": "2026-12-07",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-handoff",
-  "behaviour": "The quota policy and the swarm quota handoff read the week window alone. A session at 99% of its five hour window and 50% of its week gets no handoff, wait, stop or warning, and other accounts are ranked and filtered on their week left. The week handoff, the master week ceiling and the swarm week warning still fire at their lines. The five hour handoff and warning thresholds, their environment variables and the master five hour floor no longer drive any decision.",
-  "seam": "hooks.context.quota_policy.evaluate, hooks.context.quota_policy.decide, hooks.context.quota_policy.Candidate.routing_left, scripts.swarm.quota_handoff.Thresholds.from_env, scripts.swarm.quota_handoff.windows, scripts.swarm.quota_handoff.exclusion",
+  "behaviour": "The quota policy, the swarm quota handoff and the swarm quota notice read the week window alone. A session at 99% of its five hour window and 50% of its week gets no handoff, wait, stop or warning, and other accounts are ranked and filtered on their week left. The week handoff, the master week ceiling and the swarm week warning, hurry and handoff order still fire at their lines. The five hour handoff and warning thresholds, their environment variables and the master five hour floor no longer drive any decision.",
+  "seam": "hooks.context.quota_policy.evaluate, hooks.context.quota_policy.decide, hooks.context.quota_policy.Candidate.routing_left, scripts.swarm.quota_handoff.Thresholds.from_env, scripts.swarm.quota_handoff.windows, scripts.swarm.quota_handoff.exclusion, scripts.swarm.quota_notice.apply",
   "semgrep_rule": "quota-handoff-reads-week-only",
   "live_check": [
     "python",
@@ -18,6 +18,7 @@
     "tests/test_week_only_handoff.py::test_decide_reads_the_week_only",
     "tests/test_week_only_handoff.py::test_a_spent_five_hour_window_neither_warns_nor_excludes_an_account",
     "tests/test_week_only_handoff.py::test_the_week_warning_still_fires_at_its_line",
-    "tests/test_week_only_handoff.py::test_the_handoff_thresholds_carry_no_five_hour_setting"
+    "tests/test_week_only_handoff.py::test_the_handoff_thresholds_carry_no_five_hour_setting",
+    "tests/test_week_only_handoff.py::test_a_claude_swarm_agent_hears_of_the_week_only"
   ]
 }

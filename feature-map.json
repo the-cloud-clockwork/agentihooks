@@ -19212,6 +19212,11 @@
       "id": "init-master-login-settings",
       "reason": "A master's session reads its settings through the links of a folder of its own, so no copy in a login folder is left for init to refresh; master-session-linked-folder holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots"
+    },
+    {
+      "id": "quota-wait-no-session-cron",
+      "reason": "The wait directive fired only on a spent five hour window. The operator ruled on 7 December 2026 that only the weekly quota gates, so the directive is gone; week-only-quota-handoff holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-handoff"
     }
   ]
 }

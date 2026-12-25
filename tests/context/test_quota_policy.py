@@ -1,6 +1,7 @@
-"""Tests for hooks.context.quota_policy — deterministic handoff / wait / stop."""
+"""Tests for hooks.context.quota_policy — deterministic handoff / stop."""
 
 import time
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
