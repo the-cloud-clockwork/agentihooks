@@ -31,6 +31,11 @@ LIVE = {
     "AGENTIHOOKS_BUS_BIND": "1",
     "AGENTIHOOKS_BUS_SCOPED": "1",
     "AGENTIHOOKS_BUS_SWARMS": NORMAL,
+    "AGENTIHOOKS_BUS_REPLICAS": "3",
+    "AGENTIHOOKS_SWARM_STORE_CREATE": "1",
+    "AGENTIHOOKS_STATE_BACKEND": "bus",
+    "AGENTIHOOKS_STATE_BUS_BUCKETS": "names",
+    "REDIS_URL": "redis://127.0.0.1:6379/0",
 }
 LOAD = "from scripts import install; install._load_claude_runtime_env(); import hooks.config"
 SHOW = f"{LOAD}; import json, os; print(json.dumps(dict(os.environ)))"
@@ -95,12 +100,8 @@ def test_a_proof_on_nats_keeps_its_address_credentials_reference_and_store(tmp_p
         "AGENTIHOOKS_BUS_SWARMS": PROOF,
     }
     seen = _shown(_home(tmp_path, LIVE), named, PROOF)
-    assert {name: seen.get(name) for name in LIVE} == {
-        **named,
-        "AGENTIHOOKS_SWARM_STORE": "records",
-        "AGENTIHOOKS_BUS_BIND": "",
-        "AGENTIHOOKS_BUS_SCOPED": "",
-    }
+    own = {**dict.fromkeys(LIVE, ""), **named, "AGENTIHOOKS_SWARM_STORE": "records"}
+    assert {name: seen.get(name) for name in LIVE} == own
     assert seen["AGENTIHOOKS_MIN_QUOTA_PCT"] == "99"
 
 
@@ -119,7 +120,7 @@ def test_a_proof_on_its_own_redis_is_not_moved_to_the_live_records(tmp_path: Pat
     seen = _shown(_home(tmp_path, live), {"AGENTIHOOKS_SWARM_REDIS_URL": OWN_REDIS}, PROOF)
     assert not on_records(seen)
     assert redis_url(seen) == OWN_REDIS
-    assert seen["AGENTIHOOKS_BUS_URL"] == ""
+    assert (seen["AGENTIHOOKS_BUS_URL"], seen["REDIS_URL"], seen["AGENTIHOOKS_STATE_BACKEND"]) == ("", "", "")
 
 
 @pytest.mark.feature("proof-session-own-store")

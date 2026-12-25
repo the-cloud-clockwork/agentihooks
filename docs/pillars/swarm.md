@@ -9258,9 +9258,9 @@ names no Redis create the store of a fresh NATS. Task content (title, lane, stat
 this store.
 
 A session of a proof swarm (`proof-…`) opens only the store its launcher named: its own NATS, with `AGENTIHOOKS_BUS=nats`
-and `AGENTIHOOKS_BUS_URL`, or its own Redis in `AGENTIHOOKS_SWARM_REDIS_URL`. The launcher exports every store setting,
-empty where the proof names none, and no env file replaces or fills one, so the live store named in
-`~/.agentihooks/*.env` is never opened. `init-agent` refuses a proof launch that names no store, or that holds its NATS
+and `AGENTIHOOKS_BUS_URL`, or its own Redis in `AGENTIHOOKS_SWARM_REDIS_URL`. The launcher exports every setting that
+says where the swarm's keys live, `REDIS_URL` included, empty where the proof names none, and no env file replaces or
+fills one, so the live store named in `~/.agentihooks/*.env` is never opened. `init-agent` refuses a proof launch that names no store, or that holds its NATS
 credentials inline instead of naming a file or an OpenBao record, and prints the names of the settings, never a value.
 
 ## Talking to the swarm
