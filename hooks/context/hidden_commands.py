@@ -4,6 +4,7 @@ in a variable set to literal text in the same line, as literal text piped into a
 import re
 import shlex
 from collections.abc import Callable
+from functools import partial
 from itertools import zip_longest
 from pathlib import Path
 
@@ -23,7 +24,7 @@ from hooks.context.shell_commands import (
     unwrap,
 )
 
-type Located = list[tuple[list[str], list[str]]]
+Located = list[tuple[list[str], list[str]]]
 
 _XARGS_VALUES = {
     *("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "--arg-file", "--delimiter", "--max-args", "--max-chars"),
@@ -153,9 +154,9 @@ def _hidden(tokens: list[str]) -> str:
     return _covered(args[1:]) if _COVERAGE.fullmatch(name) and args[:1] == ["run"] else ""
 
 
-def _attempt[**P, T](read: Callable[P, list[T]], *args: P.args, **kwargs: P.kwargs) -> list[T]:
+def _attempt[T](read: Callable[[], list[T]]) -> list[T]:
     try:
-        return read(*args, **kwargs)
+        return read()
     except ValueError:
         return []
 
@@ -165,10 +166,10 @@ def revealed(command: str, depth: int = 0, folders: list[str] | None = None) -> 
     raises ValueError as it does there; a hidden reading that does not parse adds nothing."""
     found = located(command, depth, folders)
     text = _resolved(_joined(command))
-    read = found if text == command else _attempt(located, text, depth, folders)
-    scripts = [(script, folders or []) for script in _attempt(_shell_scripts, text)]
+    read = found if text == command else _attempt(partial(located, text, depth, folders))
+    scripts = [(script, folders or []) for script in _attempt(partial(_shell_scripts, text))]
     scripts += [(script, here) for tokens, here in read or found if (script := _hidden(tokens))]
     result = found if read is found else found + read
     for script, here in scripts:
-        result = result + _attempt(revealed, script, depth + 1, here)
+        result = result + _attempt(partial(revealed, script, depth + 1, here))
     return result
