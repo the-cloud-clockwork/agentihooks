@@ -17703,6 +17703,7 @@
       "tests": [
         "tests/swarm/test_urgent_hold.py::test_an_urgent_task_while_no_live_hive_has_admission_room_names_the_hive_and_raises_no_finding",
         "tests/swarm/test_urgent_hold.py::test_the_panic_call_reads_each_full_hive_by_its_name_or_as_unnamed_and_never_by_its_id",
+        "tests/swarm/test_urgent_hold.py::test_the_hold_names_check_fails_once_the_reason_prints_an_id_or_drops_the_limit",
         "tests/swarm/test_urgent_hold.py::test_the_hive_admission_hold_stands_only_while_every_live_hive_is_read_at_zero_room",
         "tests/swarm/test_urgent_hold.py::test_a_release_wait_is_named_ahead_of_the_hive_admission_hold"
       ]

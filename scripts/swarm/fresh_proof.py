@@ -103,6 +103,7 @@ from scripts.feature_checks import (
     time_bound,
     type_gate_borders,
     urgent_fresh_wait,
+    urgent_hold_names,
     worker_tools_copy,
 )
 from scripts.storage.errors import NotPermitted
@@ -1230,6 +1231,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "urgent-fresh-wait-named": urgent_fresh_wait.named,
+    "urgent-hold-hive-names": urgent_hold_names.named,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,

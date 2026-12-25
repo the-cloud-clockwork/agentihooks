@@ -156,6 +156,25 @@ def test_the_panic_call_reads_each_full_hive_by_its_name_or_as_unnamed_and_never
     assert [signal.evidence for signal in panic_call.signals(store, SLUG, now, {})[0]] == [why]
 
 
+@pytest.mark.feature("swarm-urgent-hold-hive-admission")
+def test_the_hold_names_check_fails_once_the_reason_prints_an_id_or_drops_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import urgent_hold_names
+    from scripts.hive import admission, hive_names
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["urgent-hold-hive-names"]
+    assert check is urgent_hold_names.named
+    assert check()
+    with monkeypatch.context() as broken:
+        broken.setattr(hive_names, "called", lambda client, record: f"hive {record['id']}")
+        assert not check()
+    with monkeypatch.context() as broken:
+        broken.setattr(admission, "category", lambda refusal: "")
+        assert not check()
+
+
 FULL_CPU = {"id": "a", "name": "hive-jr63", "room": 0, "refusal": "cpu: five minute load 7.00 on 8 CPUs, fits 0 more"}
 FULL_AGENTS = {
     "id": "b",
