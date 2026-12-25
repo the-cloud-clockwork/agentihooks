@@ -33,6 +33,8 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     assert inputs["proof"]["required"] is True
     assert set(inputs["proof"]["options"]) - {"type-gate"} == set(workflow["jobs"]) - {
         "branch-type-gate",
+        "branch-dead-code",
+        "branch-own-rules",
         "tests-plan",
         "tests-leg",
         "queue-evidence-verify",
