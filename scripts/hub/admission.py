@@ -291,7 +291,7 @@ class Admission:
         if view is None or kept_slots is None:
             return found.answer
         lane, row = request["lane"], view.rows[request["task"]]
-        accounts = self._aside(self._accounts)
+        accounts = self._aside(partial(self._accounts, found.slugs))
         reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
@@ -370,10 +370,16 @@ class Admission:
             return True
         return False
 
-    def _accounts(self) -> list[Account]:
-        """The account rows of every hive, the live masters looked up once for all of them."""
-        with master_account.one_reading():
-            return offer_quota.accounts(dict(os.environ), time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
+    def _accounts(self, slugs: Iterable[str]) -> list[Account]:
+        """The account rows of every hive, their records asked for together, the live masters looked up once for all
+        of them."""
+        redis: Any = self.store.redis  # pyright: ignore[reportUnknownMemberType]
+
+        def rows() -> list[Account]:
+            with master_account.one_reading():
+                return offer_quota.accounts(dict(os.environ), time.time(), redis=redis)
+
+        return as_one(redis, rows, admission_keys.accounts(self.store, slugs), checked=False)
 
     def _account_hold(self, slug: str, lane: str, task: dict[str, Any], accounts: Future[list[Account]]) -> str:
         config, rows = self.store.config(slug), accounts.result()
