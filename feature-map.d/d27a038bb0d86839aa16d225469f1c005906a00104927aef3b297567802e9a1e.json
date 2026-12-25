@@ -19,6 +19,8 @@
     "tests/swarm/test_fresh_wait.py::test_the_swarm_status_shows_the_finding",
     "tests/swarm/test_fresh_wait.py::test_the_tick_gathers_the_finding_from_the_ledger_stamps",
     "tests/swarm/test_fresh_wait.py::test_the_tick_sends_the_finding_to_the_master",
-    "tests/swarm/test_fresh_wait.py::test_the_registered_check_fails_once_a_wait_is_raised_early_late_or_never"
+    "tests/swarm/test_fresh_wait.py::test_the_registered_check_fails_once_a_wait_is_raised_early_late_or_never",
+    "tests/swarm/test_fresh_wait.py::test_a_fix_whose_check_passed_waits_for_no_session_and_is_not_raised",
+    "tests/swarm/test_fresh_proof.py::test_a_later_root_that_admits_the_session_proves_the_fix_when_the_first_one_does_not"
   ]
 }

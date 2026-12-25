@@ -25,10 +25,11 @@ def _answer(receipt: dict[str, Any]) -> str:
 def _finding(
     task: dict[str, Any], build: dict[str, Any], receipt: dict[str, Any], began: int, now_ms: int
 ) -> Finding | None:
-    """The finding on one waiting task, None while it is in time or nothing says when its wait began."""
+    """The finding on one waiting task, None once its check passed, while it is in time or when nothing says when its
+    wait began."""
     live: int = build.get("published_ms", 0)
     start, limit = (live, HELD_MS) if live else (began, UNHELD_MS)
-    if not start or now_ms - start <= limit:
+    if receipt.get("passed") or not start or now_ms - start <= limit:
         return None
     landed, minutes = task.get("pr_url") or "", (now_ms - (began or start)) // MINUTE_MS
     name = task.get(fresh_proof.FIELD)

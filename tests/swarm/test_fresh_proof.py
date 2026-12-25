@@ -518,6 +518,21 @@ def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
     assert refused
 
 
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_later_root_that_admits_the_session_proves_the_fix_when_the_first_one_does_not(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, revision, other = redis(), git(source, "rev-parse", "HEAD"), Path(f"{source}-other")
+    other.symlink_to(source)
+    live = {source: 9_000, other: 1_000}
+    monkeypatch.setattr(fresh_proof.profile_chain, "bundle_roots", lambda state: [("", other)])
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: fresh_proof.Runtime("o/r", revision, live[root]))
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    fresh_proof.require(store, "s", fix())
+    [receipt] = fresh_proof.record(store, "sess", "startup", 5_000, source)
+    assert (receipt["passed"], receipt["published_ms"]) == (True, 1_000)
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_revert_quoting_the_pull_request_does_not_count_as_its_merge(tmp_path: Path) -> None:
     root = tmp_path / "rev"

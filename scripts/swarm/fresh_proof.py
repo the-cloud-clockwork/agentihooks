@@ -1368,9 +1368,10 @@ def record(
         if entry.get("check") not in CHECKS:
             continue
         landed: str = entry.get("pr_url", "")
-        found = next((found for root, found in loaded if contains(root, found, landed, run)), None)
-        if found is None:
+        holding = [found for root, found in loaded if contains(root, found, landed, run)]
+        if not holding:
             continue
+        found = next((found for found in holding if admits(found, started_ms)), holding[0])
         build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
         held[key] = {"pr_url": landed, **build}
         if not admits(found, started_ms):

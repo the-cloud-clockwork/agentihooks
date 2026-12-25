@@ -147,6 +147,15 @@ def test_an_answer_for_another_check_or_landing_is_not_named(store: RedisStore, 
 
 
 @pytest.mark.feature("fresh-wait-health-finding")
+def test_a_fix_whose_check_passed_waits_for_no_session_and_is_not_raised(store: RedisStore) -> None:
+    task = fix()
+    receipt(store, task, passed=True)
+    assert found(store, LANDED + UNHELD + MINUTE, task) == []
+    held(store, task)
+    assert found(store, LIVE + HELD + MINUTE, task) == []
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
 def test_a_task_that_names_no_check_is_raised_and_says_so(store: RedisStore) -> None:
     [raised] = found(store, LANDED + UNHELD + MINUTE, fix(fresh_check=""))
     assert "to show its check, which is not named: " in raised.summary
