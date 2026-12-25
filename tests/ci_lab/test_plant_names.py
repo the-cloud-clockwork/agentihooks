@@ -20,7 +20,10 @@ ROOT = Path(__file__).resolve().parents[2]
         ("", ["lint", "gate-script"]),
         (" \n", ["lint", "gate-script"]),
         ("lint.format-check", ["lint.format-check"]),
-        ("semgrep.gates.rule-exceptions-only-shrink  lint\nlint", ["semgrep.gates.rule-exceptions-only-shrink", "lint"]),
+        (
+            "semgrep.gates.rule-exceptions-only-shrink  lint\nlint",
+            ["semgrep.gates.rule-exceptions-only-shrink", "lint"],
+        ),
     ],
 )
 def test_the_plan_names_each_requested_plant_once_and_the_two_static_plants_when_none_is(
