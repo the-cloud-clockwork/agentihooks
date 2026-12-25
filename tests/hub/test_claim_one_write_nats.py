@@ -17,7 +17,7 @@ from scripts.hive import admission as hive_admission
 from scripts.hive import registry
 from scripts.hub import admission
 from scripts.inbox import records, store_calls
-from scripts.swarm import admission_view, launch_check, offer_quota
+from scripts.swarm import admission_view, capacity, launch_check, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.events.nats_server import running
@@ -96,10 +96,10 @@ def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatc
 def test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives_there_are(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The account rows are read on a thread of their own, so the count of the claim's own thread misses them."""
+    """The account rows are read on a thread of their own, so the count of the claim's own thread misses them. The hub
+    tests put free accounts in place of the reading, so the real one is put back."""
     run, asked = records.Records._run, list[str]()
     rows: list[Any] = []
-    accounts = offer_quota.accounts
 
     def named(self: Any, call: Any) -> Any:
         callers = [frame.name for frame in extract_stack() if "/scripts/inbox/record" not in frame.filename]
@@ -107,8 +107,8 @@ def test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives
             asked.append(" < ".join(reversed(callers[-6:-1])))
         return run(self, call)
 
-    def read(*args: Any, **fields: Any) -> Any:
-        rows.append(accounts(*args, **fields))
+    def read(environ: dict[str, str], now: float, refresh: bool = False, redis: Any = None) -> Any:
+        rows.append(cast(Any, capacity).accounts(environ, now, refresh=refresh, redis=redis))
         return rows[-1]
 
     monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
@@ -118,6 +118,7 @@ def test_the_accounts_of_a_claim_take_few_requests_however_many_swarms_and_hives
         monkeypatch.setattr(swarm_store, "connect", lambda environ=None: store)
         slot = {"harness": "claude", "account": "one", "kind": "subscription", "cap": 5}
         for hive in ("hive-a", "hive-b", "hive-c", "hive-d"):
+            registry.update(store.redis, hive, ["max-agents=8"])
             registry.beat(store.redis, hive, {"heartbeat_at": now, "slots": [slot]})
             store.redis.set(f"{registry.key(hive)}:sessions", json.dumps({"claude:one": 1}))
         for slug in (SLUG, "second", "third"):
