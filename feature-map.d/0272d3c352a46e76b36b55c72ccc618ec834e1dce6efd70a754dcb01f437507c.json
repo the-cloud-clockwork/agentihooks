@@ -3,7 +3,7 @@
   "origin": "regression",
   "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3061",
-  "behaviour": "The time the operator typed to a swarm agent is kept in a file on the agent's machine before any other step of the prompt hook and reaches the store with the next hook call or hive heartbeat, so a store that refuses the write never shortens the 300 second hold of a master. The hold reads the newer of the file and the store, a late write counts from when he typed, and a master stays when neither can be read. A failed heartbeat line names its agent and session. The hive sends a kept time in a step of its own, so a store that refuses it never fails the heartbeat, and three refusals in a row are a health finding. Keep going and the 300 seconds work together: typing it lifts the context limit and restarts the count.",
+  "behaviour": "The time the operator typed to a swarm agent is kept in a file on the agent's machine before any other step of the prompt hook and reaches the store with the next hook call or hive heartbeat, so a store that refuses the write never shortens the 300 second hold of a master. The hold reads the newer of the file and the store, a late write counts from when he typed, and a master stays when neither can be read. A failed heartbeat line names its agent and session. The hive sends a kept time in a step of its own, so a store that refuses it never fails the heartbeat, and three refusals in a row are a health finding. A master the store or the swarm records refuse is written to the hive log with the reason and never keeps back the time of a later one; a store that does not answer ends the step at the first master. Keep going and the 300 seconds work together: typing it lifts the context limit and restarts the count.",
   "seam": "hooks.hook_manager._keep_typed_time and _swarm_heartbeat, scripts.swarm.typed_time, the typed time step of scripts.hive.daemon.run, scripts.swarm.operator_grace.held",
   "semgrep_rule": "feature-operator-typed-time-survives-store-loss",
   "tests": [
@@ -18,6 +18,8 @@
     "tests/swarm/test_typed_time.py::test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds",
     "tests/swarm/test_typed_time.py::test_a_refused_time_never_keeps_back_the_end_of_the_answer",
     "tests/swarm/test_typed_time.py::test_one_refused_time_never_keeps_back_another_agents",
+    "tests/swarm/test_typed_time.py::test_a_master_the_records_refuse_never_keeps_back_a_later_one",
+    "tests/swarm/test_typed_time.py::test_a_store_that_does_not_answer_is_asked_for_one_master_only",
     "tests/swarm/test_typed_time.py::test_a_file_that_cannot_be_written_still_leaves_the_time_in_the_store",
     "tests/swarm/test_typed_time.py::test_an_idle_beat_from_before_his_message_is_no_answer_to_it"
   ]

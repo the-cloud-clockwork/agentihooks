@@ -211,6 +211,67 @@ def test_one_refused_time_never_keeps_back_another_agents(rig: SimpleNamespace) 
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize(
+    ("module", "kind"),
+    [
+        ("scripts.swarm.store", "IdentityConflict"),
+        ("scripts.inbox.seats", "SeatError"),
+        ("scripts.events.bus", "StateConflict"),
+        ("scripts.events.bus", "StateRefused"),
+        ("scripts.storage.errors", "Changed"),
+    ],
+)
+def test_a_master_the_records_refuse_never_keeps_back_a_later_one(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], module: str, kind: str
+) -> None:
+    failures: Any = import_module("scripts.hive.daemon_failures")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    refusal = getattr(import_module(module), kind)
+    later = "master@abcdef-0002"
+    typed_time.keep_word(SLUG, NAME, (AT, idle.KEEP))
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, later, AT)
+
+    def refuse(_store: object, _slug: str, name: str, _now_ms: int) -> None:
+        raise refusal(f"stale identity of {name}")
+
+    writes = failures.WriteFailures()
+    with monkeypatch.context() as refused:
+        refused.setattr("scripts.swarm.operator_grace.take_back", refuse)
+        assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is False
+    assert (writes.transport, writes.active["typed time"]["count"]) == (None, 1)
+    assert [idle.last_prompt(rig.redis, SLUG, name) for name in (NAME, later)] == [None, AT]
+    logged = capsys.readouterr().err.splitlines()[0]
+    assert NAME in logged and f"{kind}: stale identity of {NAME}" in logged
+    assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is True
+    assert idle.last_prompt(rig.redis, SLUG, NAME) == AT
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
+@pytest.mark.parametrize("kind", ["StoreGone", "StoreSilent"])
+def test_a_store_that_does_not_answer_is_asked_for_one_master_only(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    errors: Any = import_module("scripts.storage.errors")
+    failures: Any = import_module("scripts.hive.daemon_failures")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    asked: list[str] = []
+
+    def silent(_redis: object, _slug: str, name: str, _at: int) -> None:
+        asked.append(name)
+        raise getattr(errors, kind)("no answer")
+
+    monkeypatch.setattr("scripts.swarm.idle.prompted", silent)
+    typed_time.keep(SLUG, NAME, AT)
+    typed_time.keep(SLUG, "master@abcdef-0002", AT)
+    writes = failures.WriteFailures()
+    assert writes.step("typed time", lambda: typed_time.resend(rig.redis)) is False
+    assert asked == [NAME]
+    assert isinstance(writes.transport, getattr(errors, kind))
+
+
+@pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_a_file_that_cannot_be_written_still_leaves_the_time_in_the_store(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
