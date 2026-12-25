@@ -1,0 +1,11 @@
+{
+  "id": "hub-preemption-orders-for-full-lanes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A preemption pass orders the ledger's tasks and builds the claim view only when a lane is full, and the yield order looks up the handoffs of open tasks only, so the pass of a hub takes no seconds of processor from the claims it answers beside it.",
+  "seam": "scripts.swarm.preempt.run and yielding, entered by scripts.hub.preemption.Preemption.poll",
+  "tests": [
+    "tests/swarm/test_preempt.py::test_a_pass_with_no_full_lane_orders_no_tasks",
+    "tests/swarm/test_preempt.py::test_the_yield_order_asks_for_the_handoffs_of_open_tasks_only"
+  ]
+}
