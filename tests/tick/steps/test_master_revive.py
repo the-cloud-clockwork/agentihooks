@@ -275,12 +275,26 @@ def test_an_unreadable_process_list_makes_no_master_down(swarm: RedisStore, resp
 def test_a_master_on_another_hive_is_down_only_by_the_word_of_that_hive(
     swarm: RedisStore, respawns: list[tuple[str, int]], names: list[str] | None, observed_at: int, woken: bool
 ) -> None:
-    _launch_front(swarm, hive=OTHER_HIVE, runtime_target={"host_id": OTHER_HIVE})
+    _launch_front(swarm, hive=OTHER_HIVE)
     if names is not None:
         _report(swarm, names, observed_at)
     _pass(swarm, Runtime({"sw-slave-1"}), START_MS)
     assert (FRONT in slave_seats.down_records(swarm, SLUG)) is woken
     assert len(InboxStore(swarm.redis).inbox(SLAVE_FRONT)) == int(woken)
+
+
+@pytest.mark.feature("killed-master-wakes-its-slave")
+@pytest.mark.parametrize(("names", "killed"), [(["sw-slave-1", "sw-master-1"], False), (["sw-slave-1"], True)])
+def test_a_master_in_another_pod_of_this_hive_is_judged_by_the_report_of_the_hive(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, names: list[str], killed: bool
+) -> None:
+    from scripts.swarm import commands, master_start
+
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_POD_IDENTITY", "true")
+    monkeypatch.setattr(commands, "hive_id", lambda: OTHER_HIVE)
+    agent = _launch_front(swarm, hive=OTHER_HIVE)
+    _report(swarm, names)
+    assert master_start.killed(swarm, agent, {"sw-slave-1"}, START_MS) is killed
 
 
 @pytest.mark.feature("killed-master-wakes-its-slave")
@@ -321,7 +335,7 @@ def test_respawn_seat_refills_a_numbered_seat_only_once_its_master_is_gone(
 
 
 @pytest.mark.feature("killed-master-wakes-its-slave")
-@pytest.mark.parametrize("fault", ["", "never judged", "always judged", "hive unread"])
+@pytest.mark.parametrize("fault", ["", "never judged", "always judged", "silent hive believed"])
 def test_the_registered_check_fails_once_a_killed_master_wakes_nobody(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
