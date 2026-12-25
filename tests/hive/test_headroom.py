@@ -84,6 +84,7 @@ def test_measure_reads_the_five_minute_load_and_available_memory(proc, monkeypat
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 77_000,
     }
 
@@ -166,6 +167,7 @@ def test_publish_expires_with_the_heartbeat(redis, proc, monkeypatch):
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 5_000,
     }
     assert 29_000 < redis.pttl(headroom.key("box")) <= 30_000
@@ -350,6 +352,7 @@ def test_measure_adds_the_pod_memory_and_cpu_limits_beside_the_node_reading(proc
         "disk_free_gb": 9,
         "disk_floor_gb": 50,
         "agents": {"claude": 0, "codex": 0},
+        "pending": 0,
         "measured_at": 5,
     }
 
