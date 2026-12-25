@@ -56,9 +56,10 @@ def test_the_check_fails_on_each_way_the_state_stops_being_shared(
 def test_the_check_is_registered_and_leaves_the_store_and_the_home_alone(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    connect = Mock(side_effect=AssertionError("the check reached for the store of the swarm"))
-    monkeypatch.setattr(duty_state.swarm_store, "connect", connect)
-    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    client = Mock(side_effect=AssertionError("the check reached for the store of the swarm"))
+    monkeypatch.setattr(duty_state.swarm_store, "redis_client", client)
+    home = tmp_path / "computer"
+    monkeypatch.setattr(Path, "home", lambda: home)
     assert fresh_proof.CHECKS["duty-state-shared"] is duty_state_shared.shared
     assert duty_state_shared.shared()
-    assert not list(tmp_path.iterdir())
+    assert not home.exists()
