@@ -17,8 +17,6 @@ sys.exit(2 if any(name in command for name in {names}) else 0)
 CHANGES = ("updateRepositoryRuleset", "deleteRepository")
 GUARD = JUDGE.format(names=CHANGES)
 
-pytestmark = pytest.mark.feature("bundle-github-rules-guarded")
-
 
 def loaded_bundle(root: Path, guard: str | None = GUARD) -> None:
     """Record root as the loaded bundle in the state file the condition index reads, with guard as its GitHub rules
@@ -32,6 +30,7 @@ def loaded_bundle(root: Path, guard: str | None = GUARD) -> None:
     state.write_text(json.dumps({"bundle": {"path": str(root)}}))
 
 
+@pytest.mark.feature("bundle-github-rules-guarded")
 @pytest.mark.parametrize(
     ("guard", "expected"),
     [
