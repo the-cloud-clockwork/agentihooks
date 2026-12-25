@@ -324,8 +324,9 @@ class RecordStore:
             for name, args, kwargs in calls
         ]
 
-    def _unlent(self, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
-        """The split lists and hashes calls read that no copy answers, each with the revision of its head."""
+    def _unlent(self, copies: Copies, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
+        """The split lists, hashes and sorted sets calls read that copies do not answer, each with the revision of its
+        head."""
         unlent: list[tuple[Items | Table, int]] = []
         for name, args, kwargs in calls:
             if name not in KEPT_READS:
@@ -333,17 +334,17 @@ class RecordStore:
             body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
             if isinstance(body, Items | Table) and body.parts is not None:
                 revision = step.read[body.parts.head].revision
-                if not self._copies.lend(body, revision):
+                if not copies.lend(body, revision):
                     if isinstance(body, Table):
-                        self._follow(step, body, revision)
+                        self._follow(copies, step, body, revision)
                     unlent.append((body, revision))
         return unlent
 
-    def _follow(self, step: Step, body: Table, revision: int) -> None:
+    def _follow(self, copies: Copies, step: Step, body: Table, revision: int) -> None:
         """Give a sorted set its older copy joined with the parts written since. When the head counts another number of
         members, as after the mark of an emptied part ended, the set is left to be read whole."""
         parts = cast(Parts, body.parts)
-        if body.kind != ZSET or (copy := self._copies.older(parts.root, revision)) is None:
+        if body.kind != ZSET or (copy := copies.older(parts.root, revision)) is None:
             return
         if (found := self.records.since(parts.root, copy.revision, revision)) is None:
             return
@@ -357,7 +358,7 @@ class RecordStore:
             parts.held, parts.whole, step.split = held, True, True
 
     def forget(self) -> None:
-        """Drop every copy, so the next read of each value reads all of it."""
+        """Drop every copy, so the next read of each value reads all of it. A read under way keeps to the old copies."""
         self._copies = Copies()
 
     def _unmoved(self, lists: list[tuple[Items | Table, int]]) -> list[tuple[Items | Table, int]]:
@@ -366,10 +367,6 @@ class RecordStore:
         found = self.records.many([cast(Parts, body.parts).head for body, _ in lists]) if lists else {}
         return [(body, at) for body, at in lists if found[cast(Parts, body.parts).head].revision == at]
 
-    def _keep(self, lists: list[tuple[Items | Table, int]]) -> None:
-        for body, revision in lists:
-            self._copies.keep(body, revision)
-
     def read(self, calls: list[Call], watched: Step | None = None, together: bool = False) -> list[Any]:
         """The answers to calls that only read. Values read in parts, the keys of a call that names several and every key
         of calls read together are read again when they changed meanwhile, and so is what a call failed on; a key that
@@ -377,6 +374,7 @@ class RecordStore:
         if (held := self._joined()) is not None:
             return self._within(held, calls)
         together = together or any(len(record_commands.keys_in(*call)) > 1 for call in calls)
+        copies = self._copies
         for attempt in range(TRIES):
             step = self.step()
             if watched is not None:
@@ -385,14 +383,15 @@ class RecordStore:
                 step.moments = watched.moments
             try:
                 view = self._view(step, calls)
-                unlent = self._unlent(step, view, calls) if watched is None else []
+                unlent = self._unlent(copies, step, view, calls) if watched is None else []
                 answers = self._apply(view, calls)
             except Exception:
                 if not self._torn(step):
                     raise
             else:
                 whole = not step.split and not (together and step.moments > 1) or not self._torn(step)
-                self._keep(unlent if whole else self._unmoved(unlent))
+                for body, revision in unlent if whole else self._unmoved(unlent):
+                    copies.keep(body, revision)
                 if whole:
                     return answers
             self._still(watched)

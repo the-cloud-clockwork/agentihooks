@@ -67,12 +67,15 @@ def test_a_step_stores_all_its_records_or_none(records: Records) -> None:
 
 @pytest.mark.feature("record-list-copies")
 def test_only_the_records_written_since_are_sent_and_the_dropped_ones_named(records: Records) -> None:
+    def write(step: Step) -> None:
+        for name in ("parts.a", "parts.b", "parts.c"):
+            step.put(name, b"first")
+
     def drop(step: Step) -> None:
         step.put("parts.a", b"changed")
         step.drop("parts.b")
 
-    for name in ("parts.a", "parts.b", "parts.c"):
-        put(records, **{name: b"first"})
+    records.run(write)
     first = records.get("parts.c").revision
     records.run(drop)
     last = max(records.get(name).revision for name in ("parts.a", "parts.b"))

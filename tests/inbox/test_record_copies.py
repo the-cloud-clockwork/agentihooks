@@ -331,3 +331,21 @@ def test_a_store_that_forgets_its_copies_reads_everything_again(held: Held, stor
     held.asked.clear()
     assert _rows(store) == ROWS
     assert len(held.asked) > len(ROWS)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_read_under_way_while_the_copies_are_forgotten_leaves_none_behind(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, waiting: list[tuple[str, float]]
+) -> None:
+    _, whole = _waiting(held, store)
+    since = held.since
+
+    def forgotten(root: str, after: int, revision: int) -> dict[str, Record] | None:
+        store.forget()
+        return since(root, after, revision)
+
+    monkeypatch.setattr(held, "since", forgotten)
+    store.transact([("zadd", (f"{KEY}-waiting", {"new": 900.0}), {})])
+    rows = [*waiting, ("new", 900.0)]
+    assert _waiting(held, store)[0] == rows
+    assert _waiting(held, store) == (rows, whole)

@@ -1,6 +1,7 @@
 """An ask of a lab worker reads what changed in the waiting queue since the last one, and hands out the same jobs."""
 
 import random
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -33,6 +34,19 @@ def _received(client: Any) -> int:
 
 def _walk(jobs: queue.Queue) -> list[tuple[str, queue.Job | None]]:
     return [(name, read()) for name, read in jobs.waiting()]
+
+
+def _cut(bus: Any) -> None:
+    """Drop the connection to the server and return once the client has it back."""
+
+    async def drop() -> None:
+        bus._nc._transport._io_writer.transport.abort()
+
+    bus._loop.run(drop())
+    ends = time.monotonic() + 20
+    while not (bus._nc.stats["reconnects"] and bus._nc.is_connected):
+        assert time.monotonic() < ends
+        time.sleep(0.05)
 
 
 @pytest.mark.feature("lab-queue-reads-changes")
@@ -101,7 +115,7 @@ def test_the_whole_queue_is_read_again_after_a_restart_and_a_lost_connection(cli
     first = _walk(jobs)
     whole = _received(client) - before
     assert [name for name, _ in first] == names and whole > WAITING
-    client.store.records.bus._nc.stats["reconnects"] += 1
+    _cut(client.store.records.bus)
     before = _received(client)
     assert _walk(jobs) == first
     assert _received(client) - before >= whole - 5

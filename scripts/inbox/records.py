@@ -303,25 +303,25 @@ class Records:
         return (await nats_batch.newest(self._bus._js, self._stream))[0]
 
     async def _caught_up(
-        self, subjects: list[str], leader: asyncio.Future[int], begin: int = 0
+        self, subjects: list[str], leader: asyncio.Future[int], **start: int
     ) -> tuple[dict[str, nats_batch.Last], int, int]:
         """The last messages of subjects in one answer, asked for again, at most REPEATS times, while the server that
-        answers holds less than leader names, the sequence the leader had when the read began. Each wait is twice the one
-        before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
+        answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
+        Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
         once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
         its whole read."""
-        found = await self._together(subjects, begin)
+        found = await self._together(subjects, **start)
         ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
             _, upto, left = found
             if left or not 0 <= upto < await leader or time.monotonic() > ends:
                 break
             await asyncio.sleep(LAG_S * 2**turn)
-            found = await self._together(subjects, begin)
+            found = await self._together(subjects, **start)
         return found
 
-    async def _together(self, subjects: list[str], begin: int = 0) -> tuple[dict[str, nats_batch.Last], int, int]:
-        """The last messages of subjects in one answer, with begin those from that sequence on, the last sequence its
+    async def _together(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
+        """The last messages of subjects in one answer, with seq those from that sequence on, the last sequence its
         server had stored then, and how many more there are, because an answer ends once it holds ANSWER_BYTES. Each
         message names the one sent before it, so an answer that lost one on the way fails.
 
@@ -329,13 +329,12 @@ class Records:
         leader's. It is -1 when there is no such answer: too many subjects match, or none does. ANSWERS of them run at
         once on a connection, so that they and one paced listing stay below what the server lets wait."""
         async with nats_batch.room(self._bus._nc, "answers", ANSWERS):
-            return await self._answer(subjects, begin)
+            return await self._answer(subjects, **start)
 
-    async def _answer(self, subjects: list[str], begin: int) -> tuple[dict[str, nats_batch.Last], int, int]:
+    async def _answer(self, subjects: list[str], **start: int) -> tuple[dict[str, nats_batch.Last], int, int]:
         nc, held = self._bus._nc, dict[str, nats_batch.Last]()
         answers = await nc.subscribe(nc.new_inbox())
         try:
-            start = {"seq": begin} if begin else {}
             asked = json.dumps({"multi_last": subjects, "max_bytes": ANSWER_BYTES, **start}).encode()
             direct = f"{self._api}.DIRECT.GET.{self._stream}"
             nats_payload.validate(nc, direct, asked)
@@ -385,7 +384,7 @@ class Records:
             return None
         needed: asyncio.Future[int] = asyncio.get_running_loop().create_future()
         needed.set_result(revision)
-        found, upto, left = await self._caught_up([wanted], needed, after + 1)
+        found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
         return found if upto >= revision and not left else None
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:

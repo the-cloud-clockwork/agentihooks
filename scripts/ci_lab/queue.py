@@ -314,8 +314,7 @@ class Queue:
         self.client = client
         self.turn = Lock()
         self._taken: dict[str, float] = {}
-        self._read: dict[str, tuple[float, Job]] = {}
-        self._cuts = 0
+        self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._enqueue = Change(client, ENQUEUE, queue_steps.enqueue, self.turn)
         self._drop = Change(client, DROP, queue_steps.drop, self.turn)
         self._retire = Change(client, RETIRE, queue_steps.retire, self.turn)
@@ -476,14 +475,17 @@ class Queue:
 
     def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
         """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
-        holds of a pending record changes only together with its score. A lost connection drops all that was kept."""
-        if (cuts := self.client.cuts()) != self._cuts:
+        holds of a pending record changes only together with its score. A lost connection drops all that was kept; what a
+        walk from before it keeps names the old count of cuts, so the next walk drops that too."""
+        cuts = self.client.cuts()
+        since, before = self._read
+        if cuts != since:
             self.client.forget()
-            self._cuts, self._read = cuts, {}
+            before = {}
         order = self.client.zrange(_key("pending"), 0, -1, withscores=True)
-        before = self._read
-        self._read = {job: before[job] for job, score in order if job in before and before[job][0] == score}
-        return order, self._read
+        read = {job: before[job] for job, score in order if job in before and before[job][0] == score}
+        self._read = cuts, read
+        return order, read
 
     def members(self, head: str, state: str) -> set[str]:
         return set(self.client.smembers(_head(head, state)))
