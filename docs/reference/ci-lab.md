@@ -6673,6 +6673,7 @@ The expected diagnostic is the `reason` of the plant up to its first colon. It m
 a message, a test name or a rule id. `scripts.ci_lab.plant_texts` reads those from the scripts, inline Python
 and rule files the workflow step runs, and `tests/ci_lab/test_plant_expected_text.py` compares every plant with
 them, so a check that rewords its message turns that test red until the plant follows.
+The test reads source only: that the text reaches the log is shown by the plant's own proof.
 
 Dispatch both plants with
 `gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when

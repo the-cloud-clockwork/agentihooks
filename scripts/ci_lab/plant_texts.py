@@ -15,7 +15,6 @@ HEREDOC = re.compile(r"<<'PY'\n(.*?)\nPY$", re.DOTALL | re.MULTILINE)
 SCRIPT = re.compile(r"(?<![\w./-])\w[\w/-]*\.py\b")
 RULES = re.compile(r"(?<![\w/])\.semgrep[\w./-]*")
 RULE_ID = re.compile(r"^\s*- id: (\S+)$", re.MULTILINE)
-IMPORT = re.compile(r"^from scripts(?:\.(\w+))? import (.+)$", re.MULTILINE)
 WORD = re.compile(r"\w{2}")
 
 
@@ -24,6 +23,7 @@ def spoken(source: str) -> list[Message]:
     of each test, which pytest and a traceback print; docstrings are left out."""
     tree = ast.parse(source)
     silent = {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Expr)}
+    silent |= {id(part) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for part in node.values}
     found: list[Message] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
@@ -41,10 +41,11 @@ def _scripts(root: Path, gate: StaticGate) -> list[Path]:
     named = {f"{module.replace('.', '/')}.py" for module in gate.modules} | set(SCRIPT.findall(gate.run))
     direct = [path for name in sorted(named) if (path := root / name).is_file()]
     imported: set[str] = set()
-    for path in direct:
-        for module, names in IMPORT.findall(path.read_text()):
-            imported |= {module} if module else set(re.findall(r"\w+", names))
-    return direct + [path for name in sorted(imported) if (path := root / "scripts" / f"{name}.py").is_file()]
+    for node in (node for path in direct for node in ast.walk(ast.parse(path.read_text()))):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.partition(".")[0] == "scripts":
+            imported |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names)}
+    found = [root / f"{module.replace('.', '/')}.py" for module in sorted(imported)]
+    return direct + [path for path in found if path.is_file()]
 
 
 def _rules(root: Path, gate: StaticGate) -> list[Message]:
@@ -52,7 +53,8 @@ def _rules(root: Path, gate: StaticGate) -> list[Message]:
     found: list[Message] = []
     for name in RULES.findall("\n".join([gate.run, *(value for _, value in gate.env)])):
         path = root / name
-        for file in sorted(path.rglob("*.yml")) if path.is_dir() else [path] if path.is_file() else []:
+        files = sorted(path.rglob("*.yml")) if path.is_dir() else [path]
+        for file in filter(Path.is_file, files):
             found.extend((rule,) for rule in RULE_ID.findall(file.read_text()))
     return found
 
