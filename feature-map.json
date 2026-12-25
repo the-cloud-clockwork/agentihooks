@@ -17239,6 +17239,8 @@
       "seam": "scripts.type_gate.measure through the source lists of its basedpyright runs",
       "tests": [
         "tests/test_type_gate.py::test_a_file_counts_the_same_errors_whichever_other_files_the_gate_checks",
+        "tests/test_type_gate.py::test_an_added_empty_file_that_moves_the_group_borders_changes_no_other_file_s_count",
+        "tests/test_type_gate.py::test_a_new_error_in_a_file_the_borders_moved_is_still_refused",
         "tests/test_type_gate.py::test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_graded_source",
         "tests/test_type_gate.py::test_the_gate_checks_four_runs_at_once"
       ]

@@ -627,6 +627,46 @@ def test_a_file_counts_the_same_errors_whichever_other_files_the_gate_checks(
     assert counted == [3, 3, 3, 3]
 
 
+def _border_tree(root: Path) -> Path:
+    steps = ["def step_0(n: int):\n    return n\n"]
+    steps += [f"def step_{n}(n: int):\n    return step_{n - 1}(n)\n" for n in range(1, 21)]
+    fillers = [f"hooks/filler_{index:02}.py" for index in range(48)] + [
+        f"tests/test_{index:02}.py" for index in range(49)
+    ]
+    user = "from hooks.chain import step_20\n\nvalue = step_20(1)\nprint(value + 1)\n"
+    files = {"hooks/chain.py": "\n\n".join(steps), "hooks/user.py": user, **dict.fromkeys(fillers, "")}
+    return _tree(root, files, {})
+
+
+@pytest.mark.feature("type-gate-one-context")
+def test_an_added_empty_file_that_moves_the_group_borders_changes_no_other_file_s_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = _border_tree(tmp_path)
+    groups = [type_gate.runs(type_gate.sources(head))]
+    before = type_gate.main(["--tree", "--head", str(head)]), capsys.readouterr().out
+    (head / "hooks/added.py").write_text("")
+    groups.append(type_gate.runs(type_gate.sources(head)))
+    after = type_gate.main(["--tree", "--head", str(head)]), capsys.readouterr().out
+    assert [[run.index("hooks/user.py") for run in runs if "hooks/user.py" in run] for runs in groups] == [[50], [0]]
+    assert before == (0, "0 type errors in 0 files, 0 allowed, 0 errors\n")
+    assert after == before
+
+
+@pytest.mark.feature("type-gate-one-context")
+def test_a_new_error_in_a_file_the_borders_moved_is_still_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    head = _border_tree(tmp_path)
+    (head / "hooks/added.py").write_text("")
+    with (head / "hooks/user.py").open("a") as user:
+        user.write("wrong: str = 1\n")
+    assert type_gate.main(["--tree", "--head", str(head)]) == 1
+    out = capsys.readouterr().out
+    assert "::error::hooks/user.py has 1 type errors, more than the 0 the base allows\n" in out
+    assert out.startswith("hooks/user.py:5: ")
+
+
 @pytest.mark.feature("type-gate-one-context")
 def test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_graded_source(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
