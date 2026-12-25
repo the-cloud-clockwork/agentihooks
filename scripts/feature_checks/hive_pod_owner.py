@@ -1,0 +1,67 @@
+"""Live check that a hive pod leaves the stops and orders of an agent to the live sibling pod that owns it, settles them
+once that pod is quiet, and acts as the only pod of its hive while pod identity is switched off."""
+
+import json
+import os
+from dataclasses import asdict
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+HIVE, SWARM, AGENT, OWNER, READER = "probe", "probe", "engineer@probe-0001", "pod-0", "pod-1"
+NOW = 1_793_166_000_000
+
+
+def _acted(switch: str, quiet_ms: int) -> tuple[bool, bool]:
+    """Whether the pod that does not run the agent ended it for a stop and carried out an order for it."""
+    from scripts.events.envelope import Envelope
+    from scripts.hive import execution_events, execution_stop, orders, pod_identity, registry
+    from scripts.swarm.store import RedisStore
+
+    members = {OWNER: {"heartbeat_at": NOW - quiet_ms}, READER: {"heartbeat_at": NOW}}
+    data = {"name": AGENT, "hive": HIVE, "claim_key": "claim", pod_identity.FIELD: OWNER}
+    started = Envelope(
+        id="started",
+        type="execution.started",
+        swarm=SWARM,
+        entity="execution",
+        key="execution",
+        version=1,
+        time=NOW,
+        author="probe",
+        data=data,
+    )
+    order = orders.CommandOrder("nudge:execution:1", "nudge", SWARM, AGENT, "execution", 1, "go on")
+    runtime, redis, bus = MagicMock(), MagicMock(), MagicMock()
+    runtime.find.return_value = SimpleNamespace(ok=True, value=None)
+    redis.xrange.return_value = [(f"{NOW}-0", {"order": json.dumps(asdict(order))})]
+    redis.hget.return_value = None
+    redis.hexists.return_value = False
+    with (
+        patch.dict(os.environ, {pod_identity.SETTING: switch}),
+        patch.object(registry, "member_name", return_value=READER),
+        patch.object(registry, "wall_ms", return_value=NOW),
+        patch.object(registry, "show", return_value={"members": members}),
+        patch.object(execution_stop, "started", return_value=started),
+        patch.object(execution_stop, "ended", return_value=False),
+        patch.object(execution_events, "report_exit") as exits,
+        patch.object(RedisStore, "execution_or_none", return_value=SimpleNamespace(member=OWNER, generation=1)),
+        patch.object(orders.Consumer, "command", return_value=orders.Ack(orders.DONE, {})) as command,
+    ):
+        stopper: Any = execution_stop.Stopper(bus, SWARM, HIVE, runtime)
+        stopper.redis = redis
+        stopper.handle(execution_stop.request(started, "probe", OWNER))
+        orders.Consumer(redis, HIVE, runtime).poll_commands()
+    return exits.called, command.called
+
+
+def left_to_owner() -> bool:
+    """Whether a live owner keeps its stops and orders, and a quiet one or the switch off leaves none waiting."""
+    from scripts.hive import registry
+
+    quiet = registry.LIVE_MS + 1
+    return [_acted("true", 0), _acted("true", quiet), _acted("false", 0)] == [
+        (False, False),
+        (True, True),
+        (True, True),
+    ]
