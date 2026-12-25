@@ -1324,9 +1324,9 @@ def unstarted_session_freed() -> bool:
 
 
 def unmarked_landing_judged() -> bool:
-    """Whether the done gate finds the code file of a landing, finds nothing in one of only text, tests and chart CI
-    scripts but the chart values beside such a script, and judges an earlier commit that names only the task's issue
-    but none of another task that names it."""
+    """Whether the done gate finds the code file of a landing and the chart values beside a chart CI script, finds
+    nothing in a landing of only text, tests and chart CI scripts, and judges an earlier commit that names only the
+    task's issue but none of another task that names it."""
     from scripts.swarm import done_gate
 
     chart = "deploy/helm/agentihooks-swarm"
