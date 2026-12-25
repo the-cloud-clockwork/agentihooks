@@ -42,6 +42,8 @@ SETTLE_ATTEMPTS = 60
 OWN_IMAGE_ATTEMPTS = 30
 WRITE_ATTEMPTS = 3
 WINDOW_CLOSED_EXIT = 75
+NEVER_SERVED_EXIT = 75
+SERVING_WAIT_ENV = "SERVING_WAIT_SECONDS"
 
 
 class Conflict(Exception):
@@ -50,6 +52,10 @@ class Conflict(Exception):
 
 class ProbeFailed(RuntimeError):
     """A hive's start probe saw a pod that was not started, was replaced or restarted."""
+
+
+class NeverServed(RuntimeError):
+    """A worker of the hive did not serve before the release's wait ran out."""
 
 
 class Halted(Exception):
@@ -443,6 +449,22 @@ def other_release_alive(api: Kubernetes, hive_namespace: str) -> bool:
     )
 
 
+def wait_serving(api: Kubernetes, namespace: str, deployments: str, seconds: float) -> list[Json]:
+    """Return every named worker once all of them serve, reading them every PROBE_INTERVAL_SECONDS for at most seconds
+    and once more at the end, because Argo CD can start the release while an old worker still drains; raises NeverServed
+    when one is missing or not serving at that last reading."""
+    deadline = time.monotonic() + seconds
+    while True:
+        found = [api.request("GET", worker_path(namespace, name)) for name in deployments.split(",")]
+        workers = [item for item in found if item is not None and serving(item)]
+        if len(workers) == len(found):
+            return workers
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise NeverServed("replacement hive is not serving; rollout ownership retained")
+        time.sleep(min(PROBE_INTERVAL_SECONDS, left))
+
+
 def release(
     api: Kubernetes,
     namespace: str,
@@ -452,12 +474,13 @@ def release(
     deployment: str,
     start_probe_seconds: float = 0,
 ) -> None:
-    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving and has held
-    its start probe for start_probe_seconds. A turn that proves it replaced no worker pod leaves the earlier healthy
-    time, so it starts no cool off, and the owner's hive record ends here. Before any deployment read, writes a sticky
-    CHECKING_MARK so a reader sees an in-progress release rather than an unmarked lease; any failure before the lease
-    frees, including a failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never
-    free a hive this never confirmed healthy. A start probe that finds a pod failed after its first reading rewrites it
+    """Free the rollout lease and record it confirmed-healthy, once every named deployment is serving, waited for as
+    wait_serving does for SERVING_WAIT_SECONDS of the environment, and has held its start probe for start_probe_seconds.
+    A turn that proves it replaced no worker pod leaves the earlier healthy time, so it starts no cool off, and the
+    owner's hive record ends here. Before any deployment read, writes a sticky CHECKING_MARK so a reader sees an
+    in-progress release rather than an unmarked lease; any failure before the lease frees, including a failed status
+    read, rewrites that mark instead of clearing it, so a SyncFail abandon can never free a hive this never confirmed
+    healthy. A start probe that finds a pod failed after its first reading rewrites it
     START_PROBE_FAILED_MARK, and every later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on
     that without reading or writing, so only the master's clear frees it; a first reading with a pod not started or no
     current pod, or a refused API read, rewrites it 1, which a later release that passes may still free. Each write
@@ -475,12 +498,7 @@ def release(
         raise ProbeFailed(OUTCOME_UNRECORDED)
     _mark_lease(api, path, owner, CHECKING_MARK)
     try:
-        workloads: list[Json] = []
-        for worker in deployment.split(","):
-            workload = api.request("GET", worker_path(hive_namespace, worker))
-            if workload is None or not serving(workload):
-                raise RuntimeError("replacement hive is not serving; rollout ownership retained")
-            workloads.append(workload)
+        workloads = wait_serving(api, hive_namespace, deployment, float(os.environ.get(SERVING_WAIT_ENV, "0")))
         if start_probe_seconds > 0:
             start_probe(api, hive_namespace, workloads, start_probe_seconds)
     except Exception as failure:
@@ -928,15 +946,19 @@ def main() -> None:
     elif args.action == "clear":
         clear(api, args.namespace, args.name, args.owner)
     else:
-        release(
-            api,
-            args.namespace,
-            args.name,
-            args.owner,
-            args.hive_namespace,
-            args.deployment,
-            start_probe_seconds=args.start_probe_seconds,
-        )
+        try:
+            release(
+                api,
+                args.namespace,
+                args.name,
+                args.owner,
+                args.hive_namespace,
+                args.deployment,
+                start_probe_seconds=args.start_probe_seconds,
+            )
+        except NeverServed as unserved:
+            print(f"NeverServed: {unserved}")
+            raise SystemExit(NEVER_SERVED_EXIT) from unserved
 
 
 if __name__ == "__main__":

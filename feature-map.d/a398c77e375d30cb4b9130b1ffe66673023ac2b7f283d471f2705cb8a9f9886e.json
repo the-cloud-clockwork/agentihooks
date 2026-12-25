@@ -2,12 +2,15 @@
   "id": "hive-release-waits-for-the-drain",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-release-waits-for-drain",
-  "behaviour": "The release Job of a hive, which Argo CD can start while the old worker still drains, reads the workers every 5 seconds until all serve, for at most the SERVING_WAIT_SECONDS the chart sets on it, and only then judges the hive, so a roll whose old pod drains for its full time ends with one good release and a free lease. The start probe still runs after the wait and its failure still keeps the lease for good. A hive that never serves keeps the lease marked 1 and ends the Job with exit 75, which no retry repeats; a refused read fails that try alone.",
-  "seam": "scripts.hive.rollout.release and wait_serving, and the release Job of hive-rollout.yaml",
+  "behaviour": "The release Job of a hive, which Argo CD can start while the old worker still drains, reads the workers every 5 seconds until all serve, for at most the SERVING_WAIT_SECONDS the chart sets on it, and only then judges the hive, so a roll whose old pod drains for its full time ends with one good release and a free lease. The start probe still runs after the wait and its failure still keeps the lease for good. A hive that never serves keeps the lease marked 1 and ends the Job with exit 75, which no retry repeats; a refused read fails that try alone. The fresh session check hive-release-waits-for-drain runs this on a lease it holds in memory.",
+  "seam": "scripts.hive.rollout.release and wait_serving, and the release Job of hive-rollout.yaml, and the fresh session check hive-release-waits-for-drain",
   "tests": [
     "tests/hive/test_rollout.py::test_a_release_started_in_the_drain_waits_for_the_new_worker_and_frees_the_lease",
     "tests/hive/test_rollout.py::test_a_worker_that_never_serves_ends_the_wait_at_its_limit_and_keeps_the_lease",
     "tests/hive/test_rollout.py::test_a_worker_that_restarts_after_the_wait_still_keeps_the_lease_for_good",
-    "tests/hive/test_rollout.py::test_a_refused_read_in_the_wait_fails_the_try_so_the_job_can_retry"
+    "tests/hive/test_rollout.py::test_a_refused_read_in_the_wait_fails_the_try_so_the_job_can_retry",
+    "tests/test_rollout_drain_wait_check.py::test_the_check_passes_on_the_code_a_hive_runs",
+    "tests/test_rollout_drain_wait_check.py::test_the_check_fails_when_the_release_judges_on_its_first_read",
+    "tests/test_rollout_drain_wait_check.py::test_the_check_fails_when_a_worker_that_never_serves_frees_the_lease"
   ]
 }

@@ -39,6 +39,7 @@
 {{- end }}
 {{- end }}
 {{- $budget := add $drain $progress $startProbe 300 }}
+{{- $servingWait := mul (add $drain $progress 300) $members }}
 {{- if gt $members 1 }}
 {{- $budget = mul $budget $members }}
 {{- if gt $budget 5400 }}
@@ -165,7 +166,7 @@ metadata:
 spec:
   activeDeadlineSeconds: {{ ternary 7300 5500 (gt $members 1) }}
   backoffLimit: 3
-  {{- if eq $action "acquire" }}
+  {{- if ne $action "abandon" }}
   podFailurePolicy:
     rules:
       - action: FailJob
@@ -236,6 +237,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            {{- if eq $action "release" }}
+            - name: SERVING_WAIT_SECONDS
+              value: {{ $servingWait | quote }}
+            {{- end }}
           {{- end }}
           resources:
             requests:
