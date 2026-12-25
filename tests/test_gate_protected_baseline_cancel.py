@@ -9,6 +9,7 @@ import pytest
 
 from scripts import ci_runner_trust, ci_wiring, gate_protected
 from tests.test_gate_protected import _POLICY, _aggregators
+from tests.test_gate_protected_beside import _beside, _required
 
 pytestmark = pytest.mark.unit
 
@@ -143,8 +144,18 @@ def test_the_admission_reads_only_the_cancel_job_needs_never_its_body() -> None:
 def test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head(
     needs: list[str], expected: list[str]
 ) -> None:
-    base: dict[str, Any] = ci_wiring.load(ROOT)
-    config: Any = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    base, config = _required()
+    assert _repository_graded(base, config, needs) == expected
+
+
+@pytest.mark.feature("protected-grader-baseline-cancel-non-gate")
+def test_a_gate_without_the_mutation_jobs_admits_no_cancel_job() -> None:
+    base, config = _beside()
+    assert _repository_graded(base, config, ["mutation-plan"]) == [UNWIRED.format(DECLARED)]
+
+
+def _repository_graded(base: dict[str, Any], config: Any, needs: list[str]) -> list[str]:
+    """Return the protected problems of the repository's workflows once the head adds the declared cancel job."""
     actors: Any = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
     head = copy.deepcopy(base)
     head["test.yml"]["jobs"][CANCEL] = {**copy.deepcopy(CONSUMER), "needs": needs}
@@ -152,4 +163,4 @@ def test_the_repository_admits_only_the_reviewed_cancel_job_declared_in_the_head
     base_config["not_gates"].pop(DECLARED, None)
     head_config = copy.deepcopy(base_config)
     head_config["not_gates"][DECLARED] = DECLARATION
-    assert gate_protected.grade(base, base_config, head, head_config, actors) == expected
+    return gate_protected.grade(base, base_config, head, head_config, actors)
