@@ -119,6 +119,25 @@ def _reload(cluster: Cluster, signed: dict[str, str]) -> None:
         nats_server.wait_logged(cluster.folder / f"{name}.log", "Reloaded server configuration")
 
 
+async def _remembered(cluster: Cluster, account: str) -> dict[str, bool]:
+    """Whether the account each server works with in memory takes the grant subject."""
+    found: dict[str, bool] = {}
+
+    def hear(told: dict[str, Any]) -> bool:
+        taken = told["data"]["account_detail"].get("imports") or []
+        found[told["server"]["name"]] = "grants.*.*" in [one["subject"] for one in taken]
+        return len(found) == len(NAMES)
+
+    client = await _connected(cluster.signer.url, cluster.signer.system_credentials)
+    try:
+        asked = json.dumps({"account": account}).encode()
+        until = asyncio.get_running_loop().time() + 5
+        await account_push._ask(client, f"{account_push.PING}.ACCOUNTZ", asked, hear, until)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        await client.close()
+    return found
+
+
 async def _asked(cluster: Cluster, login: str, subject: str) -> dict[str, str]:
     """What a member hears on each server when it sends one request."""
     from nats.errors import NoRespondersError
@@ -164,8 +183,10 @@ def test_a_subject_that_came_by_a_config_reload_works_only_after_a_push(three: C
             for name in NAMES:
                 held = nkey.claims((three.folder / f"{name}-jwt" / f"{members}.jwt").read_text())["nats"]["imports"]
                 assert "grants.*.*" in [one["subject"] for one in held]
+            assert await _remembered(three, members) == NOWHERE
             assert await _asked(three, login, subject) == dict.fromkeys(NAMES, "no responders")
             await asyncio.to_thread(nats_grant.push_listed, admin, after)
+            assert await _remembered(three, members) == EVERYWHERE
             assert await _asked(three, login, subject) == dict.fromkeys(NAMES, "granted")
         finally:
             await hub.close()
