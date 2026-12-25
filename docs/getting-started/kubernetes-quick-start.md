@@ -66,7 +66,7 @@ The server needs JetStream enabled with file storage: it holds the hub's durable
 
 ### Move a release off its Redis
 
-The chart keeps the swarm's keys in NATS records and takes no Redis. A release that still names one is refused, by `helm upgrade` and by Argo CD: through `redis.*`, `hive.join.memberRedisUrl`, `hive.join.redisSecret`, `stateBusCutover`, an `AGENTIHOOKS_SWARM_STORE` other than `records`, or `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` in any environment list. `helm upgrade` also refuses while the StatefulSet of the Redis an older chart started exists. Argo CD renders without reading the cluster and cannot see that StatefulSet, so do this before you sync.
+The chart keeps the swarm's keys in NATS records and takes no Redis. A release that still names one is refused, by `helm upgrade` and by Argo CD: through `redis.*`, `hive.join.memberRedisUrl`, `hive.join.redisSecret`, `stateBusCutover.enabled`, an `AGENTIHOOKS_SWARM_STORE` other than `records`, or `REDIS_URL`, `AGENTIHOOKS_SWARM_REDIS_URL` or `AGENTIHOOKS_HIVE_REDIS_URL` in any environment list. The render cannot read Secrets, so take those names out of the Secrets that `envFromSecrets` and `secretEnv` load yourself. `helm upgrade` also refuses while the StatefulSet of the Redis an older chart started exists. Argo CD renders without reading the cluster and cannot see that StatefulSet, so do this before you sync.
 
 Move the keys with release 2.17.1581 first, the last one that carries the move command. The commands assume the release name `agentihooks-swarm` and that the old release already ran the bundled NATS.
 

@@ -80,7 +80,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- if $join.memberRedisUrl }}{{ $named = append $named "hive.join.memberRedisUrl" }}{{ end -}}
 {{- if ($join.redisSecret | default dict).name }}{{ $named = append $named "hive.join.redisSecret" }}{{ end -}}
 {{- if eq (toString (.Values.stateBusCutover | default dict).enabled) "true" }}{{ $named = append $named "stateBusCutover.enabled" }}{{ end -}}
-{{- $named = concat $named (regexFindAll "AGENTIHOOKS_(SWARM|HIVE)_REDIS_URL" $values -1) -}}
+{{- range regexFindAll "\"(AGENTIHOOKS_(SWARM|HIVE)_)?REDIS_URL\"" $values -1 }}{{ $named = append $named (trimAll "\"" .) }}{{ end -}}
 {{- range regexFindAll "\"AGENTIHOOKS_SWARM_STORE\":\"[^\"]+\"" $values -1 -}}
 {{- if not (hasSuffix ":\"records\"" .) }}{{ $named = append $named "AGENTIHOOKS_SWARM_STORE" }}{{ end -}}
 {{- end -}}

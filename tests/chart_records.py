@@ -31,6 +31,7 @@ NAMED: list[tuple[str, str, Any]] = [
     ("stateBusCutover.enabled", "stateBusCutover.enabled", True),
     (REDIS_URL, "secretEnv", [{"name": REDIS_URL, "secretName": "keys", "key": "url"}]),
     (HIVE_URL, "hub.env", {HIVE_URL: ADDRESS}),
+    ("REDIS_URL", "controller.secretEnv", [{"name": "REDIS_URL", "secretName": "keys", "key": "url"}]),
     (STORE, "controller.env", {STORE: "redis"}),
 ]
 REFUSAL = ("release 2.17.1581", "scripts.inbox.records_move", "docs/getting-started/kubernetes-quick-start.md")
