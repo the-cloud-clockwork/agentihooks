@@ -7,7 +7,7 @@ import json
 from functools import cache, partial
 from typing import Any
 
-from scripts.hive import admission
+from scripts.hive import admission, hive_names
 from scripts.swarm import claim_hold, freeze, release_wait, tick_activity
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import SLAVE, RedisStore
@@ -66,7 +66,9 @@ def hives_full(store: RedisStore) -> str:
     hives, refused = readable_hives(store)
     if refused or not hives or any(hive["room"] for hive in hives):
         return ""
-    return FULL.format(", ".join(f"hive {hive['id']} {admission.category(hive['refusal'])}" for hive in hives))
+    return FULL.format(
+        ", ".join(f"{hive_names.called(store.redis, hive)} {admission.category(hive['refusal'])}" for hive in hives)
+    )
 
 
 def _claimed(rows: dict[str, dict[str, Any]]) -> dict[str, dict[str, str]]:
