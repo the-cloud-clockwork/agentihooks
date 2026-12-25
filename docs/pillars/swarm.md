@@ -5580,6 +5580,12 @@ A loop over GitHub check status polls what the swarm already waits on. Run agent
 
 The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, a loop that only lists runs to find a run number and loop text a heredoc only writes to a file stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
 
+Two forms of a counted loop still run and leave one row in the swarm's gate log, kind `observe`, with the agent, its task and the wait to use instead. Gate `run-list-loop` stands for a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`; `gh workflow run` prints the link of the run it starts, so no loop has to look for it. Gate `quoted-check-loop` stands for a loop that repeats a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`. List the rows with:
+
+```bash
+jq -r 'select(.gate? == "run-list-loop" or .gate? == "quoted-check-loop") | [.gate, .agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+```
+
 ##### Full `gh run view` refusal
 
 The same guard refuses a `gh run view` that names none of `--json`, `--log`, `--log-failed`, `--job` (`-j`) or `--web` (`-w`). This rule covers every swarm agent, masters included, from a `Bash` or `Monitor` call, task or not:
