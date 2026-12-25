@@ -556,38 +556,18 @@ COUNTED_LOOPS = [
 ]
 
 
-@pytest.fixture
-def gate_log(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
-    """A worker with no declared wait and a gate log of its own."""
-    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
-    return worker
-
-
-@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize("command", COUNTED_LOOPS)
 @pytest.mark.parametrize("name", [NAME, "ci@abc123-0001"])
-def test_a_counted_loop_over_check_status_is_logged_with_the_wait_to_use_and_allowed(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
+def test_a_worker_cannot_repeat_a_check_read_in_a_counted_loop(
+    worker: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    _pre(capsys, _bash(command))
-    rows = [{key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")} for row in log.recent("rig")]
-    assert rows == [
-        {
-            "gate": "counted-check-loop",
-            "kind": "observe",
-            "agent": name,
-            "task": "t7",
-            "tool": "Bash",
-            "reason": "A loop over GitHub check status polls what the swarm already waits on. "
-            "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
-            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
-            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.",
-        }
-    ]
+    with pytest.raises(hook_manager.BlockAction, match="agentihooks swarm rig wait --on checks <pr url> or <run url>"):
+        _pre(capsys, _bash(command))
 
 
-@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize(
     "command",
     [
@@ -603,33 +583,37 @@ def test_a_counted_loop_over_check_status_is_logged_with_the_wait_to_use_and_all
         "echo done; gh run view 7 --json status; sleep 5\ndone",
     ],
 )
-def test_a_pass_over_several_runs_and_other_for_loops_leave_no_row(gate_log: Any, command: str) -> None:
+def test_a_worker_keeps_a_pass_over_several_runs_and_other_for_loops(worker: Any, command: str) -> None:
     nudge.check_github_watch(_bash(command))
-    assert log.recent("rig") == []
 
 
-@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize(
     ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
 )
-def test_a_counted_loop_of_the_master_or_outside_the_swarm_leaves_no_row(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str
+def test_the_master_and_sessions_outside_the_swarm_keep_a_counted_loop(
+    worker: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str
 ) -> None:
     monkeypatch.setenv(key, value)
     nudge.check_github_watch(_bash(COUNTED_LOOPS[0]))
-    assert log.recent("rig") == []
 
 
-@pytest.mark.feature("counted-check-loop-logged")
-def test_a_gate_log_that_cannot_be_written_never_stops_the_counted_loop(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.feature("counted-check-loop-refused")
+def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_the_loop_and_nothing_else(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def full(*args: Any) -> None:
-        raise OSError("disk full")
+    from scripts.feature_checks import counted_loops
+    from scripts.swarm import fresh_proof
 
-    monkeypatch.setattr(log, "append", full)
-    nudge.check_github_watch(_bash(COUNTED_LOOPS[0]))
-    assert "counted check loop not logged: disk full" in capsys.readouterr().err
+    def refuse(payload: dict[str, Any]) -> None:
+        raise hook_manager.BlockAction("refused")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001")
+    assert fresh_proof.CHECKS["counted-check-loop-refused"]() is True
+    monkeypatch.setattr(nudge, "check_github_watch", refuse)
+    assert counted_loops.refused() is False
+    monkeypatch.setattr(nudge, "check_github_watch", lambda payload: None)
+    assert counted_loops.refused() is False
 
 
 @pytest.mark.feature("waited-run-read-told")
