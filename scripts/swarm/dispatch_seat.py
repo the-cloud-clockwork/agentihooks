@@ -165,20 +165,31 @@ def open_triggers(slug: str, config, store, doc: dict, now_ms: int, sleeping: bo
     return triggers(doc, now_ms) + held + red_dev(store, slug, doc) + inbox_work(store, slug)
 
 
-def refusal(slug: str, config, store, doc: dict, now_ms: int) -> str:
-    sleeping = lifetime.sleeping(slug, store, {task["id"]: task for task in doc["tasks"]}, write=False)
-    found = open_triggers(slug, config, store, doc, now_ms, sleeping, write=False)
+def _asleep(slug: str, store: RedisStore, doc: dict[str, Any]) -> bool:
+    return lifetime.sleeping(slug, store, {task["id"]: task for task in doc["tasks"]}, write=False)
+
+
+def refusal(slug: str, config: Any, store: RedisStore, doc: dict[str, Any], now_ms: int) -> str:
+    found = open_triggers(slug, config, store, doc, now_ms, _asleep(slug, store, doc), write=False)
     return REFUSED.format(lines="\n".join(line(trigger) for trigger in found)) if found else ""
 
 
 def run(
-    slug: str, config: Any, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, sleeping: bool = False
+    slug: str,
+    config: Any,
+    store: RedisStore,
+    runtime: Any,
+    doc: dict[str, Any],
+    now_ms: int,
+    sleeping: bool | None = False,
 ) -> list[str]:
-    """Settle the seat on the open triggers. The seats are read after the reservation, which a child drops only once
-    its agent record is stored, so a pass never starts a second dispatcher beside a launch that just ended."""
+    """Settle the seat on the open triggers, asking whether the swarm sleeps when ``sleeping`` is None. The seats are
+    read after the reservation, which a child drops only once its agent record is stored, so a pass never starts a
+    second dispatcher beside a launch that just ended."""
     from scripts.swarm import seat_launch
 
-    found = open_triggers(slug, config, store, doc, now_ms, sleeping)
+    asleep = _asleep(slug, store, doc) if sleeping is None else sleeping
+    found = open_triggers(slug, config, store, doc, now_ms, asleep)
 
     def settle() -> list[str]:
         if seat_address(slug, SEAT) in seat_launch.reserved(store, slug):

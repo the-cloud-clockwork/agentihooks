@@ -174,6 +174,7 @@ def _seat_alarm(tick: Any, get: Get) -> Any:
 
 
 def _dispatch_seat(tick: Any, get: Get) -> Any:
+    """Run the dispatcher seat with the pass's sleeping answer, None when the sleeping step left none."""
     if tick.panic.state(get("store"), get("slug")) is not None:
         return []
     return tick.skip_refused(
@@ -184,7 +185,7 @@ def _dispatch_seat(tick: Any, get: Get) -> Any:
         get("runtime"),
         get("doc"),
         get("now_ms"),
-        get("sleeping"),
+        get("sleeping") if "sleeping" in get(BOX) else None,
     )
 
 
