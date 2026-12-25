@@ -100,6 +100,17 @@ def test_too_many_territory_areas_are_named():
     assert check(doc(task("a", territory=areas)), Limits(max_areas=3)) == []
 
 
+@pytest.mark.feature("plan-check-no-area-limit")
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_slice_with_nine_areas_passes(kind: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_PLAN_MAX_AREAS", "2")
+    lane = "ci" if kind == "ci" else "eng"
+    wide = task("a", kind=kind, lane=lane, territory=[f"area{n}" for n in range(9)])
+
+    assert not thin_task.build_ready(wide)
+    assert check(doc(wide), Limits.from_env(os.environ)) == []
+
+
 def test_a_dependency_on_an_unfinished_other_phase_is_named():
     phases = [PHASE, {"id": "p0", "title": "Before", "done": False}]
     elsewhere = {"id": "z", "phase": "p0", "state": "open"}
