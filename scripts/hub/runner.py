@@ -317,7 +317,7 @@ class HubRunner:
         given back before the round and not asked for during another, in which that hub takes it; one it did not take
         is taken back and left again only LEAVE_AGAIN_MS later."""
         other = self._elsewhere()
-        if not other:
+        if other is not None:
             return False
         now, left = self._clock(), self._left_ms.get(name)
         if left is not None and now - left < LEAVE_AGAIN_MS:
