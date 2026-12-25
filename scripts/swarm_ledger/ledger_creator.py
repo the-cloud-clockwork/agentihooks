@@ -1,7 +1,7 @@
 """Who may create a ledger or a swarm.
 
 In the shared ledger folder only a master seat or the operator creates one, and only for at least three tasks unless
-the operator asked. Any other folder takes any port, as the server allows; a swarm there needs its own Redis. No swarm
+the operator asked. Any other folder takes any port, as the server allows; a swarm there needs its own store. No swarm
 session, a master included, creates in another folder while its ledgers land in the shared database.
 """
 
@@ -18,7 +18,10 @@ DATABASE = (
     "LEDGER_DIR names a scratch folder but AGENTIHOOKS_SWARM_DATABASE_URL names the shared database, where the ledger "
     "would land; unset LEDGER_DIR for the shared store, or set AGENTIHOOKS_SWARM_DATABASE_URL to empty for a scratch one"
 )
-REDIS = "a swarm on a scratch ledger folder needs its own Redis: set AGENTIHOOKS_SWARM_REDIS_URL to a proof Redis"
+REDIS = (
+    "a swarm on a scratch ledger folder needs its own store: create it in a stack with agentihooks swarm init, or set "
+    "AGENTIHOOKS_SWARM_REDIS_URL to a proof Redis"
+)
 FLOOR = (
     "a ledger or swarm in the shared ledger folder needs at least {need} tasks and this one has {have}; pass "
     "--operator-asked with the operator's words asking for it"
@@ -59,14 +62,16 @@ def creator_refusal(environ: Mapping[str, str]) -> str:
     return DATABASE if environ.get("AGENTIHOOKS_SWARM") and postgres.url(environ) else ""
 
 
-def swarm_refusal(environ) -> str:
-    """Why this session may not create a swarm here: a proof swarm also needs its own Redis."""
+def swarm_refusal(environ: Mapping[str, str]) -> str:
+    """Why this session may not create a swarm here: a proof swarm also needs a store of its own, which a stack that
+    creates its own store has."""
+    from scripts.events.config import creates_store
     from scripts.swarm_ledger import ports
 
     DEFAULT_URL = ports.swarm().store.DEFAULT_URL
 
     refused = creator_refusal(environ)
-    if refused or shared(environ):
+    if refused or shared(environ) or creates_store(environ):
         return refused
     return REDIS if environ.get("AGENTIHOOKS_SWARM_REDIS_URL", "") in ("", DEFAULT_URL) else ""
 

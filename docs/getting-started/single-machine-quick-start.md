@@ -7,7 +7,7 @@ permalink: /docs/getting-started/single-machine-quick-start/
 
 # Single Machine Quick Start
 
-Run a whole swarm on one machine: Redis, a NATS server with JetStream, the ledger and the controller in Docker Compose, with this machine as the hive that runs the agents. The [Docker Compose quick start](compose-quick-start.md) describes every option of the stack; this page is the shortest path from an empty machine to a started swarm.
+Run a whole swarm on one machine: a NATS server with JetStream, the ledger and the controller in Docker Compose, with this machine as the hive that runs the agents. The [Docker Compose quick start](compose-quick-start.md) describes every option of the stack; this page is the shortest path from an empty machine to a started swarm.
 
 ## Prerequisites
 
@@ -36,9 +36,9 @@ agentihooks swarm init my-swarm --plan ~/plans/my-plan.md --repo ~/dev/my-repo \
   --operator-asked "start a swarm for my plan"
 ```
 
-The command checks Docker, writes the stack files under `~/.agentihooks/swarm-stack`, starts `redis`, `nats`, `swarm` and `controller`, waits until all four are healthy and creates the swarm `my-swarm` and its ledger, paused. NATS runs with JetStream on the `nats-data` volume and is reachable only inside the stack. Running the command again is safe: it keeps the password, the ports and the data.
+The command checks Docker, writes the stack files under `~/.agentihooks/swarm-stack`, starts `nats`, `swarm`, `api`, `front` and `controller`, waits until they are healthy and creates the swarm `my-swarm` and its ledger, paused. NATS keeps the swarm's keys on the `nats-data` volume and is published on this machine only, behind a generated login. Running the command again is safe: it keeps the password, the ports and the data.
 
-Point this shell at the stack. `client.env` holds the Redis and ledger addresses with their credential, so source it and never paste it:
+Point this shell at the stack. `client.env` holds the NATS and ledger addresses with their credential, so source it and never paste it:
 
 ```bash
 set -a
@@ -65,7 +65,7 @@ curl -fsS "http://127.0.0.1:$(sed -n 's/^SWARM_PORT=//p' "$HOME/.agentihooks/swa
 agentihooks hive list
 ```
 
-All four services show `healthy`, the ledger answers its health route and `hive list` shows this machine `live`. Open the ledger page that `swarm init` printed, then start the swarm when you want agents to run:
+Every service shows `healthy`, the ledger answers its health route and `hive list` shows this machine `live`. Open the ledger page that `swarm init` printed, then start the swarm when you want agents to run:
 
 ```bash
 agentihooks swarm my-swarm start
@@ -77,7 +77,8 @@ agentihooks swarm my-swarm status
 | Symptom | Fix |
 |---|---|
 | `Swarm stack not ready: the Docker Compose plugin is missing` | Install Docker Compose v2; `docker compose version` must answer |
-| `Swarm stack not ready: redis is <state>` or a port in use | Set `SWARM_REDIS_PORT` or `SWARM_PORT` in `~/.agentihooks/swarm-stack/.env` to a free port, keep the password, run `swarm init` again |
+| `Swarm stack not ready: nats is <state>` or a port in use | Set `SWARM_NATS_PORT` or `SWARM_PORT` in `~/.agentihooks/swarm-stack/.env` to a free port, run `swarm init` again |
+| `this stack keeps its keys in Redis` | The stack is from an older release; [move its keys](compose-quick-start.md#move-an-older-stack-off-its-redis) first |
 | `nats` is not healthy | `docker compose --project-name agentihooks-swarm --project-directory ~/.agentihooks/swarm-stack logs nats`; JetStream needs the `nats-data` volume writable |
 | `hive list` shows the machine `stale` or not at all | `systemctl --user status agentihooks-hive`; run `agentihooks hive install` again after sourcing `client.env` |
 | `Swarm not created:` | The name must be one or two lowercase words ending in `swarm`; the stack stays up and the next run reuses it |
