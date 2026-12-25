@@ -370,6 +370,7 @@ def test_inbox_lists_one_page_of_the_ordered_listing(
     assert [line.split("\t")[0] for line in capsys.readouterr().out.splitlines()] == ids[window]
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 def test_unread_lists_only_the_items_the_reader_has_not_taken(
     store: InboxStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

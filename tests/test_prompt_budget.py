@@ -441,6 +441,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     ]
 
 
+@pytest.mark.feature("inbox-backlog-one-list")
 @pytest.mark.parametrize(
     "prompt, skipped",
     [
