@@ -1345,6 +1345,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
     "weaken-ruling-verdict": coverage_ruling_check.weaken_ruling_verdict,
     "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
+    "herdr-pane-own-login": herdr_resume_check.herdr_pane_own_login,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
     "seat-cron-slot-kept": seat_cron_slot.kept,
     "seat-timer-moves": seat_timer_moves.moved,
