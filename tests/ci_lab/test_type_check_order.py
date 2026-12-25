@@ -19,7 +19,6 @@ from tests.ci_lab.test_scheduler import lab as lab
 
 SCAN = "semgrep/scan/own-rules-hold-on-their-fixtures-and-the-code"
 PULL = int(Priority.PULL_REQUEST)
-pytestmark = pytest.mark.feature("lab-type-check-leases-ahead")
 
 
 def names(*wanted: tuple[str, str]) -> list[str]:
@@ -37,6 +36,7 @@ def skip_places(jobs: queue.Queue, places: int) -> None:
     jobs.client.set(key, int(jobs.client.get(key)) + places)
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_branch_type_check_leases_before_the_semgrep_units_earlier_branches_wait_for(jobs: queue.Queue) -> None:
     ask(jobs, "first", TYPE_GATE, SCAN)
     ask(jobs, "second", SCAN)
@@ -47,6 +47,7 @@ def test_a_branch_type_check_leases_before_the_semgrep_units_earlier_branches_wa
     )
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_worker_whose_memory_holds_one_heavy_unit_takes_the_type_check_first(jobs: queue.Queue) -> None:
     ask(jobs, "first", SCAN)
     ask(jobs, "second", TYPE_GATE)
@@ -59,6 +60,7 @@ def test_a_worker_whose_memory_holds_one_heavy_unit_takes_the_type_check_first(j
     assert room - sum(grant.memory_bytes for grant in grants) < GIB
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_unit_that_waited_the_whole_lead_is_passed_by_no_later_type_check(jobs: queue.Queue) -> None:
     ask(jobs, "old", SCAN)
     skip_places(jobs, queue.LEAD - 2)
@@ -70,6 +72,7 @@ def test_a_unit_that_waited_the_whole_lead_is_passed_by_no_later_type_check(jobs
     assert jobs.pending() == names(("last", TYPE_GATE), ("old", SCAN), ("late", TYPE_GATE), ("young", SCAN))
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 @pytest.mark.parametrize("rank", [rank for rank in range(queue.RANKS + 1) if rank != PULL])
 def test_a_type_check_of_another_class_keeps_its_place(jobs: queue.Queue, rank: int) -> None:
     ask(jobs, "first", SCAN, rank=rank)
@@ -78,6 +81,7 @@ def test_a_type_check_of_another_class_keeps_its_place(jobs: queue.Queue, rank: 
     assert jobs.pending() == names(("first", SCAN), ("second", TYPE_GATE))
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_reaped_type_check_leases_next_and_a_retried_one_keeps_its_lead(jobs: queue.Queue) -> None:
     [lost, again] = [*ask(jobs, "lost", TYPE_GATE), *ask(jobs, "again", TYPE_GATE)]
     ask(jobs, "other", SCAN)
@@ -90,6 +94,7 @@ def test_a_reaped_type_check_leases_next_and_a_retried_one_keeps_its_lead(jobs: 
     assert jobs.pending() == [lost, again, *names(("other", SCAN))]
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_dev_push_type_check_a_branch_asks_for_takes_the_lead(jobs: queue.Queue) -> None:
     ask(jobs, "push", TYPE_GATE, rank=int(Priority.PROMOTION))
     ask(jobs, "branch", SCAN)
@@ -99,6 +104,7 @@ def test_a_dev_push_type_check_a_branch_asks_for_takes_the_lead(jobs: queue.Queu
     assert jobs.pending() == names(("push", TYPE_GATE), ("branch", SCAN))
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_the_units_of_a_release_gate_lease_before_every_branch_type_check(jobs: queue.Queue) -> None:
     ask(jobs, "branch", TYPE_GATE, SCAN)
     ask(jobs, "release", TYPE_GATE, SCAN, release=True)
@@ -115,6 +121,7 @@ def test_the_units_of_a_release_gate_lease_before_every_branch_type_check(jobs: 
     )
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_unit_a_branch_waits_for_moves_ahead_when_a_release_gate_asks_for_it(jobs: queue.Queue) -> None:
     ask(jobs, "branch", TYPE_GATE)
     ask(jobs, "head", TYPE_GATE, SCAN)
@@ -129,6 +136,7 @@ def test_a_unit_a_branch_waits_for_moves_ahead_when_a_release_gate_asks_for_it(j
     assert [jobs.client.zscore(f"{queue.PREFIX}pending", job) for job in moved] == placed
 
 
+@pytest.mark.feature("lab-type-check-leases-ahead")
 def test_the_scheduler_puts_a_gate_head_before_a_waiting_branch(lab: Callable[..., Run]) -> None:
     def units(head: str) -> tuple[Unit, Unit]:
         return Unit("static", f"{head[:1]}-types", (TYPE_GATE,)), Unit("static", f"{head[:1]}-scan", (SCAN,))
