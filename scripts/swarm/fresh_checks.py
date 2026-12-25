@@ -1912,6 +1912,44 @@ def prepush_untested_module() -> bool:
     return refused == 1 and f"::error::{lost}: " in found and f"::error::{reached}: " not in found
 
 
+def prepush_map_entries() -> bool:
+    """Whether the prepush check of a clone that names no release refuses an added operator entry without the operator's
+    words, by name, and passes a sound entry."""
+    import sys
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from tempfile import TemporaryDirectory
+
+    from scripts import ci_prepush, feature_map
+
+    def verdict(origin: str) -> str:
+        node = "tests/test_probe.py::test_probe"
+        entry = {"id": "probe", "origin": origin, "behaviour": "It works.", "seam": "probe", "tests": [node]}
+        marked = '@pytest.mark.feature("probe")\ndef test_probe():\n    assert True\n'
+        held = {"scripts/feature_map.py": "", "feature-map.json": '{"features": []}'}
+        pushed = {"feature-map.json": json.dumps({"features": [entry]}), "tests/test_probe.py": marked}
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / "repo"
+            for branch, files in (("base", held), ("new", pushed)):
+                for name, text in files.items():
+                    (root / name).parent.mkdir(parents=True, exist_ok=True)
+                    (root / name).write_text(text)
+                for words in ("init -q", f"checkout -q -b {branch}", "add .", "commit -qm probe"):
+                    command = ["git", *_probe_git(), "-C", str(root), *words.split()]
+                    subprocess.run(command, check=True, capture_output=True, timeout=30)
+            step = dict(ci_prepush.plan(root, "base", Path(folder))).get("changed feature entries")
+            if step is None:
+                return "no step"
+            with patch.object(sys, "argv", step[2:]), redirect_stdout(StringIO()):
+                try:
+                    feature_map.main()
+                except ValueError as refusal:
+                    return str(refusal)
+        return ""
+
+    return verdict("inventory") == "" and verdict("operator") == "probe: requires operator_words"
+
+
 def prepush_type_proof() -> bool:
     """Whether the prepush check lets a Python push go with one warning that names the command when GitHub holds no type
     proof of its tree, and with none when it holds a green one."""
