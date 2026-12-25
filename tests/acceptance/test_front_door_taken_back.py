@@ -2,17 +2,28 @@
 its slave and relays onto a task, until his handoff word, a seated successor or another ending takes the seat."""
 
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from scripts.handoff import transfers
 from scripts.inbox import cli as inbox_cli
 from scripts.inbox import exits
 from scripts.inbox.store import InboxError, InboxStore
-from scripts.swarm import fresh_proof, idle, master_move, master_retire, master_stall, operator_grace, tick_master
+from scripts.swarm import (
+    fresh_proof,
+    idle,
+    master_move,
+    master_retire,
+    master_stall,
+    operator_grace,
+    reboot,
+    resume,
+    tick_master,
+)
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import master_fence, masters
 from tests.acceptance.test_master_seat_words import GOES, SLUG, STAYS, Normal
@@ -198,8 +209,59 @@ def _suspect(front: Front, _patch: pytest.MonkeyPatch) -> None:
     assert tick_master._finish_dead(front.store, SLUG, front.runtime, front.now_ms)
 
 
+def _waiter(front: Front, agent: AgentRecord) -> AgentRecord:
+    """Another agent on the seat of ``agent``, which holds it and waits for a restore decision."""
+    name: str = front.store.next_name(SLUG, agent.lane, 1)
+    waiter = AgentRecord(name, agent.lane, agent.task, seat=agent.seat, state=resume.AWAITING)
+    front.store.put_agent(SLUG, waiter)
+    front.store.seats.occupy(agent.seat, name, front.now_ms)
+    return waiter
+
+
+def _attempted(front: Front, agent: AgentRecord) -> None:
+    context = resume.RestoreContext(front.runtime, front.now_ms, None)
+    assert resume._attempt(front.store, SLUG, agent, "/repo", context, {"id": "tr-1"}).outcome == resume.REFUSED
+
+
+def _restored_second(front: Front, _patch: pytest.MonkeyPatch) -> None:
+    waiter = _waiter(front, front.master)
+    _attempted(front, front.master)
+    operator_grace.end(front.store, SLUG, waiter)
+
+
+def _rebooted_second(front: Front, _patch: pytest.MonkeyPatch) -> None:
+    waiter = _waiter(front, front.master)
+    ledger = SimpleNamespace(notify=lambda *_: None)
+    assert "was not left waiting" in reboot._await_decision(SLUG, front.store, ledger, front.master, front.now_ms)
+    operator_grace.end(front.store, SLUG, waiter)
+
+
+def _started_fresh(front: Front, _patch: pytest.MonkeyPatch) -> None:
+    front.store.put_agent(SLUG, replace(front.master, state=resume.AWAITING))
+    moved = transfers.record(front.store, SLUG, front.master, "restore", "", front.now_ms)
+    row = resume.Outcome(front.name, MASTER, MASTER, resume.AWAITING, "", at=front.now_ms, transfer=moved["id"])
+    front.store.put_restored(SLUG, [asdict(row)])
+    resume.decide(front.store, SLUG, front.name, "fresh", front.runtime, front.now_ms, None)
+
+
 @pytest.mark.feature("front-door-taken-back")
-@pytest.mark.parametrize("ended", [_recycled, _moved, _superseded, _suspect])
+def test_an_engineer_refused_beside_a_waiting_one_ends_without_touching_handoff_marks(
+    front: Front, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = front.seat("eng", "t1", f"eng-1@{SLUG}")
+    engineer = next(agent for agent in front.store.agents(SLUG) if agent.name == name)
+    _waiter(front, engineer)
+    deleted: list[str] = []
+    monkeypatch.setattr(front.store.redis, "delete", lambda *keys: deleted.extend(keys))
+    _attempted(front, engineer)
+    assert next(agent for agent in front.store.agents(SLUG) if agent.name == name).state == "finished"
+    assert [key for key in deleted if "operator-grace" in key] == []
+
+
+@pytest.mark.feature("front-door-taken-back")
+@pytest.mark.parametrize(
+    "ended", [_recycled, _moved, _superseded, _suspect, _restored_second, _rebooted_second, _started_fresh]
+)
 def test_an_older_keep_going_never_brings_back_a_master_ended_for_another_reason(
     front: Front, monkeypatch: pytest.MonkeyPatch, ended: Callable[[Front, pytest.MonkeyPatch], None]
 ) -> None:

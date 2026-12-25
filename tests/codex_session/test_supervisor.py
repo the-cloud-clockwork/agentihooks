@@ -865,6 +865,24 @@ def test_failed_process_stop_still_removes_execution_folder(store, server, clock
     assert not store.redis.hgetall(store.key(SLUG, ENDPOINTS))
 
 
+def test_a_failed_launch_of_a_master_leaves_no_record_and_keeps_its_held_handoff_for_a_restore(
+    store: Any, server: Any, clock: Any, root: Path, tmp_path: Path
+) -> None:
+    from scripts.swarm import operator_grace
+    from scripts.swarm.store import MASTER
+
+    server.answers = False
+    spec = launch_spec(store, server, tmp_path)
+    name = store.next_name(SLUG, MASTER)
+    spec = replace(spec, agent=replace(spec.agent, name=name, lane=MASTER, task=MASTER, seat=f"{MASTER}@{SLUG}"))
+    mark = store.key(SLUG, operator_grace.HANDED, name)
+    store.redis.set(mark, 5)
+    failed(store, server, clock, root, spec, "startup_timeout")
+    assert store.agents(SLUG) == []
+    assert operator_grace.seats(store, SLUG, {name}, 1_000) == {}
+    assert store.redis.get(mark) == "5"
+
+
 @pytest.mark.parametrize("stage", ["endpoint", "reservation"])
 def test_failure_before_transport_reservation_ends_admitted_execution(
     store, server, clock, root, tmp_path, monkeypatch, stage
