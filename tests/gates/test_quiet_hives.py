@@ -79,6 +79,7 @@ def flag_file(rig: SimpleNamespace, name: str = ME) -> Path:
     return Path.home() / ".agentihooks" / "swarm" / SLUG / "gates" / "quiet" / name
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_flag_the_controller_raised_refuses_the_agent_on_its_hive_until_it_reports(rig: SimpleNamespace) -> None:
     assert rig.tick() == [RAISED]
     rig.beat()
@@ -93,6 +94,7 @@ def test_a_flag_the_controller_raised_refuses_the_agent_on_its_hive_until_it_rep
     assert rig.tick(NOW + MIN) == []
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_the_shipped_gate_records_the_call_it_would_refuse_and_lets_it_through(rig: SimpleNamespace) -> None:
     rig.gates = {}
     rig.tick()
@@ -103,12 +105,14 @@ def test_the_shipped_gate_records_the_call_it_would_refuse_and_lets_it_through(r
     assert row["reason"].startswith("quiet for 40 minutes on task t1")
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_rewritten_copy_of_the_progress_file_never_hides_a_quiet_agent(rig: SimpleNamespace) -> None:
     rig.wrote(NOW - 35 * MIN)
     rig.beat()
     assert rig.tick() == [RAISED.replace("40", "35")]
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_progress_line_on_the_hive_counts_and_clears_the_flag(rig: SimpleNamespace) -> None:
     rig.tick()
     rig.beat()
@@ -119,6 +123,7 @@ def test_a_progress_line_on_the_hive_counts_and_clears_the_flag(rig: SimpleNames
     assert not flag_file(rig).exists()
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_copy_no_beat_renews_refuses_nothing(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     rig.tick()
     rig.beat()
@@ -129,6 +134,7 @@ def test_a_copy_no_beat_renews_refuses_nothing(rig: SimpleNamespace, monkeypatch
     assert rig.call() == 0
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_declared_wait_is_never_flagged_on_a_hive(rig: SimpleNamespace) -> None:
     on = {"kind": "task", "target": "t2"}
     rig.acting = HIVE
@@ -138,6 +144,7 @@ def test_a_declared_wait_is_never_flagged_on_a_hive(rig: SimpleNamespace) -> Non
     assert rig.call() == 0
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_later_reviewer_of_the_task_never_takes_the_flag_from_its_holder(rig: SimpleNamespace) -> None:
     rig.listed.append(AgentRecord(READER, "review", "t1", execution_id="run-2", hive=HIVE, started_at=NOW))
     rig.tick()
@@ -146,6 +153,7 @@ def test_a_later_reviewer_of_the_task_never_takes_the_flag_from_its_holder(rig: 
     assert not flag_file(rig, READER).exists()
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 @pytest.mark.parametrize("change", [{"hive": "hive-b"}, {"state": "finished"}])
 def test_a_hive_takes_only_the_flags_of_the_live_agents_it_runs(rig: SimpleNamespace, change: dict[str, str]) -> None:
     rig.tick()
@@ -154,6 +162,7 @@ def test_a_hive_takes_only_the_flags_of_the_live_agents_it_runs(rig: SimpleNames
     assert not flag_file(rig).exists()
 
 
+@pytest.mark.feature("quiet-flag-reaches-hives")
 def test_a_flag_that_cannot_be_written_never_ends_the_beat(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
