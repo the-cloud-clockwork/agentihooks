@@ -28,7 +28,7 @@ from scripts.hive import (
 from scripts.hive.bundle_origin import SETTINGS_PATH
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 STATE_FILE = "hive-create.json"
 WORKSTATION_RECORD = "k8s/agentihooks-swarm-workstation-hive"
@@ -54,7 +54,7 @@ def report(line: str, clock: Callable[[], float] = time.time) -> None:
 
 
 def _no_signer() -> "nats_grant.Signer | None":
-    """Name no NATS signer, so a resumed create revokes only the Redis side of a saved member."""
+    """Name no NATS signer, so a resumed create ends a saved member in the swarm's records only."""
     return None
 
 
@@ -81,11 +81,10 @@ class Options:
 
 @dataclass
 class Tools:
-    redis: "Redis"
+    redis: "StoreClient"
     bao: openbao_kv.OpenBao
     environ: Mapping[str, str]
     local_id: str
-    local_redis_url: str
     ledger_ca: str | None = None
     run: create_github.Run = subprocess.run
     clock: Callable[[], float] = time.time
@@ -181,7 +180,7 @@ def _reclaimed(tools: Tools, options: Options, saved: dict[str, Any]) -> dict[st
 
 
 def _reserve(tools: Tools, name: str, token: str) -> bool:
-    """Reserve a hive name for this run in Redis, true when it is now this run's."""
+    """Reserve a hive name for this run in the store, true when it is now this run's."""
     redis: Any = tools.redis
     key = f"{RESERVED}:{name}"
     return bool(redis.set(key, token, nx=True, ex=RESERVE_S)) or redis.get(key) == token
@@ -310,7 +309,7 @@ def _invite(tools: Tools, options: Options) -> str:
             swarms=listing.swarms,
             minted=saved,
         )
-        done = invite.invite(tools.redis, tools.bao, request, tools.local_redis_url)
+        done = invite.invite(tools.redis, tools.bao, request)
         member = _member(tools)[invite.HIVE_ID]
     return f"{done}; {_listed(tools, options, listing, member)}"
 

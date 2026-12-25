@@ -41,7 +41,7 @@ def redis() -> Any:
 @pytest.fixture(autouse=True)
 def every_user_known(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fake Redis has one user and no rights for reading alone; test_write_stop_nats.py moves on a real one."""
-    from scripts.hive import write_stop
+    from scripts.inbox import write_stop
 
     monkeypatch.setattr(write_stop, "unknown", lambda redis: [])
 

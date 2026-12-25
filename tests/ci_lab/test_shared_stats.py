@@ -351,3 +351,23 @@ def test_the_lease_api_signs_record_urls_only_for_the_holder_of_a_mutation_unit(
     [other] = client.lease("w", 64, frozenset(), 0, MEMORY, MEMORY)
     with pytest.raises(OSError, match="400"):
         client.record_urls(other.job, other.token, "get", [NAME])
+
+
+@pytest.mark.feature("lab-stats-shared-between-workers")
+@pytest.mark.parametrize("fault", ["", "nothing fetched", "nothing stored", "broken object taken"])
+def test_the_registered_check_fails_once_the_workers_do_not_share(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.feature_checks import lab_shared_stats
+    from scripts.swarm import fresh_proof
+
+    if fault == "nothing fetched":
+        monkeypatch.setattr(shared_stats.Shared, "fetch", lambda shared, job, token, folder, wanted: list(wanted))
+    if fault == "nothing stored":
+        monkeypatch.setattr(shared_stats.Shared, "publish", lambda *_: None)
+    if fault == "broken object taken":
+        monkeypatch.setattr(shared_stats, "UNREADABLE", ())
+    try:
+        passed = lab_shared_stats.taken()
+    except OSError:
+        passed = False
+    assert passed is not bool(fault)
+    assert fresh_proof.CHECKS["lab-shared-stats"] is lab_shared_stats.taken

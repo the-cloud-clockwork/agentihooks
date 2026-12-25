@@ -8,7 +8,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 FOLLOWS = {
     "scripts/feature_checks/swarm_without_redis.py": "wrapped by StoreClient, over an address where no Redis is",
-    "scripts/hive/daemon.py": "wrapped by store.following",
     "scripts/swarm/hook_redis.py": "wrapped by hook_records.follow",
     "scripts/swarm/store.py": "wrapped by store.following",
     "scripts/swarm_v2/herdr/publications.py": "wrapped by store.following",

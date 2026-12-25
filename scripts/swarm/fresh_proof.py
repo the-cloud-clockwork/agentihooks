@@ -38,6 +38,7 @@ from scripts.feature_checks import (
     gate_head_base,
     gate_stored_first,
     google_secret_skipped,
+    held_comment_author,
     hive_compare_refusal,
     hive_fix_close,
     hive_pod_order,
@@ -51,6 +52,7 @@ from scripts.feature_checks import (
     lab_event_kept,
     lab_flake_feed,
     lab_report_reads,
+    lab_shared_stats,
     landings_lift_hold,
     late_look_up,
     ledger_light_imports,
@@ -673,7 +675,7 @@ def _hive_request_names_pod() -> bool:
 
     from scripts.hive import auth, cli, join, registry
 
-    grant = {"id": "probe", "redis_url": "redis://probe/0"}
+    grant = {"id": "probe", "redis_url": ""}
 
     def posted(switch: str) -> list[Any]:
         with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:
@@ -1062,6 +1064,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-request-names-pod": _hive_request_names_pod,
     "hive-start-keeps-drain": hive_start_keeps_drain.holds,
     "hive-start-listed-swarm": hive_start_listed.holds,
+    "held-comment-author": held_comment_author.signed,
     "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
@@ -1091,6 +1094,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
+    "lab-shared-stats": lab_shared_stats.taken,
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,

@@ -15,7 +15,7 @@ from scripts.hive import parts, pod_identity, registry
 from scripts.swarm import host_budget
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 # Two heartbeats of the hive daemon; kept here so readers skip the daemon's imports.
 STALE_MS = 30_000
@@ -154,13 +154,13 @@ def _limit(path: Path) -> list[str] | None:
     return None if fields[0] == "max" else fields
 
 
-def publish(redis: "Redis", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
+def publish(redis: "StoreClient", hive: str, now_ms: int, proc: Path = Path("/proc")) -> None:
     measured = measure(now_ms, proc, earlier(redis, hive, now_ms))
     if measured is not None:
         redis.set(key(hive), json.dumps(shared(redis, hive, measured, now_ms, keep=True)), px=STALE_MS)
 
 
-def shared(redis: "Redis", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
+def shared(redis: "StoreClient", hive: str, measured: parts.Part, now_ms: int, keep: bool = False) -> parts.Part:
     """This pod's reading with those of the hive's other live pods added; with ``keep`` it becomes this pod's part."""
 
     def join(found: Mapping[str, parts.Part | None]) -> parts.Part:
@@ -191,25 +191,25 @@ def _fresh(measured: parts.Part, now_ms: int) -> bool:
     return now_ms - measured["measured_at"] <= STALE_MS
 
 
-def earlier(redis: "Redis", hive: str, now_ms: int) -> dict[str, Any] | None:
+def earlier(redis: "StoreClient", hive: str, now_ms: int) -> dict[str, Any] | None:
     """The reading the next one is measured against: this pod's own, since its sibling counts other CPU time, and the
     hive's for a process that is none of its pods."""
     pod = _pod_name(redis, hive)
     return of_pod(redis, hive, pod, now_ms) if pod else read(redis, hive, now_ms)
 
 
-def _pod_name(redis: "Redis", hive: str) -> str:
+def _pod_name(redis: "StoreClient", hive: str) -> str:
     """This process's pod while the hive lists it; empty for the controller and while the switch is off."""
     pod = pod_identity.name()
     return pod if pod and pod in (registry.show(redis, hive) or {}).get("members", {}) else ""
 
 
-def of_pod(redis: "Redis", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
+def of_pod(redis: "StoreClient", hive: str, pod: str, now_ms: int) -> dict[str, Any] | None:
     measured = parts.read(redis, key(hive), pod)
     return measured if measured and _fresh(measured, now_ms) else None
 
 
-def read(redis: "Redis", hive: str, now_ms: int) -> dict | None:
+def read(redis: "StoreClient", hive: str, now_ms: int) -> dict | None:
     raw = redis.get(key(hive))
     if raw is None:
         return None

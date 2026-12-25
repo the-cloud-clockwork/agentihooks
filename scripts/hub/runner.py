@@ -30,7 +30,7 @@ from scripts.swarm_ledger import ledger_link, storage
 from scripts.swarm_ledger.repository import host_entries, postgres
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 VERSIONS = "hub-versions"
 IDLE_S = 5.0
@@ -379,14 +379,14 @@ def _run(hub: HubRunner, once: bool) -> int:
             outage.ended()
 
 
-def _issued_credential(holder: str) -> tuple["Redis", str] | None:
+def _issued_credential(holder: str) -> tuple["StoreClient", str] | None:
     if not ledger_link.remote():
         return None
     redis = store.redis_client()
     return redis, auth.issue_service(redis, f"hub-{holder}")
 
 
-def _renew_forever(redis: "Redis", credential: str) -> None:
+def _renew_forever(redis: "StoreClient", credential: str) -> None:
     while True:
         try:
             scheduled_wait(KEEP_S)
@@ -401,7 +401,7 @@ def _renew_forever(redis: "Redis", credential: str) -> None:
             traceback.print_exc()
 
 
-def _renewal(redis: "Redis", credential: str) -> threading.Thread:
+def _renewal(redis: "StoreClient", credential: str) -> threading.Thread:
     thread = threading.Thread(target=_renew_forever, args=(redis, credential), daemon=True)
     thread.start()
     return thread

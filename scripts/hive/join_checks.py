@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING, Any, Callable
 from hooks.secrets import redact
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import RedisStore
 
 MESSAGE_LIMIT = 200
@@ -96,7 +95,7 @@ def git_identity_ready() -> bool:
     return all(_output(["git", "config", "--global", f"user.{field}"]) for field in ("name", "email"))
 
 
-def headed(redis: "Redis", hive: str) -> bool:
+def headed(redis: "StoreClient", hive: str) -> bool:
     """The hive hosts an operator interface, so it takes workstation tasks and runs the workstation's tools."""
     from scripts.hive import registry
 
@@ -147,7 +146,7 @@ def _verdict(redis, store, slug, execution):
         redis.hdel(key, field)
 
 
-def redis_checks(redis: "Redis", slug: str, execution: str) -> dict[str, Any]:
+def redis_checks(redis: "StoreClient", slug: str, execution: str) -> dict[str, Any]:
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
@@ -164,7 +163,7 @@ def redis_checks(redis: "Redis", slug: str, execution: str) -> dict[str, Any]:
     return {**passed, "errors": errors} if errors else passed
 
 
-def cheap(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+def cheap(redis: "StoreClient", report: dict[str, Any]) -> dict[str, Any]:
     from scripts.master_claude_login import rendered_chain, rendered_overlays
 
     context = report["context"]
@@ -196,7 +195,7 @@ def ledger_checks(report: dict[str, Any]) -> dict[str, Any]:
     return {**passed, "errors": errors} if errors else passed
 
 
-def startup(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+def startup(redis: "StoreClient", report: dict[str, Any]) -> dict[str, Any]:
     local, ledger = cheap(redis, report), ledger_checks(report)
     checks = {**local, **ledger, "github": github_ready(), **headed_checks(report)}
     errors = {**local.get("errors", {}), **ledger.get("errors", {})}

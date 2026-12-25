@@ -34,7 +34,7 @@ def _serve(httpd):
 @pytest.fixture
 def hive(admin, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 0.5)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     port = _serve(httpd)
     yield port
     httpd.shutdown()
@@ -59,7 +59,7 @@ UNKNOWN = {"error": "the ledger credential belongs to no hive member"}
 
 
 def test_the_endpoint_answers_200_with_the_grant_and_403_for_an_unknown_credential(admin, hive):
-    member = auth.mint(admin, "laptop", PUBLIC)
+    member = auth.mint(admin, "laptop")
 
     status, grant = _post(hive, json.dumps({"ledger_credential": member["ledger_credential"]}).encode())
 
@@ -68,22 +68,22 @@ def test_the_endpoint_answers_200_with_the_grant_and_403_for_an_unknown_credenti
     assert _post(hive, json.dumps({"ledger_credential": "unknown"}).encode()) == (403, UNKNOWN)
 
 
-def test_a_redis_refusal_answers_a_fixed_reply_and_logs_the_redis_text(admin, hive, monkeypatch, capsys):
-    from redis.exceptions import ResponseError
+def test_a_store_refusal_answers_a_fixed_reply_and_logs_the_stores_text(admin, hive, monkeypatch, capsys):
+    from scripts.storage.errors import StoreRefused
 
-    member = auth.mint(admin, "laptop", PUBLIC)
+    member = auth.mint(admin, "laptop")
 
     def refuse(*args, **kwargs):
-        raise ResponseError("ERR planted ACL SETUSER detail")
+        raise StoreRefused("ERR planted detail")
 
-    monkeypatch.setattr(admin, "acl_setuser", refuse)
+    monkeypatch.setattr(auth.hive_state, "indexed", refuse)
 
     status, body = _post(hive, json.dumps({"ledger_credential": member["ledger_credential"]}).encode())
 
-    assert (status, body) == (403, {"error": "Redis refused the refreshed member"})
+    assert (status, body) == (403, {"error": "the hive state store refused the refreshed member"})
     assert "planted" not in json.dumps(body)
     assert capsys.readouterr().err == (
-        "hive endpoint refused a refresh: Redis refused the refreshed member (ERR planted ACL SETUSER detail)\n"
+        "hive endpoint refused a refresh: the hive state store refused the refreshed member (ERR planted detail)\n"
     )
 
 
@@ -132,7 +132,7 @@ def cert(tmp_path):
 
 def stalled_tls_client(admin, cert, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 0.5)
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     port = _serve(httpd)
     try:
         with socket.create_connection(("localhost", port), timeout=5) as stalled:
@@ -153,7 +153,7 @@ def test_a_stalled_tls_client_is_dropped_after_the_request_timeout(admin, cert, 
 
 
 def test_an_https_refresh_completes_the_tls_handshake(admin, cert, tmp_path, monkeypatch, capsys):
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     port = _serve(httpd)
     trusting = ssl.create_default_context(cafile=cert[0])
     real = urllib.request.urlopen
@@ -162,25 +162,25 @@ def test_an_https_refresh_completes_the_tls_handshake(admin, cert, tmp_path, mon
     )
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", f"https://localhost:{port}")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop", PUBLIC)["ledger_credential"])
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop")["ledger_credential"])
     try:
         assert cli.main(["refresh"]) == 0
     finally:
         httpd.shutdown()
         httpd.server_close()
 
-    assert capsys.readouterr().out.startswith("refreshed the Redis credential of hive member ")
+    assert capsys.readouterr().out.startswith("refreshed the credential of hive member ")
 
 
 def _refresh_over_tls(admin, cert, tmp_path, monkeypatch):
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     port = _serve(httpd)
     for name in ("LEDGER_CA_PEM", "LEDGER_CA_FILE"):
         monkeypatch.setenv(name, "")
         monkeypatch.delenv(name)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", f"https://localhost:{port}")
-    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop", PUBLIC)["ledger_credential"])
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", auth.mint(admin, "laptop")["ledger_credential"])
     return httpd
 
 
@@ -197,7 +197,7 @@ def test_a_refresh_trusts_the_ledger_ca_pem(admin, cert, tmp_path, monkeypatch, 
     monkeypatch.setenv("LEDGER_CA_PEM", Path(cert[0]).read_text())
 
     assert _refresh(httpd) == 0
-    assert capsys.readouterr().out.startswith("refreshed the Redis credential of hive member ")
+    assert capsys.readouterr().out.startswith("refreshed the credential of hive member ")
 
 
 def test_a_refresh_trusts_the_saved_ledger_ca_file(admin, cert, tmp_path, monkeypatch, capsys):
@@ -205,7 +205,7 @@ def test_a_refresh_trusts_the_saved_ledger_ca_file(admin, cert, tmp_path, monkey
     (tmp_path / "ledger-ca.pem").write_text(Path(cert[0]).read_text())
 
     assert _refresh(httpd) == 0
-    assert capsys.readouterr().out.startswith("refreshed the Redis credential of hive member ")
+    assert capsys.readouterr().out.startswith("refreshed the credential of hive member ")
 
 
 def test_a_refresh_without_the_ledger_ca_refuses_the_unverified_hive(admin, cert, tmp_path, monkeypatch, capsys):
@@ -260,7 +260,7 @@ def test_every_answer_carries_its_length(hive, request_line, body, expected):
 
 @pytest.fixture
 def tls_hive(admin, cert):
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     port = _serve(httpd)
     yield port
     httpd.shutdown()
@@ -268,7 +268,7 @@ def tls_hive(admin, cert):
 
 
 def test_curl_reads_a_full_https_refresh_with_no_stream_error(admin, cert, tls_hive, capsys):
-    member = auth.mint(admin, "laptop", PUBLIC)
+    member = auth.mint(admin, "laptop")
 
     result = subprocess.run(
         [
@@ -319,7 +319,7 @@ def _half_hello(conn):
 
 @pytest.mark.parametrize("drop", [socket.socket.close, _half_hello])
 def test_a_connection_dropped_before_or_during_the_tls_handshake_logs_nothing(admin, cert, monkeypatch, capsys, drop):
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     errors = []
     monkeypatch.setattr(
         httpd, "handle_error", lambda *args: errors.append(sys.exc_info()[1]) or type(httpd).handle_error(httpd, *args)
@@ -342,7 +342,7 @@ def test_an_unexpected_handler_error_is_still_logged(admin, monkeypatch, capsys,
         raise error("refresh broke")
 
     monkeypatch.setattr(auth, "refresh", broken)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0)
+    httpd = server.make_server(admin, "127.0.0.1", 0)
     client = socket.create_connection(("127.0.0.1", httpd.server_address[1]), timeout=5)
     address = client.getsockname()
     try:
@@ -413,8 +413,8 @@ def test_help_names_every_command_and_option(monkeypatch, capsys):
     assert "\n\nHive credentials for remote swarm hosts\n" in top
     for text in (
         "Save an SSH machine in herdr and deliver its member credential to it",
-        "Delete a member's ledger credential and Redis user",
-        "Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore",
+        "End a member's ledger credential and bus credential",
+        "Drain a hive, then delete it from the store, herdr, known hosts, OpenBao and antoncore",
         "Write a new controller service credential to a private file, retiring the previous one",
         "Run the hive refresh endpoint",
         "Give every hive made before the name rule its random code once, herdr entry included",
@@ -425,7 +425,6 @@ def test_help_names_every_command_and_option(monkeypatch, capsys):
     ):
         assert f" {text}\n" in top
     for text in (
-        "Redis URL members connect to; defaults to this host's",
         "PEM certificate; required off loopback",
         "PEM private key for --tls-cert",
     ):
@@ -445,7 +444,6 @@ def test_serve_defaults_and_port_type():
         "command": "serve",
         "host": "127.0.0.1",
         "port": 8770,
-        "redis_url": None,
         "tls_cert": None,
         "tls_key": None,
     }
@@ -463,24 +461,19 @@ def served(admin, monkeypatch):
     monkeypatch.setattr(server, "make_server", make_server)
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli, "print", lambda *args, **kwargs: printed.append((args, kwargs)), raising=False)
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://own:6379/0")
     return calls, printed
 
 
 @pytest.mark.parametrize(
-    ("flags", "redis_url", "tls", "scheme"),
-    [
-        ([], "redis://own:6379/0", None, "http"),
-        (["--redis-url", "redis://public:6379/0"], "redis://public:6379/0", None, "http"),
-        (["--tls-cert", "/c.pem", "--tls-key", "/k.pem"], "redis://own:6379/0", ("/c.pem", "/k.pem"), "https"),
-    ],
+    ("flags", "tls", "scheme"),
+    [([], None, "http"), (["--tls-cert", "/c.pem", "--tls-key", "/k.pem"], ("/c.pem", "/k.pem"), "https")],
 )
-def test_serve_passes_its_settings_and_announces_the_endpoint(admin, served, flags, redis_url, tls, scheme):
+def test_serve_passes_its_settings_and_announces_the_endpoint(admin, served, flags, tls, scheme):
     calls, printed = served
 
     assert cli.main(["serve", "--host", "h", "--port", "5", *flags]) == 0
 
-    assert calls == [(admin, redis_url, "h", 5, tls)]
+    assert calls == [(admin, "h", 5, tls)]
     assert printed == [((f"hive endpoint on {scheme}://h:4321/hive/refresh",), {"flush": True})]
 
 
@@ -502,7 +495,7 @@ def test_a_handler_error_is_still_logged_when_the_client_resets_before_the_tls_c
         raise RuntimeError("refresh broke")
 
     monkeypatch.setattr(auth, "refresh", broken)
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert)
+    httpd = server.make_server(admin, "localhost", 0, cert)
     trusting = ssl.create_default_context(cafile=cert[0])
 
     def client():

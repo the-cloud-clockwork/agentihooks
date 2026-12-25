@@ -302,7 +302,7 @@ Every agent projection write also writes the agent's hive into a separate hash, 
 
 - `RedisStore.project_agent` sets the agent's field. A rename deletes only the old name's field and sets the new one.
 - `RedisStore.drop_agent` and the retirement path that ends an agent delete its field with its `agents` field.
-- The hive member Redis user may write the key: `swarm:*:hosts` is in `scripts.hive.auth.WORKER_KEYS`.
+- A hive member may write the key: `swarm:*:hosts` is in `scripts.hive.auth.WORKER_KEYS`.
 - Swarm snapshots export and restore the key with the other per swarm hashes.
 
 ### Which copy of an agent record wins
@@ -375,7 +375,7 @@ as soon as it runs a release carrying pull request 9474, whatever release the ot
 
 1. Set `SWARM_HOST_PROJECTION_ENABLED=false` in the deployment's git configuration for every controller, tick and hive
    member process, so the upgraded processes keep the registry read during the roll.
-2. Grant every existing hive member Redis user again, so its access list carries `swarm:*:hosts`. A user granted
+2. Run `agentihooks hive refresh` on every hive, so its bus login carries `swarm:*:hosts`. A login signed
    before pull request 9279 cannot write the key, and its projection writes fail.
 3. Roll every controller, tick and hive member process onto a release that carries pull request 9474, which also
    carries pull request 9279.
@@ -473,7 +473,7 @@ every attempt. Nothing is configured.
 
 | Symptom | Cause | Action |
 |---|---|---|
-| A hive member's projection writes fail with a Redis permission error naming `…:hosts` | Its Redis user was granted before pull request 9279 | Grant the member again so its access list carries `swarm:*:hosts` |
+| A hive member's projection writes are refused naming `…:hosts` | Its bus login was signed before pull request 9279 | Run `agentihooks hive refresh` on the hive and restart its service |
 | A controller reads an agent's session readings below the wrong member | A process on code from before pull request 9279 moved the agent without updating `hosts`, or a process on a release with 9279 but without 9474 failed a projection write and left the old field | Set `SWARM_HOST_PROJECTION_ENABLED=false` through git configuration, upgrade that process, then remove the setting |
 | A swarm write raises `agent registry kept changing; the agent was not shown` or a Redis error, and the agent's `hosts` field is gone | The projection write failed and `forget_hosts` dropped the field | No action; host lookups read the registry until the agent's next projection write |
 | `scope.readings` median stays near its old value with the flag on | The `hosts` field is missing for most agents, so lookups fall back | Compare `HLEN` of `hosts` and `agents` as above |

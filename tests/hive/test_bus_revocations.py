@@ -60,7 +60,7 @@ def fleet(admin: Any, signer: nats_grant.Signer, monkeypatch: pytest.MonkeyPatch
 
 
 def _joined(fleet: SimpleNamespace, name: str) -> SimpleNamespace:
-    grant = auth.mint(fleet.redis, name, bus.PUBLIC)
+    grant = auth.mint(fleet.redis, name)
     listed = replace(fleet.signer, member_swarms={grant["id"]: ("rig",)})
     creds = _refresh(fleet.redis, listed, grant["ledger_credential"])["nats_credentials"]
     assert _opens(fleet.signer, creds)
@@ -75,8 +75,7 @@ def _code(command: str, given: str) -> int:
 
 
 def _redis_ended(fleet: SimpleNamespace, member: SimpleNamespace) -> bool:
-    known = auth.ledger_member(fleet.redis, member.ledger) is not None
-    return not known and f"hive-{member.id}" not in fleet.redis.acl_users()
+    return auth.ledger_member(fleet.redis, member.ledger) is None
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
@@ -212,14 +211,12 @@ def test_ending_a_long_gone_member_by_id_leaves_the_live_member_of_its_name_alon
     auth.revoke(fleet.redis, gone.id)
     fleet.redis.delete(invite.bus_revocations.UNSENT)
     live = _joined(fleet, "h1")
-    login = fleet.redis.acl_getuser(f"hive-{live.id}")
     records = {key: fleet.redis.hgetall(key) for key in fleet.redis.scan_iter(match="*:state:*:current")}
 
     assert _code("revoke", gone.id) == 0
 
     assert not _opens(fleet.signer, gone.creds)
     assert _opens(fleet.signer, live.creds)
-    assert fleet.redis.acl_getuser(f"hive-{live.id}") == login
     assert auth.ledger_member(fleet.redis, live.ledger) == live.id
     assert {key: fleet.redis.hgetall(key) for key in records} == records
     assert list(fleet.redis.hgetall(nats_grant.REVOKED)) == [nats_grant.member_user(fleet.signer, gone.id).public]
@@ -228,7 +225,6 @@ def test_ending_a_long_gone_member_by_id_leaves_the_live_member_of_its_name_alon
     renewed = _refresh(fleet.redis, live.listed, live.ledger)
     assert renewed["id"] == live.id
     assert _opens(fleet.signer, renewed["nats_credentials"])
-    assert fleet.redis.acl_getuser(f"hive-{live.id}")["enabled"]
 
 
 @pytest.mark.feature("hive-bus-revocation-confirmed")
@@ -247,7 +243,7 @@ def test_a_revocation_through_invite_is_listed_as_unsent_until_hive_revoke_ends_
 def test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse(
     fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    quiet, known = (auth.mint(fleet.redis, name, bus.PUBLIC)["id"] for name in ("h1", "h2"))
+    quiet, known = (auth.mint(fleet.redis, name)["id"] for name in ("h1", "h2"))
     fleet.signed = False
     assert _code("revoke", quiet) == 0
     assert capsys.readouterr().out == f"revoked {quiet}\n"
@@ -256,7 +252,7 @@ def test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse(
     assert _code("revoke", known) == 1
     assert capsys.readouterr().err == (
         f"hive revoke refused: the NATS credential of {known} may still work (AGENTIHOOKS_NATS_SIGNER names no "
-        f"signer here); agentihooks hive revoke {known} ends it; the member {known} and its Redis user are revoked\n"
+        f"signer here); agentihooks hive revoke {known} ends it; the member {known} is revoked\n"
     )
 
 
@@ -264,7 +260,7 @@ def test_the_bus_setting_alone_makes_a_shell_without_a_signer_refuse(
 def test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_release_count_too(
     fleet: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    older = auth.mint(fleet.redis, "h1", bus.PUBLIC)["id"]
+    older = auth.mint(fleet.redis, "h1")["id"]
 
     class Endpoint:
         server_address = ("127.0.0.1", 8770)
@@ -282,7 +278,7 @@ def test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_re
     monkeypatch.setattr(cli.ledger_ca, "served", no_ca)
     monkeypatch.setenv("AGENTIHOOKS_STATE_BUS_BUCKETS", "")
 
-    assert _code("serve", "--redis-url=redis://hive.example/0") == 0
+    assert _code("serve", "--port=0") == 0
     assert _code("revoke", older) == 1
 
 
@@ -290,7 +286,7 @@ def test_a_hive_endpoint_with_a_signer_marks_the_swarm_so_members_of_an_older_re
 def test_a_name_two_members_hold_is_refused_and_an_unknown_one_ends_nothing(
     fleet: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    held = sorted(auth.mint(fleet.redis, "h1", bus.PUBLIC)["id"] for _ in range(2))
+    held = sorted(auth.mint(fleet.redis, "h1")["id"] for _ in range(2))
 
     assert _code("revoke", "h1") == 1
     assert capsys.readouterr().err == (

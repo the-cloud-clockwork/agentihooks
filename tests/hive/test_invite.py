@@ -1,7 +1,5 @@
-import hashlib
 import io
 import json
-import os
 import subprocess
 import urllib.parse
 import urllib.request
@@ -85,9 +83,9 @@ class TokenBao(Bao):
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 def _bao(fake):
@@ -109,12 +107,6 @@ def _env(text):
     return dict(line.split("=", 1) for line in text.splitlines())
 
 
-def _redis(admin, env):
-    parts = urllib.parse.urlsplit(env["AGENTIHOOKS_HIVE_REDIS_URL"])
-    assert hashlib.sha256(parts.password.encode()).hexdigest() in admin.acl_getuser(parts.username)["passwords"]
-    return parts.scheme, parts.username, parts.hostname, parts.port, parts.path
-
-
 def _members(admin):
     return sorted(auth.members(admin))
 
@@ -126,7 +118,7 @@ def test_the_default_record_is_named_after_the_label():
 def test_like_copies_the_addresses_and_ca_of_another_hive_and_mints_a_new_member(admin):
     fake = Bao({LIKE: _sample()})
 
-    message = invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
+    message = invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE))
 
     [member] = _members(admin)
     record = fake.records[RECORD]
@@ -139,12 +131,11 @@ def test_like_copies_the_addresses_and_ca_of_another_hive_and_mints_a_new_member
         "AGENTIHOOKS_HIVE_NAME",
         "AGENTIHOOKS_HIVE_URL",
         "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL",
-        "AGENTIHOOKS_HIVE_REDIS_URL",
         "AGENTIHOOKS_SWARM_URL",
     ]
     assert env["AGENTIHOOKS_HIVE_ID"] == member
     assert env["AGENTIHOOKS_HIVE_URL"] == URL
-    assert _redis(admin, env) == ("rediss", f"hive-{member}", "hive.example", 6380, "/2")
+    assert "AGENTIHOOKS_HIVE_REDIS_URL" not in env
     assert auth.ledger_member(admin, env["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]) == member
     assert auth.member(admin, member)["name"] == "hive-ab23"
     assert fake.records[LIKE] == _sample()
@@ -176,7 +167,7 @@ def test_an_invite_carries_the_shared_openbao_address_and_the_scoped_hive_token(
     fake = TokenBao({LIKE: _sample(), "k8s/agentihooks-hive-openbao": {"token": SHARED_HIVE_TOKEN}})
     shared = f"literals:\n  BRAIN_ENABLED: 'true'\n  {openbao_kv.URL_ENV}: {SHARED_BAO_URL}\nreferences: {{}}\n"
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _definition(shared))
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(shared))
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
@@ -204,7 +195,7 @@ def test_a_shared_definition_without_an_openbao_address_refuses_the_invite_befor
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {invite.HIVE_TOKEN_FIELD: "scoped-hive-token"}})
 
     with pytest.raises(auth.HiveError, match=f"the shared hive definition {invite.DEFINITION_PATH} {refusal}"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _definition(definition))
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(definition))
 
     assert _members(admin) == []
     assert RECORD not in fake.records
@@ -218,7 +209,7 @@ def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is
         return subprocess.CompletedProcess(argv, 1, "", "HTTP 404: Not Found")
 
     with pytest.raises(auth.HiveError, match="HTTP 404"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, unreachable)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), unreachable)
 
     assert _members(admin) == []
     assert RECORD not in fake.records
@@ -228,7 +219,7 @@ def test_an_unreadable_shared_definition_refuses_the_invite_before_any_member_is
 def test_an_invite_without_a_scoped_hive_token_carries_no_openbao_access(admin: "Redis") -> None:
     fake = Bao({LIKE: _sample(), invite.HIVE_TOKEN_PATH: {"other": "value"}})
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _unread)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
@@ -249,7 +240,7 @@ def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is
 
     with pytest.raises(auth.HiveError, match="sealed"):
         invite.invite(
-            admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL
+            admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, sealed), invite.Request("hive-ab23", RECORD, like=LIKE)
         )
 
     assert _members(admin) == []
@@ -258,36 +249,34 @@ def test_an_unreadable_scoped_hive_token_refuses_the_invite_before_any_member_is
 
 def test_flags_win_over_the_like_record_except_the_ca(admin):
     fake = Bao({LIKE: _sample()})
-    request = invite.Request(
-        "hive-ab23", RECORD, LIKE, "https://other:8770", "redis://other:6379/1", "https://other:8765", "local-ca"
-    )
+    request = invite.Request("hive-ab23", RECORD, LIKE, "https://other:8770", "https://other:8765", "local-ca")
 
-    invite.invite(admin, _bao(fake), request, LOCAL)
+    invite.invite(admin, _bao(fake), request)
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
     assert env["AGENTIHOOKS_HIVE_URL"] == "https://other:8770"
-    assert _redis(admin, env) == ("redis", f"hive-{env['AGENTIHOOKS_HIVE_ID']}", "other", 6379, "/1")
+    assert "AGENTIHOOKS_HIVE_REDIS_URL" not in env
     assert record["swarm_url"] == "https://other:8765"
     assert record["ca_pem"] == CA
 
 
-def test_without_like_the_flags_and_this_hosts_redis_and_ca_fill_the_record(admin):
+def test_without_like_the_flags_and_this_hosts_ca_fill_the_record(admin):
     fake = Bao()
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, url=URL, ledger_ca="local-ca"), LOCAL)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, url=URL, ledger_ca="local-ca"))
 
     record = fake.records[RECORD]
     assert sorted(record) == ["ca_pem", "credential"]
     assert record["ca_pem"] == "local-ca"
     env = _env(record["credential"])
-    assert _redis(admin, env) == ("redis", f"hive-{env['AGENTIHOOKS_HIVE_ID']}", "127.0.0.1", 6379, "/0")
+    assert "AGENTIHOOKS_HIVE_REDIS_URL" not in env
 
 
 def test_one_invite_carries_the_member_event_bus_address(admin):
     fake = Bao()
     request = invite.Request("hive-ab23", RECORD, url=URL, swarm_url=SWARM, bus_url="nats://bus.example.test:4222")
-    invite.invite(admin, _bao(fake), request, LOCAL)
+    invite.invite(admin, _bao(fake), request)
     env = _env(fake.records[RECORD]["credential"])
     assert env["AGENTIHOOKS_BUS"] == "nats"
     assert env["AGENTIHOOKS_BUS_URL"] == "nats://bus.example.test:4222"
@@ -298,13 +287,12 @@ def test_like_copies_the_member_event_bus_address_and_an_explicit_address_wins(a
     sample = _sample()
     sample["credential"] += "AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://copied.example.test:4222\n"
     fake = Bao({LIKE: sample})
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE))
     assert _env(fake.records[RECORD]["credential"])["AGENTIHOOKS_BUS_URL"] == "nats://copied.example.test:4222"
     invite.invite(
         admin,
         _bao(fake),
         invite.Request("hive-ab23", RECORD, like=LIKE, bus_url="nats://override.example.test:4222"),
-        LOCAL,
     )
     env = _env(fake.records[RECORD]["credential"])
     assert env["AGENTIHOOKS_BUS"] == "nats"
@@ -314,24 +302,13 @@ def test_like_copies_the_member_event_bus_address_and_an_explicit_address_wins(a
 def test_a_like_record_without_a_credential_still_lends_its_ledger_address(admin):
     fake = Bao({LIKE: {"swarm_url": SWARM, "ca_pem": CA}})
 
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, url=URL), LOCAL)
+    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE, url=URL))
 
     record = fake.records[RECORD]
     env = _env(record["credential"])
     assert env["AGENTIHOOKS_HIVE_URL"] == URL
-    assert _redis(admin, env) == ("redis", f"hive-{env['AGENTIHOOKS_HIVE_ID']}", "127.0.0.1", 6379, "/0")
+    assert "AGENTIHOOKS_HIVE_REDIS_URL" not in env
     assert record["swarm_url"] == SWARM
-
-
-def test_a_like_redis_url_keeps_the_query_after_its_first_equals_sign(admin):
-    sample = _sample()
-    sample["credential"] = sample["credential"].replace(PUBLIC, f"{PUBLIC}?ssl_cert_reqs=required")
-    fake = Bao({LIKE: sample})
-
-    invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
-
-    url = _env(fake.records[RECORD]["credential"])["AGENTIHOOKS_HIVE_REDIS_URL"]
-    assert urllib.parse.urlsplit(url).query == "ssl_cert_reqs=required"
 
 
 def test_the_invite_parser_names_its_record_and_addresses():
@@ -343,7 +320,6 @@ def test_the_invite_parser_names_its_record_and_addresses():
         (["--path"], "path", "OpenBao record under the secret mount; defaults to k8s/agentihooks-hive-LABEL"),
         (["--like"], "like", "OpenBao record of another hive to copy addresses and the ledger CA from"),
         (["--url"], "url", "this hive's endpoint as the new hive reaches it, for hive refresh"),
-        (["--redis-url"], "redis_url", "Redis URL the new hive connects to"),
         (["--swarm-url"], "swarm_url", "ledger address the new hive reaches"),
         (
             ["--bus-url"],
@@ -358,7 +334,7 @@ def test_an_unknown_hive_url_is_refused_before_any_member_is_minted(admin):
     fake = Bao()
 
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD), LOCAL)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD))
 
     assert str(refused.value) == "the hive URL is unknown: pass --url or --like with a hive record"
     assert _members(admin) == []
@@ -367,7 +343,7 @@ def test_an_unknown_hive_url_is_refused_before_any_member_is_minted(admin):
 
 def test_a_missing_like_record_is_refused(admin):
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(Bao()), invite.Request("hive-ab23", RECORD, like="k8s/none", url=URL), LOCAL)
+        invite.invite(admin, _bao(Bao()), invite.Request("hive-ab23", RECORD, like="k8s/none", url=URL))
 
     assert str(refused.value) == "the record k8s/none that --like names is empty or missing"
     assert _members(admin) == []
@@ -377,7 +353,7 @@ def test_a_failed_write_revokes_the_new_member(admin):
     fake = Bao({LIKE: _sample()}, fail_writes=True)
 
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE))
 
     assert str(refused.value) == "OpenBao HTTP 503: sealed"
     assert _members(admin) == []
@@ -393,7 +369,7 @@ def test_a_failed_write_whose_revoke_fails_reports_both(admin, monkeypatch):
     monkeypatch.setattr(auth, "revoke", refuse)
 
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE))
 
     [member] = _members(admin)
     assert str(refused.value) == (
@@ -406,7 +382,7 @@ def test_a_failed_read_is_refused_with_the_openbao_status(admin):
         raise http_error(request.full_url, 403, b'{"errors": ["permission denied"]}')
 
     with pytest.raises(auth.HiveError) as refused:
-        invite.invite(admin, _bao(opener), invite.Request("hive-ab23", RECORD, url=URL), LOCAL)
+        invite.invite(admin, _bao(opener), invite.Request("hive-ab23", RECORD, url=URL))
 
     assert str(refused.value) == "OpenBao HTTP 403: permission denied"
     assert _members(admin) == []
@@ -415,10 +391,10 @@ def test_a_failed_read_is_refused_with_the_openbao_status(admin):
 def test_a_rerun_replaces_the_member_and_revokes_the_previous_one(admin):
     fake = Bao({LIKE: _sample()})
     request = invite.Request("hive-ab23", RECORD, like=LIKE)
-    invite.invite(admin, _bao(fake), request, LOCAL)
+    invite.invite(admin, _bao(fake), request)
     [first] = _members(admin)
 
-    message = invite.invite(admin, _bao(fake), request, LOCAL)
+    message = invite.invite(admin, _bao(fake), request)
 
     [second] = _members(admin)
     assert second != first
@@ -432,7 +408,7 @@ def test_a_rerun_replaces_the_member_and_revokes_the_previous_one(admin):
 def test_a_previous_member_already_gone_is_reported_and_the_invite_stands(admin):
     fake = Bao({LIKE: _sample(), RECORD: {"credential": _credential("feedfacefeedface"), "extra": "kept"}})
 
-    message = invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL)
+    message = invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE))
 
     [member] = _members(admin)
     assert fake.records[RECORD]["extra"] == "kept"
@@ -461,7 +437,7 @@ def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_toke
     fake = _hive_token_bao()
 
     for label, path in (("hive-ab23", RECORD), ("hive-cd45", OTHER_RECORD)):
-        invite.invite(admin, _bao(fake), invite.Request(label, path, like=LIKE), LOCAL, _definition(SHARED_DEFINITION))
+        invite.invite(admin, _bao(fake), invite.Request(label, path, like=LIKE), _definition(SHARED_DEFINITION))
 
     held = {path: _env(fake.records[path]["credential"])[openbao_kv.TOKEN_ENV] for path in (RECORD, OTHER_RECORD)}
     assert SHARED_HIVE_TOKEN not in held.values()
@@ -486,11 +462,11 @@ def test_each_invite_carries_its_own_member_token_and_never_the_shared_hive_toke
 def test_a_rerun_revokes_the_previous_member_token_and_keeps_the_new_one(admin: "Redis") -> None:
     fake = _hive_token_bao()
     request = invite.Request("hive-ab23", RECORD, like=LIKE)
-    invite.invite(admin, _bao(fake), request, LOCAL, _definition(SHARED_DEFINITION))
+    invite.invite(admin, _bao(fake), request, _definition(SHARED_DEFINITION))
     [first] = _members(admin)
     previous = _accessor(admin, first)
 
-    invite.invite(admin, _bao(fake), request, LOCAL, _definition(SHARED_DEFINITION))
+    invite.invite(admin, _bao(fake), request, _definition(SHARED_DEFINITION))
 
     [second] = _members(admin)
     assert fake.revoked == [previous]
@@ -503,9 +479,7 @@ def test_a_failed_write_revokes_the_new_member_token(admin: "Redis") -> None:
     fake = _hive_token_bao(fail_writes=True)
 
     with pytest.raises(auth.HiveError, match="sealed"):
-        invite.invite(
-            admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _definition(SHARED_DEFINITION)
-        )
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(SHARED_DEFINITION))
 
     assert _members(admin) == []
     assert fake.revoked == ["accessor-1"]
@@ -527,7 +501,6 @@ def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(a
             admin,
             openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, denied),
             invite.Request("hive-ab23", RECORD, like=LIKE),
-            LOCAL,
             _definition(SHARED_DEFINITION),
         )
 
@@ -539,14 +512,12 @@ def test_a_refused_member_token_refuses_the_invite_before_any_member_is_minted(a
 def test_a_refused_member_mint_revokes_the_new_member_token(admin: "Redis", monkeypatch: pytest.MonkeyPatch) -> None:
     fake = _hive_token_bao()
 
-    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
-        raise auth.HiveError("Redis refused the new member")
+    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)
-    with pytest.raises(auth.HiveError, match="^Redis refused the new member$"):
-        invite.invite(
-            admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _definition(SHARED_DEFINITION)
-        )
+    with pytest.raises(auth.HiveError, match="^the hive state store refused the new member$"):
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _definition(SHARED_DEFINITION))
 
     assert fake.revoked == ["accessor-1"]
     assert fake.tokens == {}
@@ -565,18 +536,18 @@ def test_a_refused_member_mint_whose_token_revoke_fails_reports_both(
             raise http_error(request.full_url, 503, b'{"errors": ["sealed"]}')
         return calls(request, timeout)
 
-    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
-        raise auth.HiveError("Redis refused the new member")
+    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)
     with pytest.raises(
-        auth.HiveError, match=r"^Redis refused the new member; the new member OpenBao token was not revoked \(.*sealed"
+        auth.HiveError,
+        match=r"^the hive state store refused the new member; the new member OpenBao token was not revoked \(.*sealed",
     ):
         invite.invite(
             admin,
             openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, unrevokable),
             invite.Request("hive-ab23", RECORD, like=LIKE),
-            LOCAL,
             _definition(SHARED_DEFINITION),
         )
 
@@ -589,12 +560,12 @@ def test_a_refused_mint_without_openbao_access_calls_no_token_api(
 ) -> None:
     fake = TokenBao({LIKE: _sample()})
 
-    def refused(redis: "Redis", name: str, redis_url: str, openbao_accessor: str = "") -> dict[str, str]:
-        raise auth.HiveError("Redis refused the new member")
+    def refused(redis: "Redis", name: str, openbao_accessor: str = "") -> dict[str, str]:
+        raise auth.HiveError("the hive state store refused the new member")
 
     monkeypatch.setattr(auth, "mint", refused)
-    with pytest.raises(auth.HiveError, match="^Redis refused the new member$"):
-        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), LOCAL, _unread)
+    with pytest.raises(auth.HiveError, match="^the hive state store refused the new member$"):
+        invite.invite(admin, _bao(fake), invite.Request("hive-ab23", RECORD, like=LIKE), _unread)
 
     assert fake.created == []
     assert fake.revoked == []
@@ -606,7 +577,6 @@ def test_the_cli_passes_its_flags_and_prints_the_outcome(admin, monkeypatch, cap
     monkeypatch.setenv("OPENBAO_TOKEN", BAO_TOKEN)
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: "served-ca")
-    monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: LOCAL if environ is os.environ else None)
     monkeypatch.setattr(invite, "invite", lambda *args: seen.append(args) or "invited")
 
     assert (
@@ -618,8 +588,6 @@ def test_the_cli_passes_its_flags_and_prints_the_outcome(admin, monkeypatch, cap
                 LIKE,
                 "--url",
                 URL,
-                "--redis-url",
-                PUBLIC,
                 "--swarm-url",
                 SWARM,
                 "--bus-url",
@@ -631,20 +599,19 @@ def test_the_cli_passes_its_flags_and_prints_the_outcome(admin, monkeypatch, cap
     assert cli.main(["invite", "hive-ef67", "--path", "k8s/elsewhere"]) == 0
 
     assert capsys.readouterr().out == "invited\ninvited\n"
-    [(redis, bao, first, local), (_, _, second, _)] = seen
-    assert (redis, local) == (admin, LOCAL)
+    [(redis, bao, first), (_, _, second)] = seen
+    assert redis is admin
     assert (bao.url, bao.token) == (BAO_URL, BAO_TOKEN)
     assert first == invite.Request(
         "hive-ab23",
         "k8s/agentihooks-hive-hive-ab23",
         LIKE,
         URL,
-        PUBLIC,
         SWARM,
         "served-ca",
         bus_url="nats://bus.example.test:4222",
     )
-    assert second == invite.Request("hive-ef67", "k8s/elsewhere", None, None, None, None, "served-ca")
+    assert second == invite.Request("hive-ef67", "k8s/elsewhere", None, None, None, "served-ca")
 
 
 def test_the_cli_refuses_without_openbao_credentials(monkeypatch, capsys):

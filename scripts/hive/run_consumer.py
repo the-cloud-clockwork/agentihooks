@@ -11,7 +11,7 @@ from scripts.hive.run_orders import RunOrder, RunOrders
 from scripts.workflows import cli, loader, scheduled, store
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 __all__ = ["RunConsumer", "case_file"]
 
@@ -27,7 +27,7 @@ def case_file(run_id: str) -> Path:
 
 
 class RunConsumer:
-    def __init__(self, redis: "Redis", hive: str) -> None:
+    def __init__(self, redis: "StoreClient", hive: str) -> None:
         self.redis, self.hive, self.orders = redis, hive, RunOrders(redis)
 
     def poll(self) -> int:

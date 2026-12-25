@@ -81,8 +81,8 @@ def test_hive_join_mode_preserves_promotion_scenarios() -> None:
     build = next(step["run"] for step in steps if "docker build" in step.get("run", ""))
     assert '--cache-from "$LAYERS_FROM"' in build
     assert 'wait "$build" || status=$?' in build
-    assert "redis:7-alpine" in build
-    assert "nats:" not in build
+    assert "nats:2.15.1-alpine" in build
+    assert "redis:" not in build
     full = next(step for step in full_steps if "scenarios in parallel" in step.get("name", ""))
     assert "scripts/packaging/hive-join-smoke.sh" in full["run"]
     caller = workflow("test")["jobs"]["swarm-image"]

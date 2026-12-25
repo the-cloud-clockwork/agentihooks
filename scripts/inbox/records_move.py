@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
-from scripts.hive import auth, redis_acl, write_stop
+from scripts.inbox import redis_acl, write_stop
 from scripts.inbox.record_client import (
     GATE,
     HELD,
@@ -283,10 +283,10 @@ def _give_back(redis: Any, records: Records, source: Any) -> None:
     in the index there was revoked while Redis could not drop it, so it gets nothing back and is dropped."""
     if not (saved := _saved(records)):
         return
-    strays = auth.strays(redis, source)
+    strays = write_stop.strays(redis, source)
     write_stop.give(redis, {user: held for user, held in saved.items() if user not in strays})
     redis_acl.end(source, *strays)
-    auth.regrant(source)
+    write_stop.regrant(source)
     records.run(lambda step: step.drop(RIGHTS))
 
 
@@ -371,7 +371,9 @@ def counts(redis: Any, records: Answering) -> dict[str, Any]:
         "keys on Redis": len(Side(redis, records, ON_REDIS).keys()),
         "keys in NATS": len(Side(redis, records, ON_RECORDS).keys()),
         "may write the swarm's keys on Redis": sorted(write_stop.writers(redis)),
-        "hive users on Redis whose hive is not in the index": auth.strays(redis, Side(redis, records, side).redis),
+        "hive users on Redis whose hive is not in the index": write_stop.strays(
+            redis, Side(redis, records, side).redis
+        ),
         "unknown to the write stop": write_stop.unknown(redis),
     }
 

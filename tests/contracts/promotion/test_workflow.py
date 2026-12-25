@@ -22,7 +22,6 @@ NON_GATING: dict[str, str] = {
     "coverage-stability.yml": "compares the measured lines of the newest dev commit's finished runs",
     "github-access-audit.yml": "reads back the effective GitHub access controls",
     "dev-push.yml": "runs the short set, publishes the dev images and starts the gate, which grades the full suite",
-    "pages.yml": "rebuilds and republishes the docs site and the dev log page it carries",
     "runner-reachability.yml": "probes from each public runner pool that protected endpoints refuse it",
     "swarm-dev-images.yml": "publishes the newest green dev image pair as one dev chart",
     "swarm-node-base.yml": "copies the locked worker base into the org registry",

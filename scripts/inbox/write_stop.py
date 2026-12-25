@@ -9,8 +9,12 @@ from collections import Counter
 from collections.abc import Iterable
 from typing import Any
 
-from scripts.hive import redis_acl
+from scripts.hive import auth, hive_state
+from scripts.inbox import redis_acl
 from scripts.swarm.keyspace import ROOT
+
+ACL_PATTERNS = (f"{ROOT}:*",)
+ACL_CATEGORIES = ("+@all", "-@admin", "-@dangerous")
 
 SWARM = (ROOT, f"{ROOT}-hive")
 LAB = "agentihooks-ci"
@@ -108,3 +112,23 @@ def member_keys(redis: Any, patterns: tuple[str, ...]) -> tuple[str, ...]:
     """The patterns a hive member is given: only the reading ones while the user who gives them may not write."""
     own = redis_acl.own_keys(redis)
     return tuple(reading(patterns)) if own and reading(own) == own else patterns
+
+
+def acl_keys(member_id: str, master: bool = False) -> tuple[str, ...]:
+    return (f"%R~{ROOT}:*", *(f"~{pattern}" for pattern in auth.writable_keys(member_id, master)))
+
+
+def regrant(redis: Any) -> None:
+    """Give the Redis user every hive member still has the rights its records name now."""
+    capable = auth.masters(redis)
+    members: list[str] = hive_state.index(redis)
+    for member_id in members:
+        keys = member_keys(redis, acl_keys(member_id, member_id in capable))
+        redis_acl.regrant(redis, f"hive-{member_id}", ACL_CATEGORIES, keys, ACL_PATTERNS)
+    redis_acl.save(redis)
+
+
+def strays(redis: Any, source: Any) -> list[str]:
+    """The hive users on redis whose hive is not in the index source holds."""
+    kept = {f"{MEMBER}{member_id}" for member_id in hive_state.index(source)}
+    return sorted({user for user in map(str, redis.acl_users()) if user.startswith(MEMBER)} - kept)

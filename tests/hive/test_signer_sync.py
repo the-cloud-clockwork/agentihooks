@@ -20,16 +20,15 @@ pytestmark = pytest.mark.unit
 
 SIGNER = "agentihooks/hub/nats-signer"
 TARGET = "agentihooks-swarm/agentihooks-swarm-nats-signer"
-PUBLIC = "rediss://hive.example:6380/2"
 SYNCED = f"requested a sync of the signer record {TARGET}"
 SIGNER_FIELDS = ("operator_seed", "account_seed", "system_credentials", "url")
 
 
 @pytest.fixture
 def admin() -> Any:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 class Eso:
@@ -65,9 +64,7 @@ def _mounted(mount: Path, trusted: str) -> Callable[[], nats_grant.Signer | None
 
 
 def _scoped(target: str | None = TARGET) -> invite.Request:
-    return invite.Request(
-        "hive-ab23", RECORD, url=URL, redis_url=PUBLIC, signer_path=SIGNER, swarms=("rig",), sync=target
-    )
+    return invite.Request("hive-ab23", RECORD, url=URL, signer_path=SIGNER, swarms=("rig",), sync=target)
 
 
 def _ledger_credential(fake: Bao) -> str:
@@ -93,7 +90,7 @@ def test_an_invited_member_joins_at_once_through_the_mounted_signer(admin: Any, 
     fake = Bao({SIGNER: record})
     eso = Eso(fake, tmp_path)
     eso.copy()
-    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), PUBLIC, run=eso)
+    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), run=eso)
     assert said.endswith(f"; {SYNCED}")
     stale = _refresh(admin, _mounted(tmp_path, trusted), _ledger_credential(fake))
     assert "error" in stale
@@ -123,7 +120,7 @@ def test_a_failed_sync_is_reported_and_the_invite_stands(
 ) -> None:
     record, _ = _record({})
     fake = Bao({SIGNER: record})
-    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), PUBLIC, run=run)
+    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), run=run)
     assert said.endswith(f"; could not force the sync of {TARGET} ({reason}), so hive join sees it at the next refresh")
     assert len(auth.members(admin)) == 1
 
@@ -137,7 +134,6 @@ def test_an_invite_without_a_sync_target_or_a_scoped_record_runs_no_sync(admin: 
         admin,
         bao,
         _scoped(None),
-        PUBLIC,
         run=lambda command, **kwargs: runs.append(command) or subprocess.CompletedProcess(command, 0),
     )
     del fake.records[SIGNER][member_swarms.FIELD]
@@ -146,7 +142,6 @@ def test_an_invite_without_a_sync_target_or_a_scoped_record_runs_no_sync(admin: 
             admin,
             bao,
             _scoped(),
-            PUBLIC,
             run=lambda command, **kwargs: runs.append(command) or subprocess.CompletedProcess(command, 0),
         )
     assert runs == []
@@ -196,7 +191,7 @@ def test_hive_revoke_drops_the_member_from_the_signer_listing_and_syncs(
     admin: Any, revoking: tuple[Bao, list[list[str]]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake, runs = revoking
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     member_swarms.assign(openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), SIGNER, [member], ("rig",))
     assert cli.main(["revoke", member]) == 0
     assert fake.records[SIGNER] == {"url": "kept", member_swarms.FIELD: {"m2": ["rig"]}}
@@ -210,7 +205,7 @@ def test_hive_revoke_of_an_unlisted_member_writes_and_syncs_nothing(
     admin: Any, revoking: tuple[Bao, list[list[str]]], capsys: pytest.CaptureFixture[str]
 ) -> None:
     fake, runs = revoking
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     assert cli.main(["revoke", member]) == 0
     unlisted = f"the hub signer record {SIGNER} lists no member swarms for {member}"
     assert capsys.readouterr().out == f"{unlisted}\nrevoked {member}\n"
@@ -224,7 +219,7 @@ def test_hive_revoke_with_a_hub_signer_but_no_openbao_refuses_before_revoking(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     assert cli.main(["revoke", member]) == 1
     assert capsys.readouterr().err == f"hive revoke refused: no OpenBao client to unlist {member} from {SIGNER}\n"
     assert auth.member(admin, member) is not None
@@ -267,9 +262,7 @@ def test_the_invite_command_passes_the_signer_sync_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[invite.Request] = []
-    monkeypatch.setattr(
-        invite, "invite", lambda redis, bao, request, local_redis_url: seen.append(request) or "invited"
-    )
+    monkeypatch.setattr(invite, "invite", lambda redis, bao, request: seen.append(request) or "invited")
     assert cli.main(["invite", "hive-ab23", "--url", URL, "--swarm", "rig"]) == 0
     assert [request.sync for request in seen] == [TARGET]
 
@@ -282,7 +275,7 @@ def test_hive_scope_lists_the_members_and_requests_the_signer_sync(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fake, _ = revoking
-    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    member = auth.mint(admin, "h1")["id"]
     eso = Eso(fake, Path())
     monkeypatch.setattr(member_swarms.subprocess, "run", eso)
     assert cli.main(["scope", "--swarm", "rig"]) == 0
@@ -301,7 +294,7 @@ def test_hive_scope_requests_no_sync_when_every_member_is_listed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fake, _ = revoking
-    auth.mint(admin, "h1", PUBLIC)
+    auth.mint(admin, "h1")
     eso = Eso(fake, Path())
     monkeypatch.setattr(member_swarms.subprocess, "run", eso)
     assert cli.main(["scope", "--swarm", "rig"]) == 0
@@ -316,6 +309,6 @@ def test_an_invite_requests_the_signer_sync_exactly_once(admin: Any, tmp_path: P
     record, _ = _record({"m0": ["old"]})
     fake = Bao({SIGNER: record})
     eso = Eso(fake, tmp_path)
-    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), PUBLIC, run=eso)
+    said = invite.invite(admin, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), _scoped(), run=eso)
     assert len(eso.commands) == 1
     assert said.count(SYNCED) == 1

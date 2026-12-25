@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from scripts.hive import admission, auth, headroom
+from scripts.hive import admission, headroom
+from tests.hive import member_login
 from tests.swarm.test_cli import env as env
 
 if TYPE_CHECKING:
@@ -238,7 +239,7 @@ def test_a_hive_member_reads_every_hives_pending_admission_through_its_read_only
     admission.reserve(redis, "hive-two", "s/one", 2)
     admission.reserve(redis, "hive-one", "s/own", 2)
     admission.reserve(redis, "hive-one", "s/next", 2)
-    member = cast("Redis", _Granted(redis, auth._acl_keys("hive-one")))
+    member = cast("Redis", _Granted(redis, member_login.keys("hive-one")))
     assert admission.pending(member, "hive-two") == 1
     assert admission.pending(member, "hive-one") == 2
 

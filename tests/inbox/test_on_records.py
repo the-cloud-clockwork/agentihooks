@@ -13,7 +13,8 @@ OWN = {"test_on_records.py", "test_record_commands.py"}
 NO_STORE = {
     "test_bus.py", "test_channel_bus.py", "test_channel_reconnect_alarm.py", "test_channel_server.py",
     "test_codex_error_variants.py", "test_hook_records.py", "test_note_age.py", "test_record_client.py",
-    "test_record_copies.py", "test_records_wait.py", "test_store_calls.py", "test_swarm_without_redis_check.py",
+    "test_record_copies.py", "test_records_wait.py", "test_seat_mail_stores_check.py", "test_store_calls.py",
+    "test_swarm_without_redis_check.py",
 }  # fmt: skip
 ABOUT_REDIS_ALONE = {
     "test_live_processes.py",

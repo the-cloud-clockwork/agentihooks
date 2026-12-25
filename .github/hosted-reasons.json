@@ -2,7 +2,7 @@
   "changelog.yml/explain": "The address of the model refuses the country the home machines stand in.",
   "gate-protected.yml/grade": "pull_request_target starts it, also for a pull request from outside.",
   "gate-required.yml/report": "The end of a Tests run starts it, also the run of a pull request from outside.",
-  "pages.yml/deploy": "It signs in to GitHub Pages with an OIDC token of the run, which the home runners timed out fetching.",
+  "pages.yml/deploy": "It signs in to GitHub Pages with an OIDC token of the run, which the home runners timed out fetching; a push to dev never starts it.",
   "proofs.yml/planner-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not.",
   "protected-execution-fixture.yml/admission": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
   "protected-execution-fixture.yml/execute": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",

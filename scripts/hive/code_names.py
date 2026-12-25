@@ -9,14 +9,14 @@ from typing import TYPE_CHECKING, Any
 from scripts.hive import auth, machine, names, registry, scope
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 Run = Callable[..., subprocess.CompletedProcess[str]]
 DONE = "every hive already has its code"
 SHARED = ""
 
 
-def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
+def assign(redis: "StoreClient", run: Run, dry_run: bool = False) -> list[str]:
     """Names every hive still outside the rule, on its records first and in herdr last, so a rerun after a failure
     finishes with the codes already stored; the id, login, folder and namespace stay. A joined hive may write no other
     hive's record, so there it only brings its own herdr entries to the codes the registry holds."""
@@ -57,7 +57,7 @@ def assign(redis: "Redis", run: Run, dry_run: bool = False) -> list[str]:
     return [*lines, *_machines(redis, labels, dry_run), *_herdr(labels, own, held, run, dry_run)] or [DONE]
 
 
-def _machines(redis: "Redis", labels: dict[str, str], dry_run: bool) -> list[str]:
+def _machines(redis: "StoreClient", labels: dict[str, str], dry_run: bool) -> list[str]:
     """Moves the name hive add keeps for each machine to its hive's code."""
     client: Any = redis
     old = {node: name for node, name in client.hgetall(machine.MACHINES).items() if labels.get(name)}
@@ -88,7 +88,7 @@ def _herdr(labels: dict[str, str], own: set[str], held: set[str] | None, run: Ru
     return lines
 
 
-def outside(redis: "Redis", run: Run) -> list[str]:
+def outside(redis: "StoreClient", run: Run) -> list[str]:
     """Every live hive, page row and saved herdr hive whose name is outside the rule, and every code herdr holds that
     is no hive's; a joined host reads no member records, so it leaves that last one out."""
     from scripts.swarm.store import RedisStore

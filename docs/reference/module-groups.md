@@ -352,7 +352,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Move commands run by hand
 
 - `scripts/events`: `migrate_ready`, `migrate_state`
-- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`
+- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`, `redis_acl`, `write_stop`
 - `scripts/swarm`: `records_migration`
 - `scripts/swarm_ledger/storage_migration`: `shared`
 
@@ -407,7 +407,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `redis_acl`, `redis_context`, `root_bus`, `scope`, `server`, `setup`, `write_stop`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `root_bus`, `scope`, `server`, `setup`
 
 ### Hive create and remove
 
