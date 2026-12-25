@@ -6,6 +6,7 @@
   "seam": "the notes command of scripts/ci_release.sh, run by the promote workflow",
   "tests": [
     "tests/contracts/promotion/test_release.py::test_notes_over_the_github_limit_keep_the_newest_entries_whole_and_count_the_rest",
-    "tests/contracts/promotion/test_release.py::test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry"
+    "tests/contracts/promotion/test_release.py::test_six_hundred_fragments_fit_the_github_limit_and_account_for_every_entry",
+    "tests/contracts/promotion/test_release.py::test_the_registered_check_fails_once_large_notes_are_not_cut_or_do_not_count_the_rest"
   ]
 }
