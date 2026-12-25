@@ -328,7 +328,7 @@ def test_a_timeout_is_counted_apart_from_a_crash(tmp_path: Path, ends: list[str]
     path = tmp_path / "flakes.jsonl"
     ledger = FlakeLedger(path)
     sched = LoadScopeScheduling.__new__(LoadScopeScheduling)
-    sched.config = SimpleNamespace(
+    vars(sched)["config"] = SimpleNamespace(
         option=SimpleNamespace(maxworkerrestart=None, numprocesses=1),
         failures_db=SimpleNamespace(get_test_reruns=lambda test: 2),
     )
