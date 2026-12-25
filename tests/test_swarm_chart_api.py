@@ -40,7 +40,8 @@ def test_api_deployment_mirrors_the_ledgers_env_and_settings() -> None:
     template = (CHART / "templates/api.yaml").read_text()
 
     assert "command: [python, -m, scripts.swarm_ledger.api_service, --serve]" in template
-    assert 'include "swarm.env" (dict "root" . "role" "ledger")' in template
+    own = "(list .Values.ledger.env .Values.ledger.secretEnv .Values.api.env .Values.api.secretEnv)"
+    assert f'include "swarm.env" (dict "root" . "role" "ledger" "sets" {own})' in template
     assert 'include "swarm.secretKeyEnv" .Values.ledger.secretEnv' in template
     assert 'include "swarm.extraEnv" .Values.ledger.env' in template
     assert 'include "swarm.secretKeyEnv" .Values.api.secretEnv' in template
