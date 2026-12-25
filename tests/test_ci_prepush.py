@@ -1392,7 +1392,7 @@ def test_a_pushed_operator_entry_without_the_operators_words_is_refused(
 
 
 @pytest.mark.feature("prepush-changed-map-entries")
-def test_the_changed_entries_are_read_only_for_a_push_that_touches_the_map(mapped: Path, tmp_path: Path) -> None:
+def test_the_changed_entries_step_runs_only_for_a_push_that_touches_the_map(mapped: Path, tmp_path: Path) -> None:
     _commit(mapped, {"scripts/beta.py": "B = 2\n"}, "no map")
     assert "changed feature entries" not in dict(ci_prepush.plan(mapped, "base", tmp_path / "untouched"))
 

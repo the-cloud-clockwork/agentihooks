@@ -165,8 +165,8 @@ still runs on every pull request.
 
 When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `changed feature entries` stage. It gives
 each entry the push adds or changes since its merge base the entry checks of the full validator: its fields, the
-operator's words and date, its rules, its live check and its marked tests. It reads only the test files those entries
-name, and it runs whether or not the clone names a release:
+operator's words and date, its rules, its live check and its marked tests. Besides the two maps and the rule files it
+reads only the test files those entries name, and it runs whether or not the clone names a release:
 
 ```bash
 python -m scripts.feature_map --root <repo root> --changed <folder with the map of the merge base>
@@ -177,8 +177,8 @@ retired. A `Dev push` run checks the entries in the same way, so a broken entry 
 
 These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
 rule no entry owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
-not change, a wrong retired record where no release is known, and an unchanged entry whose rule or live check the push
-removes.
+not change, an incident rule file that cannot be read while no changed entry lists `rules`, an unchanged entry whose rule or
+live check the push removes, and, where no release is known, what the comparison below refuses.
 
 | Refusal | Action |
 |---|---|

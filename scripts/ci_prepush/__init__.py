@@ -379,18 +379,18 @@ def _gate_lint_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[
     return [("gate lint", [*command, *names])]
 
 
-def _released_map_step(root: Path, base: str, grade: Path) -> list[tuple[str, list[str]]]:
+def _released_map_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the steps over the feature map, or none when the branch leaves the map alone or the repository holds no
     validator. The entries the branch adds or changes are always checked, and that check does not retire. The comparison
     with the released map is left out when this clone names no release or the hold is retired. The hold's number is the
     red dev push runs per landing, a weak sign: a fault the comparison finds turns lint of the full gate red, not a dev
     push run."""
     parts = (FEATURE_MAP, FEATURE_FRAGMENTS)
-    touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD", "--", *parts)
+    touched = _git(root, "diff", "--name-only", "--no-renames", merge_base, "HEAD", "--", *parts)
     if not touched or not (root / FEATURE_GRADER).is_file():
         return []
     grader = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
-    before = _snapshot(root, _git(root, "merge-base", base, "HEAD"), grade / "merge-base-map", *parts)
+    before = _snapshot(root, merge_base, grade / "merge-base-map", *parts)
     steps = [("changed feature entries", [*grader, "--changed", str(before)])]
     if (release := _release(root)) and hold_expiry.live(_redis(), RELEASED_MAP_HOLD):
         released = _snapshot(root, release, grade / "released-map", *parts)
@@ -459,7 +459,7 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
         steps.extend(_comment_step(root, merge_base, grade))
     steps.extend(_fragment_step(root, base, merge_base, grade, branch))
     steps.extend(_gate_lint_step(root, base, grade))
-    steps.extend(_released_map_step(root, base, grade))
+    steps.extend(_released_map_step(root, merge_base, grade))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
     from hooks.context.local_test_guard import local_tests_allowed

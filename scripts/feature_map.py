@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -362,15 +363,20 @@ def validate(root: Path, map_path: Path, base: Path | None = None) -> int:
     return len(entries)
 
 
+def _marked_in(root: Path, names: Iterable[str]) -> dict[str, str | None]:
+    tests: dict[str, str | None] = {}
+    for name in names:
+        if (root / name).is_file():
+            tests.update(_marked(root, name))
+    return tests
+
+
 def check_files(root: Path, map_path: Path, names: list[str]) -> int:
     """Give the verdicts ``validate`` gives on the tests of the named test files, reading only those files and the map.
 
     A named file that no longer exists holds no tests. Return the number of tests the files hold.
     """
-    tests: dict[str, str | None] = {}
-    for name in names:
-        if (root / name).is_file():
-            tests.update(_marked(root, name))
+    tests = _marked_in(root, names)
     owned: set[str] = set()
     for entry in load(map_path)["features"]:
         feature = _require(entry, "id")
@@ -402,10 +408,7 @@ def check_changed(root: Path, map_path: Path, base: Path) -> int:
     held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
     entries = [entry for entry in load(map_path)["features"] if held.get(_require(entry, "id")) != entry]
     named = {node_id.partition("::")[0] for entry in entries for node_id in _nodes(entry, entry["id"])}
-    tests: dict[str, str | None] = {}
-    for name in sorted(filter(is_test_file, named)):
-        if (root / name).is_file():
-            tests.update(_marked(root, name))
+    tests = _marked_in(root, sorted(filter(is_test_file, named)))
     rules = _rules(root)
     incidents = _rule_ids(root / ".semgrep-incidents") if any("rules" in entry for entry in entries) else []
     for entry in entries:
