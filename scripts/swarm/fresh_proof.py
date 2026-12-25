@@ -68,6 +68,7 @@ from scripts.feature_checks import (
     rollout_halt,
     rollout_two_pods,
     seat_feed_round,
+    seat_mail_stores,
     server_reload,
     shell_script_trigger,
     sidecar_guard,
@@ -989,6 +990,7 @@ def _lab_load_reads_changes() -> bool:
 
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
+    "another-seat-mail-stores": seat_mail_stores.named,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "bundle-doctrine-digested": bundle_digests.digested,
