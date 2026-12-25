@@ -2,7 +2,7 @@
   "id": "swarm-status-text-batched-agent-reads",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
-  "behaviour": "One run of the plain swarm status command reads the waits, progress marks, nudges, pane states and join reports of its agents together, so it makes as many store requests for forty agents as for ten.",
+  "behaviour": "One run of the plain swarm status command reads the waits, progress marks, nudges, pane states and join reports of its agents together, so with the host projection on, its default, it makes as many store requests for forty agents as for ten.",
   "seam": "scripts.swarm.cli.cmd_status",
   "tests": [
     "tests/swarm/test_status_member_reads.py::test_plain_status_over_forty_agents_makes_no_more_requests_than_over_ten"
