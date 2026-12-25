@@ -17243,6 +17243,7 @@
         "tests/test_type_gate.py::test_an_added_file_read_before_another_adds_no_error_to_it",
         "tests/test_type_gate.py::test_more_files_above_their_records_than_a_second_count_takes_keep_their_counts",
         "tests/test_type_gate.py::test_an_added_file_leaves_the_files_before_every_other_source_as_they_were",
+        "tests/swarm/test_type_gate_borders.py::test_the_borders_check_fails_once_the_runs_follow_the_number_of_sources",
         "tests/test_type_gate.py::test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_graded_source",
         "tests/test_type_gate.py::test_the_gate_checks_four_runs_at_once"
       ]
