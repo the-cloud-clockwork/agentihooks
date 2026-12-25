@@ -207,3 +207,105 @@ def test_the_hive_chart_carries_its_image_and_stays_out_of_the_services_range(
     assert images.last_hive_batch() == batch
     assert not images.VERSION.fullmatch(batch.version)
     assert not images.HIVE_VERSION.fullmatch(services)
+
+
+class _QuietDev:
+    """A dev without a further push: a clock that only the follow's own pauses move, and the charts it pushes."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, built_after: timedelta, green: bool, newer: bool) -> None:
+        self.time = NOW
+        self.built = NOW + built_after
+        self.newer = newer
+        self.pushed: list[tuple[str, datetime]] = []
+        self.batch = images.Batch(OLD, ONE, ONE, NOW - timedelta(minutes=10))
+        self.hive = images.HiveBatch(OLD, ONE, NOW - timedelta(minutes=10))
+        monkeypatch.setattr(images, "short_runs", self.runs)
+        monkeypatch.setattr(images, "tags", self.tags)
+        monkeypatch.setattr(images, "digest", lambda name, tag: ONE if OLD[:7] in tag else TWO)
+        monkeypatch.setattr(images, "graded", lambda repository, commit: green or commit == OLD)
+        monkeypatch.setattr(images, "_history", lambda: [NEW, OLD])
+        monkeypatch.setattr(images, "last_batch", lambda: self.batch)
+        monkeypatch.setattr(images, "last_hive_batch", lambda: self.hive)
+        monkeypatch.setattr(images, "_push", self.push)
+
+    def runs(self, repository: str) -> list[dict[str, object]]:
+        status = "completed" if self.time >= self.built else "in_progress"
+        own = {"head_sha": NEW, "run_number": 7, "status": status}
+        return [{"head_sha": "f" * 40, "run_number": 8, "status": "queued"}, own] if self.newer else [own]
+
+    def tags(self, name: str) -> set[str]:
+        commits = [OLD, NEW] if self.time >= self.built else [OLD]
+        return {tag for commit in commits for tag in (f"dev-{commit[:7]}", f"dev-{commit}", f"sha-{commit}")}
+
+    def push(self, commit: str, pack: object) -> None:
+        if self.batch.commit == OLD:
+            self.batch = images.Batch(commit, TWO, TWO, self.time)
+            self.pushed.append(("services", self.time))
+        else:
+            self.hive = images.HiveBatch(commit, TWO, self.time)
+            self.pushed.append(("hives", self.time))
+
+    def pause(self, seconds: float) -> None:
+        self.time += timedelta(seconds=seconds)
+
+    def follow(self) -> None:
+        images.follow("o/r", NEW, now=lambda: self.time, sleep=self.pause)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_the_last_push_inside_the_waiting_time_is_published_once_without_a_further_push(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(), green=True, newer=False)
+    dev.follow()
+    last = NOW - timedelta(minutes=10)
+    assert dev.pushed == [("services", last + images.WINDOW), ("hives", last + images.HIVE_WINDOW)]
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+@pytest.mark.parametrize("green", [True, False])
+def test_the_follow_waits_for_images_being_built_and_publishes_only_a_green_commit(
+    monkeypatch: pytest.MonkeyPatch, green: bool
+) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(minutes=50), green=green, newer=False)
+    dev.follow()
+    assert dev.time >= dev.built
+    assert [name for name, _ in dev.pushed] == (["services", "hives"] if green else [])
+    if green:
+        assert dev.built <= dev.pushed[0][1] <= dev.built + timedelta(minutes=5)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_the_follow_leaves_the_charts_to_a_newer_push(monkeypatch: pytest.MonkeyPatch) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(), green=True, newer=True)
+    dev.follow()
+    assert (dev.pushed, dev.time) == ([], NOW)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_a_failed_read_does_not_end_the_follow(monkeypatch: pytest.MonkeyPatch) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(), green=True, newer=False)
+    failures = [OSError("the registry is unreachable")]
+
+    def last_batch() -> images.Batch:
+        if failures:
+            raise failures.pop()
+        return dev.batch
+
+    monkeypatch.setattr(images, "last_batch", last_batch)
+    dev.follow()
+    assert [name for name, _ in dev.pushed] == ["services", "hives"]
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_the_one_publisher_job_follows_a_quiet_dev_last() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-dev-images.yml").read_text())
+    assert workflow["concurrency"] == {
+        "group": "swarm-dev-images-${{ github.ref }}",
+        "queue": "single",
+        "cancel-in-progress": False,
+    }
+    [job] = workflow["jobs"].values()
+    assert 'python -m scripts.swarm_dev_images follow --head "$GITHUB_SHA"' in job["steps"][-1]["run"]
+    assert timedelta(minutes=job["timeout-minutes"]) > images.HIVE_WINDOW + timedelta(hours=1)
+    assert job["permissions"]["actions"] == "read"
