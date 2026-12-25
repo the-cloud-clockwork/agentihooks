@@ -1939,6 +1939,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `lost-runner.yml` | every ten minutes, dispatch | own events | keep: reruns a job whose runner was lost | [51523207148](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51523207148) |
+| `mutation.yml` | dispatch | a person or agent; later the start of each gate | keep: the mutation run beside the gate; until the mutation jobs move into it, it ends red and says that nothing was graded | none yet, new on 25 December 2026 |
 | `pages.yml` | push to `main` or `dev`, dispatch | own events | keep: publishes the docs site | [51533189406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533189406) |
 | `promote.yml` | call | `test.yml` | keep: the only way into `main` | [51371893487](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51371893487) |
 | `proofs.yml` | dispatch | a person or agent | keep: focused tests and mutation on a branch | [51531793778](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531793778) |
@@ -1989,6 +1990,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Lab check | `lab-check.yml`, job `post` | every run |
 | Ledger server load | `ledger-load.yml` | runs under its own name |
 | Lost runner | `lost-runner.yml` | every run |
+| Mutation | `mutation.yml` | every run except a dispatch on `dev` |
 | Protected execution proof | `protected-execution-proof.yml` | every run |
 | Queue retry | `queue-retry.yml`, job `retry` | every run, at most five minutes; queued pulls resume after dequeue |
 | Runner reachability | `runner-reachability.yml` | every run except a push to `dev` |
@@ -2014,6 +2016,8 @@ Branch pushes of the Startup stages and Worker resources workflows stay off the 
 | Either workflow, called by another workflow | `startup-stages-<run id>` or `worker-resources-<run id>` | single |
 | Worker resources, dispatch | `hosted-lane-<a, b or c>` | max |
 | `proofs.yml`, every proof | `focused-proof-<run id>` | max |
+| `mutation.yml`, dispatch on `dev` | `mutation-dev` | single |
+| `mutation.yml`, dispatch on another branch | `hosted-lane-<a, b or c>` | max |
 | `gate-required.yml`, every run | `gate-required-status-<head sha>` | max |
 
 Before this split, a Startup stages push measurement held a lane for minutes and every proof dispatch hashed to that lane waited behind it: a push created at 03:55:26 queued on lane a until 04:21:36 and held it until 04:27:39, and a swarm worker image dispatch on the same lane, created at 04:06:34, never got a job and was cancelled after 20 minutes in the queue. After it, on lane c, a Startup stages push created at 08:47:30 ran from 08:47:43 to 08:52:00, and a worker image proof dispatch created at 08:50:49, while that push was still running, started its first jobs at 08:50:50 and passed at 08:53:58 (runs 39018691198 and 39018894036, pull request #3956).
