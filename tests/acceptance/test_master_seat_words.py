@@ -438,7 +438,7 @@ def test_an_end_ordered_with_now_acts_at_once(pane: Pane) -> None:
 
 
 @pytest.fixture
-def phone(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+def phone(pane: Pane, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """The session of the master is a process that was started with Remote Control."""
     running = subprocess.Popen(["sh", "-c", "read -r line", "claude", "--remote-control", "master 1"], stdin=-1)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: running.pid)
