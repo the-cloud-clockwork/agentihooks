@@ -7,6 +7,7 @@
   "tests": [
     "tests/hive/test_master_lane_harness.py::test_a_master_lane_set_to_codex_takes_the_codex_account_beside_an_open_claude_login",
     "tests/hive/test_master_lane_harness.py::test_an_explicit_route_keeps_a_codex_master_lane_off_the_claude_account_its_handoff_names",
+    "tests/hive/test_master_lane_harness.py::test_only_the_front_door_of_a_codex_lane_takes_the_native_codex_login",
     "tests/hive/test_master_lane_harness.py::test_a_master_lane_set_to_codex_waits_and_says_so_when_no_codex_account_is_open",
     "tests/hive/test_master_lane_harness.py::test_a_full_codex_account_is_named_and_only_a_forced_master_takes_it",
     "tests/hive/test_master_lane_harness.py::test_a_codex_master_is_held_to_the_cap_of_the_codex_slot_of_a_shared_account_name",
