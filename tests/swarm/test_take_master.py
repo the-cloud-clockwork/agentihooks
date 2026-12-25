@@ -302,7 +302,7 @@ def test_replace_is_held_while_the_operator_messaged_the_live_master_in_the_last
     idle.prompted(store.redis, "sw", "master@a1b2c3-0001", 0)
     monkeypatch.setattr(cli, "now_ms", lambda: 299_000)
     assert run("sw", "take-master", "--replace") == 1
-    assert "stays in its seat: the operator messaged it inside the last 300s" in capsys.readouterr().err
+    assert "stays in its seat: the operator talks to it" in capsys.readouterr().err
     assert [m[0] for m in _masters(store)] == ["master@a1b2c3-0001"]
     assert rt.killed == [] and named == []
 

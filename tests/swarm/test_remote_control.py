@@ -1,5 +1,6 @@
 import json
 import shlex
+import subprocess
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,6 +26,18 @@ def hive(monkeypatch):
     monkeypatch.setenv("SWARM_HIVE_ID", "hive-a")
     monkeypatch.setattr(native_login, "check", lambda *_: {"loggedIn": True, "authMethod": "claude.ai"})
     monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
+
+
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+@pytest.mark.parametrize(("flags", "on"), [(RC, True), (["--name", "remote-control"], False)])
+def test_a_session_process_shows_whether_it_runs_with_remote_control(flags: list[str], on: bool) -> None:
+    running = subprocess.Popen(["sh", "-c", "read -r line", "claude", *flags], stdin=subprocess.PIPE)
+    try:
+        assert remote_control.in_use(running.pid) is on
+    finally:
+        running.kill()
+        running.communicate()
+    assert remote_control.in_use(running.pid) is False
 
 
 def _config(tmp_path, lane, harness):

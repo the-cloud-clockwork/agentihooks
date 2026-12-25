@@ -175,7 +175,7 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
 
     idle.answered(store.redis, "sw", agent.name, 450_000)
     closed = agent_steps._reap_agent(
-        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 450_000), agent
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 750_000), agent
     )
     assert closed == [f"retired {agent.name}"]
     assert store.agents("sw") == []
@@ -228,8 +228,8 @@ def test_a_held_handoff_of_a_starting_master_completes_once_he_is_quiet_and_answ
 
     rig, reap = _starting_master(monkeypatch, path)
     idle.answered(rig.store.redis, "sw", rig.name, 250_000)
-    assert reap(299_000) == "starting"
-    assert reap(301_000) == "finished"
+    assert reap(549_000) == "starting"
+    assert reap(551_000) == "finished"
     assert rig.store.agents("sw")[0].state == "finished"
 
 
@@ -243,7 +243,8 @@ def test_a_held_handoff_of_a_starting_master_waits_for_its_unfinished_answer(
     rig, reap = _starting_master(monkeypatch, path)
     assert reap(301_000) == "starting"
     idle.answered(rig.store.redis, "sw", rig.name, 310_000)
-    assert reap(311_000) == "finished"
+    assert reap(609_000) == "starting"
+    assert reap(611_000) == "finished"
 
 
 @pytest.mark.feature("master-operator-grace-window")

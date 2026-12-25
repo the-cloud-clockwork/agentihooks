@@ -72,8 +72,33 @@ def test_a_time_that_arrives_late_counts_from_when_he_typed(rig: SimpleNamespace
     hook_manager._swarm_heartbeat("idle", payload={})
     rig.elsewhere()
     assert idle.last_prompt(rig.redis, SLUG, NAME) == AT
-    assert _held(rig, AT + 299_999)
-    assert not _held(rig, AT + 300_000)
+    assert _held(rig, AT + 339_999)
+    assert not _held(rig, AT + 340_000)
+
+
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_a_tick_on_another_machine_knows_that_he_types_with_remote_control(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hook_manager: Any = import_module("hooks.hook_manager")
+    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: True)
+    _types("where are we?")
+    hook_manager._swarm_heartbeat("idle", payload={})
+    monkeypatch.setattr("scripts.swarm.remote_control.in_use", lambda _pid: False)
+    rig.elsewhere()
+    assert _held(rig, AT + 899_999)
+    assert not _held(rig, AT + 900_000)
+
+
+@pytest.mark.feature("master-hold-counts-from-its-answer")
+def test_one_prompt_has_one_time_however_long_its_hook_runs(rig: SimpleNamespace) -> None:
+    hook_manager: Any = import_module("hooks.hook_manager")
+    idle: Any = import_module("scripts.swarm.idle")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    his = hook_manager._keep_typed_time({"prompt": "handoff now"})
+    rig.clock.ms = AT + 3_000
+    hook_manager._swarm_heartbeat("working", "handoff now", None, "", his)
+    assert (typed_time.last(SLUG, NAME), idle.last_prompt(rig.redis, SLUG, NAME)) == (AT, AT)
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
@@ -207,7 +232,8 @@ def test_an_idle_beat_from_before_his_message_is_no_answer_to_it(rig: SimpleName
     idle.prompted(rig.redis, SLUG, NAME, AT)
     assert _held(rig, AT + 400_000)
     idle.answered(rig.redis, SLUG, NAME, AT + 400_000)
-    assert not _held(rig, AT + 400_000)
+    assert _held(rig, AT + 699_999)
+    assert not _held(rig, AT + 700_000)
 
 
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
