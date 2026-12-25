@@ -85,7 +85,6 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
         "read": {"contents": "read"},
         "read-actions": {"actions": "read", "contents": "read"},
         "read-checks": {"actions": "read", "checks": "read", "contents": "read"},
-        "read-pages": {"contents": "read", "pages": "read"},
         "read-pull-requests": {"actions": "read", "contents": "read", "pull-requests": "read"},
         "dispatch": {"actions": "write"},
         "write-actions": {"actions": "write", "contents": "read"},
