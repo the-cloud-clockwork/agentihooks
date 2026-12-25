@@ -301,10 +301,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job helm-kind at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
         {
             "task": "promo-900-1",
@@ -314,10 +315,11 @@ def test_a_red_run_files_one_urgent_ci_task_per_failed_job_with_run_and_sha(stor
             "rank": "urgent",
             "description": (
                 f"The dev gate run 900 of Tests failed in the job unit (3.11, 1) at commit {SHA}: "
-                "https://github.com/o/r/actions/runs/900. Fix it on dev; the swarm closes this task when a later "
-                "dev gate run passes."
+                "https://github.com/o/r/actions/runs/900. Fix it on dev in a commit that names this task "
+                "and adds or changes a test for it; the swarm closes this task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         },
     ]
     assert {by for _, _, by in ledger.added} == {"swarm"}
@@ -915,7 +917,8 @@ def test_a_second_red_run_with_a_new_cause_on_a_held_job_files_a_new_fixer_an_al
     assert ledger.added[1][1]["description"] == (
         f"The dev gate run 901 of Tests failed in the job swarm-image / smoke at commit {SHA}: "
         f"https://github.com/o/r/actions/runs/901. Its cause: {step}; swarm init refused a one task swarm. "
-        "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+        "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+        "task when a later dev gate run passes."
     )
     replaced = "Dev gate run 901 of Tests failed on a new cause, so the swarm raised a new promotion alert."
     assert ledger.closed == [(SLUG, "al-0", replaced)]
@@ -2064,9 +2067,11 @@ def test_a_cancelled_run_whose_job_no_runner_took_files_one_urgent_ci_task_namin
             "rank": "urgent",
             "description": (
                 f"The dev gate run 950 of Tests failed in the job sonar at commit {SHA}: {url}. Its cause: {why}. "
-                "Fix it on dev; the swarm closes this task when a later dev gate run passes."
+                "Fix it on dev in a commit that names this task and adds or changes a test for it; the swarm closes this "
+                "task when a later dev gate run passes."
             ),
             "not_duplicate": NOT_DUPLICATE,
+            "contract": {"regression": "yes"},
         }
     ]
     assert ledger.raised == [
