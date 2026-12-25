@@ -16,7 +16,7 @@ from typing import Any, Protocol, cast
 from scripts.inbox.seats import SeatRegistry, is_seat
 from scripts.scheduler import commands
 from scripts.scheduler.core import BUCKET, Scheduler
-from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
+from scripts.scheduler.lease import LEASE_SECONDS, Busy, Lease, LostLock, dispatch_lock, held
 from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import naming, progress_email, safety_nudge
@@ -28,6 +28,7 @@ SAFETY_OWNER = "agentihooks master safety nudge"
 CODE_OWNERS = (OWNER, SAFETY_OWNER)
 LOCK = "seat-crons-lock"
 WAIT_S = 30
+AGAIN_S = 10
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
 EMAIL_CHECK = "13,43 * * * *"
@@ -42,6 +43,7 @@ DOCUMENT = "seat-crons"
 TICKED = "tick"
 SERVED = "seat_docs"
 MOVING = "moving"
+ARRIVED = "arrived"
 STAMP_S = 60
 BACKUP_S = 600
 
@@ -271,8 +273,8 @@ def fire(store: RedisStore, slug: str, now: float) -> list[str]:
 
 
 def _seat_slug(row: dict[str, Any]) -> str:
-    """The swarm whose seat inboxes are every target of an active, pending or moving cron, else nothing."""
-    if row["kind"] != "cron" or row["state"] not in ("active", "pending", MOVING) or not row["slots"]:
+    """The swarm whose seat inboxes are every target of an active, pending or moving cron or timer, else nothing."""
+    if row["kind"] not in ("cron", "timer") or row["state"] not in ("active", "pending", MOVING) or not row["slots"]:
         return ""
     if any(slot["kind"] != "inbox" or not is_seat(slot["address"]) for slot in row["slots"]):
         return ""
@@ -299,8 +301,14 @@ def _takes_over(twin: Document, claimed: Document) -> bool:
 
 
 def _insert(row: Document, kept: Document) -> None:
+    """Take a moved row in once. A timer never folds into its twin, and its arrival mark keeps a cut move from
+    putting it back after it fired and was reaped."""
     entries = kept["entries"]
-    if row["id"] in entries:
+    if row["id"] in entries or row["id"] in kept.get(ARRIVED, {}):
+        return
+    if row["kind"] == "timer":
+        entries[row["id"]] = row
+        kept.setdefault(ARRIVED, {})[row["id"]] = True
         return
     twin = next((one for one in entries.values() if one["state"] in commands.OPEN and _same(one, row)), None)
     if twin is None:
@@ -326,14 +334,20 @@ def _dropped(entry_id: str, slug: str, kept: Document) -> None:
     _served(slug, kept)
 
 
+def _landed(entry_id: str, kept: Document) -> None:
+    kept.get(ARRIVED, {}).pop(entry_id, None)
+
+
 def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease) -> None:
-    """Move one cron from the host document into the swarm document: marked moving so the host never claims it again,
-    written into the swarm document by id or folded into its twin there, then dropped from the host document. A pending
-    cron moves with its pending details, so its receipt ids stay unless its twin keeps its own. A swarm
-    store that refuses the write puts it back to its state before the move on the host."""
+    """Move one cron or timer from the host document into the swarm document: marked moving so the host never claims it
+    again, written into the swarm document by id or, a cron, folded into its twin there, then dropped from the host
+    document. A pending row moves with its pending details, so its receipt ids stay unless its twin keeps its own. A
+    swarm store that refuses the write puts it back to its state before the move on the host, but for a timer an
+    earlier pass marked: that pass may have copied it, so it waits for the store."""
     from scripts.storage.errors import LoginRefused, NotPermitted
 
     hosted = _typed(host)
+    resumed = hosted.document()["entries"][entry_id]["state"] == MOVING
     hosted.update(entry_id, _mark, lease=lease)
     record: Document = hosted.document()["entries"][entry_id]
     if record["state"] != MOVING:
@@ -343,15 +357,18 @@ def _move(host: Scheduler, on: Scheduler, slug: str, entry_id: str, lease: Lease
     try:
         _typed(on).change(partial(_insert, row))
     except (LoginRefused, NotPermitted):
-        hosted.update(entry_id, _unmark, lease=lease)
+        if row["kind"] == "cron" or not resumed:
+            hosted.update(entry_id, _unmark, lease=lease)
         raise
     hosted.change(partial(_dropped, entry_id, slug), lease=lease)
+    if row["kind"] == "timer":
+        _typed(on).change(partial(_landed, entry_id))
 
 
 def serve(host: Scheduler, now: float | None = None) -> None:
-    """Move this host's seat crons into their swarms' documents before the host claims them, then fire each swarm
-    document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue
-    progress email. A cron with any target other than a seat inbox of one known swarm stays on the host."""
+    """Move this host's seat crons and seat timers into their swarms' documents before the host claims them, then fire
+    each swarm document this host wrote while no tick stamped it for BACKUP_S seconds, and report its overdue progress
+    email. A row with any target other than a seat inbox of one known swarm stays on the host."""
     now = time.time() if now is None else now
     hosted = _typed(host).document()
     rows: list[Document] = list(hosted["entries"].values())
@@ -444,7 +461,7 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
             _typed(on).update(made["id"], partial(_carry, older))
 
 
-def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
+def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None = None) -> list[str]:
     """Keep each seat cron the swarm wants on the scheduler and return the ones kept without what they need. The
     safety nudge stays aimed at the front door seat, the master's one timer, and replaces one made by hand, so its
     deliveries always stay with the master; every other cron is aimed at the front
@@ -462,7 +479,7 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []
-    with held(on.state, on.name(LOCK), WAIT_S):
+    with held(on.state, on.name(LOCK), WAIT_S if wait_s is None else wait_s):
         live = {front: aimed(on, front), side: aimed(on, side)}
         _drop(on, [view for views in live.values() for view in views if view["expression"] in RETIRED])
         _drop(on, _reports(live[side]))
@@ -519,10 +536,21 @@ def on_stop(slug: str) -> None:
 
 
 def _join(slug: str, name: str) -> None:
+    """Ensure the seat crons, and once more when a lock kept it out for WAIT_S: a master that died left it, and it runs
+    out LEASE_SECONDS after it was taken. A swarm start has no second try, since a tick may run it."""
     store = swarms()
     seats = SeatRegistry(store.redis)  # pyright: ignore[reportUnknownMemberType]
-    if front_door.holds(slug, seats.seat_of(name)):
-        _report(slug, ensure(scheduler(slug), store.config(slug), Path.home()))
+    if not front_door.holds(slug, seats.seat_of(name)):
+        return
+    on = scheduler(slug)
+    try:
+        kept = ensure(on, store.config(slug), Path.home())
+    except Busy:
+        left = LEASE_SECONDS - WAIT_S
+        print(f"the setup of the seat crons of {slug} is held; trying again in {left} seconds", file=sys.stderr)
+        time.sleep(left)
+        kept = ensure(on, store.config(slug), Path.home(), AGAIN_S)
+    _report(slug, kept)
 
 
 def on_join(slug: str, name: str) -> None:
