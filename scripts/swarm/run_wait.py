@@ -146,7 +146,7 @@ def _record(entry: dict[str, object]) -> None:
 
 
 def _type_gate(repo: str, number: str, caller: str) -> dict[str, Any] | None:
-    """The finished type gate job of a Proofs run still going, whose other jobs only inform, or None."""
+    """The finished type gate job of a Proofs run, whose other jobs only inform, or None."""
     try:
         jobs = read(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller).get("jobs", [])
     except Unreachable:
@@ -166,9 +166,9 @@ def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str 
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
     if held is not None:
         _keep_suite(held, run)
+    if run.get("conclusion") != "success" and str(run.get("path")).startswith(PROOFS):
+        run = _type_gate(repo, number, caller) or run
     if run.get("status") != "completed":
-        run = _type_gate(repo, number, caller) if str(run.get("path")).startswith(PROOFS) else None
-    if not run:
         return ""
     conclusion = run.get("conclusion")
     if conclusion == "success":

@@ -151,6 +151,23 @@ def test_a_wait_on_a_type_proof_ends_on_its_type_gate_while_a_sibling_still_runs
 
 @pytest.mark.feature("type-proof-names-static-findings")
 @pytest.mark.parametrize(
+    ("conclusion", "outcome"),
+    [
+        ("success", "now green"),
+        ("skipped", "now red; the run concluded failure; failed jobs: branch-own-rules failure"),
+    ],
+)
+def test_a_proof_run_a_sibling_turned_red_reads_as_its_type_gate(
+    actions: dict[str, Any], conclusion: str, outcome: str
+) -> None:
+    actions["run"] = {**TYPE_PROOF, "status": "completed", "conclusion": "failure"}
+    gate = {"name": "branch-type-gate", "status": "completed", "conclusion": conclusion}
+    actions["jobs"] = {"jobs": [{"name": "branch-own-rules", "status": "completed", "conclusion": "failure"}, gate]}
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, {outcome}"
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.parametrize(
     ("run_read", "jobs", "code"),
     [
         (TYPE_PROOF, _proof_jobs("in_progress", None), 0),
