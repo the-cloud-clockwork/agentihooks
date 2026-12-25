@@ -77,7 +77,7 @@ class _Lab:
                 found = RECORD
             return {"stats": [found]}, tree
 
-        pod = SimpleNamespace(records=self.shared_stats.Shared(Client("http://lab", 1.0), 30.0))
+        pod = SimpleNamespace(records=self.shared_stats.Shared(Client("https://lab", 1.0), 30.0))
         settings, lease = SimpleNamespace(cache=cache), SimpleNamespace(job="job", token="token")
         with (
             patch.object(self.executors, "_run", run),
