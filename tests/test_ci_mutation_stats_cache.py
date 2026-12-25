@@ -3,8 +3,11 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
+
+from scripts.ci_mutation.scope import module_name
 
 
 def test_unchanged_test_stats_are_reused_and_only_the_changed_file_is_collected(tmp_path):
@@ -2063,6 +2066,56 @@ def test_the_discovery_digest_of_one_input_set_is_computed_once(tmp_path: Path) 
     assert reads == {"scripts/scan.py": 1, "scripts/plain.py": 1}
     assert inputs.discovery({"scripts/plain.py": "same"}) != digest
     assert reads == {"scripts/scan.py": 1, "scripts/plain.py": 2}
+
+
+class _Lookups(dict[str, Any]):
+    """The parsed files of a walk, counting how often a walk visits one."""
+
+    visits = 0
+
+    def __getitem__(self, path: str) -> Any:
+        self.visits += 1
+        return super().__getitem__(path)
+
+
+@pytest.mark.feature("mutation-stats-one-module-closure")
+def test_test_files_that_load_modules_dynamically_share_one_walk_of_every_module(tmp_path: Path) -> None:
+    from scripts.ci_mutation.stats_cache import StatsInputs, test_inputs
+
+    loads = "import importlib\nimport sys\n\nimportlib.import_module(sys.argv[0])\n"
+    starts = ["tests/test_first.py", "tests/test_second.py", "tests/test_twin.py", "tests/test_static.py"]
+    files = {
+        **{f"scripts/part_{index:02d}.py": f"value = {index}\n" for index in range(40)},
+        "tests/conftest.py": "value = 1\n",
+        "tests/test_first.py": loads,
+        "tests/test_second.py": f"{loads}NAME = 'data/second.json'\n",
+        "tests/test_twin.py": f"{loads}NAME = 'data/twin.json'\n",
+        "tests/test_twin/__init__.py": "value = 1\n",
+        "tests/test_static.py": "from scripts.part_00 import value\n",
+        "data/second.json": "2",
+        "data/twin.json": "3",
+    }
+    _repository(tmp_path / "repo", files)
+    root = tmp_path / "repo"
+    modules = {module_name(Path(path)): path for path in files if path.endswith(".py")}
+    assert "tests/test_twin.py" not in modules.values()
+    resources = {path: {path} for path in files}
+    parsed = _Lookups()
+    inputs = StatsInputs(root, modules, resources, {}, {True: {}, False: parsed})
+    visits: list[int] = []
+    for start in starts:
+        before = parsed.visits
+        assert inputs.for_test(start, None) == test_inputs(root, start, modules, {}, resources), start
+        visits.append(parsed.visits - before)
+    assert visits[0] >= len(modules)
+    assert max(visits[1:]) < 10, visits
+    assert "data/twin.json" in inputs.for_test("tests/test_twin.py", None)
+    assert "data/twin.json" not in inputs.for_test("tests/test_first.py", None)
+    assert set(inputs.for_test("tests/test_static.py", None)) == {
+        "scripts/part_00.py",
+        "tests/conftest.py",
+        "tests/test_static.py",
+    }
 
 
 @pytest.mark.feature("mutation-stats-lookup-digests")

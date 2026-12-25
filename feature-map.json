@@ -17145,6 +17145,16 @@
       ]
     },
     {
+      "id": "mutation-stats-one-module-closure",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-gate-grade-speed",
+      "behaviour": "One build of mutation statistics keys walks the closure of every module of the repository once and gives it to each test file whose imports reach a module loaded under a computed name, so building the keys of an agent branch no longer holds the lab scheduler's pass and the release gate heads behind it, while each test file keeps exactly the inputs a walk of its own finds, one that shares its module name with a package included.",
+      "seam": "scripts.ci_mutation.stats_cache.StatsInputs.for_test",
+      "tests": [
+        "tests/test_ci_mutation_stats_cache.py::test_test_files_that_load_modules_dynamically_share_one_walk_of_every_module"
+      ]
+    },
+    {
       "id": "mutation-stats-per-node-dependencies",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-bucket-no-deps",
