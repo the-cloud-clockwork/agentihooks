@@ -94,7 +94,8 @@ session subscribed to that channel. The blocks one event returns for a channel r
 channel belongs to one connector; an empty text clears it, and an event that returns none for it leaves it alone.
 
 Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
-text for that event, with the reason in the hooks log. The next event asks it again.
+text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
+session leaves it alone for five minutes, so one slow source does not hold up every prompt.
 
 ### Tools and content
 
@@ -112,7 +113,8 @@ connector can list, read or call it.
 
 The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
 `brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
-that home. When it is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
+that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
+is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
 for `connector_status` and `connector_refresh` with the name `brain`.
 
 ## The example

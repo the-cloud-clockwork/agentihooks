@@ -19,6 +19,7 @@ class Outcome(Generic[T]):
     answer: T | None = None
     fault: str = ""
     detail: str = ""
+    hung: bool = False
 
 
 def attempt(step: Callable[[], T], seconds: float = DEADLINE_S) -> Outcome[T]:
@@ -30,7 +31,7 @@ def attempt(step: Callable[[], T], seconds: float = DEADLINE_S) -> Outcome[T]:
     try:
         failure = future.exception(timeout=seconds)
     except TimeoutError:
-        return Outcome(fault=f"no answer within {seconds:g} seconds")
+        return Outcome(fault=f"no answer within {seconds:g} seconds", hung=True)
     if failure is not None:
         return Outcome(fault=type(failure).__name__, detail=str(failure))
     return Outcome(future.result())

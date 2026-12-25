@@ -173,6 +173,17 @@ async def test_a_refresh_returns_the_text_and_names_the_failure(home: Homes, ins
 
 
 @pytest.mark.feature("connector-tools")
+async def test_a_caller_that_names_no_home_has_no_connector_whatever_the_server_runs_in(
+    home: Homes, install: Install, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install(fake=Fake())
+    monkeypatch.chdir(home({"fake": {}}))
+    async with caller(_server(), None) as client:
+        for tool in ("connector_status", "connector_refresh"):
+            assert "names no connector 'fake'" in (await reply(client, tool, name="fake", session_id="one"))["error"]
+
+
+@pytest.mark.feature("connector-tools")
 def test_inside_its_own_process_the_caller_is_the_session_of_the_environment(
     home: Homes, monkeypatch: pytest.MonkeyPatch
 ) -> None:

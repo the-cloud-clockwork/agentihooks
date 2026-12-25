@@ -64,8 +64,24 @@ def test_the_fake_and_the_project_rules_connector_hold_the_contract() -> None:
 def test_an_answer_that_is_no_sequence_of_blocks_is_refused(answer: object) -> None:
     with pytest.raises(ConnectorError):
         contract.blocks(answer)
-    with pytest.raises(ConnectorError):
-        Block("text", severity="loud")
+
+
+@pytest.mark.feature("connector-contract")
+@pytest.mark.parametrize(
+    "parts",
+    [
+        {"text": None},
+        {"text": "a", "title": 1},
+        {"text": "a", "channel": b"news"},
+        {"text": "a", "ttl": "5"},
+        {"text": "a", "ttl": -1},
+        {"text": "a", "severity": "loud"},
+        {"text": "\ud800"},
+    ],
+)
+def test_a_block_that_could_break_a_hook_is_never_made(parts: dict[str, Any]) -> None:
+    with pytest.raises(ValueError):
+        Block(**parts)
 
 
 @pytest.mark.feature("connector-discovery")

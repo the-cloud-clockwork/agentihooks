@@ -7,6 +7,7 @@
   "tests": [
     "tests/connectors/test_contract.py::test_an_object_that_breaks_the_contract_is_named_with_its_fault",
     "tests/connectors/test_contract.py::test_the_fake_and_the_project_rules_connector_hold_the_contract",
-    "tests/connectors/test_contract.py::test_an_answer_that_is_no_sequence_of_blocks_is_refused"
+    "tests/connectors/test_contract.py::test_an_answer_that_is_no_sequence_of_blocks_is_refused",
+    "tests/connectors/test_contract.py::test_a_block_that_could_break_a_hook_is_never_made"
   ]
 }

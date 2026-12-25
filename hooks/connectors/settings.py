@@ -21,10 +21,12 @@ class Setting:
     max_bytes: int
 
 
-def settings(home: Path) -> dict[str, Setting]:
-    """The connectors the home names, none when it keeps no readable record."""
+def settings(home: Path | None) -> dict[str, Setting]:
+    """The connectors the home names, none without a home or a readable record."""
     from hooks.context.doctrine_triggers import INDEX
 
+    if home is None:
+        return {}
     try:
         record: object = json.loads((home / INDEX).read_text())
     except (OSError, ValueError):

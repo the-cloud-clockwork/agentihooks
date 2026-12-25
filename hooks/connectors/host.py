@@ -8,6 +8,7 @@ text only.
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,15 +23,16 @@ from hooks.connectors.settings import Setting, settings
 
 KIND = "connector"
 KEPT, KEPT_S = "connectors", 7 * 24 * 3600
+REST_S = 300
 CUT = "\n[cut to the size its profile allows]"
 Text = tuple[str, str]
 
 
 @dataclass(frozen=True)
 class Caller:
-    """Whose session it is: its profile home, its id, its folder and its harness."""
+    """Whose session it is: its profile home, None when it names none, its id, its folder and its harness."""
 
-    home: Path
+    home: Path | None
     session: str
     cwd: str
     target: str
@@ -70,11 +72,17 @@ def loads(name: str) -> bool:
 
 def _ask(name: str, connector: Connector, caller: Caller, method: str, prompt: str = "") -> tuple[object, str]:
     """One method's answer and the fault that stands in its place. The connector's state is kept after it, except for a
-    caller that names no session."""
-    held = cast(dict[str, dict[str, Any]], _kept(caller).get("state") or {}) if caller.session else {}
-    state = held.get(name, {})
+    caller that names no session. One that hangs is left alone for a while, so it delays a session once and not at
+    every prompt."""
+    held = _kept(caller) if caller.session else {}
+    if cast(dict[str, float], held.get("rests") or {}).get(name, 0) > time.time():
+        return None, "left alone after it gave no answer"
+    state = cast(dict[str, dict[str, Any]], held.get("state") or {}).get(name, {})
     event = Event(method, caller.session, caller.cwd, caller.target, prompt, state)
     outcome = attempt(lambda: getattr(connector, method)(event))
+    if outcome.hung and caller.session:
+        until = time.time() + REST_S
+        _keep(caller, lambda kept: kept.setdefault("rests", {}).update({name: until}))
     if outcome.fault:
         log("connector failed", {"connector": name, "event": method, "fault": outcome.fault, "detail": outcome.detail})
         return None, outcome.fault

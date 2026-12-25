@@ -1,7 +1,6 @@
 """Connector MCP tools: how the connectors of the caller's home stand, and one refresh on request."""
 
 import json
-from pathlib import Path
 from typing import Any
 
 from hooks.connectors import brain, contract, discovery, host
@@ -17,7 +16,7 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
     from hooks.mcp._library import caller_root
     from hooks.targets import DEFAULT_TARGET
 
-    home = caller_root() or (session_home() if _session.env_fallback_allowed() else Path())
+    home = caller_root() or (session_home() if _session.env_fallback_allowed() else None)
     folder = _session.caller_path(cwd) if cwd else _session.caller_environ().get("PWD", "")
     target = _session.caller_value(_session.TARGET) or DEFAULT_TARGET
     return Caller(home, _session.resolve_session_id(session_id), folder, target)

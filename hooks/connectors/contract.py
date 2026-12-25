@@ -55,6 +55,12 @@ class Block:
     ttl: int = 0
 
     def __post_init__(self) -> None:
+        for part in (self.text, self.title, self.channel):
+            if not isinstance(part, str):  # pyright: ignore[reportUnnecessaryIsInstance]
+                raise ConnectorError("text, title and channel of a block are strings")
+            part.encode()
+        if type(self.ttl) is not int or self.ttl < 0:
+            raise ConnectorError("ttl of a block is a number of seconds")
         if self.severity not in SEVERITIES:
             raise ConnectorError(f"severity {self.severity!r} is not one of {', '.join(SEVERITIES)}")
 

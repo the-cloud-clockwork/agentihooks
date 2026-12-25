@@ -10,6 +10,7 @@ import pytest
 
 from hooks import state_file
 from hooks.connectors import host, lifecycle
+from hooks.connectors.attempt import Outcome
 from hooks.connectors.contract import Block, Event
 from hooks.context import broadcast
 from hooks.targets import emitter
@@ -155,6 +156,21 @@ def test_a_connector_that_fails_or_answers_badly_loses_only_its_own_text(
     assert _told() == [("connector", "good")]
     monkeypatch.setattr(host, "begin", Mock(side_effect=PermissionError("read only")))
     lifecycle.start("one", "/w")
+    assert _told() == []
+
+
+@pytest.mark.feature("connector-blocks")
+def test_a_connector_that_hangs_delays_its_session_once_and_is_asked_again_later(
+    codex: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(host, "time", Mock(time=lambda: now[0]))
+    monkeypatch.setattr(host, "attempt", lambda step: Outcome(fault="no answer", hung=True) if step() else Outcome([]))
+    fake = codex(Fake(says={"prompt": [Block("late")]}))
+    for session, later in (("one", 0), ("one", 299), ("two", 0), ("one", 2)):
+        now[0] += later
+        lifecycle.prompt({}, session)
+    assert [event.session for event in fake.events] == ["one", "two", "one"]
     assert _told() == []
 
 
