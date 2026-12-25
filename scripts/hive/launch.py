@@ -677,6 +677,8 @@ class HiveLaunch:
             return f"hive {selected.hive} is draining"
         if lease.now_ms(self.store) - hive.get(starts.FIELD, 0) > registry.LIVE_MS:
             return f"hive {selected.hive} does not claim starts"
+        if not starts.lists(hive, self.slug):
+            return f"hive {selected.hive} does not claim starts of swarm {self.slug}"
         return ""
 
     def _admitted_selection(

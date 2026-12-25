@@ -27,6 +27,7 @@ EXCLUDED_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 JSON_FIELDS = {
     "excluded": list,
     "master_swarms": list,
+    "starts_swarms": list,
     "prefer": dict,
     "harnesses": list,
     "slots": list,

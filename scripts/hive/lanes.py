@@ -128,12 +128,17 @@ class InScope:
         return getattr(self._store, name)
 
 
+def scope(credentials: str | None) -> frozenset[str] | None:
+    """The swarms the hive's bus credential is scoped to; None without a credential or with an unscoped one."""
+    if credentials is None:
+        return None
+    claims: Mapping[str, Mapping[str, list[str]]] = nkey.claims(nkey.parse_creds(credentials)[0])["nats"]
+    return nats_grant.granted_swarms(claims)
+
+
 def scoped(store: Any, credentials: str | None) -> Any:
     """The store the hive serves: every swarm without a credential or with an unscoped one, else only its swarms."""
-    if credentials is None:
-        return store
-    claims: Mapping[str, Mapping[str, list[str]]] = nkey.claims(nkey.parse_creds(credentials)[0])["nats"]
-    swarms = nats_grant.granted_swarms(claims)
+    swarms = scope(credentials)
     return store if swarms is None else InScope(store, swarms)
 
 

@@ -21,10 +21,12 @@ from scripts.swarm.store import RedisStore
 STARTS = "controller-starts"
 OPERATION = "claim_start"
 FIELD = "starts_claimed_at"
+SWARMS = "starts_swarms"
+EVERY = "*"
 POLL_S = 2.0
 RETRY_S = 30.0
 AGAIN_MS = registry.BEAT_SECONDS * 1000
-_LOOKED: list[int] = []
+_LOOKED: dict[str, Any] = {}
 _LEFT_OUT: set[tuple[str, str]] = set()
 _RUNNING: "list[subprocess.Popen[bytes]]" = []
 
@@ -56,13 +58,19 @@ def held(redis: Any, hive: str) -> bool:
     return pod_owner.fenced(redis, hive) or registry.member_draining(redis, hive, registry.member_name())
 
 
-def looked(at: int) -> None:
-    _LOOKED[:] = [at]
+def looked(at: int, swarms: frozenset[str] | None) -> None:
+    _LOOKED.update({FIELD: at, SWARMS: [EVERY] if swarms is None else sorted(swarms)})
 
 
-def reported() -> dict[str, int]:
-    """The hive record field that says when this hive last looked for starts; none while it never did."""
-    return {FIELD: _LOOKED[0]} if _LOOKED else {}
+def reported() -> dict[str, Any]:
+    """The hive record fields that say when this hive last looked for starts and of which swarms it may claim them; none
+    while it never did."""
+    return dict(_LOOKED)
+
+
+def lists(hive: Mapping[str, Any], slug: str) -> bool:
+    """Whether the hive may claim starts of the swarm; a hive on a release that names no swarms may."""
+    return not {slug, EVERY}.isdisjoint(hive.get(SWARMS, [EVERY]))
 
 
 def launch(start: Start, pod: str) -> "subprocess.Popen[bytes]":
@@ -158,7 +166,7 @@ def run(hive: str, slug: str, task: str, execution: str, pod: str) -> None:
 def _loop(environ: Mapping[str, str]) -> None:
     from scripts.events import factory
     from scripts.events.config import BusConfig
-    from scripts.hive.lanes import scoped
+    from scripts.hive.lanes import scope, scoped
     from scripts.swarm import commands
     from scripts.swarm.store import connect
 
@@ -166,10 +174,10 @@ def _loop(environ: Mapping[str, str]) -> None:
     bus = factory.open_bus(config)
     try:
         store, hive = scoped(connect(), config.credentials), commands.hive_id()
-        claimer = Claimer(store, bus, hive)
+        claimer, swarms = Claimer(store, bus, hive), scope(config.credentials)
         while True:
             claimer.claim_placed()
-            looked(registry.wall_ms())
+            looked(registry.wall_ms(), swarms)
             scheduled_wait(POLL_S, timeout=POLL_S + 1)
     finally:
         bus.close()

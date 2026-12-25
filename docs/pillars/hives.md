@@ -3723,13 +3723,18 @@ Each claimed start launches in its own process, `python -m scripts.hive.starts`,
 checks under [Launches on a hive](#launches-on-a-hive), and writes its answer to the launch record under the hive's own
 keys. That process holds the restart of the hive while
 it runs. A launch that ended without an answer is tried again, at the earliest one beat after it began. A pod told to drain, or one whose hive
-still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
+still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked,
+and its `starts_swarms` names the swarms its bus login lists, whose starts are the only ones it sees; `*` stands for a
+login with no such list.
 
 The controller places every start of a master, a slave, the dispatcher and an expert this way, and the restart of any
 agent after an outage. It places one only on a hive that looked for starts within its live time: a hive on an older
 release, or one whose claim thread stopped, is passed over with `hive <hive> does not claim starts` and placement goes
-on to the next hive. A placed start the hive does not answer within 300 seconds, or the longer time a master login has,
-ends its execution, and the seat is free for the next start.
+on to the next hive. So is a hive whose login does not list the swarm, with `hive <hive> does not claim starts of swarm
+<swarm>`; when no other hive is left, the wait of the seat keeps that reason. The `member_swarms` field of the hub NATS
+signer record holds each member's list. A hive on a release that names no swarms is taken to claim every swarm's starts.
+A placed start the hive does not answer within 300 seconds, or the longer time a master login has, ends its execution,
+and the seat is free for the next start.
 
 ### Running a spoke
 
