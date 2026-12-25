@@ -1,0 +1,10 @@
+{
+  "id": "type-gate-grader-from-the-released-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-type-fallback-main-copy",
+  "behaviour": "When the lab does not hold the type gate, the Tests type-gate job of a dispatched run grades with the type checker of the run's base input, which the gate sets to the dev revision main carries, so a change that weakens the checker is never graded by itself; the default base origin/dev reads dev, and a pull request reads its base sha.",
+  "seam": "the grader checkout step of the type-gate job of .github/workflows/test.yml, executed in a temporary repository whose dev moved past the base",
+  "tests": [
+    "tests/test_ci_grader_gates.py::test_the_type_gate_grader_is_the_released_base_never_the_newest_dev"
+  ]
+}
