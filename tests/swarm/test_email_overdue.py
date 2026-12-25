@@ -11,7 +11,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
 from scripts.scheduler.core import Scheduler
-from scripts.swarm import seat_crons
+from scripts.swarm import progress_email, seat_crons
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -122,7 +122,7 @@ def test_the_email_state_is_read_once_a_minute(
     email(tmp_path)
     reads: list[float] = []
 
-    def counted(where: seat_crons.Place, now: float) -> None:
+    def counted(record: progress_email.Record | None, now: float) -> None:
         reads.append(now)
 
     monkeypatch.setattr(seat_crons, "missed_check", counted)

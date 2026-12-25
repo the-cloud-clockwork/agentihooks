@@ -1,12 +1,12 @@
 """The progress email's settings, last send time and send lock are one record in the swarm store, alike on every
 computer."""
 
-import importlib
 import io
 import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -16,7 +16,7 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
-from scripts.swarm import seat_crons, store
+from scripts.swarm import progress_email, seat_crons, store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -156,9 +156,8 @@ def test_a_lock_taken_on_one_computer_is_refused_on_the_other(move: Callable[[st
 def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    progress_email = importlib.import_module("scripts.swarm.progress_email")
     now = at("25T08:00")
-    monkeypatch.setattr(progress_email.time, "time", lambda: now)
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
     folder(move("workstation"), "2026-12-25T00:00:00Z")
     assert email("lock") == (0, "locked")
     move("hive")
@@ -166,6 +165,27 @@ def test_a_lock_left_for_fifteen_minutes_is_taken_over(
     assert email("lock") == (1, "refused")
     now += 1
     assert email("lock") == (0, "locked")
+    move("workstation")
+    assert email("renew") == (1, "refused")
+    move("hive")
+    email("sent", given={"left": 3, "commits": []})
+    move("workstation")
+    assert email("renew") == (1, "refused")
+
+
+@pytest.mark.feature("progress-email-state-in-store")
+def test_a_renewed_lock_holds_another_fifteen_minutes(
+    move: Callable[[str], Path], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = at("25T08:00")
+    monkeypatch.setattr(progress_email, "time", SimpleNamespace(time=lambda: now))
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    assert email("lock") == (0, "locked")
+    now += 14 * 60
+    assert email("renew") == (0, "locked")
+    move("hive")
+    now += 14 * 60
+    assert email("lock") == (1, "refused")
 
 
 @pytest.mark.feature("progress-email-state-in-store")

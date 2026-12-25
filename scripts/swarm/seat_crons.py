@@ -83,7 +83,7 @@ def _resources(place: Place) -> list[str]:
 def _email(place: Place) -> list[str] | None:
     if place.enabled is False:
         return None
-    return [] if place.enabled is True else [f"an enabled {place.email}"]
+    return [] if place.enabled is True else [f"an enabled progress email of {place.email.parent.name}"]
 
 
 def missed_check(record: progress_email.Record | None, now: float) -> float | None:

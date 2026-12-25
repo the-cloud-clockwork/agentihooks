@@ -118,6 +118,16 @@ def lock(record: Record, by: str, now: float) -> bool:
     return True
 
 
+def renew(record: Record, by: str, now: float) -> bool:
+    """Hold the send lock for another LOCK_S seconds right before the send; a caller whose lock was taken over, or ended
+    by the send of the one that took it, is refused and must not send."""
+    held = record["lock"]
+    if held is None or held["by"] != by:
+        return False
+    held["at"] = now
+    return True
+
+
 def unlock(record: Record, by: str) -> None:
     if (held := record["lock"]) is not None and held["by"] == by:
         record["lock"] = None
@@ -142,7 +152,7 @@ def main(argv: list[str]) -> int:
     """Run one action on a repository's record; settings and sent take their values as JSON on standard input. The
     recipient's address is left out of what read prints unless --address asks for it."""
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
-    parser.add_argument("action", choices=("read", "due", "lock", "unlock", "settings", "sent"))
+    parser.add_argument("action", choices=("read", "due", "lock", "renew", "unlock", "settings", "sent"))
     parser.add_argument("repo")
     parser.add_argument("--address", action="store_true", help="let read show the recipient's address")
     args = parser.parse_args(argv)
@@ -155,6 +165,8 @@ def main(argv: list[str]) -> int:
                 return 0, "yes" if due(record, now) else "no"
             case "lock":
                 return (0, "locked") if lock(record, by, now) else (1, "refused")
+            case "renew":
+                return (0, "locked") if renew(record, by, now) else (1, "refused")
             case "unlock":
                 unlock(record, by)
                 return 0, "unlocked"
