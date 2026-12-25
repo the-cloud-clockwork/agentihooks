@@ -2,7 +2,6 @@
   "changelog.yml/explain": "The address of the model refuses the country the home machines stand in.",
   "gate-protected.yml/grade": "pull_request_target starts it, also for a pull request from outside.",
   "gate-required.yml/report": "The end of a Tests run starts it, also the run of a pull request from outside.",
-  "pages.yml/build": "The checks of the last release still hold it here; after the next release it moves to the standard home set.",
   "pages.yml/deploy": "It signs in to GitHub Pages with an OIDC token of the run, which the home runners timed out fetching.",
   "proofs.yml/planner-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not.",
   "protected-execution-fixture.yml/admission": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
@@ -23,9 +22,7 @@
   "protected-execution-fixture.yml/execute_state": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
   "protected-execution-fixture.yml/execute_toolchain": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
   "protected-execution-fixture.yml/execute_transfers": "It proves the path of a pull request from outside, whose jobs run on GitHub's machines.",
-  "protected-execution.yml/admission": "Callers run the copy on main, and the checks of the last release still hold it here; after the next release it moves to the light home set.",
   "publish-pypi.yml/publish": "PyPI's publishing action is built and tested for GitHub's own Ubuntu machine, and it signs the package with an OIDC token of the run.",
-  "publish-pypi.yml/verify": "The checks of the last release still hold it here; after the next release it moves to the light home set.",
   "queue-retry.yml/retry": "pull_request_target and the end of a queue run start it, also for a pull request from outside.",
   "runner-trust.yml/actors": "Any repository may call it, and the home runner group admits two repositories only.",
   "writer-lock.yml/lab-sandbox": "It needs a kernel that lets an unprivileged process create user and network namespaces, which a home runner pod does not."

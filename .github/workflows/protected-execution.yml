@@ -158,7 +158,7 @@ on:
         value: ${{ jobs.execute.outputs.tick || jobs.execute_toolchain.outputs.tick || jobs.execute_comparison.outputs.tick || jobs.execute_composites.outputs.tick || jobs.execute_state.outputs.tick || jobs.execute_transfers.outputs.tick || jobs.execute_services.outputs.tick || jobs.execute_credentials.outputs.tick || jobs.execute_long.outputs.tick || jobs.execute_coverage.outputs.tick || jobs.execute_queue_check.outputs.tick || jobs.execute_job.outputs.tick || jobs.execute_job_apps.outputs.tick || jobs.execute_job_agenticore.outputs.tick || jobs.execute_job_sonar.outputs.tick || jobs.execute_job_docs.outputs.tick || jobs.execute_job_services.outputs.tick }}
 jobs:
   admission:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       runner: ${{ steps.admit.outputs.runner }}

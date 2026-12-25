@@ -2,7 +2,7 @@
   "id": "protected-execution-installed-candidate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2956",
-  "behaviour": "The repository installs .github/workflows/protected-execution.yml as the protected execution candidate rendered from scripts.ci_executor.candidate_contract under the name Protected execution, so is_candidate accepts it at the pinned candidate digest and ci_runner_trust.check grades the real workflow tree, with every caller held to the candidate's recipes and declared outputs, with no problems. Its admission job is classed hosted and its execute jobs admitted in the runner class table.",
+  "behaviour": "The repository installs .github/workflows/protected-execution.yml as the protected execution candidate rendered from scripts.ci_executor.candidate_contract under the name Protected execution, so is_candidate accepts it at the pinned candidate digest and ci_runner_trust.check grades the real workflow tree, with every caller held to the candidate's recipes and declared outputs, with no problems. Its admission job is classed light and its execute jobs admitted in the runner class table.",
   "seam": "scripts.ci_runner_trust.check through _executor_problems and scripts.ci_executor.is_candidate over .github/workflows",
   "tests": [
     "tests/test_ci_runner_trust.py::test_the_installed_protected_executor_is_the_rendered_candidate"
