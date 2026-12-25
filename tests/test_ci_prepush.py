@@ -66,6 +66,27 @@ class _Runner:
         return subprocess.CompletedProcess(command, 1 if command[2] in self.failing else 0)
 
 
+@pytest.mark.feature("ci-prepush-frozen-gate-warning")
+def test_prepush_warns_of_frozen_gate_content_that_main_does_not_accept(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    frozen, registry = ".github/workflows/writer-lock.yml", "tests/registry/FROZEN_GATES.json"
+    _commit(repo, {frozen: "name: kept\n"}, "frozen")
+    accepted = _git(repo, "rev-parse", f"HEAD:{frozen}")
+    _commit(repo, {registry: json.dumps({frozen: [accepted]})}, "registry")
+    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    _git(repo, "branch", "-f", "base")
+    warning = f"::warning::{frozen} is a frozen gate file and main does not accept its new content"
+
+    _commit(repo, {frozen: "name: changed\n"}, "change")
+    assert ci_prepush.run(repo, "base", execute=_Runner()) == 0
+    assert warning in capsys.readouterr().out
+
+    _commit(repo, {frozen: "name: kept\n"}, "put back")
+    assert ci_prepush.run(repo, "base", execute=_Runner()) == 0
+    assert warning not in capsys.readouterr().out
+
+
 class _SleepingRunner:
     def __init__(self, seconds: list[float]) -> None:
         self.seconds, self.calls = seconds, 0
