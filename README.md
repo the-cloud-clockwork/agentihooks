@@ -255,7 +255,7 @@ accounts and repositories and opens the agents the controller places on it.
 ### Kubernetes
 
 Enterprises run the swarm in distributed mode with the Helm chart in
-`deploy/helm/agentihooks-swarm`: the ledger, Redis and the lease holding
+`deploy/helm/agentihooks-swarm`: the ledger, NATS and the lease holding
 controller as cluster services, engineer and CI agents as worker Pods sized by
 an approved Pod policy, and secrets through External Secrets. The master and
 planning seats stay on workstation hives. Private bundles reach workers through

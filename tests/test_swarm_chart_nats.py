@@ -53,7 +53,9 @@ def test_the_kind_proof_verifies_the_dependency_before_any_render_and_checks_the
     assert 'python3 tests/chart_nats.py "$chart"' in script
 
 
-def test_the_kind_install_leaves_the_bundled_nats_out():
+def test_the_kind_install_runs_the_bundled_nats_from_the_mirror_and_names_no_redis():
     values = yaml.safe_load((CHART / "ci" / "kind-values.yaml").read_text())
 
-    assert values["nats"]["enabled"] is False
+    assert "enabled" not in values["nats"]
+    assert values["nats"]["container"]["image"] == {"registry": "mirror.gcr.io/library"}
+    assert "redis" not in values

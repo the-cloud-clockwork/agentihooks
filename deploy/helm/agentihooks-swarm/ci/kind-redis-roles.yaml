@@ -1,5 +1,4 @@
 redis:
-  enabled: false
   existingSecret:
     name: swarm-redis-admin
     key: url

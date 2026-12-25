@@ -24,7 +24,7 @@ def test_chart_install_waits_only_for_the_images_it_runs():
     assert 'flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"' in background
     main_load = _at('flock "$load_lock" kind load docker-image "$image" "$bundle_image" --name "$cluster"')
     install = _at('helm install "$release"')
-    terminal_wait = _at('wait "$terminal"\nif ! bash "$chart/ci/redis-readiness-proof.sh" "$release"; then\n')
+    terminal_wait = _at('wait "$terminal"\nif ! bash "$chart/ci/store-readiness-proof.sh" "$release"; then\n')
     attach = _at('bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image"')
     assert job < started < main_load < install < terminal_wait < attach
     assert SCRIPT.count('wait "$terminal"\n') == 1
@@ -38,7 +38,7 @@ def _redis_step(tmp_path: Path, load: int = 0, proof: int = 0) -> tuple[int, lis
     steps = tmp_path / "steps"
     chart = tmp_path / "ci"
     chart.mkdir()
-    (chart / "redis-readiness-proof.sh").write_text(f'echo "redis proof $1" >> "{steps}"\nexit {proof}\n')
+    (chart / "store-readiness-proof.sh").write_text(f'echo "redis proof $1" >> "{steps}"\nexit {proof}\n')
     for name in ("helm", "kubectl"):
         fake = tmp_path / name
         fake.write_text(f'#!/usr/bin/env bash\necho "{name} $*" >> "{steps}"\n')
@@ -71,7 +71,7 @@ def test_a_failed_redis_proof_prints_the_pod_events_with_their_times_and_ends_th
     status, steps = _redis_step(tmp_path, proof=1)
     assert status == 1
     assert steps[-2] == "redis proof swarm"
-    assert steps[-1].startswith("kubectl get events --field-selector involvedObject.name=swarm-redis-0 ")
+    assert steps[-1].startswith("kubectl get events --field-selector involvedObject.name=swarm-nats-0 ")
     assert "LAST:.lastTimestamp" in steps[-1]
 
 

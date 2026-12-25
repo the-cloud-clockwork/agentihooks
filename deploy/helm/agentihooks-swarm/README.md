@@ -4,7 +4,7 @@
 
 | File | Installs |
 |---|---|
-| `hub.yaml` | the ledger, Redis and controller with the event hub on the bundled NATS |
+| `hub.yaml` | the ledger and controller with the event hub, all on the bundled NATS, which also keeps the swarm's keys |
 | `hive-only.yaml` | one worker hive that joins a swarm installed elsewhere, without NATS |
 | `external-nats.yaml` | the hub on a NATS outside the release |
 

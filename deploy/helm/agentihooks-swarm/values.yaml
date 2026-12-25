@@ -140,8 +140,9 @@ api:
       memory: 1Gi
       ephemeral-storage: 256Mi
 
+# With neither a Redis named here nor AGENTIHOOKS_SWARM_STORE in controller.env, every swarm container keeps the swarm's
+# keys in NATS records: the bundled NATS, or the one hub.bus.url names. The chart starts no Redis.
 redis:
-  enabled: true
   url: ""
   existingSecret:
     name: ""
@@ -157,22 +158,6 @@ redis:
     worker:
       name: ""
       key: ""
-  image:
-    repository: redis
-    tag: 7-alpine
-    pullPolicy: IfNotPresent
-  persistence:
-    size: 1Gi
-    storageClassName: ""
-  resources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-      ephemeral-storage: 64Mi
-    limits:
-      memory: 512Mi
-      ephemeral-storage: 256Mi
-  priorityClassName: ""
 
 controller:
   # Above 1, one replica runs passes and the others stand by, rolling out with one ready and a disruption budget.
@@ -367,12 +352,24 @@ githubWebhook:
       memory: 512Mi
       ephemeral-storage: 128Mi
 
-# Set enabled false and hub.bus.url to use an external NATS.
+# Set enabled false and hub.bus.url to use an external NATS. The bundled one holds the swarm's keys, so its memory limit
+# leaves room above GOMEMLIMIT and config.jetstream.fileStore.pvc.size bounds what it stores.
 nats:
   enabled: true
   config:
     jetstream:
       enabled: true
+  container:
+    env:
+      GOMEMLIMIT: 1700MiB
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+        ephemeral-storage: 64Mi
+      limits:
+        memory: 2Gi
+        ephemeral-storage: 256Mi
   natsBox:
     enabled: false
 

@@ -337,14 +337,14 @@ def probe(scheduler: Scheduler) -> int:
 
 
 def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
+    from scripts.events import config
     from scripts.events.state import backend
 
     active = dict(os.environ if environ is None else environ)
     if backend(active) != "bus" and not (
-        active.get("REDIS_URL")
-        or active.get("AGENTIHOOKS_HIVE_REDIS_URL")
-        or active.get("AGENTIHOOKS_SWARM_REDIS_URL")
-        or active.get("AGENTIHOOKS_SWARM_STORE") == "records"
+        config.names_redis(active)
+        or active.get(config.STORE_ENV) == "records"
+        or (config.on_records(active) and config.store_environ(active).get(config.BACKEND_ENV) == "nats")
     ):
         return False
     try:

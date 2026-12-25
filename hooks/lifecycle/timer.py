@@ -51,7 +51,7 @@ def _schedule(python: str, root: str) -> str:
     from hooks.config import AGENTIHOOKS_HOME
     from scripts.events import state
     from scripts.scheduler.service import ensure_running
-    from scripts.swarm.store import redis_url
+    from scripts.swarm.store import child_environ
 
     try:
         scheduler = _scheduler()
@@ -63,7 +63,7 @@ def _schedule(python: str, root: str) -> str:
         cron.start()
     except state.unavailable():
         return "[--] Redis unreachable: lifecycle sweep not scheduled, sessions trigger the sweep instead"
-    ensure_running({**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(os.environ)})
+    ensure_running(child_environ())
     return f"[OK] Lifecycle sweep scheduled hourly on the agentihooks scheduler ({CRON})"
 
 

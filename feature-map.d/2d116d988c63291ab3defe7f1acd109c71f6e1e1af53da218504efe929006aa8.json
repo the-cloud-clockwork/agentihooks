@@ -2,8 +2,8 @@
   "id": "kind-redis-proof-after-load",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-kind-redis-proof-after-load",
-  "behaviour": "The kind proof starts its timed Redis readiness proof only once the background build and load of the terminal image has ended; a failed load ends the job before that proof, and a failed proof prints the events of the Redis pod with their times and ends the job.",
-  "seam": "the order of steps in kind-smoke.sh from the chart test to the Redis readiness proof",
+  "behaviour": "The kind proof starts its timed store readiness proof only once the background build and load of the terminal image has ended; a failed load ends the job before that proof, and a failed proof prints the events of the NATS pod with their times and ends the job.",
+  "seam": "the order of steps in kind-smoke.sh from the chart test to the store readiness proof",
   "tests": [
     "tests/test_kind_proof_build_path.py::test_chart_install_waits_only_for_the_images_it_runs",
     "tests/test_kind_proof_build_path.py::test_the_redis_proof_starts_only_after_the_terminal_image_load_ended",
