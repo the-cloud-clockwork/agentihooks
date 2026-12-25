@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,6 +24,15 @@ from scripts.targets._common import _install_module
 ROLES = frozenset(("engineer", "cicd", "planner", "master", "qa", "documentation"))
 NAME = "playwright-cmd"
 EXTENSION = "playwright-ext-"
+NAMED_BUILD = """
+import importlib.util
+
+if importlib.util.find_spec("playwright"):
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        print(playwright.chromium.executable_path)
+"""
 
 
 def enabled(chain: list[str]) -> bool:
@@ -39,6 +49,25 @@ def spec() -> dict[str, Any]:
     install = cast("ModuleType", _install_module())
     python = tool_deps.command_python() or install._detect_venv() or sys.executable
     return {"command": str(python), "args": ["-I", "-m", __name__]}
+
+
+def missing_builds() -> list[str]:
+    """The Pythons whose playwright names a Chromium build that is not installed, of the one this server starts from
+    and the system one other tools use; one without playwright is passed over."""
+    pythons = (spec()["command"], "python3")
+    with ThreadPoolExecutor() as pool:
+        named = pool.map(tool_deps.call, [[python, "-c", NAMED_BUILD] for python in pythons])
+        builds = dict(zip(pythons, named, strict=True))
+    if not any(builds.values()):
+        raise RuntimeError(f"neither {pythons[0]} nor python3 has the playwright package")
+    return [python for python, build in builds.items() if build and not Path(build).is_file()]
+
+
+def install_missing_builds() -> None:
+    """Install each missing build from the Python that names it. Playwright's clean up stays off: it deletes a build
+    another Python still uses once that Python's playwright has moved."""
+    for python in missing_builds():
+        tool_deps.call(["env", "PLAYWRIGHT_SKIP_BROWSER_GC=1", python, "-m", "playwright", "install", "chromium"])
 
 
 def configure(servers: dict[str, Any], chain: list[str]) -> dict[str, Any]:

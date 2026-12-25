@@ -332,12 +332,32 @@ def sync() -> int:
     return 0
 
 
+def browser_build(*, check: bool) -> int:
+    from scripts.profiles import browser
+
+    try:
+        if not check:
+            browser.install_missing_builds()
+        missing = browser.missing_builds()
+    except (OSError, RuntimeError) as exc:
+        print(f"deps browser: {exc}", file=sys.stderr)
+        return 1
+    for python in missing:
+        print(f"deps browser: {python} lacks its Chromium build")
+    return 1 if missing else 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks deps")
-    parser.add_argument("action", choices=["check", "ensure", "mark-changed", "sync"])
+    parser.add_argument("action", choices=["browser", "check", "ensure", "mark-changed", "sync"])
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--check", action="store_true", help="browser: report a missing Chromium build, install none")
     parser.add_argument("--reason", default="manual", help="mark-changed: what changed (recorded in the install log)")
     args = parser.parse_args(argv)
+    if args.check and args.action != "browser":
+        parser.error("--check goes with browser")
+    if args.action == "browser":
+        return browser_build(check=args.check)
     if args.action == "ensure":
         return ensure(quiet=args.quiet)
     if args.action == "sync":
