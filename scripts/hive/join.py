@@ -1,6 +1,7 @@
 from collections.abc import Mapping
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 from dotenv import dotenv_values
 
@@ -65,7 +66,7 @@ def enroll(path: Path, environ: Mapping[str, str]) -> str:
     url = selected["AGENTIHOOKS_HIVE_URL"]
     credential = selected["AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL"]
     body = {"ledger_credential": credential, **pod_identity.own(environ)}
-    grant = cli._post(url, server.REFRESH_PATH, body, "join", environ)
+    grant: dict[str, Any] = cli._post(url, server.REFRESH_PATH, body, "join", environ)
     if grant["id"] != selected["AGENTIHOOKS_HIVE_ID"]:
         raise auth.HiveError("the hive answered for a different invited member")
     home = registry.home(environ)
