@@ -1947,6 +1947,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `protected-execution-proof.yml` | push to a proof branch, dispatch | own events | keep: proof of the protected executor | [51423224978](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51423224978) |
 | `publish-pypi.yml` | dispatch | the operator, in the release dance | keep: the only way to PyPI; last run in October | [37838630178](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/37838630178) |
 | `queue-retry.yml` | end of a merge queue run, pull request leaving the queue | own events | keep: runs only while a merge queue is used | [49324221462](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/49324221462) |
+| `release-equivalence.yml` | call | `test.yml` | keep: gate job; compares ledger storage and pages of the graded head with the released revision, and a difference holds the release | none yet, new on 25 December |
 | `runner-reachability.yml` | push to `dev` that changes it, dispatch | own events | keep: probes what a public runner can reach | [51460656520](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51460656520) |
 | `runner-trust.yml` | call | none; `scripts/ci_runner_trust.py` grades its content | keep: protects the runners | none |
 | `semgrep.yml` | call | `test.yml`, `proofs.yml` | keep: gate job that protects the repository | [51529735302](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51529735302) |

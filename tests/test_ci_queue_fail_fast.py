@@ -178,6 +178,7 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "brain-smoke",
         "writer-lock",
         "ledger-load",
+        "ledger-equivalence",
         "feature-suite",
         "hierarchy-cpu",
         "tick-scale",
