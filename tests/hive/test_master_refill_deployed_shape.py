@@ -123,7 +123,6 @@ def _controller(setup: SimpleNamespace) -> Any:
 def _deployed(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, login_week_left: float) -> SimpleNamespace:
     """A controller pod with no workstation herdr, root offering the login slot with ``login_week_left`` percent of
     its week, a front door master just recycled, and a ledger client recording each master join and chat line."""
-    from scripts import master_claude_login
     from scripts.swarm import controller, lease, ledger_client
 
     joined: list[tuple[Any, ...]] = []
@@ -131,8 +130,6 @@ def _deployed(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, login_wee
     monkeypatch.setenv(controller.POD_NAME, "agentihooks-swarm-controller-0")
     monkeypatch.setenv("SWARM_HIVE_ID", "controller-pod")
     monkeypatch.delenv("AGENTIHOOKS_MASTER_DOWN_MINUTES", raising=False)
-    monkeypatch.setattr(master_claude_login.hooks_config, "MASTER_CLAUDE_LOGIN", True)
-    monkeypatch.setattr(master_claude_login, "unusable", lambda: "")
     monkeypatch.setattr(controller, "_workstation_herdr", lambda memo=None: False)
     client = SimpleNamespace(join=lambda *args: joined.append(args), say=lambda *args: said.append(args))
     monkeypatch.setattr(ledger_client, "LedgerClient", client_class(client))

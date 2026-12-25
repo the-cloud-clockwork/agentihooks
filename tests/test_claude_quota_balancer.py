@@ -1181,13 +1181,13 @@ def test_a_token_launch_carries_only_its_own_token_and_no_api_credential():
     }
 
 
-def test_the_master_takes_the_open_account_with_most_room_when_lane_agents_fill_every_seat(monkeypatch, tmp_path):
+def test_the_operator_takes_the_open_account_with_most_room_when_lane_agents_fill_every_seat(monkeypatch, tmp_path):
     env = _three(monkeypatch)
     full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
-    decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
+    decision = balancer._overflow_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
     assert (decision.account, decision.source, decision.sessions, decision.max_sessions) == (
         "BEST",
-        "master overflow",
+        "overflow",
         None,
         None,
     )
@@ -1195,125 +1195,88 @@ def test_the_master_takes_the_open_account_with_most_room_when_lane_agents_fill_
     assert decision.result.account == "BEST"
 
 
-def test_the_master_takes_a_free_seat_the_normal_way_before_any_overflow(monkeypatch, tmp_path):
+def test_the_operator_takes_a_free_seat_the_normal_way_before_any_overflow(monkeypatch, tmp_path):
     env = _three(monkeypatch)
-    decision = balancer.select_master_credential(
+    decision = balancer._overflow_credential(
         env, cache_file=tmp_path / "c.json", sessions={"BEST": 6, "MID": 6}, now=1000
     )
     assert (decision.account, decision.source) == ("LOW", "cached")
 
 
-def test_the_master_overflow_skips_closed_and_excluded_accounts(monkeypatch, tmp_path):
+def test_the_operator_overflow_skips_closed_and_excluded_accounts(monkeypatch, tmp_path):
     closed = balancer.parse_probe("CLOSED", _stream(0.10, 0.99), 100)
     best = balancer.parse_probe("BEST", _stream(0.10, 0.20), 100)
     mid = balancer.parse_probe("MID", _stream(0.30, 0.40), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([closed, best, mid], "cached"))
     env = {"AH_CC_TOKEN_CLOSED": "c", "AH_CC_TOKEN_BEST": "b", "AH_CC_TOKEN_MID": "m"}
     full = {"CLOSED": 0, "BEST": 6, "MID": session_bands.OPEN}
-    decision = balancer.select_master_credential(
+    decision = balancer._overflow_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, exclude=["BEST"], now=1000
     )
-    assert (decision.account, decision.source) == ("MID", "master overflow")
+    assert (decision.account, decision.source) == ("MID", "overflow")
     assert decision.credential == balancer.Credential("AH_CC_TOKEN_MID", "m")
 
 
-def test_the_master_overflow_still_fails_when_every_account_is_closed(monkeypatch, tmp_path):
+def test_the_operator_overflow_still_fails_when_every_account_is_closed(monkeypatch, tmp_path):
     spent = [balancer.parse_probe(name, _stream(0.10, 0.99), 100) for name in ("A", "B")]
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: (spent, "cached"))
     with pytest.raises(balancer.RoutingError) as raised:
-        balancer.select_master_credential(
+        balancer._overflow_credential(
             {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_B": "b"}, cache_file=tmp_path / "c.json", sessions={}, now=1000
         )
     assert str(raised.value) == "no Claude account has a free session under its quota band"
 
 
-def test_the_master_overflow_keeps_off_a_reserved_account_while_another_is_open(monkeypatch, tmp_path):
+def test_the_operator_overflow_keeps_off_a_reserved_account_while_another_is_open(monkeypatch, tmp_path):
     env = {**_three(monkeypatch), "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST, MID"}
     full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
-    decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("LOW", "master overflow")
+    decision = balancer._overflow_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000)
+    assert (decision.account, decision.source) == ("LOW", "overflow")
     reserved = {**env, "AGENTIHOOKS_RESERVE_ACCOUNTS": "BEST,MID,LOW"}
-    decision = balancer.select_master_credential(reserved, cache_file=tmp_path / "c.json", sessions=full, now=1000)
-    assert (decision.account, decision.source) == ("BEST", "master overflow")
+    decision = balancer._overflow_credential(reserved, cache_file=tmp_path / "c.json", sessions=full, now=1000)
+    assert (decision.account, decision.source) == ("BEST", "overflow")
 
 
-def _refused_under_every_floor(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> tuple[dict[str, str], balancer.RoutingError]:
-    spent = [
-        balancer.parse_probe(name, _stream(0.10, week), 100) for name, week in (("A", 0.99), ("B", 0.97), ("C", 0.96))
-    ]
-    monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: (spent, "cached"))
-    env = {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_B": "b", "AH_CC_TOKEN_C": "c"}
-    with pytest.raises(balancer.RoutingError) as refused:
-        balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions={}, now=1000)
-    return env, refused.value
-
-
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_master_takes_the_account_with_most_room_under_every_floor(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    env, refused = _refused_under_every_floor(monkeypatch, tmp_path)
-    decision = balancer.forced_credential(env, refused, ["C"])
-    assert (decision.account, decision.source) == ("B", "forced master")
-    assert decision.credential == balancer.Credential("AH_CC_TOKEN_B", "b")
-    assert decision.result == next(result for result in refused.results if result.account == "B")
-    assert balancer.forced_credential(env, refused, []).credential == balancer.Credential("AH_CC_TOKEN_C", "c")
-
-
-@pytest.mark.feature("forced-master-start")
-def test_a_forced_master_with_every_account_excluded_still_fails(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    env, refused = _refused_under_every_floor(monkeypatch, tmp_path)
-    with pytest.raises(balancer.RoutingError) as raised:
-        balancer.forced_credential(env, refused, ["A", "B", "C"])
-    assert raised.value is refused
-
-
-def test_the_master_overflow_reads_the_clock_when_no_time_is_given(monkeypatch, tmp_path):
+def test_the_operator_overflow_reads_the_clock_when_no_time_is_given(monkeypatch, tmp_path):
     env = _three(monkeypatch)
     monkeypatch.setattr(balancer.time, "time", lambda: 1000)
     full = dict.fromkeys(("BEST", "MID", "LOW"), session_bands.OPEN)
-    decision = balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full)
-    assert (decision.account, decision.source) == ("BEST", "master overflow")
+    decision = balancer._overflow_credential(env, cache_file=tmp_path / "c.json", sessions=full)
+    assert (decision.account, decision.source) == ("BEST", "overflow")
 
 
-def test_the_master_overflow_honours_the_fable_week_when_asked(monkeypatch, tmp_path):
+def test_the_operator_overflow_honours_the_fable_week_when_asked(monkeypatch, tmp_path):
     spent = balancer.parse_probe("SPENT", _stream(0.10, 0.20, 0.99), 100)
     open_ = balancer.parse_probe("OPEN", _stream(0.30, 0.40, 0.10), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([spent, open_], "cached"))
     env = {"AH_CC_TOKEN_SPENT": "s", "AH_CC_TOKEN_OPEN": "o"}
-    decision = balancer.select_master_credential(
+    decision = balancer._overflow_credential(
         env,
         cache_file=tmp_path / "c.json",
         sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN),
         include_fable=True,
         now=1000,
     )
-    assert (decision.account, decision.source) == ("OPEN", "master overflow")
+    assert (decision.account, decision.source) == ("OPEN", "overflow")
     assert (
-        balancer.select_master_credential(
+        balancer._overflow_credential(
             env, cache_file=tmp_path / "c.json", sessions=dict.fromkeys(("SPENT", "OPEN"), session_bands.OPEN), now=1000
         ).account
         == "SPENT"
     )
 
 
-def test_the_master_overflow_ranks_by_the_fable_week_when_asked(monkeypatch, tmp_path):
+def test_the_operator_overflow_ranks_by_the_fable_week_when_asked(monkeypatch, tmp_path):
     first = balancer.parse_probe("A", _stream(0.10, 0.20, 0.50), 100)
     second = balancer.parse_probe("B", _stream(0.10, 0.20, 0.10), 100)
     monkeypatch.setattr(balancer, "collect_results", lambda *args, **kwargs: ([first, second], "cached"))
     env = {"AH_CC_TOKEN_A": "a", "AH_CC_TOKEN_B": "b"}
     full = dict.fromkeys(("A", "B"), session_bands.OPEN)
-    ranked = balancer.select_master_credential(
+    ranked = balancer._overflow_credential(
         env, cache_file=tmp_path / "c.json", sessions=full, include_fable=True, now=1000
     )
     assert ranked.account == "B"
-    assert (
-        balancer.select_master_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000).account == "A"
-    )
+    assert balancer._overflow_credential(env, cache_file=tmp_path / "c.json", sessions=full, now=1000).account == "A"
 
 
 @pytest.mark.parametrize("stored", [{"version": 2, "modes": {"normal": {}}}, [1]])
@@ -1589,7 +1552,7 @@ def test_an_operator_launch_names_each_account_s_real_refusal_when_every_account
 @pytest.mark.parametrize(
     ("marker", "selector"),
     [
-        ("", "select_master_credential"),
+        ("", "_overflow_credential"),
         ("AGENTIHOOKS_SWARM", "select_credential"),
         ("AGENTIHOOKS_SLOT_HIVE", "select_credential"),
     ],
@@ -1598,7 +1561,7 @@ def test_the_launch_selector_forwards_every_option_to_the_selector_it_picks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, marker: str, selector: str
 ) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
-    for name in ("select_master_credential", "select_credential"):
+    for name in ("_overflow_credential", "select_credential"):
         monkeypatch.setattr(balancer, name, lambda environ, _name=name, **kwargs: calls.append((_name, kwargs)))
     env = {marker: "x"} if marker else {}
     balancer.select_launch_credential(env)
@@ -1632,7 +1595,7 @@ def test_the_launch_selector_forwards_every_option_to_the_selector_it_picks(
 
 @pytest.mark.feature("quick-swarm")
 @pytest.mark.parametrize(
-    ("marker", "selector"), [("", "select_master_credential"), ("AGENTIHOOKS_SWARM", "select_credential")]
+    ("marker", "selector"), [("", "_overflow_credential"), ("AGENTIHOOKS_SWARM", "select_credential")]
 )
 def test_a_launch_routes_over_the_operator_token_block_its_shell_never_loaded(
     monkeypatch: pytest.MonkeyPatch, marker: str, selector: str
@@ -1726,7 +1689,7 @@ def test_an_operator_launch_keeps_a_refusal_that_read_no_account(monkeypatch: py
     def refuse(environ: object, **kwargs: object) -> None:
         raise refusal
 
-    monkeypatch.setattr(balancer, "select_master_credential", refuse)
+    monkeypatch.setattr(balancer, "_overflow_credential", refuse)
     with pytest.raises(balancer.RoutingError) as raised:
         balancer.select_launch_credential({})
     assert raised.value is refusal

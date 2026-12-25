@@ -15,11 +15,11 @@ from scripts import master_login_native as native
     [
         (True, "failure", "session", ["current"]),
         (False, "success", "session", ["current", "browser", "current"]),
-        (False, "captcha", "token", ["current", "browser", "token"]),
-        (False, "failure", "token", ["current", "browser", "token"]),
+        (False, "captcha", None, ["current", "browser"]),
+        (False, "failure", None, ["current", "browser"]),
     ],
 )
-def test_login_chain_uses_session_then_browser_then_token(available, outcome, expected, order):
+def test_login_chain_uses_session_then_browser_then_nothing(available, outcome, expected, order):
     observed = []
 
     def current():
@@ -30,11 +30,7 @@ def test_login_chain_uses_session_then_browser_then_token(available, outcome, ex
         observed.append("browser")
         return outcome
 
-    def token():
-        observed.append("token")
-        return "token"
-
-    assert chain.run(current, browser, token) == expected
+    assert chain.run(current, browser) == expected
     assert observed == order
 
 
@@ -43,26 +39,18 @@ def test_browser_success_requires_a_live_session_before_use():
 
     def current():
         observed.append("current")
-        return None
 
     def browser():
         observed.append("browser")
         return "success"
 
-    def token():
-        observed.append("token")
-        return "token"
-
-    assert chain.run(current, browser, token) == "token"
-    assert observed == ["current", "browser", "current", "token"]
+    assert chain.run(current, browser) is None
+    assert observed == ["current", "browser", "current"]
 
 
-def test_pending_browser_never_falls_through_to_a_token():
-    def token():
-        pytest.fail("an unresolved browser request must wait")
-
+def test_a_pending_browser_never_ends_the_chain():
     with pytest.raises(ValueError, match="^browser outcome must be success, captcha or failure$"):
-        chain.run(lambda: None, lambda: "pending", token)
+        chain.run(lambda: None, lambda: "pending")
 
 
 @pytest.mark.parametrize("outcome", ["success", "captcha", "failure"])
@@ -342,16 +330,16 @@ def test_inbox_outage_ends_native_auth_and_returns_browser_failure(tmp_path, mon
 def test_notification_appends_private_records_without_email(tmp_path):
     target = tmp_path / "claude"
     chain.notification(target, "current", "success")
-    chain.notification(target, "token", "routed")
+    chain.notification(target, "refusal", "routed")
     path = tmp_path / "login-notifications.jsonl"
     assert path.stat().st_mode & 0o777 == 0o600
     assert [json.loads(line) for line in path.read_text().splitlines()] == [
         {"step": "current", "outcome": "success", "transport": "none"},
-        {"step": "token", "outcome": "routed", "transport": "none"},
+        {"step": "refusal", "outcome": "routed", "transport": "none"},
     ]
 
 
-def test_token_fallback_emails_the_operator_once_per_login_attempt(tmp_path, monkeypatch):
+def test_a_refused_start_emails_the_operator_once_per_login_attempt(tmp_path, monkeypatch):
     from scripts.swarm import operator_email
 
     target = tmp_path / "slot" / "claude"
@@ -361,43 +349,43 @@ def test_token_fallback_emails_the_operator_once_per_login_attempt(tmp_path, mon
     monkeypatch.setattr(operator_email, "send", lambda *args: sent.append(args) or answers.pop(0))
     first = {"AGENTIHOOKS_AGENT_NAME": "master@proof-1"}
     text = (
-        "master@proof-1 runs on subscription token routing without Remote Control: "
-        "the current claude.ai session failed and the browser authorization ended in captcha."
+        "master@proof-1 did not start: no stored claude.ai login is usable and the browser authorization ended in "
+        "captcha. Sign in again with agentihooks claude login --master."
     )
     assert chain.alert(first, target, "captcha", "/repo") == "email failed: down"
     assert chain.alert(first, target, "captcha", "/repo") == ""
     assert chain.alert(first, target, "failure", "/repo") == ""
-    expected = ("Master login fell back to token routing", text, first, "/repo")
+    expected = ("Master did not start without a claude.ai login", text, first, "/repo")
     assert sent == [expected, expected]
     path = tmp_path / "slot" / "login-notifications.jsonl"
     assert [json.loads(line) for line in path.read_text().splitlines()] == [
         {
-            "step": "token",
+            "step": "refusal",
             "outcome": "captcha",
             "transport": "refused",
             "agent": "master@proof-1",
             "reason": "email failed: down",
         },
-        {"step": "token", "outcome": "captcha", "transport": "email", "agent": "master@proof-1"},
+        {"step": "refusal", "outcome": "captcha", "transport": "email", "agent": "master@proof-1"},
     ]
     second = {"AGENTIHOOKS_AGENT_NAME": "master@proof-2"}
     assert chain.alert(second, target, "failure", "/repo") == ""
     assert sent[-1] == (
-        "Master login fell back to token routing",
-        "master@proof-2 runs on subscription token routing without Remote Control: "
-        "the current claude.ai session failed and the browser authorization ended in failure.",
+        "Master did not start without a claude.ai login",
+        "master@proof-2 did not start: no stored claude.ai login is usable and the browser authorization ended in "
+        "failure. Sign in again with agentihooks claude login --master.",
         second,
         "/repo",
     )
     assert json.loads(path.read_text().splitlines()[-1]) == {
-        "step": "token",
+        "step": "refusal",
         "outcome": "failure",
         "transport": "email",
         "agent": "master@proof-2",
     }
 
 
-def test_token_fallback_alert_ignores_other_records_of_the_same_agent(tmp_path, monkeypatch):
+def test_a_refused_start_alert_ignores_other_records_of_the_same_agent(tmp_path, monkeypatch):
     from scripts.swarm import operator_email
 
     target = tmp_path / "claude"
@@ -406,7 +394,7 @@ def test_token_fallback_alert_ignores_other_records_of_the_same_agent(tmp_path, 
     chain.notification(target, "browser", "captcha", "inbox")
     with (tmp_path / "login-notifications.jsonl").open("a") as stream:
         stream.write(
-            json.dumps({"step": "token", "outcome": "captcha", "transport": "none", "agent": "master@proof-1"}) + "\n"
+            json.dumps({"step": "refusal", "outcome": "captcha", "transport": "none", "agent": "master@proof-1"}) + "\n"
         )
     assert chain.alert({"AGENTIHOOKS_AGENT_NAME": "master@proof-1"}, target, "captcha", "/repo") == ""
     assert len(sent) == 1

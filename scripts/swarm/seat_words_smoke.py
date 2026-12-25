@@ -250,7 +250,7 @@ def listening(port: int) -> bool:
 
 def _environ(folder: Path, base: Mapping[str, str], kind: str = "") -> dict[str, str]:
     """What programs of the throwaway computer see. With no quota token the quick master starts on the seeded login;
-    the ledger master takes that login by its route, which asks for a token to be there for its workers."""
+    the ledger master takes that login by its route, and the tokens stay for its workers."""
     dropped = (*DROPPED, TOKEN_PREFIX) if kind == "quick" else DROPPED
     kept = {key: value for key, value in base.items() if not key.startswith(dropped)}
     home = folder / "home"

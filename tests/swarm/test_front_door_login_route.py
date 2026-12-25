@@ -57,9 +57,6 @@ def test_front_door_resume_replaces_its_previous_token_route(tmp_path):
 @pytest.mark.parametrize("pin", ["lane", "affinity", "saved"])
 @pytest.mark.parametrize("seat", ["master@proof", None])
 def test_front_door_login_precedes_token_choice_for_every_harness_source(tmp_path, monkeypatch, pin, seat):
-    from hooks import config as hooks_config
-
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", False)
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "claude" if pin == "affinity" else "")
     seen = []
 
@@ -116,12 +113,10 @@ def test_codex_affinity_keeps_subscription_routing_with_native_claude_available(
     assert placed.route_kind == "subscription"
 
 
-def test_custom_master_profile_keeps_the_existing_opt_in_login(tmp_path, monkeypatch):
-    from hooks import config as hooks_config
+def test_a_custom_master_profile_takes_the_login(tmp_path, monkeypatch):
     from scripts.routing import native_login
 
     monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
-    monkeypatch.setattr(hooks_config, "MASTER_CLAUDE_LOGIN", True)
     monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "")
     seen = []
@@ -171,9 +166,9 @@ def _forced_runner(
 
 
 @pytest.mark.feature("forced-master-start")
-@pytest.mark.parametrize(("task", "flags"), [({"forced": True}, ["--agentihooks-forced"]), ({}, [])])
-def test_a_forced_front_door_spawn_hands_the_claude_ai_route_the_forced_flag(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: dict[str, bool], flags: list[str]
+@pytest.mark.parametrize("task", [{"forced": True}, {}])
+def test_a_forced_front_door_spawn_takes_the_claude_ai_route_like_any_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: dict[str, bool]
 ) -> None:
     monkeypatch.setattr(runtime.HerdrRuntime, "_master_account_spent", lambda self: False)
     monkeypatch.setattr(runtime.affinity, "desired", lambda _: "")
@@ -181,8 +176,7 @@ def test_a_forced_front_door_spawn_hands_the_claude_ai_route_the_forced_flag(
     runner.spawn(config, "master", "master@next", {"id": "master", "seat": "master@proof", **task})
     passed = _passed(seen[0])
     assert passed[:2] == ["--route", "claude-ai"]
-    assert [flag for flag in passed if flag == "--agentihooks-forced"] == flags
-    assert passed[2 : 2 + len(flags)] == flags
+    assert "--agentihooks-forced" not in passed
 
 
 @pytest.mark.feature("forced-master-start")
@@ -199,7 +193,7 @@ def test_a_forced_master_off_the_interactive_route_is_never_refused_all_full(
         runner.spawn(config, "master", "master@next", {"id": "master", "seat": "master@proof"})
     assert (str(refused.value), refused.value.status, seen) == (runtime.agent_choice.ALL_FULL, "unavailable", [])
     placed = runner.spawn(config, "master", "master@next", {"id": "master", "seat": "master@proof", "forced": True})
-    assert (placed.harness, "--agentihooks-forced" in _passed(seen[0])) == ("codex", False)
+    assert placed.harness == "codex"
 
 
 @pytest.mark.feature("forced-master-start")

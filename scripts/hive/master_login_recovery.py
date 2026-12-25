@@ -14,7 +14,7 @@ def refresh(environ: Mapping[str, str]) -> None:
 
     offered = dict[int, str]()
     bao = openbao_kv.from_env(environ)
-    if bao is not None and not master_claude_login.unusable():
+    if bao is not None:
         for number in master_claude_login.numbers():
             copy = master_claude_login.stored(bao, number)
             if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
@@ -34,7 +34,7 @@ def start(
     now = monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at
-    if now - attempted_at < RETRY_SECONDS or master_claude_login.unusable() or openbao_kv.from_env(environ) is None:
+    if now - attempted_at < RETRY_SECONDS or openbao_kv.from_env(environ) is None:
         return worker, attempted_at
     worker = threading.Thread(target=refresh, args=(environ,), daemon=True)
     worker.start()

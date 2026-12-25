@@ -40,15 +40,12 @@ Claude login does not set the refresh authority flag. Other
 ## Master claude ai login
 
 ```bash
-export AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true
 agentihooks claude login --master
 ```
 
-`AGENTIHOOKS_MASTER_CLAUDE_LOGIN` is one machine wide setting, read through
-the hooks configuration (the environment or an `$AGENTIHOOKS_HOME/*.env`
-file). It is off by default, and off leaves every launch unchanged, including
-swarms on routed quota tokens or gateway API tokens. Turn it on only when the
-workers run on quota tokens separate from the master's login. A swarm config
+The master login is always on: no setting turns it off, and it needs no quota
+token to be set. A master launch on a claude ai route starts on a stored login
+or refuses; it never runs on a quota token. A swarm config
 saved with the former per swarm `master_claude_login` field loads without it;
 `agentihooks swarm <slug> set` no longer takes `master-claude-login`. A
 launch with no other live master, no login in the one home and no recovery
@@ -60,7 +57,7 @@ naming its path. With no login to use or adopt, the launch refuses without
 building an empty home. Recovery copies under
 `secret/agentihooks/master-claude/<slug>` are no longer read.
 
-With it on, the Claude front door master of every swarm, seat
+The Claude front door master of every swarm, seat
 `master@<slug>` (or a master with no seat, which predates seats), launches
 and resumes on route `master-login` from one private home,
 `$AGENTIHOOKS_HOME/master-login/claude`, copied from its rendered master
@@ -73,7 +70,7 @@ Remote Control as `master 1 · <slug>`. `CLAUDE_CONFIG_DIR` and
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed
 OAuth tokens, API keys, custom endpoints and provider selectors. Settings that
 bring back a credential, an `apiKeyHelper` or another login method refuse the
-launch, and so does a swarm whose workers carry no quota token. A login account
+launch. A login account
 that is also a worker quota token launches as the declared Claude master account
 (`agentihooks balance master-account`), and declares itself when none is
 declared; its live master then holds workers on that account at the reserved
@@ -110,7 +107,7 @@ in, else on the lowest. The slot taken is then checked with
 `claude auth status --text`. A valid login ends the chain.
 
 Hive heartbeats advertise `master_login_enabled` separately from the stored
-`master_login` account. An enabled hive can accept private recovery with an
+`master_login` account. A hive can accept private recovery with an
 empty inventory; the account remains unknown until the verified native or
 subscription launch reports it.
 
@@ -133,11 +130,10 @@ the authorization URL is retained. Codes never enter snapshots, messages or logs
 A missing clipboard command or invalid callback ends the browser attempt.
 
 CAPTCHA, browser failure or a timeout ends the native login attempt and releases
-only the launching process's slot claim. The master then takes normal
-subscription token routing. This fallback has no Remote Control and no forced
-claude.ai login; Remote Control requires a native login. Held slots remain
-untouched. After a browser CAPTCHA or failure, or when no slot can take the
-browser login, the token branch sends the operator one email through the
+only the launching process's slot claim. The master then does
+not start: the launch prints the reason with the browser outcome and exits 3.
+Held slots remain untouched. After a browser CAPTCHA or failure, or when no slot
+can take the browser login, the refusal sends the operator one email through the
 operator email module: SMTP when the relay answers, else the gateway
 `notifications-send_email` tool at `LANGFUSE_MCP_URL` with the session's
 `MCP_KEY_GATEWAY`; either one unset is a refusal. One master agent name is
@@ -146,7 +142,7 @@ even after a later failure, and a respawned master with a new name gets its
 own email. The current session
 and browser success paths send no email. Browser outcomes are recorded in the
 slot's `login-notifications.jsonl` with transport `inbox`; the email is
-recorded in the master token folder's `login-notifications.jsonl` with
+recorded in that master's `login-notifications.jsonl` with
 transport `email` and the agent name; a refused send is recorded there with
 transport `refused` and its `reason`. Neither holds credentials.
 
@@ -200,8 +196,7 @@ Route `claude-ai` launches a live session, also called a live login, live
 agent or interactive agent: a normal standalone session, outside any swarm
 seat, on one of the stored master claude ai logins instead of a quota token.
 `init-agent -- --route claude-ai` with no `--agent` resolves to Claude, never
-Codex rotation. It works whether or not `AGENTIHOOKS_MASTER_CLAUDE_LOGIN` is
-on.
+Codex rotation.
 
 - **Choice.** Logins are tried in the order masters use: the hive's current slot
   first, then the next numbers and round. On a machine with no current slot yet,
@@ -241,8 +236,7 @@ on.
   older version is set aside beside the new one as `copy-<time>`, after its
   session files moved to the linked folders.
 - **Refusal.** With no usable login the launch prints each login's reason and
-  exits 3. Outside [front door masters](#front-door-masters) it never falls
-  back to a quota token or bare Claude.
+  exits 3. It never falls back to a quota token or bare Claude.
 
 The session gets `--settings {"forceLoginMethod":"claudeai"}` and the same
 credential scrubbing and settings refusals as the master route.
@@ -286,16 +280,14 @@ with `claude auth status --text`, which prints
 
 A launch whose profile is `master` and whose `--name` is
 `master 1 · <slug>` is a swarm's front door. `init-agent` rewrites any route
-it was given to `--route claude-ai` for it, whatever
-`AGENTIHOOKS_MASTER_CLAUDE_LOGIN` says, and the route then takes the master
-path instead. It claims a stored slot through master login placement (see
+it was given to `--route claude-ai` for it, and
+the route then takes the master path instead. It claims a stored slot through master login placement (see
 [Master claude ai login](#master-claude-ai-login)): the primary reserve
 applies, the 10% drain floor does not. It then runs the
 `claude auth status --text` check and a live probe. When that login is
-expired, the launch prints `[agenti] claude ai login refused: <reason>` and
-falls back to the master token route, the only case where this route reaches
-a quota token. Its other refusals print the bare reason with no account
-prefix, or one of these, and exit 3:
+expired, the launch moves to the next stored login that passes. With none left
+it refuses, forced starts included: it prints the bare reason with no account
+prefix, or one of these, and exits 3:
 
 - `no master claude ai login: run agentihooks claude login --master`
 - `every stored master claude ai login is held by a live master (...)`, listing

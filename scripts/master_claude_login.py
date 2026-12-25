@@ -67,8 +67,7 @@ DROPPED = (
 )
 PRIVATE_DIR, PRIVATE_FILE = 0o700, 0o600
 NO_LOGIN = "no master claude ai login: run agentihooks claude login --master"
-OFF = "the master claude ai login is off on this hive: set AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true"
-NO_QUOTA = "the master claude ai login needs workers on quota tokens; none is set"
+BROWSER_ENDED = "{reason}; the browser login ended in {outcome}"
 HELD = "the master login is held by {owner}, still running"
 API_HELPER = "{path} sets apiKeyHelper"
 SETS = "{path} sets {names}"
@@ -90,15 +89,8 @@ class LoginRefused(RuntimeError):
     pass
 
 
-def enabled(slug: str, seat: str, lane: str, harness: str) -> bool:
-    from scripts.swarm_v2 import front_door
-
-    return (
-        hooks_config.MASTER_CLAUDE_LOGIN is True
-        and lane == LANE
-        and harness == "claude"
-        and front_door.holds(slug, seat)
-    )
+def enabled(lane: str, harness: str) -> bool:
+    return lane == LANE and harness == "claude"
 
 
 def route(login: bool) -> list[str]:
@@ -106,16 +98,8 @@ def route(login: bool) -> list[str]:
 
 
 def signed_in() -> str:
-    if hooks_config.MASTER_CLAUDE_LOGIN is not True:
-        return ""
     email = (_read(home() / CONFIG).get(ACCOUNT) or {}).get("emailAddress")
     return aicode_tokens.slug(email) if email and _private(home()) else ""
-
-
-def unusable() -> str:
-    if hooks_config.MASTER_CLAUDE_LOGIN is not True:
-        return OFF
-    return ""
 
 
 def slot() -> int:
@@ -398,8 +382,6 @@ def account(
     if not (email and _private(target)):
         raise LoginRefused(NO_LOGIN)
     found = aicode_tokens.slug(email)
-    if not any(name.startswith(TOKEN_PREFIX) for name in environ):
-        raise LoginRefused(NO_QUOTA)
     if f"{TOKEN_PREFIX}{found}" in environ:
         _master(found, environ, (store_of or routing_store)(environ), number)
     return found
@@ -639,11 +621,6 @@ def settle(
     return dict(held) if named[at] == held.get("account") else {"slot": at, "account": named[at]}
 
 
-def drained_or_held(exc: LoginRefused) -> bool:
-    text = str(exc)
-    return text.startswith(ALL_HELD_PREFIX) and RESERVED_MARKER not in text
-
-
 def _take(
     name: str, bao: openbao_kv.OpenBao | None, skip: frozenset[int] = frozenset()
 ) -> tuple[int, int, dict[str, str]]:
@@ -819,25 +796,28 @@ def claimed_home(environ: Mapping[str, str]) -> Path | None:
 def _alert(environ: Mapping[str, str], outcome: str, cwd: Path) -> None:
     from scripts import master_login_chain as chain
 
-    alerted = _token_folder(environ) / "claude"
+    alerted = _alert_folder(environ) / "claude"
     alerted.parent.mkdir(mode=PRIVATE_DIR, parents=True, exist_ok=True)
     refused = chain.alert(environ, alerted, outcome, str(cwd))
     if refused:
         print(f"[agenti] operator login email refused: {refused}", file=sys.stderr)
 
 
-def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | None:
+def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str]:
+    """The slot login this master starts on. LoginRefused when no stored login is usable and the browser gave none."""
     from scripts import master_login_chain as chain
+    from scripts.routing import native_login
 
-    target, reported = None, None
+    target: Path | None = None
+    reported, reason = "", ""
 
     def current() -> tuple[Path, str] | None:
-        nonlocal target
+        nonlocal target, reason
         try:
             if target is None:
                 target, found = prepare(environ, cwd)
             else:
-                number = next(number for number in numbers() if home(number) == target)
+                number = _number(target)
                 found = account(target, environ, number=number)
                 if environ.get(binding.REPORT):
                     binding.rehome(Path(environ[binding.REPORT]), target)
@@ -845,17 +825,18 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
                 keep(openbao_kv.from_env(environ), target, epoch, number)
         except LoginRefused as exc:
             if str(exc) == NO_LOGIN or str(exc).startswith(ALL_HELD_PREFIX):
-                target = target or claimed_home(environ)
+                target, reason = target or claimed_home(environ), str(exc)
                 return None
             raise
         usable = _checked_or_moved(environ, cwd, target, found)
         if usable is None:
+            reason = native_login.EXPIRED
             return None
         target, found = usable
         chain.notification(target, "current", "success")
         return target, found
 
-    def browser():
+    def browser() -> str:
         nonlocal target, reported
         try:
             target = target or browser_home(environ)
@@ -866,48 +847,18 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str] | 
         reported = chain.authorize(environ, target)
         return reported
 
-    def token():
-        if target is not None:
-            release(target, environ)
-        if reported in ("captcha", "failure"):
-            _alert(environ, reported, cwd)
-        return None
+    prepared = chain.run(current, browser)
+    if prepared is not None:
+        return prepared
+    if target is not None:
+        release(target, environ)
+    if reported in ("captcha", "failure"):
+        _alert(environ, reported, cwd)
+    raise LoginRefused(BROWSER_ENDED.format(reason=reason, outcome=reported))
 
-    return chain.run(current, browser, token)
 
-
-def _token_folder(environ: Mapping[str, str]) -> Path:
+def _alert_folder(environ: Mapping[str, str]) -> Path:
     return Path(hooks_config.AGENTIHOOKS_HOME) / "master-token" / aicode_tokens.slug(environ["AGENTIHOOKS_AGENT_NAME"])
-
-
-def token_home(environ: Mapping[str, str]) -> Path:
-    folder, source = _token_folder(environ), outside_login(environ)
-    with _locked(folder):
-        target = _rebuild(folder, claude_home(source), config=claude_json(source))
-        (target / CREDENTIALS).unlink(missing_ok=True)
-        path = target / "settings.json"
-        settings = _read(path)
-        settings.pop("forceLoginMethod", None)
-        path.unlink(missing_ok=True)
-        _write(path, settings)
-    if environ.get(binding.REPORT):
-        binding.rehome(Path(environ[binding.REPORT]), target)
-    return target
-
-
-def _token_args(args: list[str]) -> list[str]:
-    result = []
-    index = 0
-    flags = ("--remote-control", "--remote-control-session-name-prefix")
-    while index < len(args):
-        argument = args[index]
-        index += 1
-        if argument.split("=", 1)[0] in flags:
-            if "=" not in argument and index < len(args) and not args[index].startswith("--"):
-                index += 1
-        else:
-            result.append(argument)
-    return result
 
 
 def _token_lock(environ: Mapping[str, str]):
@@ -931,48 +882,6 @@ def trust_launch_folder(environ: Mapping[str, str], target: Path) -> None:
         print(f"[agenti] Claude does not trust {Path.cwd()} ({why}); {WAIT_NOTICE}", file=sys.stderr)
 
 
-def launch_token(binary: str, args: list[str], environ: Mapping[str, str], report: str, forced: bool = False) -> None:
-    from hooks.context.account_sessions import sessions_by_account
-    from scripts import master_login_chain as chain
-    from scripts.claude_quota_balancer import (
-        API_ACCOUNT,
-        RoutingError,
-        forced_credential,
-        launch_environment,
-        select_master_credential,
-    )
-    from scripts.hive.account_slots import Unavailable, execute
-    from scripts.install import _claude_command, _write_route_report
-    from scripts.routing.model_route import settled
-
-    with _token_lock(environ):
-        try:
-            decision = select_master_credential(
-                environ, claude_bin=binary, sessions=sessions_by_account(), exclude=(API_ACCOUNT,)
-            )
-        except RoutingError as exc:
-            if not forced:
-                raise
-            decision = forced_credential(environ, exc, (API_ACCOUNT,))
-        target = token_home(environ)
-        trust_launch_folder(environ, target)
-        child_env = {**launch_environment(decision, environ), **dict.fromkeys(SELECTORS, str(target))}
-
-        def invoke(env: dict[str, str]) -> None:
-            chain.notification(target, "token", "routed")
-            final, swap = settled(_token_args(args), decision.account, env)
-            routed = {"account": decision.account, "placement": "fallback", "remote_control": "off", **swap}
-            _write_route_report(report, status="routed", **routed)
-            print(f"[agenti] account={decision.account} route=token-fallback remote-control=off", flush=True)
-            launch_override.execvpe("claude", _claude_command(binary, final), env)
-
-        try:
-            execute("claude", decision.account, child_env, invoke, master=True)
-        except Unavailable as exc:
-            _write_route_report(report, status="failed", error=str(exc))
-            raise RoutingError(str(exc)) from exc
-
-
 def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], report: str) -> None:
     from scripts.claude_quota_balancer import RoutingError
     from scripts.hive.account_slots import execute
@@ -980,12 +889,9 @@ def launch_claude(binary: str, args: list[str], environ: Mapping[str, str], repo
     from scripts.routing.model_route import settled
 
     try:
-        prepared = prepare_launch(environ, Path.cwd())
+        target, found = prepare_launch(environ, Path.cwd())
     except LoginRefused as exc:
         raise RoutingError(str(exc)) from exc
-    if prepared is None:
-        return launch_token(binary, args, environ, report)
-    target, found = prepared
     trust_launch_folder(environ, target)
     child_env = child(environ, target, found)
     args, swap = settled([*SETTINGS, *args], found, child_env)
