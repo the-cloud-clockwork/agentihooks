@@ -116,6 +116,7 @@ LOGO = ROOT / "media" / "agentihooks-logo.png"
 
 HUB = Hub()
 FOLLOW_S = 0.25
+KEEP_S = 60.0
 SCHEDULER_UNAVAILABLE = threading.Event()
 LOADED_STAMP = code_stamp()
 LOADED_DIGEST = code_digest()
@@ -1132,6 +1133,24 @@ def follow_shared(interval: float = FOLLOW_S) -> None:
         scheduled_wait(interval, timeout=interval)
 
 
+def keep_parts(interval: float = KEEP_S) -> None:
+    """Read the page parts of the ledgers written last, so no visit waits for their first read; one it cannot read
+    leaves the others read. The marks section is left out: it asks the message store, and the meta section reads the
+    same parts."""
+    from scripts.swarm_ledger.api import summary
+    from scripts.swarm_ledger.repository import refresh
+
+    while True:
+        for slug in [row["slug"] for row in ledger_summaries()[: refresh.LEDGERS_KEPT]]:
+            try:
+                for name in summary.PART_READS:
+                    if name != "marks":
+                        ledger_section(slug, name)
+            except Exception as exc:
+                sys.stderr.write(f"keep parts {slug}: {exc}\n")
+        scheduled_wait(interval, timeout=interval)
+
+
 def retrying(target, sleep=time.sleep, first=1.0, cap=30.0):
     @functools.wraps(target)
     def run(*args, **kwargs):
@@ -1182,6 +1201,7 @@ def serve() -> None:
     threading.Thread(target=answer_reloads, args=(server,), daemon=True).start()
     threading.Thread(target=refresh_streams, args=(warmed if carried is None else carried,), daemon=True).start()
     threading.Thread(target=retrying(follow_shared), daemon=True).start()
+    threading.Thread(target=retrying(keep_parts), daemon=True).start()
     stopped = server_lifetime.watch(server, core.LEDGER_DIR, PORT)
     LOADED_CODE.capture()
     server_code.record(PIDFILE.parent, os.getpid(), LOADED_STAMP, digest=LOADED_DIGEST, files=LOADED_CODE.files)
