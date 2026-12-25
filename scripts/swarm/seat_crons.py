@@ -145,8 +145,9 @@ CRONS = (
     SeatCron(
         "27,57 * * * *",
         "Resource check (seat cron): find CPU and memory leaks, overuse and misuse by agentihooks and the swarm, and "
-        "get them fixed. First agentihooks duty-state claim {slug} 'resource check'; when it says refused another round "
-        "runs, so stop. 1) This host: top sampled over a few seconds, docker stats where docker runs, and processes "
+        "get them fixed. Where this computer lacks the command agentihooks duty-state, claim nothing and keep the "
+        "readings in ~/.agentihooks/swarm/{slug}/master/resource-check.log. First agentihooks duty-state claim {slug} 'resource check', and again before each step to keep "
+        "it; unless it says claimed, stop. 1) This host: top sampled over a few seconds, docker stats where docker runs, and processes "
         "by RSS and CPU; flag any agentihooks, ledger, hive, controller, scheduler, serena, claude, codex or test "
         "process above one core for ten minutes, any RSS that grew since the last check, orphans with no live owner, "
         "and parallel bursts that saturate the cores. 2) Cluster: kubectl top pods in agentihooks-swarm and the hive "
@@ -154,8 +155,7 @@ CRONS = (
         "of this computer in agentihooks duty-state read {slug} readings, the newest at its end, and add the new one "
         "with agentihooks duty-state append {slug} readings, its text on standard input. 4) For every offender: a "
         "scouter proves the cause from live data and the code, then file or rank the fix task, or close it as expected "
-        "load with the evidence. Never kill a shared ledger server or a live agent's process to cut load. Where this "
-        "computer lacks that command the readings are in ~/.agentihooks/swarm/{slug}/master/resource-check.log. Last "
+        "load with the evidence. Never kill a shared ledger server or a live agent's process to cut load. Last "
         "agentihooks duty-state release {slug} 'resource check'. " + QUIET,
         _resources,
         ("top", "kubectl"),
@@ -165,8 +165,8 @@ CRONS = (
         "Task completion check (seat cron), your main duty, paused swarm or not. One whole round now, in this order. Its "
         "list, report and log are in the swarm store, alike on every computer; text to save goes in on standard input. "
         "Where this computer lacks the command agentihooks duty-state, use list.md, report.md, log.md and claims/ in "
-        "~/.agentihooks/swarm/{slug}/completion/ instead. First agentihooks duty-state claim {slug} 'completion round'; "
-        "when it says refused another round runs, so stop. Never judge a task yourself and never take a master's word. "
+        "~/.agentihooks/swarm/{slug}/completion/ instead, made when missing. First agentihooks duty-state claim {slug} "
+        "'completion round', and again before each step to keep it; unless it says claimed, stop. Never judge a task yourself and never take a master's word. "
         "In commands use a task's number and short title with only letters, digits, spaces and dashes. 1) LIST. "
         "agentihooks duty-state read {slug} list names what is worked on, one address per line; the master and you add "
         "lines with agentihooks duty-state append {slug} list and take them out with agentihooks duty-state remove "

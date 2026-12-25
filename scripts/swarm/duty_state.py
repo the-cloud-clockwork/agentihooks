@@ -145,7 +145,10 @@ def _edit(action: str, what: str, given: str, by: str, now: float) -> Callable[[
 
 def _run(action: str, slug: str, what: str, given: str) -> int:
     home, now, host = Path.home(), time.time(), socket.gethostname()
-    by = f"{os.environ.get('AGENTIHOOKS_AGENT_NAME') or 'a session'} on {host}"
+    name = os.environ.get("AGENTIHOOKS_AGENT_NAME")
+    if action == "claim" and not name:
+        raise SwarmError("a session with no agent name cannot be told from another one, so it claims nothing")
+    by = f"{name or 'a session'} on {host}"
     store = swarm_store.connect()  # pyright: ignore[reportUnknownMemberType]
     store.config(slug)
     if action == "claim":

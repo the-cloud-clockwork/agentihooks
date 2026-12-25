@@ -184,6 +184,32 @@ def test_a_claim_left_for_thirty_minutes_is_free_again(
 
 
 @pytest.mark.feature("seat-duty-state-in-store")
+def test_a_claim_taken_again_by_its_holder_lasts_another_thirty_minutes(
+    move: Move, duty: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_800_000_000.0
+    monkeypatch.setattr(duty_state, "time", SimpleNamespace(time=lambda: now))
+    move("workstation")
+    duty("claim", "completion round")
+    now += 29 * 60
+    duty("claim", "completion round")
+    move("hive")
+    now += 29 * 60
+    assert duty("claim", "completion round") == (1, "refused\n")
+
+
+@pytest.mark.feature("seat-duty-state-in-store")
+def test_a_session_with_no_agent_name_claims_nothing(
+    move: Move, duty: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    move("workstation")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    assert duty("claim", "resource check") == (2, "")
+    move("hive")
+    assert duty("claim", "resource check") == (0, "claimed\n")
+
+
+@pytest.mark.feature("seat-duty-state-in-store")
 def test_a_long_log_drops_its_oldest_whole_lines(move: Move, duty: Command, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(duty_state, "KEPT_CHARS", 100)
     file(move("workstation"), "completion/log.md", "".join(f"round {number}\n" for number in range(40)))
@@ -264,7 +290,7 @@ def test_each_duty_claims_its_round_first_and_names_only_commands_that_work(
     home = move("workstation")
     file(home, "master/resource-check.log", "load 4\n")
     text = crons(redis, "workstation", home)[expression]
-    assert str(home) not in text
+    assert str(home) not in text and "unless it says claimed, stop" in text
     found = re.findall(r"agentihooks duty-state (\w+ sw (?:'[^']+'|\w+))", text)
     named = [(action, what) for action, _, what in map(shlex.split, found)]
     assert named[0] == ("claim", claimed) and named[-1] == ("release", claimed)
