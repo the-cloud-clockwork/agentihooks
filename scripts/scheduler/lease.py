@@ -96,7 +96,7 @@ def acquire(state: StateStore, name: str, *, now: float | None = None, holder: H
     lease = Lease(name, uuid.uuid4().hex)
     named = asdict(holder or Holder(socket.gethostname()))
 
-    def take(document):
+    def take(document: dict[str, Any]) -> None:
         held = document.get("lease")
         if held is not None and held["expires"] > now:
             raise Busy("another scheduler is dispatching on this machine")
@@ -122,7 +122,7 @@ def renew(state: StateStore, lease: Lease, *, now: float | None = None) -> None:
 
 
 def release(state: StateStore, lease: Lease) -> None:
-    def drop(document):
+    def drop(document: dict[str, Any]) -> bool | None:
         if not holds(document, lease, -math.inf):
             return False
         document["last_lease"] = {**_named(document.pop("lease")), "at": time.time()}
