@@ -106,14 +106,9 @@ def test_a_spent_declared_account_never_moves_a_master_to_a_token(
 
 
 @pytest.mark.feature("every-master-claude-ai-route")
-@pytest.mark.parametrize(("profile", "route"), [("master", "claude-ai"), ("engineer", "interactive")])
+@pytest.mark.parametrize("profile", ["master", "engineer"])
 @pytest.mark.parametrize("seat", BACKEND)
-def test_a_backend_master_recorded_on_a_token_resumes_on_the_login(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seat: str, profile: str, route: str
-) -> None:
-    from scripts.routing import native_login
-
-    monkeypatch.setattr(native_login, "check", lambda *_: dict(native_login.PROOF))
+def test_a_backend_master_recorded_on_a_token_resumes_on_the_login(tmp_path: Path, seat: str, profile: str) -> None:
     runner, config, agent, seen = _resuming(tmp_path, "c0ffee", "claude")
     config.slug = "proof"
     recorded = replace(
@@ -127,7 +122,7 @@ def test_a_backend_master_recorded_on_a_token_resumes_on_the_login(
         desired_route_kind="",
     )
     placed = runner.resume(config, recorded, "resume")
-    assert _passed(seen["runs"][0])[:2] == ["--route", route]
+    assert _passed(seen["runs"][0])[:2] == ["--route", "claude-ai"]
     assert (placed.route_kind, placed.desired_route_kind) == ("interactive", "interactive")
 
 

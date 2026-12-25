@@ -141,7 +141,7 @@ def test_a_custom_master_profile_takes_the_login(tmp_path, monkeypatch):
             "handoff_envelope": {"launch": {"profile": "engineer", "harness": "claude"}},
         },
     )
-    assert _passed(seen[0])[:2] == ["--route", "interactive"]
+    assert _passed(seen[0])[:2] == ["--route", "claude-ai"]
     assert placed.route_kind == "interactive"
 
 

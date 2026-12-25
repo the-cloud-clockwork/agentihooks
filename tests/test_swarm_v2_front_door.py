@@ -191,7 +191,7 @@ def test_the_master_routes_name_the_lead_seat_when_no_master_seat_is_held() -> N
     [
         ({}, "home"),
         ({"route_kind": "interactive", "placement": "forced"}, "home"),
-        ({"placement": "fallback"}, "API"),
+        ({"placement": "fallback"}, "home"),
         ({"route_kind": "subscription"}, "API"),
         ({"route_kind": "api"}, "API"),
         ({"route_kind": "subscription", "desired_route_kind": "interactive"}, "API"),

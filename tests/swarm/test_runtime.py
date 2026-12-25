@@ -940,7 +940,9 @@ def test_resume_uses_defaults_when_no_resolved_model_was_recorded(
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee", harness=harness)
     config.lanes = {"master": {"model": "sonnet", "effort": "low"}}
     placed = runtime.resume(config, replace(agent, lane=lane, model="", effort=""), "you were restored")
-    assert _passed(seen["runs"][0]) == ["--route", "a1", *launch]
+    passed = _passed(seen["runs"][0])
+    route = "claude-ai" if (lane, harness) == ("master", "claude") else "a1"
+    assert (passed[:2], passed[-len(launch) :]) == (["--route", route], launch)
     assert placed.model_source == source
 
 

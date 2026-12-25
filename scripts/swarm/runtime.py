@@ -866,8 +866,8 @@ class HerdrRuntime:
             kind = "master affinity" if lane == MASTER else "lane harness"
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
         title = _titled(config.slug, lane, task.get("seat", ""))
-        titled = title[-1] if title else name
-        forced = front_door_route.check(profile, titled, [], want or requested or saved.get("harness", ""))
+        named = (MASTER, title[-1]) if title else (profile, name)
+        forced = front_door_route.check(*named, [], want or requested or saved.get("harness", ""))
         route_kind = self._route_kind(lane, want or requested or saved.get("harness", ""), task, forced)
         quota_transfer = (task.get("handoff_envelope") or {}).get("reason") == "quota"
         admitted = bool(relaunch and relaunch.get("account") and task.get("admitted_execution_id"))
@@ -896,7 +896,7 @@ class HerdrRuntime:
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
-        forced = front_door_route.check(profile, titled, [], agent)
+        forced = front_door_route.check(*named, [], agent)
         route_kind = "interactive" if forced else route_kind
         agent, reason = (
             (agent, reason)
@@ -1041,7 +1041,8 @@ class HerdrRuntime:
         )
         argv += _pinned(agent.overlays, agent.profile_decision.get("bundle_revision"))
         title = _titled(config.slug, agent.lane, agent.seat)
-        forced = front_door_route.check(agent.profile, title[-1] if title else agent.name, [], agent.harness)
+        named = (MASTER, title[-1]) if title else (agent.profile, agent.name)
+        forced = front_door_route.check(*named, [], agent.harness)
         kind = self._route_kind(agent.lane, agent.harness, {"route_kind": agent.route_kind}, forced)
         argv += title + self._restored(agent)
         defaults = _lane_default(agent.lane, agent.harness, config.lanes.get(agent.lane, {}), config)
