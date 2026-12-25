@@ -7,6 +7,7 @@
   "tests": [
     "tests/ci_lab/test_run_static.py::test_a_step_that_ends_red_without_output_says_why_in_its_log",
     "tests/ci_lab/test_run_static.py::test_an_earlier_step_that_ends_red_without_output_is_named_in_the_log",
-    "tests/ci_lab/test_run_static.py::test_a_step_with_output_or_a_green_end_keeps_its_log"
+    "tests/ci_lab/test_run_static.py::test_a_step_with_output_or_a_green_end_keeps_its_log",
+    "tests/ci_lab/test_run_static.py::test_the_registered_check_fails_once_a_silent_red_step_gives_no_reason"
   ]
 }
