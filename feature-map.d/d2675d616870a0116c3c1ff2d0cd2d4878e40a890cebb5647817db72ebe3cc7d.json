@@ -28,6 +28,8 @@
     "tests/swarm/test_stack_shared_database.py::test_every_compose_process_follows_the_one_redis_the_settings_name",
     "tests/events/test_nats.py::test_an_unreachable_bus_never_names_the_login_of_its_address",
     "tests/swarm_ledger/test_ledger_creator.py::test_a_stack_that_creates_its_own_store_takes_a_swarm_without_a_redis",
-    "tests/swarm/test_fresh_checks.py::test_the_records_default_check_fails_once_redis_is_the_default_or_back_in_the_stack"
+    "tests/swarm/test_fresh_checks.py::test_the_records_default_check_fails_once_redis_is_the_default_or_back_in_the_stack",
+    "tests/swarm/test_chart_refuses_redis.py::test_the_published_chart_check_fails_once_the_chart_holds_or_takes_a_redis",
+    "tests/swarm/test_chart_refuses_redis.py::test_a_machine_that_cannot_read_the_published_chart_says_it_cannot_tell"
   ]
 }
