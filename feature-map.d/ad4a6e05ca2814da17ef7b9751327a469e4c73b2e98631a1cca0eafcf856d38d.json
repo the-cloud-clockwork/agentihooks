@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-warm-branch-packages",
   "behaviour": "A head of the repository refused for missing packages asks the node cache for the packages of its own lock and is graded again on its own once every node that asks for loads holds them. The warmer fills one uv cache folder per lock beside dev's own files and marker, which stay as they are, from pinned names, excluded names and dependency lists alone, with wheels only and no uv configuration or source table, so nothing of the branch runs. A unit builds its environment offline from its lock's finished folder, else from dev's cache. A fork's pull request head, a merge queue head and a head whose files cannot be read ask nothing. A head is tried twice, a failed node or no full answer in fifteen minutes spending a try, after which its named refusal stands, and a newer head of the lane keeps its grade.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over fakeredis with GET and POST /loads of scripts.ci_lab.loads, scripts.ci_lab.loads.Packages over a real git repository, python -m scripts.ci_lab.head_cache over a stand in uv and a served port, and scripts.ci_lab.venvs.venv_for over a stand in uv",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the store double with GET and POST /loads of scripts.ci_lab.loads, scripts.ci_lab.loads.Packages over a real git repository, python -m scripts.ci_lab.head_cache over a stand in uv and a served port, and scripts.ci_lab.venvs.venv_for over a stand in uv",
   "tests": [
     "tests/ci_lab/test_loads.py::test_a_refused_head_is_graded_again_once_every_node_holds_its_packages",
     "tests/ci_lab/test_loads.py::test_a_head_that_is_not_the_repositorys_own_loads_nothing",

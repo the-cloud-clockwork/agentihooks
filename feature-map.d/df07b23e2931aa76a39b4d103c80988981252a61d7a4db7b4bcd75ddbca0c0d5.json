@@ -1,0 +1,10 @@
+{
+  "id": "dev-ruleset-direct-push",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-dev-ruleset-file",
+  "behaviour": "The saved rules of the dev branch hold only the block on deletion, the block on force push and linear history, as GitHub enforces them. A merge queue, a pull request rule or a required check in either saved dev file is refused, so applying the files never ends the direct push to dev.",
+  "seam": ".github/rulesets/dev-no-delete.json and .github/rulesets/dev-history.json",
+  "tests": [
+    "tests/test_rulesets.py::test_the_saved_dev_rules_allow_a_direct_push"
+  ]
+}

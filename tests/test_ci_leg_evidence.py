@@ -61,12 +61,12 @@ def test_completed_records_append_without_replacing_prior_attempts(tmp_path: Pat
     from scripts.ci_leg_evidence import append_completed
 
     path = tmp_path / "attempts.jsonl"
-    append_completed(path, "a", 0.2, 0.1)
-    append_completed(path, "a", 0.4, 0.3)
+    append_completed(path, "a", 0.2, 0.1, 60.0)
+    append_completed(path, "a", 0.4, 0.3, None)
     assert path.read_text().endswith("\n")
     assert [json.loads(line) for line in path.read_text().splitlines()] == [
-        {"nodeid": "a", "seconds": 0.2, "cpu_seconds": 0.1},
-        {"nodeid": "a", "seconds": 0.4, "cpu_seconds": 0.3},
+        {"nodeid": "a", "seconds": 0.2, "cpu_seconds": 0.1, "limit": 60.0},
+        {"nodeid": "a", "seconds": 0.4, "cpu_seconds": 0.3, "limit": None},
     ]
 
 
@@ -339,3 +339,197 @@ def test_every_native_timeout_caller_routes_and_uploads_regular_dumps() -> None:
         ]
         assert uploads
         assert any("always()" in str(upload.get("if", "")) for upload in uploads)
+
+
+WORKER = {"testrunuid": "run", "workerid": "gw3"}
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_timed_out_worker_always_ends_and_writes_its_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: bool
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import end_timed_out_worker
+
+    report = tmp_path / "nested" / "evidence" / "timeout.txt"
+    if broken:
+        report.mkdir(parents=True)
+    copied: list[tuple[str, int]] = []
+    ended = Mock()
+    capture = Mock()
+    item = Mock()
+    item.nodeid = "t.py::test_slow"
+    item.config.pluginmanager.get_plugin.side_effect = {"capturemanager": capture}.get
+    settings = SimpleNamespace(timeout=60, method="thread")
+
+    def copy(source: int, target: int) -> None:
+        copied.append((os.readlink(f"/proc/self/fd/{source}"), target))
+
+    monkeypatch.setattr("pytest_timeout.timeout_timer", ended)
+    monkeypatch.setattr("scripts.ci_leg_evidence.os.dup2", copy)
+    if broken:
+        with pytest.raises(IsADirectoryError):
+            end_timed_out_worker(item, settings, report)
+        assert copied == []
+    else:
+        end_timed_out_worker(item, settings, report)
+        assert copied == [(str(report), 1)]
+        assert report.read_text() == "Timeout: t.py::test_slow ran past its 60 second limit\n"
+    capture.suspend_global_capture.assert_called_once_with()
+    ended.assert_called_once_with(item, settings)
+
+
+@pytest.mark.feature("test-timeout-reported-by-name")
+def test_the_limit_ends_the_worker_with_the_real_exit_when_a_test_replaced_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import end_timed_out_worker
+
+    real = vars(os)["_exit"]
+    replaced = Mock()
+    used: list[object] = []
+
+    def end(item: object, settings: object) -> None:
+        used.append(vars(os)["_exit"])
+
+    monkeypatch.setattr("os._exit", replaced)
+    monkeypatch.setattr("scripts.ci_leg_evidence.os.dup2", Mock())
+    monkeypatch.setattr("pytest_timeout.timeout_timer", end)
+    end_timed_out_worker(Mock(nodeid="t.py::test_slow"), SimpleNamespace(timeout=60), tmp_path / "timeout.txt")
+    assert used == [real]
+    assert vars(os)["_exit"] is replaced
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+def test_only_a_parallel_worker_with_the_thread_method_takes_the_timer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    from types import SimpleNamespace
+    from typing import Any
+
+    from scripts.ci_leg_evidence import pytest_timeout_set_timer
+
+    calls: list[tuple[object, object, Path]] = []
+    fired = threading.Event()
+
+    def end(item: object, settings: object, report: Path) -> None:
+        calls.append((item, settings, report))
+        fired.set()
+
+    monkeypatch.setattr("scripts.ci_leg_evidence.end_timed_out_worker", end)
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    thread = SimpleNamespace(timeout=0.01, method="thread")
+    serial: Any = SimpleNamespace(config=SimpleNamespace())
+    worker: Any = SimpleNamespace(config=SimpleNamespace(workerinput=WORKER))
+    assert pytest_timeout_set_timer(serial, thread) is None
+    assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=0.01, method="signal")) is None
+    assert pytest_timeout_set_timer(worker, thread) is True
+    assert fired.wait(10)
+    worker.cancel_timeout()
+    assert calls == [(worker, thread, tmp_path / "timeout-run-gw3.txt")]
+    fired.clear()
+    assert pytest_timeout_set_timer(worker, SimpleNamespace(timeout=60, method="thread")) is True
+    worker.cancel_timeout()
+    assert not [timer for timer in threading.enumerate() if getattr(timer, "function", None) is end]
+    assert not fired.is_set()
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    assert pytest_timeout_set_timer(worker, thread) is None
+
+
+@pytest.mark.feature("hung-test-stacks-in-job-log")
+def test_the_report_of_a_worker_that_went_down_is_shown_once_it_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from scripts.ci_leg_evidence import pytest_testnodedown
+
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    terminal = Mock()
+    plugins = {"terminalreporter": terminal}
+    config = SimpleNamespace(pluginmanager=SimpleNamespace(get_plugin=plugins.get))
+    node = SimpleNamespace(workerinput=WORKER, config=config)
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_not_called()
+    (tmp_path / "timeout-run-gw3.txt").write_bytes(b"Timeout \xff stack")
+    pytest_testnodedown(node, None)
+    terminal.write_line.assert_not_called()
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_called_once_with("Timeout \ufffd stack")
+    plugins.clear()
+    pytest_testnodedown(node, "Not properly terminated")
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    pytest_testnodedown(node, "Not properly terminated")
+    terminal.write_line.assert_called_once()
+
+
+@pytest.mark.feature("test-timeout-reported-by-name")
+@pytest.mark.parametrize(
+    ("written", "named"),
+    [
+        ("Timeout: t.py::test_slow ran past its 60 second limit\n+++ Timeout +++\nstack \udcff\n", True),
+        ("Timeout: t.py::test_slow ran past its 60 second limit\n", False),
+        ("Timeout: t.py::test_other ran past its 60 second limit\n+++ Timeout +++\n", False),
+        (None, False),
+    ],
+    ids=["timed-out", "no-banner", "other-test", "no-report"],
+)
+def test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written: str | None, named: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.ci_leg_evidence import pytest_handlecrashitem
+
+    crash = "worker 'gw3' crashed while running 't.py::test_slow'"
+    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr=crash)
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    if written is not None:
+        (tmp_path / "timeout-run-gw3.txt").write_text(written, errors="surrogateescape")
+    sched = SimpleNamespace(config=SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: 2)))
+    pytest_handlecrashitem("t.py::test_slow", report, sched)
+    assert report.longrepr == ("Timeout: t.py::test_slow ran past its 60 second limit" if named else crash)
+    report.longrepr = crash
+    monkeypatch.delenv("CI_LEG_EVIDENCE")
+    pytest_handlecrashitem("t.py::test_slow", report, sched)
+    assert report.longrepr == crash
+
+
+@pytest.mark.feature("lab-ends-a-native-hang")
+@pytest.mark.parametrize(
+    ("banner", "reruns", "left"),
+    [
+        ("+++ Timeout +++\n", 0, {"next": {"t.py::test_next": False}, "slow": {"t.py::test_after": False}}),
+        ("+++ Timeout +++\n", 2, None),
+        ("", 0, None),
+    ],
+    ids=["no-retries", "retries", "crash"],
+)
+def test_a_timed_out_test_leaves_the_queue_only_when_it_has_no_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, banner: str, reruns: int, left: dict[str, dict[str, bool]] | None
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.ci_leg_evidence import pytest_handlecrashitem
+
+    slow = "t.py::test_slow"
+    queue = {
+        "next": {"t.py::test_next": False},
+        "slow": {slow: False, "t.py::test_after": False},
+        "alone": {"t.py::test_done": True, slow: False},
+    }
+    kept = {scope: dict(unit) for scope, unit in queue.items()}
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    (tmp_path / "timeout-run-gw3.txt").write_text(f"Timeout: {slow} ran past its 60 second limit\n{banner}")
+    config = SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: reruns))
+    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr="crash")
+    pytest_handlecrashitem(slow, report, SimpleNamespace(config=config, workqueue=queue))
+    assert queue == (kept if left is None else left)

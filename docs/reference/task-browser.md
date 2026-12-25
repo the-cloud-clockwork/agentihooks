@@ -127,4 +127,5 @@ lane. #4540 removed that proxy from engineer, CI and planner homes.
 | Browser tools are missing or stale after a `playwright-mcp` upgrade on another path | The cache key matches the binary still first on `PATH` | Fix `PATH`, or delete `~/.agentihooks/browser/tools.json` |
 | Every session starts `playwright-mcp` at once | No `playwright-mcp` on `PATH`, so nothing is cached | Install `playwright-mcp` through `agentihooks deps ensure` |
 | The first browser call, or a tool listing after a cache miss, is slow | Playwright and the upstream start on that request | Expected once per session |
+| The first browser call ends with `executable does not exist` | The Python that starts the proxy names a Chromium build that is not installed | Run `agentihooks deps browser` |
 | Browser tools stop answering in a session | The upstream failed to start and the proxy ended | Restart the session; read the harness MCP log for the start error |

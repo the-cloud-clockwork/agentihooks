@@ -15,13 +15,10 @@ from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.scope import LANES
 from scripts.swarm import (
-    apply_wait,
     claim_hold,
     claim_order,
-    fleet_red,
     freeze,
     offer_quota,
-    release_wait,
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
@@ -117,9 +114,6 @@ class Source:
         doc = self.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
         owned = {agent.task for agent in self._store.agents(slug) if agent.state != "finished"}
-        released = release_wait.checker(config)
-        applied = apply_wait.checker(config, rows)
-        unshared = fleet_red.checker(fleet_red.saved_reader(self._store, slug))
         fix = freeze.fix_phase(config)
         return Snapshot(
             slug,
@@ -128,7 +122,7 @@ class Source:
             hierarchy.project(doc)[0],
             fix,
             lambda task_id: task_id in owned or self._store.claimant(slug, task_id) is not None,
-            lambda task: config.state == "running" and released(task) and applied(task) and unshared(task),
+            lambda task: config.state == "running",
         )
 
 
@@ -343,7 +337,7 @@ def withdrawal(event: Envelope, view: Snapshot) -> str:
         return f"it moved to lane {task.get('lane')}"
     if not ready(task, view.rows, view.doc, view.graph, view.fix, slug=view.slug):
         return claim_hold.hold(task, view.rows, view.doc, view.graph, view.fix, view.slug) or "it is not ready"
-    return "" if view.admits(task) else "a release or apply wait holds it"
+    return "" if view.admits(task) else "the swarm is not running"
 
 
 def take(

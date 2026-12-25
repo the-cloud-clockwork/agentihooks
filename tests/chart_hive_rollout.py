@@ -46,13 +46,13 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     objects = render()
     jobs = [item for item in objects if item["kind"] == "Job"]
     assert {item["metadata"]["annotations"]["argocd.argoproj.io/hook"] for item in jobs} == {
-        "PreSync",
+        "Sync",
         "PostSync",
         "SyncFail",
     }
     abandon = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "SyncFail")
     assert "abandon" in abandon["spec"]["template"]["spec"]["containers"][0]["command"]
-    acquire = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync")
+    acquire = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "Sync")
     acquire_command = acquire["spec"]["template"]["spec"]["containers"][0]["command"]
     assert acquire_command[acquire_command.index("--cool-off-seconds") + 1] == "1800"
     release = next(item for item in jobs if item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PostSync")
@@ -79,8 +79,40 @@ def test_every_roll_acquires_before_sync_and_releases_after_serving() -> None:
     assert pod["automountServiceAccountToken"] is False
     permissions = [item for item in objects if item["kind"] in ("Role", "RoleBinding", "ServiceAccount")]
     assert permissions
-    assert all(item["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync" for item in permissions)
     assert all(int(item["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]) < -1 for item in permissions)
+
+
+def test_no_sync_deletes_the_account_or_the_rights_of_a_running_hook_job() -> None:
+    objects = render(
+        "workers.hives[0].name=second",
+        "workers.hives[0].credentialSecret.name=second",
+        "workers.hives[0].credentialSecret.key=credential",
+    )
+    permissions = [item for item in objects if item["kind"] in ("Role", "RoleBinding", "ServiceAccount")]
+    assert sorted(item["kind"] for item in permissions) == [
+        "Role",
+        "Role",
+        "RoleBinding",
+        "RoleBinding",
+        "ServiceAccount",
+    ]
+    for item in permissions:
+        assert set(item["metadata"]["annotations"]) == {"argocd.argoproj.io/sync-wave"}
+    jobs = {
+        item["metadata"]["name"].rsplit("-", 1)[1]: item
+        for item in objects
+        if item["kind"] == "Job" and "-rollout-" in item["metadata"]["name"]
+    }
+    acquire = jobs["acquire"]["metadata"]["annotations"]
+    assert acquire["argocd.argoproj.io/hook"] == "Sync"
+    wave = int(acquire["argocd.argoproj.io/sync-wave"])
+    assert max(int(item["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"]) for item in permissions) < wave < 0
+    others = [item for item in objects if item["kind"] != "Job" and item not in permissions]
+    waves = [(item["metadata"].get("annotations") or {}).get("argocd.argoproj.io/sync-wave", "0") for item in others]
+    assert wave < min(int(value) for value in waves)
+    environments = {name: job["spec"]["template"]["spec"]["containers"][0].get("env") for name, job in jobs.items()}
+    pod_name = [{"name": "POD_NAME", "valueFrom": {"fieldRef": {"fieldPath": "metadata.name"}}}]
+    assert environments == {"acquire": pod_name, "release": pod_name, "abandon": None}
 
 
 def test_hives_in_one_release_have_distinct_sync_waves():
@@ -678,6 +710,7 @@ if __name__ == "__main__":
     test_the_acquire_hook_carries_a_fitting_sync_window_and_overrun_carries_none()
     test_a_closed_window_fails_the_acquire_job_on_its_first_pod_and_other_failures_still_retry()
     test_every_hive_hook_job_replaces_its_last_run_by_name()
+    test_no_sync_deletes_the_account_or_the_rights_of_a_running_hook_job()
     test_every_hive_job_lands_on_its_hive_worker_node()
     test_a_hive_that_names_one_member_renders_todays_deployment_and_hooks()
     test_two_members_hold_the_lease_and_the_hooks_long_enough_for_both_pods()

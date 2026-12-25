@@ -63,9 +63,9 @@ def test_the_autoscale_command_names_the_hive_admission_count_the_redis_login_re
     binding = f"binding limit hive admission, room 0: hive near {NO_READING}"
     cli.cmd_autoscale(store, argparse.Namespace(slug="sw", fixture=None, json=False))
     assert capsys.readouterr().out.splitlines()[-3:] == [
-        f"hive near  admission room 0  {NO_READING}",
-        f"hive far  admission count unreadable: {REFUSED}",
-        binding,
+        f"unnamed hive  admission room 0  {NO_READING}",
+        f"unnamed hive  admission count unreadable: {REFUSED}",
+        f"binding limit hive admission, room 0: unnamed hive {NO_READING}",
     ]
     cli.cmd_autoscale(store, argparse.Namespace(slug="sw", fixture=None, json=True))
     shown = json.loads(capsys.readouterr().out)
@@ -93,8 +93,8 @@ def test_the_autoscale_command_names_every_refused_count_when_no_hive_count_is_r
     monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
     cli.cmd_autoscale(store, argparse.Namespace(slug="sw", fixture=None, json=False))
     out = capsys.readouterr().out.splitlines()
-    assert out[-1] == f"hive far  admission count unreadable: {REFUSED}"
-    assert not [line for line in out if line.startswith(("hive near", "binding limit"))]
+    assert out[-1] == f"unnamed hive  admission count unreadable: {REFUSED}"
+    assert not [line for line in out if "admission room" in line or line.startswith("binding limit")]
     cli.cmd_autoscale(store, argparse.Namespace(slug="sw", fixture=None, json=True))
     shown = json.loads(capsys.readouterr().out)
     assert shown["admission_unreadable"] == {"far": REFUSED}

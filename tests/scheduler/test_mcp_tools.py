@@ -171,6 +171,25 @@ def test_timer_list_and_cancel(tools):
     }
 
 
+@pytest.mark.feature("seat-crons-swarm-document")
+@pytest.mark.parametrize(
+    ("add", "when", "listing", "drop"),
+    [
+        ("timer_add", {"delay": "5m"}, "timer_list", "timer_cancel"),
+        ("cron_add", {"expression": "*/10 * * * *"}, "cron_list", "cron_remove"),
+    ],
+)
+def test_the_tools_keep_a_seat_schedule_in_the_seat_cron_document_and_find_it_there(
+    tools: Any, scheduler: Any, add: str, when: dict[str, str], listing: str, drop: str
+) -> None:
+    made = tools[add]("look again", target="seat", name="master@sw", **when)["entry"]
+
+    assert scheduler.records() == []
+    assert tools[listing]()["entries"] == [made]
+    assert tools[drop](made["id"]) == {"success": True, "entry": {**made, "state": "cancelled"}}
+    assert tools[listing]()["entries"] == []
+
+
 def test_stopwatch_start_show_and_stop(tools, monkeypatch):
     answer = tools["stopwatch_start"]("over time", "1m", target="seat", name="master@sw")
     entry = answer["entry"]

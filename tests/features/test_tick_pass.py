@@ -20,7 +20,7 @@ def test_the_real_backend_feature_suite_holds_both_promotion_jobs() -> None:
     assert suite["uses"] == "./.github/workflows/feature-suite.yml"
     assert "github.event_name == 'workflow_dispatch'" in suite["if"]
     assert "github.ref == 'refs/heads/dev'" in suite["if"]
-    assert not suite.get("needs")
+    assert suite["needs"] == "admission"
     for name in ("promotion-ready", "promote"):
         assert "feature-suite" in jobs[name]["needs"]
         assert "needs.feature-suite.result == 'success'" in jobs[name]["if"]

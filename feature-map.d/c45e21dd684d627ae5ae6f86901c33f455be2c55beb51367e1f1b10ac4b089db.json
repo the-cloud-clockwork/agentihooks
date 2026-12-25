@@ -9,6 +9,9 @@
     "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_also_gives_its_script_file",
     "tests/test_tool_matcher.py::TestCommandHeads::test_a_shell_without_a_script_file_gives_only_itself",
     "tests/test_tool_matcher.py::TestCommandHeads::test_another_program_does_not_give_its_first_operand",
-    "tests/test_tool_matcher.py::TestCommandHeads::test_a_long_shell_option_is_read_in_linear_time"
+    "tests/test_tool_matcher.py::TestCommandHeads::test_a_long_shell_option_is_read_in_linear_time",
+    "tests/test_shell_script_trigger_check.py::test_the_registered_check_passes_in_a_new_process",
+    "tests/test_shell_script_trigger_check.py::test_the_check_fails_once_the_matcher_reads_only_the_shell",
+    "tests/test_shell_script_trigger_check.py::test_the_check_fails_once_every_script_names_the_rule"
   ]
 }

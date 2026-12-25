@@ -4,16 +4,15 @@ import pytest
 
 from scripts.hive import auth, cli, machine, registry
 
-PUBLIC = "redis://hive.example:6380/2"
 TARGET = "ssh://worker@10.10.30.207:2222"
 URL = "https://hive.example:8770"
 
 
 @pytest.fixture
 def admin():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 class Runner:
@@ -39,7 +38,7 @@ def _members(admin):
 
 
 def _add(admin, run):
-    return machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC), run)
+    return machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL), run)
 
 
 def _herdr_call():
@@ -118,7 +117,7 @@ def test_a_trusted_ledger_ca_is_delivered_after_the_env_file(admin):
     registry.update(admin, "root", ["ui=yes"])
     run = Runner((0, ""), (0, ""), (0, ""))
 
-    grant = machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC, "PEM"), run)
+    grant = machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, "PEM"), run)
 
     delivered = {"capture_output": True, "text": True, "timeout": 60, "check": False}
     assert run.calls[1:] == [
@@ -136,7 +135,7 @@ def test_a_failed_ledger_ca_delivery_revokes_the_minted_member(admin):
     run = Runner((0, ""), (0, ""), (1, "disk full"))
 
     with pytest.raises(auth.HiveError) as refused:
-        machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, PUBLIC, "PEM"), run)
+        machine.add(admin, "root", TARGET, "hive-ab23", machine.Delivery(URL, "PEM"), run)
 
     assert str(refused.value) == "ssh exited 1: disk full"
     assert _members(admin) == []
@@ -170,7 +169,6 @@ def test_a_failed_delivery_revokes_the_minted_member(admin):
 
     assert str(refused.value) == "ssh exited 255: Permission denied (publickey)."
     assert _members(admin) == []
-    assert admin.acl_users() == ["default"]
 
 
 @pytest.mark.parametrize(
@@ -198,18 +196,15 @@ def test_cli_add_passes_its_settings_and_names_the_member(admin, monkeypatch, ca
     monkeypatch.setattr(machine, "add", lambda *args, **kwargs: calls.append((args, kwargs)) or {"id": "ab12"})
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "root")
     monkeypatch.delenv("AGENTIHOOKS_DEPLOYMENT", raising=False)
-    monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", "redis://own:6379/0")
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: "PEM")
 
     assert cli.main(["add", TARGET, "--url", URL]) == 0
-    assert cli.main(["add", TARGET, "--url", URL, "--redis-url", PUBLIC]) == 0
 
     [named] = admin.hvals(machine.MACHINES)
     assert calls == [
-        ((admin, "root", TARGET, named, machine.Delivery(URL, "redis://own:6379/0", "PEM")), {}),
-        ((admin, "root", TARGET, named, machine.Delivery(URL, PUBLIC, "PEM")), {}),
+        ((admin, "root", TARGET, named, machine.Delivery(URL, "PEM")), {}),
     ]
-    assert capsys.readouterr().out == f"added {TARGET} to herdr as {named}; its hive member is ab12\n" * 2
+    assert capsys.readouterr().out == f"added {TARGET} to herdr as {named}; its hive member is ab12\n"
 
 
 def test_cli_add_refuses_a_typed_label(capsys):
@@ -254,9 +249,9 @@ def test_cli_add_help_names_every_option(monkeypatch, capsys):
     for text in (
         "SSH target herdr machine add dials, such as ssh://worker@host:2222",
         "this hive's endpoint as the machine reaches it, for hive refresh",
-        "Redis URL the machine connects to; defaults to this host's",
     ):
         assert f" {text}\n" in out
+    assert "redis" not in out.lower()
 
 
 def test_join_refuses_the_removed_url_and_code_arguments(capsys):
@@ -289,11 +284,11 @@ def test_a_herdr_label_names_the_hive_whose_pod_it_is(label, hive):
 
 @pytest.mark.feature("herdr-hive-pod-terminals")
 def test_both_pod_labels_belong_to_the_one_member_and_an_exact_name_wins(admin):
-    old = auth.mint(admin, "swarm-hive-003", PUBLIC)["id"]
+    old = auth.mint(admin, "swarm-hive-003")["id"]
     assert [machine.label_member(admin, f"swarm-hive-003-{pod}") for pod in (0, 1)] == [old, old]
     assert machine.named_member(admin, "swarm-hive-003-1") is None
 
-    own = auth.mint(admin, "swarm-hive-003-1", PUBLIC)["id"]
+    own = auth.mint(admin, "swarm-hive-003-1")["id"]
 
     assert [machine.label_member(admin, f"swarm-hive-003-{pod}") for pod in (0, 1)] == [old, own]
     assert machine.label_member(admin, "devbox-0") is None

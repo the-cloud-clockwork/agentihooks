@@ -119,3 +119,29 @@ def test_recovery_retains_young_unreachable_objects_without_another_gc_warning(t
     for oid, _path in objects[1:]:
         assert _git("-C", str(checkout), "cat-file", "-e", oid).returncode == 0
     assert "count: 0" in _git("-C", str(checkout), "count-objects", "-v").stdout.splitlines()
+
+
+@pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_failed_startup_clone_is_named_and_the_next_repository_is_still_cloned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cloned: list[str] = []
+
+    def run(command: list[str], **options: object) -> subprocess.CompletedProcess[str]:
+        assert options == {"check": True}
+        cloned.append(Path(command[-1]).name)
+        if cloned == ["first"]:
+            raise subprocess.CalledProcessError(128, command)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setenv("HIVE_REPO_ROOT", str(tmp_path))
+    listed = [{"name": name, "url": f"https://example.invalid/{name}.git"} for name in ("first", "second")]
+    monkeypatch.setenv("HIVE_REPOSITORIES", json.dumps(listed))
+    startup = Path(__file__).resolve().parents[2] / "deploy" / "worker" / "start.sh"
+    block = startup.read_text().split("python3 - <<'PY'\n", 1)[1].split("\nPY", 1)[0]
+    exec(compile(block, str(startup), "exec"), {})
+    assert cloned == ["first", "second"]
+    said = capsys.readouterr().err
+    assert "worker-hive: repository first is not held (CalledProcessError); the hive starts without it" in said
+    assert "example.invalid" not in said

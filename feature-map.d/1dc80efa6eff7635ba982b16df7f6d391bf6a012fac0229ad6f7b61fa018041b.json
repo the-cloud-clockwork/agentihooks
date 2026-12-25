@@ -1,0 +1,24 @@
+{
+  "id": "seat-duty-state-in-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-duty-state-in-shared-store",
+  "behaviour": "What the resource check and the task completion check of a master seat keep between rounds, the readings, the list, the report, the log and the claims, is in the swarm store and alike on every computer, so a slave on another computer goes on where the last one stopped. Each entry of the log and the readings names its time, agent and computer. While the store holds none of a text, the file of the computer that kept it is read and brought over once, left as it was, and an empty file hides nothing. A line of the list is stored once. A round or task claimed on one computer is refused on every other until its holder releases it or 30 minutes passed since it last claimed it, and a session with no agent name claims nothing. The resource check is wanted on any computer once the store has readings. A state that cannot be read is an error and never an empty text.",
+  "seam": "agentihooks duty-state read|write|append|remove|claim|release <slug> <what>, scripts.swarm.seat_crons.ensure and the texts of the two duty crons",
+  "tests": [
+    "tests/swarm/test_duty_state.py::test_a_round_on_another_computer_goes_on_after_the_entry_of_the_first",
+    "tests/swarm/test_duty_state.py::test_the_report_of_one_computer_is_replaced_whole_on_the_other",
+    "tests/swarm/test_duty_state.py::test_the_file_of_one_computer_comes_over_once_and_stays_as_it_was",
+    "tests/swarm/test_duty_state.py::test_an_empty_file_on_the_computer_that_asks_first_hides_nothing",
+    "tests/swarm/test_duty_state.py::test_a_line_of_the_list_is_stored_once_and_a_removed_one_stays_out",
+    "tests/swarm/test_duty_state.py::test_a_claim_is_refused_on_the_other_computer_until_its_holder_releases_it",
+    "tests/swarm/test_duty_state.py::test_a_claim_left_for_thirty_minutes_is_free_again",
+    "tests/swarm/test_duty_state.py::test_a_claim_taken_again_by_its_holder_lasts_another_thirty_minutes",
+    "tests/swarm/test_duty_state.py::test_a_session_with_no_agent_name_claims_nothing",
+    "tests/swarm/test_duty_state.py::test_a_long_log_drops_its_oldest_whole_lines",
+    "tests/swarm/test_duty_state.py::test_nothing_given_is_refused_and_changes_nothing",
+    "tests/swarm/test_duty_state.py::test_a_state_that_cannot_be_read_is_an_error_and_never_an_empty_text",
+    "tests/swarm/test_duty_state.py::test_a_text_takes_only_its_own_actions",
+    "tests/swarm/test_duty_state.py::test_a_start_on_another_computer_wants_the_resource_check_once_the_store_has_readings",
+    "tests/swarm/test_duty_state.py::test_each_duty_claims_its_round_first_and_names_only_commands_that_work"
+  ]
+}

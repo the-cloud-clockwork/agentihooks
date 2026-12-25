@@ -1,5 +1,5 @@
-"""Settled lab queue job records expire after the scheduler's retention, retry and requeue clear it, and the scheduler
-drains the old global done set; kept out of tests/ci_lab/test_scheduler.py, which is at the file-lines cap."""
+"""Settled lab queue job records expire after the scheduler's retention, and retry and requeue clear it; kept out of
+tests/ci_lab/test_scheduler.py, which is at the file-lines cap."""
 
 from collections.abc import Callable
 from dataclasses import replace
@@ -10,10 +10,9 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci_lab import queue, relay, scheduler
+from scripts.ci_lab import lab_records, queue, relay, scheduler
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.leases import Leases
-from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.outcomes import CRASH, DROPPED, PASSED
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.units import Unit
@@ -26,7 +25,6 @@ from tests.ci_lab.test_scheduler import (
     RelayBuilds,
     Run,
     fake_redis,
-    key,
     plan,
     ref,
     unit,
@@ -88,22 +86,6 @@ def test_a_grade_takes_a_settled_job_s_outcome_and_drops_a_slot_whose_job_record
 
 
 @pytest.mark.feature("lab-settled-job-retention")
-def test_compaction_keeps_working_when_the_old_done_set_names_a_job_whose_record_is_gone(
-    client: Any, tmp_path: Path
-) -> None:
-    from scripts.ci_lab import compact
-
-    stored = key("test", 1)
-    client.hset(record_key("h1:test:stored"), mapping={"kind": "test", "key": stored, "manifest": "tests/a.py::a"})
-    client.sadd(DONE, "h1:test:stored", "h1:test:gone")
-
-    counts = compact.compact(client, LocalObjects(tmp_path / "objects"))
-
-    assert (counts["job manifests moved"], counts["jobs stripped"]) == (1, 1)
-    assert client.hget(record_key("h1:test:stored"), "manifest") is None
-
-
-@pytest.mark.feature("lab-settled-job-retention")
 def test_the_retention_default_outlives_an_hour_and_is_the_scheduler_setting_default() -> None:
     assert queue.RETENTION_MS >= 60 * 60 * 1000
     assert scheduler.Settings(frozenset()).retention_ms == queue.RETENTION_MS
@@ -159,53 +141,6 @@ def test_finish_reap_and_retry_leave_the_old_global_done_set_unwritten(jobs: que
 
 
 @pytest.mark.feature("lab-settled-job-retention")
-def test_drain_removes_each_named_job_and_gives_only_done_or_lost_records_the_retention(
-    jobs: queue.Queue, client: Any
-) -> None:
-    done, lost = leased(jobs, "a"), leased(jobs, "b")
-    leased(jobs, "c")
-    jobs.enqueue([Unit("test", "d", ("tests/d.py::a",))], "h1", {})
-    assert jobs.finish(done, "tok", PASSED)
-    assert jobs.reap(lost, 100, 0) == "lost"
-    for name in (record_key("h1:test:a"), record_key("h1:test:b"), head_done("h1")):
-        client.persist(name)
-    named = ["h1:test:a", "h1:test:b", "h1:test:c", "h1:test:d", "h1:test:gone"]
-    client.sadd(DONE, *named)
-
-    assert jobs.drain(named, RETENTION_MS) == 2
-
-    assert client.smembers(DONE) == set()
-    assert [expires_within(client, record_key(job), RETENTION_MS) for job in named[:4]] == [True, True, False, False]
-    assert expires_within(client, head_done("h1"), RETENTION_MS)
-
-
-@pytest.mark.feature("lab-settled-job-retention")
-def test_each_pass_drains_at_most_one_batch_of_the_old_done_set_then_stops_reading_it(
-    lab: Callable[..., Run],
-) -> None:
-    run = lab({})
-    run.engine.settings = replace(run.engine.settings, retention_ms=RETENTION_MS)
-    client = run.lab.client
-    batch = scheduler.DRAINED_PER_PASS
-    named = [f"h{number % 3}:test:{number}" for number in range(batch + 1)]
-    for job in named:
-        client.hset(record_key(job), mapping={"head": job.partition(":")[0], "state": "done"})
-    client.sadd(DONE, *named)
-
-    first = run.tick(1000)
-
-    assert client.scard(DONE) == 1
-    assert f"drained {batch} jobs of the old done set, {batch} settled, 1 left" in first
-    run.tick(1100)
-    assert client.scard(DONE) == 0
-    assert all(expires_within(client, record_key(job), RETENTION_MS) for job in named)
-    assert not any(action.startswith("drained") for action in run.tick(1200))
-    client.sadd(DONE, "h9:test:late")
-    run.tick(1300)
-    assert client.smembers(DONE) == {"h9:test:late"}
-
-
-@pytest.mark.feature("lab-settled-job-retention")
 def test_a_settled_job_keeps_its_record_within_the_retention_until_its_grade_collects_it(
     lab: Callable[..., Run],
 ) -> None:
@@ -255,7 +190,6 @@ def test_lease_completion_and_reaping_settle_with_the_lease_layer_retention(jobs
 @pytest.mark.feature("lab-settled-job-retention")
 def test_main_gives_leases_the_scheduler_retention(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    import redis
 
     from scripts.events import config, factory
 
@@ -283,7 +217,6 @@ def test_main_gives_leases_the_scheduler_retention(tmp_path: Path, monkeypatch: 
         )
     )
     environ = {
-        scheduler.contract.REDIS_URL: "redis://lab",
         scheduler.contract.RUNTIME_CONFIG: str(runtime),
         scheduler.MINIO_ENDPOINT: "endpoint",
         scheduler.MINIO_ACCESS_KEY: "access",
@@ -291,7 +224,7 @@ def test_main_gives_leases_the_scheduler_retention(tmp_path: Path, monkeypatch: 
         scheduler.MINIO_BUCKET: "bucket",
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
     } | APP_SETTINGS
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: client)
+    monkeypatch.setattr(lab_records, "opened", lambda found: client)
     monkeypatch.setattr(boto3, "client", lambda name, **options: "s3 client")
     monkeypatch.setattr(
         config.BusConfig, "from_environ", classmethod(lambda cls, found: config.BusConfig("nats", "nats://lab"))

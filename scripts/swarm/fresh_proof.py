@@ -6,6 +6,7 @@ agentihooks or loaded bundle checkout moved to the running revision, whose revis
 and records what it observed. No command, agent, master or operator writes a receipt.
 """
 
+import contextlib
 import copy
 import http.client
 import json
@@ -24,43 +25,105 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    backend_master_attach,
+    browser_build,
     bundle_digests,
+    bundle_rules_guard,
     bundle_skill_words,
+    chart_refuses_redis,
+    connector_by_home,
+    controller_lost_ledger,
     controller_slow_start,
     direct_fix_wait,
     dispatcher_launch_apart,
+    expert_effort,
     expert_launch_apart,
+    expert_on_fable,
     flake_landing,
+    fresh_wait_overdue,
     front_door_taken_back,
+    gate_grade_times,
     gate_head_base,
+    gate_newest_proven,
     gate_stored_first,
     google_secret_skipped,
+    held_comment_author,
+    hidden_test_runs,
     hive_compare_refusal,
     hive_fix_close,
+    hive_image_claude,
+    hive_members_without_redis,
+    hive_pod_order,
     hive_pod_owner,
     hive_pod_parts,
     hive_pod_terminals,
     hive_start_keeps_drain,
+    hive_start_listed,
     home_by_address,
+    hub_leases_together,
+    inbox_backlog,
     install_record_lock,
+    lab_broken_batch,
+    lab_carried_jobs,
+    lab_event_kept,
     lab_flake_feed,
+    lab_mutation_beside,
+    lab_native_hang,
     lab_report_reads,
+    lab_semgrep_offline,
+    lab_shared_stats,
+    lab_silent_end,
+    landings_lift_hold,
+    lane_refusal_words,
+    late_look_up,
     ledger_light_imports,
+    ledger_stop_order,
+    login_end_warned,
     lost_answer,
+    master_crossing,
+    master_lane_harness,
+    master_revive_elsewhere,
+    mcp_changed_code,
     memory_owner_unnamed,
     memory_packs_projects,
+    merge_own_gate,
+    module_groups_gone,
     mutation_beside,
     mutation_copy_links,
+    one_agent_count,
+    operator_words,
     page_burst_load,
+    plain_profile,
+    prepush_fresh_checks,
+    progress_email_store,
+    promotion_sonar_coverage,
+    protected_grader_later_only,
     quiet_dev_chart,
+    quiet_flag_hives,
+    quoted_message_text,
+    release_notes_cut,
     removed_hook_text,
+    reply_wait_stores,
+    review_keyword_refused,
     rollout_halt,
     rollout_two_pods,
+    scheduler_holder,
+    seat_cron_slot,
+    seat_feed_round,
+    seat_mail_stores,
+    seat_timer_moves,
     server_reload,
+    session_cron_refused,
+    shell_script_trigger,
     sidecar_guard,
     slave_seat_mail,
+    time_bound,
+    timed_init_env,
     type_gate_borders,
     urgent_fresh_wait,
+    urgent_hold_names,
+    wait_ends_leases,
+    worker_tools_copy,
 )
 from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
@@ -72,6 +135,7 @@ from scripts.swarm import (
     lab_room_check,
     lab_start_check,
     recorded_launch_check,
+    records_default_check,
 )
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -79,6 +143,7 @@ PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
 PENDING = f"{ROOT}:fresh-proof:pending"
 RECEIPTS = f"{ROOT}:fresh-proof:receipts"
+BUILDS = f"{ROOT}:fresh-proof:builds"
 FRESH = "fresh"
 STARTUP = "startup"
 SOURCE = Path(__file__).resolve().parents[2]
@@ -656,7 +721,7 @@ def _hive_request_names_pod() -> bool:
 
     from scripts.hive import auth, cli, join, registry
 
-    grant = {"id": "probe", "redis_url": "redis://probe/0"}
+    grant = {"id": "probe", "redis_url": ""}
 
     def posted(switch: str) -> list[Any]:
         with TemporaryDirectory() as folder, patch.object(cli, "_post", return_value=grant) as post:
@@ -937,17 +1002,59 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
+def _lab_load_reads_changes() -> bool:
+    """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
+    one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
+    from scripts.ci_lab import scheduler
+    from scripts.ci_lab.units import Priority, Unit
+    from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
+
+    records, waiting = _LabRecords(), 450
+    records.put(GATE, ON_RECORDS.encode())
+    client = StoreClient(None, lambda: cast(Any, records))
+    engine = scheduler.Scheduler(client, *cast(Any, (None, None, None)))
+    units = [Unit("test", f"u{number}", ("tests/a.py::t",), "") for number in range(waiting)]
+    names = engine.queue.enqueue(units, "head", {})
+    grade = {"revision": 1, "tier": int(Priority.PROMOTION), "hits": 0, "jobs": names}
+    client.hset(scheduler.RECORDS, "grade", json.dumps(grade))
+    client.hset(scheduler.REVISIONS, "grade", 1)
+    client.sadd(scheduler.LIVE, "grade")
+
+    def built() -> tuple[Any, int]:
+        before = records.sent
+        load = engine.load(1000)
+        return load, records.sent - before
+
+    first, _ = built()
+    again, quiet = built()
+    job = engine.queue.job(names[0])
+    claimed = job is not None and engine.queue.claim(job, "worker", "token", 100, 50)
+    after, changed = built()
+    records.bus._nc.stats["reconnects"] += 1
+    whole, sent = built()
+    counted = first == again and dict(first.pending_slots) == {"promotion": waiting}
+    moved = claimed and after == whole and dict(after.pending_slots) == {"promotion": waiting - 1}
+    return counted and moved and dict(after.running) == {"promotion": 1} and max(quiet, changed) < 40 and sent > waiting
+
+
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
+    "another-seat-mail-stores": seat_mail_stores.named,
+    "backend-master-attach": backend_master_attach.attached,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
+    "browser-build-environment": browser_build.judged,
     "bundle-doctrine-digested": bundle_digests.digested,
     "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
+    "bundle-github-rules-guarded": bundle_rules_guard.judged,
     "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
     "changed-tests-one-fetch": _changed_tests_one_fetch,
+    "chart-refuses-redis": chart_refuses_redis.refused,
     "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
     "codex-ended-rows": fresh_checks.codex_ended_rows,
     "commit-close-outcome": fresh_checks.commit_close_outcome,
+    "connector-by-home-only": connector_by_home.by_home,
+    "controller-skips-lost-ledger": controller_lost_ledger.ticks_on,
     "controller-start-slow-store": controller_slow_start.rides_out,
     "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
     "delivery-week-median": _delivery_week,
@@ -958,15 +1065,18 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
     "documentation-own-evidence": fresh_checks.documentation_own_evidence,
     "exits-batched-reads": fresh_checks.exits_batched_reads,
+    "expert-effort-kept": expert_effort.kept,
     "expert-landing-and-note": fresh_checks.expert_landing_and_note,
     "expert-launch-apart": expert_launch_apart.apart,
     "expert-room-hold": fresh_checks.expert_room_hold,
+    "expert-runs-on-fable": expert_on_fable.held,
     "fast-to-dev-rule": _fast_to_dev,
     "fable-swarm-launch": _fable_swarm_launch,
     "feature-restriction": _feature_restriction,
     "fix-check-asks-service": fresh_checks.fix_check_asks_service,
     "fix-check-names-command": fresh_checks.fix_check_names_command,
     "fresh-receipt-rule": _receipt_rule,
+    "fresh-wait-overdue": fresh_wait_overdue.raised,
     "front-door-taken-back": front_door_taken_back.counted,
     "google-secret-skipped": google_secret_skipped.skipped,
     "graphql-protection-refused": fresh_checks.graphql_protection_refused,
@@ -975,18 +1085,24 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hive-compare-refusal": hive_compare_refusal.refused,
     "hive-fix-close-waits": hive_fix_close.waits,
     "hive-gone-pod-fence": hive_pod_owner.gone_pod_fence,
+    "hive-image-claude-names-opus": hive_image_claude.named,
     "hive-image-release": fresh_checks.hive_image_release,
+    "hive-members-without-redis": hive_members_without_redis.holds,
     "hive-pod-identity": _hive_pod_identity,
+    "hive-pod-order": hive_pod_order.in_order,
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
     "hive-pod-parts": hive_pod_parts.read_as_one,
     "hive-rollout-start-probe": _hive_start_probe,
     "hive-store-outage": fresh_checks.hive_store_outage,
     "home-served-by-address": home_by_address.served,
     "ledger-light-imports": ledger_light_imports.light,
+    "ledger-stop-order-kept": ledger_stop_order.kept,
     "hold-expiry-verdict": _hold_expiry,
     "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
     "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
+    "hub-leases-side-by-side": hub_leases_together.together,
     "how-we-work-open": fresh_checks.how_we_work_open,
+    "inbox-backlog-one-list": inbox_backlog.listed,
     "inbox-every-hive": fresh_checks.inbox_every_hive,
     "install-record-lock": install_record_lock.held,
     "intent-own-text": fresh_checks.intent_own_text,
@@ -994,41 +1110,60 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "join-reports-open-only": fresh_checks.join_reports_open_only,
     "manifesto-runner-pools": fresh_checks.manifesto_runner_pools,
     "master-count-lanes": fresh_checks.master_count_lanes,
+    "master-crossing-message": master_crossing.crosses,
     "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
     "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
     "master-google-grant": fresh_checks.master_google_grant,
     "master-google-launch": fresh_checks.master_google_launch,
+    "master-lane-harness": master_lane_harness.holds,
     "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
+    "master-revive-elsewhere": master_revive_elsewhere.served,
     "master-seat-words": fresh_checks.master_seat_words,
     "hive-pod-terminals": hive_pod_terminals.reached,
     "hive-request-names-pod": _hive_request_names_pod,
     "hive-start-keeps-drain": hive_start_keeps_drain.holds,
+    "hive-start-listed-swarm": hive_start_listed.holds,
+    "held-comment-author": held_comment_author.signed,
     "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
     "memory-packs-by-owner": _memory_packs_by_owner,
     "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
+    "mcp-server-changed-code": mcp_changed_code.one_state,
     "mcp-server-reload": server_reload.answered,
+    "merge-waits-own-gate": merge_own_gate.held,
     "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
     "missing-skill-home": fresh_checks.missing_skill_home,
     "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
     "master-start-keeps-session": fresh_checks.master_start_keeps_session,
     "message-step-expiry": fresh_checks.message_step_expiry,
+    "module-groups-gone": module_groups_gone.gone,
     "monitor-stored-reading": fresh_checks.monitor_stored_reading,
     "mutation-copy-links": mutation_copy_links.kept,
     "mutation-beside-release": mutation_beside.released,
     "mutation-kept-results": fresh_checks.mutation_kept_results,
     "nats-member-accounts": fresh_checks.nats_member_accounts,
     "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
+    "lab-gate-grade-times": gate_grade_times.told,
+    "gate-keeps-newest-proven": gate_newest_proven.kept,
     "lab-gate-head-base": gate_head_base.matched,
     "lab-gate-stored-first": gate_stored_first.kept,
+    "lab-carried-jobs-held": lab_carried_jobs.held_only,
+    "lab-event-kept": lab_event_kept.kept,
+    "lab-mutation-beside": lab_mutation_beside.kept,
     "lab-heavy-unit-room": lab_room_check.room_kept,
     "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
     "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
     "lab-flakes-in-tick-budget": lab_flake_feed.counted,
     "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
     "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
+    "lab-load-reads-changes": _lab_load_reads_changes,
     "lab-queue-reads-changes": _lab_queue_reads_changes,
     "lab-report-large-pages": lab_report_reads.quick,
     "lab-scheduler-first-start": lab_start_check.started_at_first_try,
+    "lab-semgrep-offline": lab_semgrep_offline.kept,
+    "lab-shared-stats": lab_shared_stats.taken,
+    "lab-silent-end-told": lab_silent_end.told,
+    "lab-broken-batch-is-red": lab_broken_batch.told_apart,
+    "lab-native-hang-ends": lab_native_hang.ended,
     "lab-stale-test-names": fresh_checks.lab_stale_test_names,
     "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
     "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
@@ -1036,33 +1171,47 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "launch-check-store-error": fresh_checks.launch_check_store_error,
     "live-agents-sampled": fresh_checks.live_agents_sampled,
     "landing-tries-again": fresh_checks.landing_tries_again,
+    "landings-lift-hold": landings_lift_hold.lifted,
+    "lane-refusal-words": lane_refusal_words.holds,
     "local-session-names-one-read": fresh_checks.local_session_names_one_read,
+    "login-end-warned": login_end_warned.warned,
     "login-quota-account": fresh_checks.login_quota_account,
     "lost-answer-settled": lost_answer.told_as_it_ends,
+    "master-slot-kept": fresh_checks.master_slot_kept,
     "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
+    "one-agent-count": one_agent_count.equal,
     "page-burst-during-load": page_burst_load.read_again,
+    "plain-profile-on-demand": plain_profile.on_demand,
     "plan-own-document": fresh_checks.plan_own_document,
     "plan-own-slice-record": fresh_checks.plan_own_slice_record,
     "plan-relinked-named-slice": _plan_relinked_named_slice,
     "plan-relinked-slice": _plan_relinked_slice,
     "planner-outbox-folder": fresh_checks.planner_outbox_folder,
+    "prepush-fresh-checks": lambda: prepush_fresh_checks.told(),
     "prepush-line-limit": fresh_checks.prepush_line_limit,
     "prepush-map-entries": fresh_checks.prepush_map_entries,
     "prepush-type-proof": fresh_checks.prepush_type_proof,
     "prepush-untested-module": fresh_checks.prepush_untested_module,
     "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
     "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
+    "promotion-sonar-without-coverage": promotion_sonar_coverage.told_apart,
     "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
+    "protected-grader-later-only": protected_grader_later_only.holds,
     "dev-push-red-told": fresh_checks.dev_push_red_told,
     "scheduled-run-failure-told": fresh_checks.scheduled_run_failure_told,
     "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
     "progress-email-letter-case": fresh_checks.progress_email_letter_case,
     "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
+    "progress-email-shared-record": progress_email_store.shared,
     "status-mail-open-pulls": _status_mail_open_pulls,
     "quick-master-grace": fresh_checks.quick_master_grace,
     "quick-room-after-read": fresh_checks.quick_room_after_read,
     "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
     "quiet-dev-chart": quiet_dev_chart.published_once,
+    "quiet-flag-over-hives": quiet_flag_hives.reached,
+    "quota-late-look-up": late_look_up.quick,
+    "quoted-message-text": quoted_message_text.read_as_text,
+    "hidden-test-runs": hidden_test_runs.refused,
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
@@ -1079,17 +1228,29 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "refused-token-unshown": fresh_checks.openbao_header_refusal,
     "launch-slot-refusals": fresh_checks.launch_slot_refusals,
     "login-folder-current": fresh_checks.login_folder_current,
+    "operator-behavior-words": operator_words.kept,
     "ops-commit-close": fresh_checks.ops_commit_close,
     "batch-read-current": fresh_checks.batch_read_current,
     "record-sweep-pages": fresh_checks.record_sweep_pages,
+    "release-notes-cut": release_notes_cut.counted,
     "removed-hook-text": removed_hook_text.silent,
+    "reply-wait-every-store": reply_wait_stores.found,
+    "review-keyword-refused": review_keyword_refused.refused,
     "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
+    "records-by-default": records_default_check.records_by_default,
+    "scheduler-names-holder": scheduler_holder.named,
     "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
     "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
+    "weaken-ruling-verdict": coverage_ruling_check.weaken_ruling_verdict,
     "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
     "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
+    "seat-cron-slot-kept": seat_cron_slot.kept,
+    "seat-timer-moves": seat_timer_moves.moved,
+    "seat-feed-asks-once": seat_feed_round.once,
     "seat-launch-lines-kept": _seat_launch_lines_kept,
+    "session-cron-refused": session_cron_refused.refused,
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
+    "shell-script-trigger": shell_script_trigger.named,
     "sidecar-size-guard": sidecar_guard.held,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
     "slave-lane-held": _slave_lane_held,
@@ -1098,8 +1259,10 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,
     "storage-own-errors": fresh_checks.storage_own_errors,
+    "test-time-bound": time_bound.named,
     "thread-patch-scan-offline": _thread_patch_scan_offline,
     "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
+    "timed-init-env": timed_init_env.unset,
     "transfer-write-retries": fresh_checks.transfer_write_retries,
     "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
     "type-gate-borders": type_gate_borders.kept,
@@ -1107,9 +1270,12 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
     "unstarted-session-freed": fresh_checks.unstarted_session_freed,
     "urgent-fresh-wait-named": urgent_fresh_wait.named,
+    "urgent-hold-hive-names": urgent_hold_names.named,
+    "wait-ends-own-leases": wait_ends_leases.taken,
     "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
+    "worker-tools-registry-copy": worker_tools_copy.read_first,
 }
 
 
@@ -1316,6 +1482,30 @@ def _answer(check: str) -> dict[str, Any]:
         return {"passed": False, "cannot_tell": str(reason)}
 
 
+def _note_builds(redis: Any, held: dict[str, dict[str, Any]]) -> None:
+    """Keep, once per landing, the first running build a session start saw holding a pending fix. A login that may not
+    write it proves no fix either, so its build is left out."""
+    noted = hash_pages.picked(redis, BUILDS, held)
+    with contextlib.suppress(NotPermitted):
+        for key, build in held.items():
+            if _load(noted.get(key)).get("pr_url") != build["pr_url"]:
+                redis.hset(BUILDS, key, json.dumps(build))
+
+
+def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple[dict[str, Any], dict[str, Any]]]:
+    """By task id, the first running build noted for the task's landing and the last receipt of its check on that
+    landing, each empty when there is none."""
+    keys = {task["id"]: field_key(slug, task["id"]) for task in tasks}
+    builds, receipts = (hash_pages.picked(redis, name, keys.values()) for name in (BUILDS, RECEIPTS))
+    found: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    for task in tasks:
+        build, receipt = (_load(kept.get(keys[task["id"]])) for kept in (builds, receipts))
+        landed = task.get("pr_url") or ""
+        answered = receipt.get("pr_url") == landed and receipt.get("check") == task.get(FIELD)
+        found[task["id"]] = (build if build.get("pr_url") == landed else {}, receipt if answered else {})
+    return found
+
+
 def record(
     redis: Any,
     session: str,
@@ -1324,7 +1514,8 @@ def record(
     source: Path = SOURCE,
     run: Runner = subprocess.run,
 ) -> list[dict[str, Any]]:
-    """At a session start, write a receipt for every pending fix this fresh session can prove."""
+    """At a session start, write a receipt for every pending fix this fresh session can prove and note the first
+    running build that holds each one still pending."""
     pending: dict[str, str] = hash_pages.fields(redis, PENDING) if kind == STARTUP else {}
     roots = (
         [source, *(root for _, root in profile_chain.bundle_roots(cast(Any, profile_chain).read_state()))]
@@ -1333,25 +1524,23 @@ def record(
     )
     loaded = [(root, found) for root in roots if (found := runtime(root, run)) is not None]
     written: list[dict[str, Any]] = []
+    held: dict[str, dict[str, Any]] = {}
     for key, raw in pending.items():
         entry = _load(raw)
         if entry.get("check") not in CHECKS:
             continue
-        found = next(
-            (
-                found
-                for root, found in loaded
-                if admits(found, started_ms) and contains(root, found, entry.get("pr_url", ""), run)
-            ),
-            None,
-        )
-        if found is None:
+        landed: str = entry.get("pr_url", "")
+        holding = [found for root, found in loaded if contains(root, found, landed, run)]
+        if not holding:
+            continue
+        found = next((found for found in holding if admits(found, started_ms)), holding[0])
+        build = {"repo": found.repo, "revision": found.revision, "published_ms": found.published_ms}
+        held[key] = {"pr_url": landed, **build}
+        if not admits(found, started_ms):
             continue
         receipt = {
             **entry,
-            "repo": found.repo,
-            "revision": found.revision,
-            "published_ms": found.published_ms,
+            **build,
             "session": session,
             "started_ms": started_ms,
             **_answer(entry["check"]),
@@ -1360,7 +1549,10 @@ def record(
         redis.hset(RECEIPTS, key, json.dumps(receipt))
         if receipt["passed"]:
             redis.hdel(PENDING, key)
+            redis.hdel(BUILDS, key)
+            del held[key]
         written.append(receipt)
+    _note_builds(redis, held)
     return written
 
 

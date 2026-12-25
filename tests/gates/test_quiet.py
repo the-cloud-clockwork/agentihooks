@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import time
 from typing import Any
 
 import pytest
@@ -64,10 +65,16 @@ def rig(tmp_path):
     return rig
 
 
-def test_it_is_a_tool_call_gate_that_ships_enforcing():
+def raised(rig: Any, name: str = ME) -> None:
+    """A flag as the copy step leaves it on the machine of the agent, seen just now."""
+    rig.flags.write(name, "quiet", FLAG, seen=int(time.time() * 1000))
+
+
+@pytest.mark.feature("quiet-flag-reaches-hives")
+def test_it_is_a_tool_call_gate_that_ships_recording_only() -> None:
     quiet = gate.QuietClaim()
     assert isinstance(quiet, Gate)
-    assert (quiet.name, quiet.default_mode) == ("quiet", "enforce")
+    assert (quiet.name, quiet.default_mode) == ("quiet", "observe")
     assert quiet.matches(Call("Read")) and quiet.matches(bash("ls"))
     assert not quiet.matches(Call(""))
 
@@ -77,7 +84,7 @@ def test_no_flag_lets_every_call_through(rig):
 
 
 def test_a_standing_flag_refuses_every_call_but_the_ledger_swarm_and_msg_commands(rig):
-    rig.flags.write(ME, "quiet", FLAG)
+    raised(rig)
     quiet = gate.QuietClaim()
     for call in (Call("Read"), Call("Edit"), bash("ls"), bash(""), bash("agentihooks status")):
         decision = quiet.decide(call, WHO, rig.flags)
@@ -93,7 +100,7 @@ def test_a_standing_flag_refuses_every_call_but_the_ledger_swarm_and_msg_command
 
 
 def test_a_session_outside_a_swarm_is_never_refused(rig):
-    rig.flags.write(ME, "quiet", FLAG)
+    raised(rig)
     assert gate.QuietClaim().decide(Call("Read"), Who(name=ME), rig.flags).allowed
 
 
@@ -234,11 +241,12 @@ def test_the_tick_raises_the_flag_at_thirty_minutes_once_and_clears_it_on_progre
         "quiet for 40 minutes on task t1: run agentihooks swarm demo progress --doing <what> --ends-when <what> "
         "to say what you are doing and when it ends"
     )
-    assert flag == {"verdict": "quiet", "reason": reason, "at": NOW}
+    assert flag == {"verdict": "quiet", "reason": reason, "at": NOW, "seen": NOW}
     assert [(r["gate"], r["kind"], r["agent"], r["task"], r["reason"], r["at"]) for r in rig.log_rows()] == [
         ("quiet", "count", ME, "t1", reason, NOW)
     ]
     assert rig.run(NOW + MIN) == []
+    assert rig.flags.read(ME) == {**flag, "seen": NOW + MIN}
     assert len(rig.log_rows()) == 1
     Progress(rig.store.redis, SLUG).outcome(ME, "pushed", NOW + MIN)
     assert rig.run(NOW + 2 * MIN) == [f"cleared the quiet flag on {ME}"]
@@ -255,29 +263,32 @@ def test_the_tick_raises_the_flag_at_exactly_thirty_minutes_and_keeps_it(rig):
 def test_an_agent_already_flagged_never_stops_the_next_from_being_raised(rig):
     rig.store.put_agent(SLUG, AgentRecord(name=OTHER, lane="eng", task="t2", started_at=NOW - 50 * MIN))
     rig.rows["t2"] = {"id": "t2", "state": "claimed", "claimed_by": OTHER}
-    rig.flags.write(ME, "quiet", FLAG)
+    Progress(rig.store.redis, SLUG).flag(ME, FLAG, NOW)
     assert rig.run() == [f"raised the quiet flag on {OTHER}: 50 minutes with no progress on task t2"]
     assert rig.flags.read(ME)["reason"] == FLAG
 
 
-def test_the_tick_clears_a_flag_whose_agent_left_the_swarm(rig):
-    rig.flags.write(OTHER, "quiet", FLAG)
+def test_the_tick_clears_a_flag_whose_agent_holds_no_task_and_a_copy_nobody_flags(rig: Any) -> None:
+    rig.run()
+    raised(rig, OTHER)
     rig.flags.path(ME).parent.joinpath(".staged").write_text("{}")
     rig.rows["t1"]["state"] = "done"
-    assert rig.run() == [f"cleared the quiet flag on {OTHER}"]
+    assert rig.run() == [f"cleared the quiet flag on {ME}"]
+    assert rig.flags.read(ME) is None
     assert rig.flags.read(OTHER) is None
 
 
 def test_progress_writes_the_ledger_and_progress_lines_records_an_outcome_and_clears_the_flag(rig):
     ledger, agent = FakeLedger(), rig.store.agents(SLUG)[0]
-    rig.flags.write(ME, "quiet", FLAG)
+    raised(rig)
+    Progress(rig.store.redis, SLUG).flag(ME, FLAG, NOW)
     line = gate.report(rig.store, ledger, SLUG, agent, gate.Status("writing the tests", "they pass"), NOW, rig.home)
     assert line == "Doing writing the tests. Done when they pass."
     assert ledger.comments == [(SLUG, "t1", line, ME)]
     progress = (ledger_workspace.folder(SLUG, "t1") / "progress.md").read_text()
     assert progress == f"1970-01-01T01:40:00+00:00 {line}\n"
     mark = Progress(rig.store.redis, SLUG).read(ME)
-    assert (mark.outcome_at, mark.outcome, mark.talk) == (NOW, gate.STATUS, 0)
+    assert (mark.outcome_at, mark.outcome, mark.talk, mark.quiet) == (NOW, gate.STATUS, 0, "")
     assert rig.flags.read(ME) is None
     gate.report(rig.store, ledger, SLUG, agent, gate.Status("reviewing", "both readers close"), NOW, rig.home)
     assert len((ledger_workspace.folder(SLUG, "t1") / "progress.md").read_text().splitlines()) == 2

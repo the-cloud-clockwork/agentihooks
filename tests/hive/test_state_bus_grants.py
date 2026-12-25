@@ -12,7 +12,7 @@ from scripts.events import config, factory, nkey, state
 from scripts.events.bus import PayloadTooLarge, StateRefused
 from scripts.events.config import BusConfig
 from scripts.hive import auth, both_stores, cli, daemon, hive_state, nats_grant, server
-from tests.hive.test_nats_grant import PUBLIC, _signed
+from tests.hive.test_nats_grant import _signed
 from tests.hive.test_nats_grant import admin as admin
 from tests.hive.test_nats_grant import signer as signer
 
@@ -138,22 +138,22 @@ def test_the_hive_endpoint_has_its_nats_settings_before_it_writes_the_master_lis
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
     monkeypatch.setattr(cli.server, "make_server", lambda *_, **__: served)
 
-    assert cli._serve(Namespace(tls_cert=None, tls_key=None, redis_url=PUBLIC, host="127.0.0.1", port=1)) == 0
+    assert cli._serve(Namespace(tls_cert=None, tls_key=None, host="127.0.0.1", port=1)) == 0
 
     assert seen == ["nats"]
 
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")
 def test_the_grant_handed_out_carries_the_state_bus_buckets(admin: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     signed = replace(_offline_signer(), member_swarms={member["id"]: ("rig",)})
     monkeypatch.delenv(state.BUS_BUCKETS_ENV, raising=False)
-    assert "state_bus_buckets" not in server._grant("refresh", admin, member["ledger_credential"], PUBLIC, signed)
+    assert "state_bus_buckets" not in server._grant(admin, member["ledger_credential"], signed)
 
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "")
-    assert server._grant("refresh", admin, member["ledger_credential"], PUBLIC, None)["state_bus_buckets"] == ""
+    assert server._grant(admin, member["ledger_credential"], None)["state_bus_buckets"] == ""
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "routing")
-    grant = server._grant("refresh", admin, member["ledger_credential"], PUBLIC, signed)
+    grant = server._grant(admin, member["ledger_credential"], signed)
     assert grant["state_bus_buckets"] == "routing"
 
 
@@ -162,12 +162,12 @@ def test_the_grant_handed_out_carries_the_state_bus_buckets(admin: Any, monkeypa
 def test_a_refresh_mints_master_and_state_admin_grants_from_the_deployment(
     admin: Any, monkeypatch: pytest.MonkeyPatch, listed: str, master: bool, admin_list: str
 ) -> None:
-    member = auth.mint(admin, "h1", PUBLIC)
+    member = auth.mint(admin, "h1")
     signed = replace(_offline_signer(), member_swarms={member["id"]: ("rig",)})
     auth.settle_masters(admin, {auth.MASTERS_ENV: member["id"] if listed else ""})
     monkeypatch.setenv(auth.STATE_ADMINS_ENV, member["id"] if admin_list else "")
 
-    grant = server._grant("refresh", admin, member["ledger_credential"], PUBLIC, signed)
+    grant = server._grant(admin, member["ledger_credential"], signed)
 
     allow = nkey.claims(nkey.parse_creds(grant["nats_credentials"])[0])["nats"]["pub"]["allow"]
     assert ("$KV.names.>" in allow) is (master or bool(admin_list))
@@ -179,7 +179,7 @@ def test_a_refresh_mints_master_and_state_admin_grants_from_the_deployment(
 def test_the_env_file_keeps_the_state_bus_buckets_across_a_refresh(tmp_path: Any, listed: str) -> None:
     from dotenv import dotenv_values
 
-    grant = {"id": "ab12", "ledger_credential": "led", "redis_url": "redis://h:1/0", "state_bus_buckets": listed}
+    grant = {"id": "ab12", "ledger_credential": "led", "state_bus_buckets": listed}
 
     for _ in range(2):
         path = auth.write_env(tmp_path, "http://hive.example:8770", grant)

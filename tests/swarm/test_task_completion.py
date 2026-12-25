@@ -9,7 +9,7 @@ import yaml
 from scripts.inbox.store import InboxStore
 from scripts.install import PACKAGE_FEATURES_DIR
 from scripts.profiles.render import codex_agent_doc
-from scripts.swarm import seat_crons
+from scripts.swarm import duty_state, seat_crons
 from scripts.swarm.store import RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
@@ -39,11 +39,10 @@ def test_a_paused_swarm_with_an_empty_list_still_runs_the_check_and_the_master_g
     store.create(SwarmConfig("sw", "/repo", 1, 1, "paused"))
     on = seat_crons.document(store, "sw")
     seat_crons.ensure(on, store.config("sw"), tmp_path)
-    folder = tmp_path / ".agentihooks" / "swarm" / "sw" / "completion"
-    assert (folder / "list.md").read_text() == "" and (folder / "claims").is_dir()
+    assert not (tmp_path / ".agentihooks").exists()
     (cron,) = [view for view in seat_crons.aimed(on, "slave@sw") if view["expression"] == "19,49 * * * *"]
     text = cron["payload"]
-    assert "~/.agentihooks/swarm/sw/completion/" in text and "write no task pending into log.md" in text
+    assert "~/.agentihooks/swarm/sw/completion/" in text and "write no task pending into the log" in text
     ladder = [
         "msg send master@sw 'POKE 1'",
         "seat limits hold 'Completion check: TASK' --slug sw",
@@ -62,8 +61,10 @@ def test_a_list_somebody_filled_survives_the_next_start(tmp_path: Path) -> None:
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     on = seat_crons.document(store, "sw")
-    seat_crons.ensure(on, store.config("sw"), tmp_path)
     listed = tmp_path / ".agentihooks" / "swarm" / "sw" / "completion" / "list.md"
+    listed.parent.mkdir(parents=True)
     listed.write_text("ledger sw\n")
     seat_crons.ensure(on, store.config("sw"), tmp_path)
-    assert listed.read_text() == "ledger sw\n"
+    listed.write_text("")
+    seat_crons.ensure(on, store.config("sw"), tmp_path)
+    assert duty_state.read(store, "sw", "list", tmp_path) == "ledger sw\n"

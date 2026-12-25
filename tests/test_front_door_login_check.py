@@ -104,7 +104,7 @@ def test_front_doors_on_different_logins_fail_while_the_preferred_has_room(monke
 def test_front_doors_may_spread_once_the_preferred_login_is_spent(monkeypatch):
     _stored(1, "one@example.com", "master@doctor-1")
     _stored(2, "two@example.com", "master@rig-1")
-    _room(monkeypatch, oneatexample_com=3.0, twoatexample_com=90.0)
+    _room(monkeypatch, oneatexample_com=2.0, twoatexample_com=90.0)
     monkeypatch.setenv(login.ORDER_ENV, "one@example.com,two@example.com")
     assert check.violations(check.front_doors(_store()), check.ordered(1.0)) == []
 
@@ -141,11 +141,13 @@ def test_front_doors_excludes_a_working_master_whose_session_is_gone(monkeypatch
     assert check.main(current) == 0
 
 
-def test_login_order_uses_preference_then_room_then_slot(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_login_order_starts_at_the_current_slot_and_goes_on_by_number(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(login, "logins", lambda: {1: "z", 2: "a", 3: "first", 4: "more"})
     monkeypatch.setattr(login, "preferred", lambda: {"first": 0})
-    _room(monkeypatch, z=30, a=30, first=10, more=60)
-    assert check.ordered(1) == [("first", 10), ("more", 60), ("z", 30), ("a", 30)]
+    _room(monkeypatch, z=30, a=90, first=10, more=60)
+    assert check.ordered(1) == [("first", 10), ("more", 60), ("z", 30), ("a", 90)]
+    login.keep_current({"slot": 2, "account": "a"})
+    assert check.ordered(1) == [("a", 90), ("first", 10), ("more", 60), ("z", 30)]
 
 
 def test_default_main_reads_live_store_and_reports_all_routes(monkeypatch, capsys):

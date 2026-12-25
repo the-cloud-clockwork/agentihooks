@@ -368,6 +368,7 @@ def guard_model_limit(payload: dict[str, Any]) -> None:
 
 def model_tool_rewrite(payload: dict[str, Any], environ: Mapping[str, str] | None = None) -> dict[str, Any] | None:
     from scripts.claude_quota_balancer import model_launch_args, requested_model
+    from scripts.swarm.effort_range import LANE_ENV
 
     selected = str((payload.get("tool_input") or {}).get("model") or "")
     if payload.get("tool_name") not in ("Task", "Agent") or not selected:
@@ -375,7 +376,7 @@ def model_tool_rewrite(payload: dict[str, Any], environ: Mapping[str, str] | Non
     active = os.environ if environ is None else environ
     args = ["--model", selected]
     account = active.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(active)
-    changed = model_launch_args(args, account, active)
+    changed = model_launch_args(args, account, {**active, LANE_ENV: ""})
     return {"model": requested_model(changed)} if changed != args else None
 
 

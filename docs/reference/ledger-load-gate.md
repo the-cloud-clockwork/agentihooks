@@ -197,7 +197,7 @@ scenario scripts, `compose.yaml` and user facing defaults are unchanged:
 | `swarm-smoke.sh` | `mirror.gcr.io/library/redis:7`, `mirror.gcr.io/library/nats:2.15.1-alpine` and `mirror.gcr.io/library/nginx:1.27-alpine` (from `compose.yaml`) | `docker compose up --pull never` |
 | `compose-hive-smoke.sh` | `mirror.gcr.io/library/redis:7` | `docker compose up --pull never` |
 | `swarm-init-smoke.sh` | `mirror.gcr.io/library/redis:7` | `swarm init` from the installed package |
-| `hive-join-smoke.sh` | `mirror.gcr.io/library/redis:7-alpine` | `docker run --pull never` |
+| `hive-join-smoke.sh` | `mirror.gcr.io/library/nats:2.15.1-alpine` | `docker run --pull never` |
 
 Each scenario still calls `pull-runtime-image.sh` with the mirror name before it
 starts Redis. The workflow sets `SWARM_SMOKE_RUNTIME_IMAGES_READY=true` on the

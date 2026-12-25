@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from scripts import mcp_daemon, serena_router_daemon
 from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
-from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
+from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
@@ -19,8 +19,7 @@ from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Statu
 from scripts.swarm_v2.runtime.process import launch_target
 
 if TYPE_CHECKING:
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 RECEIPT_SECONDS = 86400
@@ -128,7 +127,7 @@ def carried(slug: str, task: dict, text: str) -> dict:
 
 
 class Orders:
-    def __init__(self, redis: "Redis") -> None:
+    def __init__(self, redis: "StoreClient") -> None:
         self.store = RedisStore(redis)
         self.redis = redis
 
@@ -205,14 +204,14 @@ def resolved_master_login(order: Start, account: str, placement: str, decision: 
 
 
 class Consumer:
-    def __init__(self, redis: "Redis", hive: str, runtime: "LocalHerdrRuntime", pod: str = POD) -> None:
+    def __init__(self, redis: "StoreClient", hive: str, runtime: "LocalHerdrRuntime", pod: str = POD) -> None:
         self.store = RedisStore(redis)
         self.orders = Orders(redis)
         self.hive, self.runtime, self.pod = hive, runtime, pod
         self.offbeat: Callable[[CommandOrder], None] = self._spawn_resume
 
     @classmethod
-    def local(cls, redis: "Redis", hive: str) -> "Consumer":
+    def local(cls, redis: "StoreClient", hive: str) -> "Consumer":
         from scripts.swarm.runtime import worker_runtime
         from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
@@ -291,20 +290,43 @@ class Consumer:
         def runs(agent: AgentRecord) -> bool:
             return pod_owner.runs(redis, self.hive, agent.member, lambda: pod_owner.here(self.runtime, agent.name))
 
+        everyone: dict[str, list[AgentRecord]] = {slug: self.store.agents(slug) for slug in self.store.slugs()}
+        mine = {
+            slug: [
+                agent
+                for agent in agents
+                if agent.execution_id
+                and agent.lane != MASTER
+                and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
+                and runs(agent)
+            ]
+            for slug, agents in everyone.items()
+        }
         hosted = [
             (slug, task)
-            for slug in self.store.slugs()
-            for task, agent in ledger_workspace.latest(self.store.agents(slug)).items()
-            if agent.execution_id
-            and agent.lane != MASTER
-            and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
-            and runs(agent)
+            for slug, agents in everyone.items()
+            for task, agent in ledger_workspace.latest(agents).items()
+            if agent in mine[slug]
         ]
 
         def shared(key: str, copy: parts.Part) -> parts.Part:
             return parts.joined(redis, self.hive, key, copy, ledger_workspace.lines)
 
         ledger_workspace.sync(redis, self.hive, hosted, ttl, shared)
+        for slug, agents in mine.items():
+            live = [agent for agent in agents if agent.state not in ledger_workspace.ENDED]
+            self._bring_flags(slug, {agent.name: agent.task for agent in live})
+
+    def _bring_flags(self, slug: str, tasks: dict[str, str]) -> None:
+        """Copy the quiet flags of the agents this machine runs to its own gate files; a store or a home that refuses
+        costs the flags, never the beat."""
+        from scripts.gates import quiet
+        from scripts.storage.errors import StoreError
+
+        try:
+            quiet.deliver(self.store.redis, slug, tasks, int(time.time() * 1000))
+        except (OSError, StoreError) as exc:
+            print(f"hive quiet flags of {slug} not kept ({exc}); retrying next beat", file=sys.stderr)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:
@@ -442,13 +464,14 @@ class Consumer:
             return FOREIGN
         if pod_identity.enabled() and held.member not in ("", pod_identity.name()):
             return Ack(FAILED, {"host_id": self.hive}, f"pod {held.member} holds its conversation and is gone")
+        reopened = expert_lineage.resumed(store, order.slug, held)
         reaped = runtime.reap(held.name)
         if not reaped.ok:
             return Ack(FAILED, {"host_id": self.hive}, reaped.detail or reaped.status.value)
         config = store.config(order.slug)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)
-        outcome = runtime.recover(held, Recovery.RESUME, config, order.text)
+        outcome = runtime.recover(reopened, Recovery.RESUME, config, order.text)
         if not outcome.ok:
             return Ack(FAILED, {"host_id": self.hive}, outcome.detail or outcome.status.value)
         placed = outcome.value
@@ -731,7 +754,7 @@ class Consumer:
         return Ack("failed", agent.runtime_target, failure if outcome.ok else "ambiguous")
 
 
-def alive(redis: "Redis", hive: str, pod: str = POD) -> None:
+def alive(redis: "StoreClient", hive: str, pod: str = POD) -> None:
     redis.set(Orders(redis).pod(hive, pod), "1", ex=POD_SECONDS)
 
 

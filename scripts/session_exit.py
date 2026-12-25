@@ -10,6 +10,9 @@ from pathlib import Path
 from hooks.secrets import redact
 from scripts import herdr_host
 from scripts.profiles import binding
+from scripts.swarm.pane import ESCAPE, suggested_input, typed_input
+
+TAIL_LINES = 40
 
 
 def path_for(launcher: Path, environ: dict[str, str]) -> Path:
@@ -19,13 +22,10 @@ def path_for(launcher: Path, environ: dict[str, str]) -> Path:
 
 def record_exit(path: Path, status: int, harness: str, name: str, environ: dict[str, str]) -> None:
     pane = environ.get("HERDR_PANE_ID", "")
-    tail, error = "", "no herdr pane"
+    screen, error = "", "no herdr pane"
     if pane:
         try:
-            result = herdr_host._cli(
-                ["pane", "read", pane, "--source", "recent", "--lines", "40", "--format", "text"], environ
-            )
-            tail, error = result["text"], ""
+            screen, error = herdr_host.styled(pane, environ), ""
         except (herdr_host.HerdrError, OSError, subprocess.TimeoutExpired) as exc:
             error = str(exc)
     record = {
@@ -33,7 +33,9 @@ def record_exit(path: Path, status: int, harness: str, name: str, environ: dict[
         "harness": harness,
         "name": name,
         "pane_id": pane,
-        "pane_tail": redact(tail, mode="strict"),
+        "pane_tail": redact("\n".join(ESCAPE.sub("", screen).splitlines()[-TAIL_LINES:]), mode="strict"),
+        "input_text": redact(typed_input(screen), mode="strict"),
+        "input_suggestion": redact(suggested_input(screen), mode="strict"),
         "pane_error": redact(error, mode="strict"),
         "ended_at": time.time(),
     }

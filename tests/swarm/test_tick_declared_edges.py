@@ -34,8 +34,6 @@ TODAY = {
         "dev red reopen",
         "prerequisite reopen",
         "promotion refresh",
-        "release alert",
-        "fleet red notice",
         "autoscaler alert",
     ],
     "placement notices": ["quota notice", "lost runner", "time left"],

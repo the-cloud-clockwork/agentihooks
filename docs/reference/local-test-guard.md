@@ -67,6 +67,41 @@ string contents as executable code. Identifier literals such as `'system'` and
 An actual subprocess, dynamic import, `eval`, `exec` or `runpy` launch keeps
 runner strings subject to execution checks.
 
+## Send a message that mentions runners
+
+The quoted arguments of a program that runs no test are text, whatever they
+say. This holds for a plain quoted argument, for a quoted `;` and for a heredoc
+in a command substitution:
+
+```bash
+agentihooks msg send ci@example "$(cat <<'E'
+He said: "it's red"; run pytest -q in CI.
+E
+)"
+```
+
+The guard still reads what the shell really runs: a substitution in double
+quotes or in a heredoc with an unquoted delimiter, and a heredoc that becomes
+the script of `bash -c` or `python3 -c`. Quote the delimiter, as in `<<'E'`,
+when the text holds backticks or `$(`.
+
+## Runs behind another command
+
+The guard follows a runner through the forms that hide it:
+
+| Form | Example refused |
+|---|---|
+| `eval` | `eval 'pytest -q'` |
+| `xargs` | `ls tests \| xargs pytest` |
+| A variable set in the same command | `R=pytest; $R -q` |
+| `echo` or `printf` text piped into a shell | `echo 'pytest -q' \| bash` |
+| `coverage run`, also as `python3 -m coverage run` | `coverage run -m pytest` |
+| A line continued with a backslash | `python3 \`, then `-m pytest` on the next line |
+
+It reads only what the command spells out. `eval "$(agentihooks accounts env)"`,
+`curl ... | sh` and a variable set from a substitution pass, and so does a runner
+that is only an argument, as in `ls | xargs grep pytest`.
+
 ## Commands that remain refused
 
 With local tests disabled, these examples are blocked:
@@ -80,6 +115,7 @@ With local tests disabled, these examples are blocked:
 | `python3 -c 'import pytest; pytest.main()'` | Calls a test runner |
 | `python3 -c "import runpy; runpy._run_module_as_main('pytest')"` | Launches a runner through `runpy` |
 | `npm test` or `node --test` | Executes JavaScript tests |
+| `bash -c "$(cat <<'E' ... E)"` with a runner in the text | The text is the script |
 
 Adding a reader does not exempt execution elsewhere in the command. Both
 `print(inspect.getsource(runner.cli()))` and a source read followed by

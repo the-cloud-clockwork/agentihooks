@@ -51,9 +51,6 @@ PATHS_PREDATE_RULE = {
     "claim": STANDING_ORDERS["claim"]
     | frozenset(
         {
-            "released",
-            "applied",
-            "unshared",
             "_outdated",
             "admission_view.withdrawal",
             "_kept",
@@ -186,7 +183,11 @@ PATHS = tuple(PATHS_PREDATE_RULE)
 REFUSED = "    if refused:\n        raise BlockAction(refused)\n"
 CLOSING = "    refused = done_gate.refuse("
 PLANTS = {
-    "claim": ("scripts.swarm.admission_view", "and unshared(task)", "and unshared(task) and not planted(task)"),
+    "claim": (
+        "scripts.swarm.admission_view",
+        'config.state == "running"',
+        'config.state == "running" and not planted(task)',
+    ),
     "stop": (
         "hooks.hook_manager",
         "or master_question.stop(payload)",

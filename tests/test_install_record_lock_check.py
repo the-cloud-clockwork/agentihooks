@@ -1,5 +1,7 @@
-"""The fresh session check of the installer answers no once the uninstall lock or the byte exact rewrite is taken out."""
+"""The fresh session check of the installer answers no once a lock, the byte exact rewrite or the text above is lost."""
 
+import threading
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -10,6 +12,11 @@ from scripts.swarm import fresh_proof
 from scripts.targets import _common, codex_target, copilot_target
 
 pytestmark = pytest.mark.unit
+
+
+def _drop_the_text_above(dst: Path, header: str) -> None:
+    if dst.exists():
+        dst.write_text(header + dst.read_text().partition(header)[2])
 
 
 @pytest.mark.feature("install-record-lock")
@@ -43,6 +50,46 @@ def test_the_check_fails_once_a_repeated_install_adds_a_blank_line(
         return write(dst, text, header, footer)
 
     monkeypatch.setattr(target, "write_persona", without_the_fix)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("update-record-lock")
+def test_the_check_fails_once_an_update_takes_no_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    install: Any = _common._install_module()
+    lock, command = install._sync_lock, threading.current_thread()
+
+    def no_lock_for_the_command(**options: bool) -> AbstractContextManager[None]:
+        return nullcontext() if threading.current_thread() is command else lock(**options)
+
+    monkeypatch.setattr(install, "_sync_lock", no_lock_for_the_command)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("install-persona-text-above")
+@pytest.mark.parametrize("target", [codex_target, copilot_target])
+def test_the_check_fails_once_a_repeated_install_drops_the_text_above(
+    target: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write = _common.write_persona
+
+    def without_the_text_above(dst: Path, text: str, header: str, footer: str) -> str:
+        _drop_the_text_above(dst, header)
+        return write(dst, text, header, footer)
+
+    monkeypatch.setattr(target, "write_persona", without_the_text_above)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("install-persona-text-above")
+@pytest.mark.parametrize("target", [codex_target, copilot_target])
+def test_the_check_fails_once_an_uninstall_drops_the_text_above(target: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    strip = _common.strip_persona
+
+    def without_the_text_above(dst: Path, header: str, footer: str) -> None:
+        _drop_the_text_above(dst, header)
+        strip(dst, header, footer)
+
+    monkeypatch.setattr(target, "strip_persona", without_the_text_above)
     assert install_record_lock.played(Path.home()) is False
 
 

@@ -21,7 +21,7 @@ from os import _exit, chdir, environ, fork, getcwd, wait, waitstatus_to_exitcode
 from pathlib import Path
 from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from mutmut.utils.format_utils import get_mutant_name
@@ -30,6 +30,7 @@ from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.selection import LIGHT_MAIN, plain_copies
 from scripts.ci_mutation.stats_cache import collect_cached_stats  # pyright: ignore[reportUnknownVariableType]
+from scripts.ci_mutation.stats_dependencies import digest  # pyright: ignore[reportUnknownVariableType]
 
 __all__ = ["Recorder", "Row", "WarmLoop", "install", "main", "mutants", "run", "stats", "trampoline"]
 
@@ -251,6 +252,39 @@ def stats(
     return records
 
 
+class Lacking(Exception):
+    """The stats cache holds no record that fits these test files."""
+
+    def __init__(self, files: list[str]) -> None:
+        super().__init__(files)
+        self.files = files
+
+
+def refuse_trace(files: list[str]) -> NoReturn:
+    """Refuse to trace the test files the stats cache asks for."""
+    raise Lacking(files)
+
+
+def wanted(root: Path, files: Sequence[str], options: Sequence[str]) -> list[dict[str, str]]:
+    """Name the record of each test file, the pointer the cache finds it by and the object workers share it under,
+    whose name adds this runner's code and Python to the key, since both decide a record and neither is in it."""
+    from scripts.ci_lab.expand_mutation import file_digest, stats_records
+
+    tracer = [file_digest(Path(__file__)), sys.version]
+    return [
+        {"key": key, "pointer": pointer, "name": digest([key, *tracer])}
+        for key, pointer in stats_records(root, files, options)
+    ]
+
+
+def kept(root: Path, cache: Path, file_batch: Sequence[str], options: Sequence[str]) -> dict[str, Any]:
+    """Return the stats records of file_batch when the cache holds them all, else the names of those it lacks."""
+    try:
+        return {"stats": collect_cached_stats(root, cache, {}, list(file_batch), list(options), refuse_trace)}
+    except Lacking as found:
+        return {"wanted": wanted(root, found.files, options)}
+
+
 def mutants(
     unit: Unit,
     tests: Mapping[str, float],
@@ -274,11 +308,15 @@ def mutants(
 
 def run(request: Mapping[str, Any]) -> dict[str, Any]:
     """Run the unit a request names over the tree it names, the working directory when it names none, and return
-    its JSON result."""
+    its JSON result. A stats request with share set that lacks a record names the records it wants and traces
+    nothing."""
     unit = Unit(request["kind"], request["key"], tuple(request["members"]))
     tree = Path(request.get("tree") or getcwd())
     if unit.kind == STATS:
-        return {"stats": stats(Path(request["root"]), Path(request["cache"]), unit.members, request["options"], tree)}
+        root, cache, options = Path(request["root"]), Path(request["cache"]), request["options"]
+        if request.get("share"):
+            return kept(root, cache, unit.members, options)
+        return {"stats": stats(root, cache, unit.members, options, tree)}
     memory = KillMemory(Path(request["killers"]))
     rows, collection = mutants(
         unit, request["tests"], memory, request["options"], request["budget"], request["cap"], tree

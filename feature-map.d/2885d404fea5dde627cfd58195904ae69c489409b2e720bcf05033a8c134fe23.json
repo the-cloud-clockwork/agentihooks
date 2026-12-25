@@ -1,0 +1,10 @@
+{
+  "id": "mutation-stats-seed-keeps-the-run-key-free",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3030",
+  "behaviour": "The mutation stats seed saves its cache under a key of its own, so the statistics a dev gate measured are saved under the run's key and the next gate reuses them.",
+  "seam": "The cache save steps of the mutation jobs in the Tests workflow",
+  "tests": [
+    "tests/test_ci_stats_seed.py::test_the_seed_saves_under_a_key_the_gates_own_statistics_never_need"
+  ]
+}

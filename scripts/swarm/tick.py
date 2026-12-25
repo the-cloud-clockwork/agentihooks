@@ -24,7 +24,6 @@ from scripts.inbox.seats import seat_address  # noqa: F401
 from scripts.inbox.store import CLOSED, InboxStore  # noqa: F401
 from scripts.swarm import (
     affinity,  # noqa: F401
-    apply_wait,  # noqa: F401
     bottleneck_remedy,  # noqa: F401
     claim_hold,  # noqa: F401
     claim_order,  # noqa: F401
@@ -36,7 +35,6 @@ from scripts.swarm import (
     dispatcher,  # noqa: F401
     elapsed,
     failed_panes,  # noqa: F401
-    fleet_red,  # noqa: F401
     freeze,  # noqa: F401
     grouping,  # noqa: F401
     held_elsewhere,  # noqa: F401
@@ -57,7 +55,6 @@ from scripts.swarm import (
     preempt,  # noqa: F401
     readiness,  # noqa: F401
     reaper,
-    release_wait,  # noqa: F401
     resume,  # noqa: F401
     retire_watch,  # noqa: F401
     revoked_seats,  # noqa: F401

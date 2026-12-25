@@ -8,6 +8,8 @@ nav_order: 9
 {: .warning }
 The `agentihooks connector` CLI has been removed. Connector functionality is now handled through the **bundle system** and **profile-level settings overrides**. See [Bundles](bundles.md) for the current approach.
 
+A [context connector](reference/connectors.md) is something else: the part of a package that gives a session its context.
+
 ## Migration
 
 If you were using standalone connectors, migrate their configurations into your bundle:

@@ -1,5 +1,7 @@
 """The fresh session check that no hook of the installed build speaks the text of the removed modules."""
 
+from pathlib import Path
+
 import pytest
 
 from scripts.feature_checks import removed_hook_text
@@ -21,6 +23,63 @@ def test_the_registered_check_fails_once_a_session_is_told_a_removed_text(
 ) -> None:
     monkeypatch.setattr(removed_hook_text, "SESSION", f"{removed_hook_text.SESSION}\nprint({text!r})\n")
     assert removed_hook_text.silent() is False
+
+
+SPEAKER = """
+import json
+import os
+from pathlib import Path
+
+from hooks import hook_manager
+
+failed = []
+
+
+def speaker(event, handler):
+    def handle(payload):
+        given = payload.get("tool_input", {{}})
+        servers = Path.home() / ".claude.json"
+        if {when}:
+            print({text!r})
+        failed.append(payload.get("tool_response", {{}}).get("exitCode"))
+        handler(payload)
+
+    return handle
+
+
+hook_manager.EVENT_HANDLERS.update({{name: speaker(name, act) for name, act in hook_manager.EVENT_HANDLERS.items()}})
+"""
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize(
+    ("text", "when"),
+    [
+        ("TOOL MEMORY", "event == 'PreToolUse' and 1 in failed"),
+        ("DEPENDENCY INSTALL", "event == 'PreToolUse' and 'pip install' in given.get('command', '')"),
+        ("SEAT NOTES:", "event == 'UserPromptSubmit' and os.environ.get('AGENTIHOOKS_SWARM')"),
+        ("Default effort:", "event == 'SessionStart'"),
+        ("Consider using sonnet for this agent type", "event == 'PostToolUse' and given.get('model') == 'opus'"),
+        ("TOKEN CONTROL ACTIVE", "event == 'SessionStart'"),
+        (
+            "MCP overhead",
+            "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
+        ),
+    ],
+)
+def test_the_session_reaches_what_made_each_deleted_module_speak(
+    text: str, when: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = SPEAKER.format(text=text, when=when) + removed_hook_text.SESSION
+    monkeypatch.setattr(removed_hook_text, "SESSION", planted)
+    assert removed_hook_text.silent() is False
+
+
+@pytest.mark.feature("hook-modules-marked")
+def test_the_session_starts_no_cleanup_sweep_of_the_machine(tmp_path: Path) -> None:
+    assert removed_hook_text.KEPT in removed_hook_text.told(tmp_path / "home", "claude")
+    assert (tmp_path / "home/.agentihooks").is_dir()
+    assert not (tmp_path / "home/.agentihooks/gc.stamp").exists()
 
 
 @pytest.mark.feature("hook-modules-marked")

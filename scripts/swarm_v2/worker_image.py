@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -61,25 +62,47 @@ def load_lock(path: Path, architecture: str) -> dict:
 DOWNLOAD_ATTEMPTS = 40
 ATTEMPT_SECONDS = 120
 FETCH_SECONDS = 900
+COPY_TIMEOUT = 30
 
 
-def fetch(name: str, artifact: dict, cache: Path | None) -> bytes:
-    cached = cache / artifact["sha256"] if cache else None
-    if cached and cached.is_file():
-        payload = cached.read_bytes()
-        if hashlib.sha256(payload).hexdigest() == artifact["sha256"]:
-            return payload
-    give_up = time.monotonic() + FETCH_SECONDS
+def read_body(name: str, source: str | urllib.request.Request, timeout: int, deadline: float) -> bytes:
+    with urllib.request.urlopen(source, timeout=timeout) as response:
+        chunks: list[bytes] = []
+        while chunk := response.read1():
+            chunks.append(chunk)
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"download attempt passed its deadline: {name}")
+        return b"".join(chunks)
+
+
+def print_download(name: str, host: str, payload: bytes, started: float) -> None:
+    print(f"{name}: {len(payload)} bytes from {host} in {time.monotonic() - started:.1f} seconds", flush=True)
+
+
+def fetch_copy(name: str, artifact: dict[str, str], give_up: float) -> bytes | None:
+    host, _, repository = artifact["copy"].partition("/")
+    started = time.monotonic()
+    deadline = min(started + ATTEMPT_SECONDS, give_up)
+    try:
+        grant = read_body(name, f"https://{host}/token?scope=repository:{repository}:pull", COPY_TIMEOUT, deadline)
+        blob = urllib.request.Request(f"https://{host}/v2/{repository}/blobs/sha256:{artifact['sha256']}")
+        blob.add_unredirected_header("Authorization", f"Bearer {json.loads(grant)['token']}")
+        payload = read_body(name, blob, COPY_TIMEOUT, deadline)
+        if hashlib.sha256(payload).hexdigest() != artifact["sha256"]:
+            raise ValueError("checksum mismatch")
+    except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
+        spent = time.monotonic() - started
+        print(f"{name}: no copy from {host} after {spent:.1f} seconds, using the public address: {error}", flush=True)
+        return None
+    print_download(name, host, payload, started)
+    return payload
+
+
+def fetch_public(name: str, artifact: dict[str, str], give_up: float) -> bytes:
+    started = time.monotonic()
     for attempt in range(DOWNLOAD_ATTEMPTS):
         try:
-            deadline = min(time.monotonic() + ATTEMPT_SECONDS, give_up)
-            with urllib.request.urlopen(artifact["url"], timeout=120) as response:
-                chunks: list[bytes] = []
-                while chunk := response.read1():
-                    chunks.append(chunk)
-                    if time.monotonic() > deadline:
-                        raise TimeoutError(f"download attempt passed its deadline: {name}")
-                payload = b"".join(chunks)
+            payload = read_body(name, artifact["url"], 120, min(time.monotonic() + ATTEMPT_SECONDS, give_up))
             break
         except (urllib.error.URLError, TimeoutError, http.client.IncompleteRead, ConnectionResetError) as error:
             if isinstance(error, urllib.error.HTTPError):
@@ -94,6 +117,19 @@ def fetch(name: str, artifact: dict, cache: Path | None) -> bytes:
             time.sleep(delay)
     if hashlib.sha256(payload).hexdigest() != artifact["sha256"]:
         raise ValueError(f"artifact checksum mismatch: {name}")
+    print_download(name, urllib.parse.urlsplit(artifact["url"]).netloc, payload, started)
+    return payload
+
+
+def fetch(name: str, artifact: dict[str, str], cache: Path | None) -> bytes:
+    cached = cache / artifact["sha256"] if cache else None
+    if cached and cached.is_file():
+        payload = cached.read_bytes()
+        if hashlib.sha256(payload).hexdigest() == artifact["sha256"]:
+            return payload
+    give_up = time.monotonic() + FETCH_SECONDS
+    copied = fetch_copy(name, artifact, give_up) if "copy" in artifact else None
+    payload = fetch_public(name, artifact, give_up) if copied is None else copied
     if cached:
         cached.write_bytes(payload)
     return payload
@@ -200,6 +236,7 @@ def main() -> None:
     parser.add_argument("--base-image")
     parser.add_argument("--source-revision", default="unknown")
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--copies")
     parser.add_argument("--tool", action="append", choices=TOOLS)
     parser.add_argument("--package", action="append")
     args = parser.parse_args()
@@ -212,6 +249,8 @@ def main() -> None:
         if unlocked := sorted(set(args.package) - set(lock["shell_packages"])):
             parser.error(f"--package names packages the lock does not pin: {', '.join(unlocked)}")
         lock = {**lock, "shell_packages": {name: lock["shell_packages"][name] for name in args.package}}
+    if args.copies:
+        lock = {**lock, "tools": {name: {**tool, "copy": args.copies} for name, tool in lock["tools"].items()}}
     if args.action == "download":
         download_tools(lock, args.cache)
     elif args.action == "install":

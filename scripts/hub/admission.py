@@ -1,4 +1,4 @@
-"""Lane work admission the hub answers for hive spokes: a member's Redis user cannot claim a task, mint an agent name
+"""Lane work admission the hub answers for hive spokes: a member's login cannot claim a task, mint an agent name
 or occupy a seat, and a remote hive makes no service ledger reads."""
 
 import json
@@ -291,7 +291,7 @@ class Admission:
         if view is None or kept_slots is None:
             return found.answer
         lane, row = request["lane"], view.rows[request["task"]]
-        accounts = self._aside(self._accounts)
+        accounts = self._aside(partial(self._accounts, found.slugs))
         reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
@@ -370,10 +370,16 @@ class Admission:
             return True
         return False
 
-    def _accounts(self) -> list[Account]:
-        """The account rows of every hive, the live masters looked up once for all of them."""
-        with master_account.one_reading():
-            return offer_quota.accounts(dict(os.environ), time.time(), redis=self.store.redis)  # pyright: ignore[reportUnknownMemberType]
+    def _accounts(self, slugs: Iterable[str]) -> list[Account]:
+        """The account rows of every hive, their records asked for together, the live masters looked up once for all
+        of them."""
+        redis: Any = self.store.redis  # pyright: ignore[reportUnknownMemberType]
+
+        def rows() -> list[Account]:
+            with master_account.one_reading():
+                return offer_quota.accounts(dict(os.environ), time.time(), redis=redis)
+
+        return as_one(redis, rows, admission_keys.accounts(self.store, slugs), checked=False)
 
     def _account_hold(self, slug: str, lane: str, task: dict[str, Any], accounts: Future[list[Account]]) -> str:
         config, rows = self.store.config(slug), accounts.result()
@@ -503,10 +509,11 @@ class Admission:
         record: Any = registry.show(self.store.redis, request["hive"])  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         if record is None:
             return ""
-        harnesses = offer_quota.permitted(self.store.config(slug), request["lane"], task)
+        config, lane = self.store.config(slug), request["lane"]
+        harnesses = offer_quota.permitted(config, lane, task)
         if admission_seats.available(record.get("slots"), harnesses, self.clock(), self.seats):
             return ""
-        return "no free account seat on the asking hive"
+        return "no free account seat on the asking hive" if harnesses else offer_quota.refusal(config, lane, task)
 
     def _refusal_held(self, slug: str, request: dict[str, Any]) -> str:
         """The spawn refusal that holds the task off the asking hive; empty once that hive's capacity or release or
@@ -627,8 +634,9 @@ class Admission:
         """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
         takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
         when none is set and no room is kept."""
-        from scripts.hive import placement, registry
+        from scripts.hive import headroom, placement, registry, reports
         from scripts.swarm import expert_launch, expert_lineage
+        from scripts.swarm import lease as swarm_lease
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         cap = record.get("max_agents")
@@ -648,6 +656,9 @@ class Admission:
             )
             if experts:
                 waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
+        if hive == readiness.ROOT:
+            reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
+            live = max(live, reports.sessions_on(self.store, hive, reading))
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
         if cap is not None and live + reserved >= cap:
             return f"{live} of {cap} agents on the hive{kept}"

@@ -104,6 +104,7 @@ def test_a_full_batch_of_poisoned_items_is_never_claimed_again_and_the_item_behi
         return checked(marks, store, item, me)
 
     monkeypatch.setattr(seen, "_shown_elsewhere", failing)
+    monkeypatch.setattr(channel, "WHOLE_MAX", len(poisoned) + 1)
     session, pushed = Session(), channel.Pushed()
     for _ in range(3):
         anyio.run(channel._deliver, inbox, "bob", session, pushed)  # pyright: ignore[reportPrivateUsage]

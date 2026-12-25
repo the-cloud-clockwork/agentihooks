@@ -55,6 +55,7 @@ OUTAGE_SIGNS = (
 SETUP_STEP = "Set up job"
 TEST_STEP = "Run tests"
 SHARD_JOB = "unit"
+QUALITY_GATE_STEP = "SonarQube Quality Gate"
 SHARD_CONSUMERS = (
     "sonar",
     "shard-check",
@@ -100,11 +101,11 @@ HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the
 NEWER_RUNS = (
     f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
 )
-NEWER_JQ = ".workflow_runs[] | {id, head_sha} | @json"
+NEWER_JQ = f".workflow_runs[] | {{id, {dev_red.GRADED_JQ}}} | @json"
 CONTAINS = ("ahead", "identical")
 REPAIRED = "dev gate run {run_id} failed only on checks a newer dev gate run already passed"
 UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
-UNTAKEN_RUNS_JQ = ".workflow_runs[] | {id, status, conclusion, head_sha, html_url, created_at} | @json"
+UNTAKEN_RUNS_JQ = f".workflow_runs[] | {{id, status, conclusion, {dev_red.GRADED_JQ}, html_url, created_at}} | @json"
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
 WAITING = ("queued", "pending")
@@ -198,6 +199,8 @@ def starves(failed: tuple[str, str], shards_lost: bool) -> bool:
     job = failed[0].split(" (")[0]
     if job == REFRESH_JOB:
         return LOST_SAMPLES_SIGN in failed[1]
+    if QUALITY_GATE_STEP in failed[1]:
+        return False
     return shards_lost and job in SHARD_CONSUMERS and any(sign in failed[1] for sign in MISSING_SHARD_SIGNS)
 
 
@@ -299,7 +302,7 @@ def coverage_consequence(job: str, why: str, jobs: list[str]) -> bool:
         return False
     missing = set(re.findall(r"Missing coverage for shard (\d+)", why))
     shards = {match[1] for name in jobs if (match := re.fullmatch(r"unit \(3\.12, (\d+)\)", name))}
-    allowed = {"Wait for the coverage merge", "Hold the Delivery L2 conditions"}
+    allowed = {"Wait for the coverage merge", "Hold the Delivery L2 conditions", "Require every shard's coverage"}
     details = why.removeprefix(f"{job}: ").split("; ")
     return (
         bool(missing)

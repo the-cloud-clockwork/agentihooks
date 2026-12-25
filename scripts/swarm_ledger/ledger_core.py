@@ -38,6 +38,7 @@ import orjson
 
 from scripts.swarm_ledger import (
     ledger_blockers,
+    ledger_crossings,
     ledger_freezes,
     ledger_groups,
     ledger_locks,
@@ -117,6 +118,7 @@ EXTENSION_OPS = {
         ledger_blockers,
         ledger_orders,
         ledger_watchdog_copy,
+        ledger_crossings,
     )
     for name in module.OPS
 }

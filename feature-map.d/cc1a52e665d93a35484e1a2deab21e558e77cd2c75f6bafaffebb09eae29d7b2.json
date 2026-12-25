@@ -1,0 +1,17 @@
+{
+  "id": "controller-skips-lost-ledger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-survives-lost-ledger",
+  "behaviour": "A controller pass skips a swarm whose ledger does not exist, names it in one log line, keeps one health finding for it in the status of every swarm until its ledger answers, and ticks every other swarm. This holds when the ledger is missing before the tick and when it goes away during it. A ledger or store that is down still ends the pass, and any other refusal still leaves the loop.",
+  "seam": "scripts.swarm.controller.run_once and scripts.swarm.ledger_client.LedgerClient._lifecycle",
+  "tests": [
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_swarm_without_a_ledger_is_skipped_by_name_and_every_other_swarm_ticks",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_lost_ledger_is_one_finding_in_a_healthy_swarms_status_until_the_ledger_answers",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_ledger_that_goes_away_during_the_tick_skips_only_its_own_swarm",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_ledger_that_goes_away_between_the_two_checks_skips_only_its_own_swarm",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_a_ledger_that_is_down_still_ends_the_pass",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_any_other_refusal_still_leaves_the_loop",
+    "tests/swarm_ledger/test_controller_lost_ledger.py::test_only_a_missing_ledger_reads_as_gone_on_the_lifecycle_route",
+    "tests/swarm/test_controller_lost_ledger_check.py::test_the_lost_ledger_check_needs_the_skip_the_other_tick_and_the_finding"
+  ]
+}

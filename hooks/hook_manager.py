@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from hooks._async import leave
 from hooks.common import log
+from hooks.connectors import lifecycle as connectors
 from hooks.context import file_read_cache, master_checkpoints, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
@@ -301,7 +302,7 @@ def _run_start_conditions(payload: dict) -> None:
         log("conditions session_start failed", {"error": str(e)})
 
 
-def on_session_start(payload: dict) -> None:
+def on_session_start(payload: dict[str, Any]) -> None:
     """Handle SessionStart event."""
     session_id = payload.get("session_id", "")
     log("Session started", {"session_id": session_id})
@@ -423,6 +424,7 @@ def on_session_start(payload: dict) -> None:
     except Exception as e:
         log("auto_dev_switch session_start failed", {"error": str(e)})
 
+    connectors.start(session_id, payload.get("cwd", ""))
     try:
         from hooks.context.brain_adapter import inject_on_session_start
 
@@ -463,7 +465,7 @@ def on_session_start(payload: dict) -> None:
         pass
 
 
-def on_session_end(payload: dict) -> None:
+def on_session_end(payload: dict[str, Any]) -> None:
     """Handle SessionEnd event."""
     session_id = payload.get("session_id", "")
     transcript_path = payload.get("transcript_path", "")
@@ -513,6 +515,7 @@ def on_session_end(payload: dict) -> None:
         except Exception:
             pass
 
+    connectors.end(session_id)
     try:
         from hooks.context.brain_adapter import clear_session_state as _clear_brain
 
@@ -640,11 +643,10 @@ def _prompt_overrun(budget: PromptBudget) -> None:
         leave(0)
 
 
-def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
+def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going
+    from hooks.context import keep_going, scheduled_prompts
 
-    run = budget.run
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
     _prompt_secrets(payload)
@@ -652,6 +654,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
+    run = scheduled_prompts.runner(budget.run, payload.get("prompt"), typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -669,6 +672,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict, session_id: str) -> None:
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
+    if connectors.active():
+        run("connectors", connectors.prompt, payload, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
     if BROADCAST_ENABLED:
@@ -1032,6 +1037,7 @@ def _session_blocks(payload: dict[str, Any], session_id: str) -> list[tuple[str,
         *(("inbox", b) for b in _seat_inbox_blocks(payload, session_id)),
         *(("refocus", b) for b in _refocus_blocks(session_id, "tool", agent_id)),
         *(("refocus", b) for b in _wait_nudge_blocks(payload)),
+        *connectors.tool_call(payload, session_id),
     ]
 
 
@@ -1042,7 +1048,7 @@ def _inject_quota_refresh(session_id: str, agent_id: str = "") -> None:
         inject_context(refreshed, also_log=False, skip_compression=True, kind=kind)
 
 
-def _inject_after_tool(payload: dict) -> None:
+def _inject_after_tool(payload: dict[str, Any]) -> None:
     if sys.platform == "win32":
         return
     from hooks.common import inject_context
@@ -1058,6 +1064,7 @@ def _inject_after_tool(payload: dict) -> None:
     quota = posttool_context(session_id, payload.get("tool_name"), cwd)
     if quota:
         inject_context(quota, also_log=False, skip_compression=True, kind="alert")
+    connectors.after_tool(payload, session_id)
 
 
 def _swarm_heartbeat(
@@ -2518,6 +2525,7 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     from hooks.context.enforcement import inject_at_start
 
     inject_at_start(payload)
+    connectors.start(agent_id, payload.get("cwd", ""))
 
     try:
         from hooks.config import BRAIN_ENABLED
@@ -2665,11 +2673,12 @@ def on_notification(payload: dict) -> None:
         log("remote control notice failed", {"error": str(e)})
 
 
-def on_pre_compact(payload: dict) -> None:
+def on_pre_compact(payload: dict[str, Any]) -> None:
     """Handle PreCompact event."""
     session_id = payload.get("session_id", "")
     log("Pre compact", {"session_id": session_id})
     file_read_cache.clear_session_cache(session_id)
+    connectors.compact(session_id, payload.get("cwd", ""))
     try:
         from hooks.context.swarm_refocus import mark_compacted
 

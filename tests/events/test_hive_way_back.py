@@ -180,7 +180,7 @@ def test_an_empty_nats_never_empties_redis_and_the_lead_is_handed_to_every_hive(
         both_stores.fill(redis, RECORDS, {}, None, True, True)
     with pytest.raises(ValueError, match="AGENTIHOOKS_HIVE_WRITE_LEAD cannot be redis; it is empty for Redis, or nats"):
         both_stores.nats_leads({both_stores.LEAD_ENV: "redis"})
-    grant = {"id": "a", "ledger_credential": "b", "redis_url": "c"}
+    grant = {"id": "a", "ledger_credential": "b"}
     assert both_stores.LEAD_ENV not in auth.env_text("https://hive", grant)
     led = auth.env_text("https://hive", {**grant, "hive_write_lead": "nats"})
     assert "AGENTIHOOKS_HIVE_WRITE_LEAD=nats\n" in led

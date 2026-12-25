@@ -13,7 +13,7 @@ from scripts.hive.auth import HiveError
 from scripts.swarm_v2.herdr.capabilities import STATUS_SERVER
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 UNREACHABLE_MS = 15 * 60 * 1000
 RESTORE_RETRY_MS = 5 * 60 * 1000
@@ -99,7 +99,7 @@ def waiting(entry: SavedMachine, now_ms: int) -> bool:
     return entry.failed_at is not None and now_ms - entry.failed_at < RESTORE_RETRY_MS
 
 
-def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, dict[str, Any]]:
+def by_label(redis: "StoreClient", records: list[dict[str, Any]], labels: set[str]) -> dict[str, dict[str, Any]]:
     ids = {hive["id"]: hive for hive in records}
     named = {hive["name"]: hive for hive in records}
     found = dict(named)
@@ -111,7 +111,7 @@ def by_label(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) ->
     return found
 
 
-def retirements(redis: "Redis", records: list[dict[str, Any]], labels: set[str]) -> dict[str, str]:
+def retirements(redis: "StoreClient", records: list[dict[str, Any]], labels: set[str]) -> dict[str, str]:
     """The removal reason of each label: its own, else that of the hive it is a terminal of. The member records, which
     a joined host may not read, are read only when a pod of a removed hive is named."""
     removed = machine.removed(redis)
@@ -158,7 +158,7 @@ def restore(
 
 
 def reconcile(
-    redis: "Redis",
+    redis: "StoreClient",
     known_hosts: Path,
     run: Callable[..., subprocess.CompletedProcess[str]],
     now_ms: int,

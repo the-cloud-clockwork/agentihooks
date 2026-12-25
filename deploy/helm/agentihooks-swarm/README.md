@@ -27,7 +27,7 @@ cache. Installations that override the memory limit must allow for both.
 invite file issued by `agentihooks hive invite`. The hub operator supplies
 `--bus-url` with the NATS address the member reaches. The invite contains the hive
 endpoint, member identity, ledger credential and connection addresses. Join
-refreshes the member through HTTPS and saves its Redis and NATS credentials in
+refreshes the member through HTTPS and saves its NATS credentials in
 private files under the agentihooks home. Keep the invite private; do not source it.
 
 Kubernetes uses the same file through an existing Secret:

@@ -21,7 +21,6 @@ from scripts.swarm import (
     overrun,
     ready,
     reaper,
-    release_wait,
     snapshot_job,
     stall_watch,
     tick_heartbeat,
@@ -38,7 +37,7 @@ from scripts.tick.steps import PASS, CallStep, actions, actions_of, budgets, dec
 pytestmark = pytest.mark.unit
 
 STORE = SimpleNamespace(redis="redis")
-DOC = {"tasks": ["t"], "_meta": {"events": ["e"]}}
+DOC = {"tasks": ["t"], "_meta": {"events": ["e"], "stamps": {"s": 1}}}
 CONFIG = SimpleNamespace(repo="/repo", watchdog_address="wd", merge_groups=2)
 REREAD = ("reread", "view", "redis")
 AGENTS = [SimpleNamespace(name="b", runtime_backend="remote"), SimpleNamespace(name="c", runtime_backend="local")]
@@ -102,7 +101,6 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(ledger_events, "fresh_reader", lambda earlier, cache=None: ("reread", earlier, cache))
     monkeypatch.setattr(stall_watch, "Watch", lambda *args, **kwargs: ("stall watch", args, kwargs))
     monkeypatch.setattr(stall_watch, "ready_lanes", lambda *args: ("lanes", *args))
-    monkeypatch.setattr(release_wait, "checker", lambda repo: ("checker", repo))
     monkeypatch.setattr(overrun, "Watch", lambda *args: ("overrun watch", *args))
     monkeypatch.setattr(metrics.metrics_swarm, "TickInput", lambda *args: ("input", *args))
     monkeypatch.setattr(wake, "window_ms", lambda environ: ("window", environ is os.environ))
@@ -110,7 +108,16 @@ def _run(group: str, calls: list[tuple[Any, ...]], state: dict[str, Any], monkey
     monkeypatch.setattr(tick_heartbeat, "write", lambda *args: calls.append(("heartbeat", *args)))
 
     def health_gather(request: Mapping[str, object]) -> object:
-        calls.append(("health gather", request["config"], request["tasks"], request["events"], request["view"]))
+        calls.append(
+            (
+                "health gather",
+                request["config"],
+                request["tasks"],
+                request["events"],
+                request["view"],
+                request["stamps"],
+            )
+        )
         return SimpleNamespace(snapshot="snapshot")
 
     def health_apply(request: Mapping[str, object]) -> object:
@@ -195,7 +202,7 @@ def test_the_event_steps_run_their_passes_with_the_pass_state(monkeypatch: pytes
         ("skip", quiet.quiet_pass, STORE, "sw", "rows", 7),
         ("skip", doc_report.report_pass, "inbox", "ledger", "sw", ["t"], 7, "wd"),
         ("skip", dispatcher.priorities, STORE, "sw", DOC, "ledger", "view", 7),
-        ("health gather", CONFIG, ["t"], ["e"], "view"),
+        ("health gather", CONFIG, ["t"], ["e"], "view", {"s": 1}),
         ("health worker", cpu_worker.HEALTH, "snapshot"),
         ("health apply", ["raw finding"]),
         ("skip", ledger_events.findings_pass, "inbox", STORE, "sw", ["health finding"], DOC),
@@ -240,6 +247,7 @@ def test_the_health_findings_read_no_tasks_or_events_from_an_empty_doc(monkeypat
     assert report._health_findings(SimpleNamespace(), _pass(box, doc={}, tools=tools, deadline=deadline).get) is None
     assert calls[0]["job"] == "health gather"
     assert calls[0]["tasks"] == calls[0]["events"] == []
+    assert calls[0]["stamps"] == {}
     assert calls[0]["config"] is CONFIG
     assert calls[0]["view"] == "view"
     assert calls[1]["job"] == "health apply"
@@ -257,7 +265,7 @@ def test_the_stall_and_overrun_watches_share_the_live_agents(monkeypatch: pytest
     assert name == "stall watch"
     assert args[:5] == (STORE, "sw", "ledger", "view", frozenset({"a", "b"}))
     assert args[6:] == (("lanes", "sw", STORE, "ledger", DOC, 7), 7)
-    assert kwargs == {"released": ("checker", CONFIG), "reread": REREAD}
+    assert kwargs == {"reread": REREAD}
     assert (overrun_call[0], overrun_call[1], overrun_call[3]) == ("skip", overrun.overrun_pass, DOC)
     watch = overrun_call[2]
     assert watch[:5] == ("overrun watch", STORE, "sw", "ledger", frozenset({"a", "b"}))

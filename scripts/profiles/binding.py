@@ -339,10 +339,11 @@ def continuation(args: list[str], target: str, environ: dict[str, str] | None = 
     effort = effort or env.get("AGENTIHOOKS_RUN_EFFORT")
     if not model or not effort:
         raise ValueError("unsupported quota transfer: original model and effort binding unavailable")
-    from scripts.swarm import effort_range
+    from scripts.swarm import effort_range, expert_launch
 
     environ = environ or {}
-    named = cast(Callable[[str, str], str], effort_range.named)(target, effort)
+    kept = expert_launch.holds(environ.get(effort_range.LANE_ENV, ""), target, effort)
+    named = effort if kept else cast(Callable[[str, str], str], effort_range.named)(target, effort)
     flags = cast(Callable[[str, list[str], dict[str, str]], list[str]], effort_range.launch_args)(
         target, model_flags(target, model, named), environ
     )

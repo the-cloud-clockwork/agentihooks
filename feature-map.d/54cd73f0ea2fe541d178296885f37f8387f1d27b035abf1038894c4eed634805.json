@@ -1,0 +1,11 @@
+{
+  "id": "connector-brain-path",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t5-1",
+  "behaviour": "The brain adapter and the alert check work as before until a connector named brain that loads serves the home.",
+  "seam": "hooks.context.brain_adapter and hooks.context.amygdala_hook with a profile home",
+  "tests": [
+    "tests/connectors/test_brain_path.py::test_the_adapter_works_where_no_brain_connector_loads",
+    "tests/connectors/test_brain_path.py::test_the_adapter_stands_back_for_a_brain_connector_that_loads"
+  ]
+}

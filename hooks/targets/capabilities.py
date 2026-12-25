@@ -45,6 +45,8 @@ _ENVELOPE_BLOCK_TARGETS = frozenset({"copilot"})
 # directly (`copilot skill --help`, 1.0.83); codex scans <repo>/.agents/skills.
 _REPO_SKILLS_LINK_TARGETS = frozenset({"codex"})
 
+_PROJECT_RULES_TARGETS = frozenset({"claude"})
+
 # Targets whose host is verified to run a hook-rewritten tool input and to show
 # the agent a hook-replaced tool output. Copilot declares modifiedArgs, but a
 # command hook was never observed driving it (COPILOT-COMPAT §2.4), so a guard
@@ -124,6 +126,11 @@ _CONTEXT_CAPS = {("copilot", "PostToolUse"): 10 * 1024}
 
 def context_cap_bytes(event: str, target: str | None = None) -> int | None:
     return _CONTEXT_CAPS.get(((target or current_target()), event))
+
+
+def loads_project_rules(target: str | None = None) -> bool:
+    """Whether the host reads <repo>/.claude/rules itself at the start of a session."""
+    return (target or current_target()) in _PROJECT_RULES_TARGETS
 
 
 def needs_repo_skills_link(target: str | None = None) -> bool:

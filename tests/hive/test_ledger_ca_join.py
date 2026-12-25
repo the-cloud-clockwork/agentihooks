@@ -15,7 +15,6 @@ from tests.swarm_ledger.test_ledger_authority import SLUG, core
 
 cert, tls_ledger = test_ledger_tls.cert, test_ledger_tls.tls_ledger
 
-PUBLIC = "redis://hive.example:6380/2"
 MEMBER_REDIS = "redis://" + "member@h:1/0"
 
 
@@ -44,8 +43,8 @@ def _post(port, path, body):
 
 @pytest.mark.parametrize("trusted", [True, False])
 def test_the_refresh_answer_carries_the_ledger_ca_the_service_trusts(admin, pem, trusted):
-    grant = auth.mint(admin, "laptop", PUBLIC)
-    httpd = server.make_server(admin, PUBLIC, "127.0.0.1", 0, ledger_ca=pem if trusted else None)
+    grant = auth.mint(admin, "laptop")
+    httpd = server.make_server(admin, "127.0.0.1", 0, ledger_ca=pem if trusted else None)
     port = _serving(httpd)
     try:
         refreshed = _post(port, server.REFRESH_PATH, {"ledger_credential": grant["ledger_credential"]})
@@ -125,11 +124,9 @@ def test_serve_hands_the_join_service_the_ledger_ca_it_trusts(admin, monkeypatch
     monkeypatch.setattr(cli, "redis_client", lambda: admin)
     monkeypatch.setenv("LEDGER_CA_PEM", pem)
 
-    assert cli.main(["serve", "--redis-url", "redis://public:6379/0"]) == 0
+    assert cli.main(["serve"]) == 0
 
-    assert calls == [
-        ((admin, "redis://public:6379/0", "127.0.0.1", 8770, None), {"ledger_ca": pem, "signer": cli._signer})
-    ]
+    assert calls == [((admin, "127.0.0.1", 8770, None), {"ledger_ca": pem, "signer": cli._signer})]
     assert calls[0][1]["signer"]() is None
 
 
@@ -144,7 +141,7 @@ def test_a_master_from_a_freshly_added_hive_passes_its_ledger_join(admin, cert, 
     monkeypatch.setattr(ledger, "credentials", lambda slug, service=False: {"X-Ledger-Token": tls_ledger["admin"]})
     master = SimpleNamespace(slug=SLUG, name="master@hive-proof", role="member")
 
-    httpd = server.make_server(admin, PUBLIC, "localhost", 0, cert, ledger_ca=pem)
+    httpd = server.make_server(admin, "localhost", 0, cert, ledger_ca=pem)
     port = _serving(httpd)
     trusting = ssl.create_default_context(cafile=cert[0])
     real = urllib.request.urlopen
@@ -153,7 +150,7 @@ def test_a_master_from_a_freshly_added_hive_passes_its_ledger_join(admin, cert, 
             joining.setattr(
                 urllib.request, "urlopen", lambda request, timeout: real(request, timeout=timeout, context=trusting)
             )
-            auth.write_env(home, f"https://localhost:{port}", auth.mint(admin, "workstation", PUBLIC))
+            auth.write_env(home, f"https://localhost:{port}", auth.mint(admin, "workstation"))
             assert cli.main(["refresh"]) == 0
     finally:
         httpd.shutdown()

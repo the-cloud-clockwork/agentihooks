@@ -2,16 +2,17 @@
 
 import os
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from hooks.common import log
 from hooks.context import master_coding
+from hooks.context.scheduled_prompts import CHANNEL, NOTIFICATION
 from scripts.swarm import idle, session_model, typed_time
 
-NOTIFICATION = "<task-notification>"
-CHANNEL = "<channel source="
 PEER = ("Another Claude session sent a message:", "<cross-session-message ", "<agent-message ")
 QUICK = ("Quick swarm nudge:", "Quick swarm room:")
+_TYPED_AT: dict[str, int] = {}
 
 
 def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None, session: str = "") -> bool:
@@ -20,6 +21,7 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
     if not (slug and name):
         return False
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    _keep_pane(slug, name, env)
     if state == idle.IDLE:
         typed_time.keep_answered(slug, name, at)
     if redis is None:
@@ -28,12 +30,27 @@ def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None 
         redis = client(env)
     idle.beat(redis, slug, name, state, at)
     if state == idle.IDLE:
-        idle.answered(redis, slug, name, at)
+        idle.answered(redis, slug, name, typed_time.answered(slug, name) or at)
         from scripts.swarm.health import activity
 
         activity.end_turn(slug, name)
     typed_time.send(redis, slug, name)
     return True
+
+
+def _keep_pane(slug: str, name: str, env: Mapping[str, str]) -> None:
+    """Keep which pane of this machine the session of a master runs in, so its input line can be read there."""
+    from hooks.context import account_sessions
+    from scripts.swarm import naming
+    from scripts.swarm.store import MASTER
+
+    pane = env.get("HERDR_PANE_ID")
+    if not pane or naming.lane_of(name) != MASTER:
+        return
+    try:
+        typed_time.keep_pane(slug, name, account_sessions.agent_pid(), pane, env.get("HERDR_SOCKET_PATH", ""))
+    except OSError as error:
+        log("pane of a master not kept", {"agent": name, "error": str(error)})
 
 
 def is_operator_prompt(prompt: str, slug: str) -> bool:
@@ -58,7 +75,9 @@ def keep_typed(
 ) -> bool:
     """Keep the time of a prompt the operator typed on this machine, with no call to the store; False for any other.
     ``typed`` is what this function said of the same prompt before its session was recorded."""
+    from hooks.context import account_sessions
     from hooks.context.operator_words import nobodys
+    from scripts.swarm import remote_control
 
     env = os.environ if environ is None else environ
     slug, name = master_coding.bound(session, env)
@@ -66,8 +85,11 @@ def keep_typed(
         typed = bool(slug and name) and is_operator_prompt(prompt, slug) and not nobodys(prompt, name, session)
     if not typed:
         return False
+    at = _TYPED_AT[name] = time.time_ns() // 1_000_000 if now_ms is None else now_ms
     try:
-        typed_time.keep(slug, name, time.time_ns() // 1_000_000 if now_ms is None else now_ms)
+        typed_time.keep(slug, name, at)
+        if remote_control.in_use(account_sessions.agent_pid()):
+            typed_time.keep_phone(slug, name, at)
     except OSError as error:
         log("typed time not kept", {"agent": name, "error": str(error)})
     return True
@@ -88,6 +110,8 @@ def heard(
     if not (slug and name):
         return False
     at = time.time_ns() // 1_000_000 if now_ms is None else now_ms
+    if typed:
+        at = _TYPED_AT.get(name, at)
     kept = keep_typed(prompt, env, at, session, typed)
     if redis is None:
         from scripts.swarm.hook_redis import client

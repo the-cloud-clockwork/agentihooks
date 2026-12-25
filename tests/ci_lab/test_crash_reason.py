@@ -128,7 +128,7 @@ def test_only_the_live_lease_token_records_a_reason(lab: Counted, jobs: queue.Qu
 
 
 @pytest.mark.feature("lab-unit-crash-reason")
-def test_each_attempt_keeps_its_own_reason_on_redis_and_on_records(client: Any) -> None:
+def test_each_attempt_keeps_its_own_reason_on_records(client: Any) -> None:
     kept = queue.Queue(client)
     [job] = kept.enqueue([UNIT_A], "h1", {})
     assert kept.claim(found(kept, job), "w", "one", 100, 50)

@@ -1,0 +1,10 @@
+{
+  "id": "bundle-github-rules-guarded",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bundle-graphql-rules-guard",
+  "behaviour": "A fresh session check, bundle-github-rules-guarded, runs the loaded bundle's guard on GitHub rules through the condition index and runner. It passes when the guard refuses a ruleset change and a repository deletion sent through GraphQL, inline, from a query file, through a pipe and with curl, and passes a read and the creation of a ruleset. It fails without the guard.",
+  "seam": "fresh_proof.CHECKS to hooks.context.conditions over the conditions of the loaded bundle",
+  "tests": [
+    "tests/test_bundle_rules_guard.py::test_the_check_passes_only_for_a_guard_that_refuses_each_change_and_nothing_else"
+  ]
+}

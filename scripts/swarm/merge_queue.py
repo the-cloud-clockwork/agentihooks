@@ -45,6 +45,10 @@ TIMEOUT = 20
 ATTEMPTS = 40
 COMPARE_FILE_LIMIT = 300
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")
+OWN_GATE = "the repository's own gate"
+WORKFLOWS = """query($url: URI!) { resource(url: $url) { ... on PullRequest { commits(last: 1) { nodes { commit {
+    file(path: ".github/workflows") { object { ... on Tree { entries { name object { ... on Blob { text } } } } } }
+} } } } } }"""
 
 
 READER = GitHubSourceControl("", Path(), "dev")
@@ -102,16 +106,8 @@ def rest(path: str, run: Callable[..., Any]) -> Any:
         raise SwarmError(f"GitHub API: {exc}") from exc
 
 
-def required_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
-    def read(command: list[str], **kwargs: Any) -> Any:
-        try:
-            done = run(command, **kwargs)
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise SwarmError(f"GitHub API: {exc}") from exc
-        if done.returncode:
-            raise SwarmError(done.stderr.strip() or "GitHub API failed")
-        return done
-
+def required_names(url: str, run: Callable[..., Any]) -> dict[str, Any]:
+    """The checks the rules and the protection of the base branch require, each with the app it must come from."""
     resource = graphql(FRESHNESS, {"url": url}, run)["resource"]
     repo = resource["repository"]["nameWithOwner"]
     path = f"repos/{repo}/rules/branches/{resource['baseRefName']}"
@@ -129,38 +125,99 @@ def required_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullReque
         if rule["type"] == "required_status_checks"
         for check in rule["parameters"]["required_status_checks"]
     )
-    return ledger_events.view(url, _port(read), required_checks=expected)
+    return expected
 
 
-def refuse(pull: "ledger_events.PullRequest | None") -> None:
+def graded_view(url: str, run: Callable[..., Any], names: dict[str, Any]) -> "ledger_events.PullRequest | None":
+    """The pull request graded on the required ``names``, or on its declared gate when there are none."""
+
+    def read(command: list[str], **kwargs: Any) -> Any:
+        try:
+            done = run(command, **kwargs)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise SwarmError(f"GitHub API: {exc}") from exc
+        if done.returncode:
+            raise SwarmError(done.stderr.strip() or "GitHub API failed")
+        return done
+
+    return ledger_events.view(url, _port(read), required_checks=names)
+
+
+def required_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
+    return graded_view(url, run, required_names(url, run))
+
+
+def gate_hold(why: str) -> SwarmError:
+    """The refusal of a merge whose repository declares its own gate, saying ``why`` that gate is not green."""
+    return SwarmError(
+        f"{OWN_GATE} {ledger_events.GATE} must be green on the current pull request head before merging; {why}"
+    )
+
+
+def hold_on_gate(pull: "ledger_events.PullRequest | None", head: str) -> None:
+    """Raise the gate's refusal when ``pull`` was graded on its declared gate at ``head``."""
+    if pull is None or not pull.declared_gate or pull.head != head:
+        return
+    if pull.failed:
+        raise gate_hold(f"failed: {', '.join(pull.failed)}")
+    raise gate_hold("it is still running or has not reported" if pull.running else "it ended without passing")
+
+
+def declares_gate(url: str, run: Callable[..., Any]) -> bool:
+    """Whether a workflow file at the head of the pull request declares the repository's own gate."""
+    nodes = graphql(WORKFLOWS, {"url": url}, run)["resource"]["commits"]["nodes"]
+    return any(ledger_events.declares_gate(node["commit"].get("file")) for node in nodes)
+
+
+def refuse(pull: "ledger_events.PullRequest | None", head: str) -> None:
+    hold_on_gate(pull, head)
     failed = f"; failed: {', '.join(pull.failed)}" if pull and pull.failed else ""
     raise SwarmError(f"required checks on the current pull request head must pass before queueing{failed}")
 
 
-def require_green(url: str, head: str, run) -> None:
-    pull = required_view(url, run)
-    if pull is None or pull.head != head or not pull.resolved or pull.red:
-        refuse(pull)
-
-
-def readable_view(url: str, run) -> "ledger_events.PullRequest | None":
+def gated_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
+    """The required view, which holds the merge when the checks cannot be read, no check is known to be required and
+    the repository declares its own gate."""
+    names: dict[str, Any] = {}
+    pull = unread = None
     try:
-        return required_view(url, run)
+        names = required_names(url, run)
+        pull = graded_view(url, run, names)
+    except SwarmError as exc:
+        if "not accessible by integration" not in str(exc):
+            raise
+        unread = exc
+    if pull is None and not names and declares_gate(url, run):
+        raise gate_hold("its checks could not be read")
+    if unread is not None:
+        raise unread
+    return pull
+
+
+def require_green(url: str, head: str, run: Callable[..., Any]) -> None:
+    pull = gated_view(url, run)
+    if pull is None or pull.head != head or not pull.resolved or pull.red:
+        refuse(pull, head)
+
+
+def readable_view(url: str, run: Callable[..., Any]) -> "ledger_events.PullRequest | None":
+    try:
+        return gated_view(url, run)
     except SwarmError as exc:
         if "not accessible by integration" not in str(exc):
             raise
         return None
 
 
-def settle(url: str, head: str, run, attempts: int) -> None:
-    status = "PENDING"
+def settle(url: str, head: str, run: Callable[..., Any], attempts: int) -> None:
+    status, pull = "PENDING", None
     for attempt in range(attempts):
         if attempt:
             time.sleep(POLL)
         pull = readable_view(url, run)
         if pull is not None:
             if pull.head != head or pull.red:
-                refuse(pull)
+                refuse(pull, head)
             if pull.resolved:
                 return
             continue
@@ -172,6 +229,7 @@ def settle(url: str, head: str, run, attempts: int) -> None:
             return
         if status == "DIRTY":
             raise SwarmError("the pull request conflicts with dev; merge dev into it before merging")
+    hold_on_gate(pull, head)
     raise SwarmError(f"required checks on the current pull request head must pass before merging; merge state {status}")
 
 

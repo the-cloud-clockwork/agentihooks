@@ -1,6 +1,7 @@
 """Venv selection for the lab worker: the baked image venv when its lockfile matches, else one venv per lockfile,
 built by uv from the head's tracked test requirements lock inside the lab sandbox with only its whitelisted
-environment. A test unit attempt runs on its own writable view of the venv, made of links to its entries."""
+environment. A test unit attempt and a static unit each run on their own writable view of the venv, made of links to
+its entries."""
 
 import fcntl
 import os
@@ -16,7 +17,19 @@ from scripts.ci_lab.sandbox import CannotRun, PortAllocator, Sandbox
 from scripts.ci_lab.uv_cache import lent_for
 from scripts.ci_mutation.stats_cache import EXCLUDES, LOCKFILE
 
-__all__ = ["BAKED", "BUILDS", "EXCLUDES", "LOCKFILE", "MARKER", "VIEWED", "Build", "grade", "venv_for", "view"]
+__all__ = [
+    "BAKED",
+    "BUILDS",
+    "EXCLUDES",
+    "LOCKFILE",
+    "MARKER",
+    "VIEWED",
+    "Build",
+    "grade",
+    "graded",
+    "venv_for",
+    "view",
+]
 
 BAKED = Path("/opt/agentihooks-venv")
 MARKER = "lockfile.sha256"
@@ -176,3 +189,14 @@ def grade(viewed: Path, venv: Path, tree: Path) -> None:
         script.unlink()
         script.write_bytes(text)
         script.chmod(mode)
+
+
+@contextmanager
+def graded(venv: Path, tree: Path, folder: Path) -> Generator[Path, None, None]:
+    """Yield a view of venv in folder whose python finds the project's packages in tree, removed on exit."""
+    viewed = view(venv, folder)
+    try:
+        grade(viewed, venv, tree)
+        yield viewed
+    finally:
+        shutil.rmtree(viewed)

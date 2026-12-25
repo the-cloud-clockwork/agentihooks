@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_queue_retention.py::test_each_pass_drains_at_most_one_batch_of_the_old_done_set_then_stops_reading_it": {
+    "reader": "Standards reader",
+    "reason": "The head removes the drain of the old global done set, which the lab's NATS records never held."
+  }
+}

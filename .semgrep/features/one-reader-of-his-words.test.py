@@ -26,6 +26,17 @@ def parses(text):
     return idle.said(text) if going.search(text) else None
 
 
+def looks(redis, slug, master):
+    # ruleid: feature-one-reader-of-his-words
+    if unsent.stands(master.pane_id, {}, slug):
+        return "writes"
+    # ruleid: feature-one-reader-of-his-words
+    if idle.last_unsent(redis, slug, master.name):
+        return "wrote"
+    # ruleid: feature-one-reader-of-his-words
+    return "phones" if typed_time.last_phone(slug, master.name) else ""
+
+
 def asks(store, slug, master, live, now_ms):
     # ok: feature-one-reader-of-his-words
     if operator_grace.keeps(store, slug, master, live, now_ms):

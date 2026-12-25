@@ -1,0 +1,10 @@
+{
+  "id": "reuse-template-fetches-only-dev-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reuse-checkout-lighter",
+  "behaviour": "The protected grader admits the reuse job of the Tests workflow when its checkout fetches, on a dispatch on dev, the whole history of dev and no other branch or tag. An unchanged job that fetches everything stays admitted, and any other depth is refused.",
+  "seam": "scripts.gate_protected.grade over the job template scripts/ci_reuse_job.yml",
+  "tests": [
+    "tests/test_gate_protected_reuse_depth.py::test_the_protected_grader_admits_the_reuse_job_with_only_the_history_of_dev_and_no_other_depth"
+  ]
+}

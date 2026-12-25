@@ -544,6 +544,94 @@ def test_a_gate_log_that_cannot_be_written_never_stops_the_status_read(
     assert "waited run read not logged: disk full" in capsys.readouterr().err
 
 
+COUNTED_LOOPS = [
+    "for i in $(seq 1 60); do gh run view 789 --json status,conclusion; sleep 30; done",
+    "for i in 1 2 3; do s=$(gh run view 789 --json status --jq .status); [[ $s == completed ]] && break; sleep 8; done",
+    "for i in $(seq 40); do o=''; for r in 7 8; do o=\"$o $(gh run view $r --json status)\"; done; sleep 20; done; echo $o",
+    "for _ in 1 2 3\ndo\n  gh pr checks 15184\n  sleep 30\ndone",
+    "for ((i=0; i<60; i++)); do gh api repos/o/r/actions/runs/789 --jq .status; sleep 15; done",
+    "cd ~/x && for i in {1..60}; do /bin/sleep 45; gh pr view 7 --json statusCheckRollup; done",
+    "bash -lc 'for i in 1 2; do gh pr checks 7; sleep 60; done'",
+    "if true; then for i in 1 2; do gh api repos/o/r/commits/abc/check-runs; sleep 60; done; fi",
+]
+
+
+@pytest.fixture
+def gate_log(worker: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
+    """A worker with no declared wait and a gate log of its own."""
+    monkeypatch.setattr(log, "swarm_home", lambda: tmp_path)
+    return worker
+
+
+@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.parametrize("command", COUNTED_LOOPS)
+@pytest.mark.parametrize("name", [NAME, "ci@abc123-0001"])
+def test_a_counted_loop_over_check_status_is_logged_with_the_wait_to_use_and_allowed(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], command: str, name: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    _pre(capsys, _bash(command))
+    rows = [{key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")} for row in log.recent("rig")]
+    assert rows == [
+        {
+            "gate": "counted-check-loop",
+            "kind": "observe",
+            "agent": name,
+            "task": "t7",
+            "tool": "Bash",
+            "reason": "A loop over GitHub check status polls what the swarm already waits on. "
+            "Run agentihooks swarm rig wait --on checks <pr url> or <run url> and end the turn; "
+            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.",
+        }
+    ]
+
+
+@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "for r in 7 8; do gh run view $r --json status; done",
+        "for r in 7 8; do gh run view $r --json status; sleep 2; done",
+        "for r in 7 8; do gh api repos/o/r/actions/runs/${r}; sleep 2; done",
+        "for i in 1 2 3; do gh run view 7 --log-failed; sleep 5; done",
+        "for i in 1 2 3; do gh api repos/o/r/actions/runs/7/logs; sleep 5; done",
+        "for i in 1 2 3; do gh run list --branch b --json url; sleep 3; done",
+        "for i in 1 2 3; do pgrep build; sleep 3; done; gh run view 7 --json status",
+        "sleep 60; gh run view 7 --json status",
+        "for i in 1 2 3; do echo $i; done; sleep 5; for r in 7 8; do gh run view $r --json status; done",
+        "echo done; gh run view 7 --json status; sleep 5\ndone",
+    ],
+)
+def test_a_pass_over_several_runs_and_other_for_loops_leave_no_row(gate_log: Any, command: str) -> None:
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("counted-check-loop-logged")
+@pytest.mark.parametrize(
+    ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
+)
+def test_a_counted_loop_of_the_master_or_outside_the_swarm_leaves_no_row(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str
+) -> None:
+    monkeypatch.setenv(key, value)
+    nudge.check_github_watch(_bash(COUNTED_LOOPS[0]))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("counted-check-loop-logged")
+def test_a_gate_log_that_cannot_be_written_never_stops_the_counted_loop(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(log, "append", full)
+    nudge.check_github_watch(_bash(COUNTED_LOOPS[0]))
+    assert "counted check loop not logged: disk full" in capsys.readouterr().err
+
+
 @pytest.mark.feature("waited-run-read-told")
 @pytest.mark.parametrize(
     ("command", "runs"),

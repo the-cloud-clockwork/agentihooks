@@ -10,11 +10,10 @@ import json
 import re
 from collections.abc import Sequence
 from typing import Any, Protocol
-from urllib.parse import urlsplit, urlunsplit
 
 from hooks.secrets import redact
 from scripts.ci_lab.checks import UnitReport
-from scripts.ci_lab.contract import METRICS_PORT
+from scripts.ci_lab.contract import METRICS_PORT, at_port
 from scripts.ci_lab.objects import Objects, grade_prefix, unit_path
 from scripts.ci_lab.outcomes import LOST, PASSED, UNBUILT, UNGRADED, UNSTORED
 from scripts.ci_lab.queue import Job
@@ -47,11 +46,7 @@ class Final(Protocol):
 
 def address(lab: str) -> str:
     """Return the address of the metrics port on the host of the lab url, empty without one."""
-    if not lab:
-        return ""
-    parts = urlsplit(lab)
-    host = parts.netloc.rsplit(":", 1)[0] if parts.port is not None else parts.netloc
-    return urlunsplit((parts.scheme, f"{host}:{METRICS_PORT}", "", "", ""))
+    return at_port(lab, METRICS_PORT) if lab else ""
 
 
 def _records(run: str) -> str:

@@ -20,6 +20,7 @@
     "tests/swarm/test_master_revive_elsewhere.py::test_a_request_older_than_the_revive_window_is_dropped",
     "tests/swarm/test_master_revive_elsewhere.py::test_the_leader_is_named_from_the_live_lease_once_its_host_mark_lapsed",
     "tests/swarm/test_master_revive_elsewhere.py::test_a_new_request_replaces_an_old_one_nobody_served",
-    "tests/swarm/test_master_revive_elsewhere.py::test_only_the_waiting_requests_are_remembered"
+    "tests/swarm/test_master_revive_elsewhere.py::test_only_the_waiting_requests_are_remembered",
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_registered_check_fails_once_a_part_of_the_hand_over_is_gone"
   ]
 }

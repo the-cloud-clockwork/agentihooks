@@ -8,6 +8,7 @@
     "tests/swarm/test_reap_order.py::test_finished_planners_last_by_name_are_all_judged_after_two_cut_passes",
     "tests/swarm/test_reap_order.py::test_the_agents_a_cut_pass_left_over_come_first_in_the_next",
     "tests/swarm/test_reap_order.py::test_finished_masters_and_slaves_come_before_finished_workers_left_over",
-    "tests/swarm/test_reap_order.py::test_a_pass_that_reaches_every_agent_judges_each_once"
+    "tests/swarm/test_reap_order.py::test_a_pass_that_reaches_every_agent_judges_each_once",
+    "tests/swarm/test_master_revive_elsewhere.py::test_the_registered_check_fails_once_the_reap_order_is_gone"
   ]
 }

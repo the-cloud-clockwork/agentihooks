@@ -16,7 +16,7 @@ from scripts.hive import account_push, auth, both_stores, buckets, bus_revocatio
 from scripts.hub import slots
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 SIGNER_ENV = "AGENTIHOOKS_NATS_SIGNER"
 FILE_SCHEME = "file:"
@@ -308,14 +308,14 @@ def _record_reads(bucket: str) -> list[str]:
 
 
 def every_record() -> list[str]:
-    """Read and write every record of the swarm's Redis keys, the gate and the login keys included."""
+    """Read and write every record of the swarm's keys, the gate and the login keys included."""
     buckets_held = (record_names.BUCKET, record_names.LOGIN_BUCKET)
     return [subject for bucket in buckets_held for subject in (*_record_reads(bucket), f"$KV.{bucket}.>")]
 
 
 def swarm_record_publish(member: str, master: bool = False, state_admin: bool = False) -> list[str]:
-    """A member's grants on the swarm's Redis keys once they are records: read them all but the login keys, write the
-    ones its Redis user may write, and read and write every one for a state admin."""
+    """A member's grants on the swarm's records: read them all but the login keys, write the ones a member may write,
+    and read and write every one for a state admin."""
     if state_admin:
         return [*every_record(), BELLS]
     patterns = auth.writable_keys(member, master)
@@ -392,7 +392,7 @@ def controller_claims() -> dict:
 
 def hive_join_claims(user: str) -> dict[str, Any]:
     """The hive endpoint's own grant: the hive records and credentials root KV buckets, which it may chunk and purge, and
-    every record of the swarm's Redis keys."""
+    every record of the swarm's keys."""
     base: dict[str, Any] = user_claims()
     return {
         **base,
@@ -511,11 +511,11 @@ def push_all(signer: Signer, jwts: Iterable[str]) -> list[list[str]]:
     return [push(signer, jwt) for jwt in jwts]
 
 
-def revoked(redis: "Redis") -> dict[str, int]:
+def revoked(redis: "StoreClient") -> dict[str, int]:
     return {key: int(value) for key, value in redis.hgetall(REVOKED).items()}
 
 
-def revoke(redis: "Redis", signer: Signer, member_id: str) -> str:
+def revoke(redis: "StoreClient", signer: Signer, member_id: str) -> str:
     """Revoke a member's bus user, for good unless its id is used again, so no later refresh outlives it: a revocation
     ends every credential issued up to its time, and FOR_GOOD is the last second of the year 9999.
 
@@ -533,14 +533,14 @@ def member_users(signer: Signer, member_id: str) -> list[str]:
     return [*found, nkey.derive(listed.pair(signer.account), nkey.USER, member_id).public] if listed else found
 
 
-def _end(redis: "Redis", signer: Signer, users: Iterable[str], since: int) -> None:
+def _end(redis: "StoreClient", signer: Signer, users: Iterable[str], since: int) -> None:
     """Record that every credential of these users signed up to since is over, and push the accounts that say so."""
     for user in users:
         redis.hset(REVOKED, user, since)
     push_accounts(redis, signer)
 
 
-def push_accounts(redis: "Redis", signer: Signer) -> dict[str, list[str]]:
+def push_accounts(redis: "StoreClient", signer: Signer) -> dict[str, list[str]]:
     """Push every account with every revocation and return which servers confirmed each. The caller holds the PUSHING
     lock."""
     signed = [*account_jwts(signer.operator, signer.account, revoked(redis), signer.accounts).values()]
@@ -554,7 +554,7 @@ def push_accounts(redis: "Redis", signer: Signer) -> dict[str, list[str]]:
     return dict(zip(names, push_all(signer, signed)))
 
 
-def push_listed(redis: "Redis", signer: Signer | None) -> str:
+def push_listed(redis: "StoreClient", signer: Signer | None) -> str:
     """Hand the servers every account the signer record lists, for a new one or a server that holds an old one."""
     if signer is None:
         raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
@@ -565,9 +565,9 @@ def push_listed(redis: "Redis", signer: Signer | None) -> str:
     return "\n".join(f"{name}: confirmed by {', '.join(servers)}" for name, servers in confirmed.items())
 
 
-def end_logins(redis: "Redis", signer: Signer | None, member_id: str, until: int) -> str:
-    """End every bus login of a member signed up to until, a unix time, and leave the member, its Redis user and every
-    later login alone. The same time may be sent again, to finish a push some server missed."""
+def end_logins(redis: "StoreClient", signer: Signer | None, member_id: str, until: int) -> str:
+    """End every bus login of a member signed up to until, a unix time, and leave the member and every later login alone.
+    The same time may be sent again, to finish a push some server missed."""
     if signer is None:
         raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
     if until > time.time():
@@ -582,7 +582,7 @@ def end_logins(redis: "Redis", signer: Signer | None, member_id: str, until: int
     return f"ended the NATS logins of {member_id} signed up to {until}"
 
 
-def _confirmed(redis: "Redis", signer: Signer | None, member_id: str) -> str:
+def _confirmed(redis: "StoreClient", signer: Signer | None, member_id: str) -> str:
     if signer is None:
         raise auth.HiveError(f"{SIGNER_ENV} names no signer here")
     done = revoke(redis, signer, member_id)
@@ -590,7 +590,9 @@ def _confirmed(redis: "Redis", signer: Signer | None, member_id: str) -> str:
     return done
 
 
-def retire(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[[], None]) -> tuple[list[str], bool]:
+def retire(
+    redis: "StoreClient", signer: Signer | None, member_id: str, end: Callable[[], None]
+) -> tuple[list[str], bool]:
     """End a member on the bus and then with end(), trying both, and raise unless both are confirmed.
 
     Returns what NATS confirmed and whether end() still found the member; one it never knew raises NoMember."""
@@ -618,12 +620,6 @@ def retire(redis: "Redis", signer: Signer | None, member_id: str, end: Callable[
         problems.append(str(refused))
         found = False
     if problems:
-        left = auth.user_left(redis, member_id)
-        whole = (
-            f"the member {member_id} is revoked{left}"
-            if left
-            else f"the member {member_id} and its Redis user are revoked"
-        )
-        ended = [whole] if found else []
+        ended = [f"the member {member_id} is revoked"] if found else []
         raise auth.HiveError("; ".join([*problems, *ended]))
     return done, found

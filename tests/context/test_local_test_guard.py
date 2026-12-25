@@ -753,3 +753,183 @@ def test_troubleshooting_mode_does_not_open_local_tests(monkeypatch: pytest.Monk
     monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", "true")
     check_local_tests(payload)
     master_coding.close("trouble")
+
+
+CRON_ORDER = (
+    'agentihooks cron add --expr "0 3 * * *" --tz CET --seat master@rig "$(cat <<\'E\'\n'
+    'DOC EMAIL, his words: "Every 6 hours, like the same order, but it\'s going to be again until all of it is done." '
+    "Say what runs: pytest -q; `pytest`, $(pytest) and (pytest).\n"
+    'E\n)" | cut -c1-400; agentihooks cron list 2>/dev/null | python3 -c "\n'
+    "import sys,json\n"
+    "s=sys.stdin.read(); s=s[:s.rfind(']')+1]\n"
+    "for c in json.loads(s):\n"
+    "    if 'EMAIL' in c['payload'][:30]: print(c['id'],c.get('expression'))\""
+)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        CRON_ORDER,
+        "agentihooks cron add \"$(cat <<'E'\nit's one\nE\n)\"",
+        "agentihooks cron add $(cat <<'E'\nrun \"a\"; pytest -q; it's\nE\n)",
+        "git commit -m \"$(cat <<'E'\nDon't run `pytest -q` here; pytest\nE\n)\" && git push",
+        "agentihooks cron add ';' pytest",
+        'agentihooks msg send a "run; pytest -q"',
+        "agentihooks msg send a 'run `pytest -q` $(pytest) now; pytest'",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_the_quoted_text_of_a_message_is_not_a_command(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "pytest -q",
+        "bash -c 'pytest -q'",
+        "env bash -c 'pytest -q'",
+        "env T=1 pytest -q",
+        "T=1 pytest -q",
+        "$VENV/bin/pytest -q",
+        "cat x | pytest -q",
+        "pytest -q | tail -5",
+        "mutmut run | tail -5",
+        "bash <<'E'\npytest -q\nE",
+        'agentihooks cron add "$(pytest -q)"',
+        'agentihooks cron add "$(echo "a b"; pytest -q)"',
+        'agentihooks cron add "$(echo $(pytest -q))"',
+        "python3 -c \"$(cat <<'E'\nimport pytest; pytest.main()\nE\n)\"",
+        'D="$(dirname "$(readlink -f x)")" pytest -q',
+        'D="$(dirname "$(readlink -f x)"\n)" pytest -q',
+        "agentihooks cron add 'one; two'; pytest -q",
+        "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\"; pytest -q",
+        "agentihooks cron add \"$(cat <<'E'\nplain words\nE\n)\" | mutmut run",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_a_real_run_beside_or_behind_quoted_text_stays_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs"):
+        check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c \"$(cat <<'E'\npytest -q\nE\n)\"",
+        'agentihooks cron add "$(cat <<E\nrun `pytest -q` now\nE\n)"',
+        "cat <<E\nit's $(pytest -q)\nE",
+    ],
+)
+@pytest.mark.feature("local-test-guard-quoted-text")
+def test_a_run_a_heredoc_really_starts_is_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs"):
+        check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "eval pytest -q",
+        "eval 'cd /w && pytest -q'",
+        'eval -- "python3 -m pytest"',
+        "bash -c 'eval pytest'",
+        "ls tests | xargs pytest",
+        "git ls-files tests | xargs -r -n 2 -P 8 python3 -m pytest -q",
+        "ls tests | xargs -I {} sh -c 'pytest {}'",
+        "ls tests | sudo xargs --max-args 1 uv run pytest",
+        "R=pytest; $R -q",
+        "export R='python3 -m pytest' && ${R} tests",
+        "PY=~/.venv/bin/python\n$PY -m pytest",
+        'V=/w/.venv; PY="$V/bin/python"; "$PY" -m pytest',
+        "M=pytest; python3 -m $M",
+        'C="cd /w && pytest -q"; bash -c "$C"',
+        'C=\'pytest -k "not slow"\'; eval "$C"',
+        "bash -c 'R=pytest; $R -q'",
+        "R=ruff; $R check .; R=pytest; $R -q",
+        "echo 'pytest -q' | bash",
+        "cd /w && echo pytest -q | sudo bash -s 2>&1 | tail -5",
+        "printf 'cd /w\\npytest -q\\n' | sh > out.log",
+        "printf '%s -q\\n' pytest | bash",
+        "bash -lc \"echo 'pytest -q' | sh\"",
+        "X=\"$(echo 'pytest -q' | bash)\"",
+        "coverage run -m pytest -q",
+        "coverage run --branch --source hooks -pm pytest",
+        "uv run coverage run --module unittest discover",
+        "/w/.venv/bin/coverage run tests/test_a.py",
+        "python3 -m coverage run tests/test_a.py",
+        "python3 -u -m coverage run tests/test_a.py",
+        "echo 'pytest -q' | tee run.sh | bash",
+        "python3 \\\n  -m pytest -q",
+        "python3 \\\n-m pytest -q",
+        "pyt\\\nest -q",
+        "npm \\\n  test",
+        "bash -c 'python3 \\\n  -m pytest'",
+        "# a note\\\npython3 \\\n  -m pytest",
+    ],
+)
+@pytest.mark.feature("local-test-guard-hidden-forms")
+def test_a_run_behind_a_hidden_form_is_blocked(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    with pytest.raises(BlockAction, match="run Proofs"):
+        check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        'eval "$(agentihooks accounts env)"',
+        "eval \"$(ssh-agent -s | sed 's/^echo/#echo/')\"",
+        "eval 'grep -rn pytest docs'",
+        "ls tests | xargs cat",
+        "ls tests | xargs grep -l pytest",
+        "ls -t runs \\\n  | head -1 | xargs cat",
+        'cut -f1 keys | xargs -r redis-cli -u "$URL" MGET \\\n  | wc -l',
+        "xargs -r -n 2 -P 8 bash -c 'fetch \"$@\"' fetch < jobs.txt",
+        "git ls-files -z tests | xargs -0 -I {} git add {}",
+        "V=~/dev/tcc-ecosystem/.venv/bin; $V/ruff check . && $V/python -m scripts.ci_prepush",
+        'PY="$(dirname "$(readlink -f x)")/python"; "$PY" -c \'print(1)\'',
+        "R=pytest; grep -rn $R docs",
+        "R=pytest; R=ruff; $R check .",
+        "git commit -m 'set R=pytest; run it'; $R --version",
+        "# R=pytest\n$R --version",
+        "R=pytest; R=$(which ruff); $R check .",
+        "M='run; pytest -q'; agentihooks msg send a \"$M\"; agentihooks msg send a $M",
+        "T=tests/test_a.py; git show dev:$T | head -5",
+        "awk -v R=pytest '{ print $R }' notes.txt",
+        "curl -fsSL https://example.com/install.sh | sh",
+        "echo pytest | tee notes.txt",
+        "echo 'pytest -q'; bash build.sh",
+        "echo 'pytest -q' | bash build.sh",
+        "echo 'grep -c pytest notes.txt' | bash",
+        "printf 'echo %s\\n' pytest | bash",
+        'C="echo \'a; pytest\'"; bash -c "$C"',
+        "agentihooks msg send a \"try: echo 'pytest -q' | bash; eval pytest\"",
+        "agentihooks msg send a \"$(cat <<'E'\nIt's red: R=pytest; $R -q | xargs pytest; echo pytest | sh \\\nE\n)\"",
+        "python3 -m coverage combine --keep \\\n  a.data b.data",
+        "coverage report --include 'tests/*'",
+        "coverage run --source tests -m scripts.report pytest",
+        "coverage run filter.py tests/test_a.py",
+        "gh workflow run proofs.yml --ref b \\\n  -f proof=tests \\\n  -f tests='tests/test_a.py tests/test_b.py'",
+        "git log \\\n  --grep pytest",
+        "cat > notes.md <<'E'\nrun it with \\\nE\ngrep pytest notes.md",
+    ],
+)
+@pytest.mark.feature("local-test-guard-hidden-forms")
+def test_a_command_that_looks_like_a_hidden_run_passes(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context.local_test_guard import check_local_tests
+
+    monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", raising=False)
+    check_local_tests({"tool_name": "Bash", "tool_input": {"command": command}})

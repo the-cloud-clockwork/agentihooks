@@ -50,6 +50,7 @@ MARK_LIFE_S = 60
 CLOCK_S = 60.0
 JUMP_S = 1.0
 STEP = "AgentiHooks-Step"
+STEPS_KEPT = 16
 WRITTEN = "AgentiHooks-Written"
 LAST = "Nats-Expected-Last-Subject-Sequence"
 LAST_OF = "Nats-Expected-Last-Subject-Sequence-Subject"
@@ -65,10 +66,12 @@ Message = tuple[str, bytes, dict[str, str]]
 
 @dataclass(frozen=True)
 class Record:
-    """value is None when no record is held; revision is then what a write must still find there."""
+    """value is None when no record is held; revision is then what a write must still find there. steps names the last
+    steps that wrote it, the newest first."""
 
     value: bytes | None
     revision: int
+    steps: tuple[str, ...] = field(default=(), compare=False)
 
 
 class TooLarge(ValueError):
@@ -154,12 +157,18 @@ class Step:
             self.writes[key] = Write(None, DROPPED_LIFE_S)
 
 
+def _steps(found: Any) -> tuple[str, ...]:
+    headers: dict[str, str] = found.headers or {}
+    return tuple(headers.get(STEP, "").split())
+
+
 def _record(found: Any) -> Record:
     if found is None:
         return Record(None, 0)
     headers: dict[str, str] = found.headers or {}
     dropped = headers.get(OPERATION)
-    return Record(None if dropped else nats_payload.expanded(found.data or b""), int(found.seq))
+    value = None if dropped else nats_payload.expanded(found.data or b"")
+    return Record(value, int(found.seq), _steps(found))
 
 
 def boot_s() -> float:
@@ -526,7 +535,7 @@ class Records:
         of them holds everything it names."""
         if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
-        name, rest = secrets.token_hex(16), {**step.unchecked, **step.writes}
+        name, rest = secrets.token_hex(8), {**step.unchecked, **step.writes}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
@@ -576,7 +585,8 @@ class Records:
         limit = self._bus._nc.max_payload - nats_payload.KV_HEADER_BUDGET
         headers = {**write.notes}
         if key in step.writes:
-            headers |= {STEP: name, LAST: str(step.read[key].revision)}
+            before = step.read[key]
+            headers |= {STEP: " ".join((name, *before.steps)[:STEPS_KEPT]), LAST: str(before.revision)}
         if write.life_s:
             headers[LIFE] = f"{write.life_s}s"
         if write.value is None:
@@ -606,9 +616,9 @@ class Records:
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
-        """A lost answer is settled by reading the written records back: any of them names the step that wrote it, also
-        when another step replaced the others. So is a refusal, which may be one of another thread that came while the
-        answer was lost."""
+        """A lost answer is settled by reading the written records back: any of them names the last STEPS_KEPT steps that
+        wrote it, so also one that others replaced since. So is a refusal, which may be one of another thread that came
+        while the answer was lost."""
         try:
             yield
         except APIError as error:
@@ -621,7 +631,7 @@ class Records:
 
     def _holds(self, step: Step, name: str) -> bool:
         found: list[nats_batch.Last | None] = self._run(self._last_all([*step.writes]))[0]
-        return any(last is not None and last.headers.get(STEP) == name for last in found)
+        return any(last is not None and name in _steps(last) for last in found)
 
     def _holds_after_all(self, step: Step, name: str) -> bool:
         """Whether step is stored once the server took every message sent before now, the last of step's too: it takes

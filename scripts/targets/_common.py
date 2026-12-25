@@ -428,8 +428,15 @@ def identity_preamble(profile_chain: list[str]) -> str:
     )
 
 
+def _around_managed(text: str, managed_header: str, managed_footer: str) -> tuple[str, str] | None:
+    """The operator's text above and below the managed region, or None when no footer follows the header."""
+    above, _, managed = text.partition(managed_header)
+    _, closed, below = managed.partition(managed_footer)
+    return (above, below.removeprefix("\n")) if closed else None
+
+
 def strip_persona(dst: Path, managed_header: str, managed_footer: str) -> None:
-    """Remove the managed region from *dst*, keeping any operator tail.
+    """Remove the managed region from *dst*, keeping the operator's text above and below it.
 
     A file that is entirely ours is deleted; a non-managed file is left alone
     (it is the operator's, whatever its name).
@@ -444,7 +451,8 @@ def strip_persona(dst: Path, managed_header: str, managed_footer: str) -> None:
     if managed_header not in text:
         _i._cprint(f"  [--] {dst.name} is not agentihooks-managed — left in place")
         return
-    if managed_footer not in text:
+    around = _around_managed(text, managed_header, managed_footer)
+    if around is None:
         backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
         shutil.move(str(dst), str(backup))
         _i._cprint(
@@ -452,10 +460,11 @@ def strip_persona(dst: Path, managed_header: str, managed_footer: str) -> None:
             f"cannot separate operator content; whole file preserved at {backup.name}"
         )
         return
-    tail = text.split(managed_footer, 1)[1]
-    if tail.strip():
-        _atomic_write(dst, tail.lstrip("\n"))
-        _i._cprint(f"  [RM] Removed managed region from {dst} (operator tail kept)")
+    above, below = around
+    kept = above + below if above else below.lstrip("\n")
+    if kept.strip():
+        _atomic_write(dst, kept)
+        _i._cprint(f"  [RM] Removed managed region from {dst} (operator text kept)")
     else:
         dst.unlink()
         _i._cprint(f"  [RM] Removed {dst}")
@@ -552,7 +561,7 @@ def build_persona(
 
 
 def write_persona(dst: Path, managed_text: str, managed_header: str, managed_footer: str) -> str:
-    """Write *managed_text* to *dst*, preserving an operator-appended tail.
+    """Write *managed_text* to *dst*, preserving the operator's text above and below the managed region.
 
     Returns the full text written. A pre-existing unmanaged file, or a managed
     one predating the footer marker, is backed up once before being replaced.
@@ -560,12 +569,13 @@ def write_persona(dst: Path, managed_text: str, managed_header: str, managed_foo
     _i = _install_module()
     dst.parent.mkdir(parents=True, exist_ok=True)
 
-    operator_tail = ""
+    above = below = ""
     if dst.exists():
         existing = dst.read_text()
         if managed_header in existing:
-            if managed_footer in existing:
-                operator_tail = existing.split(managed_footer, 1)[1].removeprefix("\n")
+            around = _around_managed(existing, managed_header, managed_footer)
+            if around is not None:
+                above, below = around
             else:
                 backup = dst.with_suffix(f"{dst.suffix}.bak.{datetime.now(timezone.utc):%Y%m%d%H%M%S}")
                 shutil.copy2(dst, backup)
@@ -575,6 +585,6 @@ def write_persona(dst: Path, managed_text: str, managed_header: str, managed_foo
             shutil.copy2(dst, backup)
             _i._cprint(f"  [!!] Pre-existing {dst.name} backed up → {backup}")
 
-    text = managed_text + operator_tail
+    text = above + managed_text + below
     _atomic_write(dst, text)
     return text

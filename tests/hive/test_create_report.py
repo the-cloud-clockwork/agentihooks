@@ -35,7 +35,7 @@ create.STEPS = tuple((f"step {n}", stub(n)) for n in range(3))
 create._placing = lambda tools: None
 create._signer_path = lambda environ: ""
 create._start = lambda tools, options: {"name": "hive-jk92"}
-create.create(create.Tools(None, None, {}, "root", "redis://"), create.Options(dry_run=True))
+create.create(create.Tools(None, None, {}, "root"), create.Options(dry_run=True))
 """
 
 
@@ -105,4 +105,4 @@ def test_the_report_reads_the_wall_clock_by_default(capsys: pytest.CaptureFixtur
 
 
 def test_tools_report_by_default() -> None:
-    assert create.Tools(mock.Mock(), mock.Mock(), {}, "root", "redis://").out is create.report
+    assert create.Tools(mock.Mock(), mock.Mock(), {}, "root").out is create.report

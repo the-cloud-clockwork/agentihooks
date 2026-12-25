@@ -93,7 +93,7 @@ def test_a_master_takes_a_login_only_its_stored_copy_holds(monkeypatch, rendered
     copy = {"grant": json.dumps(GRANT), "account": json.dumps(TWO), "epoch": "4"}
     bao = Bao(monkeypatch, {"agentihooks/master-claude-login-2": copy})
     _stored(1, {"emailAddress": "one@example.com"})
-    _room(monkeypatch, oneatexample_com=10.0, twoatexample_com=80.0)
+    login.keep_current({"slot": 2, "account": "twoatexample_com"})
     store = FileSettings(tmp_path / "routing-settings.json")
     monkeypatch.setattr(login, "routing_store", lambda environ: store)
     environ = {
@@ -113,17 +113,15 @@ def _environ(rendered, name="master@doctor-1"):
     return {"AGENTIHOOKS_AGENT_NAME": name, "CLAUDE_CONFIG_DIR": str(rendered), "AH_CC_TOKEN_w": "x"}
 
 
-def test_two_logins_are_ranked_by_room_and_one_is_never_ranked(monkeypatch, rendered, tmp_path):
+def test_a_first_master_takes_the_lowest_slot_whatever_the_room(monkeypatch, rendered, tmp_path):
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     _stored(1, {"emailAddress": "one@example.com"})
-    monkeypatch.setattr(master_logins, "left", lambda account, now: pytest.fail("one login needs no ranking"))
-    assert login.prepare(_environ(rendered, "master@rig-1"), tmp_path)[0] == login.home(1)
     _stored(2, TWO)
     _room(monkeypatch, oneatexample_com=10.0, twoatexample_com=80.0)
-    assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(2)
+    assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(1)
 
 
-def test_equal_room_prefers_the_active_slot(monkeypatch, rendered, tmp_path):
+def test_a_first_master_prefers_the_active_slot(monkeypatch, rendered, tmp_path):
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     _stored(1, {"emailAddress": "one@example.com"})
     _stored(2, TWO)
@@ -150,7 +148,6 @@ def test_a_login_past_the_master_limit_yields_to_the_next_in_order(monkeypatch, 
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     _stored(1, {"emailAddress": "one@example.com"})
     _stored(2, TWO)
-    _room(monkeypatch, oneatexample_com=80.0, twoatexample_com=10.0)
     _week(monkeypatch, oneatexample_com=spent, twoatexample_com=25.0)
     monkeypatch.setenv(login.ORDER_ENV, "oneatexample_com,twoatexample_com")
     assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(2)
@@ -160,7 +157,6 @@ def test_the_operator_order_holds_while_both_logins_are_under_the_master_limit(m
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     _stored(1, {"emailAddress": "one@example.com"})
     _stored(2, TWO)
-    _room(monkeypatch, oneatexample_com=10.0, twoatexample_com=80.0)
     _week(monkeypatch, oneatexample_com=70.0, twoatexample_com=20.0)
     monkeypatch.setenv(login.ORDER_ENV, "oneatexample_com,twoatexample_com")
     assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(1)
@@ -172,7 +168,6 @@ def test_the_primary_past_the_master_limit_and_its_reserve_yields_to_the_next_or
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     _stored(1, {"emailAddress": "one@example.com"})
     _stored(2, TWO)
-    _room(monkeypatch, oneatexample_com=1.0, twoatexample_com=4.0)
     _week(monkeypatch, oneatexample_com=99.0, twoatexample_com=96.0)
     monkeypatch.setenv(login.ORDER_ENV, "oneatexample_com,twoatexample_com")
     assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(2)
@@ -183,7 +178,6 @@ def test_a_held_first_login_passes_to_the_next_ordered_login_under_the_master_li
     _stored(1, {"emailAddress": "one@example.com"})
     _stored(2, TWO)
     _stored(3, {"emailAddress": "three@example.com"})
-    _room(monkeypatch, oneatexample_com=50.0, twoatexample_com=90.0, threeatexample_com=10.0)
     _week(monkeypatch, oneatexample_com=20.0, twoatexample_com=99.0, threeatexample_com=30.0)
     monkeypatch.setenv(login.ORDER_ENV, "oneatexample_com,twoatexample_com,threeatexample_com")
     environ = _environ(rendered)
@@ -191,13 +185,13 @@ def test_a_held_first_login_passes_to_the_next_ordered_login_under_the_master_li
     assert login.prepare(environ, tmp_path)[0] == login.home(3)
 
 
-def test_no_operator_order_ranks_by_room_alone(monkeypatch, rendered, tmp_path):
+def test_no_operator_order_starts_at_the_lowest_slot(monkeypatch, rendered, tmp_path):
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
     monkeypatch.delenv(login.ORDER_ENV, raising=False)
     _stored(1, {"emailAddress": "XXXX"})
     _stored(2, TWO)
     _room(monkeypatch, xxxx=10.0, twoatexample_com=80.0)
-    assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(2)
+    assert login.prepare(_environ(rendered), tmp_path)[0] == login.home(1)
 
 
 def test_a_held_first_choice_stays_first_in_the_operator_order(monkeypatch, rendered, tmp_path):
@@ -343,13 +337,14 @@ def test_room_reads_the_newest_snapshot_and_drops_a_window_that_reset(monkeypatc
     cache = [(100.0, _probe("two", (10.5, 900), (20.5, 900))), (500.0, _probe("other", (90, 900), (90, 900)))]
     _readings(monkeypatch, cache, (200.0, _limits((30.5, 900), (40.5, 300))))
     assert master_logins.usage("two", 300.0) == (30.5, 0.0, 200.0)
-    assert master_logins.left("two", 300.0) == 69.5
+    assert master_logins.left("two", 300.0) == 100.0
 
 
-def test_week_left_uses_the_week_independently_of_the_five_hour_window(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("master-login-current-slot")
+def test_room_reads_the_week_and_never_the_five_hour_window(monkeypatch: pytest.MonkeyPatch) -> None:
     _readings(monkeypatch, [(100.0, _probe("two", (95.0, 900), (80.0, 900)))], None)
-    assert master_logins.week_left("two", 300.0) == 20.0
-    assert master_logins.week_left("two", 900.0) == 100.0
+    assert master_logins.left("two", 300.0) == 20.0
+    assert master_logins.left("two", 900.0) == 100.0
 
 
 def test_room_reads_the_cache_when_it_is_newer(monkeypatch):

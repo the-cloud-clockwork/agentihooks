@@ -150,22 +150,22 @@ login.
 |---|---|
 | Front doors | Every swarm in the swarm Redis whose state is not `stopped`, and in it every agent in lane `master`, state `working`, harness `claude`, whose name is a live agent session and whose seat is `master@<slug>` or empty (a master that predates seats) |
 | Each front door's route | The holders recorded in each stored login slot's `owner.json`. A front door named there runs on that slot's login; one named in no slot runs on a quota token, shown with the agent's routed account |
-| Stored logins and their order | Every stored login slot, ranked by `AGENTIHOOKS_MASTER_LOGIN_ORDER` (comma separated account names, earliest first), then by most room left, then by slot number. This is the order a front door launch tries them |
-| Room left on a login | 100 minus the larger of its five hour and week usage, from its sessions' quota snapshots and the router cache |
+| Stored logins and their order | Every stored login slot from the hive's current one on, by slot number and round, a login with a spent week after those with room and one that failed its check last. This is the order a front door launch tries them |
+| Room left on a login | 100 minus its week usage, from its sessions' quota snapshots and the router cache |
 
 It never reads a credential file or prints an email address: accounts appear in
-their slug form, such as `oneatexample_com`. A login with 10 percent room or less
-counts as spent, the same drain rule `agentihooks balance` uses.
+their slug form, such as `oneatexample_com`. A login with 2 percent of its
+week left or less counts as spent, the line at which a master leaves it.
 
 ### When it fails
 
 | Rule | Failure line |
 |---|---|
 | A front door runs on a quota token while any stored login has room | `FAIL: <slug> front door <agent> runs on a quota token while the stored login <first login with room> has room` |
-| Front doors sit on two or more different logins while the first login in order has room | `FAIL: front doors sit on different logins, <a> and <b>, while the preferred login <first login> has room` |
+| Front doors sit on two or more different logins and each of those logins has room | `FAIL: front doors sit on different logins, <a> and <b>, while the preferred login <first login with room> has room` |
 
 A token front door passes when every stored login is spent, and front doors may
-spread across logins once the first login in order is spent. With no stored
+spread across logins while one of the logins they use is spent. With no stored
 login at all, a token front door passes. Pool masters (`master-2@<slug>` and up),
 Codex masters, idle or stopped masters, and masters of stopped swarms are never
 judged.

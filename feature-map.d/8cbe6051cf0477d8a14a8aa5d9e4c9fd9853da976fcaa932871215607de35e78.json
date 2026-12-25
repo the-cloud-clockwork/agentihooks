@@ -2,7 +2,7 @@
   "id": "progress-email-state-in-store",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mail-state-in-store",
-  "behaviour": "The settings, last send time and send lock of the operator's progress email are one record per repository in the swarm store. A computer with no email folder gives the same due answer, raises the same single late alarm and keeps the same email cron as the computer that has it. The send lock is granted to one computer, only while the email is due, a sender renews it right before the send and is refused once another took it over, and a send recorded on one computer ends the due time on all. The values of the old folder come over once, at the first command on the computer that holds it, and the recipient's address is printed only when asked for.",
+  "behaviour": "The settings, last send time and send lock of the operator's progress email are one record per repository in the swarm store. A computer with no email folder gives the same due answer, raises the same single late alarm and keeps the same email cron as the computer that has it. The send lock is granted to one computer, only while the email is due, a sender renews it right before the send and is refused once another took it over, and a send recorded on one computer ends the due time on all. The values of the old folder come over once, at the first command on the computer that holds it, and the recipient's address is printed only when asked for. A fresh session check, progress-email-shared-record, plays both computers with the loaded skill and the installed command.",
   "seam": "agentihooks progress-email read|due|lock|renew|unlock|settings|sent <repo>, scripts.swarm.seat_crons.serve and scripts.swarm.seat_crons.ensure, each with the home of another computer over one swarm store",
   "tests": [
     "tests/swarm/test_progress_email.py::test_a_second_computer_with_no_folder_gives_the_same_due_answer",
@@ -15,6 +15,9 @@
     "tests/swarm/test_progress_email.py::test_the_folder_comes_over_once",
     "tests/swarm/test_progress_email.py::test_a_computer_that_asks_first_leaves_the_folder_to_come_over",
     "tests/swarm/test_progress_email.py::test_a_first_setup_needs_no_folder_and_its_first_email_is_due_at_once",
-    "tests/swarm/test_progress_email.py::test_the_address_is_shown_only_when_asked_for"
+    "tests/swarm/test_progress_email.py::test_the_address_is_shown_only_when_asked_for",
+    "tests/swarm/test_progress_email_store_check.py::test_the_check_passes_only_when_the_skill_keeps_its_state_in_the_record",
+    "tests/swarm/test_progress_email_store_check.py::test_the_check_fails_once_the_command_keeps_one_computer_apart_or_shows_the_address",
+    "tests/swarm/test_progress_email_store_check.py::test_the_check_fails_without_a_bundle"
   ]
 }

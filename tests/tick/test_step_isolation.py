@@ -133,9 +133,7 @@ SLOW_STEPS = frozenset(
     {
         "lost runner",
         "time left",
-        "release alert",
         "promotion refresh",
-        "fleet red notice",
         "night watch",
         "master alarm",
         "master stall",

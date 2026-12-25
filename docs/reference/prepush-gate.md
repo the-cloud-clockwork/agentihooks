@@ -204,6 +204,13 @@ lint of the full gate red, not a `Dev push` run.
 | `removed feature needs a retired record: [...]` | Add a record under `retired`, or bring the entry back. |
 | `retired record removed: [...]` | Bring the record back. |
 
+## Frozen gate warning
+
+When the push gives a file listed in `tests/registry/FROZEN_GATES.json` content that the registry on `origin/main` does
+not accept, the gate warns and names the file, because the promotion to `main` refuses it and the branch tests do not show
+it. It never refuses the push. Put the content back, or announce its blob on `main` first. A checkout without
+`origin/main` is not judged.
+
 ## Deleted skills stage
 
 When the push deletes or renames a `SKILL.md` in a `skills` folder under `profiles/`, the gate runs a `deleted skills`
@@ -457,6 +464,45 @@ without `scripts/module_groups.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
+
+## Fresh session checks notice
+
+A check registered in `scripts/swarm/fresh_proof.py` runs in `tests/swarm/test_fresh_proof.py` with all the others, and
+that test needs a stand-in for whatever a new check reads. No test runs on this machine, so whoever changes a check runs
+that test on the branch before landing:
+
+```bash
+gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests=tests/swarm/test_fresh_proof.py
+```
+
+A check with `--landing`, as `agentihooks swarm <id> land` runs it, asks GitHub for that run when the landing changes the
+register, `scripts/swarm/fresh_checks.py`, a `scripts/swarm/*_check.py` module or a file under `scripts/feature_checks`.
+Any other landing asks nothing. It reads the last 30 `proofs.yml` runs of the branch and takes the test paths of a run
+from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts when this clone holds its commit, it ran
+the whole file, named itself or by its folder, and the commit makes the same change to those files as `HEAD`. The change
+is compared without the lines around it, so a rebase on a `dev` that registered another check keeps the proof.
+
+Without a green run the landing prints one warning with the command:
+
+| Opening words | Action |
+|---|---|
+| `no green run of <test> on the branch` | Push the branch and run the command. |
+| `no green run of <test> yet; <link> has not ended` | Land when that run is green. |
+| `red run <link> of <test>` | Repair the check or its stand-in, push and run the command again. |
+| `stale run <link> of <test>: it held another change to the checks` | Push the branch and run the command again. |
+| `GitHub did not answer whether <test> ran green: <reason>` | Check `gh auth status` and the network. |
+
+It is no hold: it never refuses the landing. Each landing it would have refused adds one row to the gate log of the swarm
+on the machine it ran on, `~/.agentihooks/swarm/<id>/gates/log.jsonl`, with the branch, the head and the reason:
+
+```bash
+grep '"gate": "fresh-checks"' ~/.agentihooks/swarm/<id>/gates/log.jsonl
+```
+
+`tool` is `landing` for a check with `--landing`. A landing that starts again because `dev` moved adds a row for each head
+it checked, so count the heads that are on `dev`. A check without `--landing` asks nothing: it prints the command and
+writes the head to `ci_prepush.owed` beside the stamp, so `land` runs the check again. A typed `git push origin HEAD:dev`
+of such a head goes too and adds a row with the tool `typed push`.
 
 ## Troubleshooting
 

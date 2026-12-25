@@ -88,6 +88,35 @@ def test_a_run_without_a_cpu_path_writes_no_cpu_file(tmp_path: Path) -> None:
     assert list(tmp_path.glob("*.json")) == []
 
 
+@pytest.mark.feature("measured-test-time-bound")
+@pytest.mark.parametrize("workers", ["0", "2"])
+@pytest.mark.parametrize("option", [[], ["--timeout=60"]])
+def test_each_record_carries_the_limit_the_test_ran_under(tmp_path: Path, workers: str, option: list[str]) -> None:
+    (tmp_path / "test_sample.py").write_text(
+        "import pytest\n"
+        "def test_plain(): pass\n"
+        "@pytest.mark.timeout(180)\n"
+        "def test_own(): pass\n"
+        "@pytest.mark.timeout(timeout=90)\n"
+        "def test_named(): pass\n"
+    )
+    plugins = ["-p", "tests.cpu_record", "-p", "no:cacheprovider"]
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", *plugins, *option, "-n", workers, "--cpu-path", "cpu.json", "."],
+        cwd=tmp_path,
+        env=_env(),
+        capture_output=True,
+        text=True,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    rows = [json.loads(line) for line in (tmp_path / "cpu.jsonl").read_text().splitlines()]
+    assert {row["nodeid"].split("::")[1]: row["limit"] for row in rows} == {
+        "test_plain": 60 if option else None,
+        "test_own": 180,
+        "test_named": 90,
+    }
+
+
 @pytest.mark.feature("queue-leg-live-evidence")
 @pytest.mark.parametrize("workers", ["0", "2"])
 def test_completed_duration_and_cpu_records_survive_a_killed_session(tmp_path: Path, workers: str) -> None:

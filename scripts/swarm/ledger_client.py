@@ -102,7 +102,19 @@ def _offline_write(ledger: Any, slug: str, ops: list[dict[str, Any]], service: b
     try:
         return _queued(ops, ledger.queue(slug, _guarded(slug, ops), service))
     except SystemExit as exc:
+        if not isinstance(exc.code, str):
+            raise
         raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc
+
+
+def _failure(slug: str, stop: SystemExit) -> SwarmError:
+    """The ledger error that the exit text of a ledger call stands for. An exit without a text is a stop order, never
+    the ledger's answer, and is raised again untouched."""
+    if not isinstance(stop.code, str):
+        raise stop
+    refused = stop.code.startswith("server refused: 4")
+    error = LedgerRefused if refused else LedgerUnreachable if stop.code.startswith(UNREACHABLE) else SwarmError
+    return error(f"ledger {slug}: {stop.code}")
 
 
 def _accepted(slug, state):
@@ -116,6 +128,13 @@ def _ledger():
     import ledger
 
     return ledger
+
+
+def ledger_missing(exc: BaseException) -> bool:
+    """Whether the error says that the ledger does not exist, and not that the server refused or did not answer."""
+    if not isinstance(exc, urllib.error.HTTPError):
+        return isinstance(exc, LedgerGone)
+    return exc.code == 404 and "ledger_missing" in _ledger().refusal_text(exc)
 
 
 def _refusal_detail(slug: str, state: dict[str, Any]) -> str:
@@ -177,13 +196,12 @@ class LedgerClient:
         except SystemExit as exc:
             from scripts.tick import view
 
+            error = _failure(slug, exc)
             view.stopped(exc.__context__)
-            refused = str(exc).startswith("server refused: 4")
-            unreachable = str(exc).startswith(UNREACHABLE)
+            unreachable = isinstance(error, LedgerUnreachable)
             if unreachable and held_offline and ops:
                 return _offline_write(ledger, slug, ops, service)
-            error = LedgerRefused if refused else LedgerUnreachable if unreachable else SwarmError
-            raise error(f"ledger {slug}: {exc}") from exc
+            raise error from exc
         if state.get("rejected"):
             raise LedgerRefused(f"ledger {slug} refused: {_refusal_detail(slug, state)}")
         if ops:
@@ -385,6 +403,10 @@ class LedgerClient:
     def ack_events(self, slug: str, revision: int) -> None:
         self._call(slug, [_op("events_ack", "swarm", rev=revision)])
 
+    def cross_message(self, slug: str, task_id: str, by: str, message: str) -> None:
+        op = _op("cross_message", by, item=f"tasks/{task_id}", message=message)
+        self._call(slug, [{**op, "id": f"cross-{message}"}])
+
     def set_phase(self, slug, phase_id, done, status):
         self._call(slug, [_op("set", "swarm", path=f"phases/{phase_id}/done", value=done, status=status)])
 
@@ -514,7 +536,8 @@ class LedgerClient:
         try:
             return ledger.client(slug).request(slug, "lifecycle/actions", payload)["data"]
         except urllib.error.HTTPError as exc:
-            error = LedgerRefused if 400 <= exc.code < 500 else SwarmError
+            refused = LedgerGone if ledger_missing(exc) else LedgerRefused
+            error = refused if 400 <= exc.code < 500 else SwarmError
             raise error(f"ledger {slug}: server refused: {exc.code} {ledger.refusal_text(exc)}") from exc
         except OSError as exc:
             raise LedgerUnreachable(f"ledger {slug}: {exc}") from exc

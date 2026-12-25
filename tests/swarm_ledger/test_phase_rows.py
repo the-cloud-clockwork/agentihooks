@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -9,7 +10,9 @@ from tests.swarm_ledger.ledger_page import (
     serve_modules,
     shell_html,
 )
+from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
+browser = chromium_browser
 ROOT = Path(__file__).resolve().parents[2]
 CASES = json.loads((ROOT / "tests" / "fixtures" / "phase_lifecycle.json").read_text())
 URL = "http://ledger.test/phase-rows"
@@ -42,18 +45,6 @@ def test_the_served_status_carries_the_same_lifecycle_and_label_as_the_fixture()
     assert served_answers() == [[c["state"], c["label"]] for c in CASES]
 
 
-@pytest.fixture(scope="module")
-def browser():
-    sync_api = pytest.importorskip("playwright.sync_api")
-    with sync_api.sync_playwright() as pw:
-        try:
-            chromium = pw.chromium.launch()
-        except Exception as exc:
-            pytest.skip(f"no chromium: {exc}")
-        yield chromium
-        chromium.close()
-
-
 @pytest.fixture
 def context(browser):
     context = browser.new_context(viewport={"width": 1600, "height": 900})
@@ -81,6 +72,42 @@ def test_each_phase_row_shows_its_lifecycle_and_a_waiting_phase_names_its_blocke
     page.goto(URL)
     loaded(page)
     assert rows(page) == [["Building", "first"], ["Building", "second"], ["Waits for phase Inbox, Seats", "third"]]
+
+
+@pytest.mark.feature("ledger-control-says-state-once")
+@pytest.mark.browser
+def test_a_phase_row_never_repeats_its_box_or_its_scope_toggle_in_words(browser: Any) -> None:
+    phases = [
+        {"id": "p1", "title": "Inbox", "description": "first", "done": True},
+        {"id": "p2", "title": "Seats", "description": "second", "out_of_scope": True},
+        {"id": "p3", "title": "Release", "description": "third", "done": True, "out_of_scope": True},
+        {"id": "p4", "title": "Notes", "description": "fourth"},
+    ]
+    context = browser.new_context(viewport={"width": 1600, "height": 900})
+    html = shell_html()
+    context.route(
+        "**/*",
+        lambda route: route.fulfill(body=html, content_type="text/html") if route.request.url == URL else route.abort(),
+    )
+    serve_modules(context, ledger_state({**DOC, "phases": phases, "tasks": []}))
+    page = context.new_page()
+    page.goto(URL)
+    loaded(page)
+    page.locator("#item-phases-p4 .phase-state").wait_for(state="attached")
+    assert page.locator("#item-phases-p1 input[type=checkbox]").is_checked()
+    assert page.locator("#item-phases-p1 .phase-state").count() == 0
+    assert page.locator("#item-phases-p2 .scope").get_attribute("aria-pressed") == "true"
+    assert page.locator("#item-phases-p2 .phase-state").count() == 0
+    assert page.locator("#item-phases-p3 .scope").count() == 0
+    assert page.locator("#item-phases-p3 .phase-state").text_content() == "Out of scope"
+    assert page.locator("#item-phases-p4 .phase-state").text_content() == "Building"
+    page.locator("#item-phases-p4 input[type=checkbox]").check()
+    page.locator("#item-phases-p4.done").wait_for(state="attached")
+    assert page.locator("#item-phases-p4 .phase-state").count() == 0
+    page.locator("#item-phases-p1 input[type=checkbox]").uncheck()
+    page.locator("#item-phases-p1:not(.done)").wait_for(state="attached")
+    assert page.locator("#item-phases-p1 .phase-state").count() == 0
+    context.close()
 
 
 @pytest.mark.browser

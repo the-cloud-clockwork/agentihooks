@@ -96,6 +96,9 @@ if [[ "$proof" != profiles ]]; then
     docker run --rm --network none --read-only --tmpfs /home/worker:uid=10001,gid=10001 \
         "$image" python -c 'from pathlib import Path; import os; assert os.getuid()==10001; assert not os.access("/opt/agentihooks/templates", os.W_OK); assert not [p for p in Path("/opt/venv").rglob("*") if not p.is_symlink() and p.lstat().st_mode & 0o222]; import hooks, scripts.swarm_v2.runtime; print("private home and local runtime imports passed")' \
         > "$output/compatibility.log"
+    docker run --rm --network none --read-only --tmpfs /home/worker:uid=10001,gid=10001 \
+        "$image" python -c 'from scripts.feature_checks.hive_image_claude import named; assert named(), "the image ships a claude without the Opus 5.6 name"; print("the shipped claude knows Opus 5.6")' \
+        > "$output/claude-model-name.log"
     docker run --rm --network none --read-only --tmpfs /home/worker:uid=10001,gid=10001 --tmpfs /tmp \
         -v "$context/tests/contracts/swarm_v2/fixtures/checkpoint/current.json:/checkpoint.json:ro" \
         "$image" python -c 'import json; from pathlib import Path; from scripts.swarm_v2.contracts import load; load()["validators"]["checkpoint"].validate(json.loads(Path("/checkpoint.json").read_text())); print("installed checkpoint contract accepted")' \

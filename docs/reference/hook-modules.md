@@ -64,6 +64,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix at session start, or in up to three later tries of the same session when the store did not answer | None seen. Proof: one receipt with its session id | unknown |
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
+| `hooks/context/hidden_commands.py` | Support of `local_test_guard` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | None seen. Proof: one join report in the swarm record | unknown |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
@@ -160,7 +161,7 @@ stay because they serve a condition that works.
 | `order_limit` | Refuses a new builder while a timed order or a held task has nobody on it | 1 live refusal on the workstation, on 23 December | works |
 | `prompt_guard` | Refuses a command that would stop on a prompt nobody answers | 117 live refusals, last on 24 December | works |
 | `push_stop` | Refuses the stop after a push with no recorded progress | 469 live refusals, last on 24 December | works |
-| `quiet_claim` | Refuses a tool call of a claim marked quiet | None seen. Proof: one refused call of a quiet claim | unknown |
+| `quiet_claim` | Records a tool call of a claim marked quiet; refuses it when the swarm sets `quiet-gate=deny` | None seen: before 25 December the flag never reached the hives. Proof: one recorded call of a quiet claim on a hive | unknown |
 | `relevance` | Strips evidence that does not bear on the case | None seen. Proof: one stripped item in a judge case | unknown |
 | `rerun_budget` | Refuses CI reruns past the budget | 1 live refusal, last on 7 December, and 1 on the workstation, on 14 December | works |
 | `subagent_budget` | Refuses sub-agents past the task's budget | 73 live refusals, last on 24 December | works |
@@ -199,11 +200,6 @@ These scripts live in the operator's bundle repository.
 | `hooks/context/ledger_decision.py` | The plan ingest line after an accepted plan; `operator_mode` holds the binding check it had | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
-
-`compact_advisor.py`, `dep_banner.py`, `ledger_decision.py`, `pane_guard.py` and
-`thinking_policy.py` stay as empty files that hold one docstring. The comment
-gate of the last release refuses a deleted file that its list names, so they go
-after the next release.
 
 ## Add a module or a condition
 

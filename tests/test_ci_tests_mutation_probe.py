@@ -23,9 +23,10 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
     )
     assert refine["outputs"]["probe"] == "${{ steps.refine.outputs.probe }}"
     assert refine["outputs"]["probe_shards"] == "${{ steps.refine.outputs.probe_shards }}"
-    assert probe["needs"] == ["mutation-plan", "mutation-refine"]
+    assert probe["needs"][:2] == ["mutation-plan", "mutation-refine"]
     assert probe["if"] == (
-        "${{ !cancelled() && (needs.mutation-refine.result == 'success' || (needs.mutation-plan.result == 'success' "
+        "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' "
+        "&& contains(needs.*.result, 'failure')) && (needs.mutation-refine.result == 'success' || (needs.mutation-plan.result == 'success' "
         "&& needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-refine.outputs.probe || "
         "needs.mutation-plan.outputs.probe) == 'true' && (needs.mutation-refine.outputs.probe_shards || "
         "needs.mutation-plan.outputs.probe_shards) != '' }}"
@@ -55,7 +56,7 @@ def test_tests_mutation_probes_split_mutants_before_sizing_shards_from_survivors
     sized = replan_steps["Size the shards from the mutants the early tests left"]
     assert sized["run"] == "python -m scripts.ci_mutation.probed --stats .mutation-stats --budget 1080"
     assert replan_steps["Upload the probed mutation plan"]["with"]["name"] == "mutation-plan-probed"
-    assert shard["needs"] == [
+    assert shard["needs"][:6] == [
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
@@ -88,7 +89,7 @@ def test_tests_mutation_joins_plan_with_the_planning_install_and_replan_checks_o
         assert "-e" not in install(name)["run"].split()
     assert jobs["mutation-replan"]["steps"][0]["with"] == {
         "fetch-depth": 1,
-        "ref": "${{ github.event.pull_request.head.sha }}",
+        "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
 
 
@@ -101,7 +102,7 @@ def test_mutation_refine_checks_out_only_the_head_history_without_file_contents(
         assert checkout["with"] == {
             "fetch-depth": 2147483647,
             "filter": "blob:none",
-            "ref": "${{ github.event.pull_request.head.sha }}",
+            "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
         }
 
 

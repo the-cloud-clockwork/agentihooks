@@ -8,6 +8,10 @@ from typing import Protocol
 from scripts.ci_gate_dispatch import PROMOTED
 from scripts.ci_lab import git_auth
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.manifests import FetchUnanswered
+from scripts.github_app import GitAuthRefused
+
+UNREAD = (subprocess.SubprocessError, GitAuthRefused)
 
 
 class Bases(Protocol):
@@ -30,9 +34,18 @@ def promoted(message: str) -> str:
     return found[1]
 
 
+class BaseUnread(FetchUnanswered):
+    """Git or the App token could not answer the base of a gate head, so a later read may."""
+
+
+def _unresolved(request: GradeRequest, error: Exception) -> str:
+    return f"cannot resolve the promoted base of gate head {request.head}: {git_auth.failure(error)}"
+
+
 def resolved(request: GradeRequest, bases: Bases, actions: list[str]) -> GradeRequest | None:
     """Return a request with the base its head grades against, resolved before the head is held or keyed, or none after
-    naming in the actions why a plant or gate head has none; any other request keeps the base its event named."""
+    naming in the actions why a plant or gate head has none; a gate head whose base could not be read is named and keeps
+    an empty base for `read_again`, and any other request keeps the base its event named."""
     if request.plant:
         try:
             return replace(request, base=bases.merge_base(request.repo, request.head))
@@ -43,6 +56,17 @@ def resolved(request: GradeRequest, bases: Bases, actions: list[str]) -> GradeRe
         try:
             return replace(request, base=bases.gate_base(request.repo, request.head))
         except (subprocess.SubprocessError, ValueError) as error:
-            actions.append(f"cannot resolve the promoted base of gate head {request.head}: {git_auth.failure(error)}")
-            return None
+            actions.append(_unresolved(request, error))
+            return replace(request, base="") if isinstance(error, UNREAD) else None
     return request
+
+
+def read_again(request: GradeRequest, bases: Bases) -> GradeRequest:
+    """Return a request a start can expand: a gate head held with no base gets it now, or raises `BaseUnread` while it
+    still cannot be read."""
+    if request.base or not request.gate:
+        return request
+    try:
+        return replace(request, base=bases.gate_base(request.repo, request.head))
+    except UNREAD as error:
+        raise BaseUnread(_unresolved(request, error)) from error

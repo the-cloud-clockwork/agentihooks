@@ -11,7 +11,6 @@ from scripts.swarm.store import RedisStore
 
 pytestmark = pytest.mark.unit
 
-PUBLIC = "redis://hive.example:6380/2"
 SLUG = "demo"
 
 
@@ -52,10 +51,10 @@ def fleet(redis: Any) -> dict[str, str]:
         ("vm", "swarm-hive-004", "swarm-master", "yes"),
         ("pod", "swarm-hive-003", "swarm-hive-003", "no"),
     ):
-        ids[key] = auth.mint(redis, member, PUBLIC)["id"]
+        ids[key] = auth.mint(redis, member)["id"]
         registry.beat(redis, ids[key], {"name": shown})
         registry.update(redis, ids[key], [f"ui={ui}"])
-    ids["down"] = auth.mint(redis, "swarm-hive-001", PUBLIC)["id"]
+    ids["down"] = auth.mint(redis, "swarm-hive-001")["id"]
     registry.beat(redis, "root", {"name": "swarm-master"})
     registry.update(redis, "root", ["ui=yes"])
     registry.update(redis, ids["pod"], [f"master-swarms={SLUG}", "max-agents=7"])
@@ -215,7 +214,7 @@ def test_the_terminals_of_two_pods_keep_their_hives_code_and_their_number(redis:
 
 @pytest.mark.feature("hive-two-pods-remove-and-rename")
 def test_a_hive_that_carries_a_pod_like_name_gets_its_own_code(redis: Any, fleet: dict[str, str]) -> None:
-    own = auth.mint(redis, "swarm-hive-003-1", PUBLIC)["id"]
+    own = auth.mint(redis, "swarm-hive-003-1")["id"]
     herdr = Herdr("swarm-hive-003", "swarm-hive-003-1")
 
     code_names.assign(redis, herdr)
@@ -329,7 +328,7 @@ def test_a_renamed_hive_is_invited_again_under_its_code_and_its_own_record(
     monkeypatch.delenv("AGENTIHOOKS_NATS_SIGNER", raising=False)
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: None)
-    monkeypatch.setattr(invite, "invite", lambda client, bao, request, url: requests.append(request) or "invited")
+    monkeypatch.setattr(invite, "invite", lambda client, bao, request: requests.append(request) or "invited")
     for label in (code, "swarm-hive-003"):
         assert cli.main(["invite", label]) == 0
     assert [(request.label, request.path) for request in requests] == [
@@ -414,7 +413,6 @@ def test_a_renamed_hive_is_ended_by_its_old_name(
     monkeypatch.setattr(cli, "redis_client", lambda: redis)
     monkeypatch.setattr(cli, "_signer", lambda: None)
     monkeypatch.setattr(cli, "_unlist", lambda member: [])
-    monkeypatch.setattr(auth, "user_left", lambda client, member: "")
     monkeypatch.setattr(nats_grant, "retire", lambda client, signer, member, end: (ended.append(member) or [], None))
     monkeypatch.setattr(nats_grant, "end_logins", lambda client, signer, member, until: ended.append(member) or "")
 

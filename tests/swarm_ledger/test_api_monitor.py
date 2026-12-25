@@ -6,7 +6,8 @@ from unittest import mock
 
 import pytest
 
-from scripts.hive import hive_names
+from scripts.hive import hive_names, reports
+from scripts.swarm import commands
 from scripts.swarm_ledger.api import monitor
 from scripts.swarm_ledger.api.errors import APIError
 
@@ -38,6 +39,11 @@ AUTOMATION = {
 @pytest.fixture(autouse=True)
 def no_presence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(monitor.ports, "presence", lambda: SimpleNamespace(read=lambda environ, now_s: None))
+
+
+@pytest.fixture(autouse=True)
+def on_the_root_hive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(commands, "hive_id", lambda: "root")
 
 
 @pytest.fixture(autouse=True)
@@ -81,7 +87,6 @@ def ports_for(
     hives: list[dict[str, Any]],
     readings: dict[str, dict],
     here: str = "root",
-    published: dict | None = None,
     quotas: list[dict[str, str]] | None = None,
 ) -> tuple:
     from tests.store_double import StoreDouble
@@ -93,8 +98,6 @@ def ports_for(
     headroom = SimpleNamespace(
         read=lambda redis, hive, now: readings.get(hive) if isinstance(redis, Redis) and now == NOW else None
     )
-    herdr_stats = SimpleNamespace(read=lambda redis, hive, now: published, MASTER="master")
-    reports = SimpleNamespace(host=lambda agent: agent.runtime_target.get("host_id", ""))
     named = SimpleNamespace(
         UNNAMED=hive_names.UNNAMED,
         called=lambda redis, hive: hive_names.called(StoreDouble(), hive) if isinstance(redis, Redis) else "",
@@ -110,7 +113,6 @@ def ports_for(
             return_value=SimpleNamespace(
                 registry=registry,
                 headroom=headroom,
-                herdr_stats=herdr_stats,
                 reports=reports,
                 hive_names=named,
             ),
@@ -362,10 +364,13 @@ def test_a_swarm_store_error_answers_503_storage_error() -> None:
 
 @pytest.mark.feature("monitor-counts-registered-seats")
 @pytest.mark.parametrize("operator_panes", [1, 2, 3])
-def test_every_row_counts_registered_seats_masters_included_never_an_unregistered_pane(operator_panes: int) -> None:
-    machine = {"claude": 3 + operator_panes, "codex": 1}
-    published = {"machines": {"master": machine}, "silent": [], "measured_at": NOW}
-    readings = {"root": {**HOST, "agents": {"claude": 5}}, AUTOMATION["id"]: {**HOST, "agents": {"claude": 9}}}
+def test_every_row_counts_its_open_sessions_and_its_triggered_seats_each_once(operator_panes: int) -> None:
+    swarm, codex = ["master@one", "engineer@1", "engineer@3"], ["ci@1"]
+    root = {"claude": [*swarm, *[""] * operator_panes], "codex": codex}
+    readings = {
+        "root": {**HOST, "agents": {"claude": 1}, "sessions": root},
+        AUTOMATION["id"]: {**HOST, "agents": {"claude": 9}},
+    }
     registered = {
         "one": [
             seat("master@one", hive="root"),
@@ -373,17 +378,18 @@ def test_every_row_counts_registered_seats_masters_included_never_an_unregistere
             seat("ci@1", "codex", "root"),
             seat("engineer@2", hive=AUTOMATION["id"]),
             seat("engineer@3", hive="root", state="finished"),
+            seat("engineer@5", hive="root", state="finished"),
         ],
         "two": [seat("master@two"), seat("engineer@4", "codex", "pod")],
     }
     store = Store({"one": "running", "two": "running"}, registered)
-    data = viewed(store, *ports_for([ROOT, AUTOMATION, POD_HIVE], readings, published=published))
+    data = viewed(store, *ports_for([ROOT, AUTOMATION, POD_HIVE], readings))
     assert data["hives"]["rows"] == [
         {"name": "automation-vm", "agents": 1},
-        {"name": "swarm-master", "agents": 4},
+        {"name": "swarm-master", "agents": 5 + operator_panes},
         {"name": "swarm-hive-001", "agents": 1},
     ]
-    assert data["agents"] == {"total": 6, "of": 3, "claude": 4, "codex": 2}
+    assert data["agents"] == {"total": 7 + operator_panes, "of": 3, "claude": 5 + operator_panes, "codex": 2}
 
 
 @pytest.mark.feature("monitor-counts-registered-seats")

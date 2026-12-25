@@ -2,8 +2,8 @@
   "id": "hold-scope-pending-pull-request-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3019",
-  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly. An authorized \"In scope:\" comment from the operator or a master seat on a task in pr state is held the same way, into the task's pending_comments map, so it reaches no relay, refocus or trace_plan authorization until release; a non scope comment is unaffected. The settle write flushes every held comment back onto the task's thread under its original author once it clears pending_comments to empty. A settle that names the batch it read as an if_match on pending_scope and pending_comments is refused as a no-op when a later writer already changed either field, so that later addition is kept, not erased. Verified operator relay scope is held after authorization, with its relay author, source and quote preserved when the comment flushes.",
-  "seam": "scripts.swarm.delivery_scope.held_scope, held_comment_op, check_pending_comments, check_pending_guards and flush_pending_comments, reached through the ledger swarm port while retaining existing integration contracts",
+  "behaviour": "A task_update that changes description on a task in ledger state pr defers the new text onto the task's pending_scope list instead of applying it, so the claimant's session never sees it through the refocus hook while the pull request's checks might still be running; a description change on a task not in pr state still applies at once, and a settle write that names pending_scope in the same op bypasses the hold and applies its description directly. An authorized \"In scope:\" comment from the operator or a master seat on a task in pr state is held the same way, into the task's pending_comments map, so it reaches no relay, refocus or trace_plan authorization until release; a non scope comment is unaffected. The settle write flushes every held comment back onto the task's thread under its original author once it clears pending_comments to empty. A settle that names the batch it read as an if_match on pending_scope and pending_comments is refused as a no-op when a later writer already changed either field, so that later addition is kept, not erased. Verified operator relay scope is held after authorization, with its relay author, source and quote preserved when the comment flushes. A held comment that a task_update adds or changes is signed by the writer of that operation and loses any relay marks it was sent with, so no lane writes a ruling under another name; a held comment sent back unchanged keeps its first author and marks. The fresh session check held-comment-author plays that on the installed ledger.",
+  "seam": "scripts.swarm.delivery_scope.held_scope, held_comment_op, signed_comments, check_pending_comments, check_pending_guards and flush_pending_comments, reached through the ledger swarm port while retaining existing integration contracts",
   "tests": [
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_description_change_on_a_pr_task_is_held_as_pending_scope",
     "tests/swarm_ledger/test_task_pending_scope.py::test_a_second_description_change_while_held_appends_to_the_pending_list",
@@ -33,6 +33,13 @@
     "tests/swarm/test_pending_scope_survivors.py::test_missing_tasks_leaves_a_comment_unheld",
     "tests/swarm/test_pending_scope_survivors.py::test_missing_comment_text_passes_empty_text_to_authorization",
     "tests/swarm/test_pending_scope_survivors.py::test_duplicate_held_comment_does_not_skip_the_next_comment",
-    "tests/swarm/test_pending_scope_survivors.py::test_deleted_entries_cannot_be_edited_or_deleted_again"
+    "tests/swarm/test_pending_scope_survivors.py::test_deleted_entries_cannot_be_edited_or_deleted_again",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_an_engineers_held_comment_under_another_name_is_signed_by_the_engineer",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_relay_marks_sent_with_a_held_comment_are_dropped",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_changed_text_on_a_held_ruling_is_signed_by_the_one_who_changed_it",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_held_rulings_sent_back_unchanged_keep_their_author_and_marks",
+    "tests/swarm_ledger/test_task_pending_scope.py::test_a_master_a_slave_and_the_operator_still_rule_through_a_held_comment",
+    "tests/swarm/test_held_comment_author_check.py::test_the_registered_check_passes_on_the_installed_ledger",
+    "tests/swarm/test_held_comment_author_check.py::test_the_check_fails_once_the_author_rule_is_broken"
   ]
 }

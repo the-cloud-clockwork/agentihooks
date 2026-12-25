@@ -6,8 +6,7 @@ from scripts.hive import registry
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from redis import Redis
-
+    from scripts.inbox.record_client import StoreClient
     from scripts.swarm.store import AgentRecord
 
 STORE_CHECKS = ("redis_claim", "redis_release", "redis_status", "redis_verdict")
@@ -43,7 +42,7 @@ def ended_key(hive: str, execution: str) -> str:
     return f"{key(hive)}:ended:{execution}"
 
 
-def by_execution(redis: "Redis", hive: str, execution: str) -> dict[str, Any]:
+def by_execution(redis: "StoreClient", hive: str, execution: str) -> dict[str, Any]:
     raw = redis.hget(key(hive), execution) or redis.get(ended_key(hive, execution))
     return json.loads(raw) if raw else {}
 
@@ -102,22 +101,23 @@ def summary(report: dict) -> str:
     return line
 
 
-def text(redis: "Redis", agents: list["AgentRecord"]) -> str:
-    return "".join("hive join  " + summary(report) + "\n" for agent in agents if (report := read(redis, agent)))
+def text(redis: "StoreClient", agents: list["AgentRecord"]) -> str:
+    reports = read_each(redis, agents)
+    return "".join("hive join  " + summary(report) + "\n" for agent in agents if (report := reports[agent.name]))
 
 
 def host(agent: "AgentRecord") -> str:
     return agent.hive or agent.runtime_target.get("host_id", "")
 
 
-def read(redis: "Redis", agent: "AgentRecord") -> dict[str, Any]:
+def read(redis: "StoreClient", agent: "AgentRecord") -> dict[str, Any]:
     if not host(agent) or not agent.execution_id:
         return {}
     report = by_execution(redis, host(agent), agent.execution_id)
     return report if report.get("generation") == agent.generation else {}
 
 
-def read_each(redis: "Redis", agents: list["AgentRecord"]) -> dict[str, dict[str, Any]]:
+def read_each(redis: "StoreClient", agents: list["AgentRecord"]) -> dict[str, dict[str, Any]]:
     """``read`` of each of ``agents`` by its name, the running reports in one call and the ended ones in another."""
     found: dict[str, dict[str, Any]] = {agent.name: {} for agent in agents}
     placed = [agent for agent in agents if host(agent) and agent.execution_id]
@@ -137,11 +137,13 @@ def read_each(redis: "Redis", agents: list["AgentRecord"]) -> dict[str, dict[str
     return found
 
 
-def listing(redis: "Redis", hive: str) -> list[dict]:
+def listing(redis: "StoreClient", hive: str) -> list[dict]:
     return [json.loads(raw) for raw in redis.hvals(key(hive))]
 
 
-def start(redis: "Redis", slug: str, agent: "AgentRecord", session: str, checks: dict, context: dict, at: int) -> dict:
+def start(
+    redis: "StoreClient", slug: str, agent: "AgentRecord", session: str, checks: dict, context: dict, at: int
+) -> dict:
     previous = read(redis, agent)
     if previous.get("session_id") == session:
         return previous
@@ -166,7 +168,7 @@ def start(redis: "Redis", slug: str, agent: "AgentRecord", session: str, checks:
     return report
 
 
-def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, status: str | int, at: int) -> dict:
+def end(redis: "StoreClient", hive: str, execution: str, session: str, reason: str, status: str | int, at: int) -> dict:
     from scripts.storage.errors import Changed
 
     while True:
@@ -186,13 +188,13 @@ def end(redis: "Redis", hive: str, execution: str, session: str, reason: str, st
                 continue
 
 
-def cheap_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+def cheap_checks(redis: "StoreClient", report: dict[str, Any]) -> dict[str, Any]:
     from scripts.hive.join_checks import cheap
 
     return cheap(redis, report)
 
 
-def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> dict:
+def claim_ledger_retry(redis: "StoreClient", agent: "AgentRecord", session: str, at: int) -> dict:
     from scripts.storage.errors import Changed
 
     with redis.pipeline() as pipe:
@@ -214,7 +216,7 @@ def claim_ledger_retry(redis: "Redis", agent: "AgentRecord", session: str, at: i
             return {}
 
 
-def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) -> None:
+def retry_ledger(redis: "StoreClient", agent: "AgentRecord", session: str, at: int) -> None:
     from scripts.hive.join_checks import ledger_checks
     from scripts.storage.errors import Changed
 
@@ -243,7 +245,7 @@ def retry_ledger(redis: "Redis", agent: "AgentRecord", session: str, at: int) ->
             return
 
 
-def running_executions(redis: "Redis", reports: list[dict]) -> set[tuple[str, str, int]]:
+def running_executions(redis: "StoreClient", reports: list[dict]) -> set[tuple[str, str, int]]:
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
@@ -255,13 +257,13 @@ def running_executions(redis: "Redis", reports: list[dict]) -> set[tuple[str, st
     }
 
 
-def live(redis: "Redis", hive: str) -> list[dict]:
+def live(redis: "StoreClient", hive: str) -> list[dict]:
     reports = [report for report in listing(redis, hive) if "ended_at" not in report]
     running = running_executions(redis, reports)
     return [report for report in reports if (report["slug"], report["execution_id"], report["generation"]) in running]
 
 
-def end_gone(redis: "Redis", hive: str, reports: list[dict], at: int) -> list[dict]:
+def end_gone(redis: "StoreClient", hive: str, reports: list[dict], at: int) -> list[dict]:
     running = running_executions(redis, reports)
     kept = []
     for report in reports:
@@ -272,7 +274,7 @@ def end_gone(redis: "Redis", hive: str, reports: list[dict], at: int) -> list[di
     return kept
 
 
-def end_restarted(redis: "Redis", hive: str, reports: list[dict], at: int) -> list[dict]:
+def end_restarted(redis: "StoreClient", hive: str, reports: list[dict], at: int) -> list[dict]:
     """End reports of departed members or earlier epochs of this member, and keep the rest."""
     member, current = registry.member_name(), local_epoch()
     members = (registry.show(redis, hive) or {}).get("members", {})
@@ -293,7 +295,7 @@ def kept_errors(stored: dict[str, Any], fresh: dict[str, Any], checks: dict[str,
     return {name: error for name, error in errors.items() if checks.get(name) is not True}
 
 
-def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
+def held_checks(redis: "StoreClient", report: dict[str, Any]) -> dict[str, Any]:
     """A check that passed at join stays passed; a check still missing takes the fresh probe and its error. Once
     every error recovered the errors are empty, so the caller's merge drops the stored ones."""
     stored: dict[str, Any] = report["checks"]
@@ -303,7 +305,7 @@ def held_checks(redis: "Redis", report: dict[str, Any]) -> dict[str, Any]:
     return {**held, "errors": kept} if kept or "errors" in stored else held
 
 
-def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:
+def keep_ended(redis: "StoreClient", hive: str, rows: dict[str, str], ends: dict[str, int | None], at: int) -> None:
     with redis.pipeline(transaction=False) as pipe:
         for execution, ended_at in ends.items():
             if ended_at is not None and (left := ended_at + ENDED_MS - at) > 0:
@@ -311,7 +313,7 @@ def keep_ended(redis: "Redis", hive: str, rows: dict[str, str], ends: dict[str, 
         pipe.execute()
 
 
-def clear_ended(redis: "Redis", hive: str, at: int) -> None:
+def clear_ended(redis: "StoreClient", hive: str, at: int) -> None:
     """Move out the ended rows an older release left, writing the hash anew since a split NATS hash never rejoins."""
     from scripts.storage.errors import Changed
 
@@ -330,7 +332,7 @@ def clear_ended(redis: "Redis", hive: str, at: int) -> None:
             return
 
 
-def heartbeat(redis: "Redis", hive: str, at: int) -> None:
+def heartbeat(redis: "StoreClient", hive: str, at: int) -> None:
     from scripts.storage.errors import Changed
 
     listed = listing(redis, hive)

@@ -36,6 +36,7 @@ def started(
 def test_progress_reports_the_status_line_and_clears_the_quiet_flag(started, capsys):
     store, ledger = started
     Verdicts("sw", "quiet").write(ME, "quiet", "quiet for 30 minutes")
+    Progress(store.redis, "sw").flag(ME, "quiet for 30 minutes", 1)
     capsys.readouterr()
     assert run("sw", "--as", ME, "progress", "--doing", "writing tests", "--ends-when", "they pass") == 0
     line = "Doing writing tests. Done when they pass."
@@ -44,6 +45,7 @@ def test_progress_reports_the_status_line_and_clears_the_quiet_flag(started, cap
     assert (ledger_workspace.folder("sw", "t1") / "progress.md").read_text().endswith(f" {line}\n")
     assert Progress(store.redis, "sw").read(ME).outcome_at == 1_000
     assert Verdicts("sw", "quiet").read(ME) is None
+    assert Progress(store.redis, "sw").read(ME).quiet == ""
 
 
 def test_progress_needs_both_lines_and_a_worker(started, capsys):

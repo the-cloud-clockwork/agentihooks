@@ -225,6 +225,45 @@
     "summary": "Return the script of an active condition by file name (see condition_list)."
    }
   },
+  "connectors": {
+   "connector_refresh": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "name": {
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "summary": "Make one connector of your profile home read its source again and tell you what it says now."
+   },
+   "connector_status": {
+    "properties": {
+     "cwd": {
+      "default": "",
+      "type": "string"
+     },
+     "name": {
+      "default": "",
+      "type": "string"
+     },
+     "session_id": {
+      "default": "",
+      "type": "string"
+     }
+    },
+    "required": [],
+    "summary": "Tell which connectors are installed, which your profile home names, how often each refreshes and its state."
+   }
+  },
   "culture": {},
   "disclosure": {
    "doctrine_lookup": {

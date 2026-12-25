@@ -37,6 +37,8 @@ NEEDS_TOGETHER = "the task needs a hive with {needs}, and no single hive declare
 UNRANKED = math.inf
 SPREAD = "spread"
 PLACED = "placed"
+MEMORY_ROOM = "memory_room"
+SEAT_ROOMS = "seat_rooms"
 FIRST_RELEASE: dict[str, str] = {"expert": "2.17.1181"}
 OUTDATED = "it runs release {release}, older than {floor}, the first release that hosts {role}"
 
@@ -157,8 +159,10 @@ def master_hosts(
     hives: list[dict[str, Any]], listed: list[str], now: int, front: bool = True
 ) -> list[dict[str, Any]] | Wait:
     """The hives a master may take: all of them with no list, else only the first live listed hive that is not
-    draining, or the first live one when they all drain, master admitted. A master other than the front door reads
-    the list from its second entry and comes to the first entry last."""
+    draining and has memory for one more agent, master admitted. With no memory anywhere it is the first one not
+    draining, and the first live one when they all drain, so a seat never waits for memory. A hive with no memory
+    reading counts as one with room. A master other than the front door reads the list from its second entry and
+    comes to the first entry last."""
     if not listed:
         return hives
     found = {hive["id"]: hive for hive in hives}
@@ -166,7 +170,9 @@ def master_hosts(
     beating = [found[name] for name in order if name in found and live(found[name], now)]
     if not beating:
         return Wait(NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
-    chosen = next((hive for hive in beating if hive.get("draining") != YES), beating[0])
+    taking = [hive for hive in beating if hive.get("draining") != YES] or beating[:1]
+    roomy = [hive for hive in taking if (room := hive.get(MEMORY_ROOM)) is None or room > 0]
+    chosen = (roomy or taking)[0]
     return [{**chosen, "excluded": [role for role in chosen["excluded"] if role != MASTER]}]
 
 

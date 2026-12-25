@@ -1,0 +1,124 @@
+---
+title: Context connectors
+parent: Reference
+---
+
+# Context connectors
+
+A context connector is the part of a package that gives a session its context: text at the start, on a prompt or every
+few tool calls, and tools on the shared MCP server. AgentiHooks runs connectors the same way under Claude Code, Codex
+and Copilot, so a package writes one and knows nothing of the harness.
+
+No profile that ships with AgentiHooks turns a connector on. This page is about context connectors only: the MCP servers
+a profile mounts are set as [bundles](../bundles.md) describe, and the old `agentihooks connector` command is
+[gone](../connectors.md).
+
+## Turning one on
+
+Name it under `connectors` in `profile.yml`. The chain also needs the [`disclosure`](progressive-disclosure.md) key,
+because the rendered home keeps the names in its doctrine record; a chain without it is refused at render.
+
+```yaml
+disclosure: {}
+connectors:
+  brain:
+    every: 20
+    max_bytes: 4096
+  project-rules: false
+```
+
+| Setting | Meaning |
+|---------|---------|
+| `every` | Tool calls between two refreshes. `0` means never. Left out, the connector's own number holds |
+| `max_bytes` | What all blocks of one event may say together, 4,096 by default. Longer text is cut and says so |
+| `false` in place of the settings | Turns off a connector that an earlier profile of the chain turned on |
+
+Render the profile again and start a new session. `connector_status` tells what is installed, what your home names and
+what each reports. A connector that is named but not installed is left out and named in the hooks log.
+
+## Who owns which setting
+
+| Setting | Owner |
+|---------|-------|
+| Which connectors are on, `every`, `max_bytes` | The profile, through AgentiHooks |
+| Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
+| Which channels a session hears | `AGENTIHOOKS_BASE_CHANNELS`, as for every broadcast |
+
+## Writing one
+
+A package offers a connector as an entry point. The name is the connector's name, lower case words joined by a dash; the
+value is a class or a function that returns the connector when called with no argument.
+
+```toml
+[project.entry-points."agentihooks.connectors"]
+weather = "my_package.connector:Weather"
+```
+
+```python
+from hooks.connectors.contract import Block, Event
+
+
+class Weather:
+    every = 20
+
+    def start(self, event: Event) -> list[Block]:
+        return [Block("Storm in the north.", title="Weather")]
+
+    def prompt(self, event: Event) -> list[Block]:
+        return []
+
+    def refresh(self, event: Event) -> list[Block]:
+        return []
+
+    def compact(self, event: Event) -> None:
+        event.state.clear()
+
+    def status(self, event: Event) -> dict[str, object]:
+        return {"source": "station 4"}
+```
+
+| Method | Called |
+|--------|--------|
+| `start` | When a session or a helper starts, is resumed, or comes back from a compaction |
+| `prompt` | On each prompt, with its text in `event.prompt` |
+| `refresh` | Every `every` tool calls, on the first tool call after a compaction, and by `connector_refresh` |
+| `compact` | Before the harness shortens the conversation: what the session was told is about to be lost |
+| `status` | By `connector_status`. Return a mapping and no secret |
+
+An `Event` carries the session, its folder, its harness and `state`: JSON values the connector keeps for that session
+and may change. They are saved after the call and removed at the end of the session.
+
+A `Block` is text. Without a channel it goes to the session itself, before the brain in the order in which a full hook
+drops text; with the severity `alert` or `critical` it goes with the alerts. With a `channel` it is published to every
+session subscribed to that channel. The blocks one event returns for a channel replace what that channel held, so a
+channel belongs to one connector; an empty text clears it, and an event that returns none for it leaves it alone.
+
+Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
+text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the
+session leaves it alone for five minutes, so one slow source does not hold up every prompt.
+
+### Tools and content
+
+Two methods are optional. The shared MCP server asks for them once, when it starts.
+
+- `provider()` returns a FastMCP provider or a `FastMCP` server.
+- `proxy()` returns the address or the client configuration of another MCP server. Requests to it carry what the
+  connector configured and none of the caller's own headers.
+
+Everything they offer is served under the connector's name, with an underscore for each dash: the tool `forecast` of
+`weather` is `weather_forecast`, its resource `sky://today` is `sky://weather/today`. Only callers whose home names the
+connector can list, read or call it.
+
+## The brain
+
+The brain still reaches a session through the adapter inside AgentiHooks. When a package offers a connector named
+`brain` and a home names it, that connector takes over the start, the refresh and the alert check for the sessions of
+that home. The adapter's own alert check stops with it, so a brain connector must look for alerts in `prompt`. When it
+is missing or does not load, the adapter goes on. `brain_status` and `brain_refresh` are older names
+for `connector_status` and `connector_refresh` with the name `brain`.
+
+## The example
+
+`project-rules` ships with AgentiHooks, turned off. Where the harness does not read `.claude/rules` itself, it gives a
+session the rules of its repository; in Claude Code it says nothing. Its tool `project_rules_read` reads one rule file by
+name.

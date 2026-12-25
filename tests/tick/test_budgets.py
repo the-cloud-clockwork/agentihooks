@@ -58,8 +58,8 @@ def test_a_live_p95_under_the_floor_keeps_the_floor() -> None:
 @pytest.mark.feature("swarm-tick-live-budgets")
 def test_fifty_nine_walls_give_the_floor() -> None:
     store = _store()
-    _push(store, "fleet red notice", [100.0] * 59)
-    assert _resolved(store, "fleet red notice") == budgets.floor_of("fleet red notice") == 30.0
+    _push(store, "metrics record", [100.0] * 59)
+    assert _resolved(store, "metrics record") == budgets.floor_of("metrics record") == 29.0
 
 
 @pytest.mark.feature("swarm-tick-live-budgets")
@@ -124,7 +124,6 @@ def test_floors_keep_the_six_heavy_rows_and_two_seconds_elsewhere() -> None:
         "reap": 22.0,
         "night watch": 22.0,
         "metrics record": 29.0,
-        "fleet red notice": 30.0,
     }
     assert {name: budgets.floor_of(name) for name in heavy} == heavy
     for name in ("recover master", "master move fail over", "execution reconcile", "config load", "heartbeat"):

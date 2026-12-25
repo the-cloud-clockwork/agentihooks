@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts import master_claude_login as login
-from scripts import master_logins, openbao_kv, quota_state
+from scripts import master_logins, openbao_kv
 from scripts.profiles import binding
 from scripts.routing import claude_ai, native_login
 
@@ -110,7 +110,7 @@ def test_a_spent_login_falls_to_the_next_in_order(rendered, monkeypatch, checked
     monkeypatch.setattr(
         master_logins,
         "left",
-        _left({"nestor_coltatgmail_com": float(quota_state.DRAIN_LEFT), "thecloudclockworkatgmail_com": 10.5}),
+        _left({"nestor_coltatgmail_com": 2.0, "thecloudclockworkatgmail_com": 2.5}),
     )
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
     assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
@@ -121,9 +121,8 @@ def test_a_spent_login_falls_to_the_next_in_order(rendered, monkeypatch, checked
 def test_the_primary_login_above_its_reserve_is_still_offered_first(rendered, monkeypatch, checked, executed):
     _slot(1, PREFERRED)
     _slot(2, SECOND)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
     monkeypatch.setattr(
-        master_logins, "week_left", _left({"nestor_coltatgmail_com": 21.0, "thecloudclockworkatgmail_com": 90.0})
+        master_logins, "left", _left({"nestor_coltatgmail_com": 21.0, "thecloudclockworkatgmail_com": 90.0})
     )
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
     assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
@@ -132,9 +131,8 @@ def test_the_primary_login_above_its_reserve_is_still_offered_first(rendered, mo
 def test_the_primary_login_at_its_reserve_is_skipped_for_the_next_in_order(rendered, monkeypatch, checked, executed):
     _slot(1, PREFERRED)
     _slot(2, SECOND)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
     monkeypatch.setattr(
-        master_logins, "week_left", _left({"nestor_coltatgmail_com": 2.0, "thecloudclockworkatgmail_com": 90.0})
+        master_logins, "left", _left({"nestor_coltatgmail_com": 2.0, "thecloudclockworkatgmail_com": 90.0})
     )
     claude_ai.launch_claude("/opt/claude", [], _environ(rendered), "")
     assert [account for account, _, _ in checked] == ["thecloudclockworkatgmail_com"]
@@ -147,8 +145,7 @@ def test_a_reserved_primary_login_alone_still_routes_and_names_its_week(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     _slot(1, PREFERRED)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
-    monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
     assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 1)
     assert capsys.readouterr().err == (
         "[agenti] nestor_coltatgmail_com is the primary login reserve at 2% of the week left; routing on it anyway\n"
@@ -280,7 +277,7 @@ def test_no_usable_login_refuses_with_every_reason_and_never_routes_a_token(rend
     _slot(1, PREFERRED)
     _slot(2, SECOND)
     monkeypatch.setattr(
-        master_logins, "left", _left({"nestor_coltatgmail_com": 3.0, "thecloudclockworkatgmail_com": 60.0})
+        master_logins, "left", _left({"nestor_coltatgmail_com": 2.0, "thecloudclockworkatgmail_com": 60.0})
     )
 
     def check(environ, account, run=None):
@@ -336,7 +333,6 @@ def test_a_chosen_slot_routes_without_reading_its_quota(
         raise AssertionError("a chosen slot never reads quota")
 
     monkeypatch.setattr(master_logins, "left", unread)
-    monkeypatch.setattr(master_logins, "week_left", unread)
     assert claude_ai.prepare(_environ(rendered), rendered.parent, 1)[1:] == ("nestor_coltatgmail_com", 1)
     assert [account for account, _, _ in checked] == ["nestor_coltatgmail_com"]
     assert capsys.readouterr().err == ""
@@ -350,9 +346,10 @@ def test_every_spent_login_still_routes_on_the_first_in_order(
 ) -> None:
     _slot(1, SECOND)
     _slot(2, PREFERRED)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
-    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("nestor_coltatgmail_com", 2)
-    assert capsys.readouterr().err == "[agenti] nestor_coltatgmail_com has 3% left; routing on it anyway\n"
+    monkeypatch.delenv(login.ORDER_ENV)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
+    assert claude_ai.prepare(_environ(rendered), rendered.parent)[1:] == ("thecloudclockworkatgmail_com", 1)
+    assert capsys.readouterr().err == "[agenti] thecloudclockworkatgmail_com has 2% left; routing on it anyway\n"
 
 
 def test_an_empty_chosen_slot_refuses_naming_the_slot(
@@ -827,8 +824,7 @@ FLOOR_HELD = (
 
 def _at_the_master_floor(monkeypatch: pytest.MonkeyPatch) -> None:
     _slot(1, PREFERRED)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
-    monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
 
 
 DRAINED_HELD = (
@@ -839,8 +835,7 @@ DRAINED_HELD = (
 
 def _drained(monkeypatch: pytest.MonkeyPatch) -> None:
     _slot(1, SECOND)
-    monkeypatch.setattr(master_logins, "left", lambda *_: 100.0)
-    monkeypatch.setattr(master_logins, "week_left", lambda *_: 2.0)
+    monkeypatch.setattr(master_logins, "left", lambda *_: 2.0)
 
 
 @pytest.mark.feature("forced-master-start")
@@ -995,7 +990,6 @@ def test_a_forced_front_door_start_leaves_a_second_login_at_the_hooks_week_line_
     monkeypatch.setattr(hooks_config, "QUOTA_HANDOFF_WEEK_PCT", 97.0)
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 97.0, now))
     monkeypatch.setattr(master_logins, "left", lambda *_: 3.0)
-    monkeypatch.setattr(master_logins, "week_left", lambda *_: 3.0)
     monkeypatch.setattr(native_login, "check", lambda *_args, **_kwargs: dict(native_login.PROOF))
     monkeypatch.setattr(native_login, "rejected", lambda *_: False)
     tokens: list[tuple[tuple[object, ...], dict[str, object]]] = []

@@ -1,9 +1,7 @@
-import io
-
 import pytest
 
 from scripts.scheduler import core, service
-from scripts.swarm import cli, controller, stack_env, store
+from scripts.swarm import cli, controller, store
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_link
@@ -67,19 +65,6 @@ def test_the_controller_counts_a_hub_address_with_no_mode_as_remote(swarm_store,
     assert controller.deployment_for(config, machine) == deployment
 
 
-def test_client_preparation_refuses_a_hub_address_with_no_mode(tmp_path):
-    from scripts.swarm import stack_clients
-
-    home = tmp_path / "agentihooks"
-    home.mkdir()
-    name = "SWARM_REDIS_PASSWORD"
-    stack_env.write_private(home / ".env", f"{name}=bundle\n")
-    out = io.StringIO()
-
-    assert stack_clients.prepare(home, {"LEDGER_URL": HUB}, out) == 1
-    assert out.getvalue() == "Client preparation requires the existing local deployment.\n"
-
-
 @pytest.mark.parametrize(
     ("environ", "url"),
     [
@@ -92,15 +77,19 @@ def test_the_swarm_redis_address_counts_a_hub_address_with_no_mode_as_remote(env
     assert store.redis_url(environ) == (url or store.DEFAULT_URL)
 
 
-def test_a_hub_address_with_no_mode_adopts_the_saved_hive_member(monkeypatch):
+@pytest.mark.parametrize(("held", "adopted"), [("old", True), ("new", False), ("", False)])
+def test_a_hub_address_with_no_mode_adopts_the_saved_hive_member_when_its_credential_differs(
+    monkeypatch: pytest.MonkeyPatch, held: str, adopted: bool
+) -> None:
     from scripts.hive import cli as hive_cli
 
-    saved = {"AGENTIHOOKS_HIVE_ID": "new", "AGENTIHOOKS_HIVE_REDIS_URL": "rediss://hive-new@h:1/0"}
+    saved = {"AGENTIHOOKS_HIVE_ID": "new", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": "new"}
     monkeypatch.setattr(hive_cli, "saved_member", lambda environ: saved)
-    environ = {"LEDGER_URL": HUB, "AGENTIHOOKS_HIVE_REDIS_URL": HIVE_REDIS}
+    before = {"LEDGER_URL": HUB, "AGENTIHOOKS_HIVE_ID": "old", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL": held}
+    environ = dict(before)
 
     store._adopt_saved_member(environ)
-    assert environ["AGENTIHOOKS_HIVE_REDIS_URL"] == "rediss://hive-new@h:1/0"
+    assert environ == ({**before, **saved} if adopted else before)
 
 
 def test_the_scheduler_namespaces_a_hub_address_with_no_mode_as_remote(hub, monkeypatch):

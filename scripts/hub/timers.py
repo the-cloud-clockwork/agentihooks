@@ -10,7 +10,7 @@ from scripts.hub.registry import Reactor
 
 BUCKET = "hub-timers"
 INDEX = "deadlines"
-KEEP_MS = 3_600_000
+KEEP_MS = 600_000
 
 
 def _recent(rows: dict, now: int) -> dict:

@@ -38,6 +38,7 @@ def recorded_launch_kept() -> bool:
 
     return (
         landed(launched, early) == launched
+        and landed(launched, replace(early, state="launching")) == launched
         and landed(launched, replace(early, state="finished")) == replace(launched, state="finished")
         and landed(launched, resumed) == landed(resumed, launched) == resumed
     )

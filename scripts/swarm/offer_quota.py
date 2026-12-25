@@ -39,12 +39,25 @@ def accounts(environ: dict[str, str], now: float, refresh: bool = False, redis: 
     return read(environ, now, refresh=refresh, redis=redis)
 
 
-def permitted(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> tuple[str, ...]:
+def _asked(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> tuple[dict[str, Any], str, str]:
+    """The lane's settings, the harness it is set to and the one the task requires, each empty when any may run."""
     lanes = dict[str, Any](getattr(config, "lanes", {}))
     chosen = dict[str, Any](lanes.get(lane, {}))
     requested = chosen.get("agent") or ""
-    requested = "" if requested == "auto" else requested
-    required = task.get("requires_harness")
+    return chosen, "" if requested == "auto" else requested, task.get("requires_harness") or ""
+
+
+def refusal(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> str:
+    """The words for a task no harness is permitted for on its lane."""
+    _, requested, required = _asked(config, lane, task)
+    return (
+        f"no harness fits the task and its profile: lane {lane} is set to {requested or 'any harness'}, "
+        f"the task requires {required or 'any harness'}"
+    )
+
+
+def permitted(config: SwarmConfig, lane: str, task: Mapping[str, Any]) -> tuple[str, ...]:
+    chosen, requested, required = _asked(config, lane, task)
     if requested and required and requested != required:
         return ()
     wanted = required or requested

@@ -56,8 +56,6 @@ UPDATABLE = (
     "follow_up",
     "split_pulls",
     "pull_scopes",
-    "after_release",
-    "applied_at",
     "workstation",
     "requires_harness",
     "needs",
@@ -117,8 +115,6 @@ LIST_FIELDS = (
 OVERLAY_CAP = 3
 BRANCH_RE = re.compile(r"^(?!-)\S*$")
 COMMIT_RE = re.compile(r"^([0-9a-f]{7,64})?$")
-RELEASE_RE = re.compile(r"^(v?\d+\.\d+\.\d+)?$")
-APPLIED_RE = re.compile(r"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)?")
 OBJECT_FIELDS = (
     "contract",
     "proof",
@@ -241,8 +237,6 @@ def check(op: dict[str, Any]) -> None:
     check_lists(fields)
     check_review_rounds(fields)
     check_stack(fields)
-    check_release(fields)
-    check_applied(fields)
     check_confirmed_pull(fields)
     check_bools(fields)
     check_profile(fields)
@@ -340,18 +334,6 @@ def check_stack(fields):
         raise ValueError("stacked_base must be a lowercase commit hash of 7 to 64 characters, or empty to clear it")
     if not all(ID_RE.match(task_id) for task_id in fields.get("parked_on", [])):
         raise ValueError("parked_on must list task ids")
-
-
-def check_release(fields):
-    value = fields.get("after_release", "")
-    if not (isinstance(value, str) and RELEASE_RE.fullmatch(value)):
-        raise ValueError("after_release must be a release tag such as v2.17.1, or empty to clear it")
-
-
-def check_applied(fields):
-    value = fields.get("applied_at", "")
-    if not (isinstance(value, str) and APPLIED_RE.fullmatch(value)):
-        raise ValueError("applied_at must be a UTC time such as 2026-10-18T12:00:00Z, or empty to clear it")
 
 
 def check_confirmed_pull(fields: dict[str, Any]) -> None:
@@ -501,7 +483,7 @@ def check_urls(fields):
             raise ValueError(f"{key} must be an http or https link")
 
 
-def check_task(task):
+def check_task(task: dict[str, Any]) -> None:
     """Rules a task obeys however it arrives: op, seed edit or new ledger."""
     if task.get("lane", "eng") not in LANES:
         raise ValueError(f"tasks/{task.get('id')}/lane must be one of {LANES}")
@@ -509,8 +491,6 @@ def check_task(task):
         raise ValueError(f"tasks/{task.get('id')}/state must be one of {STATES}")
     check_lists(task)
     check_stack(task)
-    check_release(task)
-    check_applied(task)
     check_urls(task)
     check_profile(task)
     check_requires_harness(task)
@@ -939,7 +919,7 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
     op = _normalized(op)
-    fields = _update_fields(task, op["fields"])
+    fields = ports.swarm().delivery_scope.signed_comments(task, _update_fields(task, op["fields"]), op["by"])
     _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)

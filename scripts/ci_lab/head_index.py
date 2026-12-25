@@ -24,15 +24,13 @@ class HeadIndex:
         """Return the live runs of a head."""
         return self.client.smembers(HEADS + head)
 
-    def join(self, run: str, head: str, origin: str, lane: str) -> None:
-        """Make a stored grade live in one transaction: its origin, its place in the live set and its head's set, and
-        its lane's latest run."""
-        with self.client.pipeline() as pipe:
-            pipe.hset(self.origins, run, origin)
-            pipe.sadd(self.live, run)
-            pipe.sadd(HEADS + head, run)
-            pipe.set(lane, run)
-            pipe.execute()
+    def join(self, pipe: Any, run: str, head: str, origin: str, lane: str) -> None:
+        """Queue, in the transaction that stores a grade, what makes it live: its origin, its place in the live set and
+        its head's set, and its lane's latest run."""
+        pipe.hset(self.origins, run, origin)
+        pipe.sadd(self.live, run)
+        pipe.sadd(HEADS + head, run)
+        pipe.set(lane, run)
 
     def leave(self, pipe: Any, run: str) -> None:
         """Queue a run's exit from the live set and from the set of the head its origin names; a run with no origin

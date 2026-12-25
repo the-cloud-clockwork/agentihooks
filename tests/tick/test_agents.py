@@ -175,7 +175,7 @@ def test_a_master_still_working_the_turn_his_message_started_is_held_past_300_se
 
     idle.answered(store.redis, "sw", agent.name, 450_000)
     closed = agent_steps._reap_agent(
-        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 450_000), agent
+        agent_steps._Reaping("sw", store, tasks(), runtime, {}, runtime.live_names(), 750_000), agent
     )
     assert closed == [f"retired {agent.name}"]
     assert store.agents("sw") == []
@@ -228,8 +228,8 @@ def test_a_held_handoff_of_a_starting_master_completes_once_he_is_quiet_and_answ
 
     rig, reap = _starting_master(monkeypatch, path)
     idle.answered(rig.store.redis, "sw", rig.name, 250_000)
-    assert reap(299_000) == "starting"
-    assert reap(301_000) == "finished"
+    assert reap(549_000) == "starting"
+    assert reap(551_000) == "finished"
     assert rig.store.agents("sw")[0].state == "finished"
 
 
@@ -243,7 +243,8 @@ def test_a_held_handoff_of_a_starting_master_waits_for_its_unfinished_answer(
     rig, reap = _starting_master(monkeypatch, path)
     assert reap(301_000) == "starting"
     idle.answered(rig.store.redis, "sw", rig.name, 310_000)
-    assert reap(311_000) == "finished"
+    assert reap(609_000) == "starting"
+    assert reap(611_000) == "finished"
 
 
 @pytest.mark.feature("master-operator-grace-window")
@@ -280,7 +281,8 @@ def test_a_hub_admitted_agent_dropped_while_the_reap_holds_its_pass_start_copy_i
 
 
 @pytest.mark.feature("agent-record-launch-survives-old-copy")
-def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded() -> None:
+@pytest.mark.parametrize("state", ["starting", "launching"])
+def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_recorded(state: str) -> None:
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
     from tests.store_double import StoreDouble
     from tests.swarm.test_tick import FakeRuntime, tasks
@@ -288,13 +290,11 @@ def test_a_launch_recorded_while_the_reap_holds_its_pass_start_copy_stays_record
     live_store = RedisStore(StoreDouble())
     live_store.create(SwarmConfig("sw", "/repo", max_eng=2, max_ci=1))
     name = live_store.next_name("sw", "eng")
-    copy = live_store.start_execution(
-        "sw", AgentRecord(name, "eng", "t1", seat="eng-1@sw", state="starting", started_at=1)
-    )
+    copy = live_store.start_execution("sw", AgentRecord(name, "eng", "t1", seat="eng-1@sw", state=state, started_at=1))
     runtime = FakeRuntime()
     runtime.live.add(name)
     launch = {"state": "working", "pane_id": "w1:p3", "launched_at": 50}
-    assert live_store.execution_registry.set_launch("sw", copy.execution_id, launch, only_from="starting")
+    assert live_store.execution_registry.set_launch("sw", copy.execution_id, launch, only_from=state)
     judging = agent_steps._Reaping(
         "sw", live_store, tasks(("t1", "eng")), runtime, {"t1": {}}, runtime.live_names(), 100
     )

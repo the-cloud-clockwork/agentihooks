@@ -42,7 +42,7 @@ from scripts.ci_mutation.stats_cache import (
 )
 from scripts.ci_mutation.stats_dependencies import StoredStats, digest  # pyright: ignore[reportUnknownVariableType]
 
-__all__ = ["covering", "mutant_units", "needs_manifest", "stats_units"]
+__all__ = ["covering", "mutant_units", "needs_manifest", "stats_records", "stats_units"]
 
 RUNNER = "scripts/ci_mutation/"
 PIN = re.compile(r"""["']mutmut\s*==\s*([^"'\s]+)\s*["']""")
@@ -71,8 +71,9 @@ def resources_of(paths: list[str]) -> dict[str, set[str]]:
     return resources
 
 
-def stats_units(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> tuple[Unit, ...]:
-    """Key one stats unit per test file by the stats cache identity, at its current SCHEMA, of its static closure.
+def stats_records(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> list[tuple[str, str]]:
+    """Name, per test file, the stats record the cache keeps of its static closure at the current SCHEMA and the
+    pointer the cache finds it by.
 
     The key takes no run output, so it differs from the measured records a stats run stores for the same file.
     """
@@ -83,12 +84,19 @@ def stats_units(root: Path, files: Sequence[str], options: Sequence[str] = ()) -
     stored = StoredStats(root, root, dict(zip(CONTEXT_FIELDS, (SCHEMA, sources, options, runtime))), {})
     modules = {module_name(Path(path)): path for path in paths if Path(path).suffix == ".py"}
     inputs = StatsInputs(root, modules, resources_of([path for path in present if path not in UNKEYED]), {})
-    units: list[Unit] = []
+    records: list[tuple[str, str]] = []
     for path in files:
         found = inputs.for_test(path, None)  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
         key = stored.identity(path, found, stored.scope(found), False, inputs.discovery(found))  # pyright: ignore[reportUnknownMemberType]
-        units.append(Unit("stats", f"stats-v{digests.SCHEMAS['stats']}-{key}", (path,)))
-    return tuple(units)
+        records.append((key, stored.pointer(path).stem))
+    return records
+
+
+def stats_units(root: Path, files: Sequence[str], options: Sequence[str] = ()) -> tuple[Unit, ...]:
+    """Key one stats unit per test file by the name of its stats record."""
+    records = stats_records(root, files, options)
+    prefix = f"stats-v{digests.SCHEMAS['stats']}"
+    return tuple(Unit("stats", f"{prefix}-{key}", (path,)) for path, (key, _) in zip(files, records, strict=True))
 
 
 def mutmut_pin(root: Path) -> str:

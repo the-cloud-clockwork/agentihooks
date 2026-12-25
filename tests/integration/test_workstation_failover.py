@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,7 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.packaging.failover_evidence import EvidenceError, grade, inventory, main
 from scripts.scheduler import lease
+from scripts.swarm import seat_crons
 
 
 def transcript() -> dict[str, Any]:
@@ -40,7 +42,7 @@ def test_complete_checklist_retains_unproven_live_boundaries() -> None:
     result = grade(record)
     assert result["accepted"] is False
     assert result["unproven"] == sorted(inventory())
-    assert len([name for name in inventory() if name.startswith("cron:")]) == 9
+    assert len([name for name in inventory() if name.startswith("cron:")]) == len(seat_crons.CRONS)
     assert {"service:brain", "service:serena", "merge", "master:master-2"} <= set(inventory())
     with pytest.raises(EvidenceError, match="unproven"):
         grade(record, live=True)
@@ -133,7 +135,7 @@ def observed_contract() -> dict[str, Any]:
     row(record, "scheduler").update(
         status="passed",
         source="observed",
-        details={"holder": "vm", "dispatch_token": "current", "current_token": "current"},
+        details={"holder": "vm", "seat": "master@sw", "dispatch_token": "current", "current_token": "current"},
     )
     record["isolation"] = {
         "shared": ["cluster", "nats", "redis"],
@@ -222,15 +224,10 @@ def test_inventory_names_every_checklist_duty() -> None:
         "scheduler",
         "payloads",
         "merge",
-        "cron:priorities",
-        "cron:progress-sheet",
         "cron:progress-email",
-        "cron:stall-drive",
-        "cron:resource-check",
-        "cron:master-loop",
         "cron:safety-nudge",
-        "cron:order-reminder",
-        "cron:lab-unfreeze",
+        "cron:resource-check",
+        "cron:completion-check",
         "service:ledger",
         "service:inbox",
         "service:bus",
@@ -241,11 +238,30 @@ def test_inventory_names_every_checklist_duty() -> None:
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_seat_cron_added_to_the_one_list_becomes_a_required_duty(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = proven("silence")
+    assert grade(record, live=True)["accepted"] is True
+    monkeypatch.setattr(seat_crons, "CRONS", (*seat_crons.CRONS, replace(seat_crons.CRONS[0], name="added-duty")))
+    assert "cron:added-duty" in inventory()
+    assert refusal(record) == "missing, duplicate or unknown inventory row"
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_each_seat_duty_left_out_of_the_evidence_is_refused() -> None:
+    names = [cron.name for cron in seat_crons.CRONS]
+    assert len(set(names)) == len(names) and all(names)
+    for name in names:
+        record = proven("silence")
+        record["rows"].remove(row(record, f"cron:{name}"))
+        assert refusal(record) == "missing, duplicate or unknown inventory row"
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 @pytest.mark.parametrize("scenario", ["silence", "drain", "scheduler-death", "fallback", "stale-return"])
 def test_complete_live_evidence_is_accepted(scenario: str) -> None:
     record = proven(scenario)
     result = grade(record, live=True)
-    assert result == {"accepted": True, "unproven": [], "rows": 22, "budget": 40.0}
+    assert result == {"accepted": True, "unproven": [], "rows": 17, "budget": 40.0}
     assert isinstance(result["budget"], float)
 
 
@@ -338,11 +354,12 @@ def test_observed_rows_pass_only_outside_the_live_grade() -> None:
         ("scheduler", "dispatch_token", "scheduler: stale lease dispatch"),
         ("scheduler", "current_token", "scheduler: stale lease dispatch"),
         ("scheduler", "holder", "scheduler: lease holder differs from observing host"),
+        ("scheduler", "seat", "scheduler: lease names no seat"),
         ("payloads", "receipt", "payloads: missing payload receipt"),
-        ("cron:priorities", "receipt", "cron:priorities: missing payload receipt"),
-        ("cron:priorities", "occurrence", "cron:priorities: incomplete occurrence receipt"),
-        ("cron:priorities", "payload_sha256", "cron:priorities: incomplete occurrence receipt"),
-        ("cron:priorities", "disposition", "cron:priorities: incomplete occurrence receipt"),
+        ("cron:resource-check", "receipt", "cron:resource-check: missing payload receipt"),
+        ("cron:resource-check", "occurrence", "cron:resource-check: incomplete occurrence receipt"),
+        ("cron:resource-check", "payload_sha256", "cron:resource-check: incomplete occurrence receipt"),
+        ("cron:resource-check", "disposition", "cron:resource-check: incomplete occurrence receipt"),
         ("login", "receipt", "login: missing live receipt"),
         ("merge", "url", "merge: incomplete live merge receipt"),
         ("merge", "merged_at", "merge: incomplete live merge receipt"),
@@ -447,7 +464,7 @@ def test_live_grade_lists_every_unproven_duty() -> None:
     for duty in ("merge", "login"):
         row(record, duty)["status"] = "unproven"
     assert refusal(record) == "unproven: login, merge"
-    assert grade(record) == {"accepted": False, "unproven": ["login", "merge"], "rows": 22, "budget": 40.0}
+    assert grade(record) == {"accepted": False, "unproven": ["login", "merge"], "rows": 17, "budget": 40.0}
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
@@ -459,7 +476,7 @@ def test_the_command_prints_the_grade_and_honours_live(
     path.write_text(json.dumps(record))
     monkeypatch.setattr("sys.argv", ["failover_evidence", str(path), "--live"])
     main()
-    assert capsys.readouterr().out == '{"accepted": true, "budget": 40.0, "rows": 22, "unproven": []}\n'
+    assert capsys.readouterr().out == '{"accepted": true, "budget": 40.0, "rows": 17, "unproven": []}\n'
     row(record, "login")["status"] = "unproven"
     path.write_text(json.dumps(record))
     with pytest.raises(EvidenceError, match="^unproven: login$"):

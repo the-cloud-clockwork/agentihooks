@@ -1,5 +1,5 @@
-"""Nobody runs at max: every swarm range, lane, expert and crew stage stops at xhigh, and a launch asking for max is
-held at xhigh."""
+"""Nobody but an expert whose lineage asked for it runs at max: every swarm range, lane and crew stage stops at xhigh,
+and any other launch asking for max is held at xhigh."""
 
 import re
 from dataclasses import replace
@@ -7,10 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from scripts.swarm import effort_range, expert_launch, expert_lineage, troubleshooting_crew
+from scripts import init_agent, select_profile
+from scripts.profiles import binding
+from scripts.swarm import effort_range, expert_launch, runtime, troubleshooting_crew
 from scripts.swarm.model_pick import ModelPick
-from scripts.swarm.store import SwarmConfig, SwarmError
-from tests.swarm.test_expert_mission import GOOD
+from scripts.swarm.store import SwarmConfig
 
 pytestmark = pytest.mark.unit
 
@@ -41,17 +42,64 @@ def test_a_launch_asking_for_max_is_held_at_xhigh_in_every_lane(lane: str) -> No
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")
-def test_an_expert_asked_for_max_launches_at_xhigh() -> None:
-    assert expert_launch.EFFORTS == ("xhigh",)
-    pinned = expert_launch.pin("expert", ModelPick("opus", "max"), "claude", "max")
-    assert (pinned.model, pinned.effort) == ("fable", "xhigh")
-    assert not expert_launch.on_pin("claude", "fable", "max")
+@pytest.mark.parametrize("lane", ["eng", "ci", "plan", "slave", "dispatch", "master", ""])
+def test_every_launch_step_holds_max_at_xhigh_or_under_outside_the_expert_lane(
+    lane: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environ = {"AGENTIHOOKS_SWARM_LANE": lane, effort_range.VARIABLE: "low:max"}
+    asked = ["--effort", "max"]
+    picked = expert_launch.pin(lane, ModelPick("fable", "max", source="handoff"), "claude", "max")
+    assert runtime._model_args("claude", picked.__dict__, {}, ("low", "max")) == [
+        *("--model", "fable"),
+        *("--effort", "xhigh"),
+    ]
+    assert effort_range.launch_args("claude", asked, environ) == ["--effort", "xhigh"]
+    assert init_agent.model_effort("claude", asked, environ)[1] == "xhigh"
+    assert select_profile._effort("claude", "max", lane) == "xhigh"
+    monkeypatch.setattr(binding, "process", lambda: (1, "claude", {"AGENTIHOOKS_RUN_MODEL": "fable"}, "a1"))
+    assert binding.continuation(asked, "claude", environ)[-2:] == ["--effort", "xhigh"]
+
+
+@pytest.mark.feature("expert-kind-and-launch-pin")
+@pytest.mark.parametrize("effort", ["xhigh", "max"])
+def test_every_launch_step_keeps_the_effort_an_expert_launch_names(
+    effort: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    environ = {"AGENTIHOOKS_SWARM_LANE": "expert", effort_range.VARIABLE: "xhigh:xhigh"}
+    asked = ["--effort", effort]
+    assert effort_range.launch_args("claude", asked, environ) == asked
+    assert init_agent.model_effort("claude", asked, environ)[1] == effort
+    assert select_profile._effort("claude", effort, "expert") == effort
+    monkeypatch.setattr(binding, "process", lambda: (1, "claude", {"AGENTIHOOKS_RUN_MODEL": "fable"}, "a1"))
+    assert binding.continuation(asked, "claude", environ) == ["--model", "fable", *asked]
+    assert capsys.readouterr().err == ""
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")
-def test_an_expert_lineage_at_max_is_refused() -> None:
-    with pytest.raises(SwarmError, match="an expert runs at effort xhigh, not max"):
-        expert_lineage.start(None, "sw", GOOD, "", "max", "operator", 1)
+def test_an_expert_launch_takes_max_only_from_its_own_effort_flag_on_claude() -> None:
+    environ = {
+        "AGENTIHOOKS_SWARM_LANE": "expert",
+        effort_range.VARIABLE: "xhigh:xhigh",
+        "AGENTIHOOKS_CLAUDE_EFFORT": "max",
+    }
+    assert effort_range.launch_args("claude", [], environ) == ["--effort", "xhigh"]
+    assert init_agent.model_effort("claude", [], environ)[1] == "xhigh"
+    codex = ["-c", 'model_reasoning_effort="max"']
+    assert init_agent.model_effort("codex", codex, environ)[1] == "xhigh"
+    assert select_profile._effort("codex", "max", "expert") == "xhigh"
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
+def test_an_agent_an_expert_launches_itself_is_held_at_xhigh() -> None:
+    seat = {
+        "AGENTIHOOKS_SWARM": "sw",
+        "AGENTIHOOKS_SWARM_LANE": "expert",
+        "AGENTIHOOKS_AGENT_NAME": "expert@a1b2c3-0001",
+        effort_range.VARIABLE: "xhigh:xhigh",
+    }
+    child = init_agent._launch_environ(seat, "helper", False)
+    assert effort_range.launch_args("claude", ["--effort", "max"], child) == ["--effort", "xhigh"]
+    assert init_agent.model_effort("claude", ["--effort", "max"], child)[1] == "xhigh"
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")

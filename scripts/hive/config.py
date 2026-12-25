@@ -6,15 +6,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from scripts.events.config import on_records
 from scripts.hive import config_probes, registry
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 TOKEN_PREFIXES = ("AH_CC_TOKEN_", "AH_CX_TOKEN_")
 HIVE_ENV = "hive.env"
-REDIS_URL_ENV = "AGENTIHOOKS_HIVE_REDIS_URL"
 PROBED = ("herdr", "gws", "openbao", "conditions", "crons")
 SECTIONS = ("accounts", "settings", "bundle", "profiles", "rules", "skills", "mcp", "deps", "repos", *PROBED)
 TTL_SECONDS = 900
@@ -95,9 +93,10 @@ SHIPPED_DEFAULTS = Path(__file__).resolve().parents[2] / "profiles" / "_base" / 
 def snapshot(
     environ: Mapping[str, str], home: Path, state: Path, repos: list[str], shared: frozenset[str] = frozenset()
 ) -> dict[str, list[str] | dict[str, str]]:
-    from scripts.hive import config_inventory
+    from scripts.hive import config_inventory, repositories
     from scripts.hive.daemon import origin
 
+    no_remote = repositories.without_remote([Path(repo) for repo in repos if repo.startswith("/")])
     installed = _installed(state / "state.json")
     bundle = installed.get("bundle", {}).get("path")
     identity = origin(Path(bundle)) if bundle else ""
@@ -109,6 +108,7 @@ def snapshot(
         "mcp": config_inventory.mcp(home, installed),
         "deps": _deps(),
         "repos": sorted(repo for repo in repos if not repo.startswith("/")),
+        **({"no_remote": no_remote} if no_remote else {}),
         **config_probes.sections(environ),
         "required": required(environ, (state / HIVE_ENV).is_file() or bool(environ.get("AGENTIHOOKS_HIVE_ID"))),
     }
@@ -120,8 +120,7 @@ def required_names(member: bool = True) -> tuple[str, ...]:
     from scripts.hive import join
 
     openbao = (openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV)
-    url = () if on_records() else (REDIS_URL_ENV,)
-    return (*openbao, *join.REQUIRED, *url) if member else openbao
+    return (*openbao, *join.REQUIRED) if member else openbao
 
 
 def required(environ: Mapping[str, str], member: bool) -> dict[str, str]:
@@ -276,7 +275,9 @@ def _key(hive_id: str) -> str:
     return f"{registry.key(hive_id)}:config"
 
 
-def _repositories(redis: "Redis", repos: list[str]) -> list[str]:
+def _repositories(redis: "StoreClient", repos: list[str]) -> list[str]:
+    """The names compare grades, and each folder path, from which the snapshot keeps the name of one with no remote."""
+    from scripts.hive import repositories
     from scripts.hive.daemon import origin
     from scripts.swarm.store import RedisStore
 
@@ -287,10 +288,11 @@ def _repositories(redis: "Redis", repos: list[str]) -> list[str]:
         for record in [store.config(slug)]
     }
     named.update(repo for hive in registry.hives(redis) for repo in hive.get("registered_repos", []))
-    return sorted(set(repos) & named)
+    named.update(repository.origin for repository in repositories.listed() if not repository.gone)
+    return sorted(repo for repo in set(repos) if repo in named or repo.startswith("/"))
 
 
-def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
+def publish(redis: "StoreClient", local_id: str, repos: list[str]) -> None:
     remaining = redis.ttl(_key(local_id))
     if remaining > REFRESH_SECONDS and (remaining <= REFRESH_SECONDS * 2 or not unhealthy(read(redis, local_id) or {})):
         return
@@ -301,7 +303,7 @@ def publish(redis: "Redis", local_id: str, repos: list[str]) -> None:
     redis.set(_key(local_id), json.dumps(found), ex=expiry)
 
 
-def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
+def _base_settings(redis: "StoreClient", local_id: str) -> frozenset[str]:
     from scripts.storage.errors import StoreError
     from scripts.swarm.probe import ROOT as BASE_HIVE
 
@@ -318,6 +320,6 @@ def _base_settings(redis: "Redis", local_id: str) -> frozenset[str]:
     return frozenset(cast(list[str], names)) if all(isinstance(name, str) for name in names) else frozenset()
 
 
-def read(redis: "Redis", hive_id: str) -> dict | None:
+def read(redis: "StoreClient", hive_id: str) -> dict | None:
     raw = redis.get(_key(hive_id))
     return json.loads(raw) if raw else None

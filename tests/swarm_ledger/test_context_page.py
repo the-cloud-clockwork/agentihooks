@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 import pytest
@@ -47,6 +48,18 @@ def test_the_context_row_shows_brain_purpose_receipt_delivery_and_labelled_items
     assert "SUPERSEDED BY DECISION:QUEUE-V2" in item(page, 2).inner_text()
     assert "TRANSCRIPT EVIDENCE" in item(page, 3).inner_text()
     assert "1 omitted" in row[5] and "arc:old-ci-speed" not in row[5]
+
+
+@pytest.mark.feature("ledger-control-says-state-once")
+@pytest.mark.browser
+def test_the_receipt_tooltip_gives_the_receipt_id_and_nothing_without_one(open_page: Any) -> None:
+    told = open_page(payload()).tab.locator("#swarm-context tr td").nth(3).locator(".ctx-tags")
+    assert told.get_attribute("title") == FIXTURE["pack"]["receipt"]["receipt_id"]
+    bare = cv.card(TASK, {**FIXTURE["pack"], "receipt": None}, {}, layout.NOW_MS)
+    page = open_page(status(context={"cards": [bare], cv.METRIC: {}}))
+    cell = page.tab.locator("#swarm-context tr td").nth(3).locator(".ctx-tags")
+    assert cell.inner_text().lower() == "no receipt"
+    assert cell.get_attribute("title") is None
 
 
 @pytest.mark.browser

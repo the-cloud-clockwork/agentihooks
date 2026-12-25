@@ -1,8 +1,5 @@
-"""The lab queue changes its jobs the same on Redis, by its scripts, and on NATS records, by its steps."""
+"""The lab queue changes its jobs by its steps on the NATS records of a real server."""
 
-import os
-import subprocess
-import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -14,7 +11,7 @@ import pytest
 from scripts.ci_lab import merged_retirement as retirement
 from scripts.ci_lab import queue
 from scripts.ci_lab.leases import Leases
-from scripts.ci_lab.queue_steps import Change, on_records
+from scripts.ci_lab.queue_steps import Change
 from scripts.ci_lab.requirements import GIB
 from scripts.ci_lab.units import Unit
 from scripts.events.bus import StateConflict
@@ -23,17 +20,6 @@ from tests.ci_lab.test_queue import found, unit
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened, shares
 
-ROOT = Path(__file__).resolve().parents[2]
-WITHOUT_NATS = """
-import sys
-sys.modules["nats"] = None
-import fakeredis
-from scripts.ci_lab.queue import Queue
-from scripts.ci_lab.units import Unit
-jobs = Queue(fakeredis.FakeRedis(decode_responses=True))
-print(*jobs.enqueue([Unit("test", "a", ("tests/a.py::t",), "")], "head", {}), len(jobs.pending()))
-print("scripts.inbox.record_client" in sys.modules)
-"""
 QUEUE_FILES = (
     "tests/ci_lab/test_queue.py",
     *shares("tests/ci_lab/test_leases.py", 5),
@@ -41,21 +27,6 @@ QUEUE_FILES = (
     *shares("tests/ci_lab/test_queue_retirement.py", 5),
     "tests/ci_lab/test_retirement_boundaries.py",
     *shares("tests/ci_lab/test_scheduler_obsolete_merged.py", 5),
-)
-DRAINS_THE_OLD_DONE_SET = (
-    "tests/ci_lab/test_queue_retention.py::test_drain_removes_each_named_job_and_gives_only_done_or_lost_records_the_retention",
-    "tests/ci_lab/test_queue_retention.py::test_each_pass_drains_at_most_one_batch_of_the_old_done_set_then_stops_reading_it",
-)
-COUNTS_THE_READS_ON_REDIS = tuple(
-    f"tests/ci_lab/test_leases.py::{name}"
-    for name in (
-        "test_a_lease_of_units_that_share_a_worker_reads_no_lease_record",
-        "test_a_lease_poll_reads_one_page_of_a_long_pending_order",
-        "test_a_lease_reads_no_page_once_its_slots_are_full",
-        "test_expiry_between_candidate_operations_preserves_an_earlier_grant",
-        "test_lease_stops_reading_once_slots_run_out",
-        "test_one_take_grants_a_worker_one_type_gate_unit_and_reads_its_leases_once",
-    )
 )
 
 
@@ -65,14 +36,9 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.fixture(params=["redis", "records"])
-def client(request: pytest.FixtureRequest) -> Iterator[Any]:
-    import fakeredis
-
-    if request.param == "redis":
-        yield fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-        return
-    with opened(request.getfixturevalue("url"), f"lab-{abs(hash(request.node.name))}") as records:
+@pytest.fixture
+def client(request: pytest.FixtureRequest, url: str) -> Iterator[Any]:
+    with opened(url, f"lab-{abs(hash(request.node.name))}") as records:
         yield records
 
 
@@ -149,8 +115,8 @@ def test_one_job_goes_through_every_change_of_the_queue(client: Any) -> None:
 @pytest.mark.feature("lab-queue-on-records")
 def test_a_proof_is_registered_once_and_only_its_own_lane_is_cleared(client: Any) -> None:
     keys = ["replacements", "index", "sequence", "registered"]
-    register = Change(client, retirement.REGISTER, retirement._register)  # pyright: ignore[reportPrivateUsage]
-    unlane = Change(client, retirement.UNLANE, retirement._unlane)  # pyright: ignore[reportPrivateUsage]
+    register = Change(client, retirement._register)  # pyright: ignore[reportPrivateUsage]
+    unlane = Change(client, retirement._unlane)  # pyright: ignore[reportPrivateUsage]
     assert [register(keys, [f"r|{head}", "proof", "r", head]) for head in ("one", "two", "one")] == [1, 1, 0]
     assert client.zrange("index", 0, -1) == ["r|two", "r|one"]
     assert client.hgetall("registered") == {"r": "one"}
@@ -190,7 +156,7 @@ def test_a_poll_on_records_leaves_out_what_was_claimed_since_and_the_next_one_re
     offered = jobs.waiting()
     assert next(offered)[0] == a
     assert jobs.claim(found(jobs, b), "w", "tok", 100, 50)
-    assert [name for name, _ in offered] == ([] if on_records(client) else [b])
+    assert [name for name, _ in offered] == []
     assert jobs.reap(found(jobs, b), 100, 1) == "pending"
     assert [(name, read()) for name, read in jobs.waiting()] == [(name, found(jobs, name)) for name in (b, a)]
 
@@ -261,15 +227,6 @@ def test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn(client
 
 
 @pytest.mark.feature("lab-queue-on-records")
-def test_the_queue_works_on_plain_redis_where_nats_is_not_installed() -> None:
-    environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
-    found = subprocess.run(
-        [sys.executable, "-c", WITHOUT_NATS], cwd=ROOT, env=environ, capture_output=True, text=True, check=True
-    )
-    assert found.stdout.split() == ["head:test:a", "1", "False"]
-
-
-@pytest.mark.feature("lab-queue-on-records")
 @pytest.mark.parametrize("name", QUEUE_FILES)
 def test_the_queue_tests_hold_on_records(url: str, name: str, tmp_path: Path) -> None:
-    hold(url, name, tmp_path / "stored", (*DRAINS_THE_OLD_DONE_SET, *COUNTS_THE_READS_ON_REDIS))
+    hold(url, name, tmp_path / "stored")

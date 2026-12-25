@@ -1,7 +1,8 @@
 """agentihooks msg: durable messages between any two sessions.
 
 agentihooks msg send ADDRESS [--fyi] TEXT...  everything after the address is the text
-agentihooks msg inbox [--of ADDRESS]          this session's items with their state, or another seat's
+agentihooks msg inbox [--of ADDRESS]          this session's items with their state, or another seat's and the stores read
+agentihooks msg inbox --unread                only the items not confirmed, read or closed yet
 agentihooks msg read ID                       show an item with its history, mark it read
 agentihooks msg reply ID [--fyi] TEXT...      answer the item's sender and close the item done
 agentihooks msg close ID done|handoff ADDRESS|blocked WHAT|cancel [WHY]
@@ -28,11 +29,13 @@ from scripts.inbox.store import (
     DuplicateItem,
     InboxError,
     InboxStore,
+    Item,
     Unreachable,
     close_reason,
     connect,
     handoff_address,
 )
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import seat_fence
 from scripts.swarm.naming import lane_of
 from scripts.swarm_ledger import ledger_comments
@@ -40,6 +43,7 @@ from scripts.swarm_v2 import master_fence
 
 SWARM = "swarm"
 NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
+UNREAD = ("pending", "delivered")
 
 
 FYI = "--fyi"
@@ -106,11 +110,25 @@ def cmd_send(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     submit(store, outbox.record("send", me, {"address": args.address, "text": text, "fyi": fyi}))
 
 
+def of_another(store: InboxStore, address: str) -> list[Item]:
+    """The items of address from every store that can hold them, which one line on stderr names."""
+    try:
+        stores = store.holders(address)
+        items = store.mailbox_across(address, stores)
+    except NotPermitted as exc:
+        raise InboxError(f"this login may not read the messages of {address}, so none are listed") from exc
+    names = ", ".join(f"hive {held.world}" if held.world else "the main store" for held in stores)
+    print(f"messages of {address} read from: {names}", file=sys.stderr)
+    return items
+
+
 def cmd_inbox(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     refuse_replaced(store, me)
     if args.of:
         links.check_observe(store, me, args.of)
-    items = store.mailbox(args.of or me)
+    items = of_another(store, args.of) if args.of else store.mailbox(me)
+    if args.unread:
+        items = [item for item in items if item.state in UNREAD]
     if args.page:
         items = items[(args.page - 1) * args.size : args.page * args.size]
     for item in items:
@@ -151,7 +169,7 @@ def apply(store: InboxStore, record: dict) -> dict:
     return APPLY[record["op"]](store, record["by"], record)
 
 
-def _apply_send(store, me, record):
+def _apply_send(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str, Any]:
     from scripts.inbox.addresses import check_address, dispatcher_status
     from scripts.inbox.recipient import empty_seat
 
@@ -161,10 +179,11 @@ def _apply_send(store, me, record):
     links.check_send(store, me, address)
     status = dispatcher_status(store, address) if not args["fyi"] else {}
     address = status.get("dispatch", {}).get("owner", address)
-    master_fence.check_send(store, me, address)
+    crossing = master_fence.check_send(store, me, address)
     hint = empty_seat(store, me, address)
     task = store.receiver_task(address)
     item = store.send(me, address, args["text"], fyi=args["fyi"], task=task, item_id=record["item"])
+    master_fence.crossed(store, crossing, item.id)
     result = {"id": item.id, "from": item.sender, "to": item.address, "state": item.state}
     return result | status | hint
 
@@ -187,10 +206,12 @@ def _apply_reply(store: InboxStore, me: str, record: dict[str, Any]) -> dict[str
         close = {"kind": "done", "detail": args["text"]}
         return _apply_close(store, me, {**record, "item": args["id"], "args": close})
     check_address(store, me, sender)
+    crossing = None
     if not store.reached_through_pool(item, me):
-        master_fence.check_send(store, me, sender)
+        crossing = master_fence.check_send(store, me, sender)
     check_answer(store, args["id"], sender, args["text"], me)
     answer = store.reply(args["id"], me, args["text"], fyi=args["fyi"], answer_id=record["item"])
+    master_fence.crossed(store, crossing, answer.id)
     return {"id": answer.id, "to": answer.address, "closed": args["id"]}
 
 
@@ -243,7 +264,7 @@ APPLY = {
 }
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentihooks msg", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -254,6 +275,7 @@ def build_parser():
     send.set_defaults(func=cmd_send)
     inbox = sub.add_parser("inbox")
     inbox.add_argument("--of", default="", metavar="ADDRESS")
+    inbox.add_argument("--unread", action="store_true", help="only the items nobody confirmed, read or closed")
     inbox.add_argument("--page", type=positive_int)
     inbox.add_argument("--size", type=positive_int, default=ROW_BATCH)
     inbox.set_defaults(func=cmd_inbox)

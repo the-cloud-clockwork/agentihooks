@@ -1,0 +1,6 @@
+{
+  "tests/ci_lab/test_verdict_expiry.py::test_with_no_flag_it_counts_and_writes_nothing": {
+    "reader": "Standards reader",
+    "reason": "The head removes the command verdict-expiry, which only worked on an old lab Redis; the tests of the expiry itself stay."
+  }
+}

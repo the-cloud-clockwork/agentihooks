@@ -11,7 +11,7 @@ import shlex
 import shutil
 import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -62,6 +62,7 @@ class Plan:
     aliases: dict[str, list[str]]
     load: dict[str, list[int]]
     sidecars: Sidecars | None = None
+    connectors: Mapping[str, Mapping[str, int]] = field(default_factory=dict[str, Mapping[str, int]])
 
 
 @dataclass(frozen=True)
@@ -147,6 +148,8 @@ def declared(dirs: Sequence[tuple[str, Path]]) -> Disclosure | None:
         for key in FIELDS:
             found[key] += _names(profile, key, keys.get(key, []))
     if not seen:
+        if named := profile_chain.connectors(list(dirs)):
+            raise DoctrineError(f"connectors {', '.join(named)} need a chain with the {KEY} key: its record names them")
         return None
     return Disclosure(tuple(dict.fromkeys(found["start"])), tuple(dict.fromkeys(found["skills"])))
 
@@ -489,7 +492,8 @@ def plan(disclosure: Disclosure, layers: Layers, home: Path) -> Plan:
     trigger = list(filter(None, [trigger_text(rows)]))
     if trigger:
         load[TRIGGER] = _measure(trigger)
-    return Plan([*start, *role, *path, *index, *trigger], docs, placed, aliases, load, merged)
+    named = profile_chain.connectors(list(layers.dirs))
+    return Plan([*start, *role, *path, *index, *trigger], docs, placed, aliases, load, merged, named)
 
 
 def _file(position: int) -> str:
@@ -529,6 +533,8 @@ def write(home: Path, compiled: Plan, named: Path | None = None) -> None:
     record: dict[str, object] = {"home": str(named or home), "aliases": aliases, "load": compiled.load, "docs": rows}
     if compiled.sidecars is not None:
         record["sidecar"] = _write_sidecars(home, compiled.sidecars)
+    if compiled.connectors:
+        record["connectors"] = compiled.connectors
     (root / INDEX).write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n")
 
 

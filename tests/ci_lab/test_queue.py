@@ -1,3 +1,4 @@
+from collections.abc import Iterator, Sequence
 from typing import Any
 
 import pytest
@@ -7,10 +8,10 @@ from scripts.ci_lab.units import Unit
 
 
 @pytest.fixture
-def client():
-    import fakeredis
+def client() -> Any:
+    from tests.store_double import StoreDouble
 
-    return fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
+    return StoreDouble()
 
 
 @pytest.fixture
@@ -382,11 +383,11 @@ def test_a_job_enqueued_before_ranks_existed_sorts_after_ranked_work_and_moves_u
     jobs.enqueue([unit("p")], "pull", {}, rank=1)
 
     assert found(jobs, "h1:test:old").rank == queue.UNRANKED
-    assert list(jobs.ordered()) == ["pull:test:p", "h1:test:old", "h1:test:kept"]
+    assert jobs.pending() == ["pull:test:p", "h1:test:old", "h1:test:kept"]
 
     assert jobs.enqueue([unit("kept")], "h1", {}, rank=0) == []
 
-    assert list(jobs.ordered()) == ["h1:test:kept", "pull:test:p", "h1:test:old"]
+    assert jobs.pending() == ["h1:test:kept", "pull:test:p", "h1:test:old"]
     assert jobs.client.zscore(f"{queue.PREFIX}pending", "h1:test:kept") == 2 - queue.RANKS * queue.BAND
     assert found(jobs, "h1:test:kept").rank == 0
 
@@ -425,7 +426,7 @@ def test_reaped_jobs_lease_next_in_their_class_in_reap_order_and_a_retried_one_l
 
     order = ["fix:test:x", *(f"pull:test:{key}" for key in "cabed"), "merge:test:q"]
     assert jobs.pending() == order
-    assert list(jobs.ordered(page=1)) == order
+    assert jobs.pending() == order
 
 
 @pytest.mark.feature("lab-reaped-unit-leases-next")
@@ -479,23 +480,23 @@ def test_a_more_urgent_enqueue_leaves_a_finished_job_alone(jobs: queue.Queue) ->
 def test_the_lease_order_is_read_in_pages_that_a_claim_between_them_cannot_shift(
     jobs: queue.Queue, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    jobs.enqueue([unit(str(number)) for number in range(7)], "h1", {}, rank=1)
-    pages: list[tuple[object, ...]] = []
-    read = jobs.client.zrangebyscore
+    names = jobs.enqueue([unit(str(number)) for number in range(queue.PAGE * 2)], "h1", {}, rank=1)
+    pages: list[int] = []
+    read = jobs.jobs
 
-    def counted(*arguments: object, **options: object) -> object:
-        pages.append(arguments)
-        return read(*arguments, **options)
+    def counted(wanted: Sequence[str]) -> Iterator[queue.Job | None]:
+        pages.append(len(wanted))
+        return read(wanted)
 
-    monkeypatch.setattr(jobs.client, "zrangebyscore", counted)
-    ordered = jobs.ordered(page=3)
+    monkeypatch.setattr(jobs, "jobs", counted)
+    walk = jobs.waiting()
 
-    assert next(ordered) == "h1:test:0"
-    assert len(pages) == 1
-    assert take(jobs, "h1:test:0")
-    assert list(ordered) == [f"h1:test:{number}" for number in range(1, 7)]
-    assert len(pages) == 3
-    assert list(jobs.ordered(page=7)) == [f"h1:test:{number}" for number in range(1, 7)]
+    assert next(walk)[0] == names[0]
+    assert pages == [queue.PAGE]
+    assert take(jobs, names[0])
+    assert [name for name, _ in walk] == names[1:]
+    assert pages == [queue.PAGE, queue.PAGE]
+    assert [name for name, _ in jobs.waiting()] == names[1:]
 
 
 @pytest.mark.feature("lab-lease-live-groups-first")

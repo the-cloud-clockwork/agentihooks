@@ -1,7 +1,3 @@
-tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_queue_steps_nats.py runs the rest on records
-tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
-tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
-tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
 tests/codex_session/test_ended_rows.py: proves the end of old transport rows on the Redis backend beside the records one
 tests/drills/test_work_ledger.py: proves the work snapshot on the Redis backend beside the records one
 tests/events/test_atomic_scheduler_state.py: proves the Lua write of the scheduler's Redis state
@@ -16,22 +12,10 @@ tests/events/test_state_copy.py: proves the copy of the Redis state to NATS
 tests/events/test_state_copy_hives.py: proves the copy of the Redis state of hives to NATS
 tests/events/test_state_projection.py: proves the views the Redis state store keeps
 tests/hive/test_admission_step_nats.py: runs the Lua _RESERVE, _RECORD and _ADMITTED of scripts/hive/admission.py
-tests/hive/test_auth.py: proves the Redis logins of hive members and what each may reach
-tests/hive/test_bus_revocations.py: proves that a revoked member loses its Redis login beside its NATS one
-tests/hive/test_create.py: proves that an unfinished create ends the Redis login it made
-tests/hive/test_daemon_write_failures.py: proves a refused write on the Redis clients of the hive daemon
-tests/hive/test_invite.py: proves the Redis login an invited member gets
-tests/hive/test_machine.py: proves that a failed delivery ends the Redis login it made
-tests/hive/test_master_key_grants.py: proves which Redis keys the login of a master hive may reach
-tests/hive/test_member_swarms.py: proves when the Redis login of a member is renewed
-tests/hive/test_nats_grant.py: proves the Redis logins minted beside a NATS grant
-tests/hive/test_redis_acl.py: proves the calls that write Redis logins
-tests/hive/test_redis_context.py: proves the key names in the errors of the Redis clients of the hive daemon
-tests/hive/test_refresh.py: proves how a hive member's Redis login is renewed
-tests/hive/test_remove.py: proves that a removed hive loses its Redis login
-tests/hive/test_scheduler_wake_grant.py: proves which wake keys the Redis login of a member may reach
-tests/hive/test_server.py: proves the time bound of the hive endpoint's Redis connections
-tests/hive/test_signer_sync.py: proves that a revoked member loses its Redis login
+tests/hive/test_auth.py: holds the swarm commands of a member to the keys it may write, on a login of a Redis fake
+tests/hive/test_bus_revocations.py: keeps the logins of hives in the Redis state store beside the NATS one
+tests/hive/test_master_key_grants.py: holds the commands of a master hive to the keys it may write, on a login of a Redis fake
+tests/hive/test_scheduler_wake_grant.py: holds the wake keys of a member to the ones it may write, on a login of a Redis fake
 tests/hub/test_claim_count_step_nats.py: runs the Lua _COUNT of scripts/hub/claims.py
 tests/hub/test_lifecycle_step_nats.py: runs the Lua _RELEASE_CLAIM of scripts/hub/lifecycle.py
 tests/inbox/records_backend.py: runs the Lua proofs test_queue.py, test_leases.py and test_snapshot.py again with their keys in NATS records
@@ -61,7 +45,6 @@ tests/swarm/test_refused_admission_counts.py: proves the counts a Redis login re
 tests/swarm/test_restore_neighbours_nats.py: proves that a restore on the Redis backend ends a removal
 tests/swarm/test_restore_parts_nats.py: proves the restore on the Redis backend beside the records one
 tests/swarm/test_snapshot.py: runs the Lua DUMP_KEYS of scripts/swarm/store.py and DROP of scripts/swarm/restore_parts.py
-tests/swarm/test_stack_clients.py: proves the logins and access list file of the bundled Redis
 tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/store_steps.py
 tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
 tests/swarm_ledger/test_hive_watch_in_process.py: proves a ledger watch under the Redis login of a hive member

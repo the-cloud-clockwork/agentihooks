@@ -20,7 +20,6 @@ pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("codes_in_order")]
 
 PENDING = '[.[] | select(.state != "CLOSED")][0].url // ""'
 MESSAGE = f"Add worker hive {NAME}\n\nRendered by agentihooks hive create from {create_render.TEMPLATE_PATH}."
-LOCAL = "redis://127.0.0.1:6379/0"
 GH = {"capture_output": True, "text": True, "timeout": 120, "check": False}
 
 
@@ -90,7 +89,6 @@ def world(tmp_path, monkeypatch):
         _bao(bao),
         environ,
         "root",
-        LOCAL,
         "LOCAL CA\n",
         run=run,
         clock=lambda: now[0],
@@ -174,7 +172,7 @@ def test_a_full_create_makes_exactly_these_calls(world):
     ]
     record = world.bao.records[RECORD]
     assert record["ca_pem"] == "LOCAL CA\n"
-    assert invite._env(record["credential"])[invite.REDIS_URL].endswith("@127.0.0.1:6379/0")
+    assert "REDIS" not in record["credential"]
     assert record[create.AUTHORIZED_KEYS] == "ssh-ed25519 FIRST a\nssh-ed25519 SECOND b\n"
     assert record[create.HOST_PUBLIC_KEY] == "ssh-ed25519 HOSTPUBLIC swarm"
     assert world.published == [(world.tools.environ, SETTINGS_PATH, False)]
@@ -484,7 +482,6 @@ def test_cli_create_hands_its_tools_the_live_settings(monkeypatch):
     monkeypatch.setenv("OPENBAO_TOKEN", "token")
     monkeypatch.setattr(cli, "redis_client", lambda: "REDIS")
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "root")
-    monkeypatch.setattr("scripts.swarm.store.redis_url", lambda environ: "redis://local")
     monkeypatch.setattr(cli.ledger_ca, "served", lambda: "SERVED CA")
     monkeypatch.setattr(create, "create", lambda tools, options: seen.update(tools=tools) or "created")
     assert cli.main(["create"]) == 0
@@ -496,7 +493,7 @@ def test_cli_create_hands_its_tools_the_live_settings(monkeypatch):
         os.environ,
         "root",
     )
-    assert (tools.local_redis_url, tools.ledger_ca) == ("redis://local", "SERVED CA")
+    assert tools.ledger_ca == "SERVED CA"
 
 
 def test_cli_create_help_names_every_option(capsys):

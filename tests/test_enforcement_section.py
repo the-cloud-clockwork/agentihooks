@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,16 @@ def test_a_home_that_lost_the_section_says_so_instead_of_going_silent(home: Path
     _set()
     (home / "doctrine" / "index.json").unlink()
     assert f"SECTION UNAVAILABLE: no digest for {SECTION}" in (enforcement.get_session_start_enforcements("s1") or "")
+
+
+@pytest.mark.feature("enforcement-section-own-text")
+@pytest.mark.parametrize("told_by", [enforcement.format_enforcement_banner, enforcement.format_enforcement_digest])
+def test_a_home_without_the_section_is_told_the_text_of_the_entry(home: Path, told_by: Callable[[Any], str]) -> None:
+    entry = {"id": "e1", "type": "section", "section": SECTION, "message": "Never live patch."}
+    given = entry if told_by is enforcement.format_enforcement_banner else [entry]
+    assert DIGEST in told_by(given) and "Never live patch." not in told_by(given)
+    (home / "doctrine" / "index.json").unlink()
+    assert "Never live patch." in told_by(given) and "SECTION UNAVAILABLE" not in told_by(given)
 
 
 @pytest.mark.feature("enforcement-doctrine-section")

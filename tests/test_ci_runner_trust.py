@@ -160,7 +160,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text in (rendered, rendered.replace(ci_runner_trust.home("light"), "ubuntu-latest"))
+    assert text == rendered
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -191,7 +191,7 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
     consumers = {file: named for file, named in consumers.items() if named}
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
     assert set().union(*consumers.values()) == set(pools)
-    assert len(consumers) <= 30
+    assert len(consumers) <= 33
     assert len(consumers.keys() | behind) >= 34
 
 

@@ -47,8 +47,8 @@ labelled as one and never shipped as a fix.
 | Coordinate active work with other sessions | `channel_publish` |
 | A persistent message is handled for this session | `channel_acknowledge(message_id, session_id)` |
 | A message is resolved or stale for every consumer | `channel_clear` by ID or channel |
-| Brain context is stale or missing | `brain_status` |
-| Brain source content changed and must publish now | `brain_refresh` |
+| Brain context is stale or missing | `connector_status("brain")` |
+| Brain source content changed and must publish now | `connector_refresh("brain")` |
 | Before adding or clearing doctrine | `enforcement_list` |
 | A rule must survive context drift | `enforcement_set`, told once at session start and once after each compaction; `matcher` (e.g. `bash.kubectl`) limits it to matching tool calls |
 | The rule belongs to one repository | `enforcement_set(local=true)` — global entries reach every repo on the machine |
@@ -120,7 +120,7 @@ record in `~/development-ledger/ledgers.sqlite3` read and written only through
 |---|---|
 | The operator asks for a swarm from an accepted plan | `$init-swarm`; the swarm starts its master, `master@<code>-<n>`, which the operator talks to on the page chat or in its pane |
 | Steer a swarm | `agentihooks swarm <slug> start\|pause\|stop`, `set max-eng-agents=N max-ci-agents=N compact-limit=N autonomy=manual|assist|delegate|full effort-min=E effort-max=E`; the ledger page's swarm panel calls the same api. Codex is one more account in the session rotation, judged on its week alone with the top band. Every lane agent starts inside the effort range (default medium to high); only the front door master runs at xhigh, other masters at high |
-| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (always xhigh, never max), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
+| One hard mission needs one mind to its proof | Master or operator: `agentihooks swarm <slug> expert template`, `expert start <mission-file>` (xhigh, or max with `--effort`), `expert status [<lineage>]`, `expert stop <lineage> --note "<why>"`, `expert proof <lineage>`. The expert on the seat: `expert mission`, `handoff <doc>` with the expert handoff, `expert complete <proof file>` |
 | Working a ledger | `agentihooks api --slug <slug> --as <name> join`, act on every OPERATOR line, then `ack`. In a swarm each operator write arrives as an inbox message at the next tool call and the tick wakes an idle pane, so no Monitor is needed; a ledger without a swarm wakes an idle session only through a `Monitor` on `agentihooks ledger watch <slug> --as <name>` |
 | Work lands, or a blocker appears | `api comment phases/<id> "<text>"`, `api followup add "<text>"`, `api say "<text>"`; plain words for the operator |
 | An unattended worker needs clarification or confirmation from any role or skill | Decide within your authority or `agentihooks msg send master@<slug> "<text>"`, then continue independent work. A ledger verified relay quoting recorded operator words is sufficient for ordinary work; no repeated worker pane confirmation. Preserve every protected authorization. Direct operator sessions keep their own interaction rules |

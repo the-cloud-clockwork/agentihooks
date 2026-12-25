@@ -580,3 +580,74 @@ def test_a_native_default_start_from_inside_a_login_folder_takes_the_main_folder
     (main / ".credentials.json").write_text("local-login-fixture")
     child = native_default.prepare("claude", {"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(held)})
     assert (Path(child["CLAUDE_CONFIG_DIR"]) / "CLAUDE.md").read_text() == "today"
+
+
+KEPT = {"hasCompletedOnboarding": True, "projects": {"/w": {"hasTrustDialogAccepted": True}}}
+LEFT_OUT = {
+    "oauthAccount": {"emailAddress": "someone@example.com"},
+    "primaryApiKey": "fixture",
+    "mcpServers": {"mail": {"command": "mail", "env": {"MAIL": "fixture"}}},
+}
+
+
+def _signed_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    from hooks import config
+
+    monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / ".agentihooks")
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / ".credentials.json").write_text("local-login-fixture")
+    return {"HOME": str(tmp_path)}
+
+
+@pytest.mark.feature("native-default-is-no-new-installation")
+@pytest.mark.parametrize("inside", ["", "claude-ai/quick_master/claude"], ids=["no-folder-named", "login-folder"])
+def test_a_native_default_start_brings_the_setup_mark_and_folder_trust_and_no_secret(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: str
+) -> None:
+    environ = _signed_in(tmp_path, monkeypatch)
+    (tmp_path / ".claude.json").write_text(json.dumps({**KEPT, **LEFT_OUT}))
+    if inside:
+        held = tmp_path / ".agentihooks" / inside
+        held.mkdir(parents=True)
+        (held / ".claude.json").write_text("{}")
+        environ["CLAUDE_CONFIG_DIR"] = str(held)
+    child = native_default.prepare("claude", environ)
+    state = Path(child["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    assert json.loads(state.read_text()) == KEPT
+    assert state.stat().st_mode & 0o777 == 0o600
+    assert not state.is_symlink()
+
+
+@pytest.mark.feature("native-default-is-no-new-installation")
+def test_a_native_default_start_keeps_the_state_file_of_a_configured_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environ = _signed_in(tmp_path, monkeypatch)
+    (tmp_path / ".claude.json").write_text(json.dumps(KEPT))
+    configured = tmp_path / "configured"
+    configured.mkdir()
+    (configured / ".claude.json").write_text('{"numStartups": 7}')
+    child = native_default.prepare("claude", {**environ, "CLAUDE_CONFIG_DIR": str(configured)})
+    assert (Path(child["CLAUDE_CONFIG_DIR"]) / ".claude.json").read_text() == '{"numStartups": 7}'
+
+
+@pytest.mark.feature("native-default-is-no-new-installation")
+@pytest.mark.parametrize("text", [None, "{broken"], ids=["no-state-file", "unreadable-state-file"])
+def test_a_native_default_start_on_a_stored_login_is_never_a_new_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str | None
+) -> None:
+    environ = _signed_in(tmp_path, monkeypatch)
+    if text is not None:
+        (tmp_path / ".claude.json").write_text(text)
+    child = native_default.prepare("claude", environ)
+    state = Path(child["CLAUDE_CONFIG_DIR"]) / ".claude.json"
+    assert json.loads(state.read_text()) == {"hasCompletedOnboarding": True}
+
+
+@pytest.mark.feature("native-default-is-no-new-installation")
+def test_a_codex_native_default_start_takes_no_claude_state_file(tmp_path: Path) -> None:
+    (tmp_path / ".codex").mkdir()
+    (tmp_path / ".codex" / "auth.json").write_text("local-login-fixture")
+    (tmp_path / ".claude.json").write_text(json.dumps(KEPT))
+    child = native_default.prepare("codex", {"HOME": str(tmp_path)})
+    assert not (Path(child["CODEX_HOME"]) / ".claude.json").exists()

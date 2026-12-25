@@ -94,6 +94,22 @@ def test_the_valid_address_list_is_unchanged_for_a_fixed_store(
     assert capsys.readouterr().err.strip().endswith(f"unknown inbox address nobody; valid addresses: {listed}")
 
 
+@pytest.mark.feature("inbox-addresses")
+def test_a_refusal_lists_the_seat_holders_and_never_reads_every_minted_name(
+    inbox: InboxStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.naming import NameRegistry
+
+    monkeypatch.setattr("scripts.inbox.addresses.get_active_sessions", lambda **kwargs: {})
+    minted = inbox.names.next("crew", "eng")
+    monkeypatch.setattr(NameRegistry, "names", lambda *_: pytest.fail("the refusal read every minted name"))
+    with pytest.raises(InboxError) as refused:
+        check_address(inbox, "engineer@123456-0001", "eng-9@crew")
+    listed = "eng-1@crew, engineer@123456-0001, master@123456-0001, master@crew, operator"
+    assert str(refused.value) == f"unknown inbox address eng-9@crew; valid addresses: {listed}"
+    assert minted not in str(refused.value)
+
+
 def _check_commands(inbox: InboxStore, calls: list[str]) -> list[str]:
     calls.clear()
     with pytest.raises(InboxError, match="unknown inbox address nobody"):

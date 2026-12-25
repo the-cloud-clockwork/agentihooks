@@ -21,6 +21,7 @@ examples, memory and troubleshooting.
 | **Scheduler** | `timer_add`, `timer_list`, `timer_cancel`, `stopwatch_start`, `stopwatch_stop`, `stopwatch_show`, `cron_add`, `cron_list`, `cron_remove` — deliver a message once, when a stopwatch crosses its limit, or on a cron expression; `target` is `fleet` (a broadcast), `swarm` (one inbox item per live agent of the swarm in `name`), `seat` or `session` (an inbox item to `name`). On a shared network server a caller passes `agent_name` or `session_id` so its schedule has an owner and a swarm firing skips it. The same commands run as `agentihooks timer`, `agentihooks stopwatch` and `agentihooks cron` |
 | **Recall** | `recall_search`, `recall_get`, `recall_timeline`, `recall_sources` — read only recall of earlier ledgers and swarms; see [Recall](#recall) |
 | **Doctrine** | `doctrine_index(home)` and `doctrine_read(id, home)` list and read [profile instructions on demand](../reference/progressive-disclosure.md). Pass the rendered home explicitly on network transports. |
+| **Connectors** | `connector_status(name, session_id, cwd)` and `connector_refresh(name, session_id, cwd)` tell how the [context connectors](../reference/connectors.md) of the caller's home stand and make one read its source again |
 | **Disclosure** | `doctrine_lookup`, `resource_list`, `resource_read`, `prompt_get`, and `doctrine_brief` where a sampler is configured — the documents, skills, templates and prompts of the caller's home; see [Disclosure](#disclosure) |
 
 > Earlier releases shipped generic cloud-utility categories (aws, email, storage, database, compute, observability, utilities). These were removed; only the agentihooks-native categories above ship now. Releases before 2.14 registered the server as `hooks-utils`; `agentihooks init` replaces that entry.
@@ -105,7 +106,8 @@ until `MCP_STATELESS_HTTP` is `false`.
   a message.
 - A component tagged `role:<name>` or `connector:<name>` is listed, read and called only by callers whose home was
   rendered for that role or has that connector. This chooses what is shown; it authorizes nothing.
-  Nothing the package serves carries a tag today; the rule is there for connectors.
+  What a [context connector](../reference/connectors.md) offers follows the same rule and is served under the
+  connector's name.
 - `condition_set` and `condition_clear` are marked destructive. With `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION=true` they
   also carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the
   call where no user can answer.

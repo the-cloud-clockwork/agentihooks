@@ -9,7 +9,7 @@ from scripts import openbao_kv
 from scripts.hive import auth, nats_grant, nats_layout, scope
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 FIELD = "member_swarms"
 SYNC_ENV = "AGENTIHOOKS_NATS_SIGNER_SYNC"
@@ -60,7 +60,7 @@ def sync(target: str | None, run: Callable[..., subprocess.CompletedProcess[str]
     return [f"could not force the sync of {target} ({reason}), so hive join sees it at the next refresh"]
 
 
-def swarms(redis: "Redis", named: Iterable[str]) -> tuple[str, ...]:
+def swarms(redis: "StoreClient", named: Iterable[str]) -> tuple[str, ...]:
     from scripts.swarm.store import RedisStore
 
     chosen = tuple(named) or tuple(RedisStore(redis).slugs())
@@ -165,7 +165,7 @@ def unassign(bao: openbao_kv.OpenBao, path: str, member: str) -> bool:
 
 
 def backfill(
-    redis: "Redis", bao: openbao_kv.OpenBao, path: str, named: Iterable[str], target: str | None = None
+    redis: "StoreClient", bao: openbao_kv.OpenBao, path: str, named: Iterable[str], target: str | None = None
 ) -> str:
     added = assign(bao, path, scope.members(redis), swarms(redis, named), create=True)
     listed = ", ".join(added) if added else "no member"

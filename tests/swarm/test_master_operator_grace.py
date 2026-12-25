@@ -120,8 +120,8 @@ def test_a_handoff_held_for_its_unfinished_answer_is_no_finding(
     idle.beat(store.redis, "sw", name, idle.WORKING, 500_000)
     assert operator_grace.findings(store, "sw", 600_000) == []
     idle.answered(store.redis, "sw", name, 600_000)
-    assert operator_grace.findings(store, "sw", 719_999) == []
-    assert [f.subject for f in operator_grace.findings(store, "sw", 720_000)] == [name]
+    assert operator_grace.findings(store, "sw", 1_019_999) == []
+    assert [f.subject for f in operator_grace.findings(store, "sw", 1_020_000)] == [name]
 
 
 @pytest.mark.feature("held-handoff-completes-in-any-state")
@@ -152,7 +152,9 @@ def test_the_running_answer_holds_the_master_until_it_ends_or_the_session_hangs(
     assert not operator_grace.held(store.redis, "sw", NAME, 1_500_000)
     swarm_heartbeat.beat(idle.IDLE, environ=environ, redis=store.redis, now_ms=910_000)
     swarm_heartbeat.beat(idle.WORKING, environ=environ, redis=store.redis, now_ms=920_000)
-    assert not operator_grace.held(store.redis, "sw", NAME, 921_000)
+    swarm_heartbeat.beat(idle.IDLE, environ=environ, redis=store.redis, now_ms=930_000)
+    assert operator_grace.held(store.redis, "sw", NAME, 1_209_999)
+    assert not operator_grace.held(store.redis, "sw", NAME, 1_210_000)
 
 
 @pytest.mark.feature("master-operator-grace-window")

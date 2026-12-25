@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
   "behaviour": "The scheduler admits the held units of a grade with the solo ones first, today the type gate unit a worker runs one of at a time, each group in its plan order. The solo unit is enqueued ahead of the other units of its grade, so a worker of five slots leases it in its first lease, and a budget that admits only some units of a grade admits the solo one first. The grade keeps its units in plan order, a grade with no solo unit is enqueued in plan order, and jobs already enqueued keep their place.",
-  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a fake Redis and a plan of lint units, a test count unit and a type gate unit, read through the pending order of the queue and a lease of scripts.ci_lab.leases.Leases",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick over a store double and a plan of lint units, a test count unit and a type gate unit, read through the pending order of the queue and a lease of scripts.ci_lab.leases.Leases",
   "rules": [
     "lab-admit-walks-a-grade-in-plan-order"
   ],

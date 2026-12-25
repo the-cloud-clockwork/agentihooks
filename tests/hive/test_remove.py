@@ -20,7 +20,6 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger.ledger_workspace import folder
 
-PUBLIC = "redis://hive.example:6380/2"
 TARGET = "ssh://worker@10.10.30.207:2222"
 SLUG = "demo"
 SEAT = f"eng-1@{SLUG}"
@@ -129,9 +128,9 @@ class Ledger:
 
 @pytest.fixture
 def store():
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    return Swarm(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    return Swarm(StoreDouble())
 
 
 class Bao:
@@ -189,7 +188,7 @@ class Clock:
 
 
 def _member(store, name="anton-9"):
-    grant = auth.mint(store.redis, name, PUBLIC)
+    grant = auth.mint(store.redis, name)
     member = grant["id"]
     registry.update(store.redis, member, ["ui=no"])
     store.redis.set(f"{registry.key(member)}:sessions", "{}")
@@ -260,7 +259,7 @@ def _removal(store, tmp_path):
 
 def _written(store, tmp_path):
     keys = {key: store.redis.type(key) for key in store.redis.keys("*")}
-    return keys, sorted(store.redis.acl_users()), sorted(path.name for path in tmp_path.iterdir())
+    return keys, sorted(path.name for path in tmp_path.iterdir())
 
 
 def test_remove_runs_every_step_in_order_and_deletes_the_hive_everywhere(store: Any, tmp_path: Path) -> None:
@@ -272,7 +271,7 @@ def test_remove_runs_every_step_in_order_and_deletes_the_hive_everywhere(store: 
     assert done == [
         f"drain: drained {member}: 1 agents ordered to hand off; 0 handed off: none; 0 claims released: none; 0 agents retired: none",
         f"host: {TARGET} has no agentihooks user service to stop",
-        f"member: revoked member {member} and its Redis user",
+        f"member: revoked member {member}",
         f"signer: {remove.NO_SIGNER}",
         "herdr: removed herdr machine anton-9: hive removed",
         "herdr: removed the host key of [10.10.30.207]:2222",
@@ -284,7 +283,6 @@ def test_remove_runs_every_step_in_order_and_deletes_the_hive_everywhere(store: 
     ]
     assert [item.text for item in _orders(store, "engineer@1")] == [remove.ORDER.format(hive=member, slug=SLUG)]
     assert not auth.member(store.redis, member)
-    assert f"hive-{member}" not in store.redis.acl_users()
     assert member not in store.redis.smembers(registry.INDEX)
     assert not store.redis.keys(f"{registry.key(member)}*")
     assert store.redis.hgetall(machine.MACHINES) == {"worker-001": "swarm-hive-001"}
@@ -553,7 +551,7 @@ def test_a_dry_run_prints_every_step_first_and_writes_nothing(store: Any, tmp_pa
     assert shown == [
         f"drain: would stop placement on {member} and wait up to 600 seconds for engineer@1 to hand off",
         f"host: would stop and disable agentihooks-hive.service and agentihooks-scheduler.service where installed on {TARGET}",
-        f"member: would revoke member {member} and its Redis user",
+        f"member: would revoke member {member}",
         f"signer: {remove.NO_SIGNER}",
         "herdr: would remove herdr machine anton-9 and the host key of [10.10.30.207]:2222",
         f"registry: would delete 3 registry records of {member}",
@@ -775,7 +773,7 @@ def test_remove_with_running_agents_leaves_every_unfinished_claim_handed_off_or_
         "3 claims released: t2, t3, t6; 6 agents retired: ci@2, ci@6, engineer@1, engineer@3, engineer@5, engineer@7",
         "drain: engineer@3, engineer@5 still ran after 30 seconds and were retired",
         "host: herdr holds no machine anton-9, so there is no SSH route to stop its services on",
-        f"member: revoked member {member} and its Redis user",
+        f"member: revoked member {member}",
         f"signer: {remove.NO_SIGNER}",
     ]
     assert (clock.now, clock.slept) == (30, 2)
@@ -845,13 +843,13 @@ def test_the_member_step_of_hive_remove_ends_the_member_openbao_token(store: Any
 
     fake = TokenBao()
     fake.tokens = {"accessor-gone": "token-gone", "accessor-kept": "token-kept"}
-    member = auth.mint(store.redis, "anton-9", PUBLIC, "accessor-gone")["id"]
-    kept = auth.mint(store.redis, "anton-8", PUBLIC, "accessor-kept")["id"]
+    member = auth.mint(store.redis, "anton-9", "accessor-gone")["id"]
+    kept = auth.mint(store.redis, "anton-8", "accessor-kept")["id"]
     step = dict(remove.STEPS)["member"]
 
     done = step(store, openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, fake), remove.Plan(member, "anton-9", "p"), remove.Host())
 
-    assert done == [f"revoked member {member} and its Redis user"]
+    assert done == [f"revoked member {member}"]
     assert fake.revoked == ["accessor-gone"]
     assert fake.tokens == {"accessor-kept": "token-kept"}
     assert sorted(auth.members(store.redis)) == [kept]
@@ -1479,7 +1477,7 @@ def test_the_remove_help_names_every_option(monkeypatch, capsys):
         "Print every step, and write nothing",
     ):
         assert f" {text}\n" in shown
-    assert " Drain a hive, then delete it from Redis, herdr, known hosts, OpenBao and antoncore\n" in (
+    assert " Drain a hive, then delete it from the store, herdr, known hosts, OpenBao and antoncore\n" in (
         cli._parser().format_help()
     )
 

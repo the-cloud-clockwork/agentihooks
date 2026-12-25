@@ -229,15 +229,16 @@ def test_the_close_after_a_quota_handoff_waits_for_the_operator(
 
 
 @AGES
-@pytest.mark.feature("quick-master-operator-grace")
-def test_a_session_refresh_waits_for_a_later_stop_while_the_operator_talks(
+@pytest.mark.feature("session-refresh-never-loses-a-session")
+def test_a_session_refresh_never_restarts_a_quick_seat(
     seat: Seat, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, age: int, held: bool
 ) -> None:
     monkeypatch.setattr(refresh, "latest_affecting_change", lambda home: 2.0)
     monkeypatch.setattr(refresh, "process_started_at", lambda pid: 1.0)
     seat.talked(age)
     environ = {**seat.host.environ, refresh.LAUNCH_ENV: "1"}
-    assert refresh.due({"session_id": SESSION}, environ, tmp_path, 1) is not held
+    assert refresh.due({"session_id": SESSION}, environ, tmp_path, 1) is False
+    assert refresh.due({"session_id": SESSION}, {refresh.LAUNCH_ENV: "1"}, tmp_path, 1) is True
 
 
 @pytest.mark.feature("quick-master-operator-grace")

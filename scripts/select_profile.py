@@ -11,7 +11,7 @@ import yaml
 from scripts import init_agent
 from scripts.profiles import binding, plugins
 from scripts.profiles import render as profiles
-from scripts.swarm import launches
+from scripts.swarm import effort_range, expert_launch, launches
 
 OVERLAYS = "AGENTIHOOKS_OVERLAYS"
 BUNDLE_REVISION = "AGENTIHOOKS_BUNDLE_REVISION"
@@ -40,9 +40,9 @@ def prepare(
             active[f"{prefix}_{key.upper()}"] = defaults[key]
     native_model, native_effort, remaining = _native_options(agent, agent_args)
     default_model, default_effort = init_agent.model_effort(agent, [], active)
-    flags = init_agent.model_flags(
-        agent, model or native_model or default_model, _effort(agent, effort or native_effort or default_effort)
-    )
+    lane = environ.get(effort_range.LANE_ENV, "")
+    chosen = _effort(agent, effort or native_effort or default_effort, lane)
+    flags = init_agent.model_flags(agent, model or native_model or default_model, chosen)
     revision = environ.get(BUNDLE_REVISION, "")
     isolate = agent == "codex" and bool(environ.get("AGENTIHOOKS_SWARM"))
     recorded = environ.get(RECORDED_HOME)
@@ -76,7 +76,9 @@ def _defaults(name: str) -> dict:
     return defaults
 
 
-def _effort(agent: str, effort: str) -> str:
+def _effort(agent: str, effort: str, lane: str = "") -> str:
+    if expert_launch.holds(lane, agent, effort):
+        return effort
     mapped = {("claude", "minimal"): "low", ("codex", "max"): "xhigh", ("claude", "max"): "xhigh"}.get(
         (agent, effort), effort
     )

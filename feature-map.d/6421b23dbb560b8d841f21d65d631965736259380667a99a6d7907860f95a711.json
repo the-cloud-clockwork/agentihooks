@@ -1,0 +1,13 @@
+{
+  "id": "claim-admission-no-release-apply-fleet-red-wait",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3044",
+  "behaviour": "The operator cut the release wait, the apply wait and the fleet red wait: a running swarm's admits gate judges only whether the swarm is running. A task with an after_release floor no newer tag clears, a Doctor tune task whose code dependency carries no applied_at and a task whose pull request is red only from checks shared across the repository are all admitted.",
+  "seam": "scripts.swarm.readiness.Source.snapshot over a real RedisStore and SwarmConfig",
+  "rules": [
+    "claim-wait-returns"
+  ],
+  "tests": [
+    "tests/swarm/test_claim_admission_no_release_apply_fleet_red_wait.py::test_a_running_swarm_admits_a_task_no_release_apply_or_fleet_red_wait_held"
+  ]
+}

@@ -206,6 +206,13 @@ class Client:
         reply = self._held("/upload-url?" + urlencode({"job": job, "token": token, "name": name}), None)
         return None if reply is None else reply["url"]
 
+    def record_urls(self, job: str, token: str, method: str, names: Sequence[str]) -> dict[str, str]:
+        """Return the presigned URL to get or put each named stats record object, none when the token no longer holds
+        the lease."""
+        body = {"job": job, "token": token, "method": method, "names": list(names)}
+        reply = self._held("/stats-urls", body)
+        return {} if reply is None else reply["urls"]
+
     def bundle(self, job: str, token: str, sha: str) -> bytes | None:
         """Return the git bundle of the lease's graded commit, or None when the token no longer holds the lease or
         no served repository's store holds the commit."""

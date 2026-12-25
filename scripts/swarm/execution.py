@@ -88,6 +88,7 @@ def latest(rows: Iterable[dict], by: str) -> dict:
 
 
 TERMINAL_STATES = ("ended", "finished")
+UNLAUNCHED_STATES = ("starting", "launching")
 ARCHIVED_AT_ONCE = 100
 
 
@@ -611,7 +612,7 @@ def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) 
     else:
         kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
         kept += [field for field in ("pane_id", "member") if getattr(current, field)]
-        kept += ["state"] if written.state == "starting" else []
+        kept += ["state"] if written.state in UNLAUNCHED_STATES else []
     return replace(written, **{field: getattr(current, field) for field in kept})
 
 

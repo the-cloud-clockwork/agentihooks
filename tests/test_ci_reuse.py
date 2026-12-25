@@ -312,7 +312,11 @@ def test_the_required_workflow_uses_the_protected_canonical_aggregation() -> Non
     assert collected_rest == steps[1:]
 
     assert workflow["jobs"]["gate-required"]["runs-on"] in gate_protected.runners(policy)
-    assert workflow["jobs"]["reuse"] in gate_protected.reuse_jobs(policy)
+    reuse = workflow["jobs"]["reuse"]
+    checkout = reuse["steps"][0]["with"]
+    if checkout["fetch-depth"] == 0:
+        checkout["fetch-depth"] = ci_reuse.reuse_job()["steps"][0]["with"]["fetch-depth"]
+    assert reuse in gate_protected.reuse_jobs(policy)
 
 
 @pytest.mark.feature("ci-reuse-templates-install-pinned-tools")

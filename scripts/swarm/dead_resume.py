@@ -169,7 +169,7 @@ def reopen(
         try:
             placed = runtime.resume(
                 config,
-                agent,
+                expert_lineage.resumed(store, slug, agent),
                 RESUME_TEXT,
             )
         except Exception as error:

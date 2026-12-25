@@ -264,21 +264,24 @@ def test_the_health_detector_judges_only_what_the_current_health_pass_reports(mo
     record = {"seen_at": 0, "verdict": None, "returned": False, "evidence": ["task t1 (pr)"], "measure": 4}
     for agent in ("s-eng-1", "s-eng-2"):
         store.redis.hset(store.key("s", "findings"), f"idle-with-claim/{agent}", json.dumps(record))
-    states = {"s": {"tasks": [{"id": "t1"}], "_meta": {"events": [{"kind": "x"}]}}, "bare": {}}
+    meta = {"events": [{"kind": "x"}], "stamps": {"tasks/t1/awaiting": {"at": 1}}}
+    states = {"s": {"tasks": [{"id": "t1"}], "_meta": meta}, "bare": {}}
     ledger = type("Ledger", (), {"state": lambda self, slug: states[slug]})()
     seen = []
 
-    def current(store_, slug, config, tasks, events):
-        seen.append((store_, slug, config, tasks, events))
+    def current(
+        store_: object, slug: str, config: object, tasks: object, events: object, *, stamps: object
+    ) -> list[dict[str, str]]:
+        seen.append((store_, slug, config, tasks, events, stamps))
         return [{"id": "idle-with-claim/s-eng-2"}]
 
     monkeypatch.setattr(detect.status, "findings", current)
     monkeypatch.setattr(store, "config", lambda slug: f"config of {slug}")
     found = detect.readers(store, ledger, "s", 10**12, environ={})["health"]()
     assert [f.id for f in found] == ["unjudged-finding/idle-with-claim/s-eng-2"]
-    assert seen == [(store, "s", "config of s", states["s"]["tasks"], states["s"]["_meta"]["events"])]
+    assert seen == [(store, "s", "config of s", states["s"]["tasks"], meta["events"], meta["stamps"])]
     assert detect.reported(store, ledger, "bare") == {"idle-with-claim/s-eng-2"}
-    assert seen[-1] == (store, "bare", "config of bare", [], [])
+    assert seen[-1] == (store, "bare", "config of bare", [], [], {})
 
 
 @pytest.mark.parametrize("at", [1000, 301000])
@@ -311,7 +314,7 @@ def test_health_recomputes_when_the_published_findings_are_stale(monkeypatch):
     monkeypatch.setattr(detect.status, "now_ms", lambda: 301001)
     ledger = type("Ledger", (), {"state": lambda self, slug: {}})()
     monkeypatch.setattr(store, "config", lambda slug: None)
-    monkeypatch.setattr(detect.status, "findings", lambda *args: [{"id": "current"}])
+    monkeypatch.setattr(detect.status, "findings", lambda *args, stamps: [{"id": "current"}])
     assert detect.reported(store, ledger, "s") == {"current"}
 
 
@@ -327,7 +330,7 @@ def test_health_without_a_published_tick_uses_the_epoch(monkeypatch, at, expecte
     monkeypatch.setattr(detect.status, "now_ms", lambda: at)
     ledger = type("Ledger", (), {"state": lambda self, slug: {}})()
     monkeypatch.setattr(store, "config", lambda slug: None)
-    monkeypatch.setattr(detect.status, "findings", lambda *args: [{"id": "live"}])
+    monkeypatch.setattr(detect.status, "findings", lambda *args, stamps: [{"id": "live"}])
     assert detect.reported(store, ledger, "s") == expected
 
 

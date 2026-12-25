@@ -1,0 +1,26 @@
+{
+  "id": "fresh-wait-health-finding",
+  "origin": "inventory",
+  "behaviour": "A health finding for the master names each task not done whose landed fix, by a merged pull request or a direct landing, still waits for its fresh session check more than eight hours after the first running build that holds the landing, or more than one day after the wait began while no running build that holds it was seen. It names the check, the minutes waited, the landing, that build and the answer of the last session that ran the check; it holds, stops and closes nothing. A session start notes that first build once per landing, a new landing replaces it, a passing receipt drops it, and a login that may not write it still writes every receipt.",
+  "seam": "scripts.swarm.health.fresh_wait.findings through scripts.swarm.status.findings and gather_findings; scripts.swarm.fresh_proof.record and waits; scripts.feature_checks.fresh_wait_overdue.raised",
+  "tests": [
+    "tests/swarm/test_fresh_proof.py::test_the_first_running_build_that_holds_a_waiting_fix_is_noted_once_and_dropped_when_it_passes",
+    "tests/swarm/test_fresh_proof.py::test_a_build_without_the_fix_is_not_noted_and_a_new_landing_replaces_the_noted_build",
+    "tests/swarm/test_fresh_proof.py::test_a_login_that_may_not_note_the_build_still_writes_every_receipt",
+    "tests/swarm/test_fresh_wait.py::test_a_landing_past_eight_hours_on_a_running_build_is_raised",
+    "tests/swarm/test_fresh_wait.py::test_a_landing_within_eight_hours_of_its_first_running_build_is_not_raised",
+    "tests/swarm/test_fresh_wait.py::test_a_landing_no_running_build_holds_is_raised_after_a_day",
+    "tests/swarm/test_fresh_wait.py::test_a_build_noted_for_an_earlier_landing_does_not_count",
+    "tests/swarm/test_fresh_wait.py::test_the_answer_of_the_last_session_is_named",
+    "tests/swarm/test_fresh_wait.py::test_an_answer_for_another_check_or_landing_is_not_named",
+    "tests/swarm/test_fresh_wait.py::test_a_task_that_names_no_check_is_raised_and_says_so",
+    "tests/swarm/test_fresh_wait.py::test_only_open_waits_are_read_and_one_in_time_never_hides_a_later_one",
+    "tests/swarm/test_fresh_wait.py::test_a_wait_with_no_known_start_counts_from_its_build_and_is_left_out_without_one",
+    "tests/swarm/test_fresh_wait.py::test_the_swarm_status_shows_the_finding",
+    "tests/swarm/test_fresh_wait.py::test_the_tick_gathers_the_finding_from_the_ledger_stamps",
+    "tests/swarm/test_fresh_wait.py::test_the_tick_sends_the_finding_to_the_master",
+    "tests/swarm/test_fresh_wait.py::test_the_registered_check_fails_once_a_wait_is_raised_early_late_or_never",
+    "tests/swarm/test_fresh_wait.py::test_a_fix_whose_check_passed_waits_for_no_session_and_is_not_raised",
+    "tests/swarm/test_fresh_proof.py::test_a_later_root_that_admits_the_session_proves_the_fix_when_the_first_one_does_not"
+  ]
+}

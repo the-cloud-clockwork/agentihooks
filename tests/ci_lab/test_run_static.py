@@ -10,9 +10,11 @@ import pytest
 
 from scripts import ci_wiring
 from scripts.ci_lab import run_static, static_gates
-from scripts.ci_lab.sandbox import PortAllocator
+from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.dep_manifest import _git
+from scripts.feature_checks import lab_semgrep_offline
+from scripts.swarm import fresh_proof
 
 ROOT = Path(__file__).resolve().parents[2]
 ALLOWLIST = "tests/SIZE_ALLOWLIST.json"
@@ -156,6 +158,29 @@ def test_a_step_runs_one_type_checker_at_a_time_unless_its_env_names_another_cou
     assert result.log.read_text() == "1\n"
     named = _step('echo "$AGENTIHOOKS_TYPE_WORKERS"\n', (("AGENTIHOOKS_TYPE_WORKERS", "3"),))
     assert run_static.run(named, head, base, grader, settings).log.read_text() == "3\n"
+
+
+@pytest.mark.feature("lab-static-semgrep-offline")
+def test_a_step_runs_semgrep_without_its_version_check_unless_its_env_asks_for_it(
+    tmp_path: Path, settings: run_static.Settings
+) -> None:
+    head, base, grader = _folders(tmp_path)
+    result = run_static.run(_step('echo "$SEMGREP_ENABLE_VERSION_CHECK"\n'), head, base, grader, settings)
+    assert result.log.read_text() == "0\n"
+    named = _step('echo "$SEMGREP_ENABLE_VERSION_CHECK"\n', (("SEMGREP_ENABLE_VERSION_CHECK", "1"),))
+    assert run_static.run(named, head, base, grader, settings).log.read_text() == "1\n"
+
+
+@pytest.mark.feature("lab-static-semgrep-offline")
+@pytest.mark.parametrize(
+    ("variable", "passes"), [("SEMGREP_ENABLE_VERSION_CHECK", True), ("ANOTHER_NAME", False)], ids=["set", "missing"]
+)
+def test_the_registered_semgrep_check_fails_once_a_step_reads_no_switched_off_version_check(
+    monkeypatch: pytest.MonkeyPatch, variable: str, passes: bool
+) -> None:
+    monkeypatch.setattr(run_static, "SEMGREP_VERSION_CHECK", variable)
+    assert fresh_proof.CHECKS["lab-semgrep-offline"] is lab_semgrep_offline.kept
+    assert lab_semgrep_offline.kept() is passes
 
 
 @pytest.mark.feature("lab-static-step-tools")
@@ -405,6 +430,63 @@ def test_an_earlier_step_past_its_time_limit_ends_the_gate_red_with_no_code(
     graded = run_static.run(probe, head, base, grader, dataclasses.replace(settings, timeout=0.5))
     assert (graded.code, graded.skipped, graded.green) == (None, False, False)
     assert not (head / "ran").exists()
+
+
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize(
+    ("script", "timeout", "reason"),
+    [
+        ("exit 3\n", 120.0, "Step Probe ended with exit code 3 and wrote no output.\n"),
+        ("echo\nexit 3\n", 120.0, "Step Probe ended with exit code 3 and wrote no output.\n"),
+        ("sleep 30\n", 0.5, "Step Probe was killed at its time limit of 0.5 s and wrote no output.\n"),
+    ],
+    ids=["exit", "blank-line", "time-limit"],
+)
+def test_a_step_that_ends_red_without_output_says_why_in_its_log(
+    tmp_path: Path, settings: run_static.Settings, script: str, timeout: float, reason: str
+) -> None:
+    limited = dataclasses.replace(settings, timeout=timeout)
+    result = run_static.run(_step(script), *_folders(tmp_path), limited)
+    assert not result.green
+    assert result.log.read_text() == reason
+
+
+@pytest.mark.feature("lab-static-silent-end")
+def test_an_earlier_step_that_ends_red_without_output_is_named_in_the_log(
+    tmp_path: Path, settings: run_static.Settings
+) -> None:
+    (gate,) = static_gates.discover(SLOW)
+    result = run_static.run(gate, *_folders(tmp_path), dataclasses.replace(settings, timeout=0.5))
+    assert (result.code, result.green) == (None, False)
+    assert result.log.read_text() == "Step slow was killed at its time limit of 0.5 s and wrote no output.\n"
+
+
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize(
+    ("script", "code", "log"), [("echo cause\nexit 3\n", 3, "cause\n"), ("true\n", 0, "")], ids=["red", "green"]
+)
+def test_a_step_with_output_or_a_green_end_keeps_its_log(
+    tmp_path: Path, settings: run_static.Settings, script: str, code: int, log: str
+) -> None:
+    result = run_static.run(_step(script), *_folders(tmp_path), settings)
+    assert (result.code, result.log.read_text()) == (code, log)
+
+
+@pytest.mark.feature("lab-static-silent-end")
+@pytest.mark.parametrize("silent", [False, True], ids=["told", "silent"])
+def test_the_registered_check_fails_once_a_silent_red_step_gives_no_reason(
+    monkeypatch: pytest.MonkeyPatch, silent: bool
+) -> None:
+    from scripts.feature_checks import lab_silent_end
+    from scripts.swarm import fresh_proof
+
+    def unexplained(gate: StaticGate, step: str, outcome: Outcome, folder: Path, timeout: float) -> run_static.Result:
+        return run_static.Result(gate.name, outcome.code, outcome.log, folder / run_static.SUMMARY)
+
+    if silent:
+        monkeypatch.setattr(run_static, "_ended", unexplained)
+    assert lab_silent_end.told() is not silent
+    assert fresh_proof.CHECKS["lab-silent-end-told"] is lab_silent_end.told
 
 
 @pytest.mark.feature("lab-static-step-env")

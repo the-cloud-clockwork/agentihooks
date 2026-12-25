@@ -5,9 +5,10 @@ from collections.abc import Callable
 import pytest
 import requests
 
-from scripts.ci_lab import checks, control, manifests, scheduler
+from scripts.ci_lab import checks, control, head_index, manifests, scheduler
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.retry import Policy
+from scripts.storage.errors import StoreError
 from tests.ci_lab.test_scheduler import (
     CHECK_RUNS,
     HEAD_A,
@@ -276,6 +277,31 @@ def test_a_head_cut_short_by_a_stop_during_its_expansion_is_started_by_the_next_
     assert run.lab.client.hlen(scheduler.WAITING) == 1
     raw = next(iter(run.lab.client.hgetall(scheduler.WAITING).values()))
     assert json.loads(raw)["starts"] == 1
+    again = Run(run.lab, run.lab.build(500, Policy()))
+    again.tick(2200)
+    assert again.grade(head).run in again.lab.client.smembers(scheduler.LIVE)
+    assert again.lab.client.hgetall(scheduler.WAITING) == {}
+
+
+@pytest.mark.feature("lab-scheduler-release-keeps-a-cut-short-head")
+@pytest.mark.parametrize("error", [KeyboardInterrupt(), StoreError("no answer")], ids=["replaced", "store-error"])
+@pytest.mark.parametrize("step", ["stage_grade", "join"])
+def test_a_scheduler_that_ends_while_it_stores_a_grade_leaves_the_head_to_the_next_one_which_makes_it_live(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, step: str, error: BaseException
+) -> None:
+    run, heads = backlog(lab, 1)
+    head = heads[0]
+
+    def ended(*_: object, **__: object) -> None:
+        raise error
+
+    run.push(head, lane="lane-0", event="merge_group")
+    run.tick(1000)
+    with monkeypatch.context() as patch:
+        patch.setattr(scheduler if step == "stage_grade" else head_index.HeadIndex, step, ended)
+        with pytest.raises(type(error)):
+            run.tick(1600)
+    assert run.lab.client.hlen(scheduler.WAITING) == 1
     again = Run(run.lab, run.lab.build(500, Policy()))
     again.tick(2200)
     assert again.grade(head).run in again.lab.client.smembers(scheduler.LIVE)
