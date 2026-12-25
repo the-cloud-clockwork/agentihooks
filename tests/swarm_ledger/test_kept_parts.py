@@ -11,7 +11,7 @@ from scripts.swarm_ledger.api import routes, task_list
 from scripts.swarm_ledger.repository import refresh
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-page-parts-kept")]
+pytestmark = pytest.mark.unit
 
 SLUG = "kept"
 SECTIONS = ("meta", "marks", "phase_status", "notes")
@@ -66,6 +66,7 @@ def fresh(repository: SQLiteLedgerRepository, monkeypatch: pytest.MonkeyPatch) -
         return shown(twin)
 
 
+@pytest.mark.feature("ledger-page-parts-kept")
 def test_a_write_makes_the_sections_read_only_the_parts_it_touched(
     ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -78,6 +79,7 @@ def test_a_write_makes_the_sections_read_only_the_parts_it_touched(
     assert after == fresh(repository, monkeypatch)
 
 
+@pytest.mark.feature("ledger-page-parts-kept")
 @pytest.mark.parametrize(("operation", "part"), [(RENAME, "phases"), (NOTE, "notes")], ids=["phase", "note"])
 def test_a_touched_part_is_read_again_and_shows_the_write(
     ledger: tuple[SQLiteLedgerRepository, list[str]],
@@ -95,6 +97,7 @@ def test_a_touched_part_is_read_again_and_shows_the_write(
     assert after == fresh(repository, monkeypatch)
 
 
+@pytest.mark.feature("ledger-page-parts-kept")
 def test_every_part_is_read_again_when_the_change_log_no_longer_tells(
     ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
