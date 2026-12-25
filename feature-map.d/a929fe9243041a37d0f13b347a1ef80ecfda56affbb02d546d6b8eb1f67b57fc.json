@@ -18,6 +18,8 @@
     "tests/test_ci_prepush_fresh_checks.py::test_a_check_of_commits_dev_already_holds_says_nothing",
     "tests/test_ci_prepush_fresh_checks.py::test_the_step_is_left_out_once_its_hold_is_retired",
     "tests/swarm/test_landing.py::test_a_head_whose_pass_is_none_for_a_landing_is_checked_again_before_it_lands",
-    "tests/context/test_prepush_guard.py::test_a_pass_that_is_none_for_a_landing_goes_to_a_branch_and_not_to_dev"
+    "tests/context/test_prepush_guard.py::test_a_pass_that_is_none_for_a_landing_goes_to_a_branch_and_not_to_dev",
+    "tests/test_prepush_fresh_checks_check.py::test_the_check_fails_once_the_step_is_gone_or_refuses_none_or_every_landing",
+    "tests/test_prepush_fresh_checks_check.py::test_the_registered_fresh_checks_check_answers_with_the_landing_gate"
   ]
 }
