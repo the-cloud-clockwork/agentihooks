@@ -40,10 +40,9 @@ def _write(client: Any, names: list[str], state: str) -> None:
 
 def _states(client: Any) -> tuple[dict[str, str], dict[str, str]]:
     """The state of each agent in the list and in the fence, read as RedisStore.agents reads both."""
-    store: Any = RedisStore(client)
-    listed, _ = store.projections(SLUG)
+    listed, _ = RedisStore(client).projections(SLUG)
     fenced = RedisRecords(client).sections(SLUG, ("executions",))["executions"]
-    held = {name: row.value for name, row in fenced.items()}
+    held: dict[str, Any] = {name: row.value for name, row in fenced.items()}
     return {name: row["state"] for name, row in listed.items()}, {name: row["state"] for name, row in held.items()}
 
 
