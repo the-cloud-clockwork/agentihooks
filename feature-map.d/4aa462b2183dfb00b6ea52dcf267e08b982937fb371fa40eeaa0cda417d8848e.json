@@ -2,13 +2,14 @@
   "id": "controller-start-rides-out-slow-store",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-start-slow-store",
-  "behaviour": "A controller whose store does not answer between taking the lead and the first pass tries the proof swarm check or the control service start again after a pause that grows from one to eight seconds, with one log line per try, for half the Redis grace window. It renews the replica lock before each new try and exits as lost when another replica holds it, and the standby servers answer the health path during each pause. A store silent past the window ends the controller with exit code 1 and a line that names the window and the store's error. The fresh session check controller-start-slow-store runs one start with two silent reads and one whose store stays silent.",
-  "seam": "scripts.swarm.controller._started, scripts.swarm.controller._wait_alive, scripts.swarm.controller.main",
+  "behaviour": "A controller whose store does not answer between taking the lead and the first pass tries the proof swarm check or the control service start again after a pause that grows from one to eight seconds, with one log line per try, each step for half the Redis grace window. It renews the replica lock before each new try and exits as lost when another replica holds it. The live probe is answered on the API port during the reads and the pauses until the control service takes the port, and every other request there is refused. A store silent past the window ends the controller with exit code 1 and a line that names the window and the store's error. The fresh session check controller-start-slow-store runs one start with two silent reads and one whose store stays silent.",
+  "seam": "scripts.swarm.controller._started, scripts.swarm.controller._check_proofs, scripts.swarm_v2.control_service.starting, scripts.swarm_v2.standby.Starting",
   "tests": [
     "tests/swarm/test_controller_start_store.py::test_a_start_whose_first_two_reads_time_out_goes_on_with_the_third",
     "tests/swarm/test_controller_start_store.py::test_a_start_ends_and_says_why_once_the_store_stays_silent_past_the_window",
     "tests/swarm/test_controller_start_store.py::test_a_start_that_lost_the_lead_while_it_waited_runs_no_further_step",
     "tests/swarm/test_controller_start_store.py::test_the_health_path_answers_while_a_real_service_start_waits_for_the_store",
+    "tests/swarm/test_controller_start_store.py::test_the_live_probe_is_answered_while_the_proof_swarms_are_read",
     "tests/test_controller_slow_start_check.py::test_the_slow_start_check_needs_a_bounded_retry"
   ]
 }

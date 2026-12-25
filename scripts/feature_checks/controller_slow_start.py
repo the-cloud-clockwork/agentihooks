@@ -1,6 +1,8 @@
 """Live check that a controller start rides out a store that does not answer twice and ends once it stays silent, asked
 of the installed controller on a clock held in memory."""
 
+from contextlib import redirect_stderr
+from io import StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -9,7 +11,7 @@ GRACE_S = 120.0
 
 def _start(silent: float) -> tuple[str, list[float], int, int]:
     """How a start step ends whose first ``silent`` reads get no answer, its pauses, the times it renewed the replica
-    lock and the pauses whose health path the standby servers answered."""
+    lock and the pauses whose live probe was answered."""
     from scripts.storage.errors import StoreSilent
     from scripts.swarm import controller, redis_grace
     from scripts.swarm.store import Unreachable
@@ -28,18 +30,18 @@ def _start(silent: float) -> tuple[str, list[float], int, int]:
 
     outage = redis_grace.Outage(GRACE_S, lambda: sum(pauses))
     with (
+        redirect_stderr(StringIO()),
         patch.object(controller, "sleep", pauses.append),
-        patch.object(controller, "print", create=True),
-        patch.object(control_service, "stand_by", return_value=[]) as served,
-        patch.object(control_service, "close"),
+        patch.object(control_service, "starting") as answered,
     ):
+        answered.return_value.__exit__.return_value = False
         try:
-            ended = getattr(controller, "_started")(step, MagicMock(), {}, lock, outage)
+            ended = getattr(controller, "_started")(step, {}, lock, outage)
         except Unreachable:
             ended = "ended"
         except StoreSilent:
             ended = "died"
-    return ended, pauses, lock.take.call_count, served.call_count
+    return ended, pauses, lock.take.call_count, answered.call_count
 
 
 def rides_out() -> bool:

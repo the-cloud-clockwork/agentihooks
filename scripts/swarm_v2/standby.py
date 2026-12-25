@@ -15,6 +15,7 @@ LEADER_KEY = "controller-api-leader"
 SCHEME = "http"
 FORWARD_S = 30
 STANDBY = "standby"
+STARTING = "starting"
 UNAVAILABLE = "dependency_unavailable"
 NO_LEADER = "no controller replica leads the swarm yet"
 UNANSWERED = "the leading controller replica did not answer"
@@ -48,6 +49,16 @@ class Standby:
         if not address:
             return 503, _refused(UNAVAILABLE, NO_LEADER)
         return forward(address, method, path, authorization, body)
+
+
+class Starting:
+    """Answer the live probe of a replica that leads but does not serve its control API yet, without the store, and
+    refuse the rest, since the recorded leader may be this replica."""
+
+    def route(self, method: str, path: str, authorization: str, body: object) -> tuple[int, dict[str, Any]]:
+        if (method, path) == ("GET", health.LIVE_PATH):
+            return 200, {"probe": health.SHALLOW, "status": STARTING}
+        return 503, _refused(UNAVAILABLE, NO_LEADER)
 
 
 def forward(address: str, method: str, path: str, authorization: str, body: object) -> tuple[int, dict[str, Any]]:

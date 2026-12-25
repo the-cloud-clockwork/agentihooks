@@ -752,42 +752,41 @@ def _reached(outage: redis_grace.Outage) -> RedisStore:
 
 def _started[T](
     step: Callable[[], T],
-    store: RedisStore,
     environ: Mapping[str, str],
     lock: replica.ReplicaLock | None,
     outage: redis_grace.Outage,
 ) -> T:
     """Run one step between taking the lead and the first pass, again after a growing pause while the store does not
-    answer. The window is half the grace, so the controller ends with this reason before the replica beat ends it as
-    lost."""
-    window, pause = redis_grace.Outage(outage.grace_s / 2, outage.clock), START_PAUSE_S
+    answer. Each step's window is half the grace, so the controller ends with this reason before the replica beat ends
+    it as lost."""
+    from scripts.swarm_v2 import control_service
+
+    window, pause = redis_grace.Outage(outage.grace_s / 2, outage.clock), 0.0
     while True:
         try:
-            if window.since is not None and lock is not None and not lock.take():
-                _lost()
+            if pause:
+                with control_service.starting(environ):
+                    sleep(pause)
+                    if lock is not None and not lock.take():
+                        _lost()
             return step()
         except store_errors() as exc:
             if not window.tolerated():
                 raise Unreachable(f"the store did not answer the start for {window.grace_s:.0f}s ({exc})") from exc
+            pause = min(pause * 2, LONGEST_START_PAUSE_S) or START_PAUSE_S
             print(
                 f"controller: the store did not answer the start, trying again after {pause:.0f}s: {exc}",
                 file=sys.stderr,
                 flush=True,
             )
-        _wait_alive(store, environ, pause)
-        pause = min(pause * 2, LONGEST_START_PAUSE_S)
 
 
-def _wait_alive(store: RedisStore, environ: Mapping[str, str], seconds: float) -> None:
-    """Wait on the local clock while the standby servers answer the health path, so the liveness probe does not end a
-    start that waits for the store."""
+def _check_proofs(environ: Mapping[str, str], store: RedisStore, proof_swarm: ModuleType) -> None:
+    """Check the proof swarms before the control service starts, with the live probe answered meanwhile."""
     from scripts.swarm_v2 import control_service
 
-    servers = control_service.stand_by(environ, store)
-    try:
-        sleep(seconds)
-    finally:
-        control_service.close(servers)
+    with control_service.starting(environ):
+        proof_swarm.run(environ, store)
 
 
 def _journal_pass(number: int, outcome: str) -> None:
@@ -964,9 +963,9 @@ def main(argv: list[str]) -> int:
         lock = replica.configured(os.environ, store, commands.hive_id)
         if lock is not None:
             _lead(store, os.environ, lock)
-        _started(lambda: proof_swarm.run(os.environ, store), store, os.environ, lock, outage)
+        _started(lambda: _check_proofs(os.environ, store, proof_swarm), os.environ, lock, outage)
         service = _started(
-            lambda: control_service.host(os.environ, store, commands.hive_id()), store, os.environ, lock, outage
+            lambda: control_service.host(os.environ, store, commands.hive_id()), os.environ, lock, outage
         )
         return _passes(store, service, proof_swarm, args.once, outage, lock)
     except SwarmError as exc:

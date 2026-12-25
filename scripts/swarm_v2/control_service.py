@@ -2,7 +2,8 @@ import json
 import os
 import ssl
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -142,6 +143,7 @@ class ControlService:
         self.health = health.Health(store, slug, health.brain_probe(os.environ), self.controller)
         self.health_api = health.HealthAPI(self.health, self.grants, operator, health.deep_enabled())
         self.server: ThreadingHTTPServer | None = None
+        self.starting: list[ThreadingHTTPServer] = []
         self.listen: tuple[str, int] | None = None
         self.secure: ThreadingHTTPServer | None = None
         self.published: tuple[str, int, ssl.SSLContext] | None = None
@@ -211,6 +213,8 @@ class ControlService:
                 self.tasks_api = TasksAPI(self.grants, self.tasks, self.hosted_ledger)
             if self.ledger_folder is not None and self.tasks_api is None:
                 self.mount_ledger(self.ledger_folder)
+            close(self.starting)
+            self.starting.clear()
             self.serve(*self.listen)
             if self.api_url and slug not in store.slugs():
                 print(
@@ -316,11 +320,12 @@ def host(environ: Mapping[str, str], store: RedisStore, owner: str) -> ControlSe
         service.hosted_ledger = HostedLedger(ledger_link.base(environ), store)
     else:
         service.ledger_folder = ledger_host.folder(environ)
-    try:
-        service.start()
-    except BaseException:
-        service.stop()
-        raise
+    with starting(environ) as service.starting:
+        try:
+            service.start()
+        except BaseException:
+            service.stop()
+            raise
     if workers is not None:
         print(
             f"controller: built the Kubernetes runtime for {slug}: workers in {workers.policy['namespace']} "
@@ -342,6 +347,20 @@ def stand_by(environ: Mapping[str, str], store: RedisStore) -> list[ThreadingHTT
     for server in servers:
         threading.Thread(target=server.serve_forever, name=f"{THREAD}-standby", daemon=True).start()
     return servers
+
+
+@contextmanager
+def starting(environ: Mapping[str, str]) -> Generator[list[ThreadingHTTPServer]]:
+    """Answer the live probe on the API port until the block ends, so a start that waits for a silent store is not
+    ended by it. Closing and clearing the yielded servers frees the port sooner."""
+    port = environ.get(PORT_ENV, "")
+    servers = [serve(standby.Starting(), HOST, int(port))] if port.isdigit() and 0 < int(port) <= MAX_PORT else []
+    for server in servers:
+        threading.Thread(target=server.serve_forever, name=f"{THREAD}-starting", daemon=True).start()
+    try:
+        yield servers
+    finally:
+        close(servers)
 
 
 def close(servers: Iterable[ThreadingHTTPServer]) -> None:

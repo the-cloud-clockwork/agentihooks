@@ -12,13 +12,15 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("controller-start-rides-out-slow-store")
-@pytest.mark.parametrize("fault", ["", "tried once", "pause not growing", "health unanswered", "past the replica beat"])
+@pytest.mark.parametrize("fault", ["", "tried once", "pause not growing", "lead not renewed", "past the replica beat"])
 def test_the_slow_start_check_needs_a_bounded_retry(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     def once(step: Callable[[], Any], *rest: Any) -> Any:
         return step()
 
-    def unanswered(store: Any, environ: Any, seconds: float) -> None:
-        vars(controller)["sleep"](seconds)
+    started = getattr(controller, "_started")
+
+    def unrenewed(step: Callable[[], Any], environ: Any, lock: Any, outage: Any) -> Any:
+        return started(step, environ, None, outage)
 
     def late(outage: redis_grace.Outage) -> bool:
         outage.since = outage.clock() if outage.since is None else outage.since
@@ -28,8 +30,8 @@ def test_the_slow_start_check_needs_a_bounded_retry(monkeypatch: pytest.MonkeyPa
         monkeypatch.setattr(controller, "_started", once)
     elif fault == "pause not growing":
         monkeypatch.setattr(controller, "LONGEST_START_PAUSE_S", controller.START_PAUSE_S)
-    elif fault == "health unanswered":
-        monkeypatch.setattr(controller, "_wait_alive", unanswered)
+    elif fault == "lead not renewed":
+        monkeypatch.setattr(controller, "_started", unrenewed)
     elif fault == "past the replica beat":
         monkeypatch.setattr(redis_grace.Outage, "tolerated", late)
     assert controller_slow_start.rides_out() is not bool(fault)
