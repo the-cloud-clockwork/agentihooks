@@ -15,7 +15,7 @@ from scripts.inbox.seats import SCAN_PAGE, SeatMemory, SeatRegistry, SwarmCultur
 from scripts.inbox.store import ENDING, REOPENED_EXITS, InboxStore
 from scripts.swarm import default_models, effort_range, hook_process, restore_parts, timing
 from scripts.swarm.autoscale import MAX_AGENTS
-from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of
+from scripts.swarm.execution import ExecutionRegistry, _finished_life, occupants_of, records_of, with_launch
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.naming import NameRegistry
 from scripts.swarm.store_steps import retire_row
@@ -644,13 +644,17 @@ class RedisStore:
         agent: AgentRecord,
         previous: AgentRecord | None = None,
         removed: str | None = None,
-        listed_only: bool = False,
+        latest: Callable[[], AgentRecord | None] | None = None,
     ) -> None:
+        """Writes the agent's row of the list. ``latest``, asked inside the watch, names the record to write in place of
+        ``agent``, or None to write nothing."""
+
         def write(pipe: Any) -> Any:
-            if listed_only and not pipe.hexists(self.key(slug, "agents"), agent.name):
+            shown = latest() if latest else agent
+            if shown is None:
                 return
             pipe.multi()
-            self._project_row(pipe, slug, agent, previous)
+            self._project_row(pipe, slug, shown, previous)
             if removed:
                 pipe.hdel(self.key(slug, "agents"), removed)
                 pipe.hdel(self.key(slug, "hosts"), removed)
@@ -668,13 +672,34 @@ class RedisStore:
                 return False
             raw = pipe.hget(self.key(slug, "agents"), agent.name)
             row = json.loads(raw) if raw else None
+            current = AgentRecord(**row) if row else None
             written = replace(agent, state="finished") if row and _finished_life(row, agent) else agent
+            if current:
+                written = with_launch(current, agent, written)
             pipe.multi()
-            self._project_row(pipe, slug, written, AgentRecord(**row) if row else None)
+            self._project_row(pipe, slug, written, current)
             timing.timed(pipe.execute)
             return True
 
         return self._projection(slug, write, LEGACY_PROJECTION_CONTENTION)
+
+    def rename_row(self, slug: str, agent: AgentRecord, new: str) -> None:
+        """Moves the agent's row, as the list holds it now, and its task claim to its new name; a row dropped since
+        ``agent`` was read stays dropped."""
+
+        def write(pipe: Any) -> None:
+            key = self.key(slug, "agents")
+            raw = pipe.hget(key, agent.name)
+            claimed = agent.task != MASTER and self.claimant(slug, agent.task) == agent.name
+            pipe.multi()
+            if raw:
+                pipe.hset(key, new, json.dumps({**agent.row(), **json.loads(raw), "name": new}))
+                pipe.hdel(key, agent.name)
+            if claimed:
+                pipe.set(self.key(slug, "claim", agent.task), new, keepttl=True)
+            pipe.execute()
+
+        self._projection(slug, write, PROJECTION_CONTENTION)
 
     def _projection(self, slug: str, write: Callable, contention: str) -> Any:
         from scripts.storage.errors import Changed

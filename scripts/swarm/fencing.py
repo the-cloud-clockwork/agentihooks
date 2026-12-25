@@ -757,6 +757,21 @@ def records(store: Any, slug: str) -> Records:
     return _migrated(store, slug) or WholeDocumentRecords(store)
 
 
+def listed_row(store: Any, slug: str, name: str, execution_id: str) -> tuple[bool, Any]:
+    """Whether the agent list holds the name, and the execution's row, None once it is archived: one request for a swarm
+    on per record keys."""
+    port = RedisRecords(store.redis)
+    with store.redis.pipeline(transaction=False) as pipe:
+        pipe.hexists(store.key(slug, "agents"), name)
+        pipe.hget(port.key(slug, META), LAYOUT)
+        pipe.hget(port.key(slug, "executions"), execution_id)
+        listed, layout, raw = pipe.execute()
+    if state.backend() == "redis" and layout is not None and json.loads(layout)["v"] == RECORDS:
+        return bool(listed), json.loads(raw)["v"] if raw is not None else None
+    found = WholeDocumentRecords(store).record(slug, "executions", execution_id)
+    return bool(listed), found.value if found is not None else None
+
+
 def _index_archive(port: RedisRecords, slug: str) -> set[str]:
     rows = port.sections(slug, (ARCHIVE,))[ARCHIVE]
     heads = _heads({key: row.value for key, row in rows.items()})

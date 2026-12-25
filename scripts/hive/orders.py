@@ -12,6 +12,7 @@ from scripts import mcp_daemon, serena_router_daemon
 from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import launch_check, lease, model_pick, overlays, prompt, reaper
+from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
@@ -496,7 +497,7 @@ class Consumer:
         if current is None:
             runtime.terminate(replace(held, pane_id=placed.pane_id))
             return FOREIGN
-        launched = placed.launched_at or lease.now_ms(store)
+        launched = relaunched_at(current, placed.launched_at or lease.now_ms(store))
         try:
             from scripts.swarm import spawn_counts
 

@@ -308,6 +308,29 @@ Every agent projection write also writes the agent's hive into a separate hash, 
 - The hive member Redis user may write the key: `swarm:*:hosts` is in `scripts.hive.auth.WORKER_KEYS`.
 - Swarm snapshots export and restore the key with the other per swarm hashes.
 
+### Which copy of an agent record wins
+
+A session holds the copy of an agent record it read, and may write it back after somebody else changed the agent.
+`launched_at` ranks the copies:
+
+- A copy with an earlier launch time than its execution keeps everything the recorded launch wrote, such as the pane,
+  the pod, the conversation, the account and the model. Its state lands only when it is `finished` or `ended`; its
+  other fields land as written. A copy with no launch time keeps the recorded pane, and the rest of the recorded launch where the
+  copy is empty.
+- A resume records the time it launched, or one millisecond past the recorded launch when the clock of its machine runs
+  behind (`execution.relaunched_at`), so it always replaces the launch before it.
+- A pane that moves within one launch, by `ExecutionRegistry.set_pane`, a rebind to a resumed process or the recovery
+  of a live master, moves `launched_at` one millisecond on, so each copy read before the move is an older one.
+
+The row in the `agents` hash is written after the fenced change, by whichever server gets there. `project_agent`
+therefore asks the registry, inside its watch on the hash, for the record the execution holds at that moment and writes
+that one. When it is a later record than the server wrote, or the execution is archived, the row is written only if the
+agent is still listed. A swarm on per record keys answers this and the listed check in one request. On the
+document layout it is a second read, of the document's executions.
+
+`agentihooks swarm rename` moves the row the list holds when it moves, so a launch recorded during its pane calls stays
+and an agent dropped during them is not listed again.
+
 #### A projection write that fails
 
 `ExecutionRegistry` commits the fenced execution record first and projects it second. When the projection write
