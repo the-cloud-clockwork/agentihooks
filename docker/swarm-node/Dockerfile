@@ -9,7 +9,8 @@ COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/sw
 COPY scripts/swarm_v2/worker_image.py /opt/swarm-node/worker_image.py
 COPY scripts/packaging/herdr.json /opt/swarm-node/herdr.json
 RUN mkdir -p /downloads/tools \
-    && python /opt/swarm-node/worker_image.py download --architecture "$TARGETARCH" --cache /downloads/tools
+    && python /opt/swarm-node/worker_image.py download --architecture "$TARGETARCH" --cache /downloads/tools \
+        --copies ghcr.io/the-cloud-clockwork/agentihooks-worker-base
 
 FROM ${BASE_IMAGE} AS worker
 ARG BASE_IMAGE
