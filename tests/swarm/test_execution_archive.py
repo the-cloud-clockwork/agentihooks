@@ -646,6 +646,20 @@ def test_a_put_from_a_copy_read_before_a_pod_was_recorded_keeps_the_pod_of_the_l
 
 @pytest.mark.feature("agent-record-older-copy-never-wins")
 @pytest.mark.parametrize("layout", ["document", "records"])
+def test_a_put_from_a_copy_of_the_admitted_pod_keeps_the_sibling_pod_that_launched(
+    store: RedisStore, layout: str
+) -> None:
+    admitted = replace(launched_after_copy(store, layout), member="pod-1")
+    [copy] = store.agents("fixture")
+    store.put_agent("fixture", replace(copy, **RESUMED, member="pod-2"))
+
+    store.put_agent("fixture", replace(admitted, idle_ticks=2))
+
+    held_by_both(store, {"member": "pod-2", "pane_id": RESUMED["pane_id"], "idle_ticks": 2})
+
+
+@pytest.mark.feature("agent-record-older-copy-never-wins")
+@pytest.mark.parametrize("layout", ["document", "records"])
 def test_a_put_from_a_copy_read_before_a_pane_move_keeps_the_moved_pane(store: RedisStore, layout: str) -> None:
     launched_after_copy(store, layout)
     [copy] = store.agents("fixture")
