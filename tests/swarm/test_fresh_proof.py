@@ -20,6 +20,7 @@ READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 PR = "https://github.com/o/r/pull/12"
+KEYWORD_GUARD = "import sys\nsys.exit(2 if '[READY-FOR-REWORK]' in sys.stdin.read() else 0)\n"
 
 
 def git(root: Path, *args: str) -> str:
@@ -95,6 +96,7 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
+    (tmp_path / "bundle/.claude/conditions/pre-bash.gh-review_keyword_guard.py").write_text(KEYWORD_GUARD)
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()
     (tmp_path / "bundle/manifestos/ANTON-PLATFORM-SETUP.md").write_text(RUNNER_TABLE)
