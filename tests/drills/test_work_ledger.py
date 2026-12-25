@@ -85,17 +85,23 @@ def seed(bus: NatsBus, redis: Any) -> None:
 
 @pytest.mark.feature("drill-work-ledger")
 def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, str]) -> None:
+    from scripts.inbox.record_client import StoreClient
+
     bus, redis, url = live
     seed(bus, redis)
-    before = redis.dump(f"{INBOX}:item:mail-one")
+    before = redis.hgetall(f"{INBOX}:item:mail-one")
     commands: list[str] = []
-    execute = redis.execute_command
+    if isinstance(redis, StoreClient):
+        guard = patch.object(redis.store, "transact", side_effect=AssertionError("records mutated"))
+    else:
+        execute = redis.execute_command
 
-    def recorded(*args: Any, **kwargs: Any) -> Any:
-        commands.append(str(args[0]).lower())
-        return execute(*args, **kwargs)
+        def recorded(*args: Any, **kwargs: Any) -> Any:
+            commands.append(str(args[0]).lower())
+            return execute(*args, **kwargs)
 
-    with patch.object(redis, "execute_command", side_effect=recorded):
+        guard = patch.object(redis, "execute_command", side_effect=recorded)
+    with guard:
         result = capture(
             url, redis, [{"id": "task-one", "state": "claimed", "claimed_by": "engineer-one", "claim_generation": 1}]
         )
@@ -104,7 +110,7 @@ def test_snapshot_reads_live_sources_without_mutation(live: tuple[NatsBus, Any, 
     assert result["streams"][stream_name("drill", "STATE_spoke-work")]["last_seq"] == 1
     assert "private payload" not in json.dumps(result)
     assert set(commands) <= {"scan", "get", "hget", "hgetall", "smembers", "ping", "type"}
-    assert redis.dump(f"{INBOX}:item:mail-one") == before
+    assert redis.hgetall(f"{INBOX}:item:mail-one") == before
     assert (
         compare(
             result,

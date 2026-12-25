@@ -40,7 +40,7 @@ def test_live_capture_reads_nats_records_without_redis(
                 work_ledger.BusConfig, "from_environ", return_value=BusConfig(backend="nats", url=url, scoped=True)
             ),
             patch.object(work_ledger.ledger, "resource", return_value=[]),
-            patch.object(bus, "publish", side_effect=AssertionError("published")),
+            patch("nats.js.client.JetStreamContext.publish", side_effect=AssertionError("published")),
         ):
             assert work_ledger.main(["snapshot", "--swarm", "drill", "--out", str(output)]) == 0
     finally:
