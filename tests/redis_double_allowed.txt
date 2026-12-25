@@ -25,8 +25,6 @@ tests/hive/test_machine.py: proves that a failed delivery ends the Redis login i
 tests/hive/test_master_key_grants.py: proves which Redis keys the login of a master hive may reach
 tests/hive/test_member_swarms.py: proves when the Redis login of a member is renewed
 tests/hive/test_nats_grant.py: proves the Redis logins minted beside a NATS grant
-tests/hive/test_redis_acl.py: proves the calls that write Redis logins
-tests/hive/test_redis_context.py: proves the key names in the errors of the Redis clients of the hive daemon
 tests/hive/test_refresh.py: proves how a hive member's Redis login is renewed
 tests/hive/test_remove.py: proves that a removed hive loses its Redis login
 tests/hive/test_scheduler_wake_grant.py: proves which wake keys the Redis login of a member may reach

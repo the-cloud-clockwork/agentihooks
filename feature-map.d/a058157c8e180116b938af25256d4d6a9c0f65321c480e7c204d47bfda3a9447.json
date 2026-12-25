@@ -75,8 +75,6 @@
     "tests/inbox/test_write_stop_nats.py::test_a_hive_that_joined_or_became_a_master_during_the_stop_writes_after_the_move_back",
     "tests/inbox/test_write_stop_nats.py::test_a_move_that_fails_or_is_released_gives_the_rights_back",
     "tests/inbox/test_write_stop_nats.py::test_a_move_refuses_to_start_on_a_user_or_a_key_it_does_not_know",
-    "tests/inbox/test_write_stop_nats.py::test_a_redis_that_refuses_the_caller_is_not_taken_for_one_that_is_gone",
-    "tests/inbox/test_write_stop_nats.py::test_a_hive_revoked_while_redis_is_down_is_named_and_loses_its_user_once_redis_answers",
     "tests/inbox/test_write_stop_nats.py::test_a_move_back_drops_the_user_of_a_hive_that_is_not_in_the_index",
     "tests/inbox/test_write_stop_nats.py::test_only_the_right_to_write_the_swarms_keys_is_taken",
     "tests/inbox/test_records_wait.py::test_a_server_that_holds_nothing_yet_is_asked_again",
