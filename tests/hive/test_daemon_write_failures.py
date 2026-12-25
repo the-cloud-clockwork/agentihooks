@@ -210,9 +210,7 @@ def test_transport_loss_while_reporting_keeps_the_reconnect_boundary(
     redis = StoreDouble()
     stop, _ = member_loop
     monkeypatch.setattr(daemon, "beat", lambda client, hive: None)
-    monkeypatch.setattr(
-        daemon, "scheduled_wait", Mock(side_effect=errors.NotPermitted("scheduler:revision refused"))
-    )
+    monkeypatch.setattr(daemon, "scheduled_wait", Mock(side_effect=errors.NotPermitted("scheduler:revision refused")))
     monkeypatch.setattr(registry, "beat", Mock(side_effect=failure("connection lost")))
     backoff = Mock(side_effect=KeyboardInterrupt)
     monkeypatch.setattr(daemon, "_back_off", backoff)
