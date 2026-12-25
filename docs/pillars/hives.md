@@ -1726,6 +1726,13 @@ A headless hive takes masters only when the operator opts it in, in one of two w
 | `agentihooks hive set <pod> excluded=` (or any list without `master`) | Masters of every swarm | `agentihooks hive set <pod> excluded=master` |
 | `agentihooks hive set <pod> master-swarms=<slug>` | Masters of the named swarms only; every other swarm still sees `master` excluded | `agentihooks hive set <pod> master-swarms=` |
 
+With `agentihooks swarm <id> set master-hives=a,b,c` a swarm names the hives of its masters in order. A master takes the
+first of them that is live, not draining and has memory for one more agent: 850 MB under the 80 percent line of the
+host, and of the pod where it has a limit. One that does not fit goes to the next hive at once. With no memory on any
+of them it takes the first open one, so a seat is never left empty for memory, and a hive with no memory reading counts
+as one with room. The front door reads the list from its first entry, every other master from the second, with the
+first entry last. With no listed hive live, the master waits.
+
 An opted-in headless hive still comes after every UI hive that fits: placement sorts UI hives before headless ones,
 then within each kind uses two tiers, each tried in `prefer` order:
 

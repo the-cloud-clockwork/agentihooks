@@ -132,6 +132,7 @@ def loaded_hives(
             used = max(hive["agents"], taken)
             held = max(held, used - hive["agents"])
         reading = headroom.read(store.redis, hive["id"], now)
+        hive[placement.MEMORY_ROOM] = admission.memory_room(reading, held)
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
         hive["unread"] = hive["cap"] is None and reading is None
@@ -427,6 +428,10 @@ class HiveLaunch:
         return self.placement_cache[key]
 
     def _spend(self, selected: Selection | placement.Wait) -> Selection | placement.Wait:
+        if isinstance(selected, Selection):
+            for hive in self._pass_hives[1]:
+                if hive["id"] == selected.hive and hive.get(placement.MEMORY_ROOM) is not None:
+                    hive[placement.MEMORY_ROOM] -= 1
         if isinstance(selected, Selection) and selected.master_placement is None:
             for hive in self._pass_hives[1]:
                 if hive["id"] == selected.hive:

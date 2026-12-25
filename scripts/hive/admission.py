@@ -202,6 +202,14 @@ def _ram_room(available: int, total: int, pending: int) -> int:
     return (available * 100 - (100 - HOST_PERCENT) * total) // (100 * AGENT_MB) - pending
 
 
+def memory_room(measured: dict[str, Any] | None, pending: int) -> int | None:
+    """How many more agents fit under the memory line of a hive and of its pod, None with no memory reading."""
+    pairs = (("available_mb", "total_mb"), ("pod_available_mb", "pod_total_mb"))
+    found = measured or {}
+    rooms = [_ram_room(found[free], found[total], pending) for free, total in pairs if free in found and total in found]
+    return min(rooms, default=None)
+
+
 def _pod(measured: dict[str, Any], pending: int, figure: AgentCpu) -> list[tuple[int, str, str]]:
     held = _held(pending)
     limits = []
