@@ -1,4 +1,4 @@
-"""Name each step of a check job that a commit drops, silences or empties with no record of it.
+"""Refuse a commit that drops, silences or empties a step of a check job with no record of it.
 
 The protected grader compares the jobs of a commit with those of its base, not the steps inside them. This reads the
 steps of the static check jobs and of the workflows they call, and names a base step that is gone, that got
@@ -176,7 +176,8 @@ def lost(
     return problems, [
         *(f"{job}/{step} still stands, so its record in {RECORDS} goes" for job, step in standing),
         *(
-            f"{job}/{step} {loss}. Keep the check, or record its job, step, task and reason in {RECORDS}"
+            f"{job}/{step} {loss}. Keep the check, or add this record to {RECORDS} with its task and reason filled in: "
+            f"{json.dumps({'job': job, 'step': step, 'task': '', 'reason': ''})}"
             for (job, step), loss in losses.items()
             if (job, step) not in recorded
         ),
@@ -189,7 +190,8 @@ def _read(tree: Path) -> str:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Grade the head tree against the base tree; --report names the losses and refuses only a malformed record."""
+    """Grade the head tree against the base tree: 1 refuses a loss or a malformed record, 2 is an error of the check
+    itself. --report names a loss and lets it through."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--head", type=Path, required=True)
@@ -199,7 +201,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not (base / WORKFLOW).is_file():
         print(f"::error::the base tree {base} holds no {WORKFLOW}, so no check step can be compared")
         return 1
-    problems, losses = lost(ci_wiring.load(base), ci_wiring.load(head), _read(head), _read(base))
+    try:
+        problems, losses = lost(ci_wiring.load(base), ci_wiring.load(head), _read(head), _read(base))
+    except Exception as error:
+        said = " ".join(f"{type(error).__name__}: {error}".split())
+        print(f"::error::The check of dropped steps failed itself and names no dropped step: {said}")
+        return 2
     for line in problems:
         print(f"::error::{line}")
     for line in losses:
