@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from hooks.context import master_coding
 from hooks.context.shell_commands import commands
 from scripts.swarm.naming import parse  # pyright: ignore[reportUnknownVariableType]
 
@@ -21,7 +22,7 @@ SHORTEST = len("--ses")
 def refusal(payload: dict[str, Any]) -> str | None:
     """Return the refusal for a tool call that would create a recurring schedule aimed at the session, else None."""
     fields: object = payload.get("tool_input")
-    if parse(os.environ.get("AGENTIHOOKS_AGENT_NAME")) is None:
+    if not _seated(payload.get("session_id")):
         return None
     if not _mapping(fields):
         return None
@@ -35,6 +36,12 @@ def refusal(payload: dict[str, Any]) -> str | None:
     else:
         return None
     return REFUSAL if refused else None
+
+
+def _seated(session_id: str | None) -> bool:
+    """Return True when the swarm launched this session under an agent name or it took a master seat by hand."""
+    names = (os.environ.get("AGENTIHOOKS_AGENT_NAME"), str(master_coding.seat(session_id).get("name")))
+    return any(parse(name) is not None for name in names)
 
 
 def _mapping(value: object) -> TypeGuard[dict[str, object]]:
