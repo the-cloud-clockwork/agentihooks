@@ -22,7 +22,6 @@ from tests.hive.test_nats_grant import _signed
 from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = pytest.mark.unit
-FEATURE = "state-part-sweep"
 
 
 def _message(bus: Any) -> Callable[[], Any]:
@@ -35,7 +34,7 @@ def _root_key(bus: Any) -> Callable[[], Any]:
     return lambda: store.create("key", b"small")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("state-part-sweep")
 @pytest.mark.parametrize(("opened", "requests"), [(_message, 4), (_root_key, 2)])
 def test_the_first_write_of_a_program_lists_no_names(
     tmp_path: Path, opened: Callable[[Any], Callable[[], Any]], requests: int
@@ -88,7 +87,7 @@ def _held(bus: Any, store: Any, staged: bytes) -> bool:
     return True
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("state-part-sweep")
 @pytest.mark.parametrize("scoped", [False, True])
 def test_the_hub_removes_the_parts_no_value_names(hub: Any, scoped: bool) -> None:
     store = hub.for_swarm("crew").state("inbox") if scoped else hub.state("hub-timers")
@@ -108,7 +107,7 @@ def test_the_hub_removes_the_parts_no_value_names(hub: Any, scoped: bool) -> Non
     assert (store.get("kept").value, store.get("small").value) == (kept, b"small")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("state-part-sweep")
 def test_a_stream_that_is_still_imported_keeps_its_parts(hub: Any) -> None:
     from scripts.events.nats_state import ScopedStateStore
 
@@ -120,7 +119,7 @@ def test_a_stream_that_is_still_imported_keeps_its_parts(hub: Any) -> None:
     assert _held(hub, store, parts)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("state-part-sweep")
 def test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept(
     hub: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -146,7 +145,7 @@ def test_a_stream_that_fails_is_named_and_the_next_one_is_still_swept(
     assert "part sweep: KV_hub-timers removed 2 parts" in shown.out
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("state-part-sweep")
 def test_a_part_that_went_since_it_was_listed_does_not_end_the_sweep(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events import nats_batch
 
