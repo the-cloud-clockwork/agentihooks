@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.events.bus import StateConflict
-from scripts.inbox import record_store
+from scripts.inbox import record_layout, record_store
 from scripts.inbox.record_layout import head_of, parts_root
 from scripts.inbox.record_store import RecordStore
 from scripts.inbox.records import Record, Step
@@ -186,13 +186,80 @@ def test_a_hash_read_whole_is_read_again_by_its_head_alone_until_it_changes(held
     rows["agent-7"] = "changed"
     del rows["agent-8"]
     changed, again = read()
-    assert changed == rows and again > 1
+    assert changed == rows and again == 3
     assert read() == (rows, 1)
     watched = store.step()
     store.watch(watched, [key])
     held.asked.clear()
     assert store.read([("hgetall", (key,), {})], watched) == [rows]
     assert len(held.asked) >= len(rows)
+
+
+def _agents(held: Held, store: RecordStore) -> tuple[dict[str, str], int]:
+    held.asked.clear()
+    [rows] = store.read([("hgetall", (f"{KEY}-agents",), {})])
+    return rows, len(held.asked)
+
+
+@pytest.fixture
+def agents(held: Held, store: RecordStore) -> dict[str, str]:
+    rows = {f"agent-{number}": f"row {number}" for number in range(500)}
+    store.transact([("hset", (f"{KEY}-agents",), {"mapping": rows})])
+    assert _agents(held, store)[0] == rows
+    return rows
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_dropped_field_whose_mark_ended_makes_the_hash_be_read_whole_once(
+    held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    before = {*held.records}
+    store.transact([("hdel", (f"{KEY}-agents", "agent-7"), {})])
+    [mark] = [name for name in before if held.records[name].value is None]
+    del held.records[mark], agents["agent-7"]
+    assert _agents(held, store) == (agents, 1 + len(agents))
+    assert _agents(held, store) == (agents, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_changed_hash_is_read_whole_once_when_no_server_tells_what_changed(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    def untold(root: str, after: int, revision: int) -> None:
+        return None
+
+    store.transact([("hset", (f"{KEY}-agents", "agent-7", "changed"), {})])
+    agents["agent-7"] = "changed"
+    with monkeypatch.context() as patch:
+        patch.setattr(held, "since", untold)
+        assert _agents(held, store) == (agents, 1 + len(agents))
+    assert _agents(held, store) == (agents, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_the_names_of_a_held_hash_are_read_by_its_head_alone(
+    held: Held, store: RecordStore, agents: dict[str, str]
+) -> None:
+    held.asked.clear()
+    [names] = store.read([("hkeys", (f"{KEY}-agents",), {})])
+    assert sorted(names) == sorted(agents)
+    assert len(held.asked) == 1
+
+
+@pytest.mark.feature("record-list-copies")
+@pytest.mark.parametrize("name", ["agent-7", "a" * 130])
+def test_a_long_field_that_grows_shrinks_and_goes_is_followed(
+    monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore, agents: dict[str, str], name: str
+) -> None:
+    monkeypatch.setattr(record_layout, "PIECE", 10)
+    for value in ("a" * 35, "b" * 95, "c" * 15, "short", "d" * 45, None):
+        change = ("hdel", (f"{KEY}-agents", name), {}) if value is None else ("hset", (f"{KEY}-agents", name, value), {})
+        store.transact([change])
+        agents.pop(name, None)
+        agents |= {} if value is None else {name: value}
+        rows, asked = _agents(held, store)
+        assert rows == agents == _agents(held, RecordStore(held))[0]
+        assert asked < 20
 
 
 @pytest.mark.feature("record-list-copies")

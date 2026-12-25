@@ -2,11 +2,13 @@
 
 from collections.abc import Callable
 from threading import Thread
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.events.bus import StateConflict
+from scripts.events.record_names import PARTS
 from scripts.inbox import record_bell
 from scripts.inbox.record_client import ON_RECORDS, StoreClient
 from scripts.inbox.record_layout import head_of
@@ -27,7 +29,7 @@ class Moving(Held):
         super().__init__()
         self.records[GATE] = Record(ON_RECORDS.encode(), 1)
         self.logins = self
-        self.bus = None
+        self.bus = SimpleNamespace(_nc=SimpleNamespace(stats={"reconnects": 0}, is_connected=True))
         self.reads: list[list[str]] = []
         self.commits = 0
         self.before: list[Callable[[], object]] = []
@@ -59,6 +61,44 @@ def client(held: Moving) -> StoreClient:
     assert found.on_records()
     held.reads.clear()
     return found
+
+
+def _agents(client: StoreClient, held: Moving) -> tuple[dict[str, str], int]:
+    """The agent list and how many of its rows the records were asked for."""
+    held.asked.clear()
+    rows = client.hgetall(ROW)
+    return rows, sum(name.startswith(f"{PARTS}.") for name in held.asked)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_held_hash_is_read_whole_once_after_a_lost_connection(client: StoreClient, held: Moving) -> None:
+    client.hset(ROW, mapping=LONG)
+    assert _agents(client, held) == (LONG, len(LONG))
+    held.bus._nc.stats["reconnects"] += 1
+    client.hset(ROW, "agent-7", "done")
+    rows = {**LONG, "agent-7": "done"}
+    assert _agents(client, held) == (rows, len(LONG))
+    assert _agents(client, held) == (rows, 0)
+    client.hset(ROW, "agent-8", "done")
+    assert _agents(client, held) == (rows | {"agent-8": "done"}, 1)
+
+
+@pytest.mark.feature("record-list-copies")
+def test_a_connection_lost_while_the_changes_are_read_follows_no_copy(
+    monkeypatch: pytest.MonkeyPatch, client: StoreClient, held: Moving
+) -> None:
+    since = held.since
+
+    def restored(root: str, after: int, revision: int) -> dict[str, Record] | None:
+        held.bus._nc.stats["reconnects"] += 1
+        since(root, after, revision)
+        return {}
+
+    client.hset(ROW, mapping=LONG)
+    assert _agents(client, held)[0] == LONG
+    client.hset(ROW, "agent-7", "done")
+    monkeypatch.setattr(held, "since", restored)
+    assert _agents(client, held) == (LONG | {"agent-7": "done"}, 1 + len(LONG))
 
 
 @pytest.mark.feature("joined-record-step")
