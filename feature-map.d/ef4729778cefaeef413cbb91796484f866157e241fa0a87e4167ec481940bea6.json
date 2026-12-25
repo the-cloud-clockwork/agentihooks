@@ -11,6 +11,10 @@
     "tests/scheduler/test_lease.py::test_a_dispatch_names_the_scheduler_machine_and_its_seat",
     "tests/scheduler/test_cli.py::test_cron_holder_shows_who_holds_this_scheduler_and_each_swarm_document",
     "tests/swarm/test_seat_crons.py::test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat",
-    "tests/swarm/test_seat_crons.py::test_every_lock_on_a_swarms_document_names_its_front_door_seat"
+    "tests/swarm/test_seat_crons.py::test_every_lock_on_a_swarms_document_names_its_front_door_seat",
+    "tests/scheduler/test_holder_check.py::test_the_check_passes_on_a_lease_that_names_its_machine_and_front_door_seat",
+    "tests/scheduler/test_holder_check.py::test_the_check_fails_on_a_lease_with_no_machine_or_another_seat",
+    "tests/scheduler/test_holder_check.py::test_the_check_fails_on_a_lease_written_by_a_scheduler_that_names_nobody",
+    "tests/scheduler/test_holder_check.py::test_the_check_judges_no_lease_that_ended_hours_ago"
   ]
 }

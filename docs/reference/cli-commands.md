@@ -501,8 +501,8 @@ agenti --route claude-ai        # a stored claude ai login; only a front door ma
 agenti --route claude-ai --slot 2   # only stored claude ai login slot 2, whatever quota it has left
 ```
 
-`--route claude-ai` picks a stored claude ai login by
-`AGENTIHOOKS_MASTER_LOGIN_ORDER` and prints
+`--route claude-ai` picks the hive's current stored claude ai login, else the
+next numbered one with room, and prints
 `[agenti] account=<name> route=claude-ai slot=<n>`; see
 [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login).
 

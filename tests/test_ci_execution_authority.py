@@ -93,6 +93,7 @@ def test_the_profiles_are_the_finite_distinct_minimum_maps() -> None:
         "write-issues": {"contents": "read", "issues": "write"},
         "write-packages": {"contents": "read", "packages": "write"},
         "publish-charts": {"actions": "read", "checks": "read", "contents": "read", "packages": "write"},
+        "publish-pages": {"contents": "read", "id-token": "write", "pages": "write"},
     }
     maps = [json.dumps(profile, sort_keys=True) for profile in authority.PROFILES.values()]
     assert len(set(maps)) == len(maps)
@@ -104,6 +105,17 @@ def test_every_public_job_authority_is_a_minimum_profile_with_catalogued_secrets
     assert holdings
     assert report.coverage_problems(holdings) == []
     assert {holding.profile for holding in holdings} <= set(authority.PROFILES)
+
+
+@pytest.mark.feature("dev-log-page")
+def test_only_the_publishing_job_of_the_pages_holds_the_publish_pages_set() -> None:
+    holders = [
+        f"{file}/{name}"
+        for file, workflow in workflows().items()
+        for name, job in workflow["jobs"].items()
+        if job.get("permissions", workflow.get("permissions")) == authority.PROFILES["publish-pages"]
+    ]
+    assert holders == ["pages.yml/deploy"]
 
 
 @pytest.mark.feature("protected-execution-permission-profiles")
