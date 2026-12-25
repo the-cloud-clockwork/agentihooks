@@ -4,11 +4,13 @@ crons, one shot wakes, swarm waits and text that only mentions cron pass."""
 import io
 import json
 from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from hooks.context import master_coding
 from hooks.context.session_cron_guard import refusal
 from hooks.hook_manager import BlockAction
 
@@ -227,3 +229,47 @@ def test_a_session_outside_any_swarm_keeps_its_session_crons(
     pre_tool_use("claude", "CronCreate", NATIVE)
     pre_tool_use("claude", "mcp__agentihooks__cron_add", {**TOOL, "target": "session"})
     pre_tool_use("claude", "Bash", {"command": SESSION_CRON})
+
+
+@pytest.fixture
+def unnamed(agent: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Run as a session started by hand: no swarm variable of its own and an empty folder of master seats."""
+    for key in WORKER:
+        monkeypatch.delenv(key)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize("kind", ["master", "slave", "engineer", "expert"])
+def test_every_launched_seat_kind_is_refused_the_call_claude_sends(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", f"{kind}@abc123-0001")
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", {**NATIVE, "recurring": True})
+    assert str(refused.value) == REFUSAL
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_master_seat_taken_by_hand_is_refused_and_keeps_seat_crons_and_one_shot_wakes(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], unnamed: None
+) -> None:
+    master_coding.record_seat("session-cron-guard", "rig", "master@abc123-0001")
+    with pytest.raises(BlockAction) as refused:
+        pre_tool_use("claude", "CronCreate", {**NATIVE, "recurring": True})
+    assert str(refused.value) == REFUSAL
+    pre_tool_use("claude", "CronCreate", {**NATIVE, "recurring": False})
+    pre_tool_use("claude", "Bash", {"command": 'agentihooks cron add --expr "0 * * * *" --seat master@rig check in'})
+
+
+@pytest.mark.feature("session-cron-block")
+@pytest.mark.parametrize(
+    "text",
+    ['{"slug": "rig", "name": "operator"}', '{"slug": "rig", "name": 5}', '{"slug": "rig"}', "[]", "{"],
+    ids=["no-agent-name", "name-not-text", "no-name", "not-a-mapping", "not-json"],
+)
+def test_a_seat_file_that_names_no_agent_leaves_the_session_its_crons(unnamed: None, text: str) -> None:
+    path = master_coding.seat_path("sid-1")
+    path.parent.mkdir(parents=True)
+    path.write_text(text)
+    assert refusal({"session_id": "sid-1", "tool_name": "CronCreate", "tool_input": NATIVE}) is None
