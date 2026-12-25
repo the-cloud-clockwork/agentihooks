@@ -7,6 +7,8 @@
   "tests": [
     "tests/hub/test_runner.py::test_no_held_lease_passes_its_life_on_a_store_that_answers_slowly",
     "tests/hub/test_runner.py::test_a_failed_renewal_names_its_lease_and_costs_no_other",
-    "tests/hub/test_runner.py::test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_ends"
+    "tests/hub/test_runner.py::test_a_stalled_renewal_never_holds_back_the_next_pass_and_is_named_when_it_ends",
+    "tests/hub/test_lease_renewal_check.py::test_the_registered_check_sees_18_leases_renewed_side_by_side",
+    "tests/hub/test_lease_renewal_check.py::test_the_registered_check_fails_once_the_renewals_are_broken"
   ]
 }
