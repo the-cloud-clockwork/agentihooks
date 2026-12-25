@@ -8578,6 +8578,16 @@
       ]
     },
     {
+      "id": "pypi-retry-cut-install",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-retry-half-package",
+      "behaviour": "After a uv pip install attempt was cut at its time limit, the package index retry wrapper forgets the package records written since it started, so the retry installs those packages again whole; packages installed before stay untouched, and a command that installs nothing runs as before.",
+      "seam": "the package index retry wrapper, the target environment between a cut attempt and its retry",
+      "tests": [
+        "tests/test_ci_pypi_retry.py::test_a_package_the_cut_attempt_left_half_written_is_whole_after_the_retry"
+      ]
+    },
+    {
       "id": "ledger-plain-words-skip-links",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-plain-words-skip-links",
