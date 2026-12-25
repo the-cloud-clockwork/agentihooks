@@ -14,6 +14,7 @@ def _at(text: str) -> int:
     return SCRIPT.index(text)
 
 
+@pytest.mark.feature("kind-redis-proof-after-load")
 def test_chart_install_waits_only_for_the_images_it_runs():
     job = _at('wait "$build"\n(\n')
     started = _at("terminal=$!\n")
@@ -23,9 +24,55 @@ def test_chart_install_waits_only_for_the_images_it_runs():
     assert 'flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"' in background
     main_load = _at('flock "$load_lock" kind load docker-image "$image" "$bundle_image" --name "$cluster"')
     install = _at('helm install "$release"')
-    terminal_wait = _at('wait "$terminal"\nbash "$chart/ci/terminal-attach-proof.sh" "$terminal_image"')
-    assert job < started < main_load < install < terminal_wait
+    terminal_wait = _at('wait "$terminal"\nif ! bash "$chart/ci/redis-readiness-proof.sh" "$release"; then\n')
+    attach = _at('bash "$chart/ci/terminal-attach-proof.sh" "$terminal_image"')
+    assert job < started < main_load < install < terminal_wait < attach
     assert SCRIPT.count('wait "$terminal"\n') == 1
+
+
+def _redis_step(tmp_path: Path, load: int = 0, proof: int = 0) -> tuple[int, list[str]]:
+    """Runs the script from the chart test to the end of the Redis proof against stand ins: a terminal image load that
+    ends late with status ``load`` and a Redis proof that ends with status ``proof``; returns the shell's exit status
+    and the steps in the order they ran."""
+    step = SCRIPT[_at('helm test "$release"') : _at('ca_dir="$(mktemp -d)"\n(\n')]
+    steps = tmp_path / "steps"
+    chart = tmp_path / "ci"
+    chart.mkdir()
+    (chart / "redis-readiness-proof.sh").write_text(f'echo "redis proof $1" >> "{steps}"\nexit {proof}\n')
+    for name in ("helm", "kubectl"):
+        fake = tmp_path / name
+        fake.write_text(f'#!/usr/bin/env bash\necho "{name} $*" >> "{steps}"\n')
+        fake.chmod(0o755)
+    background = f'(sleep 0.5; echo "load ended" >> "{steps}"; exit {load}) &\nterminal=$!\n'
+    status = subprocess.run(
+        ["bash", "-c", f'set -euo pipefail\nrelease=swarm\nchart="{tmp_path}"\n{background}{step}'],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin"},
+        timeout=20,
+    ).returncode
+    return status, steps.read_text().splitlines()
+
+
+@pytest.mark.feature("kind-redis-proof-after-load")
+def test_the_redis_proof_starts_only_after_the_terminal_image_load_ended(tmp_path: Path) -> None:
+    status, steps = _redis_step(tmp_path)
+    assert status == 0
+    assert steps == ["helm test swarm --logs --timeout 2m", "load ended", "redis proof swarm"]
+
+
+@pytest.mark.feature("kind-redis-proof-after-load")
+def test_a_failed_terminal_image_load_ends_the_job_before_the_redis_proof(tmp_path: Path) -> None:
+    status, steps = _redis_step(tmp_path, load=3)
+    assert status == 3
+    assert steps[-1] == "load ended"
+
+
+@pytest.mark.feature("kind-redis-proof-after-load")
+def test_a_failed_redis_proof_prints_the_pod_events_with_their_times_and_ends_the_job(tmp_path: Path) -> None:
+    status, steps = _redis_step(tmp_path, proof=1)
+    assert status == 1
+    assert steps[-2] == "redis proof swarm"
+    assert steps[-1].startswith("kubectl get events --field-selector involvedObject.name=swarm-redis-0 ")
+    assert "LAST:.lastTimestamp" in steps[-1]
 
 
 def test_kind_proof_cleanup_waits_for_the_terminal_image_job():
