@@ -1,0 +1,13 @@
+{
+  "id": "mutation-shard-uploads-its-own-killers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rmb-kept-verdicts",
+  "behaviour": "A mutation shard uploads only the killing tests and times it recorded itself, a repeated one included, and not the store it restored from an earlier run. The merge job still puts every shard's own files over the restored store and saves the whole store for the next plan.",
+  "seam": "the mutation-shard and mutation jobs of .github/workflows/test.yml, whose own shell the tests run",
+  "tests": [
+    "tests/test_ci_mutation_killer_upload.py::test_a_shard_that_restored_a_store_and_killed_one_mutant_uploads_one_file",
+    "tests/test_ci_mutation_killer_upload.py::test_a_kill_the_store_already_held_is_uploaded_when_the_shard_records_it_again",
+    "tests/test_ci_mutation_killer_upload.py::test_a_shard_without_a_store_uploads_what_it_recorded",
+    "tests/test_ci_mutation_killer_upload.py::test_the_merge_hands_the_old_store_and_every_shards_own_files_to_the_next_gate"
+  ]
+}
