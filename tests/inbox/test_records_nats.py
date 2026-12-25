@@ -382,6 +382,52 @@ def test_a_commit_whose_answer_was_lost_is_settled_by_its_own_mark(
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_claim_whose_answer_was_lost_is_told_as_stored_though_the_next_claimer_replaced_its_first_record(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    put(records, waiting=b"1,2")
+    publish = records._publish
+
+    async def replaced(messages: Any, name: str) -> None:
+        await publish(messages, name)
+        await records.bus._nc.request(f"{records._prefix}waiting", b"", timeout=5)
+        raise BusTimeout
+
+    with monkeypatch.context() as patch:
+        patch.setattr(records, "_publish", replaced)
+        put(records, waiting=b"2", item=b"claimed")
+    assert values(records, "waiting", "item") == [b"", b"claimed"]
+
+
+@pytest.mark.feature("swarm-record-store")
+@pytest.mark.parametrize("sent", [True, False])
+def test_a_claim_the_server_had_not_reached_when_its_answer_was_lost_is_told_as_it_ends(
+    records: Records, monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    nc = records.bus._nc
+    request = nc.request
+
+    async def behind_others(subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> Any:
+        if "Nats-Batch-Commit" not in headers:
+            return await request(subject, data, timeout=timeout, headers=headers)
+        for number in range(2000):
+            ahead = {"Nats-Batch-Id": f"ahead-{number}", "Nats-Batch-Sequence": "1", "Nats-Batch-Commit": "1"}
+            await nc.publish(f"{records._prefix}ahead", b"", headers=ahead)
+        if not sent:
+            raise BusTimeout
+        return await request(subject, data, timeout=0.01, headers=headers)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(nc, "request", behind_others)
+        if sent:
+            put(records, waiting=b"2", item=b"claimed")
+        else:
+            with pytest.raises(BusTimeout):
+                put(records, waiting=b"2", item=b"claimed")
+    assert values(records, "item") == [b"claimed" if sent else None]
+
+
+@pytest.mark.feature("swarm-record-store")
 @pytest.mark.parametrize("stored", [True, False])
 def test_a_refusal_of_another_thread_does_not_hide_a_step_that_was_stored(
     records: Records, monkeypatch: pytest.MonkeyPatch, stored: bool
