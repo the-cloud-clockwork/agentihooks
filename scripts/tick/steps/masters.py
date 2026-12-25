@@ -441,8 +441,9 @@ def _recover_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: An
             account=record.account,
             placement=record.placement,
             route_kind=record.route_kind,
-            launched_at=relaunched_at(record, record.started_at) if record.launched_at else record.started_at,
         )
+        if record.launched_at:
+            adopted = replace(adopted, launched_at=relaunched_at(record, record.started_at))
     else:
         fresh = AgentRecord(name, tick.MASTER, tick.MASTER, started_at=now_ms, seat=seat)  # pyright: ignore[reportUnknownArgumentType]
         adopted = tick.placed_record(fresh, runtime.recover(name))
