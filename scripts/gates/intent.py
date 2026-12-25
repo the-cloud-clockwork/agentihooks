@@ -68,8 +68,9 @@ PLAN_CRITERIA = {
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
 RETRACE = (
-    "If a master has put the work in scope on the task since, run agentihooks swarm {slug} trace-plan "
-    "to have the plan judged again on that ruling."
+    "If a master has put the work in scope on the task since, or ruled in a comment line that starts with Covered: "
+    "why the plan covers the task, run agentihooks swarm {slug} trace-plan to have the plan judged again on that "
+    "ruling."
 )
 TESTS_FIRST_GUIDANCE = (
     "What would meet intent: Accept both old and new gate states in the preparatory tests "
@@ -533,7 +534,9 @@ def state_of(doc, task, pr, proof_chars=PROOF_CHARS):
     }
 
 
-def plan_state(doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, Any]]) -> dict[str, Any]:
+def plan_state(
+    doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, Any]], covered: dict[str, Any] | None = None
+) -> dict[str, Any]:
     task = _task_contract(doc, task)
     rulings = [c["text"] for c in trace_plan.rulings(task)]
     return {
@@ -543,6 +546,7 @@ def plan_state(doc: dict[str, Any], task: dict[str, Any], kept: list[dict[str, A
         "planned_areas": sorted({area for row in kept for area in row["areas"]}),
         **_plan_chunk(doc, task),
         **({"scope_rulings": rulings} if rulings else {}),
+        **({"coverage_ruling": {"by": covered["by"], "reason": covered["reason"]}} if covered else {}),
     }
 
 
@@ -627,7 +631,7 @@ def _chunk_faults(
         return []
     lines, under, over = state["plan_lines"], answers["underdelivers"].noul, answers["overdelivers"].noul
     faults = []
-    if under >= thresholds["chunk"]:
+    if under >= thresholds["chunk"] and not state.get("coverage_ruling"):
         text = f"{subject} may leave out something plan lines {lines} ask for, at probability {under:.2f}"
         faults.append(("underdelivers", text))
     if over >= thresholds["chunk"]:
@@ -641,7 +645,7 @@ def _chunk_steps(state, answers, thresholds, subject="the change"):
     if not rows:
         return steps
     line = thresholds["chunk"]
-    if answers["underdelivers"].noul >= line:
+    if answers["underdelivers"].noul >= line and not state.get("coverage_ruling"):
         named = [(n, row) for n, row in rows if f"misses_line_{n}" in answers]
         missed = [(n, row) for n, row in named if answers[f"misses_line_{n}"].noul >= line]
         if missed:
@@ -734,7 +738,7 @@ def _plan_faults(state: dict[str, Any], answers: dict[str, Any], thresholds: dic
         faults.append(
             ("aligned", f"the plan may not serve the phase: it serves it at probability {aligned:.2f}, under {fail}")
         )
-    if covers < fail:
+    if covers < fail and not state.get("coverage_ruling"):
         faults.append(
             (
                 "covers",
@@ -753,7 +757,9 @@ def _plan_verdict(
     if not faults:
         cited = f", judged against plan lines {state['plan_lines']}" if _rows(state) else ""
         served = f"the plan serves the phase at probability {answers['aligned'].noul:.2f}"
-        return PASS, f"{served} and covers the task at probability {answers['covers'].noul:.2f}{cited}", None
+        ruling = state.get("coverage_ruling")
+        ruled = f"; {ruling['by']} ruled that the plan covers the task: {ruling['reason']}" if ruling else ""
+        return PASS, f"{served} and covers the task at probability {answers['covers'].noul:.2f}{cited}{ruled}", None
     task, phase = f"{state['task']}: {state['task_text']}", f"{state['phase']}: {state['phase_intent']}"
     steps = [
         f"Plan work that serves {phase}, and covers {task}.",
@@ -860,11 +866,23 @@ def _ruled(task: dict[str, Any]) -> int | None:
     return max((max(c.get("at") or 0, c.get("edited_at") or 0) for c in trace_plan.rulings(task)), default=None)
 
 
-def _stands(record: dict[str, Any], ruled: int | None, pieces: list[str]) -> bool:
-    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled``: a pass does, so does
-    a fail on a weakened phase, and one on missing work while the plan keeps the same ``pieces``."""
+def _covered(task: dict[str, Any], record: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Return the newest coverage ruling on ``task`` given on the plan fail in ``record``, or the one it holds."""
+    if not record or record["verdict"] != FAIL:
+        return None
+    held = (record.get("covered") or {}).get("id")
+    given = [r for r in trace_plan.coverage_rulings(task) if r["id"] == held or r["at"] > record["at"]]
+    return given[-1] if given else None
+
+
+def _stands(record: dict[str, Any], ruled: int | None, covered: dict[str, Any] | None, pieces: list[str]) -> bool:
+    """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled`` and the coverage
+    ruling ``covered``: a pass does, so does a fail on a weakened phase, and one on missing work while the plan keeps
+    the same ``pieces`` and no coverage ruling was given on it."""
     if record["verdict"] == PASS or record.get("weakened"):
         return True
+    if record.get("covered") != covered:
+        return False
     return record.get("ruled") == ruled or record.get("missing_work") == pieces
 
 
@@ -877,7 +895,7 @@ def plan_check(
     now_ms: int,
     home: Path | None = None,
 ) -> dict[str, str] | None:
-    """Judge a traced plan once, and a failed one again on a scope ruling it was not judged on."""
+    """Judge a traced plan once, and a failed one again on a scope or coverage ruling it was not judged on."""
     task = next((t for t in doc["tasks"] if t.get("id") == task_id), None)
     if mode == "off" or task is None or task.get("pr_url"):
         return None
@@ -892,9 +910,10 @@ def plan_check(
         or not _same_phase(previous, task)
     ):
         previous = None
-    if previous and _stands(previous, ruled, pieces):
+    covered = _covered(task, previous)
+    if previous and _stands(previous, ruled, covered, pieces):
         return {"verdict": previous["verdict"], "reason": previous["reason"]}
-    state = intent_history.prepare(plan_state(doc, task, kept))
+    state = intent_history.prepare(plan_state(doc, task, kept, covered))
     answer = judged(state)
     verdict, reason = answer["verdict"], answer["reason"]
     _remember(slug, task, now_ms, state, answer, home)
@@ -911,6 +930,7 @@ def plan_check(
         "inputs": inputs,
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
+        **({"covered": covered} if covered else {}),
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
     }
