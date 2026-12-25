@@ -128,7 +128,8 @@ def test_a_reply_a_say_and_a_replayed_say_reach_the_holder_and_are_recorded(worl
     got = inbox(world).mailbox(ENGINEER)
     assert [item.text for item in got] == ["The spare one", "Said to you", "Said late"]
     assert recorded(world) == [(LEAD, SECOND, SECOND_NAME, item.id) for item in got]
-    assert len(lines(world)) == 3
+    assert sorted(lines(world)) == sorted((SECOND_NAME, True, line(SECOND, item.id)) for item in got)
+    assert [item for item in inbox(world).inbox(SECOND) if item.fyi] == []
     assert inbox(world).get(asked.id).state == "done"
 
 

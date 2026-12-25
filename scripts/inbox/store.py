@@ -306,7 +306,8 @@ class InboxStore:
             scheduler_cron=self.scheduler_cron,
         )
         key = self.key("item", item.id)
-        masters = self.pool.masters_for(sender, address) if home == self.world and requested == address else []
+        pooled = home == self.world and requested == address and not self.keep_seat
+        masters = self.pool.masters_for(sender, address) if pooled else []
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)
