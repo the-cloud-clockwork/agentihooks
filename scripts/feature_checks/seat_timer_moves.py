@@ -1,6 +1,8 @@
 """Live check that one shot timers aimed at a seat leave their computer for the list their swarm shares, each with its
 own id and due time, asked of the installed code over scheduler documents held in memory. It delivers nothing."""
 
+from typing import Any
+
 from scripts.scheduler.slots import InboxSlot
 
 SLUG = "probe"
@@ -21,9 +23,10 @@ def moved() -> bool:
     slug_of = seat_crons._seat_slug  # pyright: ignore[reportPrivateUsage]
     move = seat_crons._move  # pyright: ignore[reportPrivateUsage]
     made = {commands.add_timer(host, SLUG, InboxSlot(f"master@{SLUG}"), "one text", at=due)["id"]: due for due in DUE}
+    rows: list[dict[str, Any]] = list(seat_crons._typed(host).document()["entries"].values())  # pyright: ignore[reportPrivateUsage]
     with dispatch_lock(state, host.name("entries")) as lease:
-        for row in commands.entries(host, "timer"):
-            if slug_of(host.get(row["id"]).record) == SLUG:
+        for row in rows:
+            if slug_of(row) == SLUG:
                 move(host, shared, SLUG, row["id"], lease)
     found = {row["id"]: row["due"] for row in commands.entries(shared, "timer")}
     return found == made and not commands.entries(host, "timer")
