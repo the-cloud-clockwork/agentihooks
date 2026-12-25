@@ -1776,8 +1776,8 @@ Actions among them as a gate head: a gate run on `dev` asks for a grade of the c
 check's sender is the actor the trust list judges. The check's `details_url` names the run, whose title
 `scripts.ci_lab.gate_runs` reads from GitHub. When GitHub does not answer, the scheduler prints
 `lab check <id> waits` and reads the event again at its next delivery; when it refuses the read, the event
-is terminated and the gate gets no lab grade. The lab never grades the run's own head in place of a
-commit it could not read. The check names no base, so the scheduler takes
+is terminated and the gate gets no lab grade. An event recorded without a link to
+its run is graded on the check's own head; a gate that names another commit finds no check there and fails. The check names no base, so the scheduler takes
 the dev revision `main` names as promoted.
 
 A gate head is graded in the pull request tier, so its checks post as `lab/<gate>` for the gates the
