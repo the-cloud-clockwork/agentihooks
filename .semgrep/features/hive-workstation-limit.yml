@@ -1,0 +1,43 @@
+rules:
+  - id: feature-hive-workstation-limit-counts-every-session
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ordered 2026-12-23, at most 20 agents run on the workstation: the hub admission, the placement load and the local
+      launch path must each read reports.sessions_on, the count of every session there, and never only the swarm's own
+      worker records, which let 31 sessions run under the limit.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: |
+                  def loaded_hives(...):
+                    ...
+              - pattern-not: |
+                  def loaded_hives(...):
+                    ...
+                    $COUNTED = reports.sessions_on(...)
+                    ...
+          - patterns:
+              - pattern: |
+                  def _full(...):
+                    ...
+              - pattern-not: |
+                  def _full(...):
+                    ...
+                    $LIVE = max($LIVE, reports.sessions_on(...))
+                    ...
+          - patterns:
+              - pattern: |
+                  def _workstation_room(...):
+                    ...
+              - pattern-not: |
+                  def _workstation_room(...):
+                    ...
+                    $OUTSIDE = max(0, reports.sessions_on(...) - $RUNNING)
+                    ...
+    paths:
+      include:
+        - /scripts/hive/launch.py
+        - /scripts/hub/admission.py
+        - /scripts/swarm/controller.py
+        - '*.test.py'

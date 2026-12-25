@@ -1953,6 +1953,34 @@ def test_two_hub_pods_on_one_store_never_admit_a_hive_past_its_max_agents(
     assert rig.store.redis.get(f"{registry.key('hive-a')}:admitting") is None
 
 
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
+@pytest.mark.parametrize("outside, held", [(8, True), (7, False)])
+def test_the_hub_counts_every_session_on_the_workstation_against_its_limit(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, held: bool
+) -> None:
+    from scripts.hive import headroom, registry
+    from scripts.swarm import lease, readiness
+    from scripts.swarm.store import AgentRecord
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, readiness.ROOT, {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, readiness.ROOT, ["max-agents=20"])
+    names = []
+    for number in range(12):
+        name = rig.store.next_name(SLUG, "ci")
+        record = AgentRecord(name, "ci", "t2", seat=f"ci-{number + 1}@{SLUG}", started_at=1, hive=readiness.ROOT)
+        rig.store.start_execution(SLUG, record)
+        names.append(name)
+    names += [f"hand started {number}" for number in range(outside)]
+    reading = {"measured_at": lease.now_ms(rig.store), "sessions": {"claude": names}}
+    rig.store.redis.set(headroom.key(readiness.ROOT), json.dumps(reading))
+
+    admitted = rig.admitter.admit(SLUG, ask(hive=readiness.ROOT))
+
+    assert admitted is not None
+    assert admitted.get("held") == ("20 of 20 agents on the hive" if held else None)
+
+
 @pytest.mark.feature("hub-admission-hive-max-agents")
 def test_the_hive_admitting_key_expires_and_a_held_key_holds_only_its_own_hive(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch

@@ -1,0 +1,92 @@
+import json
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts import terminate_agent
+from scripts.hive import admission, headroom, launch
+from scripts.swarm import commands, controller, lease, readiness
+from scripts.swarm.store import AgentRecord
+from tests.hive.test_controller_launch import setup as setup
+from tests.hive.test_controller_launch import write_hive
+
+pytestmark = pytest.mark.feature("hive-workstation-limit-counts-every-session")
+
+OUTSIDE = [
+    "master@aaaaaa-0001",
+    "slave@aaaaaa-0001",
+    "master-bbbbbb-0002",
+    "engineer@bbbbbb-0001",
+    "ci@bbbbbb-0002",
+    "quick engineer 1",
+    "quick engineer 2",
+    "hand started",
+]
+
+
+def fill(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int) -> None:
+    slug = setup.config.slug
+    workers = [setup.store.next_name(slug, "eng") for _ in range(12)]
+    for number, name in enumerate(workers):
+        setup.store.put_agent(
+            slug, AgentRecord(name, "eng", f"held-{number}", state="working", hive=readiness.ROOT, pane_id=f"p{number}")
+        )
+    names = [*workers, *OUTSIDE[:outside]]
+    open_sessions = [SimpleNamespace(name=name, target="claude", status="alive") for name in names]
+    monkeypatch.setattr(commands, "hive_id", lambda: readiness.ROOT)
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: open_sessions)
+    write_hive(setup, id=readiness.ROOT, ui="yes", max_agents=20)
+    reading: dict[str, Any] = json.loads(setup.store.redis.get(headroom.key(readiness.ROOT)))
+    reading["available_mb"] += admission.AGENT_MB * 40
+    reading["total_mb"] += admission.AGENT_MB * 40
+    reading["sessions"] = {"claude": names}
+    setup.store.redis.set(headroom.key(readiness.ROOT), json.dumps(reading))
+    monkeypatch.setattr(controller, "_host_reading", lambda *_: reading)
+    setup.store.update(slug, local_max_agents=30)
+
+
+def root_of(setup: SimpleNamespace, lane: str) -> dict[str, Any]:
+    hosts, waiting = setup.launcher._placeable(setup.config, lane, {"id": "next"}, lease.now_ms(setup.store))
+    assert waiting is None
+    return next(hive for hive in hosts if hive["id"] == readiness.ROOT)
+
+
+def test_placement_counts_every_session_on_the_workstation_against_a_worker_start(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(setup, monkeypatch, 8)
+
+    root = next(hive for hive in launch.loaded_hives(setup.store) if hive["id"] == readiness.ROOT)
+
+    assert (root["agents"], root["room"]) == (20, 0)
+    assert root["refusal"] == "max agents: 20 of 20 agents on the hive, fits 0 more"
+
+
+@pytest.mark.parametrize("lane", ["master", "slave"])
+def test_a_full_workstation_keeps_placement_room_for_a_master_or_slave_start(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, lane: str
+) -> None:
+    fill(setup, monkeypatch, 8)
+
+    assert root_of(setup, "eng")["room"] == 0
+    assert root_of(setup, lane)["room"] > 0
+
+
+@pytest.mark.parametrize("outside, refused", [(8, True), (7, False)])
+def test_the_local_path_counts_every_session_on_the_workstation_against_a_worker_start(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outside: int, refused: bool
+) -> None:
+    fill(setup, monkeypatch, outside)
+    fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
+
+    assert bool(fenced.placement_refusal("eng", {"id": "next"})) is refused
+
+
+def test_a_full_workstation_refuses_no_slave_start_in_the_local_path(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(setup, monkeypatch, 8)
+    fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
+
+    assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
