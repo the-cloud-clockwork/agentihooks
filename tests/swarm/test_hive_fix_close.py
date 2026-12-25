@@ -11,7 +11,7 @@ import pytest
 
 from scripts.events.bus import StateRefused
 from scripts.events.memory import subject_matches
-from scripts.hive import nats_grant
+from scripts.hive import nats_grant, scope
 from scripts.storage.errors import NotPermitted, StoreGone
 from scripts.swarm import fresh_proof
 from scripts.swarm import store as swarm_store
@@ -24,26 +24,32 @@ from tests.swarm.test_done_direct_fix import CHECK, COMMIT, WAITING, held, lande
 _fixture = env, landed
 FIELD = f"{SLUG}/t1"
 FIX = {"id": "t1", "change": "fix", fresh_proof.FIELD: CHECK, "pr_url": COMMIT}
-HIVE = nats_grant.member_claims("user", (SLUG,), member="m1")
-CONTROLLER = nats_grant.controller_claims()
+HIVE = "m1"
 
 
 @contextmanager
-def signed_in(store: Any, claims: dict[str, Any]) -> Generator[None]:
-    """Answer every write inside as the message server answers a login that holds only ``claims``."""
+def signed_in(store: Any, member: str = "") -> Generator[None]:
+    """Run the block as hive ``member``, or as the controller without one: every write is answered as the message server
+    answers a login with those grants."""
+    claims = nats_grant.member_claims("user", (SLUG,), member=member) if member else nats_grant.controller_claims()
+    allow: list[str] = claims["pub"]["allow"]
     records = store.redis.server.records()
     publish = records._publish
 
     async def granted(messages: list[Any], name: str) -> None:
         for subject, *_ in messages:
-            if not any(subject_matches(allowed, subject) for allowed in claims["pub"]["allow"]):
+            if not any(subject_matches(allowed, subject) for allowed in allow):
                 raise StateRefused(f"permissions violation for publish to {subject}")
         await publish(messages, name)
 
     async def marked() -> None:
         return None
 
-    with patch.object(records, "_publish", granted), patch.object(records, "_mark", marked):
+    with (
+        patch.object(records, "_publish", granted),
+        patch.object(records, "_mark", marked),
+        patch.object(scope, "member", return_value=member),
+    ):
         yield
 
 
@@ -79,14 +85,14 @@ def test_a_fix_closed_from_a_hive_waits_and_the_merge_pass_registers_and_closes_
     assert seat_state(store) == "finished"
     assert store.redis.hget(fresh_proof.PENDING, FIELD) is None
 
-    with signed_in(store, CONTROLLER):
+    with signed_in(store):
         assert turn(store, rows) == []
     assert held(rows) == WAITING
     entry = {"slug": SLUG, "task": "t1", "check": CHECK, "pr_url": COMMIT}
     assert json.loads(store.redis.hget(fresh_proof.PENDING, FIELD)) == entry
 
     prove(store)
-    with signed_in(store, CONTROLLER):
+    with signed_in(store):
         assert turn(store, rows) == ["task t1 done, a fresh session showed its fix"]
     assert held(rows) == ("done", "", "", COMMIT)
 
