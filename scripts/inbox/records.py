@@ -210,7 +210,8 @@ class Records:
     def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None, believed_s: float = 0.0) -> None:
         """With believed_s, what the stream's leader says about its last sequence is believed that long, and within it
         every read, of one key too, is a direct answer of a server that holds at least what this reader needs:
-        that sequence, the one a later answer named or the one of this reader's own write."""
+        that sequence, the one a later answer named or the one of this reader's own write. A login that may not ask for
+        direct answers reads from the leader whatever believed_s says."""
         self._bus = bus
         self._run_call = run
         self.bucket = bucket
@@ -332,9 +333,18 @@ class Records:
         return self._seen(newest)
 
     def _seen(self, sequence: int) -> int:
-        """What this reader needs of a server, raised to a sequence one held."""
-        self._needed = max(self._needed, sequence)
+        """What this reader needs of a server, raised to a sequence one held; a reader that does not believe the leader
+        needs nothing."""
+        if self._believed_s:
+            self._needed = max(self._needed, sequence)
         return self._needed
+
+    def _wrote(self, answer: dict[str, Any]) -> None:
+        """A server must hold what this reader stored. An answer that names no sequence has the leader asked again."""
+        if sequence := int(answer.get("seq") or 0):
+            self._seen(sequence)
+        else:
+            self._asked_at = -math.inf
 
     async def _caught_up(
         self, subjects: list[str], leader: asyncio.Future[int], **start: int
@@ -417,10 +427,11 @@ class Records:
     async def _since(self, wanted: str, after: int, revision: int) -> dict[str, nats_batch.Last] | None:
         if not self._direct:
             return None
+        least = max(revision, self._needed)
         needed: asyncio.Future[int] = asyncio.get_running_loop().create_future()
-        needed.set_result(revision)
+        needed.set_result(least)
         found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
-        return found if upto >= revision and not left else None
+        return found if upto >= least and not left else None
 
     async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
@@ -456,7 +467,7 @@ class Records:
         stored: dict[str, Any] = json.loads(answer.data)
         if error := stored.get("error"):
             raise APIError.from_error(error)
-        self._seen(int(stored.get("seq") or 0))
+        self._wrote(stored)
         return mark
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
@@ -635,7 +646,8 @@ class Records:
             stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
             if error := stored.get("error"):
                 raise APIError.from_error(error)
-            self._seen(int(stored.get("seq") or 0))
+            if number == len(messages):
+                self._wrote(stored)
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
