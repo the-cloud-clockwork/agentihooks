@@ -23,10 +23,12 @@ def _labels(workflows: Mapping[str, Any]) -> frozenset[str]:
     """Return the id and the title, as a gate name writes it, of every step of every job, a gate or not."""
     found: set[str] = set()
     for workflow in workflows.values():
-        for job in (workflow.get("jobs") or {}).values():
-            for step in job.get("steps") or ():
-                title = step.get("name") or str(step.get("run") or "").strip().partition("\n")[0]
-                found |= {str(step.get("id") or ""), _slug(str(title))}
+        jobs: Mapping[str, Any] = workflow.get("jobs") or {}
+        for job in jobs.values():
+            steps: Sequence[Mapping[str, Any]] = job.get("steps") or ()
+            for step in steps:
+                title = str(step.get("name") or str(step.get("run") or "").strip().partition("\n")[0])
+                found |= {str(step.get("id") or ""), _slug(title)}
     return frozenset(found)
 
 
