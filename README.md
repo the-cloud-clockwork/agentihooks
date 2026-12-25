@@ -64,17 +64,16 @@ agentihooks swarm init my-swarm --plan ~/plans/my-plan.md --repo ~/dev/my-repo \
 ```
 
 This copies the Compose files packaged with AgentiHooks into
-`~/.agentihooks/swarm-stack` and starts four services:
+`~/.agentihooks/swarm-stack` and starts these services:
 
 | Service | What it does |
 |---|---|
-| `redis` | Swarm state, claims, leases and the inbox, behind a generated password |
-| `nats` | The swarm event bus with JetStream, reachable only inside the stack |
-| `swarm` | The ledger server and its web page |
+| `nats` | The swarm's keys, claims, leases and inbox, and its event bus, behind a generated login |
+| `swarm`, `api` and `front` | The ledger server, its write API and the web page |
 | `controller` | Holds the swarm lease and reconciles every swarm each pass |
 
-The first run writes `.env` there with a random Redis password, free ledger and
-Redis ports and the released swarm image. Later runs keep them, so running it
+The first run writes `.env` there with a random NATS password, free ledger and
+NATS ports and the released swarm image. Later runs keep them, so running it
 again keeps your data. When every service is healthy and the ledger page
 answers, it creates the swarm `my-swarm` and its ledger, paused, and prints the
 ledger address and the next steps:
@@ -227,7 +226,7 @@ for the lane caps, or the same controls on the Swarm tab.
 ### One machine
 
 A developer, hobbyist or professional runs everything on one machine: the
-Compose stack for the ledger, Redis and controller, and the agents in herdr
+Compose stack for the ledger, NATS and controller, and the agents in herdr
 panes on the same host. Credentials come from any mix of:
 
 - **Subscriptions.** One or many Claude and Codex accounts, each as an

@@ -13,7 +13,7 @@ ASSETS = ROOT / "deploy/compose"
 
 @pytest.fixture(params=[ASSETS, ROOT / "scripts/swarm/stack/deploy/compose"], ids=["deploy", "bundled"])
 def tailnet(tmp_path, monkeypatch, request):
-    monkeypatch.setenv("SWARM_REDIS_PASSWORD", secrets.token_urlsafe())
+    monkeypatch.setenv("SWARM_NATS_PASSWORD", secrets.token_urlsafe())
     stack = tmp_path / "stack"
     stack.mkdir()
     shutil.copyfile(ROOT / "compose.yaml", stack / "compose.yaml")
@@ -21,7 +21,7 @@ def tailnet(tmp_path, monkeypatch, request):
     (stack / ".env").write_text(
         "SWARM_ADOPT_HOME=/fixture\nSWARM_ADOPT_UID=1000\nSWARM_ADOPT_GID=1000\n"
         "SWARM_ADOPT_CODE=/fixture/code\nSWARM_ADOPT_LEDGER_DIR=/fixture/ledger\n"
-        "SWARM_ADOPT_REDIS_URL=redis://127.0.0.1:48181/0\nSWARM_TAILNET_IP=100.64.0.99\n"
+        "SWARM_NATS_PORT=48181\nSWARM_TAILNET_IP=100.64.0.99\n"
     )
     binary = tmp_path / "bin"
     binary.mkdir()
@@ -47,11 +47,11 @@ def test_tailnet_start_renders_all_fronts_with_the_current_address(tailnet, addr
     assert ledger["environment"]["NGINX_ENVSUBST_FILTER"] in ("^SWARM_TAILNET_IP$", "^SWARM_TAILNET_IP$$")
     assert any(v["target"] == "/etc/nginx/templates/default.conf.template" for v in ledger["volumes"])
     assert "hive-tailnet" not in services
-    assert services["redis-tailnet"]["command"] == [
-        f"TCP-LISTEN:6379,bind={address},fork,reuseaddr",
-        "TCP:127.0.0.1:6379",
+    assert services["nats-tailnet"]["command"] == [
+        f"TCP-LISTEN:4222,bind={address},fork,reuseaddr",
+        "TCP:127.0.0.1:48181",
     ]
-    for name in ("swarm-tailnet", "redis-tailnet"):
+    for name in ("swarm-tailnet", "nats-tailnet"):
         assert services[name]["network_mode"] == "host"
     assert "100.64.0.99" not in json.dumps(services)
 
@@ -77,7 +77,7 @@ def test_tailnet_start_retires_the_workstation_hive_join_front(tailnet, address)
         "--force-recreate",
         "--remove-orphans",
         "swarm-tailnet",
-        "redis-tailnet",
+        "nats-tailnet",
     ]
     assert "hive-tailnet" not in arguments
     assert "8770" not in (stack / "deploy/compose/tailnet.yaml").read_text()

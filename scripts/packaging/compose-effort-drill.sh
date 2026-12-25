@@ -4,15 +4,12 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 run="compose-effort-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 owned="label=com.docker.compose.project=$run"
-export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-32765}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-32379}"
-SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
-export SWARM_REDIS_PASSWORD
+export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-32765}"
 cleanup() {
   docker compose down --volumes >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
 build=(--build)
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
@@ -21,11 +18,11 @@ if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
 else
   bash scripts/packaging/pull-runtime-image.sh ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev
 fi
-if ! docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 redis nats swarm; then
+if ! docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 nats swarm; then
   docker compose logs >&2
   exit 1
 fi
-printf 'stack up: redis, nats and swarm healthy in project %s\n' "$run"
+printf 'stack up: nats and swarm healthy in project %s\n' "$run"
 
 export SLUG="proof-ad0e11-effort-1"
 DRILL="$(cat <<'PY'

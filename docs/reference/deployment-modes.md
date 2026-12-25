@@ -20,7 +20,7 @@ one store for the swarm's keys, NATS records or a named Redis, which every ledge
 | Mode | Set up with | Controller | Ledger and swarm store | Where agents launch |
 |---|---|---|---|---|
 | `local` (default) | `agentihooks controller run` on the workstation | On the workstation | Local ledger server; NATS records, or the Redis `AGENTIHOOKS_SWARM_REDIS_URL` names | On the workstation, in herdr panes, inside its host capacity. |
-| `compose` | `compose.yaml`: services `swarm`, `controller`, `redis`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the stack Redis with per hive ACL users | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
+| `compose` | `compose.yaml`: services `swarm`, `api`, `front`, `controller`, `nats`, and `hive` under `--profile join` | The `controller` service | The `swarm` service on `SWARM_BIND:SWARM_PORT` (default `127.0.0.1:8765`); the swarm's keys in the stack's NATS, or in a Redis `.env` names | On joined [hives](../pillars/hives.md): engineer and CI work, master work on UI hives only, and any task pinned to a hive. Other lanes are refused with "the workstation hive spawns" that lane's work. With no hive placement the controller reconciles without spawning. |
 | `distributed` | The `agentihooks-swarm` Helm chart (`deployment: distributed`) | The chart's controller | One ledger replica, or the hosted ledger through `SWARM_URL`; the swarm's keys in the NATS of the chart or of `hub.bus.url`, or in a Redis the values name | On hives as in `compose`, including worker hive pods; without hive placement, only through the Kubernetes runtime. |
 
 - With `distributed` set on a workstation the hub runs the swarm engine: `agentihooks swarm tick` ticks no swarm, and
@@ -976,15 +976,14 @@ SWARM_DEPLOYMENT=compose
 SWARM_BIND=198.51.100.5                               # the private interface, never 0.0.0.0 on a public host
 SWARM_PUBLIC_URL=http://swarm.example.internal:8765
 SWARM_ALLOWED_HOSTS=swarm.example.internal:8765
-SWARM_REDIS_PASSWORD=<from your secret store>
+SWARM_NATS_PASSWORD=<from your secret store>          # starts with a letter; letters, digits, - and _
+SWARM_BUS_URL=nats://swarm:<that password>@nats:4222
 SWARM_TLS_DIR=./deploy/compose/tls                    # cert.pem, key.pem, ca.pem
-SWARM_REDIS_SCHEME=rediss
 SWARM_CA_FILE=/tls/ca.pem
-SWARM_MEMBER_REDIS_URL=rediss://swarm.example.internal:6379/0
 ```
 
 ```bash
-docker compose --profile join up -d
+docker compose --file compose.yaml --file deploy/compose/host.yaml --profile join up -d
 # on the UI hive, once each worker is reachable over ssh
 agentihooks hive add ssh://worker@worker-1:22 \
   --url https://swarm.example.internal:8770/hive/refresh
@@ -993,10 +992,15 @@ agentihooks hive install
 ```
 
 - The ledger answers only the host names in `SWARM_PUBLIC_URL` and `SWARM_ALLOWED_HOSTS`.
-- The hive endpoint always serves TLS; with `rediss`, Redis does too. When Redis stops answering, the endpoint
-  answers 503 once a Redis call times out after five seconds and keeps admitting requests; see
+- `deploy/compose/host.yaml` publishes the stack's NATS on `SWARM_BIND:SWARM_NATS_PORT` (default port 4222) behind that
+  login. The connection is not encrypted, so publish it only on an encrypted private network, such as a tailnet.
+- Each member reaches the swarm's keys there: set `AGENTIHOOKS_SWARM_STORE=records`, `AGENTIHOOKS_BUS=nats` and
+  `AGENTIHOOKS_BUS_URL=nats://swarm:<that password>@swarm.example.internal:4222` in its `~/.agentihooks/.env`. Every
+  member then shares one login that may write every key; for a login per hive use the Helm chart with
+  `hive.join.natsSigner`.
+- The hive endpoint always serves TLS. When the store stops answering, the endpoint
+  answers 503 once a call to it times out after five seconds and keeps admitting requests; see
   [Hive endpoint limits](../pillars/hives.md#hive-endpoint-limits).
-- Each added hive gets its own Redis user that writes only its own keys.
 
 ### No public ledger
 

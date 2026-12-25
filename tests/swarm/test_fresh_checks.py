@@ -1478,6 +1478,26 @@ def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pan
         assert not check()
 
 
+@pytest.mark.feature("stack-starts-on-records")
+def test_the_records_default_check_fails_once_redis_is_the_default_or_back_in_the_stack(tmp_path: Path) -> None:
+    from scripts.events import config
+    from scripts.swarm import records_default_check, stack_init
+
+    check = fresh_proof.CHECKS["records-by-default"]
+    assert check is records_default_check.records_by_default
+    assert check()
+    with patch.object(config, "on_records", lambda environ: environ.get("AGENTIHOOKS_SWARM_STORE") == "records"):
+        assert not check()
+    with patch.object(config, "on_records", return_value=True):
+        assert not check()
+    with patch.object(config, "creates_store", return_value=True):
+        assert not check()
+    packaged = (stack_init.BUNDLED / "compose.yaml").read_text()
+    (tmp_path / "compose.yaml").write_text(packaged.replace("services:\n", "services:\n  redis:\n    image: redis:7\n"))
+    with patch.object(stack_init, "BUNDLED", tmp_path):
+        assert not check()
+
+
 @pytest.mark.feature("herdr-native-resume")
 def test_the_own_account_check_fails_once_a_pane_loses_its_account_profile_retry_or_release() -> None:
     from hooks.lifecycle import herdr_resume
