@@ -601,16 +601,16 @@ def _read_before_launch(current: AgentRecord, agent: AgentRecord) -> bool:
 
 
 def with_launch(current: AgentRecord, agent: AgentRecord, written: AgentRecord) -> AgentRecord:
-    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over its pane and what
-    the copy has empty when it holds no launch, else over all a launch writes, and over any state that does not end the
-    agent."""
+    """``written`` with the launch ``current`` records where ``agent`` is a copy read before it: over its pane, its pod
+    and what the copy has empty when it holds no launch, else over all a launch writes, and over any state that does not
+    end the agent."""
     if not _read_before_launch(current, agent):
         return written
     if agent.launched_at:
         kept = [*RELAUNCH_RECORD, *(["state"] if written.state not in TERMINAL_STATES else [])]
     else:
         kept = [field for field in LAUNCH_RECORD if not getattr(written, field)]
-        kept += ["pane_id"] if current.pane_id else []
+        kept += [field for field in ("pane_id", "member") if getattr(current, field)]
         kept += ["state"] if written.state == "starting" else []
     return replace(written, **{field: getattr(current, field) for field in kept})
 

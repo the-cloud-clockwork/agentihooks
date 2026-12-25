@@ -315,8 +315,8 @@ A session holds the copy of an agent record it read, and may write it back after
 
 - A copy with an earlier launch time than its execution keeps everything the recorded launch wrote, such as the pane,
   the pod, the conversation, the account and the model. Its state lands only when it is `finished` or `ended`; its
-  other fields land as written. A copy with no launch time keeps the recorded pane, and the rest of the recorded launch where the
-  copy is empty.
+  other fields land as written. A copy with no launch time keeps the recorded pane and pod, since admission names the
+  pod that asked and a sibling pod may launch, and the rest of the recorded launch where the copy is empty.
 - A resume records the time it launched, or one millisecond past the recorded launch when the clock of its machine runs
   behind (`execution.relaunched_at`), so it always replaces the launch before it.
 - A pane that moves within one launch, by `ExecutionRegistry.set_pane`, a rebind to a resumed process or the recovery
