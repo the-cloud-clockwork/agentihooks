@@ -865,6 +865,9 @@ def _inventory_report(hive_id: str, snapshot: dict[str, Any], sections: tuple[st
             print(f"  {hive_id} info unmanaged {entry}")
         for entry in snapshot.get("role_installs", []):
             print(f"  {hive_id} info role {entry}")
+    if "repos" in sections:
+        for folder in snapshot.get("no_remote", []):
+            print(f"  {hive_id} info no remote {folder}")
     for error in errors:
         print(f"  {hive_id} installation {error}")
     return errors

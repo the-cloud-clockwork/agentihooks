@@ -357,6 +357,39 @@ HIVE_REPO_ROOT=/srv/repos agentihooks hive run
 agentihooks hive show lab-vm        # the "repos" list
 ```
 
+### Repositories every hive holds
+
+The linked bundle's `repositories.json` is the one list of repositories every hive holds. Each line gives the folder
+name, the https address without a login, and the branch to clone:
+
+```json
+[
+  {"name": "service", "url": "https://github.com/owner/service.git", "branch": "dev"},
+  {"name": "site", "url": "https://github.com/owner/site.git", "branch": "main"}
+]
+```
+
+A new repository needs one line there and nothing else. `hive run` reads the list once at its start, on worker pods and
+on joined machines alike, so a hive takes a changed list at its next start. The workstation hive, `root`, only compares.
+
+In the background, four at a time, the hive clones each listed repository that no checkout under `HIVE_REPO_ROOT` has as
+its `origin`, into `HIVE_REPO_ROOT/<name>`. A repository already held under any folder name is recovered from a stale
+garbage collection log and never cloned over. A clone under way sits in `HIVE_REPO_ROOT/.cloning` and is not listed until
+it is whole. Agents start while clones run. Without a bundle or without the file, nothing is cloned.
+
+| Line on the hive's stderr | Meaning |
+|---|---|
+| `hive: repository <name> is not held: <reason>` | The clone or the recovery failed; the others go on, and the next start of the hive tries again |
+| `hive: line <n> of repositories.json is left out: ...` | The line has no name, https address without a login, or branch |
+| `hive: repositories.json cannot be read (<why>)` | The file is no JSON list; nothing is cloned |
+
+```bash
+agentihooks hive compare --base root --sections repos
+```
+
+`repos missing <host/owner/name>` names a listed repository a hive lacks. `info no remote <folder>` names a checkout with
+no `origin` remote; no other hive can hold it, so it is no difference.
+
 ### Matching a repo across machines
 
 A swarm may name its repo by a local checkout path even though a worker keeps its clone elsewhere. Launch
@@ -387,7 +420,8 @@ and a worker heartbeat advertising that identity. A missing or unreadable origin
 check the advertised path as well. A different owner or host is a different origin, even when the repo folder
 has the same name. Placement refuses when no eligible hive lists a matching repo, with
 `no hive for <role> lists the repo <repo>`. Set `HIVE_REPO_ROOT` to the parent of the worker checkouts before
-starting its daemon, and allow its next heartbeat to publish them; listing a repo does not clone it.
+starting its daemon, and allow its next heartbeat to publish them. A repository in the bundle's list is cloned at the
+hive's start; see [Repositories every hive holds](#repositories-every-hive-holds).
 
 `swarm prepare` and `swarm publish` search the same `HIVE_REPO_ROOT` checkouts by repository name when a task
 repository entry is not a directory on this host, such as a path recorded on another host; see
@@ -4974,7 +5008,9 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    the start script caches that token in `github-token` under the agentihooks home, private to the worker user. The
    token never reaches a remote URL or the log.
 2. Clones the repos in `workers.repositories` under its repo root, and the bundle at `HIVE_BUNDLE_URL` and
-   `HIVE_BUNDLE_REF` beside them as `agentihooks-bundle`.
+   `HIVE_BUNDLE_REF` beside them as `agentihooks-bundle`. A repo that fails is named and the start goes on. The
+   repositories the bundle lists follow once `hive run` starts;
+   see [Repositories every hive holds](#repositories-every-hive-holds).
 3. Writes the container env file `hive-container.env` and, with `workers.ssh.enabled`, starts sshd
    ([Operator SSH into a worker hive](#operator-ssh-into-a-worker-hive)). Then it installs a mounted credential as
    `hive.env`, unless a saved `hive.env` already holds the same member's refreshed credential
