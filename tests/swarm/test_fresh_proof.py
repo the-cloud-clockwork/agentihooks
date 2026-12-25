@@ -73,12 +73,11 @@ def failing(checks: Mapping[str, Callable[[], bool]]) -> dict[str, str]:
 def test_every_failing_check_is_named_past_one_that_raises() -> None:
     checks = {"raises": Mock(side_effect=KeyError("gone")), "passes": lambda: True, "refuses": lambda: False}
     assert failing(checks) == {"raises": "KeyError('gone')", "refuses": "False"}
+    assert fresh_proof.CHECKS
 
 
-@pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_every_registered_check_passes_on_the_code_that_registers_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement, profile_chain
     from scripts.feature_checks import chart_refuses_redis
     from scripts.hive import hive_state, join_report, registry
@@ -125,8 +124,19 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
         "load_all_enforcements",
         lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
     )
-    assert fresh_proof.CHECKS
-    assert failing(fresh_proof.CHECKS) == {}
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+@pytest.mark.usefixtures("registering_code")
+@pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
+def test_every_registered_check_passes_on_the_code_that_registers_it(
+    name: str, capfd: pytest.CaptureFixture[str]
+) -> None:
+    started = time.monotonic()
+    found = failing({name: fresh_proof.CHECKS[name]})
+    with capfd.disabled():
+        print(f"fresh check {name} took {time.monotonic() - started:.2f} s", file=sys.stderr)
+    assert found == {}
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
