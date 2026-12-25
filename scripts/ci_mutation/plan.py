@@ -46,10 +46,11 @@ MAX_RUNNER_WAVES = 4
 MAX_SHARD_CEILING = BATCH_RUNNERS * MAX_RUNNER_WAVES
 SHARD_SETUP_SECONDS = 180.0
 SHARD_BUDGET = 1080.0
-EARLY_STAGE_SECONDS = 240.0
+EARLY_STAGE_SECONDS = 360.0
 STATS_BUCKET_SECONDS = 240.0
 MAX_STATS_PARTS = 2 * BATCH_RUNNERS
 GATE_STATS_FILL = 0.9
+GATE_SHARD_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
@@ -746,7 +747,8 @@ def plan_rest(
         return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
 
     costs = kept.Prices(chosen, price)
-    shard_room = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
+    held = MAX_SHARD_CEILING * shard_capacity(shard_workers(), SHARD_BUDGET - EARLY_STAGE_SECONDS)
+    shard_room = GATE_SHARD_FILL * held
     stats_room = GATE_STATS_FILL * BATCH_RUNNERS * shard_workers() * STATS_BUCKET_SECONDS
     batch = kept.fill(costs, chosen, seconds, shard_room, stats_room)
     priced = sum(costs[path] for path in batch)
