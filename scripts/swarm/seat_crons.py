@@ -412,6 +412,14 @@ def _text(cron: SeatCron, where: Place) -> str:
     )
 
 
+def _take(older: Document, row: Document) -> None:
+    """Cancel the row and keep what it held, in one write, so no tick fires its slot between the two."""
+    older.clear()
+    older.update(row)
+    row["state"] = "cancelled"
+    row.pop("pending", None)
+
+
 def _carry(older: Document, row: Document) -> None:
     """Give a cron that replaces an older text of itself the slot the older row claimed, receipt id included, or the
     due time it already missed."""
@@ -425,11 +433,14 @@ def _settle(on: Scheduler, seat: str, cron: SeatCron, text: str, found: list[dic
     owner = SAFETY_OWNER if cron.master else OWNER
     own = [view for view in found if view["owner"] == owner]
     current = next((view for view in own if view["payload"] == text), None)
-    older = _typed(on).document()["entries"].get(own[0]["id"]) if own and current is None else None
-    _drop(on, [view for view in found if view is not current])
+    stale = own[0] if own and current is None else None
+    _drop(on, [view for view in found if view is not current and view is not stale])
+    older: Document = {}
+    if stale is not None:
+        _typed(on).update(stale["id"], partial(_take, older))
     if current is None:
         made: Document = commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression)  # pyright: ignore[reportUnknownMemberType]
-        if older is not None:
+        if older:
             _typed(on).update(made["id"], partial(_carry, older))
 
 

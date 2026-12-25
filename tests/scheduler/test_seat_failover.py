@@ -347,6 +347,34 @@ def test_a_master_that_joins_from_another_home_keeps_the_slots_whose_texts_it_re
 
 
 @pytest.mark.feature("seat-crons-swarm-document")
+def test_a_tick_that_fires_the_overdue_slots_while_a_master_joins_doubles_none(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    world.sleep_past_every_due()
+    drop, settle = (getattr(seat_crons, name) for name in ("_drop", "_settle"))
+    settling: list[str] = []
+    fired: list[str] = []
+
+    def settled(on: Scheduler, seat: str, cron: seat_crons.SeatCron, text: str, found: list[Row]) -> None:
+        settling.append(cron.expression)
+        settle(on, seat, cron, text, found)
+
+    def ticked(on: Scheduler, views: list[Row]) -> None:
+        if settling and not fired:
+            fired.extend(world.tick())
+        drop(on, views)
+
+    monkeypatch.setattr(seat_crons, "_settle", settled)
+    monkeypatch.setattr(seat_crons, "_drop", ticked)
+    world.ensure(tmp_path / "other")
+    world.tick()
+
+    assert fired == [f"fired {len(CLASSES)} seat crons of {SLUG}"]
+    assert len(world.items()) == len(CLASSES)
+    world.settled()
+
+
+@pytest.mark.feature("seat-crons-swarm-document")
 def test_a_survivor_collects_its_own_finished_work_and_never_the_lost_hosts(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
