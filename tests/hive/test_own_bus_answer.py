@@ -13,14 +13,13 @@ from dotenv import dotenv_values
 
 from scripts.events import config, nkey
 from scripts.events.config import BusConfig
-from scripts.hive import auth, bus_revocations, cli, join, nats_grant, server
+from scripts.hive import auth, bus_revocations, cli, join, nats_grant, own_bus, server
 
 pytestmark = pytest.mark.unit
 
 ADDRESS = "nats://stack-nats:4222"
 RECORD = "openbao:k8s/stack-bus"
 OWN = {config.BACKEND_ENV: "nats", config.URL_ENV: ADDRESS}
-NEW_FIELDS = {"swarm_store", "bus_url", "bus_bind", "bus_scoped", "bus_credentials"}
 Answer = Callable[..., dict[str, Any]]
 
 
@@ -83,8 +82,10 @@ def test_a_login_goes_out_as_its_openbao_reference_and_replaces_a_kept_login(
     (tmp_path / auth.NATS_CREDS_FILE).write_text("an earlier login")
     (tmp_path / auth.ENV_FILE).write_text("AGENTIHOOKS_HIVE_ID=m1\n")
 
-    saved = _refreshed(monkeypatch, tmp_path, answer({**OWN, config.CREDENTIALS_ENV: RECORD}))
+    grant = answer({**OWN, config.CREDENTIALS_ENV: RECORD})
+    saved = _refreshed(monkeypatch, tmp_path, grant)
 
+    assert own_bus.FIELDS - grant.keys() == {"bus_scoped"}
     assert saved[config.CREDENTIALS_ENV] == RECORD
     assert saved[config.URL_ENV] == ADDRESS
     assert (tmp_path / auth.ENV_FILE).read_text().count(config.BIND_ENV) == 1
@@ -159,7 +160,7 @@ def test_an_address_the_host_names_by_hand_stays(
 def test_no_login_value_is_sent(answer: Answer, settings: dict[str, str]) -> None:
     grant = answer(settings)
 
-    assert not NEW_FIELDS & grant.keys()
+    assert not own_bus.FIELDS & grant.keys()
     assert "hidden-word" not in json.dumps(grant)
 
 
@@ -175,7 +176,7 @@ def test_no_login_value_is_sent(answer: Answer, settings: dict[str, str]) -> Non
 )
 @pytest.mark.feature("join-answer-own-bus")
 def test_a_stack_that_is_not_on_its_own_nats_records_sends_no_bus(answer: Answer, settings: dict[str, str]) -> None:
-    assert not NEW_FIELDS & answer(settings).keys()
+    assert not own_bus.FIELDS & answer(settings).keys()
 
 
 @pytest.mark.feature("join-answer-own-bus")
@@ -186,7 +187,7 @@ def test_the_saved_bus_of_another_stack_on_the_endpoints_host_is_not_sent(answer
 
     grant = answer({"AGENTIHOOKS_HOME": str(tmp_path)})
 
-    assert not NEW_FIELDS & grant.keys()
+    assert not own_bus.FIELDS & grant.keys()
     assert "other-stack" not in json.dumps(grant)
 
 

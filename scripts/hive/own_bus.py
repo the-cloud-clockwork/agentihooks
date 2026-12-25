@@ -42,14 +42,14 @@ def answer(environ: Mapping[str, str]) -> dict[str, Any]:
 
 
 def kept(
-    grant: dict[str, Any], settings: Mapping[str, str], environ: Mapping[str, str], saved: Mapping[str, str]
+    grant: dict[str, Any], named: Mapping[str, str], environ: Mapping[str, str], saved: Mapping[str, str]
 ) -> dict[str, Any]:
     """The answer beside what the member already names: the address of its invite or hive.env replaces the sent one, and
     an address its host sets elsewhere leaves none of the sent settings."""
     if "swarm_store" not in grant:
         return grant
-    if named := settings.get(URL_ENV):
-        return {**grant, "bus_url": named}
+    if named.get(URL_ENV):
+        return {**grant, "bus_url": named[URL_ENV]}
     if environ.get(URL_ENV) in (None, "", saved.get(URL_ENV)):
         return grant
     return {field: value for field, value in grant.items() if field not in FIELDS}
