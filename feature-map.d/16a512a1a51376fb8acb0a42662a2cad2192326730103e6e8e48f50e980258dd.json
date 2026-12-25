@@ -1,0 +1,12 @@
+{
+  "id": "ledger-snapshots-read-by-time",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-snapshots-read-by-time",
+  "behaviour": "A new ledger snapshots table is born with an index on its time column, so a query over 24 hours reads at most a tenth of the rows of its ledger and returns the same numbers, also after a replayed insert and a merge. The writer never asks for the index, since its login may not add one, and no other metrics table carries it.",
+  "seam": "Definition of the ledger snapshots table to the rows ClickHouse reports as read",
+  "tests": [
+    "tests/swarm/test_metrics_rows_read.py::test_a_day_of_snapshots_reads_a_tenth_of_the_rows_and_the_same_numbers",
+    "tests/swarm/test_metrics_rows_read.py::test_a_replayed_day_is_counted_once_and_still_read_by_time_after_a_merge",
+    "tests/swarm/test_metrics_rows_read.py::test_the_snapshots_table_is_born_with_the_time_index_the_writer_never_asks_for"
+  ]
+}

@@ -1,0 +1,114 @@
+import json
+import subprocess
+import time
+from collections.abc import Iterator
+from uuid import uuid4
+
+import pytest
+
+from scripts.swarm import metrics_ledger
+
+IMAGE = "clickhouse/clickhouse-server:24.1-alpine"
+FIRST_MS = 1_790_000_000_000
+READING_MS = 5 * 60 * 1000
+DAY_READINGS = 288
+DAYS = 60
+ITEMS = 60
+LEDGERS = ("alpha", "beta", "gamma")
+SEED = """
+INSERT INTO swarm.ledger_snapshots (event_id, ledger, ts_ms, measure, state, item, value)
+SELECT concat('snapshot:', '{ledger}', ':', toString(at), ':', hex(sipHash64(item_number))), '{ledger}',
+       {first} + intDiv(number, {items}) * {step} AS at, 'tasks', if(item_number % 2 = 0, 'open', 'done'),
+       toString(number % {items} AS item_number), toFloat64(number % 97)
+FROM numbers({start}, {count})
+"""
+DAY_PANEL = """
+SELECT ledger, ts_ms, count() AS readings, sumIf(value, state = 'open') AS open FROM swarm.ledger_snapshots
+PREWHERE ts >= fromUnixTimestamp64Milli(toInt64({since})) AND ts < fromUnixTimestamp64Milli(toInt64({until}))
+    AND ledger IN ('alpha')
+GROUP BY ledger, ts_ms ORDER BY ts_ms SETTINGS use_skip_indexes = {indexed} FORMAT JSON
+"""
+
+
+def client(container: str, sql: str) -> str:
+    done = subprocess.run(
+        ["docker", "exec", "-i", container, "clickhouse-client", "--multiquery"],
+        input=sql,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def seed(container: str, ledger: str, start_day: int, days: int) -> None:
+    day_rows = DAY_READINGS * ITEMS
+    client(
+        container,
+        SEED.format(
+            ledger=ledger,
+            first=FIRST_MS,
+            step=READING_MS,
+            items=ITEMS,
+            start=start_day * day_rows,
+            count=days * day_rows,
+        ),
+    )
+
+
+@pytest.fixture(scope="module")
+def clickhouse() -> Iterator[str]:
+    container = f"snapshot-rows-{uuid4().hex[:12]}"
+    subprocess.run(["docker", "run", "-d", "--name", container, IMAGE], check=True, capture_output=True, timeout=180)
+    try:
+        deadline = time.monotonic() + 60
+        ready = ["docker", "exec", container, "clickhouse-client", "-q", "SELECT 1"]
+        while subprocess.run(ready, capture_output=True, timeout=30).returncode:
+            assert time.monotonic() < deadline, "ClickHouse never became ready"
+            time.sleep(0.5)
+        client(container, f"CREATE DATABASE IF NOT EXISTS swarm; {metrics_ledger.SNAPSHOTS.ddl()}")
+        for ledger in LEDGERS:
+            seed(container, ledger, 0, DAYS)
+        yield container
+    finally:
+        subprocess.run(["docker", "rm", "-f", container], check=True, capture_output=True, timeout=60)
+
+
+def day_panel(container: str, indexed: int) -> tuple[list[dict], int]:
+    until = FIRST_MS + (DAYS - 1) * DAY_READINGS * READING_MS
+    sql = DAY_PANEL.format(since=until - DAY_READINGS * READING_MS, until=until, indexed=indexed)
+    answer = json.loads(client(container, sql))
+    return answer["data"], answer["statistics"]["rows_read"]
+
+
+@pytest.mark.docker
+@pytest.mark.feature("ledger-snapshots-read-by-time")
+def test_a_day_of_snapshots_reads_a_tenth_of_the_rows_and_the_same_numbers(clickhouse: str) -> None:
+    whole, all_rows = day_panel(clickhouse, indexed=0)
+    found, rows = day_panel(clickhouse, indexed=1)
+    assert len(found) == DAY_READINGS
+    assert found == whole
+    assert rows * 10 <= all_rows, f"the day read {rows} rows, the whole ledger {all_rows}"
+
+
+@pytest.mark.docker
+@pytest.mark.feature("ledger-snapshots-read-by-time")
+def test_a_replayed_day_is_counted_once_and_still_read_by_time_after_a_merge(clickhouse: str) -> None:
+    seed(clickhouse, "alpha", DAYS - 2, 1)
+    client(clickhouse, "OPTIMIZE TABLE swarm.ledger_snapshots FINAL")
+    total = client(clickhouse, "SELECT count() FROM swarm.ledger_snapshots")
+    assert int(total) == len(LEDGERS) * DAYS * DAY_READINGS * ITEMS
+    whole, all_rows = day_panel(clickhouse, indexed=0)
+    found, rows = day_panel(clickhouse, indexed=1)
+    assert found == whole
+    assert {row["readings"] for row in found} == {str(ITEMS)}
+    assert rows * 10 <= all_rows
+
+
+@pytest.mark.feature("ledger-snapshots-read-by-time")
+def test_the_snapshots_table_is_born_with_the_time_index_the_writer_never_asks_for() -> None:
+    index = "INDEX by_time ts TYPE minmax GRANULARITY 1"
+    assert index in metrics_ledger.SNAPSHOTS.ddl()
+    assert "INDEX" not in metrics_ledger.SNAPSHOTS.widen()
+    assert "INDEX" not in metrics_ledger.EVENTS.ddl()
