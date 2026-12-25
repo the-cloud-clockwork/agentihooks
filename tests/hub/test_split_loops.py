@@ -60,14 +60,14 @@ class Rig:
 
     def __init__(self, capsys: pytest.CaptureFixture[str], loops: tuple[str, ...] = LOOPS) -> None:
         self.clock, self.capsys, self.loops = Clock(), capsys, loops
-        self.bus = cast(Bus, open_bus(BusConfig(scoped=True)))
+        self.bus = cast(Bus, open_bus(BusConfig()))
         self.store = self.bus.state(lease.BUCKET)
         self.work: Callable[[Envelope], None] = lambda _: None
         self.first, self.second = (
             Pod(self.bus, name, self.clock, loops, lambda event: self.work(event)) for name in ("a", "b")
         )
         self.lines: list[tuple[int, str]] = []
-        self.pods = (self.first, self.second)
+        self.pods: tuple[Pod, ...] = (self.first, self.second)
         self.first.turn()
         for pod in (self.second, self.first):
             pod.settle()
@@ -155,7 +155,7 @@ def test_loops_a_stall_moved_come_back_within_a_minute_and_leave_one_hub_free(ri
 def test_a_loop_at_work_keeps_its_lease_until_its_handler_ends(rig: Rig) -> None:
     seen: list[str] = []
 
-    def work(_: Envelope) -> None:
+    def work(_event: Envelope) -> None:
         for _ in range(12):
             rig.clock.now += STEP_MS
             rig.first.turn()
