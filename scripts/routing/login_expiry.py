@@ -78,9 +78,10 @@ def _send(text: str, key: str, slug: str) -> bool:
 
     host = socket.gethostname()
     item = "login-warning-" + hashlib.sha256(repr((host, slug, key)).encode()).hexdigest()
-    ref = f"inbox-escalation:login-warning:{host}:{key}"
+    seat = front_door.seat(slug)
     try:
-        store.connect(os.environ).send(SWARM, front_door.seat(slug), text, ref=ref, item_id=item)
+        inbox = store.connect(os.environ)
+        inbox.send(SWARM, seat, text, ref=f"inbox-escalation:login-warning:{host}:{key}", item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
