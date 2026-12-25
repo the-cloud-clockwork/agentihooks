@@ -11,6 +11,7 @@
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failed_read_does_not_end_the_follow",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_failure_that_stays_turns_the_run_red_within_the_hour",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_an_image_that_never_comes_ends_the_follow_before_the_job_is_cut",
-    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_one_publisher_job_follows_a_quiet_dev_last"
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_one_publisher_job_follows_a_quiet_dev_last",
+    "tests/swarm/test_quiet_dev_chart.py::test_the_quiet_dev_check_fails_once_the_publisher_does_not_wait_or_ignores_a_red_short_set"
   ]
 }
