@@ -11,6 +11,7 @@ import pytest
 
 from scripts.events.bus import StateRefused
 from scripts.events.memory import subject_matches
+from scripts.feature_checks import hive_fix_close
 from scripts.hive import nats_grant, scope
 from scripts.storage.errors import NotPermitted, StoreGone
 from scripts.swarm import fresh_proof, ready
@@ -210,3 +211,13 @@ def test_the_hive_close_check_fails_once_the_close_or_the_merge_pass_registers_n
         assert not check()
     with patch("scripts.swarm.ready._close_fresh", return_value=[]):
         assert not check()
+
+    def committed(row: dict[str, Any], url: str) -> bool:
+        return url == hive_fix_close.COMMIT
+
+    def linked(row: dict[str, Any], url: str) -> bool:
+        return True
+
+    for landing in (committed, linked):
+        with patch.object(ready, "_landed", landing):
+            assert not check()

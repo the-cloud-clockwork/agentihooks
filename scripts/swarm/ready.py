@@ -344,18 +344,32 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
 def wait_fresh(
     ledger: Any, slug: str, row: dict[str, Any], fields: dict[str, Any], name: str, refused: SwarmError
 ) -> bool:
-    """Leave the marked fix ``row`` that landed by a commit to its fresh session check with no agent, as the merge pass
-    leaves a merged one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as
-    pending unless a hive sent it, whose check the merge pass registers; any other refusal, or a claim ``name`` no longer
-    holds, leaves the task as it is."""
+    """Leave the marked fix ``row`` that landed to its fresh session check with no agent, as the merge pass leaves a merged
+    one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as pending unless a hive
+    sent it, whose check the merge pass registers; any other refusal, a link that shows no landing, or a claim ``name``
+    no longer holds, leaves the task as it is."""
     waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
-    if waits not in str(refused) or not fresh_proof.COMMIT_RE.match(fields.get("pr_url", "")):
+    url = fields.get("pr_url") or row.get("pr_url") or ""
+    if waits not in str(refused) or not _landed(row, url):
         return False
-    waiting = {**fields, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
+    waiting = {**fields, "pr_url": url, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
     live = ledger.update_task(
         slug, row["id"], waiting, by=name, if_state=("claimed", "pr"), if_match={"claimed_by": name}
     )
     return all(live.get(key) == waiting[key] for key in ("state", "claimed_by", "awaiting", "pr_url"))
+
+
+def _landed(row: dict[str, Any], url: str) -> bool:
+    """Whether ``url`` is the commit of task ``row`` or, for a kind whose merged pull request the merge pass leaves open
+    for its proof, a pull request that merged."""
+    from scripts.swarm import ledger_events
+
+    if fresh_proof.COMMIT_RE.match(url):
+        return True
+    if ledger_kinds.kind(row) in GATED or not fresh_proof.PULL_RE.match(url):
+        return False
+    pull = ledger_events.view(url)
+    return pull is not None and pull.state == "MERGED"
 
 
 def _turns(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
