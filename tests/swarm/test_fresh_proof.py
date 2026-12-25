@@ -101,9 +101,11 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.test_bundle_rules_guard import loaded_bundle
     from tests.test_google_secret_skipped_check import SKIPS, bundle
     from tests.test_operator_words_check import with_operator_rules
+    from tests.test_plain_profile_check import with_plain_profile
 
     state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
     loaded_bundle(tmp_path / "bundle")
+    with_plain_profile(tmp_path / "bundle")
     review_keyword_guard(tmp_path / "bundle")
     bundle(tmp_path / "bundle", SKIPS)
     (tmp_path / "bundle/manifestos").mkdir()

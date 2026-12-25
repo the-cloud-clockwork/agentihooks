@@ -1,0 +1,61 @@
+"""The fresh session check that the plain profile starts with its floors and reads its other rules by id."""
+
+from collections.abc import Collection
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.feature_checks import plain_profile
+from scripts.swarm import fresh_proof
+from tests.test_bundle_rules_guard import loaded_bundle
+
+SHARED = "## Precedence\n\nFloors hold.\n\n## Code Is the Source of Truth (HARD FLOOR)\n\nNo live patch.\n\n## Security\n\nNo secret.\n"
+MOVED = "rule/worktrees"
+
+
+def with_plain_profile(root: Path, start: Collection[str] | None = plain_profile.FLOORS) -> None:
+    """Give the bundle a plain profile that starts with the named documents, or that loads its whole text."""
+    profile = root / "profiles" / plain_profile.PROFILE
+    (root / ".claude" / "rules").mkdir(parents=True, exist_ok=True)
+    profile.mkdir(parents=True)
+    (root / ".claude" / "CLAUDE.md").write_text(SHARED)
+    for name in (*plain_profile.FLOORS, MOVED):
+        if name.startswith("rule/"):
+            stem = name.removeprefix("rule/")
+            (root / ".claude" / "rules" / f"{stem}.md").write_text(f"# {stem}\n\nThe text of {stem}.\n")
+    manifest = {"name": plain_profile.PROFILE, **({} if start is None else {"disclosure": {"start": [*start]}})}
+    (profile / "profile.yml").write_text(yaml.safe_dump(manifest))
+
+
+@pytest.mark.feature("plain-profile-on-demand")
+@pytest.mark.parametrize(
+    ("start", "expected"),
+    [
+        (plain_profile.FLOORS, True),
+        *((set(plain_profile.FLOORS) - {name}, False) for name in plain_profile.FLOORS),
+        (None, False),
+    ],
+)
+def test_the_check_fails_once_a_floor_leaves_the_start_or_the_whole_text_loads(
+    tmp_path: Path, start: Collection[str] | None, expected: bool
+) -> None:
+    loaded_bundle(tmp_path / "bundle")
+    with_plain_profile(tmp_path / "bundle", start)
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is expected
+
+
+@pytest.mark.feature("plain-profile-on-demand")
+def test_the_check_fails_once_a_moved_rule_is_not_read_back_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.profiles import doctrine
+
+    read = doctrine.read
+    loaded_bundle(tmp_path / "bundle")
+    with_plain_profile(tmp_path / "bundle")
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is True
+    monkeypatch.setattr(
+        doctrine, "read", lambda home, name: read(home, name)[:-2] if name == MOVED else read(home, name)
+    )
+    assert fresh_proof.CHECKS["plain-profile-on-demand"]() is False
