@@ -45,6 +45,7 @@ DELEGATED_CLIS = {
     "state-copy": "scripts.events.state_copy",
     "unread-keys": "scripts.swarm.unread_keys",
     "pod-code": "scripts.pod_code",
+    "bus-backup": "scripts.bus_backup",
 }
 
 

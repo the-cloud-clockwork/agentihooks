@@ -69,6 +69,7 @@ archive and reports the same status words; a JetStream set has its own manifest 
 | Call | What it does |
 |---|---|
 | `capture(Server(url, credentials), store, now)` | reads every owned stream with read only calls and returns the manifest digest |
+| `capture(Server(url, credentials, inbox=prefix), store, now, names)` | reads the named streams alone, with a login that may list nothing |
 | `restore(store, set_id, server, force=False)` | recreates the captured streams in an empty server at `server.replicas` and returns their names |
 | `verify(store, set_id, server)` | compares the server with the manifest and returns the status report |
 | `drill(store, set_id, server, force=False)` | restores, then verifies; a stopped restore reports `failed` with its error |
@@ -77,6 +78,11 @@ Owned streams are named `AGENTIHOOKS-*` or `AGENTIHOOKS_*`; every `KV_*` stream 
 Other streams on the server are left out. Capture uses `streams_info`, `consumers_info` and `get_msg` only, so it
 creates no consumer and never drains a work queue. Stream and consumer listings are read page by page until a page
 adds no new name, and each stream is read for at most the message count its listing reported.
+
+A capture by names calls `stream_info` and `get_msg` for those streams only, so it records no consumer. It reads each
+stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A named stream
+that does not exist is refused. `agentihooks bus-backup` runs this mode against an object store and drills every copy;
+see `docs/reference/cli-commands.md`.
 
 The manifest holds `format`, `part`, `captured_at`, `streams` and `buckets`. Each stream records its config, its
 durable consumer configs, `first_seq`, `last_seq`, `messages`, a `digest` over the messages in sequence order and the
@@ -152,7 +158,7 @@ scratch swarm with a real store.
 - Encryption happens in the storage layer; this module records key ids and checks them against a keyring.
 - The evidence is fixture-only: local folders and a SQLite file stand in for the buckets, the central database, the
   hosted ledger, Redis and the brain export. No deployed backup has been restored.
-- No scheduler runs capture or drills yet, and no deletion path exists: a retention collector must consult
+- No scheduler runs the coordinated capture or its drills yet, and no deletion path exists: a retention collector must consult
   `retention_allowed` and `preserved` before deleting a backup set.
 - Capture records the exports it is given under one capture time; taking the ledger, coordination and brain exports
   under one fence is the caller's job.

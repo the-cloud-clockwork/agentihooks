@@ -2004,6 +2004,32 @@ The file must be one the images install: code under `scripts`, `hooks` or `profi
 It exits 0 when every container says `same`, 1 when one says `differs` or `absent`, and otherwise 2: a read failed,
 no container was found, or the commit, the file name or the cluster could not be used.
 
+## `agentihooks bus-backup`
+
+Copies streams of the message server into an object store and proves the copy: it reads the copy back from the store,
+restores it into a throwaway server on this machine and compares streams, messages and content. It needs a
+`nats-server` program on `PATH` and only reads the live server.
+
+```bash
+agentihooks bus-backup run           # take a copy, restore it, mark it as proven
+agentihooks bus-backup check         # restore the newest proven copy again
+agentihooks bus-backup check NAME    # restore the named copy again
+```
+
+| Variable | Description |
+|----------|-------------|
+| `AGENTIHOOKS_BUS_URL`, `AGENTIHOOKS_BUS_CREDENTIALS` | The live server and a login that may read the streams; `run` only |
+| `AGENTIHOOKS_BACKUP_STREAMS` | Names of the streams to copy, with spaces between; `run` only |
+| `AGENTIHOOKS_BACKUP_INBOX` | Prefix the login may hear its answers on, when it has one of its own |
+| `SWARM_BACKUP_BUCKET`, `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY_ID`, `MINIO_SECRET_ACCESS_KEY` | The object store |
+
+The login needs `$JS.API.STREAM.INFO.<stream>` and `$JS.API.STREAM.MSG.GET.<stream>` alone. Consumers are not copied.
+The streams that hold logins, `KV_swarm-records`, `KV_swarm-login-records` and `KV_hive-credentials`, are refused.
+Each copy has a folder of its own under `message-server/`, named after its UTC time.
+
+It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
+with `FAILED: <reason>` and exit 1. It never prints content, a key or a login.
+
 ## `agentihooks lint-claude`
 
 Analyze a CLAUDE.md file for token cost and suggest sections to extract into on-demand skills.

@@ -159,9 +159,9 @@ def test_a_damaged_or_lost_part_of_a_copy_fails_the_check(live: Bucket, capsys: 
     _ended(capsys, "run")
     part = next(key for key, data in live.objects.items() if data.startswith(b"[{"))
     live.objects[part] = live.objects[part][:-1] + b" "
-    assert _failed(capsys, "check") == f"FAILED: {archive.ALTERED}"
+    assert _failed(capsys, "check") == f"FAILED: the copy does not restore: {archive.ALTERED}"
     del live.objects[part]
-    assert _failed(capsys, "check") == f"FAILED: {archive.MISSING}"
+    assert _failed(capsys, "check") == f"FAILED: the copy does not restore: {archive.MISSING}"
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
