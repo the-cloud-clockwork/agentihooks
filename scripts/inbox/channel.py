@@ -1,5 +1,6 @@
 """The inbox as a Claude Code channel: an MCP server that pushes every inbox item for this session into the open
-session the moment it lands, idle or busy, with a reply tool that answers it like msg reply.
+session the moment it lands, idle or busy, with a reply tool that answers it like msg reply. The harness runs the
+prompt hook once for each push, so when more than WHOLE_MAX items wait it pushes one list that names them instead.
 
 It serves the handshake protocol revisions alone: Claude Code registers no channel on a server that answers a later one.
 A swarm Claude launch names it with --mcp-config and the development channels flag (launch_args). Each push claims
@@ -19,15 +20,13 @@ from typing import TYPE_CHECKING, Any
 from scripts import tool_deps
 from scripts.inbox import outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
-from scripts.inbox.cli import check_answer, identity, refuse_replaced
-from scripts.inbox.seen import CLAIM_BATCH, claim, leave_out
-from scripts.inbox.store import NOTIFY, InboxError, InboxStore, connect
+from scripts.inbox.cli import UNREAD, check_answer, identity, refuse_replaced
+from scripts.inbox.seen import CLAIM_BATCH, claim, from_operator, leave_out
+from scripts.inbox.store import NOTIFY, InboxError, InboxStore, Item, connect, now_ms, redelivery_ms
 
 if TYPE_CHECKING:
     import anyio
     import mcp.types as types
-
-    from scripts.inbox.store import InboxStore
 
 NAME = "inbox"
 FLAG = f"--dangerously-load-development-channels=server:{NAME}"
@@ -41,7 +40,10 @@ HEARTBEAT_S = 300.0
 METHOD = "notifications/claude/channel"
 UNSHOWN = "the inbox channel could not show it"
 UNCONFIRMED_MAX = 10
-HELD = ("pending", "delivered")
+WHOLE_MAX = 5
+MINUTE_MS = 60_000
+LIST_LINES = 10
+LINE_MAX = 160
 
 
 @dataclass
@@ -49,6 +51,9 @@ class Pushed:
     shown: set[str] = field(default_factory=set)
     held: set[str] = field(default_factory=set)
     poisoned: dict[str, int] = field(default_factory=dict)
+    times: list[int] = field(default_factory=list)
+    listed: set[str] = field(default_factory=set)
+    listed_at: int = 0
 
 
 def launch_args(root: str = ROOT, python: str = "", *, active: bool = True) -> list[str]:
@@ -93,6 +98,26 @@ def register(environ: dict[str, str]) -> None:
 def event(item):
     meta = {"item_id": item.id, "sender": item.sender, "sent_at_ms": str(item.created_at)}
     content = f"Information only; closes on read or confirmed receipt.\n{item.text}" if item.fyi else item.text
+    return {"method": METHOD, "params": {"content": content, "meta": meta}}
+
+
+def backlog(waiting: list[Item], now: int) -> dict[str, Any]:
+    """One notification that counts the waiting items and names the newest, work before information. It delivers none of
+    them, so no hook confirms or closes an item the session has not read."""
+    newest = sorted(reversed(waiting), key=lambda item: item.fyi)[:LIST_LINES]
+    lines = [
+        f"{item.id} from {item.sender}{', information' if item.fyi else ''}: {item.text.strip().splitlines()[0][:LINE_MAX]}"
+        for item in newest
+    ]
+    content = "\n".join(
+        [
+            f"{len(waiting)} messages wait in your inbox. The newest {len(lines)}, work before information:",
+            *lines,
+            "Your next tool calls hand over the waiting messages in full, oldest first. List them with agentihooks msg "
+            "inbox --unread, read one with agentihooks msg read <id>, then answer or close each.",
+        ]
+    )
+    meta = {"sender": NAME, "waiting": str(len(waiting)), "sent_at_ms": str(now)}
     return {"method": METHOD, "params": {"content": content, "meta": meta}}
 
 
@@ -169,9 +194,17 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
     import mcp.types as types
     from mcp.shared.message import SessionMessage
 
+    now, rest = now_ms(), list[Item]()
     pushed.held.intersection_update([item_id for item_id in pushed.held if _held(store, item_id)])
-    room = UNCONFIRMED_MAX - len(pushed.held)
-    claimed = claim(store, me, min(room, CLAIM_BATCH), pushed.poisoned)
+    pushed.times = [at for at in pushed.times if now - at < MINUTE_MS]
+    room = max(0, min(UNCONFIRMED_MAX - len(pushed.held), WHOLE_MAX - len(pushed.times)))
+
+    def choose(waiting: list[Item]) -> list[Item]:
+        rest.extend(item for item in waiting if not from_operator(item))
+        his = [item for item in waiting if from_operator(item)]
+        return his if len(rest) > WHOLE_MAX else his + rest[:room]
+
+    claimed = claim(store, me, CLAIM_BATCH, pushed.poisoned, choose)
     items = [item for item in claimed if item.id not in pushed.shown]
     for index, item in enumerate(items):
         try:
@@ -188,11 +221,25 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
             raise
         pushed.shown.add(item.id)
         pushed.held.add(item.id)
+        if not from_operator(item):
+            pushed.times.append(now)
+    if _list_due(pushed, rest, now):
+        await write.send(SessionMessage(types.JSONRPCNotification(jsonrpc="2.0", **backlog(rest, now))))
+        pushed.listed, pushed.listed_at = {item.id for item in rest}, now
+
+
+def _list_due(pushed: Pushed, rest: list[Item], now: int) -> bool:
+    """Whether more items wait than come whole and the session has no list of them: none yet, one a redelivery window
+    old, or one a minute old that misses a newer item."""
+    if len(rest) <= WHOLE_MAX:
+        return False
+    since = now - pushed.listed_at
+    return since >= redelivery_ms() or (since >= MINUTE_MS and any(item.id not in pushed.listed for item in rest))
 
 
 def _held(store, item_id):
     try:
-        return store.get(item_id).state in HELD
+        return store.get(item_id).state in UNREAD
     except InboxError:
         return False
 

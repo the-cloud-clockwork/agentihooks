@@ -67,6 +67,11 @@ def is_operator_prompt(prompt: str, slug: str) -> bool:
     )
 
 
+def is_queued_delivery(prompt: str) -> bool:
+    """Whether the prompt is a channel item or a task notification, which the harness queues and hands over one by one."""
+    return prompt.lstrip().startswith((CHANNEL, NOTIFICATION))
+
+
 def keep_typed(
     prompt: str,
     environ: Any = None,

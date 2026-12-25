@@ -2,6 +2,7 @@
 
 agentihooks msg send ADDRESS [--fyi] TEXT...  everything after the address is the text
 agentihooks msg inbox [--of ADDRESS]          this session's items with their state, or another seat's and the stores read
+agentihooks msg inbox --unread                only the items not confirmed, read or closed yet
 agentihooks msg read ID                       show an item with its history, mark it read
 agentihooks msg reply ID [--fyi] TEXT...      answer the item's sender and close the item done
 agentihooks msg close ID done|handoff ADDRESS|blocked WHAT|cancel [WHY]
@@ -42,6 +43,7 @@ from scripts.swarm_v2 import master_fence
 
 SWARM = "swarm"
 NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
+UNREAD = ("pending", "delivered")
 
 
 FYI = "--fyi"
@@ -125,6 +127,8 @@ def cmd_inbox(store: InboxStore, me: str, args: argparse.Namespace) -> None:
     if args.of:
         links.check_observe(store, me, args.of)
     items = of_another(store, args.of) if args.of else store.mailbox(me)
+    if args.unread:
+        items = [item for item in items if item.state in UNREAD]
     if args.page:
         items = items[(args.page - 1) * args.size : args.page * args.size]
     for item in items:
@@ -271,6 +275,7 @@ def build_parser():
     send.set_defaults(func=cmd_send)
     inbox = sub.add_parser("inbox")
     inbox.add_argument("--of", default="", metavar="ADDRESS")
+    inbox.add_argument("--unread", action="store_true", help="only the items nobody confirmed, read or closed")
     inbox.add_argument("--page", type=positive_int)
     inbox.add_argument("--size", type=positive_int, default=ROW_BATCH)
     inbox.set_defaults(func=cmd_inbox)

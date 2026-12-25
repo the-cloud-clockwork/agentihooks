@@ -9292,6 +9292,15 @@ until the session settles one or one moves to another inbox, so a stalled sessio
 of copies. An item that moves to another inbox and back is not pushed again, and a restarted channel starts with
 no record of earlier pushes.
 
+Claude Code runs the prompt hook once for every pushed item before the model gets a step, so a backlog comes as one
+list. When more than five items wait, at the start of a seat or later, the channel pushes a single message with their
+count and the ten newest lines, work before information. The listed items stay pending: nothing confirms or closes them
+unseen. The session's next tool calls hand them over in full, five at a time, and `agentihooks msg inbox --unread` lists
+what is left. The list comes again only for newer mail, a minute later at the earliest, or once the redelivery window
+passed. Five or fewer waiting items come whole, at most five a minute. A message of the operator passes every limit: it
+comes at once, alone and before older items. The prompt hook of a pushed item or a task notification leaves out the
+ledger refocus, the inbox confirmation, the ledger events and the quota policy, which the next tool call or stop runs.
+
 ### Inbox escalation sender exclusion
 
 Unread work climbs the inbox wake ladder without sending an escalation back to
@@ -9486,7 +9495,7 @@ inbox transport recorded on the agent when it launched; neither is a live probe.
 
 | Harness and transport | Push inbox | Native terminal |
 |---|---|---|
-| Claude | yes: the inbox channel pushes each item into the session | no |
+| Claude | yes: the inbox channel pushes each item into the session, or one list when more than five wait | no |
 | Codex, `app_server` | yes: the Codex push pump delivers each item to the managed thread | yes: herdr opens the managed thread as a viewer |
 | Codex, `legacy` | no: the tick types a wake into an idle worker pane; the Codex master, whose pane is never typed into, runs `agentihooks swarm <id> wait --inbox` when no work remains | no |
 | Any other or no harness | no | no |
