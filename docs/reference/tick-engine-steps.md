@@ -1193,8 +1193,9 @@ test limits:
 --timeout=60 --timeout-method=thread
 ```
 
-At 60 seconds pytest-timeout prints the stack of every thread and ends the worker
-process, so pytest-xdist reports the worker crashed and the test fails.
+At 60 seconds pytest-timeout ends the worker process, so pytest-xdist names the
+test, reports the worker crashed and the test fails. The stacks pytest-timeout
+prints in a worker do not reach the job log.
 `pyproject.toml` sets no per test limit, so a local run has none.
 
 Before the split, one test replayed all fifteen scenarios through both entry
