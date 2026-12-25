@@ -323,10 +323,12 @@ which silently truncated every agentihooks injection larger than that.
 
 **Project file ceiling.** `project_doc_max_bytes` (default 32 KiB) bounds the
 instruction files of the repository, added together, and cuts what is over it.
-The global `AGENTS.md` does not count toward it and always loads whole. The
-adapter writes at least 65536 whatever the size of the persona; that value
-keeps repository instructions of up to 64 KiB whole, so a short persona is no
-reason to remove it.
+The global `AGENTS.md` does not count toward it and always loads whole. An
+install into `~/.codex` writes at least 65536 whatever the size of the persona;
+that value keeps repository instructions of up to 64 KiB whole, so a short
+persona is no reason to remove it. A rendered profile home that keeps doctrine
+on demand gets the raise only when its `AGENTS.md` is over 32 KiB; without it,
+repository instructions over 32 KiB are cut there.
 
 ## §6 Transcript format
 
@@ -416,7 +418,7 @@ uv run python -m pytest tests/test_codex_target.py tests/test_codex_e2e.py tests
 | PreToolUse deny-only, no context channel | codex-cli 0.147.0; encoded in `hooks/targets/capabilities.py` |
 | SSE unsupported | codex-cli 0.147.0; `register_mcp` skip branch |
 | Header `${VAR}` sent literally | observed gateway 401 on the raw placeholder |
-| `project_doc_max_bytes` bounds repository files only | codex-cli 0.162.0, 2026-12-25: `codex debug prompt-input` in a scratch `CODEX_HOME`. With no limit set, a 60,000 byte global `AGENTS.md` loaded whole and a 34,848 byte repository file stopped at 32,768; at 20000 the global file was whole and the repository file stopped at 20,000; at 65536 the repository file was whole too. Same in the source of rust-v0.180.0: `core/src/agents_md.rs` spends the limit on project files, `codex-home/src/instructions/mod.rs` reads the global file with none. 0.147.0 loaded a 415 KB global `AGENTS.md` in full |
+| `project_doc_max_bytes` bounds repository files only | codex-cli 0.162.0, 2026-12-25: `codex debug prompt-input` in a scratch `CODEX_HOME`. With no limit set, a 60,000 byte global `AGENTS.md` loaded whole while a 34,848 byte repository file stopped at 32,768, and two 20,000 byte files, repository root and subfolder, loaded 32,767 together; at 65536 all were whole. Same in the source of rust-v0.180.0: `core/src/agents_md.rs` spends the limit on project files, `codex-home/src/instructions/mod.rs` reads the global file with none. 0.147.0 loaded a 415 KB global `AGENTS.md` in full |
 | Rollout path and record types | `codex_rollout_path()` + `tests/fixtures/codex_rollout_sample.jsonl` |
 | Hook-boundary tool names and arg shapes | codex-cli 0.154.0, 2026-09-11: an isolated `CODEX_HOME` whose `hooks.json` captured raw stdin over one `codex exec` turn — `Bash` + `{"command": "<string>"}` for the shell tool, `apply_patch` + the patch body in `command` |
 | `additionalContextLimit` default of ~2,500 tokens | codex's published `config-schema.json`, `$defs.HookHandlerConfig` |
