@@ -1,9 +1,7 @@
 """The CI lab command line: python -m scripts.ci_lab cutover --grader-root PATH, evidence --grade RUN,
 shadow report --since REVISION, shadow report --gate GATE [--heads N] [--event merge_group], scheduler
 [--interval S] [--passes N] to run the scheduler service, worker to run the worker service,
-scheduler|worker --self-test, compact to move the test batch manifests older lab Redis records carry to the object
-store, verdict-expiry [--apply | --clear] to count, expire or keep the verdicts stored before their kinds expired, or
-verdict-buckets to create the bus buckets of the verdict index."""
+scheduler|worker --self-test, or verdict-buckets to create the bus buckets of the verdict index."""
 
 import os
 import sys
@@ -13,7 +11,7 @@ from scripts.ci_lab import contract, delivery, evidence, shadow, shadow_report
 
 SERVICES = {contract.SCHEDULER.name: contract.SCHEDULER, contract.WORKER.name: contract.WORKER}
 SELF_TEST = "--self-test"
-NEED_STORE = frozenset({contract.SCHEDULER.name, "audit", "compact"})
+NEED_STORE = frozenset({contract.SCHEDULER.name, "audit"})
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
@@ -38,14 +36,6 @@ def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
         return plant_grade.main(argv[1:], environ)
     if argv and argv[0] == "evidence":
         return evidence.main(argv[1:])
-    if argv and argv[0] == "compact":
-        from scripts.ci_lab import compact
-
-        return compact.main(argv[1:], environ)
-    if argv and argv[0] == "verdict-expiry":
-        from scripts.ci_lab import verdict_expiry
-
-        return verdict_expiry.main(argv[1:], environ)
     if argv and argv[0] == "verdict-buckets":
         from scripts.ci_lab import verdict_bus
 

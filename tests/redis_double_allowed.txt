@@ -1,7 +1,3 @@
-tests/ci_lab/test_leases.py: counts the reads of a lease on a Redis queue; test_queue_steps_nats.py runs the rest on records
-tests/ci_lab/test_queue.py: runs the Lua ENQUEUE, DROP, CLAIM, EXTEND, FINISH, REAP, RETRY, PRUNE, TALLY and DEMOTE of scripts/ci_lab/queue.py
-tests/ci_lab/test_queue_steps_nats.py: runs the Lua RETIRE and CRASHED of scripts/ci_lab/queue.py, REGISTER and UNLANE of scripts/ci_lab/merged_retirement.py
-tests/ci_lab/test_scheduler.py: runs the Lua DRAIN of scripts/ci_lab/queue.py, for test_queue_retention.py
 tests/codex_session/test_ended_rows.py: proves the end of old transport rows on the Redis backend beside the records one
 tests/drills/test_work_ledger.py: proves the work snapshot on the Redis backend beside the records one
 tests/events/test_atomic_scheduler_state.py: proves the Lua write of the scheduler's Redis state

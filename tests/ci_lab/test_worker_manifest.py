@@ -1,16 +1,12 @@
-import copy
-import json
 from collections.abc import Callable
 from pathlib import Path
 from threading import Thread
-from typing import Any, cast
+from typing import cast
 
 import pytest
 
-from scripts import dep_manifest
-from scripts.ci_lab import compact, executors, expand_tests, lease_api, queue, run_tests, scheduler, worker
+from scripts.ci_lab import executors, expand_tests, lease_api, run_tests, scheduler, worker
 from scripts.ci_lab.digests import Toolchain
-from scripts.ci_lab.objects import manifest_folder, unit_path
 from scripts.ci_lab.outcomes import PASSED
 from scripts.ci_lab.units import Unit
 from tests.ci_lab import test_executors as support
@@ -20,14 +16,12 @@ from tests.ci_lab.test_worker import Signer
 
 
 @pytest.mark.feature("lab-worker-manifest")
-@pytest.mark.parametrize("legacy", ["fresh", "queued", "held", "unrecorded"])
 @pytest.mark.parametrize("unlisted", [False, True])
 def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lab: Callable[..., Run], unlisted: bool, legacy: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, lab: Callable[..., Run], unlisted: bool
 ) -> None:
     toolchain = Toolchain("3.12", {}, "lock", "project", "image", {})
     plans = {}
-    manifests = {}
     expected = {}
     trees = {}
     for head, name in ((HEAD_A, "a"), (HEAD_B, "b")):
@@ -35,7 +29,6 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
         test = f"{path}::test_{name}"
         record = {"units": [], "files": [f"scripts/{name}.py"], "escapes": False, "outside": [f"docs/{name}.md"]}
         manifest = {"commit": head, "units": [], "tests": {} if unlisted else {test: record}}
-        manifests[head] = manifest
         tree = {path: f"def test_{name}():\n    assert True\n".encode(), f"scripts/{name}.py": b"value = 1\n"}
         units = (
             expand_tests.unlisted_units(manifest, tree, [path], toolchain)
@@ -50,12 +43,7 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
     run = lab(plans)
     for head in plans:
         run.push(head, lane=f"branch-{head}")
-    if legacy == "held":
-        monkeypatch.setattr(run.engine, "_admit", lambda _now: [])
     run.tick(1000)
-    if legacy != "fresh":
-        store_old_schema(run, manifests, carried=legacy != "unrecorded")
-        run.tick(1001)
     server = lease_api.serve("127.0.0.1", 0, run.leases(), Signer("http://unused"))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
@@ -85,27 +73,3 @@ def test_a_leased_batch_carries_its_manifest_to_an_empty_worker_volume(
             assert finished.outcome == PASSED
             assert ran.calls[-1][0] == lease.unit.members
             assert cast("run_tests.Lab", ran.calls[-1][-1]).manifest == expected[lease.head]
-
-
-def store_old_schema(run: Run, manifests: dict[str, dict[str, Any]], carried: bool) -> None:
-    for state in run.grades():
-        key = scheduler.GRADES + state.run
-        raw = scheduler.grade_document(run.lab.client.hgetall(key))
-        for slot in raw["units"].values():
-            slot["manifest"] = ""
-            if slot["kind"] == expand_tests.KIND:
-                path = unit_path(slot["kind"], slot["key"], "manifest")
-                text = run.lab.objects.read(path).decode()
-                run.lab.objects.remove(path)
-                if carried:
-                    slot["manifest"] = text
-                    if run.lab.client.exists(queue._job(slot["job"])):
-                        run.lab.client.hset(queue._job(slot["job"]), "manifest", text)
-        run.lab.client.set(key, json.dumps(raw))
-        if not carried:
-            path = f"{manifest_folder(scheduler._slug(state.repo))}{state.manifest}.json"
-            packed = dep_manifest.pack(copy.deepcopy(manifests[state.head]))
-            run.lab.objects.write_once(path, json.dumps(packed).encode())
-    compact.compact(run.lab.client, run.lab.objects)
-    old = run.engine
-    run.engine = scheduler.Scheduler(run.lab.client, run.lab.objects, old.ports, old.settings)

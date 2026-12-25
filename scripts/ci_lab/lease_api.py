@@ -62,7 +62,7 @@ class BadRequest(Exception):
 
 @dataclass(frozen=True)
 class ControlRoutes:
-    """The control routes' lab Redis client, the bearer token they require, the millisecond clock and the reader of
+    """The control routes' lab store client, the bearer token they require, the millisecond clock and the reader of
     the week's flake rows, which the scheduler sets when it binds the control port."""
 
     client: Any

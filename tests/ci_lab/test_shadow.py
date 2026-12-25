@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 import scripts.ci_lab.__main__ as cli
-from scripts.ci_lab import checks, contract, metrics, shadow
+from scripts.ci_lab import checks, contract, lab_records, metrics, shadow
 from scripts.ci_lab.objects import LocalObjects
 from scripts.swarm import metrics_outbox
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 HEAD = "a" * 40
 OTHER = "b" * 40
-URL = "redis://lab.example:6379/0"
+ON_NATS = {"AGENTIHOOKS_BUS": "nats"}
 NOW_MS = 1_700_000_000_000
 LAB_APP = "agentihooks-lab"
 STATIC = frozenset({"lint", "type-gate", "semgrep/scan", "semgrep/gates", "semgrep/charts", "semgrep/feature-tests"})
@@ -422,26 +422,24 @@ def test_ancestor_follows_the_git_history_quietly(tmp_path: Path, capfd: pytest.
 
 
 @pytest.mark.feature("lab-shadow-comparison")
-def test_the_report_command_reads_the_lab_redis(
+def test_the_report_command_reads_the_labs_records(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     recorder: shadow.Shadow,
     client: StoreDouble,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    import redis
-
-    def from_url(url: str, **options: object) -> StoreDouble:
-        assert (url, options) == (URL, {"decode_responses": True})
+    def opened(environ: dict[str, str]) -> StoreDouble:
+        assert environ is ON_NATS
         return client
 
-    monkeypatch.setattr(redis.Redis, "from_url", from_url)
+    monkeypatch.setattr(lab_records, "opened", opened)
     repo, first, second = history(tmp_path)
     recorder.record("h1", "tests", "fail", "pass", first)
     recorder.record("h2", "tests", "pass", "pass", second)
     recorder.record("h2", "lint", "pass", "fail", second)
     recorder.observe(delivery("docs"))
-    assert cli.main(["shadow", "report", "--since", second, "--repo", str(repo), "--redis", URL], {}) == 0
+    assert cli.main(["shadow", "report", "--since", second, "--repo", str(repo)], ON_NATS) == 0
     assert capsys.readouterr().out == (
         f"since {second}\n"
         "heads compared 1\n"
@@ -450,7 +448,7 @@ def test_the_report_command_reads_the_lab_redis(
         "unmapped docs\n"
     )
     monkeypatch.chdir(repo)
-    assert cli.main(["shadow", "report", "--since", first], {"CI_LAB_REDIS_URL": URL}) == 0
+    assert cli.main(["shadow", "report", "--since", first], ON_NATS) == 0
     assert capsys.readouterr().out == (
         f"since {first}\n"
         "heads compared 2\n"
@@ -466,24 +464,22 @@ def test_the_report_command_refuses_a_since_revision_the_repository_lacks(
     repo, _, _ = history(tmp_path)
     unknown = "0" * 40
     with pytest.raises(SystemExit) as refused:
-        cli.main(["shadow", "report", "--since", unknown, "--repo", str(repo), "--redis", URL], {})
+        cli.main(["shadow", "report", "--since", unknown, "--repo", str(repo)], ON_NATS)
     assert refused.value.code == 2
     assert capsys.readouterr().err.endswith(f"error: --since {unknown} names no commit in {repo}\n")
 
 
-def test_the_report_command_refuses_without_a_lab_redis(capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as refused:
-        cli.main(["shadow", "report", "--since", "g1"], {})
-    assert refused.value.code == 2
-    error = capsys.readouterr().err
-    assert error.startswith("usage: python -m scripts.ci_lab shadow report")
-    assert error.endswith("error: --redis or CI_LAB_REDIS_URL names the lab Redis\n")
+def test_the_report_command_refuses_without_the_labs_store(capsys: pytest.CaptureFixture[str]) -> None:
+    assert cli.main(["shadow", "report", "--since", "g1"], {}) == 1
+    assert "set AGENTIHOOKS_BUS=nats" in capsys.readouterr().err
+    assert cli.main(["shadow", "report", "--since", "g1"], {**ON_NATS, "CI_LAB_REDIS_URL": "redis://lab"}) == 1
+    assert "Release 2.17.1581 is the last" in capsys.readouterr().err
     with pytest.raises(SystemExit) as bare:
         cli.main(["shadow"], {})
     assert bare.value.code == 2
     capsys.readouterr()
     with pytest.raises(SystemExit) as sinceless:
-        cli.main(["shadow", "report", "--redis", URL], {})
+        cli.main(["shadow", "report"], ON_NATS)
     assert sinceless.value.code == 2
     assert capsys.readouterr().err.endswith("error: the following arguments are required: --since\n")
 

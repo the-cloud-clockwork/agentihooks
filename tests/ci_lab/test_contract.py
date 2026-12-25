@@ -79,8 +79,6 @@ SCHEDULER_DESCRIPTION = {
     "environment": {
         "prefixes": ["AGENTIHOOKS_BUS", "CI_LAB_MINIO_", "GITHUB_APP_"],
         "names": [
-            "CI_LAB_REDIS_URL",
-            "CI_LAB_RECORDS",
             "CI_LAB_RUNTIME_CONFIG",
             "CI_LAB_URL",
             "CI_LAB_IMAGE_FILE",
@@ -122,7 +120,6 @@ ENVIRONMENT_NAMES = (
     "CI_LAB_SECRET_",
     "GITHUB_APP_",
     "CI_LAB_REDIS_URL",
-    "CI_LAB_RECORDS",
     "CI_LAB_RUNTIME_CONFIG",
     "CI_LAB_URL",
     "CI_LAB_IMAGE_FILE",
@@ -247,9 +244,9 @@ def test_the_scheduler_command_runs_the_service_and_keeps_the_self_test(
         return 4
 
     monkeypatch.setattr(scheduler, "main", main)
-    monkeypatch.delenv(contract.REDIS_URL, raising=False)
+    monkeypatch.delenv(contract.BUS_PREFIX, raising=False)
     assert contract.scheduler([]) == 1 and seen == []
-    assert f"none answers at {contract.REDIS_URL}" in capsys.readouterr().err
+    assert "set AGENTIHOOKS_BUS=nats and AGENTIHOOKS_BUS_URL" in capsys.readouterr().err
     monkeypatch.setattr(contract, "store_missing", lambda environ: False)
     assert contract.scheduler(["--passes", "1"]) == 4
     assert contract.scheduler([]) == 4

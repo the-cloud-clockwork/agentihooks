@@ -76,15 +76,13 @@ def test_a_pass_reads_only_open_jobs_in_nontransactional_batches_of_at_most_500(
     run.lab.client.delete(f"{JOB_KEYS}{scheduler.job_id(HEAD_A, units[0])}")
     run.lab.client.delete(f"{JOB_KEYS}{scheduler.job_id(HEAD_A, units[2])}")
     client = run.lab.client
-    command = client.execute_command
     direct_reads: list[tuple[Any, ...]] = []
 
-    def direct(*args: Any, **options: Any) -> Any:
+    def direct(*args: Any) -> None:
         if job_read(args):
             direct_reads.append(args)
-        return command(*args, **options)
 
-    monkeypatch.setattr(client, "execute_command", direct)
+    monkeypatch.setattr(client.server, "on_alone", direct)
     sent = pipelines(client, monkeypatch)
     collect = getattr(run.engine, "_collect")
     batches_at_collect: list[int] = []

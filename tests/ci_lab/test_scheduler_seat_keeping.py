@@ -13,7 +13,7 @@ from typing import Any, NamedTuple
 import pytest
 import yaml
 
-from scripts.ci_lab import pods, relay, scheduler
+from scripts.ci_lab import lab_records, pods, relay, scheduler
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.digests import StaticInputs, Toolchain, static_key
 from scripts.ci_lab.intake import GradeRequest
@@ -55,7 +55,6 @@ def run_main(
 ) -> Served:
     """Run scheduler main with build and listen faked and return the leases it serves."""
     import boto3  # pyright: ignore[reportMissingTypeStubs]
-    import redis
 
     from scripts.events import config, factory
 
@@ -81,7 +80,6 @@ def run_main(
         )
     )
     environ = {
-        scheduler.contract.REDIS_URL: "redis://lab",
         scheduler.contract.RUNTIME_CONFIG: str(runtime),
         scheduler.MINIO_ENDPOINT: "endpoint",
         scheduler.MINIO_ACCESS_KEY: "access",
@@ -94,7 +92,7 @@ def run_main(
     if file is not None:
         environ["CI_LAB_IMAGE_FILE"] = str(file)
     bound = config.BusConfig(backend="nats", url="nats://lab", provision=False)
-    monkeypatch.setattr(redis.Redis, "from_url", lambda url, **options: client)
+    monkeypatch.setattr(lab_records, "opened", lambda found: client)
     monkeypatch.setattr(boto3, "client", lambda name, **options: "s3 client")
     monkeypatch.setattr(
         config.BusConfig, "from_environ", classmethod(lambda cls, found: config.BusConfig("nats", "nats://lab"))

@@ -34,7 +34,7 @@ unset. Every GitHub call goes through the rate limited helper `scripts.ci_budget
 so run it where `gh` holds a fresh token (on a hive, through `python -m scripts.github_app_cli exec`).
 
 `shadow report --since <revision>` without `--gate` is the shadow recorder's own report of the
-rows in the lab Redis. It is a separate command, `scripts.ci_lab.shadow.main`. Any `--gate` or
+rows in the lab's records. It is a separate command, `scripts.ci_lab.shadow.main`. Any `--gate` or
 `--gate=<id>` after `shadow report` selects the acceptance report, so the two cannot be combined:
 `--since` beside `--gate` exits 2 as an unrecognized argument.
 

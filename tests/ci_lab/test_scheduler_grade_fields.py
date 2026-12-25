@@ -1,14 +1,13 @@
 import json
-from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from typing import Any, NoReturn
 
 import pytest
-from redis.exceptions import ResponseError
 
-from scripts.ci_lab import audit_command, compact, scheduler
+from scripts.ci_lab import audit_command, lab_records, scheduler
 from scripts.ci_lab.retry import Policy
+from scripts.storage.errors import StoreRefused
 from tests.ci_lab.test_audit_runtime import HEAD, SOURCE, Harness
 from tests.ci_lab.test_audit_runtime import harness as harness
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, ref, unit
@@ -27,24 +26,14 @@ def grading(lab: Callable[..., Run]) -> Run:
 
 
 def _queued(run: Run, name: str, monkeypatch: pytest.MonkeyPatch) -> Queued:
-    """Record every command a pipeline sends or queues on the grade key name."""
+    """Record every command sent on the grade key name."""
     sent: Queued = []
-    client = run.lab.client
-    pipeline = client.pipeline
 
-    def piped(*args: Any, **options: Any) -> Any:
-        pipe = pipeline(*args, **options)
-        command = pipe.execute_command
+    def recorded(*inner: Any) -> None:
+        if len(inner) > 1 and inner[1] == name:
+            sent.append((inner[0], inner[2:]))
 
-        def recorded(*inner: Any, **more: Any) -> Any:
-            if len(inner) > 1 and inner[1] == name:
-                sent.append((str(inner[0]).upper(), inner[2:]))
-            return command(*inner, **more)
-
-        pipe.execute_command = recorded
-        return pipe
-
-    monkeypatch.setattr(client, "pipeline", piped)
+    monkeypatch.setattr(run.lab.client.server, "on_command", recorded)
     return sent
 
 
@@ -95,10 +84,10 @@ def test_a_grade_read_raises_any_error_but_the_wrong_type_of_a_string_grade(
     run = grading.grade(HEAD_A).run
 
     def refused(name: str) -> NoReturn:
-        raise ResponseError("NOPERM this user has no permissions to run the 'hgetall' command")
+        raise StoreRefused("NOPERM this user has no permissions to run the 'hgetall' command")
 
     monkeypatch.setattr(grading.lab.client, "hgetall", refused)
-    with pytest.raises(ResponseError, match="^NOPERM"):
+    with pytest.raises(StoreRefused, match="^NOPERM"):
         grading.engine.grade(run)
 
 
@@ -184,23 +173,12 @@ def test_a_live_grade_with_no_recorded_origin_takes_it_from_its_stored_fields(gr
 
 
 @pytest.mark.feature("lab-grade-hash-fields")
-def test_compaction_reads_a_grade_stored_as_fields_and_leaves_it_unwritten(grading: Run) -> None:
-    state = grading.grade(HEAD_A)
-    name = _store_fields(grading.lab.client, state)
-    stored = grading.lab.client.hgetall(name)
-    assert compact.compact(grading.lab.client, grading.lab.objects) == Counter()
-    assert grading.lab.client.hgetall(name) == stored
-
-
-@pytest.mark.feature("lab-grade-hash-fields")
 def test_the_audit_command_reads_a_source_grade_stored_as_fields(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import redis
-
     _store_fields(harness.client, harness.source)
-    monkeypatch.setattr(redis.Redis, "from_url", lambda *args, **kwargs: harness.client)
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
     monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
     options = audit_command.Options(HEAD, SOURCE, "wrong", "crew", "http://lab:8800", 10.0)
     with pytest.raises(ValueError, match="^audit source repository or head differs$"):
-        audit_command.build(options, {"CI_LAB_REDIS_URL": "redis://lab/0"})
+        audit_command.build(options, {})

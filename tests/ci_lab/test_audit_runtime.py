@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import audit, audit_command, audit_runtime, contract, evidence, scheduler
+from scripts.ci_lab import audit, audit_command, audit_runtime, contract, evidence, lab_records, scheduler
 from scripts.ci_lab.objects import LocalObjects, unit_path, upload_path
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.scheduler import Flags, Slot, State
@@ -361,8 +361,6 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
 ) -> None:
     import sys
 
-    import redis
-
     from scripts.ci_lab.digests import Toolchain
 
     seen: dict[str, Any] = {}
@@ -379,7 +377,6 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
     harness.source.gates["mutation"] = [f"{extra.kind}:{extra.key}"]
     harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
     environ = {
-        "CI_LAB_REDIS_URL": "redis://lab/0",
         contract.GIT_MIRROR: str(tmp_path / "mirror"),
         scheduler.MIRROR_STORE: str(tmp_path / "work"),
     }
@@ -389,8 +386,8 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
         environ["CI_LAB_IMAGE_FILE"] = str(tmp_path / "image")
         (tmp_path / "image").write_text(written)
 
-    def connect(url: str, *, decode_responses: bool) -> Any:
-        assert url == "redis://lab/0" and decode_responses is True
+    def connect(values: Mapping[str, str]) -> Any:
+        assert values is environ
         return harness.client
 
     def storage(values: Mapping[str, str]) -> LocalObjects:
@@ -427,7 +424,7 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
             seen["request"] = request
             return scheduler.Plan(HEAD, HEAD, {"unit": harness.units, "mutation": (extra,)})
 
-    monkeypatch.setattr(redis.Redis, "from_url", connect)
+    monkeypatch.setattr(lab_records, "opened", connect)
     monkeypatch.setattr(scheduler, "storage", storage)
     monkeypatch.setattr(scheduler, "MirrorExpander", Expander)
     monkeypatch.setattr(audit_command, "GitHubAppAuth", authenticate)
@@ -468,14 +465,12 @@ def test_command_refuses_a_missing_or_unrelated_source_before_expanding(
     run: str,
     repo: str,
 ) -> None:
-    import redis
-
-    monkeypatch.setattr(redis.Redis, "from_url", lambda *args, **kwargs: harness.client)
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
     monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
     options = audit_command.Options(HEAD, run, repo, "crew", "http://lab:8800", 10.0)
     message = "audit source grade is missing" if run == "missing" else "audit source repository or head differs"
     with pytest.raises(ValueError, match=f"^{message}$"):
-        audit_command.build(options, {"CI_LAB_REDIS_URL": "redis://lab/0"})
+        audit_command.build(options, {})
 
 
 @pytest.mark.feature("lab-production-promotion-audit")
@@ -715,18 +710,15 @@ def test_command_refuses_an_empty_expanded_test_suite(
 ) -> None:
     from types import SimpleNamespace
 
-    import redis
-
     def expand(request: Any) -> scheduler.Plan:
         assert request.tier == audit.Priority.PROMOTION
         return scheduler.Plan(HEAD, HEAD, {})
 
-    monkeypatch.setattr(redis.Redis, "from_url", lambda *args, **kwargs: harness.client)
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
     monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
     monkeypatch.setattr(scheduler, "MirrorExpander", lambda *args, **kwargs: SimpleNamespace(expand=expand))
     options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
     environment = {
-        "CI_LAB_REDIS_URL": "redis://lab/0",
         contract.GIT_MIRROR: str(tmp_path / "mirror"),
         scheduler.MIRROR_STORE: str(tmp_path / "work"),
     }
