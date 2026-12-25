@@ -1,0 +1,9 @@
+steps:
+  # ruleid: feature-unit-timeout-names-the-test
+  - run: python -m pytest tests/ -n 4 --timeout=60 --timeout-method=thread -p tests.flake_ledger
+  # ruleid: feature-unit-timeout-names-the-test
+  - run: python -m pytest tests/ --timeout=60 --timeout-method=thread -p tests.ci_leg_evidence -o faulthandler_timeout=45
+  # ok: feature-unit-timeout-names-the-test
+  - run: python -m pytest tests/ -n 4 --timeout=60 --timeout-method=thread -p tests.flake_ledger -p tests.ci_leg_evidence
+  # ok: feature-unit-timeout-names-the-test
+  - run: python -m pytest tests/ --timeout=60

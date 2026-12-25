@@ -2158,6 +2158,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Name tests close to their limit
+        if: ${{ !cancelled() && hashFiles('cpu.jsonl') != '' }}
+        run: python -m scripts.ci_test_time_bound cpu.jsonl --report
+
       - name: Record flaky tests
         if: ${{ !cancelled() }}
         shell: bash

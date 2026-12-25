@@ -14,9 +14,10 @@ import pytest
 from _pytest.faulthandler import fault_handler_stderr_fd_key
 
 
-def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float) -> None:
+def append_completed(path: Path, nodeid: str, seconds: float, cpu_seconds: float, limit: float | None) -> None:
     with path.open("a") as stream:
-        stream.write(json.dumps({"nodeid": nodeid, "seconds": seconds, "cpu_seconds": cpu_seconds}) + "\n")
+        row = {"nodeid": nodeid, "seconds": seconds, "cpu_seconds": cpu_seconds, "limit": limit}
+        stream.write(json.dumps(row) + "\n")
         stream.flush()
 
 
