@@ -22,6 +22,8 @@ from scripts.ci_mutation import scope
 from scripts.ci_mutation.stats import SharedStats
 
 ARTIFACT = "mutation-kept"
+GATE = ".github/workflows/test.yml"
+BESIDE = ".github/workflows/proofs.yml"
 PLAN = ".mutation-kept.json"
 RECORD = "kept.json"
 LEFT = "left for the next gate"
@@ -157,16 +159,24 @@ def valid(entry: Any) -> bool:
     )
 
 
+def handed_on(run: dict[str, Any], repository: str) -> bool:
+    """Whether a run may hand its rows on: a finished gate on dev, or the mutation run a gate started beside it."""
+    from scripts.ci_test_plan import _recorded  # pyright: ignore[reportPrivateUsage]
+
+    beside = run["event"] == "workflow_dispatch" and run["path"] == BESIDE
+    return _recorded({**run, "path": GATE} if beside else run, repository)
+
+
 def records(repository: str) -> Iterator[bytes]:
     """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork."""
-    from scripts.ci_test_plan import _api, _recorded  # pyright: ignore[reportPrivateUsage]
+    from scripts.ci_test_plan import _api  # pyright: ignore[reportPrivateUsage]
 
     actions = f"repos/{repository}/actions"
     listed = json.loads(_api(f"{actions}/artifacts?name={ARTIFACT}&per_page=100"))["artifacts"]
     live = sorted((item for item in listed if not item["expired"]), key=lambda item: item["created_at"], reverse=True)
     read = 0
     for item in live[:CANDIDATES]:
-        if read < RECORDS_READ and _recorded(
+        if read < RECORDS_READ and handed_on(
             json.loads(_api(f"{actions}/runs/{item['workflow_run']['id']}")), repository
         ):
             read += 1
