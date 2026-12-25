@@ -47,7 +47,9 @@ def _held(landed: int, repairs: int) -> bool:
             return "1" if added and "...note" in args[1] else "0"
         return "o/r"
 
-    reads = SimpleNamespace(_gh=answer, _search=lambda *_: [{"issueCount": 0, "nodes": []}], read_runs=lambda *_: [])
+    no_pulls: list[dict[str, Any]] = [{"issueCount": 0, "nodes": []}]
+    no_runs: list[dict[str, Any]] = []
+    reads = SimpleNamespace(_gh=answer, _search=lambda *_: no_pulls, read_runs=lambda *_: no_runs)
     kept = _Kept()
     with patch.object(delivery_week, "READS", reads):
         delivery_week.finalize(kept, "o/r", now)
