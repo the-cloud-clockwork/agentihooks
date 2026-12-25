@@ -448,6 +448,76 @@ def test_a_release_without_the_merge_proves_nothing(source: Path) -> None:
     assert store.hlen(fresh_proof.PENDING) == 1
 
 
+def noted(store: Any) -> dict[str, Any]:
+    return {key: json.loads(raw) for key, raw in store.hgetall(fresh_proof.BUILDS).items()}
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_the_first_running_build_that_holds_a_waiting_fix_is_noted_once_and_dropped_when_it_passes(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, revision = redis(), git(source, "rev-parse", "HEAD")
+    fresh_proof.require(store, "s", fix())
+    first = {"pr_url": PR, "repo": "o/r", "revision": revision, "published_ms": 1_000}
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: fresh_proof.Runtime("o/r", revision, 1_000))
+    assert fresh_proof.record(store, "sess", "startup", 1_000, source) == []
+    assert noted(store) == {"s/t1": first}
+    git(source, "commit", "-q", "--allow-empty", "-m", "Later work")
+    later = fresh_proof.Runtime("o/r", git(source, "rev-parse", "HEAD"), 9_000)
+    monkeypatch.setattr(fresh_proof, "runtime", lambda root, run: later)
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    [failed] = fresh_proof.record(store, "sess", "startup", 10_000, source)
+    assert failed["passed"] is False
+    assert noted(store) == {"s/t1": first}
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: True)
+    [receipt] = fresh_proof.record(store, "sess", "startup", 10_000, source)
+    assert receipt["passed"] is True
+    assert noted(store) == {}
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_build_without_the_fix_is_not_noted_and_a_new_landing_replaces_the_noted_build(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = redis()
+    fresh_proof.require(store, "s", fix(pr_url="https://github.com/o/r/pull/99"))
+    assert fresh_proof.record(store, "sess", "startup", published(source) + 1000, source) == []
+    assert noted(store) == {}
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    fresh_proof.require(store, "s", fix())
+    fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert noted(store)["s/t1"]["pr_url"] == PR
+    git(source, "commit", "-q", "--allow-empty", "-m", "Repair it again")
+    link = f"https://github.com/o/r/commit/{git(source, 'rev-parse', 'HEAD')}"
+    fresh_proof.require(store, "s", fix(pr_url=link))
+    fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)
+    assert noted(store)["s/t1"]["pr_url"] == link
+
+
+@pytest.mark.feature("fresh-wait-health-finding")
+def test_a_login_that_may_not_note_the_build_still_writes_every_receipt(
+    source: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.storage.errors import NotPermitted
+
+    store = redis()
+    monkeypatch.setitem(fresh_proof.CHECKS, "fresh-receipt-rule", lambda: False)
+    fresh_proof.require(store, "s", fix())
+    fresh_proof.require(store, "s", fix(id="t2"))
+    written, refused = store.hset, list[str]()
+
+    def hset(key: str, *args: Any, **fields: Any) -> Any:
+        if key == fresh_proof.BUILDS:
+            refused.append(key)
+            raise NotPermitted("no")
+        return written(key, *args, **fields)
+
+    monkeypatch.setattr(store, "hset", hset)
+    assert len(fresh_proof.record(store, "sess", "startup", published(source) + 1000, source)) == 2
+    assert store.hlen(fresh_proof.RECEIPTS) == 2
+    assert refused
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_revert_quoting_the_pull_request_does_not_count_as_its_merge(tmp_path: Path) -> None:
     root = tmp_path / "rev"
