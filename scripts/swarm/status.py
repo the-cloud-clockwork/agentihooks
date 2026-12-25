@@ -3,8 +3,9 @@
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -100,6 +101,17 @@ def now_ms():
 def task_counts(tasks):
     tasks = [t for t in tasks if not t.get("out_of_scope")]
     return {s: sum(1 for t in tasks if t.get("state") == s) for s in ("open", "claimed", "blocked", "pr", "done")}
+
+
+@contextmanager
+def one_run() -> Iterator[None]:
+    """One run of the status command: the hive members, each swarm's agents and the live masters are read once."""
+    from scripts.hive import scope
+    from scripts.routing import master_account
+    from scripts.swarm import agent_reads
+
+    with scope.one_pass(), agent_reads.one_listing(), master_account.one_reading():
+        yield
 
 
 def at_once(*reads: Callable[[], Any]) -> list[Any]:

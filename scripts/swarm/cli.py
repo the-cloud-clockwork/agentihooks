@@ -61,10 +61,8 @@ from scripts.inbox.seats import DEFAULT_MATURITY as DEFAULT_MATURITY
 from scripts.inbox.seats import MATURITIES as MATURITIES
 from scripts.inbox.store import InboxError, InboxStore
 from scripts.review import gate as review_gate
-from scripts.routing import master_account
 from scripts.swarm import (
     affinity,
-    agent_reads,
     agent_up,
     blockers,
     bottleneck,
@@ -155,6 +153,7 @@ from scripts.swarm.status import (
     auto_snapshot,
     findings,
     live_agents,
+    one_run,
     readable_hives,
     section_lines,
     status_report,
@@ -1612,21 +1611,17 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
     from scripts.swarm import capacity
 
     environ = dict(os.environ)
-    (hives, refused), record, observed = at_once(
-        lambda: readable_hives(store),
-        lambda: capacity.read(store, slug),
-        lambda: capacity.accounts(environ, time.time(), refresh=False),
+    accounts = partial(capacity.accounts, environ, time.time(), refresh=False)
+    (hives, refused), record, seen = at_once(
+        partial(readable_hives, store), partial(capacity.read, store, slug), accounts
     )
-    host: dict[str, Any] = record.get("host") or {}
-    seats = capacity.quota_seats(observed, capacity.warned_accounts(observed, environ))
-    others: dict[str, int | None] = {"quota seats": seats, "host room": host.get("room")}
+    seats = capacity.quota_seats(seen, capacity.warned_accounts(seen, environ))
+    others: dict[str, int | None] = {"quota seats": seats, "host room": (record.get("host") or {}).get("room")}
     rows = [{"hive": hive["id"], "room": hive["room"], "limit": hive["limit"]} for hive in hives]
     return {"hives": rows, "lines": admission.view_lines(hives, others, refused)}
 
 
-@scope.one_pass()
-@agent_reads.one_listing()
-@master_account.one_reading()
+@one_run()
 def cmd_status(store: Any, args: Any) -> None:
     if not args.json:
         outage.show(args.slug, False)
