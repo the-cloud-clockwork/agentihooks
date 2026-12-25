@@ -17,7 +17,6 @@ GITHUB_CALL_SECONDS = 0.4
 
 @pytest.fixture(autouse=True)
 def tests_workflow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Work in a checkout whose Tests workflow starts on pull requests, and return that workflow file."""
     workflow = tmp_path / ".github/workflows/test.yml"
     workflow.parent.mkdir(parents=True)
     workflow.write_text(yaml.safe_dump({"on": {"pull_request": {"branches": ["dev"]}}, "jobs": {}}))
