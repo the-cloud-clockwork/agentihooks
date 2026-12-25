@@ -9,6 +9,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from scripts.inbox.store import InboxStore
 from scripts.swarm import incidents, ledger_host, ledger_probe, time_left
@@ -175,12 +176,12 @@ def relaunch(host: Host, command: list[str], flag: str) -> str:
     return ((done.stderr or "").strip() or f"exit code {done.returncode}")[-ERROR_KEPT:]
 
 
-def writes(ledger, slug: str, inputs: dict, clock: Callable[[], float]) -> list[tuple[float, bool]]:
+def writes(ledger: Any, slug: str, inputs: dict[str, Any], clock: Callable[[], float]) -> list[tuple[float, bool]]:
     took = []
     for _ in range(WRITES):
         started, failed = clock(), False
         try:
-            ledger.time_left(slug, inputs.get("slots"), inputs.get("ci_minutes"))
+            time_left.write(ledger.time_left, slug, inputs)
         except (LedgerRefused, LedgerGone):
             pass
         except ledger_probe.FAILED:
