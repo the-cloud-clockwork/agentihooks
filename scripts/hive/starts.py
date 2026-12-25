@@ -182,8 +182,10 @@ def keep(environ: Mapping[str, str], wait: Callable[[float], object] = time.slee
             wait(RETRY_S)
 
 
-def serve(environ: Mapping[str, str] = os.environ) -> None:
-    threading.Thread(target=keep, args=(environ,), name="hive-starts", daemon=True).start()
+def serve(environ: Mapping[str, str] = os.environ) -> threading.Thread:
+    thread = threading.Thread(target=keep, args=(environ,), name="hive-starts", daemon=True)
+    thread.start()
+    return thread
 
 
 if __name__ == "__main__":
