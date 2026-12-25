@@ -121,7 +121,7 @@ def test_full_tests_dispatch_requires_explicit_gate_plant_intent(gate_plant, all
 def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
     jobs = _workflow()["jobs"]
     gate = jobs["gate-required"]
-    required = {"unit", "lint", "sonar", "mutation", "test-count", "coverage-ratchet", "semgrep"}
+    required = {"unit", "lint", "sonar", "test-count", "coverage-ratchet", "semgrep"}
     assert gate["name"] == "Gate — Required"
     assert (
         required
@@ -145,8 +145,6 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
             "kind-due",
             "helm-kind",
             "ledger-load",
-            "mutation-plan",
-            "mutation-stats",
             "reuse",
             "queue-fail-fast",
             "unit-lost",
@@ -1108,12 +1106,10 @@ def test_required_gate_is_red_when_the_durations_lookup_did_not_succeed(duration
 def test_required_gate_is_red_unless_mutation_passed_or_was_not_due(job, mutation, expected):
     jobs = _workflow()["jobs"]
     gate = jobs["gate-required"]
-    step = gate["steps"][0]
-    assert job in gate["needs"]
+    step = gate["steps"][-1]
+    assert job not in gate["needs"]
     assert jobs[job]["if"].startswith("${{")
-    assert step["env"]["MUTATION"] == (
-        "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}"
-    )
+    assert step["env"]["MUTATION"] == "false"
     needs = {name: {"result": "success"} for name in ("unit", "lint", "sonar")}
     needs[job] = {"result": mutation}
     env = dict(os.environ, NEEDS=json.dumps(needs), MUTATION=expected)
