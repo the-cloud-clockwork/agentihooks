@@ -22,6 +22,7 @@ from scripts.hive import auth, buckets
 from scripts.hub import exits, lease, master_grants, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.registry import Reactor, Registry
+from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness, redis_grace, store
@@ -87,6 +88,7 @@ class HubRunner:
         self._looped = [reactor for reactor in self._reactors if reactor.name in reactors.own_loop]
         self._detached = [reactor for reactor in self._reactors if reactor.name in apart]
         self._loops: dict[str, threading.Thread] = {}
+        self._cost = ThreadCost()
         self._own_loop = threading.Event(), threading.Event()
         self._own_loop[1].set()
         self._detached_served: dict[str, list[str]] = {}
@@ -108,6 +110,7 @@ class HubRunner:
 
     def run_once(self, batch: int = BATCH, timeout_ms: int = FETCH_TIMEOUT_MS) -> dict[str, list[str]]:
         self._start_detached(batch, timeout_ms)
+        self._cost.report(self._loops)
         return {**self._lanes(batch, timeout_ms), **self._drain()}
 
     def _lanes(self, batch: int, timeout_ms: int) -> dict[str, list[str]]:

@@ -2453,6 +2453,10 @@ A hub also saves its ledger copies, so a restarted container starts from them. A
 25 December, 1.2 seconds on one machine and 3.7 on a busy one. A running hub saves every 200 ledger changes, and a read
 with nothing to save waits for no save. Until then each hub saved every 30 seconds and every read waited for it.
 
+All threads of a hub share one interpreter, so a busy loop slows the claim answers beside it. Every hub writes a
+`hub: processor 0.70 of a core in 60 s:` line once a minute that names each loop and thread with the share of a core it
+used, largest first; `ended` is what threads that are gone used.
+
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way
