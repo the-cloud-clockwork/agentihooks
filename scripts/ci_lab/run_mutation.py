@@ -21,7 +21,7 @@ from os import _exit, chdir, environ, fork, getcwd, wait, waitstatus_to_exitcode
 from pathlib import Path
 from time import monotonic, process_time
 from types import ModuleType, SimpleNamespace
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 from mutmut.utils.format_utils import get_mutant_name
@@ -260,7 +260,7 @@ class Lacking(Exception):
         self.files = files
 
 
-def lacking(files: list[str]) -> list[dict[str, Any]]:
+def refuse_trace(files: list[str]) -> NoReturn:
     """Refuse to trace the test files the stats cache asks for."""
     raise Lacking(files)
 
@@ -280,7 +280,7 @@ def wanted(root: Path, files: Sequence[str], options: Sequence[str]) -> list[dic
 def kept(root: Path, cache: Path, file_batch: Sequence[str], options: Sequence[str]) -> dict[str, Any]:
     """Return the stats records of file_batch when the cache holds them all, else the names of those it lacks."""
     try:
-        return {"stats": collect_cached_stats(root, cache, {}, list(file_batch), list(options), lacking)}
+        return {"stats": collect_cached_stats(root, cache, {}, list(file_batch), list(options), refuse_trace)}
     except Lacking as found:
         return {"wanted": wanted(root, found.files, options)}
 

@@ -242,6 +242,26 @@ def test_a_scheduler_that_does_not_answer_costs_a_trace_and_no_verdict(lab: Lab)
     assert (outcome, reached(report), lab.traces) == (PASSED, {f"{plant.TEST}::test_fee"}, 2)
 
 
+class Speechless(Direct):
+    """A runner that fails when it is asked which records it lacks."""
+
+    def run(self, argv: list[str], timeout: float) -> Outcome:
+        if json.loads(Path(argv[3]).read_text()).get("share"):
+            return Outcome(1, self.root / "log.txt")
+        return super().run(argv, timeout)
+
+
+@pytest.mark.feature("lab-stats-shared-between-workers")
+def test_a_runner_that_cannot_name_its_records_costs_a_trace_and_no_verdict(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(executors, "Sandbox", Speechless)
+
+    outcome, report = lab.grade("one")
+
+    assert (outcome, reached(report), lab.traces) == (PASSED, {f"{plant.TEST}::test_fee"}, 1)
+
+
 def without(name: str) -> Callable[[dict[str, Any]], object]:
     return lambda found: found["record"].pop(name)
 
@@ -306,7 +326,7 @@ def test_the_lab_stores_a_record_under_a_path_no_reindex_reads(lab: Lab) -> None
 
 
 @pytest.mark.feature("lab-stats-shared-between-workers")
-def test_the_store_calls_end_at_their_time_limit(lab: Lab, tmp_path: Path) -> None:
+def test_no_store_call_starts_once_the_time_is_over(lab: Lab, tmp_path: Path) -> None:
     lease = lab.lease("stats")
     late = shared_stats.Shared(worker.Client(lab.url, 5.0), seconds=0.0)
     wanted = [{"key": NAME, "pointer": NAME, "name": NAME}]
