@@ -1,10 +1,13 @@
 """Every coordination module stands in exactly one group of docs/reference/module-groups.md, and each group has a mark."""
 
+import re
 from pathlib import Path
 
 import pytest
 
+from scripts.feature_checks import module_groups_gone
 from scripts.module_groups import FOLDERS, deletion_faults, faults, modules, rows
+from scripts.swarm.fresh_proof import CHECKS
 
 pytestmark = pytest.mark.unit
 
@@ -127,3 +130,25 @@ def test_no_failing_group_is_left_and_each_deleted_group_names_its_commit() -> N
     page = PAGE.read_text(encoding="utf-8")
     assert rows(page, "Deleted groups")
     assert deletion_faults(page, modules(ROOT)) == []
+
+
+@pytest.mark.feature("coordination-module-groups")
+def test_the_fresh_check_names_every_module_the_page_lists_as_deleted() -> None:
+    cells = " ".join(row[1] for row in rows(PAGE.read_text(encoding="utf-8"), "Deleted groups"))
+    listed = [path.replace("/", ".") for path in re.findall(r"`(scripts/[\w/]+)\.py`", cells)]
+    assert sorted(module_groups_gone.DELETED) == sorted(listed)
+
+
+@pytest.mark.feature("coordination-module-groups")
+def test_the_registered_fresh_check_passes_on_this_tree() -> None:
+    assert CHECKS["module-groups-gone"]()
+
+
+@pytest.mark.feature("coordination-module-groups")
+@pytest.mark.parametrize("changed", [*module_groups_gone.DELETED, *module_groups_gone.LIVING])
+def test_the_fresh_check_fails_once_a_deleted_module_is_back_or_a_living_one_is_missing(
+    monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    found = {*module_groups_gone.LIVING} ^ {changed}
+    monkeypatch.setattr(module_groups_gone, "find_spec", lambda name: name in found)
+    assert not module_groups_gone.gone()
