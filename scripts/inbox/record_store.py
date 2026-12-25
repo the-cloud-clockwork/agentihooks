@@ -343,16 +343,17 @@ class RecordStore:
 
     def _unlent(self, copies: Copies, step: Step, view: View, calls: list[Call]) -> list[tuple[Items | Table, int]]:
         """The split lists, hashes and sorted sets calls read that copies do not answer, each with the revision of its
-        head."""
+        head. Copies read before the connection was lost answer none."""
         unlent: list[tuple[Items | Table, int]] = []
+        lost = copies.cuts != self._cuts()
         for name, args, kwargs in calls:
             if name not in KEPT_READS:
                 continue
             body = view.entry(record_commands.keys_in(name, args, kwargs)[0]).body
             if isinstance(body, Items | Table) and body.parts is not None:
                 revision = step.read[body.parts.head].revision
-                if not copies.lend(body, revision):
-                    if isinstance(body, Table):
+                if lost or not copies.lend(body, revision):
+                    if not lost and isinstance(body, Table):
                         self._follow(copies, step, body, revision)
                     unlent.append((body, revision))
         return unlent

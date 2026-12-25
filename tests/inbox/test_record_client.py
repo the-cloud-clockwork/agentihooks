@@ -101,6 +101,24 @@ def test_a_connection_lost_while_the_changes_are_read_follows_no_copy(
     assert _agents(client, held) == (LONG | {"agent-7": "done"}, 1 + len(LONG))
 
 
+@pytest.mark.feature("record-list-copies")
+def test_a_connection_lost_while_the_head_is_read_lends_no_copy(
+    monkeypatch: pytest.MonkeyPatch, client: StoreClient, held: Moving
+) -> None:
+    at_once = held.at_once
+
+    def restored(keys: list[str]) -> tuple[dict[str, Record], bool]:
+        held.bus._nc.stats["reconnects"] += 1
+        return at_once(keys)
+
+    client.hset(ROW, mapping=LONG)
+    assert _agents(client, held)[0] == LONG
+    row = next(name for name in held.records if name.startswith(f"{PARTS}.") and name.endswith(".agent-7"))
+    held.records[row] = Record(b'{"agent-7": "restored"}', held.records[row].revision)
+    monkeypatch.setattr(held, "at_once", restored)
+    assert _agents(client, held) == (LONG | {"agent-7": "restored"}, len(LONG))
+
+
 @pytest.mark.feature("joined-record-step")
 def test_joined_commands_and_pipelines_ask_once_see_each_other_and_are_stored_together(
     client: StoreClient, held: Moving

@@ -48,8 +48,9 @@ def _states(client: Any) -> tuple[dict[str, str], dict[str, str]]:
 
 @pytest.mark.integration
 @pytest.mark.feature("record-list-copies")
-@pytest.mark.parametrize(("agents", "most"), [(330, 0.02), (1100, 1.1)])
-def test_a_service_is_sent_one_row_after_one_agent_changed(client: Any, agents: int, most: float) -> None:
+@pytest.mark.parametrize(("agents", "least", "most"), [(330, 0.0, 0.02), (1100, 0.9, 1.1)])
+def test_a_service_is_sent_one_row_after_one_agent_changed(client: Any, agents: int, least: float, most: float) -> None:
+    """Of more than 1,024 names the server refuses to answer for the changes, so that list is read whole."""
     names = [f"eng-{number}" for number in range(agents)]
     _write(client, names, "working")
     counts = RequestCounts(Path(os.devnull))
@@ -65,4 +66,4 @@ def test_a_service_is_sent_one_row_after_one_agent_changed(client: Any, agents: 
     _write(client, names[7:8], "finished")
     changed, again = read()
     assert changed == ({**working, names[7]: "finished"},) * 2
-    assert again < most * whole
+    assert least * whole <= again < most * whole

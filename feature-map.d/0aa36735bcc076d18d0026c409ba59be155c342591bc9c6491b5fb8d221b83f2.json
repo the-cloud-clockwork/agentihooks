@@ -29,6 +29,7 @@
     "tests/inbox/test_records_nats.py::test_only_the_records_written_since_are_sent_and_the_dropped_ones_named",
     "tests/inbox/test_record_client.py::test_a_held_hash_is_read_whole_once_after_a_lost_connection",
     "tests/inbox/test_record_client.py::test_a_connection_lost_while_the_changes_are_read_follows_no_copy",
+    "tests/inbox/test_record_client.py::test_a_connection_lost_while_the_head_is_read_lends_no_copy",
     "tests/inbox/test_agent_changes_nats.py::test_a_service_is_sent_one_row_after_one_agent_changed",
     "tests/swarm/test_agent_changes_check.py::test_the_agent_list_check_fails_once_one_change_reads_everything_or_a_lost_connection_reads_little"
   ]
