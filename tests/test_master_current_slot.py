@@ -13,14 +13,11 @@ from scripts.hive import daemon, registry
 from scripts.routing import claude_ai, native_login
 from tests.store_double import StoreDouble
 
-FEATURE = "master-login-current-slot"
 WORKER = "AH_CC_TOKEN_workeratexample_com"
 NAMED = {1: "oneatexample_com", 2: "twoatexample_com", 3: "threeatexample_com"}
 TWO = {"slot": 2, "account": "twoatexample_com"}
 THREE = {"slot": 3, "account": "threeatexample_com"}
 HIVE = "machine"
-
-pytestmark = pytest.mark.feature(FEATURE)
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +76,7 @@ def _beat(redis: Any) -> dict[str, Any]:
     return record
 
 
+@pytest.mark.feature("master-login-current-slot")
 @pytest.mark.parametrize(("used", "number"), [(80.0, 2), (97.9, 2), (98.0, 3), (100.0, 3)])
 def test_a_master_keeps_the_current_slot_until_98_percent_of_its_week_is_used(
     rendered: Path, monkeypatch: pytest.MonkeyPatch, used: float, number: int
@@ -89,6 +87,7 @@ def test_a_master_keeps_the_current_slot_until_98_percent_of_its_week_is_used(
     assert _launched(rendered) == number
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_the_next_slot_is_the_next_number_with_room_and_wraps_round(
     rendered: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +99,7 @@ def test_the_next_slot_is_the_next_number_with_room_and_wraps_round(
     assert _launched(rendered) == 1
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_five_hour_window_at_one_percent_left_moves_no_master(
     rendered: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,6 +110,7 @@ def test_a_five_hour_window_at_one_percent_left_moves_no_master(
     assert master_logins.left(NAMED[2], 1.0) == 20.0
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_login_that_failed_its_check_is_passed_over_and_the_current_slot_stays(
     rendered: Path, monkeypatch: pytest.MonkeyPatch, redis: Any
 ) -> None:
@@ -123,6 +124,7 @@ def test_a_login_that_failed_its_check_is_passed_over_and_the_current_slot_stays
     assert _launched(rendered) == 2
 
 
+@pytest.mark.feature("master-login-current-slot")
 @pytest.mark.parametrize(("used", "number"), [(80.0, 2), (98.0, 3)])
 def test_the_claude_ai_route_takes_the_same_slot_as_a_master(
     rendered: Path, monkeypatch: pytest.MonkeyPatch, used: float, number: int
@@ -135,6 +137,7 @@ def test_the_claude_ai_route_takes_the_same_slot_as_a_master(
     assert claude_ai.prepare(environ, rendered.parent)[2] == number
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_the_hive_record_carries_the_current_slot_and_lists_the_logins_from_it(
     monkeypatch: pytest.MonkeyPatch, redis: Any
 ) -> None:
@@ -151,6 +154,7 @@ def test_the_hive_record_carries_the_current_slot_and_lists_the_logins_from_it(
     assert [row["slot"] for row in record["master_logins"]] == [3, 1, 2]
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_hive_never_returns_to_a_slot_whose_week_starts_again(monkeypatch: pytest.MonkeyPatch, redis: Any) -> None:
     _stored(1, 2, 3)
     monkeypatch.setenv(login.ORDER_ENV, "two@example.com")
@@ -160,6 +164,7 @@ def test_a_hive_never_returns_to_a_slot_whose_week_starts_again(monkeypatch: pyt
     assert _beat(redis)[daemon.CURRENT_LOGIN] == THREE
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_launch_follows_the_slot_the_hive_shares(rendered: Path, monkeypatch: pytest.MonkeyPatch, redis: Any) -> None:
     _stored(1, 2, 3)
     _used(monkeypatch, {1: 0.0, 2: 80.0, 3: 10.0})
@@ -170,6 +175,7 @@ def test_a_launch_follows_the_slot_the_hive_shares(rendered: Path, monkeypatch: 
     assert _launched(rendered) == 2
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_record_that_was_deleted_takes_the_slot_this_machine_kept(
     monkeypatch: pytest.MonkeyPatch, redis: Any
 ) -> None:
@@ -179,6 +185,7 @@ def test_a_record_that_was_deleted_takes_the_slot_this_machine_kept(
     assert _beat(redis)[daemon.CURRENT_LOGIN] == THREE
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_pod_with_an_older_reading_never_writes_the_old_slot_back(
     monkeypatch: pytest.MonkeyPatch, redis: Any
 ) -> None:
@@ -194,6 +201,7 @@ def test_a_pod_with_an_older_reading_never_writes_the_old_slot_back(
     assert record is not None and record[daemon.CURRENT_LOGIN] == THREE
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_a_current_login_missing_from_the_inventory_moves_nothing(monkeypatch: pytest.MonkeyPatch, redis: Any) -> None:
     _stored(1, 3)
     _used(monkeypatch, {1: 0.0, 3: 10.0})
@@ -203,12 +211,14 @@ def test_a_current_login_missing_from_the_inventory_moves_nothing(monkeypatch: p
     assert [row["slot"] for row in record["master_logins"]] == [3, 1]
 
 
+@pytest.mark.feature("master-login-current-slot")
 @pytest.mark.parametrize(("listed", "kept"), [(True, "twoatexample_com"), (False, "newatexample_com")])
 def test_another_login_in_the_current_slot_counts_only_once_no_pod_lists_the_old_one(listed: bool, kept: str) -> None:
     others = {"twoatexample_com"} if listed else {"oneatexample_com"}
     assert login.settle({1: NAMED[1], 2: "newatexample_com"}, TWO, others, 1.0) == {"slot": 2, "account": kept}
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_the_current_login_is_found_by_its_account_where_a_machine_numbers_it_otherwise() -> None:
     named = {1: "otheratexample_com", 2: "newatexample_com", 4: NAMED[2]}
     assert login.in_order(named, 1.0, TWO) == [4, 1, 2]
@@ -217,18 +227,21 @@ def test_the_current_login_is_found_by_its_account_where_a_machine_numbers_it_ot
     assert login.in_order(twice, 1.0, TWO) == [2, 3, 1]
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_with_every_login_spent_the_current_slot_stays(monkeypatch: pytest.MonkeyPatch) -> None:
     _used(monkeypatch, {1: 98.0, 2: 99.0, 3: 100.0})
     assert login.settle(NAMED, TWO, set(), 1.0) == TWO
     assert login.in_order(NAMED, 1.0, TWO) == [2, 3, 1]
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_no_stored_login_keeps_no_current_slot(redis: Any) -> None:
     assert login.settle({}, {}, set(), 1.0) == {}
     assert daemon.CURRENT_LOGIN not in _beat(redis)
     assert login.kept() == {}
 
 
+@pytest.mark.feature("master-login-current-slot")
 def test_the_pod_that_holds_the_current_login_is_listed_first(monkeypatch: pytest.MonkeyPatch, redis: Any) -> None:
     from scripts.hive import pod_owner
 
