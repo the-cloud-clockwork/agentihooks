@@ -1,6 +1,5 @@
 """The mutation jobs run beside a release: they keep their own colour and hold nothing."""
 
-import hashlib
 import json
 import os
 import subprocess
@@ -29,10 +28,9 @@ JOBS = {
     "mutation-shard",
     "mutation",
 }
+NEEDED = {"mutation-plan", "mutation-stats", "mutation"}
 READY = "promotion-ready"
-LIMIT = "Let two releases at most go out beside a red Gate Required"
-LAST = "47dfe22480b6e2c115781b3ca395c5ecf26a2f7c"
-ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
+GRADED = "gate-required"
 SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind"}
 
 
@@ -46,21 +44,17 @@ def needed(jobs: dict[str, Any], name: str) -> set[str]:
     return direct.union(*(needed(jobs, need) for need in direct))
 
 
-def ready(folder: Path, red: str = "", state: str = "failure") -> subprocess.CompletedProcess[str]:
-    """Run the steps of the Promotion ready job on a full gate whose needs are green, but for one."""
-    job = workflow()[READY]
+def graded(red: str = "", state: str = "failure") -> subprocess.CompletedProcess[str]:
+    """Run the summing step of Gate Required on a full gate whose needs are green, but for one."""
+    job = workflow()[GRADED]
     needs: dict[str, Any] = {name: {"result": "skipped" if name in SKIPPABLE else "success"} for name in job["needs"]}
     needs["select"]["outputs"] = {"scope": "full"}
     if red:
         needs[red] = {**needs[red], "result": state}
-    split, *_, check = job["steps"]
-    kept = folder / "env"
-    kept.write_text("")
-    first = {**os.environ, "ALL": json.dumps(needs), "GITHUB_ENV": str(kept)}
-    subprocess.run(["bash", "-e", "-c", split["run"]], env=first, check=True)
-    passed = dict(line.split("=", 1) for line in kept.read_text().splitlines())
+    check = job["steps"][-1]
     literal = {key: value for key, value in check["env"].items() if "${{" not in value}
-    env = {**os.environ, **passed, **literal, "EVENT": "workflow_dispatch", "KIND": "false", "REUSED": "false"}
+    given = {"NEEDS": json.dumps(needs), "EVENT": "workflow_dispatch", "KIND": "false", "REUSED": "false"}
+    env = {**os.environ, **literal, **given}
     return subprocess.run(["bash", "-e", "-c", check["run"]], env=env, capture_output=True, text=True)
 
 
@@ -69,102 +63,39 @@ def test_the_promotion_reaches_every_job_but_the_mutation_ones() -> None:
     jobs = workflow()
     assert {name for name in jobs if name.startswith("mutation")} == JOBS
     for name in (READY, "promote"):
-        assert not (JOBS | {"gate-required"}) & needed(jobs, name)
-    graded = ci_wiring.needs_of(jobs["gate-required"])
-    assert graded - ci_wiring.needs_of(jobs[READY]) == {"mutation-plan", "mutation-stats", "mutation"}
+        reached = needed(jobs, name)
+        assert GRADED in reached
+        assert not JOBS & reached
+        assert f"needs.{GRADED}.result == 'success'" in jobs[name]["if"]
 
 
 @pytest.mark.feature("mutation-beside-release")
-def test_gate_required_keeps_its_mutation_needs_and_promotion_ready_repeats_its_check() -> None:
-    jobs = workflow()
-    [gate] = jobs["gate-required"]["steps"]
-    assert {"mutation-plan", "mutation-stats", "mutation"} <= set(jobs["gate-required"]["needs"])
-    assert jobs[READY]["steps"][-1]["run"] == gate["run"]
-    assert jobs[READY]["steps"][-1]["env"]["MUTATION"] == "false"
+def test_gate_required_neither_needs_nor_reads_the_mutation_jobs() -> None:
+    gate = workflow()[GRADED]
+    assert not JOBS & ci_wiring.needs_of(gate)
+    env = gate["steps"][-1]["env"]
+    assert env["MUTATION"] == "false"
+    assert "INLINE" not in env
+    declared = json.loads((ROOT / ci_wiring.CONFIG).read_text())["not_gates"]
+    assert {f"test.yml/{name}" for name in NEEDED} <= set(declared)
 
 
 @pytest.mark.feature("mutation-beside-release")
-def test_promotion_ready_holds_on_every_graded_job_that_did_not_pass(tmp_path: Path) -> None:
-    passed = ready(tmp_path)
+def test_promotion_ready_counts_no_release_and_waits_for_the_plain_gate() -> None:
+    ready = workflow()[READY]
+    [step] = ready["steps"]
+    assert set(step) == {"run"}
+    assert step["run"].startswith("echo ")
+
+
+@pytest.mark.feature("mutation-beside-release")
+def test_gate_required_holds_on_every_need_that_did_not_pass() -> None:
+    passed = graded()
     assert passed.returncode == 0, passed.stdout + passed.stderr
-    jobs = workflow()
-    graded = ci_wiring.needs_of(jobs["gate-required"]) - JOBS
-    for name in sorted(graded):
+    for name in sorted(ci_wiring.needs_of(workflow()[GRADED])):
         for state in ("failure", "cancelled", "") if name in SKIPPABLE else ("failure", "cancelled", "", "skipped"):
             if (name, state) != ("lab-verdict", "skipped"):
-                assert ready(tmp_path, name, state).returncode != 0, (name, state)
-
-
-def counted(folder: Path, releases: str | None, grader: str | None = None) -> subprocess.CompletedProcess[str]:
-    """Run the step that counts the releases with a gh that gives both answers, or fails where there is none."""
-    steps = workflow()[READY]["steps"]
-    [step] = [step for step in steps if step.get("name") == LIMIT]
-    mint = steps[steps.index(step) - 1]
-    assert {key: value for key, value in mint["with"].items() if key.startswith("permission-")} == {
-        "permission-contents": "read"
-    }
-    literal = {"LAST": LAST, "GRADER": ANNOUNCED}
-    assert mint["id"] == "app-token"
-    graded = "${{ github.event.inputs.head || github.sha }}"
-    assert step["env"] == {"GH_TOKEN": "${{ steps.app-token.outputs.token }}", **literal, "GRADED": graded}
-    count, blob = (
-        "echo unreachable >&2; exit 1" if answer is None else f"echo '{answer}'" for answer in (releases, grader)
-    )
-    tool = folder / "gh"
-    tool.write_text(
-        f'#!/usr/bin/env bash\necho "$*" >> "{folder}/asked"\n'
-        f'case "$2" in */compare/*) {count} ;; */contents/*) {blob} ;; *) exit 2 ;; esac\n'
-    )
-    tool.chmod(0o755)
-    path = f"{folder}{os.pathsep}{os.environ['PATH']}"
-    commits = {"GRADED": "a" * 40, "GITHUB_SHA": "b" * 40}
-    env = {**os.environ, **literal, "PATH": path, "GITHUB_REPOSITORY": "owner/repo", **commits}
-    return subprocess.run(["bash", "-e", "-c", step["run"]], env=env, capture_output=True, text=True)
-
-
-@pytest.mark.feature("mutation-beside-release")
-def test_the_step_that_counts_releases_names_the_announced_grader() -> None:
-    accepted = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())
-    assert ANNOUNCED in json.dumps(accepted)
-    text = (ROOT / "tests/registry/FROZEN_CANDIDATES" / ANNOUNCED).read_bytes()
-    assert hashlib.sha1(b"blob %d\0" % len(text) + text, usedforsecurity=False).hexdigest() == ANNOUNCED
-
-
-@pytest.mark.feature("mutation-beside-release")
-@pytest.mark.parametrize(("releases", "grader"), [("0", None), ("1", ANNOUNCED)])
-def test_promotion_ready_lets_any_first_release_out_and_a_second_with_the_new_grader(
-    tmp_path: Path, releases: str, grader: str | None
-) -> None:
-    done = counted(tmp_path, releases, grader)
-    assert done.returncode == 0, done.stdout + done.stderr
-    asked = (tmp_path / "asked").read_text().splitlines()
-    assert asked[0] == f"api repos/owner/repo/compare/{LAST}...main --jq .ahead_by"
-    read = f"api repos/owner/repo/contents/scripts/gate_protected.py?ref={'a' * 40} --jq .sha"
-    assert asked[1:] == ([read] if grader else [])
-
-
-@pytest.mark.feature("mutation-beside-release")
-@pytest.mark.parametrize(
-    ("releases", "grader", "said"),
-    [
-        ("1", "512f9c37d46dd4d67e1fab0045093d7e2a58c782", "waits for the head that holds the new protected grader"),
-        ("1", "null", "protected grader of this head cannot be read"),
-        ("1", "", "protected grader of this head cannot be read"),
-        ("1", None, "protected grader of this head cannot be read"),
-        ("2", ANNOUNCED, "The operator allowed two"),
-        ("11", ANNOUNCED, "The operator allowed two"),
-        ("null", ANNOUNCED, "cannot be counted"),
-        ("", ANNOUNCED, "cannot be counted"),
-        (None, ANNOUNCED, "cannot be counted"),
-    ],
-)
-def test_promotion_ready_is_red_and_says_which_limit_holds_the_release(
-    tmp_path: Path, releases: str | None, grader: str | None, said: str
-) -> None:
-    done = counted(tmp_path, releases, grader)
-    assert done.returncode == 1
-    [line] = [line for line in done.stdout.splitlines() if line.startswith("::error::")]
-    assert said in line
+                assert graded(name, state).returncode != 0, (name, state)
 
 
 @pytest.mark.feature("mutation-beside-release")
@@ -173,7 +104,7 @@ def test_the_promotion_script_and_the_watches_name_the_same_jobs() -> None:
     listed = subprocess.run(
         ["node", "-p", f"JSON.stringify(require({script}).EXEMPT)"], capture_output=True, text=True, check=True
     )
-    assert set(json.loads(listed.stdout)) == JOBS | {"test-summary", GATE}
+    assert set(json.loads(listed.stdout)) == JOBS | {"test-summary"}
     assert set(dev_red.BESIDE) == JOBS
 
 
@@ -237,9 +168,9 @@ def answer(names: dict[str, str]) -> Any:
 
 @pytest.mark.feature("mutation-beside-release")
 def test_a_gate_red_by_mutation_alone_blocks_no_task_and_files_none() -> None:
-    red = {"mutation-stats (3)": "failure", "mutation-shard (1)": "cancelled", GATE: "failure"}
+    red = {"mutation-stats (3)": "failure", "mutation-shard (1)": "cancelled"}
     assert dev_red.failing_run("/repo", answer(red)) is None
-    for other in ("unit (3.12, 1)", "mutation-extra"):
+    for other in ("unit (3.12, 1)", "mutation-extra", GATE):
         assert dev_red.failing_run("/repo", answer({**red, other: "failure"})) == 7
     assert dev_red.failing_run("/repo", answer({GATE: "failure"})) == 7
     assert dev_red.failing_run("/repo", answer({})) == 7
@@ -259,5 +190,5 @@ def test_the_operators_decision_is_recorded_as_a_demotion_of_one_control() -> No
         "2026-12-24",
     )
     assert entry["words"] == "Twst worked on besides. Yes it can go to release"
-    assert "promotion-ready" in entry["reason"]
-    assert "Two releases at most" in entry["reason"]
+    assert "Gate Required neither needs nor reads the mutation jobs" in entry["reason"]
+    assert "Two releases at most" not in entry["reason"]

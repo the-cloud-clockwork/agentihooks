@@ -34,7 +34,9 @@ def test_promotion_requires_all_push_checks_and_never_runs_for_a_red_grade():
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     promote = workflow["jobs"]["promote"]
     assert promote["uses"] == "./.github/workflows/promote.yml"
-    assert {"promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"} <= set(promote["needs"])
+    graded = {"gate-required", "promotion-ready", "refresh-durations", "coverage-baseline", "flake-budget"}
+    assert graded <= set(promote["needs"])
+    assert "needs.gate-required.result == 'success'" in promote["if"]
     assert "github.event_name == 'workflow_dispatch'" in promote["if"]
     assert "github.ref == 'refs/heads/dev'" in promote["if"]
     assert "needs.promotion-ready.result == 'success'" in promote["if"]
@@ -49,11 +51,11 @@ def test_every_graded_job_gates_promotion_or_sits_on_the_promote_script_exempt_l
     listed = subprocess.run(
         ["node", "-p", f"JSON.stringify(require({script}).EXEMPT)"], capture_output=True, text=True, check=True
     )
-    exempt = {"gate-required" if name == ci_budget.GATE else name for name in json.loads(listed.stdout)}
+    exempt = set(json.loads(listed.stdout))
     gating = _needed(jobs, "promotion-ready")
     assert sorted(set(jobs) - gating - exempt - {"promotion-ready", "promote"}) == []
     assert sorted((exempt - set(jobs)) | (exempt & gating)) == []
-    assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == ["gate-required"]
+    assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == []
     assert sorted(job for job, spec in jobs.items() if job not in exempt and spec.get("name") in exempt) == []
 
 
@@ -142,6 +144,7 @@ def _graded_needs(promote: dict[str, Any], analysis: str = "A1") -> dict[str, Si
 @pytest.mark.parametrize(
     "job",
     [
+        "gate-required",
         "promotion-ready",
         "refresh-durations",
         "coverage-baseline",
