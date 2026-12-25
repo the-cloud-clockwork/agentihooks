@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,7 @@ from hooks.context import profile_chain
 from scripts.profiles import shipped
 
 GLOBAL_TARGETS = ("claude", "codex")
+STATED_RULE = re.compile(r"<!-- (?:doctrine|rule): (rule/\S+) -->")
 
 
 @dataclass(frozen=True)
@@ -103,10 +105,13 @@ def _on_demand(home: Path, kind: str) -> set[str]:
     if kind == "skills":
         return _present(home / doctrine.DIR / "skills", kind)
     try:
-        ids = doctrine.texts(home)
+        doctrine.texts(home)
+        places = {row["id"]: row["place"] for row in doctrine.record(home)["docs"]}
+        stated = set(STATED_RULE.findall((home / "CLAUDE.md").read_text()))
     except (OSError, ValueError, KeyError, TypeError):
         return set()
-    return {f"{doc_id.removeprefix('rule/')}.md" for doc_id in ids if doc_id.startswith("rule/")}
+    held = {doc_id for doc_id, place in places.items() if place == "demand" or doc_id in stated}
+    return {f"{doc_id.removeprefix('rule/')}.md" for doc_id in held if doc_id.startswith("rule/")}
 
 
 def _profile(path: Path) -> bool:

@@ -28,7 +28,8 @@ def on_demand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, di
     home, bundle = tmp_path / "home", tmp_path / "bundle"
     source = bundle / "profiles" / "anton"
     claude = home / ".claude"
-    for folder in (home / ".agentihooks", source / ".claude" / "rules", claude, *map(tmp_path.joinpath, "brf")):
+    builtins, roles, features = tmp_path / "builtins", tmp_path / "roles", tmp_path / "features"
+    for folder in (home / ".agentihooks", source / ".claude" / "rules", claude, builtins, roles, features):
         folder.mkdir(parents=True)
     (source / "CLAUDE.md").write_text("profile")
     docs: list[doctrine.Doc] = []
@@ -44,9 +45,10 @@ def on_demand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, di
         placed[key] = place
     _write_skill(claude / "skills", "front-skill")
     doctrine.write(claude, doctrine.Plan([], docs, placed, {}, {}))
-    monkeypatch.setattr(profile_chain, "BUILT_IN_PROFILES", tmp_path / "b")
-    monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", tmp_path / "r")
-    monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", tmp_path / "f")
+    (claude / "CLAUDE.md").write_text("<!-- doctrine: rule/shared -->\nshared.md\n")
+    monkeypatch.setattr(profile_chain, "BUILT_IN_PROFILES", builtins)
+    monkeypatch.setattr(profile_chain, "PACKAGE_ROLES", roles)
+    monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", features)
     installed = {
         "bundle": {"path": str(bundle)},
         "targets": {"global": {"claude": {"profile": "anton", "path": str(claude)}}},
@@ -76,10 +78,7 @@ def test_a_rule_the_on_demand_folder_lacks_is_still_missing(on_demand: tuple[Pat
     home, installed = on_demand
     index = home / ".claude" / "doctrine" / "index.json"
     record = json.loads(index.read_text())
-    position = next(at for at, row in enumerate(record["docs"]) if row["id"] == "rule/deferred")
-    record["docs"].append(record["docs"].pop(position) | {"id": "rule/other"})
-    for at, row in enumerate(record["docs"]):
-        row["file"] = f"doctrine/docs/{at:03d}.md"
+    next(row for row in record["docs"] if row["id"] == "rule/deferred")["id"] = "rule/other"
     index.write_text(json.dumps(record))
 
     found = _collect(home, installed)
@@ -89,11 +88,25 @@ def test_a_rule_the_on_demand_folder_lacks_is_still_missing(on_demand: tuple[Pat
 
 
 @pytest.mark.feature("hive-config-managed-artifacts")
+def test_a_start_rule_the_persona_lost_is_missing(on_demand: tuple[Path, dict[str, Any]]) -> None:
+    home, installed = on_demand
+    (home / ".claude" / "CLAUDE.md").write_text("other text")
+
+    found = _collect(home, installed)
+
+    assert found["rules"] == ["deferred.md"]
+    assert found["artifact_errors"] == ["global rules missing shared.md"]
+
+
+@pytest.mark.feature("hive-config-managed-artifacts")
 @pytest.mark.parametrize("damage", ["text", "index"])
 def test_a_damaged_on_demand_folder_keeps_no_rule(on_demand: tuple[Path, dict[str, Any]], damage: str) -> None:
     home, installed = on_demand
     kept = home / ".claude" / "doctrine"
-    (kept / "docs" / "001.md").unlink() if damage == "text" else (kept / "index.json").write_text("{")
+    if damage == "text":
+        (kept / "docs" / "001.md").unlink()
+    else:
+        (kept / "index.json").write_text("{")
 
     found = _collect(home, installed)
 
