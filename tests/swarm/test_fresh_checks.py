@@ -400,6 +400,23 @@ def test_the_master_google_launch_check_fails_once_a_master_has_no_holder_or_a_w
         assert not check()
 
 
+@pytest.mark.feature("master-google-launch")
+@pytest.mark.parametrize(
+    ("declared", "found", "passed"),
+    [
+        ("openbao gws", "/usr/local/bin/gws", True),
+        ("openbao gws", "/home/worker/.local/bin/gws", False),
+        ("openbao", "/home/worker/.local/bin/gws", True),
+    ],
+)
+def test_the_master_google_launch_check_fails_where_a_kept_program_hides_the_wrapper(
+    monkeypatch: pytest.MonkeyPatch, declared: str, found: str, passed: bool
+) -> None:
+    monkeypatch.setenv(master_services.SERVICES_ENV, declared)
+    with patch.object(shutil, "which", return_value=found):
+        assert fresh_proof.CHECKS["master-google-launch"]() is passed
+
+
 @pytest.mark.feature("fresh-check-judged-by-service")
 def test_the_service_check_fails_once_nobody_is_asked_or_every_name_is_taken() -> None:
     check = fresh_proof.CHECKS["fix-check-asks-service"]
