@@ -168,18 +168,18 @@ def _repeats(item: "Item") -> bool:
     return item.sender == BY and (item.fyi or item.text.startswith(COUNT_OPENING))
 
 
-def replace_cron(inbox: "InboxStore", item_id: str) -> None:
-    """Close the older open items of the cron that sent item_id at the seat that got it, so the seat holds one."""
+def replace_cron(inbox: "InboxStore", sent: "Item") -> None:
+    """Close the older open items of the cron that sent this one at the seat that got it, so the seat holds one."""
     from scripts.inbox.seats import is_seat
 
-    item = inbox.locate(item_id)
-    if not is_seat(item.address):
+    if not is_seat(sent.address):
         return
-    home = inbox.home_store(item.address)
+    home = inbox.home_store(sent.address)
+    item = home.get(sent.id)
     for old in home.open_items(item.address):
         same = old.scheduler_cron and (old.sender, old.text) == (item.sender, item.text)
         if same and old.id != item.id and old.created_at <= item.created_at:
-            home.settle(old.id, BY, "done", f"replaced by {item.id}, the next one of its cron")
+            home.settle(old.id, old.sender, "done", f"replaced by {item.id}, the next one of its cron")
 
 
 def _taker(inbox, item):
@@ -412,7 +412,7 @@ def _settle_seat_notices(inbox: "InboxStore", seats: set, active: set) -> None:
                     if push_stop.is_notice(item)
                     else _life_notice_end(item, owner, outcome.get("reason", "left its seat"))
                 )
-            inbox.settle(item.id, BY, "done", reason)
+            inbox.settle(item.id, item.sender, "done", reason)
 
 
 def _settle_left_behind(inbox: "InboxStore", item, seat: str, active: set) -> None:

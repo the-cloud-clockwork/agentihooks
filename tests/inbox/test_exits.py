@@ -1421,17 +1421,22 @@ def test_the_next_slave_gets_the_mail_that_needs_an_answer_and_none_of_the_pile(
 
 
 @pytest.mark.feature("slave-mail-flood")
+@pytest.mark.parametrize("late", [False, True])
 def test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live_one(
-    redis: Any, monkeypatch: pytest.MonkeyPatch
+    redis: Any, monkeypatch: pytest.MonkeyPatch, late: bool
 ) -> None:
     from scripts.inbox import store as inbox_store
 
-    inbox, crons, store = InboxStore(redis), InboxStore(redis, scheduler_cron=True), RedisStore(redis)
+    inbox, store = InboxStore(redis), RedisStore(redis)
+    crons = InboxStore(redis, scheduler_cron=True, keep_seat=True)
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     gone = slave_seated(store)
+    store.drop_agent("sw", gone.name)
+    if late:
+        exits.settle(inbox, gone.name, "", "stopped")
+        exits.sweep(inbox, "sw", store, dict)
     monkeypatch.setattr(inbox_store, "now_ms", lambda: 5)
     old = crons.send("seat crons", SLAVE_SEAT, "email due check")
-    store.drop_agent("sw", gone.name)
     live = store.next_name("sw", "slave")
     store.put_agent("sw", AgentRecord(live, "slave", "slave", seat=SLAVE_SEAT, state="working"))
     store.seats.occupy(SLAVE_SEAT, live, 10)

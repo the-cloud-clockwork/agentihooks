@@ -83,11 +83,11 @@ class InboxSlot:
         if cron:
             inbox = InboxStore(inbox.redis, persist=inbox.persist, world=inbox.world, scheduler_cron=True)
         try:
-            inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
+            sent = inbox.send(event["owner"], self.address, event["payload"], item_id=delivery_id)
         except DuplicateItem:
-            pass
+            return
         if cron:
-            replace_cron(inbox, delivery_id)
+            replace_cron(inbox, sent)
 
 
 @dataclass(frozen=True)
