@@ -69,6 +69,36 @@ def test_failing_run_is_none_when_dev_is_not_red(runs):
     assert dev_red.failing_run("/repo", gh(runs, [])) is None
 
 
+@pytest.mark.feature("mutation-beside-release")
+@pytest.mark.parametrize(
+    ("extra", "promote", "red"),
+    [
+        ([], "success", False),
+        ([], "skipped", True),
+        ([{"name": "lint", "conclusion": "failure"}], "success", True),
+    ],
+)
+def test_a_run_that_promoted_with_its_gate_summary_red_by_mutation_alone_is_not_red(
+    extra: list[dict[str, str]], promote: str, red: bool
+) -> None:
+    jobs = [
+        {"name": "mutation-stats (2)", "conclusion": "failure"},
+        {"name": "Gate — Required", "conclusion": "failure"},
+        {"name": "promote / promote", "conclusion": promote},
+        *extra,
+    ]
+
+    def run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "/jobs?" not in argv[2]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"id": 41, "conclusion": "failure"}), "")
+        query = argv[argv.index("--jq") + 1]
+        given = json.dumps({"jobs": jobs})
+        answer = subprocess.run(["jq", "-r", query], input=given, capture_output=True, text=True, check=True)
+        return subprocess.CompletedProcess(argv, 0, answer.stdout, "")
+
+    assert dev_red.failing_run("/repo", run) == (41 if red else None)
+
+
 def test_hold_records_a_run_and_clears_on_none(swarm):
     store, _, _ = swarm
     dev_red.hold(store.redis, "sw", "t1", 41)
