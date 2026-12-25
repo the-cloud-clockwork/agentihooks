@@ -84,12 +84,19 @@ def test_lab_off_keeps_every_actions_gate(tmp_path: Path) -> None:
     assert verdict.authority(grader, "pull_request", {"AGENTIHOOKS_LAB_OFF": "true"}) == {"authoritative": "{}"}
 
 
-@pytest.mark.parametrize("value", ["", "false", "1", "TRUE"])
-def test_only_true_switches_the_lab_off(tmp_path: Path, value: str) -> None:
-    grader = tree(tmp_path, ["lint"])
-    assert verdict.authority(grader, "pull_request", {"AGENTIHOOKS_LAB_OFF": value}) == {
-        "authoritative": '{"lint": true}'
-    }
+@pytest.mark.feature("lab-off-switch-names-gates")
+@pytest.mark.parametrize(
+    ("value", "authoritative"),
+    [("", '{"lint": true, "unit": true}'), ("false", '{"lint": true, "unit": true}'), ("unit", '{"lint": true}')]
+    + [(value, "{}") for value in ("1", "TRUE", "units")],
+)
+def test_the_off_switch_leaves_the_lab_only_the_gates_it_does_not_name(
+    tmp_path: Path, value: str, authoritative: str
+) -> None:
+    grader = tree(tmp_path, ["lint", "unit"], queue=["lint", "unit"])
+    for event in ("pull_request", "workflow_dispatch", "merge_group"):
+        found = verdict.authority(grader, event, {"AGENTIHOOKS_LAB_OFF": value})
+        assert found == {"authoritative": authoritative}
 
 
 @pytest.mark.parametrize("event", ["push", "pull_request_target", ""])
