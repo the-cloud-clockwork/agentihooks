@@ -13,18 +13,28 @@ from scripts.events.bus import StateRefused
 from scripts.events.memory import subject_matches
 from scripts.hive import nats_grant, scope
 from scripts.storage.errors import NotPermitted, StoreGone
-from scripts.swarm import fresh_proof
+from scripts.swarm import fresh_proof, ready
 from scripts.swarm import store as swarm_store
+from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_tasks
 from tests.helpers.seat import SLUG
 from tests.swarm.test_cli import env, run
-from tests.swarm.test_done_direct_fix import CHECK, COMMIT, WAITING, held, landed, prove, seat_state, turn
+from tests.swarm.test_done_direct_fix import AGENT, CHECK, COMMIT, WAITING, held, landed, prove, seat_state, turn
 
 _fixture = env, landed
 FIELD = f"{SLUG}/t1"
 FIX = {"id": "t1", "change": "fix", fresh_proof.FIELD: CHECK, "pr_url": COMMIT}
 HIVE = "m1"
+PULL = "https://github.com/o/r/pull/9"
+PROOFS = {
+    "troubleshoot": ("--root-cause", "a stale lock", "--evidence", "the log names it", "--fix", PULL),
+    "ops": ("--command", "probe", "--output", "before 3 after 0"),
+}
+
+
+def unsettled(url: str, finished: list[str], view: Any) -> list[str]:
+    return []
 
 
 @contextmanager
@@ -124,6 +134,70 @@ def test_a_store_that_does_not_answer_is_no_wait_and_a_refused_merge_pass_is_tol
     rows.rows["t1"].update(state="open", claimed_by="", awaiting=fresh_proof.FRESH, pr_url=COMMIT)
     with signed_in(store, HIVE), pytest.raises(SwarmError, match="t1 it waits"):
         turn(store, rows)
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+@pytest.mark.parametrize("recorded", [False, True], ids=["given", "recorded"])
+@pytest.mark.parametrize("kind", list(PROOFS))
+def test_a_fix_closed_from_a_hive_with_its_merged_pull_request_is_registered_by_the_merge_pass(
+    closing: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], kind: str, recorded: bool
+) -> None:
+    store, rows, _ = closing
+    monkeypatch.setattr(ready.linked_issues, "settle", unsettled)
+    rows.rows["t1"].update(kind=kind, **({"pr_url": PULL} if recorded else {}))
+    waiting = ("open", "", fresh_proof.FRESH, PULL)
+    capsys.readouterr()
+    with signed_in(store, HIVE):
+        assert run("sw", "done", *PROOFS[kind], *(() if recorded else ("--pr", PULL))) == 0, capsys.readouterr().err
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["pr_url"] == PULL
+    assert held(rows) == waiting
+    assert seat_state(store) == "finished"
+    assert store.redis.hget(fresh_proof.PENDING, FIELD) is None
+
+    with signed_in(store):
+        assert turn(store, rows) == []
+    assert held(rows) == waiting
+    entry = {"slug": SLUG, "task": "t1", "check": CHECK, "pr_url": PULL}
+    assert json.loads(store.redis.hget(fresh_proof.PENDING, FIELD)) == entry
+
+    prove(store, PULL)
+    with signed_in(store):
+        assert turn(store, rows) == ["task t1 done, a fresh session showed its fix"]
+    assert held(rows) == ("done", "", "", PULL)
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+@pytest.mark.parametrize(
+    ("row", "state", "refusal"),
+    [
+        ({"kind": "ops", "proof": {"filed": "f1"}}, "OPEN", "it waits for a session"),
+        ({"kind": "code"}, "MERGED", "it waits for a session"),
+        ({"kind": "ops", fresh_proof.FIELD: "no-such-check"}, "MERGED", "closes only on a registered fresh session"),
+    ],
+    ids=["unmerged", "code", "unknown-check"],
+)
+def test_a_pull_request_that_shows_no_landed_fix_of_that_kind_keeps_its_agent(
+    closing: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    row: dict[str, Any],
+    state: str,
+    refusal: str,
+) -> None:
+    store, rows, _ = closing
+
+    def served(kept_s: float = 0) -> frozenset[str]:
+        return frozenset()
+
+    monkeypatch.setattr(fresh_proof, "served", served)
+    rows.rows["t1"].update(row)
+    rows.pulls[PULL] = PullRequest(state, 1, 1, False)
+    capsys.readouterr()
+    with signed_in(store, HIVE):
+        assert run("sw", "done", *PROOFS["ops"], "--pr", PULL) == 1
+    assert refusal in capsys.readouterr().err
+    assert held(rows)[:3] == ("claimed", AGENT, "")
+    assert seat_state(store) == "working"
 
 
 @pytest.mark.feature("hive-fix-close-waits")
