@@ -98,9 +98,7 @@ def _reading_room_on_the_lower_window(reading):
 
 def _drain_freshness_on_the_five_hour_reset(account, now):
     # ruleid: week-only-worker-caps
-    return quota_freshness.stale(
-        account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now
-    )
+    return quota_freshness.stale(account.get("observed_at"), (account.get("five_resets_at"), account.get("week_resets_at")), now)
 
 
 def draining(account, now):

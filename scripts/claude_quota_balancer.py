@@ -352,14 +352,12 @@ def _window(info: dict[str, Any], name: str) -> QuotaWindow:
 
 def _state(
     provider_status: str,
-    five_hour: QuotaWindow,
     seven_day: QuotaWindow,
     fable: QuotaWindow | None = None,
 ) -> tuple[str, float | None]:
     if provider_status == "rejected":
         return "BLOCKED", 0.0
-    reported = [five_hour] if five_hour.used is not None else []
-    windows = [*reported, seven_day, *([fable] if fable is not None else [])]
+    windows = [seven_day, *([fable] if fable is not None else [])]
     usages = [window.used for window in windows if window.used is not None]
     if len(usages) != len(windows):
         return "UNKNOWN", None
@@ -407,7 +405,7 @@ def parse_probe(account: str, output: str, elapsed_ms: int, include_fable: bool 
     seven_day = _window(rate_info, "seven_day")
     fable = _window(rate_info, "seven_day_overage_included")
     provider_status = str(rate_info.get("status") or "unknown")
-    state, margin = _state(provider_status, five_hour, seven_day, fable if include_fable else None)
+    state, margin = _state(provider_status, seven_day, fable if include_fable else None)
     context_used = None
     if usage:
         context_used = sum(
@@ -779,7 +777,6 @@ def rank_results(results: list[ProbeResult], include_fable: bool = False) -> lis
             -_metric(result.margin),
             -_metric(result.fable.remaining) if include_fable else 0,
             -_metric(result.seven_day.remaining),
-            -_metric(result.five_hour.remaining),
             result.account,
         ),
     )

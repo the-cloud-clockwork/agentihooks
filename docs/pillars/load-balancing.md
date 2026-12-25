@@ -113,8 +113,10 @@ response header carries the fable window.
 
 When no account has a free place a swarm or hive slot launch fails. A launch
 outside both, such as the operator's own `agenti`, then takes the open account
-with the most room, the way the master does, so swarm agents filling every cap
-never lock him out of an account that still has quota. It still skips an account
+with the most of its week left, the way the master does, so swarm agents filling
+every cap never lock him out of an account that still has quota. With a Fable
+model the lower of the week and the Fable week counts. The five hour window is
+only shown and moves no account in this order. It still skips an account
 under 5% of its week, and when every account is closed it
 fails naming each account's real refusal. `agentihooks balance` and the
 Quota panel on the ledger page show each account's live sessions against its
