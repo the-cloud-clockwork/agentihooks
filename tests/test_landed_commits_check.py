@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_metrics import landed, report
+from scripts.feature_checks import landed_commits
 from scripts.swarm import fresh_proof
 
 CHECK = "landed-commits-counted"
@@ -12,7 +13,8 @@ CHECK = "landed-commits-counted"
 
 @pytest.mark.feature("landed-commits-counted")
 def test_the_check_passes_on_the_mode_as_it_is() -> None:
-    assert fresh_proof.CHECKS[CHECK]() is True
+    assert fresh_proof.CHECKS[CHECK] is landed_commits.counted
+    assert landed_commits.counted() is True
 
 
 @pytest.mark.feature("landed-commits-counted")
