@@ -21,7 +21,9 @@ if TYPE_CHECKING:
 UNIT = "agentihooks-reinstall"
 CRON = "*/5 * * * *"
 LIVE = ("ready", "active", "pending")
-STRIPPED_ENV = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_PROFILE", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
+BLANKED_ENV = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_PROFILE")
+STRIPPED_ENV = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
+ERROR_LIMIT = 300
 NOTIFY_ENV = "AGENTIHOOKS_REINSTALL_NOTIFY"
 TARGET_BRANCH = "dev"
 SWEEP_IDENTITY = "agentihooks-reinstall"
@@ -44,6 +46,19 @@ REASON = {
     Decision.SKIP_DIVERGED: "has local commits origin/dev does not have",
     Decision.SKIP_OFF_DEV: "is not on dev",
 }
+
+
+_errors: list[str] = []
+
+
+def _succeeded(step: str, result: subprocess.CompletedProcess[str]) -> bool:
+    if result.returncode == 0:
+        return True
+    from hooks.secrets import redact
+
+    said = " ".join(redact(result.stderr or result.stdout or "", mode="strict").split())
+    _errors.append(f"{step}: {said[-ERROR_LIMIT:] or f'exit code {result.returncode}'}")
+    return False
 
 
 @dataclass(frozen=True)
@@ -90,7 +105,7 @@ def current_branch(cwd: Path) -> str:
 
 def fetch_dev(cwd: Path) -> bool:
     refspec = f"+refs/heads/{TARGET_BRANCH}:refs/remotes/origin/{TARGET_BRANCH}"
-    return _git(cwd, "fetch", "origin", refspec).returncode == 0
+    return _succeeded(f"{cwd}: git fetch", _git(cwd, "fetch", "origin", refspec))
 
 
 def ahead_behind(cwd: Path) -> tuple[int, int] | None:
@@ -118,23 +133,23 @@ def decide(cwd: Path) -> Decision:
 
 
 def fast_forward(cwd: Path) -> bool:
-    return _git(cwd, "merge", "--ff-only", f"origin/{TARGET_BRANCH}").returncode == 0
+    return _succeeded(f"{cwd}: git merge", _git(cwd, "merge", "--ff-only", f"origin/{TARGET_BRANCH}"))
 
 
 def run_init(python: str, cwd: Path) -> bool:
-    """`agentihooks init`, with the five session-override variables removed from its own environment."""
+    """`agentihooks init`, with none of the five session-override variables set in its own environment."""
     return _install(python, cwd, "init")
 
 
 def _install(python: str, cwd: Path, command: str) -> bool:
-    env = {key: value for key, value in os.environ.items() if key not in STRIPPED_ENV}
+    """An env file of the machine fills in a removed variable again, so the two session variables go in empty."""
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED_ENV} | dict.fromkeys(BLANKED_ENV, "")
+    argv = [python, "-m", "scripts.install", command]
     try:
-        result = subprocess.run(
-            [python, "-m", "scripts.install", command], cwd=cwd, env=env, capture_output=True, text=True, timeout=600
-        )
+        result = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, timeout=600)
     except subprocess.TimeoutExpired:
-        return False
-    return result.returncode == 0
+        result = subprocess.CompletedProcess(argv, 124, "", "timed out")
+    return _succeeded(f"agentihooks {command}", result)
 
 
 def refresh_rules(python: str, cwd: Path) -> bool:
@@ -190,7 +205,7 @@ def _log_path() -> Path:
 def log_run(outcomes: list[Outcome], init: bool | None) -> None:
     path = _log_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    entry = {
+    entry: dict[str, object] = {
         "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "outcomes": [
             {"repo": str(outcome.repo), "decision": outcome.decision.value, "forwarded": outcome.forwarded}
@@ -198,11 +213,14 @@ def log_run(outcomes: list[Outcome], init: bool | None) -> None:
         ],
         "init": init,
     }
+    if _errors:
+        entry["errors"] = list(_errors)
     with path.open("a") as handle:
         handle.write(json.dumps(entry) + "\n")
 
 
 def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[Outcome]:
+    _errors.clear()
     notified = load_notified()
     outcomes: list[Outcome] = []
     for repo in repos:
