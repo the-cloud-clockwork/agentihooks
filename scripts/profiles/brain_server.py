@@ -76,7 +76,7 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
     if shared is None or brain_binding.SERVER not in servers or not _names_its_home(shared):
         return []
     sent = {name: value for name, value in shared["headers"].items() if not name.startswith(CALLER_PREFIX)}
-    headers, unset = connectors.resolved(sent)
+    headers, unset = connectors._resolved(sent)  # pyright: ignore[reportPrivateUsage]
     if unset:
         return []
     binding = cast("Callable[[Mapping[str, str]], dict[str, str] | None]", brain_binding.current)(environ) or {}
@@ -95,7 +95,7 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
 def _policy(direct: Mapping[str, Any], tools: Sequence[str]) -> dict[str, Any]:
     """The approval and the tool filter of the direct brain, said of the same tools on the shared server."""
     approval, allowed = direct.get("default_tools_approval_mode"), direct.get("enabled_tools")
-    barred = direct.get("disabled_tools") or []
+    barred = direct.get("disabled_tools") or ()
     own = {tool: tool.removeprefix(f"{NAME}_") for tool in tools}
     denied = [tool for tool, name in own.items() if name in barred or (allowed is not None and name not in allowed)]
     return {
