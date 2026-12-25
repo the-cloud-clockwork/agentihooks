@@ -8,7 +8,7 @@ posted, so the lab marks a gate this pull request does not run as skipped, and f
 verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
 gate fails like any other and the step prints an error that names the check and the command that grades it again.
 On a gate run the grader is checked out at the revision the gate compares with, and a check graded against another base,
-or naming none, counts as absent. `current` reads each authoritative gate's check once more when the gate sums up and
+or naming none, counts as absent; a gate run that names a head reads the checks of that commit instead of its own. `current` reads each authoritative gate's check once more when the gate sums up and
 returns the needs of that job with those grades, so a grade that landed after the wait counts.
 """
 
@@ -44,26 +44,34 @@ POLL_S = 60.0
 WAIT_S = 1200.0
 TIMEOUT_S = 30.0
 AGAINST = re.compile(r" against ([0-9a-f]{40})\b")
+NAMED = re.compile(r"(?:[0-9a-f]{40})?")
 
 Fetch = Callable[[str], list[dict[str, Any]]]
 
 
-def grades_another_commit(environ: Mapping[str, str]) -> bool:
-    """Return whether the gate run names a head other than its own commit, which carries the lab's checks."""
+def named_head(environ: Mapping[str, str]) -> str:
+    """Return the head the event of a gate run names, empty when it names none."""
     if "GITHUB_EVENT_PATH" not in environ:
-        return False
+        return ""
     event: dict[str, Any] = json.loads(Path(environ["GITHUB_EVENT_PATH"]).read_text())
     inputs: dict[str, str] = event.get("inputs") or {}
-    return inputs.get("head", "") not in ("", environ["GITHUB_SHA"])
+    return inputs.get("head", "")
+
+
+def graded_commit(sha: str, environ: Mapping[str, str]) -> str:
+    """Return the commit whose lab checks count: the head a gate run names, else the given one."""
+    named = named_head(environ) if environ.get("GITHUB_EVENT_NAME") == GATE else ""
+    return named or sha
 
 
 def authority(grader_root: Path, event: str, environ: Mapping[str, str]) -> dict[str, str]:
     """Return the authoritative output: the base's gates as a JSON object on pull requests, merge groups and
-    dispatched gate runs, nothing elsewhere. A gate run that grades another commit than its own has none."""
+    dispatched gate runs, nothing elsewhere. A gate run that names a head that is no full commit has none."""
     readers = {PULL_REQUEST: cutover, GATE: cutover, MERGE_GROUP: queue_cutover}
     if event not in readers:
         return {}
-    gates = [] if event == GATE and grades_another_commit(environ) else readers[event](grader_root, environ)
+    refused = event == GATE and NAMED.fullmatch(named_head(environ)) is None
+    gates = [] if refused else readers[event](grader_root, environ)
     return {"authoritative": json.dumps({gate: True for gate in gates}, sort_keys=True)}
 
 
@@ -219,7 +227,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         if not app:
             raise ValueError("no lab App is named; set AGENTIHOOKS_LAB_APP to the lab App slug")
         seen: dict[str, list[dict[str, Any]]] = {}
-        fetch = remembering(against(fetcher(repo, sha), gate_base(Path(grader), environ)), seen)
+        fetch = remembering(against(fetcher(repo, graded_commit(sha, environ)), gate_base(Path(grader), environ)), seen)
         if needs:
             outputs = {"needs": json.dumps(current(Path(grader), needs, fetch, app))}
         else:
