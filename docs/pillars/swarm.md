@@ -5572,6 +5572,20 @@ Independent GitHub watches spend the shared GitHub hourly quota. Use agentihooks
 
 The guard reads the command's own words, so `gh -R owner/repo run watch 1` is refused as well.
 
+##### Loops over check status
+
+A `while` or `until` loop of an eng or ci agent that reads GitHub check status is refused, with the wait to declare instead:
+
+```text
+A loop over GitHub check status polls what the swarm already waits on. Run agentihooks swarm my-swarm wait --on checks <pr url> or <run url> and end the turn; the swarm ends the wait when the checks finish or turn red and tells you through the inbox. Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed.
+```
+
+The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, still runs. It leaves one row in the swarm's gate log with gate `counted-check-loop`, kind `observe`, the agent, its task and the text above. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read and a loop that only lists runs to find a run number leave no row. List the rows with:
+
+```bash
+jq -r 'select(.gate? == "counted-check-loop") | [.agent, .task] | @tsv' ~/.agentihooks/swarm/<swarm>/gates/log.jsonl | sort | uniq -c
+```
+
 ##### Full `gh run view` refusal
 
 The same guard refuses a `gh run view` that names none of `--json`, `--log`, `--log-failed`, `--job` (`-j`) or `--web` (`-w`). This rule covers every swarm agent, masters included, from a `Bash` or `Monitor` call, task or not:

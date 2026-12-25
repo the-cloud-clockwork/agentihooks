@@ -18,12 +18,17 @@ SHELL_WAIT_RE = re.compile(
 LOOP_RE = re.compile(
     r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
 )
+LOOP_WORD_RE = re.compile(
+    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else)\s+)*(?:(?P<for>for)\s+(?:(?P<variable>\w+)\s+in\b|\(\()"
+    r"|(?P<other>while|until)\s)|[;&)}\n]\s*(?P<done>done)\b"
+)
 CHECK_PATH_RE = re.compile(r"/(?:check-runs|check-suites|actions/runs)\b|/commits/[^/\s]+/status\b")
 RUN_PATH_RE = re.compile(r"/actions/runs/([0-9]+)")
 LOG_VIEWS = frozenset({"--log", "--log-failed"})
 LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
 JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WAITED_READ = "waited-run-read"
+COUNTED_LOOP = "counted-check-loop"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
@@ -119,6 +124,58 @@ def _loop_commands(loop: str) -> list[list[str]]:
 
 def _check_loop(command: str) -> bool:
     return any(_check_read(tokens) for loop in LOOP_RE.finditer(command) for tokens in _loop_commands(loop.group(1)))
+
+
+def _for_loops(command: str) -> list[tuple[str, str]]:
+    """Each closed ``for`` loop of the command, inner ones included, as its variable and its whole text."""
+    opened: list[tuple[str | None, str, int]] = []
+    loops: list[tuple[str, str]] = []
+    for word in LOOP_WORD_RE.finditer(command):
+        if not word["done"]:
+            opened.append((word["for"], word["variable"] or "", word.start("for" if word["for"] else "other")))
+        elif opened:
+            keyword, variable, start = opened.pop()
+            if keyword:
+                loops.append((variable, command[start : word.end()]))
+    return loops
+
+
+def _repeats_read(tokens: list[str], variable: str) -> bool:
+    """Whether a command of a ``for`` loop reads the same check status each round: a read that names the loop's variable
+    reads another run each time, and a run list looks up a run no wait can name yet."""
+    if not _check_read(tokens) or _gh_args(tokens)[:2] == ["run", "list"]:
+        return False
+    return not (variable and any(re.search(rf"\$\{{?{variable}(?!\w)", arg) for arg in tokens))
+
+
+def _counted_check_loop(command: str) -> bool:
+    """Whether a ``for`` loop of the command sleeps between repeated reads of the same check status."""
+    for variable, loop in _for_loops(command):
+        found = _loop_commands(loop)
+        if any(tokens[0] == "sleep" for tokens in found) and any(_repeats_read(tokens, variable) for tokens in found):
+            return True
+    return False
+
+
+def _loop_refusal(slug: str) -> str:
+    return (
+        "A loop over GitHub check status polls what the swarm already waits on. "
+        f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
+        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+    )
+
+
+def _log_counted_loop(slug: str, name: str, tool: str) -> None:
+    """Leave one observe row in the gate log for a counted loop over check status, which runs for now."""
+    from scripts.gates.base import Who
+
+    log: Any = import_module("scripts.gates.log")
+    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    try:
+        log.append(slug, log.Row.of(COUNTED_LOOP, "observe", who, tool, _loop_refusal(slug)))
+    except OSError as error:
+        print(f"counted check loop not logged: {error}", file=sys.stderr)
 
 
 def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
@@ -235,12 +292,7 @@ def check_github_watch(payload: dict[str, Any]) -> None:
             "The swarm tick resolves these waits centrally."
         )
     if lane_of(name) in WORKERS and command and _check_loop(command):
-        raise BlockAction(
-            "A loop over GitHub check status polls what the swarm already waits on. "
-            f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
-            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
-            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
-        )
+        raise BlockAction(_loop_refusal(slug))
     if any(_full_run_view(tokens) for tokens in found):
         raise BlockAction(
             "gh run view without --json, --log, --log-failed or --job reads the annotations of every job, "
@@ -249,3 +301,5 @@ def check_github_watch(payload: dict[str, Any]) -> None:
         )
     if lane_of(name) in WORKERS:
         _log_waited_reads(slug, name, str(payload["tool_name"]), found)
+        if command and _counted_check_loop(command):
+            _log_counted_loop(slug, name, str(payload["tool_name"]))
