@@ -149,7 +149,7 @@ def refreshed_after_repair(lab_url: str) -> tuple[list[str], list[str]]:
 
     listing = _gh([], artifact="")
 
-    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
         if "/actions/artifacts" in command[2]:
             return listing(command, **kwargs)
         answer = REPAIRED if command[2].endswith("/commits/fix-sha/pulls") else "fix-sha"
