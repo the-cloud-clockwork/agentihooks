@@ -2,6 +2,7 @@ import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from shlex import quote
+from typing import Any, cast
 
 from scripts.events import config
 
@@ -64,11 +65,11 @@ def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
     names = proof_names(environ)
     if not names:
         return {}
-    from scripts.swarm_ledger.ledger_link import local_mode
+    from scripts.swarm_ledger import ledger_link
 
     swarm = environ["AGENTIHOOKS_SWARM"]
     held = {name: environ.get(name, "") for name in sorted(names)}
-    redis = ("" if local_mode(environ) else held[HIVE_REDIS]) or held[REDIS]
+    redis = ("" if cast(Any, ledger_link).local_mode(environ) else held[HIVE_REDIS]) or held[REDIS]
     store = held[config.STORE_ENV] or ("redis" if redis else "records")
     on_nats = held[config.BACKEND_ENV] == "nats" and held[config.URL_ENV]
     if not (on_nats if store == "records" else redis):
