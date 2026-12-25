@@ -427,7 +427,13 @@ def _master(account: str, harness: str = "claude", state: str = "working") -> Ag
         _master("", harness="", state="working"),
         _master("", state="launching"),
     ],
-    ids=["a slot of this host", "another hive", "a starting master", "a working master with no harness", "no account yet"],
+    ids=[
+        "a slot of this host",
+        "another hive",
+        "a starting master",
+        "a working master with no harness",
+        "no account yet",
+    ],
 )
 @pytest.mark.feature("master-seat-words-smoke")
 def test_a_login_a_live_master_holds_is_never_played_and_the_reason_is_named(
