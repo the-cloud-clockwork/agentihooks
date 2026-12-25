@@ -13,7 +13,7 @@ import pytest
 import yaml
 
 from scripts import ci_test_plan
-from scripts.ci_mutation import kept, merge, plan, runner
+from scripts.ci_mutation import kept, measured, merge, plan, runner
 from scripts.ci_mutation.regrade import regrade
 from scripts.ci_mutation.stats import SharedStats
 
@@ -190,6 +190,7 @@ def one_file(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.feature("mutation-gate-keeps-results")
 @pytest.mark.usefixtures("one_file")
 def test_a_second_gate_grades_only_the_files_the_first_one_left(gate: Gate, capsys: pytest.CaptureFixture[str]) -> None:
+    assert measured.MUTANT_SECONDS == 5.6
     for kept_files, graded, left in ((0, "a", 2), (1, "b", 1), (2, "c", 0), (3, "", 0)):
         report = gate.run()
         assert gate.graded == [f"scripts/{name}.py" for name in graded]
