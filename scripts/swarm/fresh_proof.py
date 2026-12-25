@@ -25,6 +25,7 @@ from typing import Any, cast
 
 from hooks.context import profile_chain
 from scripts.feature_checks import (
+    backend_master_attach,
     browser_build,
     bundle_digests,
     bundle_rules_guard,
@@ -1025,6 +1026,7 @@ def _lab_load_reads_changes() -> bool:
 CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
+    "backend-master-attach": backend_master_attach.attached,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "browser-build-environment": browser_build.judged,

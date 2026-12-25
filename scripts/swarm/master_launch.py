@@ -286,7 +286,8 @@ def _beside(store, slug, runtime, at, live):
     seats = max(master_seats.MasterSeats(store.redis).count(slug), index)
 
     def prepare(record):
-        task = {"id": seat_name, "handoff": store.handoff(slug, seat_name), "masters": seats}
+        transfer = transfers.attach(store, slug, record, seat=record.seat)
+        task = {"id": seat_name, "handoff": store.handoff(slug, seat_name), "masters": seats, "transfer": transfer}
         return _filled(primed(store, slug, record.seat, task), config)
 
     try:
