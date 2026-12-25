@@ -26,6 +26,7 @@ from typing import Any, cast
 from hooks.context import profile_chain
 from scripts.feature_checks import (
     backend_master_attach,
+    brain_server_once,
     browser_build,
     browser_rules,
     bundle_digests,
@@ -1063,6 +1064,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "another-seat-mail-stores": seat_mail_stores.named,
     "backend-master-attach": backend_master_attach.attached,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
+    "brain-server-once-per-home": brain_server_once.lists_brain_once,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "browser-build-environment": browser_build.judged,
     "browser-rules-told-once": browser_rules.told_once,
