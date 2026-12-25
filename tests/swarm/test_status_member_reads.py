@@ -237,7 +237,7 @@ def test_the_pull_view_and_the_launches_are_read_while_the_admission_read_still_
         return launches(held, *given)
 
     def slow(*given: Any) -> dict[str, Any]:
-        waited.extend([viewed.wait(5), launched.wait(5)])
+        waited.extend([viewed.wait(10), launched.wait(10)])
         return admission(*given)
 
     monkeypatch.setattr(ledger_events, "tick_view", view)

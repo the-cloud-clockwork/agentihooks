@@ -121,11 +121,11 @@ def at_once(*reads: Callable[[], Any]) -> list[Any]:
         return [answer.result() for answer in [pool.submit(copy_context().run, read) for read in reads]]
 
 
-def with_view(store: Any, slug: str, ledger: Any) -> tuple[dict[str, Any], Any]:
-    """The ledger of ``slug`` and the view of the pull requests it names."""
+def with_view(store: Any, slug: str, read: Callable[[str], dict[str, Any]]) -> tuple[dict[str, Any], Any]:
+    """The ledger of ``slug`` as ``read`` gives it and the view of the pull requests it names."""
     from scripts.swarm import ledger_events
 
-    doc = ledger.state(slug)
+    doc = read(slug)
     return doc, ledger_events.tick_view(InboxStore(store.redis), store, slug, doc)
 
 

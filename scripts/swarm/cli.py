@@ -1633,7 +1633,7 @@ def cmd_status(store: Any, args: Any) -> None:
         lambda: hive_names.by_id(store.redis),
         lambda: (store.launches(args.slug), launch_check.reports(store, args.slug)),
     ]
-    (doc, view), *rest = at_once(lambda: with_view(store, args.slug, ledger), *([] if args.json else plain))
+    (doc, view), *rest = at_once(lambda: with_view(store, args.slug, ledger.state), *([] if args.json else plain))
     if args.json:
         print(json.dumps(status_report(store, args.slug, doc, HerdrRuntime(), view)))
         return

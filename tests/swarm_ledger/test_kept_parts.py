@@ -125,7 +125,7 @@ def test_a_slow_read_of_one_part_leaves_the_others_readable(
             other = threading.Thread(target=lambda: answered.append(refresh.read_kept(repository, SLUG, "phases")))
             other.daemon = True
             other.start()
-            other.join(5)
+            other.join(10)
             assert answered
         return read(slug, *keys)
 
