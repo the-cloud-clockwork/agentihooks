@@ -1,4 +1,4 @@
-"""What two pods of one hive share besides agents: task folders, master logins and the launch orders of the hive."""
+"""What two pods of one hive share besides agents: task folders, master logins and the starts placed on the hive."""
 
 import json
 from dataclasses import replace
@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import daemon, headroom, parts, pod_identity, pod_room, registry
-from scripts.hive.orders import Ack, Consumer, Orders
+from scripts.hive.orders import ACK_MARGIN_MS, Ack, Consumer, Orders
 from scripts.master_claude_login import ROUTE
 from scripts.swarm import commands, overrun
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -149,30 +149,40 @@ def room(hive: Pods, pod: str, free: int) -> None:
 
 @pytest.fixture
 def ordered(setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """A launch order both pods read, with pod-0 acting and no room on it."""
+    """A start both pods read once it is placed, with pod-0 acting and no room on it."""
     setup.hive = Pods(monkeypatch, setup.redis, HIVE, setup.redis.time()[0] * 1000)
     room(setup.hive, "pod-0", 0)
     room(setup.hive, "pod-1", 15_000)
     return setup
 
 
-@pytest.mark.feature("hive-pod-parts")
-def test_a_pod_without_room_leaves_the_order_to_its_sibling_that_has_it(ordered: SimpleNamespace) -> None:
-    ordered.orders.send(HIVE, ordered.order)
+def claims(ordered: SimpleNamespace, hub: Any) -> None:
+    """The acting pod looks for placed starts once and launches in this process what it claims."""
 
-    ordered.consumer.poll()
+    def begin(start: Any) -> Any:
+        ordered.consumer.begin(start)
+        return SimpleNamespace(poll=lambda: 0)
+
+    claimer(ordered, hub, begin, ordered.hive.acting).claim_placed()
+
+
+@pytest.mark.feature("hive-pod-parts")
+def test_a_pod_without_room_leaves_the_order_to_its_sibling_that_has_it(ordered: SimpleNamespace, hub: Any) -> None:
+    start = place(ordered)
+
+    claims(ordered, hub)
     assert not ordered.runtime.spawn.called
-    assert ordered.orders.ack(ordered.order) is None
+    assert ordered.orders.ack(start) is None
 
     ordered.hive.acting = "pod-1"
-    ordered.consumer.poll()
-    assert ordered.orders.ack(ordered.order).status == "live"
+    claims(ordered, hub)
+    assert ordered.orders.ack(start).status == "live"
 
 
 @pytest.mark.feature("hive-pod-parts")
 @pytest.mark.parametrize("why", ["both full", "sibling unread", "sibling gone", "sibling draining", "switch off"])
 def test_an_order_no_sibling_can_take_is_answered_as_before(
-    ordered: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, why: str
+    ordered: SimpleNamespace, hub: Any, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
     if why == "both full":
         room(ordered.hive, "pod-1", 0)
@@ -186,19 +196,20 @@ def test_an_order_no_sibling_can_take_is_answered_as_before(
         registry.leave(ordered.redis, HIVE, "pod-1", registry.Drain("pod-1", "the hive is stopping"))
     else:
         monkeypatch.setenv(pod_identity.SETTING, "false")
-    ordered.orders.send(HIVE, ordered.order)
+    start = place(ordered)
 
-    ordered.consumer.poll()
+    claims(ordered, hub)
 
-    assert ordered.orders.ack(ordered.order).status == "live"
+    assert ordered.orders.ack(start).status == "live"
 
 
 @pytest.mark.feature("hive-pod-parts")
-def test_an_order_past_its_answer_margin_is_answered_by_the_pod_that_reads_it(ordered: SimpleNamespace) -> None:
-    late = replace(ordered.order, expires_at=1)
-    ordered.orders.send(HIVE, late)
+def test_an_order_past_its_answer_margin_is_answered_by_the_pod_that_reads_it(
+    ordered: SimpleNamespace, hub: Any
+) -> None:
+    late = place(ordered, expires_at=ordered.hive.now + ACK_MARGIN_MS // 2)
 
-    ordered.consumer.poll()
+    claims(ordered, hub)
 
     assert Orders(ordered.redis).ack(late) == Ack("failed", {}, "expired")
 
