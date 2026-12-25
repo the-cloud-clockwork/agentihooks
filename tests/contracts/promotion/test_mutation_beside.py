@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import subprocess
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,7 @@ ANNOUNCED = "4f007b194dde555091e7eed8a7de7b35c134736b"
 SKIPPABLE = {"unit-lost", "unit-rerun", "unit-selected", "sonar-prepare", "helm-kind", "launch-hotfix"}
 
 
+@cache
 def workflow() -> dict[str, Any]:
     return yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
 
