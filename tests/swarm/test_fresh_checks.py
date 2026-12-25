@@ -2039,3 +2039,17 @@ def test_the_pod_terminal_check_fails_once_a_pod_is_missed_or_another_hive_is_re
         monkeypatch.setattr(machine, "terminal_hive", lambda label, own: machine.pod_hive(label) or label)
     assert hive_pod_terminals.probe() is not bool(fault)
     assert fresh_proof._observe("hive-pod-terminals")
+
+
+@pytest.mark.feature("hive-compare-required-refusal")
+@pytest.mark.parametrize("fault", ["", "message lost", "error escapes"])
+def test_the_compare_refusal_check_fails_once_the_one_line_is_lost(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    from scripts.feature_checks import hive_compare_refusal
+    from scripts.hive import cli, scope
+
+    if fault == "message lost":
+        monkeypatch.setattr(cli, "_compare", lambda base, required, sections: 1)
+    elif fault == "error escapes":
+        monkeypatch.setattr(cli, "_compare", lambda base, required, sections: len(scope.members(cli.redis_client())))
+    assert hive_compare_refusal.probe() is not bool(fault)
+    assert fresh_proof._observe("hive-compare-refusal")
