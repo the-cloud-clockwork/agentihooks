@@ -1272,7 +1272,7 @@ def child_environ(environ: Mapping[str, str] = os.environ) -> dict[str, str]:
 
 def redis_client(environ: Any = None) -> Any:
     """The client of the swarm's keys, which answered once; refused in a process whose keys may still be in a Redis."""
-    import hooks.config  # noqa: F401  loads the agentihooks env files into os.environ
+    import hooks.config  # noqa: F401  loads ~/.agentihooks/*.env, where REDIS_URL lives
 
     environ = os.environ if environ is None else environ
     _adopt_saved_member(environ)

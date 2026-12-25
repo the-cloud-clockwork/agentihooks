@@ -336,8 +336,6 @@ def _isolate_real_user_paths(
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(fake_home / ".agentibrain"))
     for _adopted in ("KB_ROUTER_TOKEN", "BRAIN_URL", "BRAIN_HTTP_TOKEN"):
         monkeypatch.delenv(_adopted, raising=False)
-    # Every PreToolUse delivers the running session's inbox from the swarm's store.
-    # A named Redis with no store chosen is refused at once, so no test waits for a server or reaches one.
     monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"unix://{tmp_path / 'no-swarm-redis.sock'}")
     # The workbench Redis on the default port holds live swarms and inboxes, and the shell's
     # REDIS_URL names a remote one; a test that reaches either can wipe real state.

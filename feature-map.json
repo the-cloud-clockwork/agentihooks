@@ -19145,6 +19145,11 @@
       "id": "redis-command-map-caller-argument-typing",
       "reason": "The map listed the Redis commands each part of the swarm sends, for the user rights of a Redis the chart no longer takes; nothing ran it any more.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
+      "id": "records-live-processes",
+      "reason": "It listed the processes that stood in the way of the move of the keys out of Redis; the move command left with release 2.17.1581.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
     }
   ]
 }

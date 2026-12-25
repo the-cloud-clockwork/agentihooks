@@ -112,11 +112,11 @@ Three modules that first stood here as unused measuring code stay, each in the g
 | Workflow tasks | Advances a task that names a workflow | 3 | 202 | `scripts/tick/adapters/host.py`, `scripts/tick/steps/__init__.py` | The `workflow runner` step ran 69 times at 0.006 seconds, with no workflow task seen | unknown |
 | Unread key audit | Lists the swarm's keys no code reads | 1 | 180 | `scripts/cli_delegates.py` | None seen: `unread-keys` is a command a person runs | unknown |
 | Record moves called from live code | One time moves that a live module, check or workflow still imports | 5 | 642 | `scripts/events/nats.py`, `.github/workflows/writer-lock.yml`, `scripts/doctor/cli.py` and 5 more | None seen: each runs only when it meets old records | unknown |
-| Move commands run by hand | One time moves of records that a person starts | 7 | 1137 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The move of the swarm's keys to NATS needs `records_move` and `live_processes`, and the plan guard allows `storage_migration/shared` as a command | unknown |
+| Move commands run by hand | One time moves of records that a person starts | 5 | 636 | `hooks/context/plan_read_guard.py` | None seen: no code calls them. The plan guard allows `storage_migration/shared` as a command | unknown |
 | Coordination gates | Refuses a coordination failure at the call that would commit it | 31 | 5833 | `scripts/swarm/cli.py`, `scripts/swarm/status.py`, `hooks/hook_manager.py` and 104 more | On 23 December the first read, recon, build and claim stop gates each refused a call of this page's author; `quiet.quiet_pass` 85 runs | works |
 | Agent inbox | Durable messages between sessions, seats and the operator | 21 | 6179 | `scripts/swarm/cli.py`, `hooks/context/inbox_delivery.py`, `profiles/package/classifiers/trace-plan.corpus.yaml` and 137 more | Tick report: `exits.sweep` 87 runs, `wake.maintenance` 67, `InboxStore.send` 24. Prometheus, 7 days: 10637 deliveries to `hub-inbox-wake` | works |
 | Master inbox pool | Shares front door mail between two or more live masters | 2 | 372 | `scripts/inbox/store.py`, `scripts/inbox/wake.py` | None seen: one master seat was live on 23 December, and the pool deals only with two | unknown |
-| Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/inbox/records_move.py`, `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
+| Swarm keys as NATS records | Answers the swarm's Redis commands from records in a NATS bucket | 12 | 3055 | `scripts/swarm/store.py`, `scripts/ci_lab/queue_steps.py` and 23 more | Prometheus, 7 days: 1.7 million writes to the `swarm-records` bucket; `StoreClient` 512 commands in the tick report | works |
 | Events bus | Streams, state buckets and scopes the hub, hives and inbox talk over | 29 | 4658 | `scripts/hive/nats_grant.py`, `scripts/events/migrate_state.py`, `scripts/events/nats_migration.py` and 105 more | Prometheus, 7 days: 99949 messages on the swarm's event stream. Seen failure: its dead letter stream took 703 messages | works |
 | Hub service | Runs the reactors, their leases, timers and the reconciler | 11 | 1490 | `scripts/hub/hive_loss.py`, `scripts/hub/launch_checks.py`, `scripts/hub/lifecycle.py` and 14 more | Prometheus, 7 days: 239 hub pods, 156102 deliveries to `hub-timers`, 768 writes to the reconciler bucket | works |
 | Hub admission and lifecycle | Admits hive launches, watches claims and ends agents of a lost hive | 10 | 1782 | `scripts/hub/registry.py`, `scripts/hub/reconciler.py`, `scripts/hub/runner.py` and 2 more | Prometheus, 7 days: `hub-claim-lives` 360 deliveries, `hub-lifecycle` 229, `hub-hive-loss` 360 | works |
@@ -352,7 +352,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Move commands run by hand
 
 - `scripts/events`: `migrate_ready`, `migrate_state`
-- `scripts/inbox`: `closed_life`, `live_processes`, `records_move`, `redis_acl`, `write_stop`
+- `scripts/inbox`: `closed_life`
 - `scripts/swarm`: `records_migration`
 - `scripts/swarm_ledger/storage_migration`: `shared`
 
