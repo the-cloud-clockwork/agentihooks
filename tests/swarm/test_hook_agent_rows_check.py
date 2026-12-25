@@ -48,7 +48,6 @@ def test_the_check_fails_once_a_hook_reads_the_whole_list(module: Any, name: str
 
 
 @pytest.mark.feature("hooks-read-own-agent-rows")
-@pytest.mark.parametrize("silent", ["_after_a_tool", "_before_a_tool", "_stopped"])
-def test_the_check_fails_once_a_hook_finds_no_row(silent: str) -> None:
-    with patch.object(hook_agent_rows, silent, return_value=None):
+def test_the_check_fails_once_the_hooks_find_no_row() -> None:
+    with patch.object(vars(hook_agent_rows)["_Swarm"], "agents_named", return_value=[]):
         assert hook_agent_rows.by_name() is False

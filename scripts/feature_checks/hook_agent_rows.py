@@ -4,7 +4,7 @@ over a swarm of two agents held in memory that notes each read of the whole list
 import os
 from collections.abc import Iterable
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, Mock, patch
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ def by_name() -> bool:
     worker = AgentRecord(WORKER, "eng", "task", hive=HIVE, harness="claude", state="finished")
     master = AgentRecord(MASTER, "master", "master", seat=SEAT, harness="claude", account=ACCOUNT)
     swarm = _Swarm(worker, master)
-    answers = [_after_a_tool(swarm) == worker, _before_a_tool(swarm) == {ACCOUNT}, _stopped(swarm) == worker]
+    answers = [_after_a_tool(swarm) == worker, _before_a_tool(swarm) == frozenset({ACCOUNT}), _stopped(swarm) == worker]
     return all(answers) and swarm.whole == 0
 
 
@@ -62,14 +62,14 @@ def _after_a_tool(swarm: _Swarm) -> object:
         patch.object(join_report, "read", return_value={"session_id": SESSION}),
         patch.object(join_report, "retry_ledger", retried),
     ):
-        hive_join.run({"session_id": SESSION}, "tool")
+        cast(Any, hive_join).run({"session_id": SESSION}, "tool")
     return retried.call_args.args[1] if retried.called else None
 
 
 def _before_a_tool(swarm: _Swarm) -> frozenset[str]:
     """The accounts the hook before a tool closes to workers."""
     from scripts.inbox.seats import Occupancy
-    from scripts.routing import reservation
+    from scripts.routing import master_account, reservation
     from scripts.swarm import store as stores
     from scripts.swarm_v2 import masters
 
@@ -84,20 +84,20 @@ def _before_a_tool(swarm: _Swarm) -> frozenset[str]:
         patch.object(stores, "connect", return_value=swarm),
         patch.object(masters, "SeatRegistry", return_value=registry),
         patch.object(masters, "held", held),
+        patch.object(master_account, "load_logins", return_value=()),
     ):
         gate = reservation.slot_gate("claude", {})
     return gate.accounts if gate.answered else frozenset()
 
 
-def _stopped(swarm: _Swarm) -> object:
+def _stopped(swarm: Any) -> object:
     """The agent the stop check blocks, None unless it also sees that agent parked and with no handoff of its task."""
     from scripts.gates import claim_stop
     from scripts.gates.base import Who
     from scripts.swarm import cli
 
-    who, store, blocked = Who(WORKER, SLUG, "eng", "another"), swarm, Mock()
-    seen: Any = claim_stop
+    who, blocked = Who(WORKER, SLUG, "eng", "another"), Mock()
     with patch.object(cli, "block_agent", blocked):
-        seen.block_task(store, None, who, "why")
-        told = seen.parked_by(store, who, {"parked_on": "t"}) and not seen.accepted_handoff(store, who)
+        claim_stop.block_task(swarm, None, who, "why")
+    told = claim_stop.parked_by(swarm, who, {"parked_on": "t"}) and not claim_stop.accepted_handoff(swarm, who)
     return blocked.call_args.args[2] if told else None

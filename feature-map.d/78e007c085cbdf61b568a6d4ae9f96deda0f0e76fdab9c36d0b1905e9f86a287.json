@@ -13,6 +13,6 @@
     "tests/swarm/test_hook_agent_reads.py::test_a_swarm_kept_in_one_document_has_it_read_once_for_all_the_names",
     "tests/swarm/test_hook_agent_reads.py::test_the_rows_of_the_seat_holders_name_the_live_masters_the_whole_list_names",
     "tests/swarm/test_hook_agent_rows_check.py::test_the_check_fails_once_a_hook_reads_the_whole_list",
-    "tests/swarm/test_hook_agent_rows_check.py::test_the_check_fails_once_a_hook_finds_no_row"
+    "tests/swarm/test_hook_agent_rows_check.py::test_the_check_fails_once_the_hooks_find_no_row"
   ]
 }
