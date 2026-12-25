@@ -3526,7 +3526,8 @@ agentihooks-hive` on a workstation or VM, or roll the hive pods on Kubernetes.
 
 ```bash
 # The hive, execution_id and generation of the agent, which name its resume orders
-agentihooks swarm-key 'agentihooks:swarm:<slug>:agents' '<agent>'
+agentihooks swarm-key 'agentihooks:swarm:{<slug>}:fence:executions' \
+  | jq -c '.[].v | select(.name == "<agent>") | {hive, execution_id, generation}'
 
 # One order's receipt, attempt 1 to 3: sent, runs and, once answered, ack
 agentihooks swarm-key 'agentihooks:hive:<hive>:command:resume:<execution>:<generation>:<attempt>'
