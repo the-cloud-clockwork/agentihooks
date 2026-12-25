@@ -8,10 +8,10 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts import ci_test_plan
 from tests import coverage_stability, refresh_durations
+from tests.helpers.workflow_yaml import load_yaml
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,7 +43,7 @@ NO_TOKEN = "none"
 
 
 def _workflow(name: str) -> dict:
-    return yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+    return load_yaml(ROOT / ".github/workflows" / name)
 
 
 def _jobs() -> dict:
@@ -69,7 +69,7 @@ def _all_steps():
             action = step.get("uses", "").replace("./.workflow-revision/", "./", 1)
             if action.startswith("./.github/actions/"):
                 folder = ROOT / action
-                for inner in yaml.safe_load((folder / "action.yml").read_text())["runs"]["steps"]:
+                for inner in load_yaml(folder / "action.yml")["runs"]["steps"]:
                     yield f"{name}/{folder.name}", inner, folder
             yield name, step, ROOT
 
@@ -157,6 +157,12 @@ class _Probes:
         self.paths: dict[Path, Path] = {}
         self.scripts: dict[Path, bool] = {}
         self.names: dict[tuple[str, Path], Path | None] = {}
+        self.files: dict[str, bool] = {}
+
+    def may_name_a_file(self, token: str) -> bool:
+        if token not in self.files:
+            self.files[token] = ".." in token.split("/") or os.path.isfile(os.path.join(ROOT, token))
+        return self.files[token]
 
     def resolve(self, path: Path) -> Path:
         if path not in self.paths:
@@ -184,7 +190,7 @@ def _called(text: str, here: Path, probes: _Probes | None = None) -> Iterator[Pa
         candidates = (base.with_suffix(".py"), base / "__main__.py")
         yield from (probes.resolve(path) for path in candidates if probes.script(path))
     for token in re.findall(r"[\w./-]+", text):
-        if (path := probes.named(token, here)) is not None:
+        if probes.may_name_a_file(token) and (path := probes.named(token, here)) is not None:
             yield path
 
 
@@ -468,7 +474,8 @@ def test_the_reuse_factory_exemption_contains_only_command_replacements():
 
 def test_the_budget_reader_runs_only_on_the_app_token():
     reader = ROOT / "scripts/ci_budget/jobs.py"
-    steps = [step for _, step, here in _all_steps() if reader in _called(step.get("run", ""), here)]
+    probes = _Probes()
+    steps = [step for _, step, here in _all_steps() if reader in _called(step.get("run", ""), here, probes)]
     assert steps
     assert all(step.get("env", {}).get("GH_TOKEN") == APP_TOKEN and not _holds_token(step) for step in steps)
 
