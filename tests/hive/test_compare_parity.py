@@ -1,5 +1,6 @@
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -391,7 +392,7 @@ SWARM_ACCESS_CLIENT_SECRET SWARM_URL
 """.split()
 
 
-def dotenv(names: list[str]) -> dict[str, str]:
+def dotenv(names: Sequence[str]) -> dict[str, str]:
     return {".env": "".join(f"{name}=fixture\n" for name in names)}
 
 
