@@ -36,7 +36,7 @@ PROBE_CHECKS = {
     "split",
 }
 SHARD_CHECKS = PROBE_CHECKS | {"unit", "helm-kind", "worker-image", "swarm-image"}
-LATE = {"sonar", "sonar-after-unit", "dep-manifest", "stage-budget", "queue-fail-fast", "launch-hotfix"}
+LATE = {"sonar", "sonar-after-unit", "dep-manifest", "stage-budget", "queue-fail-fast"}
 LONG = {"type-gate-tree", "tick-scale", "shard-check", "coverage-ratchet", "hierarchy-cpu"}
 SAVE = "Save the test stats of a gate whose shards were skipped"
 

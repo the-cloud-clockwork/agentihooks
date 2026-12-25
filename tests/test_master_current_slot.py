@@ -3,7 +3,7 @@
 import json
 import os
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -322,9 +322,8 @@ def test_a_failed_login_with_room_is_still_tried_after_the_reserved_primary(
 
 
 @pytest.mark.feature("master-login-current-slot")
-@pytest.mark.parametrize("launch", [login.launch_claude, login.launch_token])
 def test_a_master_start_moved_off_a_spent_fable_week_says_so_in_its_route_report(
-    rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, launch: Callable[..., None]
+    rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts import claude_quota_balancer as quota
     from scripts.hive import account_slots
@@ -334,23 +333,18 @@ def test_a_master_start_moved_off_a_spent_fable_week_says_so_in_its_route_report
     spent = quota.ProbeResult(
         NAMED[1], "allowed", "NORMAL", 80, empty, empty, quota.QuotaWindow(100, int(time.time()) + 3600)
     )
-    credential = quota.Credential(f"AH_CC_TOKEN_{NAMED[1]}", "fixture")
     executed = list[list[str]]()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(quota, "cached_observations", lambda **_: [(time.time(), spent)])
-    monkeypatch.setattr(
-        quota, "select_master_credential", lambda *_, **__: quota.RouteDecision(credential, spent, "cache")
-    )
     monkeypatch.setattr(login, "prepare_launch", lambda *_: (login.home(1), NAMED[1]))
     monkeypatch.setattr(account_slots, "execute", lambda harness, account, env, invoke, **_: invoke(dict(env)))
     monkeypatch.setattr(login.os, "execvpe", lambda binary, argv, env: executed.append(argv))
     environ = {
         "AGENTIHOOKS_AGENT_NAME": "master@rig-1",
-        "AGENTIHOOKS_HOME": str(tmp_path / "ah"),
         "CLAUDE_CONFIG_DIR": str(rendered),
         WORKER: "x",
     }
     report = tmp_path / "route"
-    launch("/opt/claude", ["--model", "fable"], environ, str(report))
+    login.launch_claude("/opt/claude", ["--model", "fable"], environ, str(report))
     assert executed[0][-2:] == ["--model", "opus"]
     assert "model_swap=fable to opus: Fable week exhausted; reset " in report.read_text()

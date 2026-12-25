@@ -29,7 +29,6 @@ PRODUCERS = {
     "mutation-replay.yml/plan": ("shards",),
     "proofs.yml/tests-plan": ("matrix", "paths"),
     "test.yml/reuse": ("reused", "run", "attempt", "grader"),
-    "test.yml/launch-hotfix": ("promote",),
     "test.yml/kind-due": ("due",),
     "test.yml/lab-authority": ("authoritative",),
     "test.yml/lab-verdict": (
@@ -505,8 +504,8 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         "execute_queue_check",
         *("execute_" + carrier for carrier in _api().CARRIERS),
     ]
-    names = {name for outputs in PRODUCERS.values() for name in outputs}
-    assert len(PRODUCERS) == 18
+    names = {name for outputs in PRODUCERS.values() for name in outputs} | {"promote"}
+    assert len(PRODUCERS) == 17
     assert names == set(_api().OUTPUTS)
     for name in names:
         chain = " || ".join(f"jobs.{job}.outputs.{name}" for job in jobs)

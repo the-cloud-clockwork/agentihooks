@@ -13,7 +13,7 @@ out.
 
 | Mark | Meaning |
 |---|---|
-| works | Seen live: a refusal, a delivered text or state the module wrote |
+| works | Seen live: a refusal, a delivered text or state the module wrote; for a condition also a refusal of its case when it was played |
 | fails | Seen live doing the wrong thing |
 | unknown | Not seen live; the row names what would prove it |
 
@@ -132,40 +132,41 @@ The scripts live in `profiles/package/conditions`, `.agentihooks/conditions` and
 each role's `.claude/conditions`. One name can stand in several roles. Only a
 master session may change a condition.
 
-The front door master ruled on 24 December 2026 that a condition nobody can show
-refusing something goes once a release carries the new comment gate:
-`no_serena_writes`, `no_dev_pull_request`, `quiet_claim`, `ui_slop`, `bias`,
-`blind` and `relevance` here, and `no_page_overwrite`, `review_keyword_guard`
-and `review_resolve_guard` in the bundle. `ad_spend_cap` stays because it guards
-real money. `first_read_reset`, `own_tab_mark` and the bundle's `prompt_guard`
-stay because they serve a condition that works.
+A condition stays only with a refusal on record. On 25 December 2026 the case of
+each condition with none was played on a swarm hive. The call went to the
+installed hook command in a throwaway home, and for the judge conditions to the
+check that `agentihooks judge` calls; nothing a call named ran. Each refused,
+stripped or withheld its case and let a harmless call through, `quiet_claim` only
+with the swarm set to deny. None was deleted.
+The cases and their output are in
+[the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16704).
 
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
-| `bias` | Sends back a judge case that argues for an outcome | None seen. Proof: one judge case sent back | unknown |
-| `blind` | Strips author cues from a judge case | None seen. Proof: one stripped cue in a judge case | unknown |
+| `bias` | Sends back a judge case that argues for an outcome, up to its round limit | Played on 25 December: a case that called its own outcome obviously right was sent back | works |
+| `blind` | Strips author cues from a judge case | Played on 25 December: agent name, model and attempt number were stripped from an evidence item | works |
 | `build_gate` | Refuses an edit or commit before a traced plan and outside its areas | 222 live refusals, last on 24 December | works |
 | `claim_stop` | Refuses the stop of a seat that holds an open task | 421 live refusals, last on 24 December | works |
 | `expert_stop` | Refuses the stop of a running expert lineage | 2 live refusals, last on 11 December | works |
 | `first_read` | Refuses every tool until the seat brief is read | 1039 live refusals, last on 24 December | works |
 | `first_read_mark` | Records that the seat brief was read, which opens `first_read` | A seat was refused before the read and let through after it, 24 December | works |
-| `first_read_reset` | Closes `first_read` again at a new start | None seen. Proof: a second refusal after a compaction | unknown |
+| `first_read_reset` | Closes `first_read` again at a new start | Played on 25 December: `first_read` let a call through, and refused the same call after a compaction | works |
 | `identity_pin` | Refuses a command under another agent's name | 5 live refusals, last on 23 December | works |
 | `intent_gate` | Refuses a pull request that does not fit its task | 11 live refusals, last on 23 December | works |
 | `ledger_ui` | Sends back ledger page text that explains instead of stating | 3 live refusals, last on 1 December | works |
 | `no_code_edits` | Refuses edit tools of the read only roles | 1 live refusal on the workstation, in a master session on 2 December | works |
-| `no_dev_pull_request` | Refuses a master's pull request into dev | None seen. Proof: one refused pull request in a master transcript | unknown |
-| `no_serena_writes` | Refuses Serena writes of the read only roles | None seen. Proof: one refused Serena write in such a transcript | unknown |
+| `no_dev_pull_request` | Refuses a master's pull request into dev | Played on 25 December: refused `gh pr create` into dev from a slave seat, and let one into main through | works |
+| `no_serena_writes` | Refuses Serena writes of the read only roles | Played on 25 December: refused a symbol replacement in each of its five roles, and let a symbol search through | works |
 | `no_shell_writes` | Refuses shell writes of the `qa` and `reviewer` roles | 212 live refusals, last on 14 December | works |
 | `one_push` | Refuses a push that cancels running checks | 73 live refusals, last on 13 December | works |
 | `order_limit` | Refuses a new builder while a timed order or a held task has nobody on it | 1 live refusal on the workstation, on 23 December | works |
 | `prompt_guard` | Refuses a command that would stop on a prompt nobody answers | 117 live refusals, last on 24 December | works |
 | `push_stop` | Refuses the stop after a push with no recorded progress | 469 live refusals, last on 24 December | works |
-| `quiet_claim` | Records a tool call of a claim marked quiet; refuses it when the swarm sets `quiet-gate=deny` | None seen: before 25 December the flag never reached the hives. Proof: one recorded call of a quiet claim on a hive | unknown |
-| `relevance` | Strips evidence that does not bear on the case | None seen. Proof: one stripped item in a judge case | unknown |
+| `quiet_claim` | Records a tool call of a claim marked quiet; refuses it when the swarm sets `quiet-gate=deny` | Played on 25 December: refused a call of a quiet claim with the swarm set to deny. On log only, the setting of that day, it wrote one row and let the call through | works |
+| `relevance` | Strips evidence that does not bear on the case | Played on 25 December: an evidence item about a canteen was dropped from a case about retries | works |
 | `rerun_budget` | Refuses CI reruns past the budget | 1 live refusal, last on 7 December, and 1 on the workstation, on 14 December | works |
 | `subagent_budget` | Refuses sub-agents past the task's budget | 73 live refusals, last on 24 December | works |
-| `ui_slop` | Sends back page code with stock generated patterns | None seen. Proof: one page edit sent back | unknown |
+| `ui_slop` | Sends back page code with stock generated patterns | Played on 25 December: sent back a page line that explained a number, and let one that states a value through | works |
 | `watch_budget` | Refuses repeated watch calls with no action between them | 8 live refusals, last on 7 December | works |
 
 ## Bundle conditions
@@ -174,14 +175,16 @@ These scripts live in the operator's bundle repository.
 
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
-| `ad_spend_cap` | Refuses ad spending past the cap | None seen. Proof: one refusal in a transcript | unknown |
+| `ad_spend_cap` | Withholds a campaign page that shows ad spending past the cap | Played on 25 December: withheld a page with a budget of 5,000 euros, and let one with 50 through | works |
+| `blank_tab_collect` | Records the tabs a browser result shows and names those left blank, which `blank_tab_guard` reads | Played on 25 December: named the blank tab of a list | works |
+| `blank_tab_guard` | Refuses a window resize, a blank tab, and browser work while a blank tab is open | Played on 25 December: refused a resize, and a snapshot while a blank tab was open | works |
 | `github_rules_guard` | Refuses edits of rulesets and branch protection | 3 live refusals, last on 23 December | works |
-| `no_page_overwrite` | Refuses overwriting a published page | None seen. Proof: one refusal in a transcript | unknown |
+| `no_page_overwrite` | Refuses overwriting a published page | Played on 25 December: refused a render into an existing folder, and let one into a new folder through | works |
 | `own_tab_first` | Refuses browser work in the operator's own tab | 2 live refusals, last on 7 December, and 2 on the workstation, last on 23 December | works |
-| `own_tab_mark` | Marks the tab a session opened, so `own_tab_first` lets it work there | None seen. Proof: a browser call let through after the session opened its own tab | unknown |
-| `prompt_guard` | Adds the bundle's folders to the package guard of the same name | Same name as the package guard, so a refusal does not say which one spoke. Proof: one refusal on a bundle folder | unknown |
-| `review_keyword_guard` | Refuses review comments with the reserved words | None seen. Proof: one refusal in a transcript | unknown |
-| `review_resolve_guard` | Refuses resolving a review thread | None seen. Proof: one refusal in a transcript | unknown |
+| `own_tab_mark` | Marks the tab a session opened, so `own_tab_first` lets it work there | Played on 25 December: `own_tab_first` refused a browser call, and let it through after the session opened its own tab | works |
+| `prompt_guard` | Adds the bundle's folders to the package guard of the same name | Played on 25 December: under the profile `anton`, where only this copy is loaded, it refused a forced removal of a variable path | works |
+| `review_keyword_guard` | Refuses review comments with the reserved words | Played on 25 December: refused a pull request comment with the keyword, and let one without it through | works |
+| `review_resolve_guard` | Refuses resolving a review thread | Played on 25 December: refused the GraphQL call that resolves a thread, and let a read query through | works |
 | `root_search_guard` | Refuses recursive searches outside the home folder | 82 live refusals, last on 24 December | works |
 
 ## Deleted

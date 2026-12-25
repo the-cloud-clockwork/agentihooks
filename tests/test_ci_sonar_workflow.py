@@ -15,12 +15,8 @@ def _workflow():
     return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
 
 
-def test_sonar_remains_required_during_promotion_trigger_rollout() -> None:
+def test_sonar_remains_required_by_the_gate() -> None:
     workflow = _workflow()
-    event = workflow[True]["pull_request"]
-    assert set(event["branches"]) in ({"dev", "main"}, {"dev"})
-    assert "paths" not in event
-    assert "paths-ignore" not in event
     jobs = workflow["jobs"]
     assert "sonar" in jobs["gate-required"]["needs"]
     sonar = jobs["sonar"]

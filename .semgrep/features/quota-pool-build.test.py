@@ -132,3 +132,53 @@ def _account_cap_on_the_week(week):
 
     # ok: week-only-worker-caps
     return session_bands.week_cap(week)
+
+
+def _margin_from_both_windows(status, five_hour, seven_day):
+    # ruleid: week-only-worker-caps
+    return _state(status, five_hour, seven_day)
+
+
+def _snapshot_margin_from_both_windows(five, week):
+    # ruleid: week-only-worker-caps
+    return balancer._state("allowed", five, week)
+
+
+def _margin_from_the_week(status, seven_day, fable):
+    # ok: week-only-worker-caps
+    return _state(status, seven_day, fable)
+
+
+def _snapshot_margin_from_the_week(week):
+    # ok: week-only-worker-caps
+    return balancer._state("allowed", week)
+
+
+def rank_results(results, include_fable=False):
+    # ruleid: week-only-worker-caps
+    return sorted(results, key=lambda result: (-_metric(result.margin), -_metric(result.five_hour.remaining)))
+
+
+def _master_pick_on_five_hours(results):
+    # ruleid: week-only-worker-caps
+    return max(results, key=lambda result: result.five_hour.remaining)
+
+
+def _master_pick_on_the_week(results):
+    # ok: week-only-worker-caps
+    return max(results, key=lambda result: result.seven_day.remaining)
+
+
+def _shown_five_hour_window(result):
+    # ok: week-only-worker-caps
+    return _percent(result.five_hour.remaining)
+
+
+def _ordered(rows):
+    # ruleid: week-only-worker-caps
+    return sorted(rows, key=lambda row: -(row.five_hour_left or 0))
+
+
+def _ordered_on_the_week(rows):
+    # ok: week-only-worker-caps
+    return sorted(rows, key=lambda row: -(row.routing_left or 0))

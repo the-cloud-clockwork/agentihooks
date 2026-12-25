@@ -76,7 +76,7 @@ def test_account_metadata_slug_selects_exact_environment_suffix():
 
 
 def test_ranks_by_the_tightest_quota_window():
-    high = balancer.parse_probe("HIGH", _stream(0.20, 0.30), 100)
+    high = balancer.parse_probe("HIGH", _stream(0.99, 0.30), 100)
     reduce = balancer.parse_probe("REDUCE", _stream(0.10, 0.70), 100)
     drain = balancer.parse_probe("DRAIN", _stream(0.05, 0.96), 100)
 
@@ -92,7 +92,7 @@ def test_ranks_by_the_tightest_quota_window():
 
 
 def test_fable_mode_includes_separate_quota_in_margin_and_table():
-    result = balancer.parse_probe("FABLE", _stream(0.20, 0.30, 0.85), 100, include_fable=True)
+    result = balancer.parse_probe("FABLE", _stream(0.99, 0.30, 0.85), 100, include_fable=True)
 
     assert result.fable.remaining == 15.0
     assert result.margin == 15.0
@@ -174,7 +174,7 @@ def test_probes_run_concurrently_with_three_workers(monkeypatch):
 
 
 def test_table_orders_margin_and_shows_resets():
-    high = balancer.parse_probe("HIGH", _stream(0.20, 0.30), 100)
+    high = balancer.parse_probe("HIGH", _stream(0.99, 0.30), 100)
     drain = balancer.parse_probe("DRAIN", _stream(0.05, 0.96), 200)
 
     table = balancer.render_table([drain, high], now=1000)

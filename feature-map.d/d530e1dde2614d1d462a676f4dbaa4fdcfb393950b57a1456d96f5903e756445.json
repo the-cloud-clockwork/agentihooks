@@ -2,10 +2,11 @@
   "id": "wiring-refuses-a-dev-pull-request-workflow",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier",
-  "behaviour": "The wiring check asks the workflow that holds Gate Required to run on the merge queue and lets it leave pull requests. It is red on any workflow that starts on a pull request into dev, by its branch filter as GitHub reads it, except the Tests, Ledger equivalence and Gate Protected workflows by file name. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, stay green.",
+  "behaviour": "The wiring check asks the workflow that holds Gate Required to run on the merge queue and lets it leave pull requests. It is red on any workflow that starts on a pull request into dev, by its branch filter as GitHub reads it, except the Ledger equivalence and Gate Protected workflows by file name; the Tests workflow may not take that trigger back. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, stay green.",
   "seam": "scripts.ci_wiring.main and check",
   "tests": [
     "tests/test_ci_wiring.py::test_the_gate_must_run_on_the_merge_queue_and_may_leave_pull_requests",
-    "tests/test_ci_wiring.py::test_a_workflow_that_starts_on_a_pull_request_into_dev_is_red"
+    "tests/test_ci_wiring.py::test_a_workflow_that_starts_on_a_pull_request_into_dev_is_red",
+    "tests/test_ci_wiring.py::test_the_tests_workflow_may_not_start_on_a_pull_request_into_dev_again"
   ]
 }

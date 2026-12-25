@@ -34,7 +34,7 @@ class CodexQuota:
         if not windows:
             return "UNKNOWN"
         worst = max(windows, key=lambda w: cast(float, w.used))
-        return _state("allowed", worst, worst)[0]
+        return _state("allowed", worst)[0]
 
     @property
     def highest_used(self) -> float | None:
