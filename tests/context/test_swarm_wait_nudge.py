@@ -608,7 +608,9 @@ def test_a_pass_over_several_runs_and_other_for_loops_leave_no_row(gate_log: Any
 
 
 @pytest.mark.feature("counted-check-loop-logged")
-@pytest.mark.parametrize(("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")])
+@pytest.mark.parametrize(
+    ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
+)
 def test_a_counted_loop_of_the_master_or_outside_the_swarm_leaves_no_row(
     gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str
 ) -> None:
