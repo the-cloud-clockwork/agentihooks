@@ -2439,15 +2439,6 @@ older than 15 seconds or nobody at that subject, the first hub answers the claim
 seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
 December the one with the loops was late 13 of 13 times, the other 1 of 7.
 
-The machine counts too: that day hubs without loops were late 1 of 8 times on the calm machine and 4 of 14 on the busy
-one. So the loops run on the busier machine (`scripts/hub/loop_home.py`). Every five seconds a hub reads how much of the
-last five minutes a task of its machine waited for a processor (`/proc/pressure/cpu`). The record `loops` in
-`hub-leases` names one hub and its figure; a hub whose machine is busier by 0.15 or more takes it over. The other hub
-then leaves each loop between two rounds, with a `lease left by <pod> to <pod>` line, and does not ask for its lease for
-15 seconds. It is only a preference: once the record is 15 seconds old, or the loop was not taken, the hub asks for
-the lease as always, and leaves a loop again only after ten minutes. Two machines alike, or a figure that cannot be
-read, move nothing. A `hub: the loads of the machines are not compared` line means the comparison failed.
-
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way

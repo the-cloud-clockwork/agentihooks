@@ -57,7 +57,7 @@ Every swarm runs the `events` engine, the only value its `engine` setting takes;
 
 `agentihooks hub run` creates the hive buckets, then runs every reactor. Each reactor has a durable consumer named
 `hub-<name>`. Singleton reactors hold a lease in `hub-leases`, so with two replicas only one replica runs each of
-them. The hub that holds none keeps the lease `claims` and answers the claims of both. The reactors move to the hub on the clearly busier machine. Every reactor takes up to 50 deliveries of an event, waiting 1, 5, 15, 60 and then 300 seconds between attempts.
+them. The hub that holds none keeps the lease `claims` and answers the claims of both. Every reactor takes up to 50 deliveries of an event, waiting 1, 5, 15, 60 and then 300 seconds between attempts.
 
 Every reactor runs on a loop of its own, so a reactor at work never holds back another. A hub without
 a lease tries it every five seconds. A stopping hub gives each lease back when that reactor's loop ends; a reactor still
