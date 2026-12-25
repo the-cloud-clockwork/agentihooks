@@ -1,0 +1,10 @@
+{
+  "id": "hives-table-lists-agents-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "One read of the hives table lists the agents of each swarm once and gives the same rows; the next read lists them afresh.",
+  "seam": "scripts.swarm_ledger.api.hives.view",
+  "tests": [
+    "tests/swarm_ledger/test_hives_api.py::test_one_read_of_the_hives_table_lists_each_swarms_agents_once"
+  ]
+}
