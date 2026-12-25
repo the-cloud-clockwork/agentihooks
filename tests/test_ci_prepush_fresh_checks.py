@@ -13,6 +13,7 @@ import pytest
 
 from scripts import ci_prepush
 from scripts.ci_budget import rate_limit
+from scripts.ci_prepush import fresh_checks_proof
 from scripts.swarm import merge_queue
 from tests.test_ci_prepush import GITHUB, _commit, _git, _Runner, repo
 
@@ -160,6 +161,26 @@ def test_a_green_run_of_an_older_change_is_stale(
 
     assert said.startswith(f"::warning::stale run {RUNS}/3")
     assert COMMAND in said
+
+
+@pytest.mark.feature("prepush-fresh-checks-proof")
+def test_the_change_is_compared_without_git_patch_id_and_an_indent_alone_makes_another(
+    push: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, words = subprocess.run, set[str]()
+
+    def seen(command: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        words.update(command)
+        return run(command, **options)
+
+    monkeypatch.setattr(subprocess, "run", seen)
+    before = fresh_checks_proof.change(push, "base", "HEAD")
+    _commit(push, {REGISTER: REGISTERED.replace("]", "        3,\n]")}, "indent")
+
+    assert before
+    assert fresh_checks_proof.change(push, "base", "HEAD") not in ("", before)
+    assert fresh_checks_proof.change(push, "base", "0" * 40) == ""
+    assert "patch-id" not in words
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")

@@ -4,6 +4,7 @@ The run counts when it is of the landing's branch, ran the whole test file and h
 makes. The change is compared, not the files: a rebase on a dev that registered another check keeps the proof."""
 
 import argparse
+import hashlib
 import io
 import json
 import subprocess
@@ -42,15 +43,13 @@ def command(branch: str) -> str:
 
 
 def change(root: Path, base: str, commit: str) -> str:
-    """Return the id of the change commit makes to the checks since it left base, whatever lines moved around it, or
+    """Return the hash of the change commit makes to the checks since it left base, whatever lines moved around it, or
     nothing when this clone does not hold the commit or it changes none."""
-    git = ["git", "-C", str(root)]
     options = ["--no-ext-diff", "--no-color", "--no-renames", "--unified=0"]
-    diff = subprocess.run([*git, "diff", *options, f"{base}...{commit}", "--", *CHECKS], capture_output=True)
-    if diff.returncode:
-        return ""
-    named = subprocess.run([*git, "patch-id", "--verbatim"], input=diff.stdout, capture_output=True, check=True)
-    return named.stdout.decode().partition(" ")[0]
+    command = ["git", "-C", str(root), "diff", *options, f"{base}...{commit}", "--", *CHECKS]
+    lines = subprocess.run(command, capture_output=True).stdout.splitlines(keepends=True)
+    made = b"".join(line for line in lines if not line.startswith((b"index ", b"@@")))
+    return hashlib.sha256(made).hexdigest() if made else ""
 
 
 def _read(path: str) -> bytes:
