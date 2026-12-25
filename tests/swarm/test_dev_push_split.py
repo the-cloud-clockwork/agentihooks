@@ -23,8 +23,8 @@ pytestmark = pytest.mark.unit
         ("dev-short.yml", "\njobs:\n", "\njobs:\n  mutation:\n    runs-on: ubuntu-latest\n"),
         ("pages.yml", "\njobs:\n", "\njobs:\n  promote:\n    uses: ./.github/workflows/promote.yml\n"),
         ("promote.yml", "\non:\n", "\non:\n  workflow_dispatch:\n"),
-        ("test.yml", "&& !(!(needs.hierarchy-cpu.result == 'success' && ", "&& !(!("),
-        ("test.yml", "&& !(!(needs.hierarchy-cpu.result", "|| !(!(needs.hierarchy-cpu.result"),
+        ("test.yml", " && needs.promotion-ready.result == 'success'", ""),
+        ("test.yml", "promotion-ready]\n    if: ${{ ", "promotion-ready]\n    if: ${{ true || "),
         (
             "test.yml",
             "tick-scale, feature-suite, tick-pattern-tree, type-gate-tree, promotion-ready",
