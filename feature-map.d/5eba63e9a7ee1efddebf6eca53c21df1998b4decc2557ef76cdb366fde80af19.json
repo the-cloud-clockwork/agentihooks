@@ -2,7 +2,7 @@
   "id": "hooks-ask-the-leader-once",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-12",
-  "behaviour": "The reader of the swarm's records that a hook opens asks the stream's leader once how far it is and believes the answer for two seconds. Within them every read, of one key too, is one direct answer of any server that holds at least that sequence, so a key that does not exist costs the leader no request and counts as no error. The mark rises with the sequence each answer names and with each write of the reader, so it sees its own write and no later read shows less than an earlier one. A server that stays behind the mark is not believed and its keys are asked of the leader. Every other reader reads one key from the leader.",
+  "behaviour": "The reader of the swarm's records that a hook opens asks the stream's leader once how far it is and believes the answer for two seconds. Within them every read, of one key too, is one direct answer of any server that holds at least that sequence, so a key that does not exist costs the leader no request and counts as no error. What the reader needs of a server rises with the sequence each answer names and with each write of the reader, so it sees its own write and no later read shows less than an earlier one. A server that stays behind that is not believed and its keys are asked of the leader. Every other reader reads one key from the leader.",
   "seam": "scripts.inbox.hook_records.Brief and scripts.inbox.record_store.Answering with believed_s, over a real nats-server, counted with scripts.events.request_counts",
   "tests": [
     "tests/inbox/test_hook_asks_leader_once_nats.py::test_a_short_program_reads_single_keys_without_a_request_to_the_leader_for_each",
@@ -12,6 +12,6 @@
     "tests/inbox/test_hook_asks_leader_once_nats.py::test_a_server_that_stays_behind_is_not_believed_and_the_leader_is_asked",
     "tests/inbox/test_hook_asks_leader_once_nats.py::test_the_leader_is_asked_again_once_its_answer_is_older_than_it_is_believed",
     "tests/inbox/test_hook_asks_leader_once_nats.py::test_a_reader_that_is_not_of_a_short_program_reads_one_key_from_the_leader",
-    "tests/inbox/test_hook_asks_leader_once_nats.py::test_the_mark_covers_every_record_of_a_step_the_reader_stored"
+    "tests/inbox/test_hook_asks_leader_once_nats.py::test_a_short_program_needs_every_record_of_a_step_it_stored"
   ]
 }

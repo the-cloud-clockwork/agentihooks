@@ -209,8 +209,8 @@ def parts_of(key: str) -> list[str]:
 class Records:
     def __init__(self, bus: Any, bucket: str, run: Callable[[Any], Any] | None = None, believed_s: float = 0.0) -> None:
         """With believed_s, what the stream's leader says about its last sequence is believed that long, and within it
-        every read, of one key too, is a direct answer of a server that holds at least the mark: that sequence, the
-        one a later answer named or the one of this reader's own write."""
+        every read, of one key too, is a direct answer of a server that holds at least what this reader needs:
+        that sequence, the one a later answer named or the one of this reader's own write."""
         self._bus = bus
         self._run_call = run
         self.bucket = bucket
@@ -221,7 +221,7 @@ class Records:
         self._direct = publishes(bus._config.credentials, f"{self._api}.DIRECT.GET.{self._stream}")
         self._consumers = self._api == nkey.DEFAULT_API
         self._believed_s = believed_s if self._direct else 0.0
-        self._mark, self._marked_at = -1, -math.inf
+        self._needed, self._asked_at = -1, -math.inf
 
     @property
     def _by_consumer(self) -> bool:
@@ -320,20 +320,21 @@ class Records:
         return {name: last for name, last in found.items() if last is not None}
 
     async def _newest(self) -> int:
-        """The sequence of the last message the stream's leader stored, or the mark while the leader is believed."""
+        """The sequence of the last message the stream's leader stored, or what this reader needs of a server while the
+        leader is believed."""
         asked = time.monotonic()
-        if asked - self._marked_at < self._believed_s:
-            return self._mark
+        if asked - self._asked_at < self._believed_s:
+            return self._needed
         newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
         if not self._believed_s:
             return newest
-        self._marked_at = asked
+        self._asked_at = asked
         return self._seen(newest)
 
     def _seen(self, sequence: int) -> int:
-        """The mark, raised to a sequence a server held."""
-        self._mark = max(self._mark, sequence)
-        return self._mark
+        """What this reader needs of a server, raised to a sequence one held."""
+        self._needed = max(self._needed, sequence)
+        return self._needed
 
     async def _caught_up(
         self, subjects: list[str], leader: asyncio.Future[int], **start: int
@@ -342,7 +343,7 @@ class Records:
         answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
         Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
         once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
-        its whole read. The sequence the answer names raises the mark of a reader that believes the leader."""
+        its whole read. A reader that believes the leader needs the sequence the answer names from then on."""
         found = await self._together(subjects, **start)
         ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
