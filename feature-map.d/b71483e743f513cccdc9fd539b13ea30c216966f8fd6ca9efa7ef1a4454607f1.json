@@ -10,6 +10,7 @@
     "tests/ci_lab/test_load_reads_nats.py::test_the_waiting_figures_equal_a_read_of_every_record_after_every_change",
     "tests/ci_lab/test_load_reads_nats.py::test_a_waiting_unit_whose_record_is_gone_counts_nowhere",
     "tests/ci_lab/test_load_reads_nats.py::test_a_load_build_reads_every_waiting_unit_again_after_a_restart_and_a_lost_connection",
-    "tests/swarm/test_lab_queue_check.py::test_the_load_check_fails_once_a_build_reads_every_unit_miscounts_or_trusts_a_lost_connection"
+    "tests/swarm/test_lab_queue_check.py::test_the_load_check_fails_once_a_build_reads_every_unit_miscounts_or_trusts_a_lost_connection",
+    "tests/ci_lab/test_scheduler_memory.py::test_a_load_opens_no_transaction_and_counts_no_job_whose_record_is_gone"
   ]
 }
