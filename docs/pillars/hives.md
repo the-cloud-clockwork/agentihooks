@@ -2427,6 +2427,10 @@ pod reads that count at its start and every 40 seconds (`Admission.count_waiting
 seconds; until 25 December every root claim waited 4 to 7 seconds for a count of its own, 1.2 to 1.5 of them for the
 release tags of GitHub. A `hub: waiting root tasks not counted:` line names why a count is missing.
 
+A hub also saves its ledger copies, so a restarted container starts from them. A save encodes a whole ledger, 83 MB on
+25 December, 1.2 seconds on one machine and 3.7 on a busy one. A running hub saves every 200 ledger changes, and a read
+with nothing to save waits for no save. Until then each hub saved every 30 seconds and every read waited for it.
+
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
 own. Before that, a claim answered by the other pod loaded the copies itself: on 23 December one read 217 MB that way

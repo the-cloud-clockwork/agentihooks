@@ -1,0 +1,12 @@
+{
+  "id": "ledger-read-waits-for-no-copy-save",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A ledger read that takes in a new generation and has no copy to save returns while another thread of the process saves the host copy, and a running hub saves its copy every 200 ledger changes instead of every 8, so a claim does not wait for the save of a whole ledger.",
+  "seam": "scripts.swarm_ledger.repository.host_entries.Copies.keep and saved_every, entered by scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_running_hub_saves_its_ledger_copy_every_200_changes_and_leaves_the_default_behind",
+    "tests/swarm_ledger/test_host_entries.py::test_a_read_with_nothing_to_save_waits_for_no_save_of_another_thread",
+    "tests/swarm_ledger/test_host_entries.py::test_copies_are_saved_every_given_number_of_generations_until_the_block_ends"
+  ]
+}

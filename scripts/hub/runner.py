@@ -26,7 +26,7 @@ from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import readiness, redis_grace, store
 from scripts.swarm_ledger import ledger_link, storage
-from scripts.swarm_ledger.repository import postgres
+from scripts.swarm_ledger.repository import host_entries, postgres
 
 if TYPE_CHECKING:
     from redis import Redis
@@ -43,6 +43,7 @@ SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
 WAITING_S = 40.0
+SAVED_CHANGES = 200
 DETACHED_THREAD = "hub-detached"
 
 
@@ -423,7 +424,8 @@ def main(argv: list[str]) -> int:
     previous = signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     interrupted = signal.signal(signal.SIGINT, _interrupted)
     try:
-        return {"run": _run}[args.action](hub, args.once)
+        with host_entries.saved_every(SAVED_CHANGES):
+            return {"run": _run}[args.action](hub, args.once)
     finally:
         hub.stop()
         if keeper is not None:
