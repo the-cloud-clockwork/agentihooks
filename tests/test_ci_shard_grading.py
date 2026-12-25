@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci_lab import expressions
+
 pytestmark = pytest.mark.unit
 PATTERN_DOWNLOAD = "./.workflow-revision/.github/actions/pattern-download"
 SHARD_REPORTS = {
@@ -322,3 +324,40 @@ def test_a_downloaded_report_that_is_a_file_is_still_missing(tmp_path):
     )
     assert result.returncode == 1
     assert "Missing shard reports: flakes-3.12-4" in result.stdout
+
+
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_a_red_planned_shard_leaves_the_reports_read_and_the_job_red(tmp_path: Path) -> None:
+    steps = _jobs()["shard-check"]["steps"]
+    named = {step.get("name"): step for step in steps}
+    wait, closing = named["Wait for every planned shard"], steps[-1]
+    assert wait["continue-on-error"] is True
+    graded = [
+        "Download shard reports",
+        "Require every planned shard report",
+        "Check every collected test ran in exactly one shard",
+        "Check every shard's test time fits the Run tests deadline",
+    ]
+    for name in graded:
+        assert steps.index(wait) < steps.index(named[name]) < steps.index(closing)
+        assert wait["id"] not in str(named[name].get("if", "")), name
+    assert closing["name"] == "Require every planned shard to pass"
+    assert closing["if"] == f"${{{{ !cancelled() && steps.{wait['id']}.outcome != 'success' }}}}"
+    assert "continue-on-error" not in closing
+    result = subprocess.run(
+        [*_ACTIONS_SHELLS[closing.get("shell")], "-c", closing["run"]],
+        cwd=tmp_path,
+        env={"PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+
+
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+@pytest.mark.parametrize(("outcome", "runs"), [("success", False), ("failure", True), ("skipped", True), ("", True)])
+def test_the_closing_step_of_the_shard_check_runs_unless_every_shard_passed(outcome: str, runs: bool) -> None:
+    closing = _jobs()["shard-check"]["steps"][-1]
+    assert expressions.holds(closing["if"], {"steps.planned-shards.outcome": outcome}) is runs
