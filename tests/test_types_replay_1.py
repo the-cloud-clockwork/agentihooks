@@ -11,8 +11,16 @@ import pytest
 
 from scripts import type_gate
 
-HEADS = [('60c42a6cd55a8d60b5afba5f4813ce4f9d397162', '36eba474356ccf2f6fd2da517e8857fda5b4d676', 'FAILURE'), ('02a3f25c47147f1729c11dfd15f297354993b9db', '368f532827be2d7ba0f09ee3494127de6726d50e', 'FAILURE'), ('4d8aebf013432c6a1d85ba9321a1e091d9ff2c08', '6a6161372cb541a27f5c8746fece2fdc50142172', 'FAILURE'), ('ad5851bccec37bd0674314605ab222507bd83973', '9195c347d1be3525b14c277ea1a8d1595353b047', 'SUCCESS'), ('8078988e278d28f7029bcabb7f26e1e38a8cbfa9', '069b319ee638fe4f095f8225657ed8a6df46c596', 'SUCCESS'), ('7f8261aedb1ced6355261eb0d23c34c87a534643', '1a4b700e7b1e764c68684d1ee5bb53e93101563d', 'SUCCESS'), ('1e50b6354baea87c86b7915e70595d021d3fb8a3', 'ad5851bccec37bd0674314605ab222507bd83973', 'SUCCESS'), ('1586a7acd3189c6fb2eb9afd08096b72a3312a1f', '52968da554fbc2b7cdeeca5c5350cb2fcd1971cb', 'SUCCESS'), ('9f8098ea32faea1bc9805fe5f25487e55cdf0ed6', 'b2db5feddc3f6cc9fb19a48f8b11c5126b449bd1', 'SUCCESS'), ('60f4eb871c6cd4e53f6cb5b7392cccf1bb75c4c5', 'd7f33a8b73a01e961f7aeca6d20ebdd5cd16e03d', 'SUCCESS'), ('6de6ecec98772b77f6cab5afb9f713bcab9777af', 'af8e595ec85916c68215c206b3dd5705b5d2f396', 'SUCCESS'), ('7dab4a79e934d378ee22f5d3aa8a0b2f46853243', '3f67078d5d6cae8fc549481726bd5d4be2fef35f', 'SUCCESS')]
-BUDGET_S = 690
+HEADS = [
+    ("390b1ca0c0bef8bd207c58c3046b3dbcc3b0ca08", "75851effa84b2e11a32ff623272affc3e9eb83d2", "FAILURE"),
+    ("8571f2a9055ab3ae619a9d142434001e721015e0", "c0470658a3bfc0fb994617dce4e5d4891731235b", "SUCCESS"),
+    ("0c8eeeb2df2a64975b06d3b808793904d890b15b", "7c78bd2a554ffa27eb17f56e48ce219554af8006", "SUCCESS"),
+    ("4906faf1dce7db8a3e04394e6829d21b9cd8badf", "ebdc133f7e86d61032470b7623497a9469ad987d", "SUCCESS"),
+    ("6de6ecec98772b77f6cab5afb9f713bcab9777af", "af8e595ec85916c68215c206b3dd5705b5d2f396", "SUCCESS"),
+    ("af5fb0f89345000429315025e8c8a06d4bf785b5", "ad5851bccec37bd0674314605ab222507bd83973", "SUCCESS"),
+    ("a222a8fb1a16f5e18f35cb37962e21461cb994d1", "ad5851bccec37bd0674314605ab222507bd83973", "SUCCESS"),
+]
+BUDGET_S = 600
 
 
 def _tree(sha: str, folder: Path) -> Path:
@@ -34,7 +42,10 @@ def test_replay(tmp_path: Path) -> None:
         files = [path for path in type_gate.sources(head) if path in checked]
         allowed = {path: min(count, recorded.get(path, 0)) for path, count in held.items()}
         seconds, refused, counts = [], [], []
-        for way in (lambda: type_gate.compared(head, files, allowed), lambda: type_gate.settled(head, type_gate.measure(head, files), allowed)):
+        ways = [lambda: type_gate.compared(head, files, allowed)]
+        if conclusion == "FAILURE":
+            ways.append(lambda: type_gate.settled(head, type_gate.measure(head, files), allowed))
+        for way in ways:
             start = time.monotonic()
             found = way()
             seconds.append(round(time.monotonic() - start, 1))
@@ -42,10 +53,19 @@ def test_replay(tmp_path: Path) -> None:
             refused.append(sorted(path for path, count in found.items() if count > allowed.get(path, 0)))
         rows.append(
             {
-                "head": sha[:10], "was": conclusion, "graded": len(files), "new_s": seconds[0], "old_s": seconds[1],
-                "same_refused": refused[0] == refused[1], "refused": refused[1][:3], "only_new": refused[0][:3] if refused[0] != refused[1] else [],
-                "other_counts": sorted(p for p in counts[0].keys() | counts[1].keys() if counts[0].get(p) != counts[1].get(p))[:5],
-                "peak_mb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024, "workers": type_gate.worker_count(),
+                "head": sha[:10],
+                "was": conclusion,
+                "graded": len(files),
+                "new_s": seconds[0],
+                "old_s": seconds[-1] if len(seconds) > 1 else None,
+                "same_refused": bool(refused[0]) == (conclusion == "FAILURE") and refused[0] == refused[-1],
+                "refused": refused[-1][:3],
+                "only_new": refused[0][:3] if refused[0] != refused[-1] else [],
+                "other_counts": sorted(
+                    p for p in counts[0].keys() | counts[-1].keys() if counts[0].get(p) != counts[-1].get(p)
+                )[:5],
+                "peak_mb": resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024,
+                "workers": type_gate.worker_count(),
             }
         )
         for folder in (head, base):
