@@ -137,6 +137,10 @@ def test_the_fresh_check_names_every_module_the_page_lists_as_deleted() -> None:
     cells = " ".join(row[1] for row in rows(PAGE.read_text(encoding="utf-8"), "Deleted groups"))
     listed = [path.replace("/", ".") for path in re.findall(r"`(scripts/[\w/]+)\.py`", cells)]
     assert sorted(module_groups_gone.DELETED) == sorted(listed)
+    left, kept = (
+        {name.rpartition(".")[0] for name in names} for names in (module_groups_gone.DELETED, module_groups_gone.LIVING)
+    )
+    assert left == kept
 
 
 @pytest.mark.feature("coordination-module-groups")
