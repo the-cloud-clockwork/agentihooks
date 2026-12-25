@@ -78,6 +78,7 @@ class LegEvidence:
 
 
 STATE = pytest.StashKey[LegEvidence]()
+EXIT = os._exit
 
 
 def timeout_report(worker: dict[str, Any]) -> Path:
@@ -100,7 +101,12 @@ def end_timed_out_worker(item: pytest.Item, settings: Any, report: Path) -> None
             stream.flush()
             os.dup2(stream.fileno(), 1)
     finally:
-        importlib.import_module("pytest_timeout").timeout_timer(item, settings)
+        replaced = os._exit
+        setattr(os, "_exit", EXIT)
+        try:
+            importlib.import_module("pytest_timeout").timeout_timer(item, settings)
+        finally:
+            setattr(os, "_exit", replaced)
 
 
 @pytest.hookimpl(tryfirst=True, optionalhook=True)
