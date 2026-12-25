@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = ("redis", "fakeredis")
-PLANTS_IMPORTS = {ROOT / "tests/test_no_redis_client.py", ROOT / "tests/test_hive_members_without_redis_check.py"}
+PLANTS_IMPORTS = {ROOT / "tests" / name for name in (Path(__file__).name, "test_hive_members_without_redis_check.py")}
 IN_A_SCRIPT = re.compile(rf"(?m)(?:^|[;\n]|-c\s*['\"]?)\s*(?:import|from)\s+(?:{'|'.join(CLIENTS)})\b")
 PINNED = re.compile(rf"(?mi)^\W*(?:{'|'.join(CLIENTS)})(?:\[[\w,]+\])?\s*(?:[=<>~!]=|[<>]|\\?$|[\"'],?$)")
 INSTALLS = ("pyproject.toml", "*requirements*.lock", "*requirements*.txt", "*constraints*.txt", "uv.lock")
