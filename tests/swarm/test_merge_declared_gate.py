@@ -12,7 +12,6 @@ from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimit
 from tests.swarm.test_ready import GREEN, URL, env, merging, tmp_path
 
 _fixture = env, merging, tmp_path
-pytestmark = pytest.mark.feature("merge-pass-declared-gate")
 GATE = "Gate — Required"
 NAMED = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "Lint"}]}}]
 RUNNING = [("Python tests", None), (GATE, None)]
@@ -105,6 +104,7 @@ HELD = [
 ]
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 @pytest.mark.parametrize("queue", [None, {"id": "MQ_dev"}], ids=["squash", "queue"])
 @pytest.mark.parametrize("jobs, why", HELD)
 def test_a_declared_gate_that_is_not_green_holds_the_merge_and_says_why(
@@ -117,17 +117,20 @@ def test_a_declared_gate_that_is_not_green_holds_the_merge_and_says_why(
     assert github.merged == [] and github.enqueued == []
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 def test_the_merge_waits_until_the_declared_gate_is_green(slept: list[float]) -> None:
     github = Repository([MISSING, RUNNING, PASSED])
     assert merge_queue.operate("queue", URL, github, attempts=5)["merge_commit"] == "m1"
     assert slept == [merge_queue.POLL, merge_queue.POLL]
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 def test_a_green_declared_gate_enters_the_merge_queue() -> None:
     github = Repository([PASSED], queue={"id": "MQ_dev"})
     assert merge_queue.operate("queue", URL, github)["queued"]
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 def test_a_declared_gate_whose_checks_cannot_be_read_holds_the_merge() -> None:
     github = Repository([PASSED], rollup=False)
     with pytest.raises(SwarmError) as caught:
@@ -138,17 +141,20 @@ def test_a_declared_gate_whose_checks_cannot_be_read_holds_the_merge() -> None:
     assert github.merged == []
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 @pytest.mark.parametrize("rollup", [True, False], ids=["readable", "unreadable"])
 def test_a_repository_that_declares_no_gate_merges_as_before(rollup: bool) -> None:
     github = Repository([[("Python tests", None)]], gate="Summary", rollup=rollup)
     assert merge_queue.operate("queue", URL, github)["merge_commit"] == "m1"
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 def test_rules_that_name_a_required_check_are_graded_without_the_declared_gate() -> None:
     github = Repository([RUNNING], rules=NAMED)
     assert merge_queue.operate("queue", URL, github)["merge_commit"] == "m1"
 
 
+@pytest.mark.feature("merge-pass-declared-gate")
 @pytest.mark.parametrize("jobs, why", HELD)
 def test_the_merge_pass_keeps_the_task_while_the_declared_gate_holds_the_merge(
     merging: SimpleNamespace, jobs: list[tuple[str, str | None]], why: str
