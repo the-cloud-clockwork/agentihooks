@@ -105,7 +105,7 @@ def test_a_hive_may_not_write_a_receipt_nor_add_or_remove_a_pending_check(closin
         ):
             with pytest.raises(NotPermitted):
                 write()
-        assert ledger_tasks.fresh_refusal(SLUG, FIX)
+        assert ledger_tasks.fresh_refusal(SLUG, FIX) == f"tasks/t1 {fresh_proof.WAITS.format(check=CHECK)}"
     assert store.redis.hgetall(fresh_proof.PENDING) == kept
     assert store.redis.hgetall(fresh_proof.RECEIPTS) == {}
 
@@ -113,9 +113,8 @@ def test_a_hive_may_not_write_a_receipt_nor_add_or_remove_a_pending_check(closin
 @pytest.mark.feature("hive-fix-close-waits")
 def test_a_store_that_does_not_answer_is_no_wait_and_a_refused_merge_pass_is_told(closing: Any) -> None:
     store, rows, _ = closing
-    waits = fresh_proof.WAITS.format(check=CHECK)
     with patch.object(fresh_proof, "passed", side_effect=StoreGone("gone")):
-        assert waits not in ledger_tasks.fresh_refusal(SLUG, FIX)
+        assert ledger_tasks.fresh_refusal(SLUG, FIX).endswith("fresh session receipt could not be read: gone")
     rows.rows["t1"].update(state="open", claimed_by="", awaiting=fresh_proof.FRESH, pr_url=COMMIT)
     with signed_in(store, HIVE), pytest.raises(SwarmError, match="t1 it waits"):
         turn(store, rows)
