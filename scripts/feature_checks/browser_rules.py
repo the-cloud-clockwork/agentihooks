@@ -19,7 +19,7 @@ def _rule_alone() -> bool:
 
     entries = [*enforcement.load_all_enforcements(), *doctrine_triggers.entries()]
     bound = {entry["id"]: entry["matcher"] for entry in entries if "playwright" in (entry.get("matcher") or "")}
-    told = list(bound) == [RULE] and tool_matcher.parse(bound[RULE]).matches(LOOK)
+    told = list(bound) == [RULE] and cast(Any, tool_matcher).parse(bound[RULE]).matches(LOOK)
     return told and RETIRED.isdisjoint(entry.get("id") for entry in entries)
 
 
