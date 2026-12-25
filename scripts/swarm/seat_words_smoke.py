@@ -325,8 +325,10 @@ def computer(kind: str, base: Mapping[str, str], seeded: Mapping[str, dict[str, 
         rig.pane = json.loads(made)["result"]["root_pane"]["pane_id"]
         yield rig
     finally:
-        rig.end()
-        shutil.rmtree(folder, ignore_errors=True)
+        try:
+            rig.end()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 class Master(ABC):
