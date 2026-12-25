@@ -658,7 +658,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     slow: Callable[..., Any] = run if typed or not scheduled_prompts.queued(payload.get("prompt")) else lambda *_: None
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
-    run("prod_bypass", _prompt_prod_bypass, payload, session_id)
+    run("prod_bypass", _prompt_prod_bypass, payload, session_id, typed)
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
@@ -793,12 +793,12 @@ def _prompt_amygdala(session_id: str) -> None:
         log("amygdala_hook failed", {"error": str(e)})
 
 
-def _prompt_prod_bypass(payload: dict, session_id: str) -> None:
+def _prompt_prod_bypass(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.prod_lockdown import contains_bypass_phrase, set_bypass
+        from scripts.swarm.order_limits import typed_only
 
-        prompt = payload.get("prompt", "")
-        if prompt and contains_bypass_phrase(prompt):
+        if typed and contains_bypass_phrase(typed_only(payload.get("prompt", ""))):
             set_bypass(session_id)
             log("prod_lockdown: bypass active this turn", {"session_id": session_id})
     except Exception as e:
@@ -815,6 +815,7 @@ def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
             contains_release_signal,
         )
         from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
+        from scripts.swarm.order_limits import typed_only
 
         prompt = payload.get("prompt", "")
         if prompt and typed:
@@ -824,7 +825,7 @@ def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
                     "ci_manifesto: release-gate signal active this turn",
                     {"session_id": session_id},
                 )
-            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(prompt):
+            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(typed_only(prompt)):
                 set_hotfix_signal(session_id)
                 log(
                     "ci_manifesto: hotfix signal active this session",
