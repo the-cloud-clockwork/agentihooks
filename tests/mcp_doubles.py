@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -18,10 +19,11 @@ if TYPE_CHECKING:
 
 
 def served(server: FastMCP[Any]) -> dict[str, Callable[..., str]]:
-    """The function behind each tool the server lists."""
+    """The function behind each tool the server lists, without the wrapper that takes it off the event loop."""
     from fastmcp.tools import FunctionTool
 
-    return {tool.name: tool.fn for tool in asyncio.run(server.list_tools()) if isinstance(tool, FunctionTool)}
+    tools = asyncio.run(server.list_tools())
+    return {tool.name: inspect.unwrap(tool.fn) for tool in tools if isinstance(tool, FunctionTool)}
 
 
 @contextmanager

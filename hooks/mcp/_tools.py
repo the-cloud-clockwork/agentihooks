@@ -21,12 +21,14 @@ def off_loop(function: Callable[P, str]) -> Callable[P, Awaitable[str]]:
     return run
 
 
-def tool(mcp: Any, *, reads: bool = False, **options: Any) -> Callable[[Callable[P, str]], Callable[P, str]]:
+def tool(
+    mcp: Any, *, reads: bool = False, name: str | None = None, meta: dict[str, Any] | None = None
+) -> Callable[[Callable[P, str]], Callable[P, str]]:
     """Register a function that blocks as an asynchronous tool; reads marks it as changing nothing."""
 
     def register(function: Callable[P, str]) -> Callable[P, str]:
-        marks = {"annotations": READS} if reads else {}
-        mcp.tool(output_schema=None, **marks, **options)(off_loop(function))
+        marks = READS if reads else None
+        mcp.tool(name=name, output_schema=None, annotations=marks, meta=meta)(off_loop(function))
         return function
 
     return register
