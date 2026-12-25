@@ -1880,13 +1880,14 @@ def prepush_untested_module() -> bool:
 
 def prepush_map_entries() -> bool:
     """Whether the prepush check of a clone that names no release refuses an added operator entry without the operator's
-    words, by name, and passes a sound entry."""
+    words, by name, and passes a sound entry, and that of a clone that names one compares the map with it."""
     import sys
     from contextlib import redirect_stdout
     from io import StringIO
     from tempfile import TemporaryDirectory
 
     from scripts import ci_prepush, feature_map
+    from scripts.feature_checks import prepush_released_map
 
     def verdict(origin: str) -> str:
         node = "tests/test_probe.py::test_probe"
@@ -1913,7 +1914,8 @@ def prepush_map_entries() -> bool:
                     return str(refusal)
         return ""
 
-    return verdict("inventory") == "" and verdict("operator") == "probe: requires operator_words"
+    entries = verdict("inventory") == "" and verdict("operator") == "probe: requires operator_words"
+    return entries and prepush_released_map.compares()
 
 
 def prepush_type_proof() -> bool:
