@@ -6220,7 +6220,7 @@ def main() -> None:
         epilog="""\
 severity levels:
   info      delivered once per session (default, TTL 4h)
-  alert     delivered every turn, persistent (TTL 1h)
+  alert     delivered once per session and again after a compaction, persistent (TTL 1h)
   critical  delivered every turn + every tool call, persistent (TTL 30m)
 
 examples:

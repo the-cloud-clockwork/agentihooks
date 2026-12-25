@@ -1,7 +1,8 @@
 """Broadcast system — real-time fleet messaging for Claude Code sessions.
 
 File-based pub/sub: operator writes messages, all active sessions receive them.
-Severity levels: critical (every turn + every tool call), alert (every turn), info (once).
+Severity levels: critical (every turn + every tool call), alert (once, again when changed or after a compaction),
+info (once).
 """
 
 import contextlib
@@ -12,6 +13,7 @@ import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -159,31 +161,64 @@ def _msg_hash(msg: dict) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
-def _should_skip(msg: dict, sess_state: dict, now_ts: float) -> str:
-    """Throttle per message id, never per channel, so each entry on a shared channel keeps its own clock."""
-    key = msg.get("id") or msg.get("channel") or "_global"
-    prev = sess_state.get(key)
-    persistent = bool(msg.get("persistent"))
-    if not prev:
+def _slot(msg: dict[str, Any]) -> str:
+    """The delivery record of a text: its origin on its channel, since a feed republishes one text under new ids."""
+    origin = (msg.get("origin") or {}).get("id")
+    return f"{msg.get('channel', '')}/{origin}" if origin else msg.get("id") or msg.get("channel") or "_global"
+
+
+def _stands(msg: dict[str, Any]) -> bool:
+    """Whether one delivery is enough: critical messages and those of the fleet repeat until acknowledged."""
+    return bool(msg.get("persistent")) and msg.get("severity") not in ("critical", "nuclear") and "fleet" not in msg
+
+
+def _should_skip(msg: dict[str, Any], sess_state: dict[str, Any], now_ts: float) -> str:
+    """Hold a standing text the session already has; any other repeat waits for the interval."""
+    prev = sess_state.get(_slot(msg))
+    if not prev or prev.get("hash") != _msg_hash(msg):
         return ""
-    if BROADCAST_DEDUP_BY_HASH and prev.get("hash") == _msg_hash(msg):
-        if persistent and not BROADCAST_PERSISTENT_THROTTLE:
-            return ""
-        if now_ts - prev.get("ts", 0) < BROADCAST_MIN_INTERVAL_SEC:
-            return "dedup"
-    if persistent and BROADCAST_PERSISTENT_THROTTLE:
-        if now_ts - prev.get("ts", 0) < BROADCAST_MIN_INTERVAL_SEC:
-            return "throttle"
-    return ""
+    persistent = bool(msg.get("persistent"))
+    if persistent and not BROADCAST_PERSISTENT_THROTTLE:
+        return ""
+    if BROADCAST_DEDUP_BY_HASH and _stands(msg):
+        return "held"
+    if now_ts - prev.get("ts", 0) >= BROADCAST_MIN_INTERVAL_SEC:
+        return ""
+    if BROADCAST_DEDUP_BY_HASH:
+        return "dedup"
+    return "throttle" if persistent else ""
 
 
 def _record_delivery(sid: str, msg: dict, now_ts: float) -> None:
     with _file_lock(_delivery_state_path()):
         state = _load_delivery_state()
         sess = state.setdefault(sid, {})
-        key = msg.get("id") or msg.get("channel") or "_global"
-        sess[key] = {"hash": _msg_hash(msg), "ts": now_ts}
+        sess[_slot(msg)] = {"hash": _msg_hash(msg), "ts": now_ts}
         _save_delivery_state(state)
+
+
+def _not_held(holder: str, msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    told, now_ts = _load_delivery_state().get(holder, {}), time.time()
+    return [msg for msg in msgs if _should_skip(msg, told, now_ts) != "held"]
+
+
+def record_told(session_id: str, context: str, agent_id: str = "") -> None:
+    """Record the standing messages that stand whole in a context that went out, for the sub agent that got it if any."""
+    if not context or not BROADCAST_ENABLED or worker_mode.active():
+        return
+    now_ts = time.time()
+    for msg in get_pending_broadcasts(session_id):
+        line = f"(id:{msg.get('id', '')}) {msg.get('message', '')}"
+        if _stands(msg) and (line in context or format_broadcast_banner(msg) in context):
+            _record_delivery(agent_id or session_id, msg, now_ts)
+
+
+def forget_told(session_id: str) -> None:
+    """Drop the record of a session whose context was compacted, so its standing texts go out once more."""
+    with _file_lock(_delivery_state_path()):
+        state = _load_delivery_state()
+        if state.pop(session_id, None) is not None:
+            _save_delivery_state(state)
 
 
 _DEFAULT_TTL = {"nuclear": 1800, "critical": 1800, "alert": 3600, "warning": 3600, "info": 14400, "resolved": 1800}
@@ -399,13 +434,14 @@ def create_broadcast(
 
     Args:
         message: Body text. Empty / whitespace-only messages are dropped.
-        severity: ``info`` (one-shot), ``alert`` (every turn), ``critical``
+        severity: ``info`` (one-shot), ``alert`` (standing), ``critical``
             (every turn + every tool call). Invalid values fall back to ``alert``.
         ttl_seconds: Lifetime in seconds. ``0`` resolves to the per-severity
             default (info=4h, alert=1h, critical=30m).
         source: Origin label for ``--list`` / audit (operator | brain | amygdala | ...).
         persistent: Override the persistence default for the severity. Persistent
-            messages re-deliver every turn (or every tool call for critical);
+            messages stand: a session gets them once and again when their text changed
+            or after a compaction, critical ones every turn and every tool call;
             one-shot messages deliver once per session.
         channel: Optional channel tag. When set, the message only reaches
             sessions whose ``AGENTIHOOKS_BASE_CHANNELS`` env var includes this
@@ -1124,6 +1160,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
 
     try:
         from hooks.common import inject_banner
+        from hooks.targets import emitter
         from hooks.telemetry import emit_span
 
         pending = get_pending_broadcasts(session_id)
@@ -1167,7 +1204,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
             )
             injection_trace.record_broadcast(session_id, msg)
             emit_span("brain.delivery", span_attrs)
-            _record_delivery(session_id, msg, now_ts)
+            emitter.when_last_sent(partial(_record_delivery, session_id, msg, now_ts))
             injected += 1
     except Exception:
         pass
@@ -1179,8 +1216,9 @@ def context_kind(context: str) -> str:
     return "alert" if re.search(rf"^  - \[(?:{labels})\] \(id:", context, re.MULTILINE) else "brain"
 
 
-def get_pretool_context(session_id: str, *, claim_unseen: bool = True) -> str | None:
-    """Return PreToolUse broadcast context; get_pretool_broadcasts owns the BROADCAST_CRITICAL_ON_PRETOOL gate."""
+def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id: str = "") -> str | None:
+    """Return PreToolUse broadcast context without what the session, or the sub agent that made the call, holds;
+    get_pretool_broadcasts owns the BROADCAST_CRITICAL_ON_PRETOOL gate."""
     if not BROADCAST_ENABLED or worker_mode.active():
         return None
 
@@ -1190,7 +1228,7 @@ def get_pretool_context(session_id: str, *, claim_unseen: bool = True) -> str | 
         for msg in get_pretool_broadcasts(session_id):
             if session_id in msg.get("delivered_to", []) or claim_unseen:
                 msgs[msg["id"]] = msg
-        msgs = list(msgs.values())
+        msgs = _not_held(agent_id or session_id, list(msgs.values()))
         if not msgs:
             return None
         return format_critical_context(msgs, session_id if claim_unseen else "")
@@ -1208,14 +1246,13 @@ def get_broadcast_context(session_id: str, message_ids: list[str]) -> str | None
         return None
     pending = [message for message in get_pending_broadcasts(session_id) if message.get("id") in wanted]
     pending.sort(key=lambda message: _SEVERITY_RANK.get(message.get("severity", "info"), 9))
-    now_ts = time.time()
+    fresh = {message["id"] for message in _not_held(session_id, pending)}
     banners = []
     for message in pending:
         if _body_is_empty(message) or len(banners) >= BROADCAST_MAX_PER_PROMPT:
             continue
-        if not claim_delivery(session_id, message["id"]):
+        if not claim_delivery(session_id, message["id"]) or message["id"] not in fresh:
             continue
         banners.append(format_broadcast_banner(message))
         injection_trace.record_broadcast(session_id, message)
-        _record_delivery(session_id, message, now_ts)
     return "\n\n".join(banners) or None
