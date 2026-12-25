@@ -1,6 +1,6 @@
 {
   "id": "hive-members-without-redis",
-  "origin": "requested",
+  "origin": "operator",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-hive-access-users",
   "behaviour": "Hive members live in the swarm's records alone. No module under scripts/hive or scripts/hub names the Redis client. A mint, an invite, a refresh and a revoke ask no Redis server for anything, write no Redis user or password and hand out no Redis address, and a refresh drops the address hive.env held. The hive endpoint still answers an empty redis_url, which a host on an older release reads. A hive command on a swarm that is still on Redis is refused and names release 2.17.1581, the last one that moves its keys.",
   "seam": "scripts.hive.auth.mint, refresh and revoke, scripts.hive.invite.invite, scripts.hive.cli.refresh_env, POST /hive/refresh, scripts.hive.daemon.clients",
