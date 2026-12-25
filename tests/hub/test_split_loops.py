@@ -13,7 +13,7 @@ from scripts.events.memory import open_bus
 from scripts.hub import lease, registry, runner
 from scripts.hub.free_hub import FreeHub
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-split-loops-one-home")]
+pytestmark = pytest.mark.unit
 
 TTL_MS = 15_000
 STEP_MS = 5_000
@@ -133,6 +133,7 @@ def rig(capsys: pytest.CaptureFixture[str]) -> Iterator[Rig]:
     built.bus.close()
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_loops_a_stall_moved_come_back_within_a_minute_and_leave_one_hub_free(rig: Rig) -> None:
     rig.moved(MOVED, rig.first, rig.second)
 
@@ -150,6 +151,7 @@ def test_loops_a_stall_moved_come_back_within_a_minute_and_leave_one_hub_free(ri
     assert rig.said("no hub was free") == []
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_loop_at_work_keeps_its_lease_until_its_handler_ends(rig: Rig) -> None:
     seen: list[str] = []
 
@@ -172,6 +174,7 @@ def test_a_loop_at_work_keeps_its_lease_until_its_handler_ends(rig: Rig) -> None
     assert rig.held(rig.first) == set(LOOPS)
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_loop_the_other_hub_does_not_take_comes_back_and_is_tried_ever_more_rarely(rig: Rig) -> None:
     rig.moved(("one",), rig.first, rig.second)
     rig.first.turning = False
@@ -190,6 +193,7 @@ def test_a_loop_the_other_hub_does_not_take_comes_back_and_is_tried_ever_more_ra
     assert 0 < longest <= 35_000
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_loop_nobody_took_is_back_at_once_when_the_other_hub_is_gone(rig: Rig) -> None:
     rig.moved(MOVED, rig.first, rig.second)
     rig.first.turning = False
@@ -201,6 +205,7 @@ def test_a_loop_nobody_took_is_back_at_once_when_the_other_hub_is_gone(rig: Rig)
     assert rig.held(rig.second) >= set(MOVED)
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_roll_in_which_loops_move_one_after_another_gives_none_away(rig: Rig) -> None:
     rig.first.turning = False
     for name in LOOPS:
@@ -213,6 +218,7 @@ def test_a_roll_in_which_loops_move_one_after_another_gives_none_away(rig: Rig) 
     assert (rig.given(), rig.said("the loops are split")) == ([], [])
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 @pytest.mark.parametrize("home", ["a", "b"])
 def test_at_a_tie_only_the_hub_with_the_greater_name_gives(capsys: pytest.CaptureFixture[str], home: str) -> None:
     rig = Rig(capsys, LOOPS[:6])
@@ -229,6 +235,7 @@ def test_at_a_tie_only_the_hub_with_the_greater_name_gives(capsys: pytest.Captur
     assert [line.split(": ")[1] for _, line in rig.given()] == ["lease given by b to a"] * 3
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_hub_with_every_loop_most_loops_or_none_asks_the_store_nothing_more(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +263,7 @@ def test_a_hub_with_every_loop_most_loops_or_none_asks_the_store_nothing_more(
     assert requests(rig.second.settle).count("get_many") == 1
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 @pytest.mark.parametrize("sign", ["late", "leaving"])
 def test_nothing_goes_to_a_hub_that_stalls_or_leaves_at_that_moment(rig: Rig, sign: str) -> None:
     rig.moved(MOVED, rig.first, rig.second)
@@ -275,6 +283,7 @@ def test_nothing_goes_to_a_hub_that_stalls_or_leaves_at_that_moment(rig: Rig, si
     assert rig.given() == []
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_hub_that_holds_most_loops_by_now_gives_none_on_an_older_look(rig: Rig) -> None:
     rig.moved(MOVED, rig.first, rig.second)
     rig.second.turning = False
@@ -289,6 +298,7 @@ def test_a_hub_that_holds_most_loops_by_now_gives_none_on_an_older_look(rig: Rig
     assert rig.given() == []
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_gift_the_store_refused_is_none_and_the_loop_stays_held(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     update = rig.store.update
     refused: list[str] = []
@@ -308,6 +318,7 @@ def test_a_gift_the_store_refused_is_none_and_the_loop_stays_held(rig: Rig, monk
     assert refused and rig.given() == []
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_failed_look_at_the_other_leases_leaves_a_line_and_every_loop_at_work(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -327,6 +338,7 @@ def test_a_failed_look_at_the_other_leases_leaves_a_line_and_every_loop_at_work(
     assert rig.said("transport failed") == []
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_a_loop_handed_over_stays_a_minute_before_it_is_handed_on(rig: Rig) -> None:
     rig.moved(MOVED, rig.first, rig.second)
     rig.until(lambda: rig.held(rig.first) == set(LOOPS))
@@ -340,6 +352,7 @@ def test_a_loop_handed_over_stays_a_minute_before_it_is_handed_on(rig: Rig) -> N
         assert 60_000 <= back - there <= 80_000
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_the_hive_loss_loop_goes_once_after_its_watch_and_not_again_within_ten_minutes(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -366,6 +379,7 @@ def test_the_hive_loss_loop_goes_once_after_its_watch_and_not_again_within_ten_m
     assert rig.given("hive-loss")[1][0] - gone >= 600_000
 
 
+@pytest.mark.feature("hub-split-loops-one-home")
 def test_three_hubs_that_share_the_loops_give_none(rig: Rig) -> None:
     third = Pod(rig.bus, "c", rig.clock, LOOPS, lambda _: None)
     rig.moved(("one", "two"), rig.first, rig.second)
