@@ -33,6 +33,7 @@ from scripts.feature_checks import (
     home_by_address,
     ledger_light_imports,
     removed_hook_text,
+    rollout_halt,
     server_reload,
     slave_seat_mail,
 )
@@ -933,6 +934,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quota-refresh-answer": fresh_checks.quota_refresh_answer,
     "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
     "ledger-life-leftovers": _ledger_life_leftovers,
+    "rollout-halt-by-release": rollout_halt.listed,
     "root-slot-count-one-gate-read": _root_slot_count,
     "quota-pass-recovery": _quota_pass_recovery,
     "slave-reply-route": _slave_reply_route,
