@@ -1,6 +1,7 @@
 from typing import Any
 
 from scripts.hive import reports
+from scripts.swarm import local_slots
 
 
 # ruleid: feature-hive-workstation-limit-counts-every-session
@@ -16,7 +17,17 @@ def _full(self: Any, hive: str, reserved: int) -> str:
 
 # ruleid: feature-hive-workstation-limit-counts-every-session
 def _workstation_room(self: Any, machine: str, running: int) -> int:
-    return self.maximum(machine) - running
+    return local_slots.maximum(self.store, self.slug, running) - running
+
+
+# ruleid: feature-hive-workstation-limit-counts-every-session
+def reserve_room(self: Any, running: int) -> int:
+    return local_slots.maximum(self.store, self.slug, running)
+
+
+# ruleid: feature-hive-workstation-limit-counts-every-session
+def workstation_bound(store: Any, bound: int) -> int:
+    return bound
 
 
 class Counted:
@@ -38,7 +49,17 @@ class Counted:
 
     # ok: feature-hive-workstation-limit-counts-every-session
     def _workstation_room(self, machine: str, running: int) -> int:
-        outside = 0
-        if machine == "root":
-            outside = max(0, reports.sessions_on(self.store, machine, self.reading) - running)
-        return self.maximum(machine) - outside - running
+        maximum = local_slots.maximum(self.store, self.slug, running)
+        maximum = local_slots.workstation_bound(self.store, machine, "eng", maximum, running, self.reading)
+        return maximum - running
+
+    # ok: feature-hive-workstation-limit-counts-every-session
+    def reserve_room(self, running: int) -> int:
+        bound = local_slots.maximum(self.store, self.slug, running)
+        bound = local_slots.workstation_bound(self.store, "root", "eng", bound, running, self.reading)
+        return bound
+
+    # ok: feature-hive-workstation-limit-counts-every-session
+    def workstation_bound(self, machine: str, bound: int, running: int) -> int:
+        outside = max(0, reports.sessions_on(self.store, machine, self.reading) - running)
+        return min(bound, max(0, 20 - outside))
