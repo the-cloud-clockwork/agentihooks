@@ -360,16 +360,16 @@ def test_a_brace_splits_a_command_only_as_a_standalone_group_word(command: str, 
     ("command", "expected"),
     [
         (
-            "note \"$(cat <<'E'\nhis \"words\", it's one; pytest -q\nE\n)\" x",
-            [["note", "his \"words\", it's one; pytest -q", "x"], ["cat"]],
+            'note "$(cat <<\'E\'\nhis "words", it\'s one; pytest -q\nE\n)" x',
+            [["note", 'his "words", it\'s one; pytest -q', "x"], ["cat"]],
         ),
         ("note a$(cat <<'E'\nb c\nE\n)d", [["note", "ab cd"], ["cat"]]),
         ("note \"$(cat <<'E'\nrun `pytest` $(jest)\nE\n)\"", [["note", "run `pytest` $(jest)"], ["cat"]]),
-        ("note \"$(cat <<E\nrun `pytest`\nE\n)\"", [["note", "run `pytest`"], ["pytest"], ["cat"]]),
+        ('note "$(cat <<E\nrun `pytest`\nE\n)"', [["note", "run `pytest`"], ["pytest"], ["cat"]]),
         ("note \"$(cat <<'A' <<'B'\na\nA\nb\nB\n)\"", [["note", "a\nb"], ["cat"]]),
         ("bash -c \"$(cat <<'E'\npytest -q\nE\n)\"", [["pytest", "-q"], ["cat"]]),
         ("note \"$(bash <<'E'\npytest -q\nE\n)\"", [["note", "pytest -q"], ["pytest", "-q"], ["bash"]]),
-        ("note \"$(echo \"$(cat <<'E'\nit's\nE\n)\")\"", [["note", "it's"], ["echo", "it's"], ["cat"]]),
+        ('note "$(echo "$(cat <<\'E\'\nit\'s\nE\n)")"', [["note", "it's"], ["echo", "it's"], ["cat"]]),
         ("note \"$((1 << 2)) $(cat <<'E'\nit's\nE\n)\"", [["note", "$((1 << 2)) it's"], ["cat"]]),
         ("note ok # it's\nnote \"$(cat <<'E'\n)\"\nE\n)\"", [["note", "ok"], ["note", ')"'], ["cat"]]),
         (
@@ -408,7 +408,7 @@ def test_a_quoted_separator_is_an_argument(command: str, expected: list[list[str
     [
         "cat <<EOF\nnow $(pytest -q)\nEOF",
         "cat <<EOF\nit's `pytest -q`\nEOF",
-        "note \"$(cat <<EOF\nit's $(pytest -q)\nEOF\n)\"",
+        'note "$(cat <<EOF\nit\'s $(pytest -q)\nEOF\n)"',
     ],
 )
 @pytest.mark.feature("shell-parser-quoted-text")
