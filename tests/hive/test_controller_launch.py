@@ -382,6 +382,23 @@ def test_a_hive_that_names_no_limit_gets_the_starts_of_any_swarm(setup: SimpleNa
     assert setup.launcher.start_for("task").hive == "remote"
 
 
+@pytest.mark.feature("controller-places-starts-to-claim")
+@pytest.mark.parametrize("read", [True, False])
+def test_the_registered_listed_swarm_check_passes_and_fails_once_the_list_is_not_read(
+    monkeypatch: pytest.MonkeyPatch, read: bool
+) -> None:
+    from scripts.feature_checks import hive_start_listed
+    from scripts.hive import starts
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["hive-start-listed-swarm"] is hive_start_listed.holds
+    if read:
+        assert hive_start_listed.holds() is True
+    else:
+        monkeypatch.setattr(starts, "lists", lambda hive, slug: True)
+    assert hive_start_listed.probe() is read
+
+
 @pytest.mark.feature("controller-ends-a-launch-left-half-way")
 def test_a_launch_no_placed_start_stands_for_is_ended_at_its_deadline_and_its_seat_starts_again(
     setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
