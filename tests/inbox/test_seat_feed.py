@@ -7,7 +7,7 @@ from scripts.events import memory
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
 from scripts.inbox import bus
-from scripts.inbox.bus import FeedError, Message, SeatFeed, SeatInbox, SeatPublisher
+from scripts.inbox.bus import FeedError, Message, SeatConsumer, SeatFeed, SeatInbox, SeatPublisher
 from scripts.inbox.store import InboxError, InboxStore, Item
 
 pytestmark = pytest.mark.unit
@@ -190,6 +190,29 @@ def test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh(monke
     assert feed.wait(0)
     assert asked == [SEAT, OTHER]
     assert set(feed.held) == {"moved"}
+
+
+@pytest.mark.feature("seat-feed-asks-once-a-round")
+@pytest.mark.parametrize("fault", ["", "asks at every step", "keeps its first answer"])
+def test_the_registered_check_fails_once_a_round_asks_twice_or_keeps_an_old_answer(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.swarm import fresh_proof
+
+    bind = SeatFeed._bind
+
+    def asking(feed: SeatFeed, step: str) -> SeatConsumer | None:
+        feed._answer = None
+        return bind(feed, step)
+
+    def keeping(feed: SeatFeed, step: str) -> SeatConsumer | None:
+        first = feed._seat()
+        feed._seat = lambda: first
+        return bind(feed, step)
+
+    if fault:
+        monkeypatch.setattr(SeatFeed, "_bind", asking if fault == "asks at every step" else keeping)
+    assert fresh_proof._observe("seat-feed-asks-once") is not bool(fault)
 
 
 def test_settle_confirms_received_items_and_keeps_unconfirmed_or_missing_items():

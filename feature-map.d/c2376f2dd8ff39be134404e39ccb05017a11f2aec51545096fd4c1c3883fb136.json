@@ -8,6 +8,7 @@
     "tests/inbox/test_seat_feed.py::test_a_round_asks_once_whether_its_seat_was_left_however_many_items_it_holds",
     "tests/inbox/test_seat_feed.py::test_a_round_without_a_seat_asks_once",
     "tests/inbox/test_seat_feed.py::test_an_agent_that_left_takes_nothing_in_its_next_round_and_its_successor_gets_the_item_once",
-    "tests/inbox/test_seat_feed.py::test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh"
+    "tests/inbox/test_seat_feed.py::test_a_feed_asks_nothing_in_its_cooldown_and_its_next_wait_asks_afresh",
+    "tests/inbox/test_seat_feed.py::test_the_registered_check_fails_once_a_round_asks_twice_or_keeps_an_old_answer"
   ]
 }
