@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts.feature_checks import merge_own_gate
 from scripts.swarm import fresh_proof, merge_queue, ready
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_merge_queue_direct import READ_PULL, GitHub
@@ -180,7 +181,7 @@ def test_the_merge_pass_keeps_the_task_while_the_declared_gate_holds_the_merge(
 @pytest.mark.feature("merge-pass-declared-gate")
 def test_the_session_check_fails_once_a_merge_ignores_the_declared_gate_or_holds_without_one() -> None:
     check = fresh_proof.CHECKS["merge-waits-own-gate"]
-    assert check()
+    assert check is merge_own_gate.held and check()
     for wrong in (False, True):
         with patch.object(merge_queue.ledger_events, "declares_gate", return_value=wrong):
             assert not check()
