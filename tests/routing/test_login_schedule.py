@@ -38,10 +38,10 @@ def test_every_install_leaves_one_hourly_login_check_on_the_scheduler(scheduler:
 def test_a_due_check_runs_once_in_its_own_process_and_stays_scheduled(
     scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    login_schedule.reconcile()
     started = Mock()
     monkeypatch.setattr(login_schedule.subprocess, "Popen", started)
     monkeypatch.setattr(login_schedule.shutil, "which", lambda name: f"/usr/bin/{name}")
-    login_schedule.reconcile()
     (live,) = scheduler.records()
     assert scheduler.run_due(now=live["due"]) == 1
     assert scheduler.run_due(now=live["due"]) == 0
