@@ -54,18 +54,22 @@ def seats(
     readings: Mapping[str, dict[str, Any] | None] | None = None,
 ) -> list[tuple[str, str, dict[str, int]]]:
     """The agents of each hive by harness, as the hive reports count them from its headroom reading and the records of
-    every swarm, masters included: one entry per live hive, empty where no agent runs, then one per other hive a seat
-    names, under its registered name or, when the registry does not know it, as an unnamed hive."""
+    every swarm, masters included: one entry per live hive, empty where no agent runs, then one per other hive that
+    has agents, under its registered name or, when the registry does not know it, as an unnamed hive."""
     names = {hive["id"]: hive["name"] for hive in hives} | labels(live)
     # Important operator order. Do not change. A hive always shows the total of its agents. An agent counts as
     # running from the moment it is triggered and its new Claude or Codex session starts, even while it still
     # reads its instructions. Never any mathematics on this page.
     counted = ports.hive().reports.census(
-        {hive["id"]: (readings or {}).get(hive["id"]) for hive in live},
+        {hive["id"]: (readings or {}).get(hive["id"]) for hive in (*live, *hives)},
         (agent for slug in store.slugs() for agent in store.agents(slug)),
     )
-    unnamed = ports.hive().hive_names.UNNAMED
-    return [(hive, names.get(hive, unnamed), counts) for hive, counts in counted.items()]
+    unnamed, shown = ports.hive().hive_names.UNNAMED, {hive["id"] for hive in live}
+    return [
+        (hive, names.get(hive, unnamed), counts)
+        for hive, counts in counted.items()
+        if hive in shown or sessions(counts)
+    ]
 
 
 def sessions(counts: dict[str, int]) -> int:
@@ -99,8 +103,8 @@ def view(store: object, now_ms: int) -> dict:
     called = ports.hive().hive_names.called
     hives = [{**hive, "name": called(store.redis, hive)} for hive in registry.hives(store.redis)]
     live = [hive for hive in hives if registry.live(hive, now_ms)]
-    readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in live}
-    measured = [reading for reading in readings.values() if reading is not None]
+    readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in hives}
+    measured = [reading for hive in live if (reading := readings[hive["id"]]) is not None]
     agents, rows = tally(seats(store, hives, live, readings), headed(hives))
     used, cores, used_mb, total_mb = (
         (sum(column) for column in zip(*map(capacity, measured))) if measured else (0, 0, 0, 0)
