@@ -201,6 +201,8 @@ def assert_final_shard_counts(heads: list[shadow_report.Head]) -> None:
     assert shadow_report.tally(heads).mismatches == 0
 
 
+@pytest.mark.feature("lab-queue-report-event-scope")
+
 def test_attempt_jobs_use_pages_of_fifty_and_keep_the_final_shard_beyond_one_hundred() -> None:
     heads, asked = collect_shards(readable=50)
     assert_final_shard_counts(heads)
