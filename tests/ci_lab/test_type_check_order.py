@@ -49,10 +49,10 @@ def test_a_branch_type_check_leases_before_the_semgrep_units_earlier_branches_wa
 def test_a_worker_whose_memory_holds_one_heavy_unit_takes_the_type_check_first(jobs: queue.Queue) -> None:
     ask(jobs, "first", SCAN)
     ask(jobs, "second", TYPE_GATE)
-    lab = leases.Leases(jobs, 500, lambda: 1000, lambda _: None, 50)
+    offered = leases.Leases(jobs, 500, lambda: 1000, lambda _: None, 50)
     room = MEMORY["static"] + OVERHEAD
 
-    grants = lab.lease("worker", 5, frozenset(), 0, room, room)
+    grants = offered.lease("worker", 5, frozenset(), 0, room, room)
 
     assert [grant.job for grant in grants] == names(("second", TYPE_GATE))
     assert room - sum(grant.memory_bytes for grant in grants) < GIB
@@ -94,8 +94,8 @@ def test_a_reaped_type_check_leases_next_and_a_retried_one_keeps_its_lead(jobs: 
 
 @pytest.mark.feature("lab-type-check-leases-ahead")
 def test_a_dev_push_type_check_a_branch_asks_for_takes_the_lead(jobs: queue.Queue) -> None:
-    ask(jobs, "push", TYPE_GATE, rank=int(Priority.PROMOTION))
     ask(jobs, "branch", SCAN)
+    ask(jobs, "push", TYPE_GATE, rank=int(Priority.PROMOTION))
 
     assert ask(jobs, "push", TYPE_GATE) == []
 
@@ -117,6 +117,18 @@ def test_the_units_of_a_release_gate_lease_before_every_branch_type_check(jobs: 
         ("later", TYPE_GATE),
         ("branch", SCAN),
     )
+
+
+@pytest.mark.feature("lab-type-check-leases-ahead")
+def test_a_reaped_branch_unit_leases_after_the_units_of_a_release_gate(jobs: queue.Queue) -> None:
+    [lost, types] = ask(jobs, "branch", SCAN, TYPE_GATE)
+    [gone, waiting] = ask(jobs, "release", TYPE_GATE, SCAN, release=True)
+    ask(jobs, "fix", SCAN, rank=int(Priority.HOTFIX))
+    assert take(jobs, lost) and take(jobs, types) and take(jobs, gone)
+
+    assert [jobs.reap(found(jobs, job), 100, 1) for job in (lost, types, gone)] == ["pending"] * 3
+
+    assert jobs.pending() == [*names(("fix", SCAN)), gone, waiting, types, lost]
 
 
 @pytest.mark.feature("lab-type-check-leases-ahead")
