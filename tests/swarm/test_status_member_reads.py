@@ -2,7 +2,7 @@
 
 import time
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -75,6 +75,22 @@ def test_one_status_run_reads_the_hive_members_once_for_every_agent(
     assert len(member_reads) == 1
     cli.cmd_status(store, asked)
     assert len(member_reads) == 2
+
+
+@pytest.mark.feature("swarm-status-text-batched-agent-reads")
+def test_plain_status_over_forty_agents_makes_no_more_requests_than_over_ten() -> None:
+    made: dict[int, int] = {}
+    for count in (10, 40):
+        with pytest.MonkeyPatch.context() as patched:
+            store = swarm(patched, count)
+            asked = SimpleNamespace(slug="sw", json=False)
+            cli.cmd_status(store, asked)
+            server: Any = cast(Any, store.redis).server
+            before = server.requests
+            cli.cmd_status(store, asked)
+            made[count] = server.requests - before
+    print("store requests of one plain status by agents", made)
+    assert made[40] == made[10]
 
 
 @pytest.mark.feature("swarm-status-reads-members-once")
