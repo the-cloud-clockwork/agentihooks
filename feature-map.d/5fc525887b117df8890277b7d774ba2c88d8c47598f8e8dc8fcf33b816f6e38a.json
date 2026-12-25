@@ -45,6 +45,8 @@
     "tests/test_herdr_policy.py::test_native_install_reports_failures_on_standard_error_and_cleans_the_stage",
     "tests/test_herdr_policy.py::test_pinned_initialization_keeps_the_existing_binary_without_reinstalling",
     "tests/test_herdr_policy.py::test_enable_persists_the_recorded_choice_and_configures_the_existing_binary",
-    "tests/test_herdr_policy.py::test_unknown_actions_are_rejected_before_configuration"
+    "tests/test_herdr_policy.py::test_unknown_actions_are_rejected_before_configuration",
+    "tests/test_herdr_remote_proof.py::test_the_remote_proof_accepts_the_program_of_the_shared_pin",
+    "tests/test_herdr_remote_proof.py::test_the_remote_proof_refuses_another_program_before_anything_starts"
   ]
 }
