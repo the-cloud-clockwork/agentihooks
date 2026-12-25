@@ -7,9 +7,11 @@ from typing import Any
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.measured import budget_overrun, files_together, plan_shards
 from scripts.ci_mutation.mutant_shards import function_name
+from scripts.ci_mutation.plan import SHARD_SETUP_SECONDS
 from scripts.ci_mutation.probe import merge_probes, plan_fingerprint
 
 SHARD_WALL_SECONDS = 360.0
+FILE_FILL = 0.9
 
 
 def survivor_units(plan: dict[str, Any], name: str, memory: KillMemory | None) -> list[float]:
@@ -45,10 +47,13 @@ def probed_plan(plan: dict[str, Any], budget: float, memory: KillMemory | None =
     splits = {function_name(name): plan["splits"][function_name(name)] for name in survivors}
     remaining = budget - plan["probe"]["seconds"]
     wall = min(remaining, SHARD_WALL_SECONDS)
-    shards = plan_shards(costs, splits=splits, unit_costs=unit_costs, budget=remaining, wall=wall)
+    room = remaining
+    if plan.get("by_file"):
+        room = SHARD_SETUP_SECONDS + FILE_FILL * (remaining - SHARD_SETUP_SECONDS)
+    shards = plan_shards(costs, splits=splits, unit_costs=unit_costs, budget=room, wall=wall)
     spread = {name: index % shards["shards"] for index, name in enumerate(settled)}
     if plan.get("by_file"):
-        shards = files_together(shards, remaining)
+        shards = files_together(shards, room)
         spread = beside_files(settled, shards)
     replanned = {
         **plan,
