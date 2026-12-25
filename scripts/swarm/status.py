@@ -243,7 +243,9 @@ def findings(
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
-def _health_rows(store, slug, agents, quiet, at):
+def _health_rows(
+    store: Any, slug: str, agents: list[AgentRecord], quiet: dict[str, int], at: int
+) -> list[dict[str, Any]]:
     latest = activity.last_events(slug)
     failed = remote_control.failures(store, slug)
     names = [agent.name for agent in agents]
