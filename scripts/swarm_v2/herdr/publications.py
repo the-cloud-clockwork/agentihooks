@@ -6,8 +6,6 @@ from scripts.storage.errors import StoreError
 from scripts.swarm.store import RedisStore, SwarmError, redis_client
 from scripts.swarm_v2.kubernetes.terminal import HostKeys
 
-URL_ENVS = ("AGENTIHOOKS_HIVE_REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL")
-
 
 class TransportRefused(SwarmError):
     pass

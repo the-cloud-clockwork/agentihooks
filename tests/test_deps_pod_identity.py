@@ -71,7 +71,6 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     manifest, stamp = preflight
     state = RedisStateStore(StoreDouble(), "scheduler-proof")
     root, units = tmp_path / "home", tmp_path / "units"
-    address = "swarm.example:6379"
     dep = deps_preflight.Dep("terminal", "pip", ())
     checks: list[str] = []
     installed: list[str] = []
@@ -80,12 +79,12 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     def satisfied(candidate: deps_preflight.Dep) -> bool:
         assert candidate == dep
         checks.append(socket.gethostname())
-        return operator_setup.installed(root, address, units, Scheduler(state))
+        return operator_setup.installed(root, units, Scheduler(state))
 
     def fix(candidate: deps_preflight.Dep) -> tuple[bool, int, str]:
         assert candidate == dep
         installed.append(socket.gethostname())
-        operator_setup.install(root, address, units, scheduler=Scheduler(state), start=start)
+        operator_setup.install(root, units, scheduler=Scheduler(state), start=start)
         return True, 0, ""
 
     monkeypatch.setattr(deps_preflight, "declared", lambda paths: [dep])
@@ -95,7 +94,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     old = json.loads((root / operator_setup.FOLDER / "schedule.json").read_text())
     old_stamp = json.loads(stamp.read_text())
     old_machine = Scheduler(state)
-    assert operator_setup.installed(root, address, units, old_machine)
+    assert operator_setup.installed(root, units, old_machine)
     assert deps_preflight.stamp_fresh(manifest)
     assert deps_preflight.ensure(quiet=True) == 0
     assert checks == installed == ["old-pod"]
@@ -104,7 +103,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
     current = Scheduler(state)
     assert current.key("entries") != old_machine.key("entries")
     assert list(current.owned(operator_setup.OWNER)) == []
-    assert not operator_setup.installed(root, address, units, current)
+    assert not operator_setup.installed(root, units, current)
     assert deps_preflight.ensure(quiet=True) == 0
 
     record = json.loads((root / operator_setup.FOLDER / "schedule.json").read_text())
@@ -119,7 +118,7 @@ def test_replacement_ensure_rebuilds_both_terminal_jobs_under_current_hostname(
         assert entry.record["delay"] == delay
         assert entry.record["slots"][0]["reference"] == f"scripts.swarm_v2.herdr.operator_setup:{name}"
     assert len(current.document()["entries"]) == 2
-    assert operator_setup.installed(root, address, units, current)
+    assert operator_setup.installed(root, units, current)
     assert json.loads(stamp.read_text()) == {**old_stamp, "hostname": "new-pod"}
     assert deps_preflight.stamp_fresh(manifest)
     assert deps_preflight.ensure(quiet=True) == 0
