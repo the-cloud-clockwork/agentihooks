@@ -10,7 +10,7 @@ import os
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import asdict, dataclass, fields, replace
 from typing import TYPE_CHECKING, Any
 
@@ -396,21 +396,25 @@ class InboxStore:
 
     def locate(self, item_id: str) -> Item:
         """The item with this id from the first of worlds() that holds it; Gone when none does."""
-        for world in self.worlds():
-            try:
-                return world.get(item_id)
-            except Gone:
-                continue
-        raise Gone(f"no message {item_id}")
+        return self._first_held(self.worlds(), item_id)
 
     def locate_anywhere(self, item_id: str) -> Item:
-        """The item with this id from this inbox, the controller's or any indexed hive's, whichever process asks; Gone
-        when none holds it."""
+        """The item with this id from this inbox, else from the controller's or any indexed hive's, whichever process
+        asks; Gone when none holds it."""
+        return self._first_held(self._every_store(), item_id)
+
+    def _every_store(self) -> Iterator["InboxStore"]:
         from scripts.hive import hive_state
 
-        for world in dict.fromkeys((self.world, "", *hive_state.index(self.redis))):
+        yield self
+        for world in ("", *hive_state.index(self.redis)):
+            if world != self.world:
+                yield InboxStore(self.redis, persist=self.persist, world=world)
+
+    def _first_held(self, stores: Iterable["InboxStore"], item_id: str) -> Item:
+        for held in stores:
             try:
-                return InboxStore(self.redis, persist=self.persist, world=world).get(item_id)
+                return held.get(item_id)
             except Gone:
                 continue
         raise Gone(f"no message {item_id}")

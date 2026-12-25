@@ -145,7 +145,8 @@ def test_a_reply_wait_on_a_hive_finds_a_message_its_own_another_hives_or_the_mai
     assert held_by == [holder]
 
     assert run("sw", "--as", ME, "wait", "--on", "reply", item.id) == 0
-    assert held(on_hive_m1)["on"] == {"kind": "reply", "target": item.id}
+    saved = held(on_hive_m1)
+    assert saved is not None and saved["on"] == {"kind": "reply", "target": item.id}
 
 
 @pytest.mark.feature("reply-wait-any-store")
@@ -155,6 +156,23 @@ def test_a_reply_wait_on_a_hive_refuses_a_message_no_store_holds(
     assert run("sw", "--as", ME, "wait", "--on", "reply", "nosuchitem") == 1
     assert "no inbox item nosuchitem" in capsys.readouterr().err
     assert held(on_hive_m1) is None
+
+
+@pytest.mark.feature("reply-wait-any-store")
+def test_a_reply_wait_on_a_message_its_own_hive_holds_never_reads_the_hive_list(
+    on_hive_m1: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import hive_state
+    from scripts.storage.errors import NotPermitted
+
+    def refused(client: Any) -> list[str]:
+        raise NotPermitted("no permission")
+
+    item = InboxStore(on_hive_m1.redis).send(ME, "master@sw", "which way?")
+    monkeypatch.setattr(hive_state, "index", refused)
+    assert run("sw", "--as", ME, "wait", "--on", "reply", item.id) == 0
+    saved = held(on_hive_m1)
+    assert saved is not None and saved["on"] == {"kind": "reply", "target": item.id}
 
 
 def test_checked_wait_targets_are_checked(started, capsys):
