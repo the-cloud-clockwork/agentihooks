@@ -25,7 +25,9 @@ pytestmark = pytest.mark.unit
 
 @pytest.mark.feature("mutation-stats-round-runs-to-the-end")
 @pytest.mark.parametrize("fault", ["", "left as a copy", "names another file", "plain file linked"])
-def test_the_link_check_needs_the_link_back_and_the_plain_file_kept(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_the_link_check_needs_the_link_back_and_the_plain_file_kept(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     restore = links.restore_links
 
     def left(work: Path) -> None:
