@@ -2110,6 +2110,15 @@ gh workflow run proofs.yml --ref <branch> -f proof=type-gate
 
 Dev's `scripts/type_gate.py` grades the files the branch changes and their direct importers against the merge base with `origin/dev`; the `base` input does not change that. It first counts those files on their own, two hundred to a checker process. Only a file above its recorded errors is counted again, in its run of all sources and then alone, and it is refused when every count is above. The dispatch reads the workflow file of the branch, so the branch must hold this proof: rebase an older one on dev first. Run it before the branch lands: a commit that is already on dev is its own merge base, so the proof refuses it.
 
+Two more jobs of the same run name what only the full gate would refuse later, with dev's copy of each grader:
+
+| Job | What it names |
+|---|---|
+| `branch-dead-code` | Files under `hooks/` and `scripts/` with more unused names than the merge base with dev, by `scripts/dead_code.py`. It lists every unused name of such a file. |
+| `branch-own-rules` | New findings of the rules in `.semgrep` and `.semgrep-incidents` in the files the branch changes, by `.github/scripts/semgrep-parallel.sh`. The folders in `.semgrepignore`, `tests/` among them, are not scanned. |
+
+Each finding is a warning with its file, line and rule, and a line in the run summary. GitHub shows ten warnings of a step, the summary shows all. Neither job turns the run red. A push reads the job `branch-type-gate` alone, and `agentihooks swarm <id> wait --on checks <run-url>` ends once that job has finished, also while the other two still run.
+
 ### Automatic worker selection
 
 The Run selected tests step resolves the worker count before starting pytest:

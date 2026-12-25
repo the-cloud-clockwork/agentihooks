@@ -33,6 +33,8 @@
   "pages.yml/build": "standard",
   "pages.yml/deploy": "light",
   "promote.yml/promote": "light",
+  "proofs.yml/branch-dead-code": "light",
+  "proofs.yml/branch-own-rules": "light",
   "proofs.yml/branch-type-gate": "standard",
   "proofs.yml/lab-plants": "light",
   "proofs.yml/planner-sandbox": "hosted",
