@@ -83,3 +83,18 @@ def test_the_finding_names_the_first_live_listed_hive_the_master_waits_on(monkey
     placement_waits.observe(store, "sw", "master", "master", reason, NOW - 5_000)
     [found] = master_hive_findings.findings(store, "sw", store.config("sw"), NOW)
     assert (found.subject, found.summary) == ("root", "The master waits for its listed hive root")
+
+
+@pytest.mark.feature("master-hive-list-finding")
+@pytest.mark.parametrize(("seat", "hive"), [("master", "root"), ("master-2", "vm")])
+def test_the_finding_names_the_hive_of_the_seat_that_waits(
+    monkeypatch: pytest.MonkeyPatch, seat: str, hive: str
+) -> None:
+    from scripts.hive import launch, master_hive_findings, placement_waits, registry
+
+    hives = [{**registry._default(name, "no"), "heartbeat_at": NOW} for name in ("root", "vm")]
+    monkeypatch.setattr(launch, "loaded_hives", lambda _store: hives)
+    store = swarm("root", "vm")
+    placement_waits.observe(store, "sw", "master", seat, "no hive for master has room", NOW - 5_000)
+    [found] = master_hive_findings.findings(store, "sw", store.config("sw"), NOW)
+    assert (found.subject, found.summary) == (hive, f"The master waits for its listed hive {hive}")
