@@ -5099,7 +5099,7 @@ workers:
 | Service | Restored when | Inputs |
 |---|---|---|
 | `openbao` | the token passes a self lookup | `OPENBAO_URL`, `OPENBAO_TOKEN` |
-| `gws` | the shared gws sign in files and their token caches are deleted; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
+| `gws` | the shared gws sign in files and their token caches are deleted, and so is a `~/.local/bin/gws` kept from an earlier start, which would hide the image's wrapper; each master launched here asks the hub for a Google sign in of its own | `OPENBAO_URL`, and a hub that mints ([below](#a-google-sign-in-token-for-each-master-launch)) |
 | `claude-login` | OpenBao holds a stored master login; the launch itself restores it and keeps a newer local one | `OPENBAO_URL`, `OPENBAO_TOKEN` and `AGENTIHOOKS_MASTER_CLAUDE_LOGIN=true` |
 
 The inputs come from the Secrets in `workers.envFromSecrets`. At every start the hive writes `OPENBAO_URL`,
