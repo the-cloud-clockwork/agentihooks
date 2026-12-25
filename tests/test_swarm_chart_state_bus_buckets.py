@@ -7,7 +7,7 @@ pytestmark = pytest.mark.unit
 
 CHART = Path(__file__).resolve().parents[1] / "deploy" / "helm" / "agentihooks-swarm"
 RENDERED = '- name: AGENTIHOOKS_STATE_BUS_BUCKETS\n  value: {{ include "swarm.stateBusBuckets" . | quote }}\n'
-PLAIN = '{{- else -}}\n{{- .Values.stateBusBuckets | default "" -}}\n{{- end -}}\n{{- end -}}'
+PLAIN = '\n{{- .Values.stateBusBuckets | default "" -}}\n{{- end -}}'
 
 
 @pytest.mark.feature("fleet-state-buckets-root-kv")

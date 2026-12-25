@@ -1,5 +1,5 @@
-"""The chart with no value set runs the swarm on its bundled NATS and holds no Redis; one that names its store or a
-Redis keeps what it named."""
+"""The chart with no value set runs the swarm on its bundled NATS and holds no Redis; one that names its store keeps
+it, and one that names a Redis is refused."""
 
 import json
 import subprocess
@@ -19,8 +19,24 @@ EVERY += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/2
 EVERY += ["--set", "workers.replicas=1", "--set", "workers.credentialSecret.name=member"]
 EVERY += ["--set", "workers.credentialSecret.key=credential"]
 OWN = {STORE: "records", BUS: "nats", BUS_URL: "tls://bus.example:4222"}
-REDIS = ["--set", "redis.url=redis://keys.example:6379/0"]
-REDIS += ["--set", "hive.join.memberRedisUrl=redis://keys.example:6379/0"]
+HIVE_URL = "AGENTIHOOKS_HIVE_REDIS_URL"
+ADDRESS, HELD = "redis://keys.example:6379/0", {"name": "keys", "key": "url"}
+NAMED: list[tuple[str, str, Any]] = [
+    ("redis.enabled", "redis.enabled", True),
+    ("redis.url", "redis.url", ADDRESS),
+    ("redis.existingSecret", "redis.existingSecret", HELD),
+    ("redis.roles", "redis.roles", {"worker": HELD}),
+    ("hive.join.memberRedisUrl", "hive.join.memberRedisUrl", ADDRESS),
+    ("hive.join.redisSecret", "hive.join.redisSecret", HELD),
+    ("stateBusCutover.enabled", "stateBusCutover.enabled", True),
+    (REDIS_URL, "secretEnv", [{"name": REDIS_URL, "secretName": "keys", "key": "url"}]),
+    (HIVE_URL, "hub.env", {HIVE_URL: ADDRESS}),
+    (STORE, "controller.env", {STORE: "redis"}),
+]
+REFUSAL = ("release 2.17.1581", "scripts.inbox.records_move", "docs/getting-started/kubernetes-quick-start.md")
+INERT = ["--set-json", 'redis={"enabled": false, "url": "", "existingSecret": {"name": ""}, "roles": {}}']
+INERT += ["--set-json", 'stateBusCutover={"enabled": false, "buckets": ""}']
+INERT += ["--set", "hive.join.memberRedisUrl=", "--set", "hive.join.redisSecret.name="]
 
 
 def render(chart: str, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -55,23 +71,29 @@ def default_problems(chart: str, *extra: str) -> list[str]:
 
 
 def named_problems(chart: str) -> list[str]:
-    found: list[str] = []
     own = render(chart, *EVERY, "--set-json", f"controller.env={json.dumps(OWN)}")
     if own.returncode:
         return [f"the chart with its own store does not render: {own.stderr.strip()}"]
+    found: list[str] = []
     for name, rows in containers(own.stdout).items():
         if any(row["name"] == CREATE for row in rows):
             found.append(f"{name} may open a fresh store although the release names its own")
         if "-ledger" in name and any(row["name"] == STORE for row in rows):
             found.append(f"{name} gets a store the release did not give it")
-    kept = render(chart, *EVERY, *REDIS)
-    if kept.returncode:
-        return [*found, f"the chart with a Redis address does not render: {kept.stderr.strip()}"]
-    for name, rows in containers(kept.stdout).items():
-        names = [row["name"] for row in rows]
-        joined = name.endswith(" worker-hive")
-        if (REDIS_URL not in names and not joined) or STORE in names or CREATE in names:
-            found.append(f"{name} does not keep the Redis the release names")
+    return found
+
+
+def redis_problems(chart: str) -> list[str]:
+    found: list[str] = []
+    for said, path, given in NAMED:
+        for alone in ([], ["--set", "hiveOnly=true"]):
+            result = render(chart, *EVERY, *alone, "--set-json", f"{path}={json.dumps(given)}")
+            missing = [text for text in (f"{said} names a Redis", *REFUSAL) if text not in result.stderr]
+            if not result.returncode or missing:
+                found.append(f"{path} {alone} is not refused with {missing}: {result.stderr.strip()}")
+    plain, inert = render(chart, *EVERY), render(chart, *EVERY, *INERT)
+    if inert.returncode or inert.stdout != plain.stdout:
+        found.append(f"settings that name no Redis change the render or are refused: {inert.stderr.strip()}")
     return found
 
 
@@ -93,7 +115,8 @@ def nats_problems(chart: str) -> list[str]:
 
 
 def problems(chart: str) -> list[str]:
-    return [*default_problems(chart), *default_problems(chart, *EVERY), *named_problems(chart), *nats_problems(chart)]
+    plain = [*default_problems(chart), *default_problems(chart, *EVERY)]
+    return [*plain, *named_problems(chart), *redis_problems(chart), *nats_problems(chart)]
 
 
 if __name__ == "__main__":

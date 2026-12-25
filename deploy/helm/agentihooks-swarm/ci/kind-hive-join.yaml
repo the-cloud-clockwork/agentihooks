@@ -1,15 +1,11 @@
-redis:
-  existingSecret:
-    name: swarm-redis
-    key: url
+controller:
+  env:
+    AGENTIHOOKS_SWARM_STORE: records
+    AGENTIHOOKS_BUS: nats
 hive:
   join:
     enabled: true
-    memberRedisUrl: rediss://swarm.example.test:6379/0
     tlsSecretName: swarm-hive-tls
-    redisSecret:
-      name: swarm-redis-admin
-      key: url
     natsSigner:
       secretName: swarm-nats-signer
       trustedOperator: OAEXAMPLETRUSTEDOPERATOR
