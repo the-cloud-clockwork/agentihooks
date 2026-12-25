@@ -31,6 +31,7 @@ def test_the_swarm_image_job_runs_the_master_drill_on_the_built_image() -> None:
 def test_the_master_drill_binds_ports_apart_from_every_other_compose_scenario() -> None:
     script = drill()
     assert 'SWARM_PORT="${SWARM_PORT:-22765}"' in script
+    assert 'SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-22379}"' in script
     taken = {
         port
         for other in (ROOT / "scripts/packaging").glob("*.sh")
@@ -38,7 +39,7 @@ def test_the_master_drill_binds_ports_apart_from_every_other_compose_scenario() 
         for port in re.findall(r'PORT="\$\{SWARM_\w*PORT:-(\d+)\}"', other.read_text())
     }
     assert taken
-    assert "22765" not in taken
+    assert {"22765", "22379"}.isdisjoint(taken)
     assert "trap cleanup EXIT" in script and "docker compose down --volumes" in script
 
 

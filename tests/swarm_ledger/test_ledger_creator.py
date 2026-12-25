@@ -203,18 +203,6 @@ def test_a_proof_swarm_needs_its_own_redis(tmp_path, redis):
     assert ledger_creator.swarm_refusal(environ) == ledger_creator.REDIS
 
 
-@pytest.mark.feature("stack-starts-on-records")
-@pytest.mark.parametrize(
-    ("named", "refusal"), [({}, ""), ({"AGENTIHOOKS_SWARM_REDIS_URL": DEFAULT_URL}, ledger_creator.REDIS)]
-)
-def test_a_stack_that_creates_its_own_store_takes_a_swarm_without_a_redis(named: dict[str, str], refusal: str) -> None:
-    environ = {"LEDGER_DIR": "/data", "AGENTIHOOKS_SWARM_STORE": "records", "AGENTIHOOKS_SWARM_STORE_CREATE": "1"}
-    assert ledger_creator.swarm_refusal(environ | named) == refusal
-    assert ledger_creator.swarm_refusal({"LEDGER_DIR": "/data", "AGENTIHOOKS_SWARM_STORE": "records"}) == (
-        ledger_creator.REDIS
-    )
-
-
 @pytest.mark.parametrize(
     "environ, refusal",
     [

@@ -61,6 +61,7 @@ tests/swarm/test_refused_admission_counts.py: proves the counts a Redis login re
 tests/swarm/test_restore_neighbours_nats.py: proves that a restore on the Redis backend ends a removal
 tests/swarm/test_restore_parts_nats.py: proves the restore on the Redis backend beside the records one
 tests/swarm/test_snapshot.py: runs the Lua DUMP_KEYS of scripts/swarm/store.py and DROP of scripts/swarm/restore_parts.py
+tests/swarm/test_stack_clients.py: proves the logins and access list file of the bundled Redis
 tests/swarm/test_store_steps_nats.py: runs the Lua RETIRE_ROW of scripts/swarm/store_steps.py
 tests/swarm/test_unread_keys.py: proves the command that counts and ends Redis keys by idle time, which records do not keep
 tests/swarm_ledger/test_hive_watch_in_process.py: proves a ledger watch under the Redis login of a hive member

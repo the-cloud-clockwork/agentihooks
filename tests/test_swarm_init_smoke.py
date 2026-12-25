@@ -21,7 +21,7 @@ def test_swarm_init_installs_once_with_uv_and_runs_the_installed_cli_twice(tmp_p
     cli.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'printf "init %s\\n" "$PWD" >> "$CALLS"\n'
-        "printf 'Swarm stack ready: nats, swarm, api and controller are healthy.\\n"
+        "printf 'Swarm stack ready: redis, nats, swarm and controller are healthy.\\n"
         "  1. Open the ledger: http://127.0.0.1:8765/\\n'\n"
     )
     cli.chmod(0o755)

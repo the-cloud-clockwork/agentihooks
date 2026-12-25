@@ -13,10 +13,9 @@ fi
 export SWARM_TAILNET_IP="$address"
 export SWARM_TAILNET_ASSETS="$assets"
 if [[ "$#" == 0 ]]; then
-  set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet nats-tailnet
+  set -- up --detach --no-deps --force-recreate --remove-orphans swarm-tailnet redis-tailnet
 fi
 exec docker compose --project-name "${SWARM_COMPOSE_PROJECT:-agentihooks-swarm}" \
   --project-directory "$stack" --env-file "$stack/.env" \
-  --file "$stack/compose.yaml" --file "$stack/deploy/compose/host.yaml" \
-  --file "$stack/deploy/compose/adopt.yaml" \
+  --file "$stack/compose.yaml" --file "$stack/deploy/compose/adopt.yaml" \
   --file "$assets/tailnet.yaml" "$@"

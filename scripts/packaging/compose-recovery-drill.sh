@@ -4,7 +4,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 run="compose-recovery-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 owned="label=com.docker.compose.project=$run"
-export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-38765}"
+export COMPOSE_PROJECT_NAME="$run" SWARM_PORT="${SWARM_PORT:-38765}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-36379}"
+SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
+export SWARM_REDIS_PASSWORD
 nats_image=mirror.gcr.io/library/nats:2.15.1-alpine
 backup="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 cleanup() {
@@ -18,6 +20,7 @@ lap() {
   mark=$SECONDS
 }
 
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
 bash scripts/packaging/pull-runtime-image.sh "$nats_image"
 build=(--build)
 if [[ -n "${SWARM_SMOKE_IMAGE:-}" ]]; then
@@ -33,9 +36,9 @@ up() {
   fi
 }
 lap 'image preparation'
-up nats swarm
+up redis nats swarm
 lap 'stack start'
-printf 'stack up: nats and swarm healthy in project %s\n' "$run"
+printf 'stack up: redis, nats and swarm healthy in project %s\n' "$run"
 
 export SLUG="recovery-drill" LEDGER_HOST="127.0.0.1"
 DRILL="$(cat <<'PY'
@@ -278,7 +281,7 @@ printf 'hive took before the backup: %s\n' "$took"
 lap 'first offers'
 
 docker compose stop nats >/dev/null
-volume 'cd /data && tar -cf /backup/jetstream.tar $(find . -type d -name "KV_swarm-*" -prune -o -type f -print)'
+volume 'tar -C /data -cf /backup/jetstream.tar .'
 up nats
 printf 'JetStream backed up cold from the stopped NATS volume: %s bytes\n' "$(stat -c %s "$backup/jetstream.tar")"
 lap 'backup'
@@ -291,9 +294,9 @@ printf 'state before the restore: %s\n' "$(drill state)"
 lap 'work after the backup'
 
 docker compose stop nats >/dev/null
-volume 'cd /data && find . -type d -name "KV_swarm-*" -prune -o -type f -exec rm {} + && tar -xf /backup/jetstream.tar'
+volume 'find /data -mindepth 1 -delete && tar -C /data -xf /backup/jetstream.tar'
 up nats
-printf 'JetStream restored from the backup, losing every write after it but the swarm records\n'
+printf 'JetStream restored from the backup, losing every write after it\n'
 lap 'restore'
 
 printf 'hive heartbeat resumed: %s\n' "$(drill beat)"

@@ -1,9 +1,0 @@
-services:
-  nats:
-    command: [--config, /etc/nats/host.conf]
-    environment:
-      SWARM_NATS_PASSWORD: ${SWARM_NATS_PASSWORD:?run agentihooks swarm init, or see deploy/compose/.env.example}
-    ports:
-      - "${SWARM_BIND:-127.0.0.1}:${SWARM_NATS_PORT:-4222}:4222"
-    volumes:
-      - ./deploy/compose/nats/host.conf:/etc/nats/host.conf:ro

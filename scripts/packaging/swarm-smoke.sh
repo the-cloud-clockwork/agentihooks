@@ -2,8 +2,10 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-export COMPOSE_PROJECT_NAME SWARM_PORT="${SWARM_PORT:-12765}"
+export COMPOSE_PROJECT_NAME SWARM_PORT="${SWARM_PORT:-12765}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-12379}"
 COMPOSE_PROJECT_NAME="$(python3 -c 'import uuid; print("swarm-proof-" + uuid.uuid4().hex[:12])')"
+export SWARM_REDIS_PASSWORD
+SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
 trap 'docker compose down --volumes || true' EXIT
 require_image() {
   bash scripts/packaging/pull-runtime-image.sh "$1" && return
@@ -11,6 +13,7 @@ require_image() {
   printf 'Swarm startup blocked: required image %s could not be pulled\n' "$1" >&2
   exit "$status"
 }
+require_image mirror.gcr.io/library/redis:7
 require_image mirror.gcr.io/library/nats:2.15.1-alpine
 require_image mirror.gcr.io/library/nginx:1.27-alpine
 build=(--build)
@@ -58,19 +61,7 @@ with urllib.request.urlopen(request, timeout=5) as response:
 print("PUT /api/v1/layout: persisted height 240")
 PY
 docker compose exec -T swarm python -c 'import importlib.metadata as m, os; from fastmcp import Client; assert os.getuid() == 10001; packages = sorted(d.metadata["Name"] for d in m.distributions()); assert not {"playwright", "tree-sitter", "opentelemetry-sdk"} & set(packages); print("reader imports: ready", "uid:", os.getuid(), "packages:", packages)'
-docker compose exec -T swarm python -c 'from scripts.swarm.store import connect; store = connect(); print("store connection: ready")'
-passed=""
-for _ in {1..60}; do
-  passed="$(docker compose logs --no-log-prefix controller | grep -F '"event": "controller_pass_end"' | grep -m 1 -F '"outcome": "ok"' || true)"
-  [[ -n $passed ]] && break
-  sleep 1
-done
-if [[ -z $passed ]] || docker compose ps --all --services | grep -i redis; then
-  docker compose logs controller >&2
-  printf 'the controller finished no pass on NATS, or the stack runs a Redis: %s\n' "$passed" >&2
-  exit 1
-fi
-printf 'the controller finished a pass on NATS with no Redis in the stack: %s\n' "$passed"
+docker compose exec -T swarm python -c 'from scripts.swarm.store import connect; store = connect(); print("Redis connection: ready")'
 docker compose up --pull never --force-recreate --no-deps --wait --wait-timeout 120 swarm
 python3 - <<'PY'
 import json

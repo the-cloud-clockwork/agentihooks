@@ -24,10 +24,9 @@ def test_first_settings_are_generated_private(tmp_path, fixed):
         "SWARM_BIND=127.0.0.1\n"
         "SWARM_HIVE_ID=compose-controller\n"
         "SWARM_IMAGE_TAG=release\n"
-        f"SWARM_NATS_PASSWORD=swarm-{PASSWORD}\n"
+        f"SWARM_REDIS_PASSWORD={PASSWORD}\n"
         "SWARM_PORT=8766\n"
-        "SWARM_NATS_PORT=4223\n"
-        f"SWARM_BUS_URL=nats://swarm:swarm-{PASSWORD}@nats:4222\n"
+        "SWARM_REDIS_PORT=6380\n"
     )
     assert values["SWARM_PORT"] == "8766"
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
@@ -40,35 +39,36 @@ def test_complete_settings_are_kept_untouched_and_made_private(tmp_path, monkeyp
     os.utime(env, ns=(1, 1))
     monkeypatch.setattr(stack_env.secrets, "token_urlsafe", lambda: "other")
     monkeypatch.setattr(stack_env, "free_port", lambda preferred: pytest.fail("ports are chosen once"))
-    assert stack_env.settings(env)["SWARM_NATS_PASSWORD"] == f"swarm-{PASSWORD}"
+    assert stack_env.settings(env)["SWARM_REDIS_PASSWORD"] == PASSWORD
     assert env.stat().st_mtime_ns == 1
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
 
 
 def test_missing_settings_are_filled_in(tmp_path, fixed):
     env = tmp_path / ".env"
-    env.write_text("# SWARM_BIND=old\njunk\nSWARM_PORT = 9200\nSWARM_HIVE_ID=a=b\nSWARM_NATS_PASSWORD=\n")
+    env.write_text("# SWARM_BIND=old\njunk\nSWARM_PORT = 9200\nSWARM_HIVE_ID=a=b\nSWARM_REDIS_PASSWORD=\n")
     stack_env.settings(env)
     assert env.read_text() == (
         "SWARM_PORT=9200\n"
         "SWARM_HIVE_ID=a=b\n"
-        f"SWARM_NATS_PASSWORD=swarm-{PASSWORD}\n"
+        f"SWARM_REDIS_PASSWORD={PASSWORD}\n"
         "SWARM_DEPLOYMENT=compose\n"
         "SWARM_BIND=127.0.0.1\n"
         "SWARM_IMAGE_TAG=release\n"
-        "SWARM_NATS_PORT=4223\n"
-        f"SWARM_BUS_URL=nats://swarm:swarm-{PASSWORD}@nats:4222\n"
+        "SWARM_REDIS_PORT=6380\n"
     )
 
 
-def test_client_settings_follow_the_stack_settings(tmp_path, fixed):
-    values = stack_env.settings(tmp_path / ".env")
-    head = "AGENTIHOOKS_DEPLOYMENT=compose\nLEDGER_URL=http://127.0.0.1:8766\n"
-    head += "AGENTIHOOKS_SWARM_STORE=records\nAGENTIHOOKS_BUS=nats\n"
-    login = f"swarm:swarm-{PASSWORD}"
-    assert stack_env.client_env(values) == f"{head}AGENTIHOOKS_BUS_URL=nats://{login}@127.0.0.1:4223\n"
-    outside = {**values, "SWARM_BUS_URL": "tls://bus.example:4222"}
-    assert stack_env.client_env(outside) == f"{head}AGENTIHOOKS_BUS_URL=tls://bus.example:4222\n"
+def test_client_settings_follow_the_stack_settings(tmp_path):
+    values = {"SWARM_REDIS_PASSWORD": PASSWORD, "SWARM_REDIS_PORT": "6380", "SWARM_PORT": "8766"}
+    url = "swarm:" + PASSWORD + "@127.0.0.1:6380/0"
+    assert stack_env.client_env(values, tmp_path) == (
+        f"AGENTIHOOKS_DEPLOYMENT=compose\nLEDGER_URL=http://127.0.0.1:8766\nAGENTIHOOKS_SWARM_REDIS_URL=redis://{url}\n"
+    )
+    tls = stack_env.client_env({**values, "SWARM_REDIS_SCHEME": "rediss"}, tmp_path)
+    assert tls.endswith(f"=rediss://{url}\nSSL_CERT_FILE={tmp_path}/deploy/compose/tls/ca.pem\n")
+    moved = stack_env.client_env({**values, "SWARM_REDIS_SCHEME": "rediss", "SWARM_TLS_DIR": "/certs/swarm"}, tmp_path)
+    assert moved.endswith("\nSSL_CERT_FILE=/certs/swarm/ca.pem\n")
 
 
 def test_write_private_replaces_a_longer_file_and_makes_it_private(tmp_path):

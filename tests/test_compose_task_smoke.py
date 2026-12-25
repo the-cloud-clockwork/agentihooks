@@ -35,7 +35,7 @@ def test_the_compose_task_smoke_starts_the_stack_with_nats_and_removes_it_with_i
     script = smoke()
     assert "trap cleanup EXIT" in script
     assert "docker compose down --volumes" in script
-    assert 'docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 nats swarm' in script
+    assert 'docker compose up --pull never "${build[@]}" --wait --wait-timeout 180 redis nats swarm' in script
     assert script.index("bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine") < (
         script.index("docker compose up")
     )

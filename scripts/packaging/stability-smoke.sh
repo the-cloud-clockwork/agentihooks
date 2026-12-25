@@ -5,8 +5,11 @@ cd "$(dirname "$0")/../.."
 run="stability-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
 override="$tls/compose.override.yaml"
-export COMPOSE_PROJECT_NAME="$run" COMPOSE_PROFILES=join SWARM_TLS_DIR="$tls" \
-  SWARM_CA_FILE=/tls/ca.pem SWARM_PORT="${SWARM_PORT:-48765}" SWARM_HIVE_PORT="${SWARM_HIVE_PORT:-48770}"
+export COMPOSE_PROJECT_NAME="$run" COMPOSE_PROFILES=join SWARM_TLS_DIR="$tls" SWARM_REDIS_SCHEME=rediss \
+  SWARM_CA_FILE=/tls/ca.pem SWARM_MEMBER_REDIS_URL=rediss://redis:6379/0 SWARM_PORT="${SWARM_PORT:-48765}" \
+  SWARM_HIVE_PORT="${SWARM_HIVE_PORT:-48770}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-46379}"
+SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
+export SWARM_REDIS_PASSWORD
 compose=(docker compose -f compose.yaml -f "$override")
 cleanup() {
   docker rm -f "$run-member" >/dev/null 2>&1 || true
@@ -16,7 +19,7 @@ cleanup() {
 trap cleanup EXIT
 
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$run" \
-  -addext "subjectAltName=DNS:hive,DNS:swarm,IP:127.0.0.1" \
+  -addext "subjectAltName=DNS:redis,DNS:hive,DNS:swarm,IP:127.0.0.1" \
   -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
 cp "$tls/cert.pem" "$tls/ca.pem"
 cat >"$override" <<'YAML'
@@ -33,6 +36,7 @@ services:
 YAML
 chmod 0755 "$tls"
 chmod 0644 "$tls"/*.pem "$override"
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nginx:1.27-alpine
 build=(--build)
@@ -79,13 +83,12 @@ docker run -d --name "$run-member" --network "${run}_default" -v "$tls/ca.pem:/t
   -v "${run}_swarm-data:/data" -e LEDGER_DIR=/data \
   -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/ca.pem -e LEDGER_URL=https://swarm:8765 \
   -e AGENTIHOOKS_SWARM="$slug" \
-  -e AGENTIHOOKS_SWARM_STORE=records -e AGENTIHOOKS_BUS=nats -e AGENTIHOOKS_BUS_URL=nats://nats:4222 \
   ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev sleep infinity >/dev/null
-grant="$("${compose[@]}" exec -T hive python -c '
+grant="$("${compose[@]}" exec -T -e SWARM_MEMBER_REDIS_URL="$SWARM_MEMBER_REDIS_URL" hive python -c '
 import os
 from scripts.hive import auth
-from scripts.swarm.store import redis_client, redis_url
-g = auth.mint(redis_client(), "member", redis_url(os.environ))
+from scripts.swarm.store import redis_client
+g = auth.mint(redis_client(), "member", os.environ["SWARM_MEMBER_REDIS_URL"])
 print(g["id"])
 print(auth.env_text("https://hive:8770", g), end="")
 ')"

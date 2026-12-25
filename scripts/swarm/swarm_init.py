@@ -67,7 +67,13 @@ def parser() -> argparse.ArgumentParser:
     parser.add_argument("--operator-asked", help="the operator's words asking for a swarm with fewer than three tasks")
     parser.add_argument("--active", action="store_true", help="set the active check, without it the swarm leaves in 8h")
     parser.add_argument("--timeout", default="300", help="seconds to wait for every service to be healthy")
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--prepare-clients",
+        action="store_true",
+        help="verify bundle credentials on existing local Redis and activate clients",
+    )
+    mode.add_argument(
         "--adopt",
         action="store_true",
         help="serve the existing shared ledger folder as this user from the stack, on the default ledger port, "
@@ -102,7 +108,7 @@ def rule(title: str, used=(), out: TextIO | None = None) -> None:
 
 
 def in_stack(run: stack_init.Run, environ: Mapping[str, str], script: str, order: dict) -> subprocess.CompletedProcess:
-    """Run SCRIPT with the stack's own code, ledger folder and store, so the swarm and its ledger live in the stack."""
+    """Run SCRIPT with the stack's own code, ledger folder and Redis, so the swarm and its ledger live in the stack."""
     home = stack_init.stack_home(environ)
     argv = stack_init.compose(home, "exec", "-T", "-e", "LEDGER_HOST=127.0.0.1", "swarm", "python", "-c", script)
     return run(argv, input=json.dumps(order), capture_output=True, text=True)
@@ -165,6 +171,8 @@ def main(argv: list[str]) -> int:
 
 def init(argv: list[str], environ: Mapping[str, str], run: stack_init.Run, opener: Callable, out: TextIO) -> int:
     args = parser().parse_args(argv)
+    if args.prepare_clients:
+        return stack_init.init(["--prepare-clients"], environ, run, opener, out, args.name)
     adoption = ["--adopt"] if args.adopt else []
     if args.no_start:
         return stack_init.init([*adoption, "--no-start"], environ, run, opener, out, args.name)

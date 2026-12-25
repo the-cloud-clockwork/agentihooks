@@ -18,7 +18,9 @@ services:
       PYTHONPATH: ${SWARM_ADOPT_CODE}
       SWARM_RELOAD: "1"
       MALLOC_ARENA_MAX: "2"
-      AGENTIHOOKS_BUS_URL: ${SWARM_ADOPT_BUS_URL:-nats://swarm:${SWARM_NATS_PASSWORD}@127.0.0.1:${SWARM_NATS_PORT:-4222}}
+      AGENTIHOOKS_SWARM_REDIS_URL: ${SWARM_ADOPT_REDIS_URL:?run agentihooks swarm init --adopt}
+      AGENTIHOOKS_BUS: memory
+      AGENTIHOOKS_SCHEDULER_STATE_BACKEND: redis
     volumes:
       - ${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}
       - ${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks
@@ -53,7 +55,9 @@ services:
       LEDGER_CA_PEM: ${LEDGER_CA_PEM:-}
       PYTHONPATH: ${SWARM_ADOPT_CODE}
       MALLOC_ARENA_MAX: "2"
-      AGENTIHOOKS_BUS_URL: ${SWARM_ADOPT_BUS_URL:-nats://swarm:${SWARM_NATS_PASSWORD}@127.0.0.1:${SWARM_NATS_PORT:-4222}}
+      AGENTIHOOKS_SWARM_REDIS_URL: ${SWARM_ADOPT_REDIS_URL:?run agentihooks swarm init --adopt}
+      AGENTIHOOKS_BUS: memory
+      AGENTIHOOKS_SCHEDULER_STATE_BACKEND: redis
     volumes:
       - ${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}
       - ${SWARM_ADOPT_HOME}/.agentihooks:${SWARM_ADOPT_HOME}/.agentihooks
@@ -98,3 +102,6 @@ services:
           scheme=http;
           if [ -n "$$LEDGER_TLS_CERT" ] && [ -n "$$LEDGER_TLS_KEY" ]; then scheme=https; fi;
           wget --no-check-certificate -q -O- "$$scheme://127.0.0.1:$${LEDGER_PORT}/healthz"
+  redis:
+    environment:
+      SWARM_REDIS_ADOPTED: "1"

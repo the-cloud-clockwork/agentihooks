@@ -16,17 +16,19 @@ from tests.swarm.compose_loader import compose_file
 
 PASSWORD = "pw-test"
 HEALTHY = [
-    {"Service": "nats", "State": "running", "Health": "healthy"},
+    {"Service": "redis", "State": "running", "Health": "healthy"},
     {"Service": "swarm", "State": "running", "Health": "healthy"},
     {"Service": "controller", "State": "running", "Health": "healthy"},
+    {"Service": "nats", "State": "running", "Health": "healthy"},
     {"Service": "api", "State": "running", "Health": "healthy"},
 ]
 STACK_FILES = [
     "compose.yaml",
     "deploy/compose/adopt.yaml",
-    "deploy/compose/host.yaml",
     "deploy/compose/ledger-local-front.conf.template",
-    "deploy/compose/nats/host.conf",
+    "deploy/compose/redis/healthcheck.sh",
+    "deploy/compose/redis/start.sh",
+    "deploy/compose/redis/users.acl.template",
 ]
 
 
@@ -98,8 +100,6 @@ def compose(home, *args):
         str(folder),
         "--file",
         str(folder / "compose.yaml"),
-        "--file",
-        str(folder / "deploy" / "compose" / "host.yaml"),
         "--env-file",
         str(folder / ".env"),
         *args,
@@ -118,7 +118,7 @@ def up(home, timeout):
 
 READY = (
     "Starting the swarm stack; the first run pulls its images.\n"
-    "Swarm stack ready: nats, swarm, api and controller are healthy.\n"
+    "Swarm stack ready: redis, nats, swarm and controller are healthy.\n"
     "Next steps:\n"
     "  1. Open the ledger: http://127.0.0.1:8766/\n"
     "  2. Point this shell at the stack: set -a; . {folder}/client.env; set +a\n"
@@ -139,8 +139,8 @@ def test_init_brings_up_the_stack_and_prints_the_next_steps(home):
         compose(home, "ps", "--all", "--format", "json"),
     ]
     folder = stack(home)
-    assert f"SWARM_NATS_PASSWORD=swarm-{PASSWORD}\n" in (folder / ".env").read_text()
-    assert (folder / "client.env").read_text() == stack_env.client_env(stack_env.read_env(folder / ".env"))
+    assert f"SWARM_REDIS_PASSWORD={PASSWORD}\n" in (folder / ".env").read_text()
+    assert (folder / "client.env").read_text() == stack_env.client_env(stack_env.read_env(folder / ".env"), folder)
     for name in (".env", "client.env"):
         assert stat.S_IMODE((folder / name).stat().st_mode) == 0o600
     for name in STACK_FILES:
@@ -158,7 +158,7 @@ def test_a_second_run_keeps_the_password_ports_and_edits(home, monkeypatch):
     code, out = init(home, docker, ["--timeout", "42"])
     assert code == 0
     assert "SWARM_PORT=9100\n" in env.read_text()
-    assert f"SWARM_NATS_PASSWORD=swarm-{PASSWORD}\n" in env.read_text()
+    assert f"SWARM_REDIS_PASSWORD={PASSWORD}\n" in env.read_text()
     assert "  1. Open the ledger: http://127.0.0.1:9100/\n" in out
     assert (stack(home) / "client.env").read_text().splitlines()[1] == "LEDGER_URL=http://127.0.0.1:9100"
     assert docker.calls[2] == up(home, "42")
@@ -171,8 +171,13 @@ ADOPTED = {
     "SWARM_ADOPT_UID": "1234",
     "SWARM_ADOPT_GID": "5678",
     "SWARM_ADOPT_CODE": str(server_compose.ROOT),
+    "SWARM_ADOPT_REDIS_URL": ADOPTED_REDIS,
     "SWARM_PORT": "8765",
 }
+
+
+def prepared(home):
+    (home / "swarm-client.env").write_text(f"AGENTIHOOKS_SWARM_REDIS_URL={shlex.quote(ADOPTED_REDIS)}\n")
 
 
 def test_adopt_records_the_ledger_folder_user_home_and_port_and_keeps_them(home, monkeypatch):
@@ -180,6 +185,7 @@ def test_adopt_records_the_ledger_folder_user_home_and_port_and_keeps_them(home,
     monkeypatch.setattr(stack_init.os, "getuid", lambda: 1234)
     monkeypatch.setattr(stack_init.os, "getgid", lambda: 5678)
     init(home, Docker())
+    prepared(home)
     docker = Docker()
     environ = {"AGENTIHOOKS_HOME": str(home), "LEDGER_DIR": "/srv/ledger"}
     code, out = init(home, docker, ["--adopt"], environ=environ)
@@ -187,8 +193,8 @@ def test_adopt_records_the_ledger_folder_user_home_and_port_and_keeps_them(home,
     values = stack_env.read_env(env)
     assert code == 0
     assert {key: values[key] for key in ADOPTED} == ADOPTED
-    assert values["SWARM_NATS_PASSWORD"] == f"swarm-{PASSWORD}"
-    assert values["SWARM_NATS_PORT"] == "4223"
+    assert values["SWARM_REDIS_PASSWORD"] == PASSWORD
+    assert values["SWARM_REDIS_PORT"] == "6380"
     assert stat.S_IMODE(env.stat().st_mode) == 0o600
     assert docker.calls[2:] == [
         adopted(home, "up", "--detach", "--no-build", "--wait", "--wait-timeout", "300"),
@@ -203,6 +209,7 @@ def test_adopt_records_the_ledger_folder_user_home_and_port_and_keeps_them(home,
 
 def test_adopt_defaults_to_the_shared_ledger_folder_in_the_home(home, monkeypatch):
     monkeypatch.setattr(stack_init.Path, "home", lambda: Path("/home/op"))
+    prepared(home)
     code, _ = init(home, Docker(), ["--adopt"])
     assert code == 0
     values = stack_env.read_env(stack(home) / ".env")
@@ -210,8 +217,19 @@ def test_adopt_defaults_to_the_shared_ledger_folder_in_the_home(home, monkeypatc
     assert values["SWARM_ADOPT_HOME"] == "/home/op"
 
 
+def test_adopt_and_prepare_clients_are_refused_together(home, capsys):
+    docker = Docker()
+    with pytest.raises(SystemExit) as raised:
+        init(home, docker, ["--prepare-clients", "--adopt"])
+    assert raised.value.code == 2
+    assert "argument --adopt: not allowed with argument --prepare-clients" in capsys.readouterr().err
+    assert docker.calls == []
+    assert not stack(home).exists()
+
+
 def test_no_start_records_adoption_and_starts_no_service(home, monkeypatch):
     monkeypatch.setattr(stack_init.Path, "home", lambda: Path("/home/op"))
+    prepared(home)
     docker = Docker()
     code, out = init(home, docker, ["--adopt", "--no-start"])
     folder = stack(home)
@@ -223,7 +241,7 @@ def test_no_start_records_adoption_and_starts_no_service(home, monkeypatch):
     values = stack_env.read_env(folder / ".env")
     assert values["SWARM_ADOPT_LEDGER_DIR"] == "/home/op/development-ledger"
     assert values["SWARM_PORT"] == "8765"
-    assert (folder / "client.env").read_text() == stack_env.client_env(values)
+    assert (folder / "client.env").read_text() == stack_env.client_env(values, folder)
     for name in STACK_FILES:
         assert (folder / name).read_bytes() == (stack_init.BUNDLED / name).read_bytes(), name
 
@@ -259,7 +277,9 @@ def test_the_adoption_override_serves_the_host_folder_as_the_host_user():
         "PYTHONPATH": "${SWARM_ADOPT_CODE}",
         "SWARM_RELOAD": "1",
         "MALLOC_ARENA_MAX": "2",
-        "AGENTIHOOKS_BUS_URL": "${SWARM_ADOPT_BUS_URL:-nats://swarm:${SWARM_NATS_PASSWORD}@127.0.0.1:${SWARM_NATS_PORT:-4222}}",
+        "AGENTIHOOKS_SWARM_REDIS_URL": "${SWARM_ADOPT_REDIS_URL:?run agentihooks swarm init --adopt}",
+        "AGENTIHOOKS_BUS": "memory",
+        "AGENTIHOOKS_SCHEDULER_STATE_BACKEND": "redis",
     }
     assert swarm["volumes"] == [
         "${SWARM_ADOPT_LEDGER_DIR}:${SWARM_ADOPT_LEDGER_DIR}",
@@ -283,13 +303,13 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     settings = {
         "PATH": os.environ["PATH"],
         "HOME": str(tmp_path),
-        "SWARM_NATS_PASSWORD": tmp_path.name,
-        "SWARM_NATS_PORT": "4223",
+        "SWARM_REDIS_PASSWORD": tmp_path.name,
         "SWARM_ADOPT_CODE": "/adopted/code",
         "SWARM_ADOPT_UID": "1000",
         "SWARM_ADOPT_GID": "1000",
         "SWARM_ADOPT_HOME": "/adopted/home",
         "SWARM_ADOPT_LEDGER_DIR": "/adopted/home/development-ledger",
+        "SWARM_ADOPT_REDIS_URL": "redis://127.0.0.1:6379/0",
         "SWARM_PORT": "9765",
         "LEDGER_TLS_CERT": "/adopted/home/cert.pem" if tls else "",
         "LEDGER_TLS_KEY": "/adopted/home/key.pem" if tls else "",
@@ -329,10 +349,8 @@ def test_the_adopted_stack_renders_the_front_and_api_on_the_host_network(tmp_pat
     assert api["command"] == ["python", "/adopted/code/scripts/swarm_ledger/api_service.py", "--serve"]
     assert api["environment"]["LEDGER_API_HOST"] == "127.0.0.1"
     assert api["user"] == swarm["user"] == "1000:1000"
-    for name in ("HOME", "PYTHONPATH", "LEDGER_DIR", "AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BUS"):
+    for name in ("HOME", "PYTHONPATH", "LEDGER_DIR", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_BUS"):
         assert api["environment"][name] == swarm["environment"][name], name
-    assert swarm["environment"]["AGENTIHOOKS_BUS"] == "nats"
-    assert swarm["environment"]["AGENTIHOOKS_BUS_URL"] == f"nats://swarm:{tmp_path.name}@127.0.0.1:4223"
     templates = {mount["target"]: mount["source"] for mount in front["volumes"]}
     assert templates["/etc/nginx/templates/default.conf.template"] == str(
         stack_init.BUNDLED / "deploy/compose/ledger-local-front.conf.template"
@@ -362,35 +380,36 @@ def test_the_adopted_front_renders_every_template_variable_from_the_stack_copy()
         assert name in front["environment"] or f"export {name}=" in command, name
 
 
-@pytest.mark.feature("stack-starts-on-records")
-@pytest.mark.parametrize("place", ["shell", "prepared client"])
-def test_adopt_refuses_a_host_whose_own_redis_holds_the_keys_and_records_nothing(home, place):
+def test_adopt_refuses_without_a_prepared_client_and_records_nothing(home):
     docker = Docker()
-    environ = {"AGENTIHOOKS_HOME": str(home)}
-    if place == "shell":
-        environ["AGENTIHOOKS_SWARM_REDIS_URL"] = ADOPTED_REDIS
-    else:
-        (home / "swarm-client.env").write_text(f"AGENTIHOOKS_SWARM_REDIS_URL={shlex.quote(ADOPTED_REDIS)}\n")
-    code, out = init(home, docker, ["--adopt", "--no-start"], environ=environ)
+    code, out = init(home, docker, ["--adopt", "--no-start"])
     assert code == 1
-    assert "Swarm stack not ready: this host keeps its keys in Redis, which the stack no longer starts.\n" in out
-    assert "python -m scripts.inbox.records_move" in out and ADOPTED_REDIS not in out
-    assert not stack(home).exists()
+    assert out == (
+        "Swarm stack not ready: no prepared swarm Redis client to adopt.\n"
+        "  Fix: run agentihooks swarm init --prepare-clients, then agentihooks swarm init --adopt.\n"
+    )
+    assert "SWARM_ADOPT_LEDGER_DIR" not in stack_env.read_env(stack(home) / ".env")
     assert docker.calls == [
         ["docker", "info", "--format", "{{.ServerVersion}}"],
         ["docker", "compose", "version", "--short"],
     ]
+    (home / "swarm-client.env").write_text("OTHER=1\n")
+    assert init(home, Docker(), ["--adopt", "--no-start"])[0] == 1
+    assert "SWARM_ADOPT_LEDGER_DIR" not in stack_env.read_env(stack(home) / ".env")
 
 
-def test_adopted_client_settings_name_the_stack_nats(home, monkeypatch):
+def test_adopted_client_settings_name_the_adopted_redis(home, monkeypatch):
     monkeypatch.setattr(stack_init.Path, "home", lambda: Path("/home/op"))
+    prepared(home)
     assert init(home, Docker(), ["--adopt", "--no-start"])[0] == 0
     client = stack_env.read_env(stack(home) / "client.env")
-    assert client["AGENTIHOOKS_BUS_URL"] == f"nats://swarm:swarm-{PASSWORD}@127.0.0.1:4223"
+    assert client["AGENTIHOOKS_SWARM_REDIS_URL"] == shlex.quote(ADOPTED_REDIS)
+    assert shlex.split(client["AGENTIHOOKS_SWARM_REDIS_URL"]) == [ADOPTED_REDIS]
     assert client["LEDGER_URL"] == "http://127.0.0.1:8765"
 
 
 def test_an_unhealthy_adopted_ledger_names_the_legacy_ledger_to_stop(home):
+    prepared(home)
     rows = [HEALTHY[0], {"Service": "swarm", "State": "running", "Health": "unhealthy"}, *HEALTHY[2:]]
     code, out = init(home, Docker(rows=rows, up_code=1), ["--adopt"])
     assert code == 1
@@ -445,9 +464,9 @@ def test_a_missing_docker_piece_is_named_with_its_fix(home, monkeypatch, which, 
 
 
 def test_an_unhealthy_service_is_named_with_its_fix_and_logs(home):
-    rows = [{"Service": "swarm", "State": "running", "Health": "unhealthy"}]
+    rows = [HEALTHY[0], {"Service": "swarm", "State": "running", "Health": "unhealthy"}]
     docker = Docker(
-        rows=rows, up_code=1, up_err="line one\nBind for 127.0.0.1:4223 failed: port is already allocated\n"
+        rows=rows, up_code=1, up_err="line one\nBind for 127.0.0.1:6380 failed: port is already allocated\n"
     )
     code, out = init(home, docker)
     env = stack(home) / ".env"
@@ -456,22 +475,21 @@ def test_an_unhealthy_service_is_named_with_its_fix_and_logs(home):
         "Starting the swarm stack; the first run pulls its images.\n"
         "docker compose said:\n"
         "  line one\n"
-        "  Bind for 127.0.0.1:4223 failed: port is already allocated\n"
+        "  Bind for 127.0.0.1:6380 failed: port is already allocated\n"
         "Swarm stack not ready: nats is not created.\n"
-        f"  Fix: read its logs; if port 4223 is in use, set SWARM_NATS_PORT in {stack(home) / '.env'} to a free port; "
-        "NATS keeps the swarm's keys on the nats-data volume, so free space there and never remove it, "
-        "then run agentihooks swarm init again.\n"
+        "  Fix: read its logs; NATS keeps its JetStream store on the nats-data volume, so free space there "
+        "or remove that volume to start the bus empty, then run agentihooks swarm init again.\n"
         "  Logs: docker compose --project-name agentihooks-swarm logs nats\n"
         "Swarm stack not ready: swarm is unhealthy.\n"
-        "  Fix: read its logs; the ledger server needs NATS healthy, and if port 8766 is in use, "
+        "  Fix: read its logs; the ledger server needs Redis healthy, and if port 8766 is in use, "
         f"set SWARM_PORT in {env} to a free port, then run agentihooks swarm init again.\n"
         "  Logs: docker compose --project-name agentihooks-swarm logs swarm\n"
         "Swarm stack not ready: api is not created.\n"
-        "  Fix: read its logs; the write API starts once NATS is healthy, so fix that first, "
+        "  Fix: read its logs; the write API starts once Redis and NATS are healthy, so fix those first, "
         "then run agentihooks swarm init again.\n"
         "  Logs: docker compose --project-name agentihooks-swarm logs api\n"
         "Swarm stack not ready: controller is not created.\n"
-        "  Fix: read its logs; the controller starts once NATS and the ledger server are healthy "
+        "  Fix: read its logs; the controller starts once Redis and the ledger server are healthy "
         "and then holds a lease, so fix those first, then run agentihooks swarm init again.\n"
         "  Logs: docker compose --project-name agentihooks-swarm logs controller\n"
     )
@@ -488,20 +506,33 @@ def test_compose_output_is_trimmed_to_its_last_lines(home):
 def test_a_failed_listing_is_shown_and_every_service_state_is_unknown(home):
     code, out = init(home, Docker(ps_err="cannot connect\n"))
     assert code == 1
-    assert "docker compose said:\n  cannot connect\nSwarm stack not ready: nats is in an unknown state.\n" in out
+    assert "docker compose said:\n  cannot connect\nSwarm stack not ready: redis is in an unknown state.\n" in out
     assert "Swarm stack not ready: controller is in an unknown state.\n" in out
 
 
+def test_an_unhealthy_redis_names_its_port_and_password(home):
+    docker = Docker(rows=[{"Service": "redis", "State": "exited", "Health": ""}], up_code=1)
+    code, out = init(home, docker)
+    env = stack(home) / ".env"
+    assert code == 1
+    assert (
+        "Swarm stack not ready: redis is exited.\n"
+        f"  Fix: read its logs; if port 6380 is in use, set SWARM_REDIS_PORT in {env} to a free port, "
+        f"and keep the password in {env} as it was at the first start, then run agentihooks swarm init again.\n"
+        "  Logs: docker compose --project-name agentihooks-swarm logs redis\n"
+    ) in out
+    assert "docker compose said:" not in out
+
+
 def test_an_unhealthy_nats_holds_the_stack_back_with_its_own_fix(home):
-    rows = [{"Service": "nats", "State": "running", "Health": "unhealthy"}, *HEALTHY[1:]]
+    rows = [*HEALTHY[:3], {"Service": "nats", "State": "running", "Health": "unhealthy"}, *HEALTHY[4:]]
     code, out = init(home, Docker(rows=rows, up_code=1))
     assert code == 1
     assert out == (
         "Starting the swarm stack; the first run pulls its images.\n"
         "Swarm stack not ready: nats is unhealthy.\n"
-        f"  Fix: read its logs; if port 4223 is in use, set SWARM_NATS_PORT in {stack(home) / '.env'} to a free port; "
-        "NATS keeps the swarm's keys on the nats-data volume, so free space there and never remove it, "
-        "then run agentihooks swarm init again.\n"
+        "  Fix: read its logs; NATS keeps its JetStream store on the nats-data volume, so free space there "
+        "or remove that volume to start the bus empty, then run agentihooks swarm init again.\n"
         "  Logs: docker compose --project-name agentihooks-swarm logs nats\n"
     )
 
@@ -548,7 +579,7 @@ def test_a_page_that_is_not_the_ledger_home_is_reported(home):
 def test_colour_on_a_terminal_and_never_with_no_color(home):
     out = Terminal()
     stack_init.init([], {"AGENTIHOOKS_HOME": str(home)}, Docker(), page, out, "demo-swarm")
-    assert "\033[1;32mSwarm stack ready: nats, swarm, api and controller are healthy.\033[0m\n" in out.getvalue()
+    assert "\033[1;32mSwarm stack ready: redis, nats, swarm and controller are healthy.\033[0m\n" in out.getvalue()
     assert "  1. Open the ledger: \033[36mhttp://127.0.0.1:8766/\033[0m\n" in out.getvalue()
     plain = Terminal()
     stack_init.init([], {"AGENTIHOOKS_HOME": str(home), "NO_COLOR": "1"}, Docker(), page, plain, "demo-swarm")
@@ -576,13 +607,23 @@ def test_help_names_the_command_and_its_timeout():
     text = " ".join(stack_init.parser().format_help().split())
     description = " ".join(stack_init.__doc__.split())
     assert text == (
-        f"usage: agentihooks swarm init [-h] [--timeout TIMEOUT] [--adopt] [--no-start] {description} options: "
+        f"usage: agentihooks swarm init [-h] [--timeout TIMEOUT] [--prepare-clients | --adopt] [--no-start] {description} options: "
         "-h, --help show this help message and exit "
         "--timeout TIMEOUT seconds to wait for every service to be healthy "
+        "--prepare-clients verify bundle credentials on existing local Redis and activate clients "
         "--adopt serve the existing shared ledger folder as this user from the stack, on the default ledger port, "
         "and keep doing so on every later run "
         "--no-start write the stack files and settings, adoption included, without starting any service"
     )
+
+
+def test_a_tls_stack_points_the_client_at_its_own_ca(home):
+    folder = stack(home)
+    folder.mkdir()
+    (folder / ".env").write_text("SWARM_REDIS_SCHEME=rediss\n")
+    code, _ = init(home, Docker())
+    assert code == 0
+    assert (folder / "client.env").read_text().endswith(f"\nSSL_CERT_FILE={folder}/deploy/compose/tls/ca.pem\n")
 
 
 def test_a_stack_env_can_name_its_own_compose_project_so_a_second_stack_never_touches_the_first(home):

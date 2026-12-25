@@ -4,8 +4,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 run="hive-compose-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:12])')"
 tls="$(mktemp -d -p "${RUNNER_TEMP:-${TMPDIR:-/tmp}}")"
-export COMPOSE_PROJECT_NAME="$run" COMPOSE_PROFILES=join SWARM_TLS_DIR="$tls" \
-  SWARM_CA_FILE=/tls/ca.pem SWARM_PORT="${SWARM_PORT:-18765}" SWARM_HIVE_PORT="${SWARM_HIVE_PORT:-18770}"
+export COMPOSE_PROJECT_NAME="$run" COMPOSE_PROFILES=join SWARM_TLS_DIR="$tls" SWARM_REDIS_SCHEME=rediss \
+  SWARM_CA_FILE=/tls/ca.pem SWARM_MEMBER_REDIS_URL=rediss://redis:6379/0 SWARM_PORT="${SWARM_PORT:-18765}" \
+  SWARM_HIVE_PORT="${SWARM_HIVE_PORT:-18770}" SWARM_REDIS_PORT="${SWARM_REDIS_PORT:-16379}"
+SWARM_REDIS_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe())')"
+export SWARM_REDIS_PASSWORD
 cleanup() {
   docker rm -f "$run-member" >/dev/null 2>&1 || true
   docker compose down --volumes >/dev/null 2>&1 || true
@@ -13,11 +16,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$run" -addext "subjectAltName=DNS:hive" \
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$run" -addext "subjectAltName=DNS:redis,DNS:hive" \
   -keyout "$tls/key.pem" -out "$tls/cert.pem" 2>/dev/null
 cp "$tls/cert.pem" "$tls/ca.pem"
 chmod 0755 "$tls"
 chmod 0644 "$tls"/*.pem
+bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/redis:7
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nats:2.15.1-alpine
 bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/nginx:1.27-alpine
 build=(--build)
@@ -52,7 +56,7 @@ seats.occupy(f"master@{slug}", name, started)
 print(name)
 PY
 )"
-printf 'seeded swarm %s with %s seated, in the NATS of the stack\n' "$slug" "$host_agent"
+printf 'seeded swarm %s with %s seated, in the compose Redis over TLS\n' "$slug" "$host_agent"
 docker compose restart controller >/dev/null
 held=""
 for _ in {1..60}; do
@@ -73,13 +77,12 @@ docker run -d --name "$run-member" --network "${run}_default" -v "$tls/ca.pem:/t
   -v "${run}_swarm-data:/data" -e LEDGER_DIR=/data \
   -e AGENTIHOOKS_DEPLOYMENT=compose -e SSL_CERT_FILE=/tls/ca.pem -e LEDGER_URL=http://swarm:8765 \
   -e AGENTIHOOKS_SWARM="$slug" \
-  -e AGENTIHOOKS_SWARM_STORE=records -e AGENTIHOOKS_BUS=nats -e AGENTIHOOKS_BUS_URL=nats://nats:4222 \
   ghcr.io/the-cloud-clockwork/agentihooks-swarm:dev sleep infinity >/dev/null
-grant="$(docker compose exec -T hive python -c '
+grant="$(docker compose exec -T -e SWARM_MEMBER_REDIS_URL="$SWARM_MEMBER_REDIS_URL" hive python -c '
 import os
 from scripts.hive import auth
-from scripts.swarm.store import redis_client, redis_url
-g = auth.mint(redis_client(), "member", redis_url(os.environ))
+from scripts.swarm.store import redis_client
+g = auth.mint(redis_client(), "member", os.environ["SWARM_MEMBER_REDIS_URL"])
 print(g["id"])
 print(auth.env_text("https://hive:8770", g), end="")
 ')"
@@ -87,14 +90,12 @@ member_id="$(head -n1 <<< "$grant")"
 tail -n +2 <<< "$grant" | docker exec -i "$run-member" sh -c 'home="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"; umask 077; mkdir -p "$home"; cat > "$home/hive.env"'
 unset grant
 printf 'member container: minted member %s\n' "$member_id"
-member_reads='
-from scripts.hive import scope
-from scripts.swarm.store import connect
-swarms = connect().slugs()
-assert scope.member(), "the container reads the store as no member"
-print(f"member {scope.member()} reads {sorted(swarms)} from NATS")
+docker exec "$run-member" python -c '
+from scripts.swarm.store import redis_client
+client = redis_client()
+assert client.acl_whoami().startswith("hive-"), client.acl_whoami()
+print(f"member Redis user over TLS: {client.acl_whoami()}")
 '
-docker exec "$run-member" python -c "$member_reads"
 member_agent="$(docker compose exec -T -e SLUG="$slug" -e MEMBER_ID="$member_id" swarm python -c '
 import os, time
 from scripts.inbox import exits
@@ -141,31 +142,24 @@ if [[ $state != "true 0 healthy" ]]; then
   exit 1
 fi
 printf 'controller: running, no restarts, healthy on its lease\n'
-passed=""
-for _ in {1..60}; do
-  passed="$(docker compose logs --no-log-prefix controller | grep -F '"event": "controller_pass_end"' | grep -m 1 -F '"outcome": "ok"' || true)"
-  [[ -n $passed ]] && break
-  sleep 1
-done
-if [[ -z $passed ]] || docker compose ps --all --services | grep -i redis; then
-  docker compose logs controller >&2
-  printf 'the controller finished no pass on NATS, or the stack runs a Redis: %s\n' "$passed" >&2
-  exit 1
-fi
-printf 'the controller finished a pass on NATS with no Redis in the stack: %s\n' "$passed"
 
+member_auth='
+import os, hooks.config, redis
+client = redis.Redis.from_url(os.environ["AGENTIHOOKS_HIVE_REDIS_URL"], decode_responses=True)
+print(f"member Redis user from hive.env: {client.acl_whoami()}")
+'
 docker exec "$run-member" agentihooks hive refresh >/dev/null
 printf 'after a refresh through the join service, '
-docker exec "$run-member" python -c "$member_reads"
-docker compose restart nats >/dev/null
+docker exec "$run-member" python -c "$member_auth"
+docker compose restart redis >/dev/null
 for _ in {1..30}; do
-  docker exec "$run-member" python -c "$member_reads" >/dev/null 2>&1 && break
+  docker exec "$run-member" python -c "$member_auth" >/dev/null 2>&1 && break
   sleep 1
 done
-printf 'after a NATS restart, the refreshed '
-docker exec "$run-member" python -c "$member_reads"
+printf 'after a Redis restart, the refreshed '
+docker exec "$run-member" python -c "$member_auth"
 docker exec "$run-member" agentihooks hive refresh >/dev/null
-printf 'after a NATS restart, a refresh still finds the member record\n'
+printf 'after a Redis restart, a refresh still finds the member record\n'
 docker compose exec -T -e SLUG="$slug" -e MEMBER_ID="$member_id" -e MEMBER_AGENT="$member_agent" swarm python -c '
 import os
 from scripts.hive import registry
@@ -174,9 +168,12 @@ from scripts.swarm.store import connect
 slug = os.environ["SLUG"]
 redis = connect().redis
 seat = SeatRegistry(redis).occupant(f"eng-1@{slug}")
-assert seat and seat.occupant == os.environ["MEMBER_AGENT"], f"the seat lost its occupant after the NATS restart: {seat}"
-print(f"after a NATS restart, the seat is still held by {seat.occupant}")
+assert seat and seat.occupant == os.environ["MEMBER_AGENT"], f"the seat lost its occupant after the Redis restart: {seat}"
+print(f"after a Redis restart, the seat is still held by {seat.occupant}")
 assert os.environ["MEMBER_ID"] in redis.smembers(registry.INDEX), "the member left the hive index"
-print("after a NATS restart and a refresh, the member is still in the hive index")
+print("after a Redis restart and a refresh, the member is still in the hive index")
 '
+anonymous="$(docker compose exec -T redis redis-cli --tls --cacert /run/swarm-tls/ca.pem ping 2>&1 || true)"
+printf 'unauthenticated Redis client: %s\n' "$anonymous"
+[[ $anonymous == *NOAUTH* ]]
 printf 'Compose hive smoke passed\n'

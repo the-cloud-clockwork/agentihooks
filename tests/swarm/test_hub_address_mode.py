@@ -1,7 +1,9 @@
+import io
+
 import pytest
 
 from scripts.scheduler import core, service
-from scripts.swarm import cli, controller, store
+from scripts.swarm import cli, controller, stack_env, store
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_link
@@ -63,6 +65,19 @@ def test_the_tick_run_guard_leaves_a_hub_address_with_no_mode_to_the_controller(
 def test_the_controller_counts_a_hub_address_with_no_mode_as_remote(swarm_store, machine, hive_placement, deployment):
     config = swarm_store.update("sw", hive_placement=hive_placement)
     assert controller.deployment_for(config, machine) == deployment
+
+
+def test_client_preparation_refuses_a_hub_address_with_no_mode(tmp_path):
+    from scripts.swarm import stack_clients
+
+    home = tmp_path / "agentihooks"
+    home.mkdir()
+    name = "SWARM_REDIS_PASSWORD"
+    stack_env.write_private(home / ".env", f"{name}=bundle\n")
+    out = io.StringIO()
+
+    assert stack_clients.prepare(home, {"LEDGER_URL": HUB}, out) == 1
+    assert out.getvalue() == "Client preparation requires the existing local deployment.\n"
 
 
 @pytest.mark.parametrize(

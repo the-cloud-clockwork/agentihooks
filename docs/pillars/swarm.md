@@ -9407,15 +9407,19 @@ agentihooks api --slug rig-grade-swarm --as master@d44a5a-0001 artifact audit.md
 
 ## Redis
 
-Redis holds the swarm's runtime state, and the swarm refuses to run without it:
+The swarm's keys live in one store, NATS records or a Redis, and the swarm refuses to run without it. The store holds its runtime state:
 
 - the config of each swarm and the index of swarm ids;
 - one claim per task, with a 10 minute lease that each tick renews for live agents, so a task has one owner;
 - the agent registry;
 - the tick lock.
 
-The default is `redis://127.0.0.1:6379/0`; set `AGENTIHOOKS_SWARM_REDIS_URL` to use another. Task content
-(title, lane, state, links) lives in the ledger, not in Redis.
+`AGENTIHOOKS_SWARM_STORE` decides which: `records` is NATS. Without it a process keeps the Redis it names in
+`AGENTIHOOKS_SWARM_REDIS_URL`, `AGENTIHOOKS_HIVE_REDIS_URL` or `REDIS_URL`, and one that names none uses NATS records,
+which need `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`. Once a store has a gate record, a process on records
+follows it to wherever the keys are. `AGENTIHOOKS_SWARM_STORE_CREATE=1`, which the chart sets, lets a process that
+names no Redis create the store of a fresh NATS. Task content (title, lane, state, links) lives in the ledger, not in
+this store.
 
 ## Talking to the swarm
 
