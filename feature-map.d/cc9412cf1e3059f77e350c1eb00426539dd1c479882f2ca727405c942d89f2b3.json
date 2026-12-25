@@ -1,0 +1,18 @@
+{
+  "id": "worker-tools-registry-copy",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-worker-image-tools-registry-copy",
+  "behaviour": "The worker image build reads each locked tool from the copy in the org registry by its locked checksum with no login, falls back to the public address when the copy is missing, slow or wrong, and prints host, size and seconds for each file; a dev push that changes a lock uploads the copy.",
+  "seam": "fetch() in scripts/swarm_v2/worker_image.py, run by the tool-downloads stage of docker/swarm-node/Dockerfile, and docker/swarm-node/copy-tools.sh, run by swarm-node-base.yml",
+  "tests": [
+    "tests/test_swarm_node_image.py::test_download_reads_each_tool_from_the_registry_copy_by_its_checksum",
+    "tests/test_swarm_node_image.py::test_a_copy_that_cannot_serve_falls_back_to_the_public_address",
+    "tests/test_swarm_node_image.py::test_a_missing_copy_keeps_the_public_checksum_check",
+    "tests/test_swarm_node_image.py::test_a_slow_copy_spends_the_same_total_budget",
+    "tests/test_swarm_node_tools_copy.py::test_the_locked_tools_are_uploaded_under_one_manifest_keyed_by_their_checksums",
+    "tests/test_swarm_node_tools_copy.py::test_a_present_tools_copy_is_left_alone",
+    "tests/test_swarm_node_tools_copy.py::test_a_tools_copy_anonymous_reads_cannot_open_fails_the_job",
+    "tests/test_swarm_node_tools_copy.py::test_every_locked_tool_is_named_by_the_copy_and_read_from_its_repository",
+    "tests/test_swarm_node_tools_copy.py::test_dev_copies_the_locked_tools_whenever_a_lock_changes"
+  ]
+}
