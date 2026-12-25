@@ -45,10 +45,10 @@ def _append(path: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
-def _read(path: Path) -> list[dict]:
+def _read(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         return []
-    rows = []
+    rows: list[dict[str, Any]] = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             rows.append(json.loads(line))
@@ -57,7 +57,7 @@ def _read(path: Path) -> list[dict]:
     return rows
 
 
-def record(session_id: str, layer: str, source: str, text: str, locator: dict | None = None) -> None:
+def record(session_id: str, layer: str, source: str, text: str, locator: dict[str, Any] | None = None) -> None:
     if not session_id:
         return
     try:
@@ -133,7 +133,7 @@ def format_locator(locator: dict | None) -> str:
     return " ".join(f"{key}={value}" for key, value in (locator or {}).items())
 
 
-def trace(session_id: str) -> list[dict]:
+def trace(session_id: str) -> list[dict[str, Any]]:
     return _read(_session_path(session_id))
 
 

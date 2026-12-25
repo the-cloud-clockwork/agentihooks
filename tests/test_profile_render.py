@@ -2320,8 +2320,8 @@ def test_cli_usage(world, capsys):
     )
     with pytest.raises(SystemExit):
         render.main([])
-    assert capsys.readouterr().err.startswith(
-        "usage: agentihooks profile [-h] {render,measure,validate,binding,persona}"
+    assert " ".join(capsys.readouterr().err.split()).startswith(
+        "usage: agentihooks profile [-h] {render,measure,injections,certify,validate,binding,persona}"
     )
     with pytest.raises(SystemExit):
         render.main(["--help"])

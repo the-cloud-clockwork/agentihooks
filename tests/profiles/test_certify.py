@@ -26,7 +26,8 @@ LEAN, SERVED = "doctrine left out of the persona", "doctrine served over MCP"
 
 @pytest.fixture
 def installed(doctrine_world: dict[str, Path], world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Path:
-    """The fixture chain with the hooks of all three harnesses installed on this interpreter."""
+    """The fixture chain with the hooks of all three harnesses installed from this checkout on this interpreter."""
+    monkeypatch.setattr(world["install"], "AGENTIHOOKS_ROOT", certify.ROOT)
     monkeypatch.setattr(world["install"], "_detect_venv", lambda: Path(sys.executable))
     CodexAdapter()._write_hooks_json(codex_home())
     CopilotAdapter()._write_hooks_json(copilot_home())

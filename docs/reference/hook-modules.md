@@ -68,6 +68,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/injection_trace.py` | Records what text each hook added to a session | 644 session files, last written on 24 December | works |
+| `hooks/context/instructions_loaded.py` | Counts in the injection trace each instruction file Claude Code loads after the start | None seen: it is new on 25 December. Proof: one `instructions` row in the injection file of a session | unknown |
 | `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words, takes a waiting handoff back and makes it count again | None seen. Proof: a master past its limit after the typed words | unknown |
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
@@ -105,6 +106,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/serena_edit_guard.py` | Refuses built-in and shell edits of Python in a worktree | 100 live refusals, last on 24 December | works |
 | `hooks/context/session_cron_guard.py` | Refuses a recurring schedule owned by a session | None seen. Proof: one refused schedule in a transcript | unknown |
 | `hooks/context/shell_commands.py` | Support of `credential_guard` | Takes the mark of `credential_guard` | works |
+| `hooks/context/sidecar_size.py` | Refuses an edit that leaves a digest, the instructions or their opening paragraph of a `doctrine.yaml` over its limit | None seen: it is new on 25 December. Proof: one refused edit in a transcript | unknown |
 | `hooks/context/swarm_gates.py` | Runs the swarm session gates in order; the first that answers refuses the call | 18 live refusals, last on 23 December | works |
 | `hooks/context/swarm_heartbeat.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/swarm_ledger.py` | Refuses the stop of a session with open ledger events | 4 live refusals, last on 6 December | works |
@@ -194,9 +196,7 @@ These scripts live in the operator's bundle repository.
 | MCP tool count warning | A line on the number of MCP tools; `agentihooks mcp report` stays | [`62553a4e3`](https://github.com/the-cloud-clockwork/agentihooks/commit/62553a4e353cdb07786fde23811147ab94b95f02) |
 | `hooks/context/delivery_requirements.py` | The delivery line at session start and at the end of `agentihooks init` | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | `hooks/context/compact_advisor.py` | The top consumers in the status line warning; the plain warning stays | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
-| `hooks/context/instructions_loaded.py` | Counts in the injection trace each instruction file Claude Code loads after the start | None seen: it is new on 25 December. Proof: one `instructions` row in the injection file of a session | unknown |
 | `hooks/context/ledger_decision.py` | The plan ingest line after an accepted plan; `operator_mode` holds the binding check it had | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
-| `hooks/context/sidecar_size.py` | Refuses an edit that leaves a digest, the instructions or their opening paragraph of a `doctrine.yaml` over its limit | None seen: it is new on 25 December. Proof: one refused edit in a transcript | unknown |
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 

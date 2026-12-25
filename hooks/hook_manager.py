@@ -1292,7 +1292,7 @@ def _operator_question(payload: dict) -> str:
 
 
 def _sidecar_size_guard(payload: dict[str, Any], tool_name: str) -> None:
-    tool_input = payload.get("tool_input") or {}
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
     named = str(tool_input.get("file_path") or tool_input.get("relative_path") or "")
     if not named.endswith("doctrine.yaml") and tool_name != "mcp__serena__replace_in_files":
         return
