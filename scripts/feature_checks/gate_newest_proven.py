@@ -3,26 +3,29 @@ reads the sent commit before admission took it, and that a start refused for mov
 ends red. The installed start is played against a made up GitHub, and the workflow is read from this checkout."""
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PROMOTED, OLDER, NEWER, TIP = HISTORY = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 WAITS, RED = "waits", "red"
-SENT = "github.event.inputs.head"
+SENT = re.compile(r"\binputs\.head\b")
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|failure)\(\)")
 SUCCEEDED = re.compile(r"needs\.([\w-]+)\.result == 'success'")
 NOT_THE_GATE = re.compile(r"github\.event_name (?:== '(?!workflow_dispatch')\w+'|!= 'workflow_dispatch')")
 
 
-def _start(head: str, green: set[str], gate: str = "", rounds: tuple[str, ...] = (), moved: bool = False) -> str:
+def _start(
+    head: str, green: set[str], gates: tuple[str, ...] = (), rounds: tuple[str, ...] = (), moved: bool = False
+) -> str:
     """What the installed start does for the head: the head it sends to a new gate run, or that it waits or ends red.
-    One gate run of the given commit is unfinished, and the rounds are the unfinished pushes, newest first."""
+    The gates are the commits of the unfinished gate runs, and the rounds are the unfinished pushes, newest first."""
     from scripts import ci_gate_dispatch
 
     def api(path: str) -> Any:
@@ -34,9 +37,9 @@ def _start(head: str, green: set[str], gate: str = "", rounds: tuple[str, ...] =
             runs = [{"head_sha": sha, "status": status} for sha, status in listed]
             return {"workflow_runs": [{**run, "run_number": len(runs) - at} for at, run in enumerate(runs)]}
         if "/test.yml/" in path:
-            title = f"Tests of {gate} since {PROMOTED}"
-            waiting = {"status": "pending", "conclusion": None, "head_sha": TIP, "display_title": title}
-            return {"workflow_runs": [waiting] if gate else []}
+            waiting = {"status": "pending", "conclusion": None, "head_sha": TIP}
+            titles = [f"Tests of {gate} since {PROMOTED}" for gate in gates]
+            return {"workflow_runs": [{**waiting, "display_title": title} for title in titles]}
         if "/compare/" in path:
             base, other = path.split("/compare/")[1].split("?")[0].split("...")
             return {"status": "ahead" if HISTORY.index(other) > HISTORY.index(base) else "behind"}
@@ -44,25 +47,25 @@ def _start(head: str, green: set[str], gate: str = "", rounds: tuple[str, ...] =
             return {"tree": [{"path": ".github", "sha": path if moved else "same"}]}
         return {"sha": TIP, "commit": {"message": f"Graded dev revision: {PROMOTED}"}}
 
-    sent: list[str] = []
+    run = Mock(return_value="")
     with (
         patch.object(ci_gate_dispatch, "_api", api),
-        patch.object(ci_gate_dispatch, "_run", lambda *command: sent.append(command[-1]) or ""),
-        patch.object(ci_gate_dispatch, "contains", lambda head, commit: True),
+        patch.object(ci_gate_dispatch, "_run", run),
+        patch.object(ci_gate_dispatch, "contains", Mock(return_value=True)),
     ):
         try:
             ci_gate_dispatch.start("o/r", head)
         except SystemExit:
             return RED
-    return sent[0].removeprefix("head=") if sent else WAITS
+    return str(run.call_args.args[-1]).removeprefix("head=") if run.called else WAITS
 
 
 def _newest_waits() -> bool:
     """Whether an older start leaves the place of a newer proven gate alone, while a newer commit takes the place of an
     older one and an unproven gate holds no proven commit back."""
     both = {OLDER, NEWER}
-    kept = _start(OLDER, both, gate=NEWER) == WAITS
-    return kept and _start(NEWER, both, gate=OLDER) == NEWER and _start(OLDER, {OLDER}, gate=NEWER) == OLDER
+    kept = _start(OLDER, both, gates=(PROMOTED, NEWER)) == WAITS
+    return kept and _start(NEWER, both, gates=(OLDER,)) == NEWER and _start(OLDER, {OLDER}, gates=(NEWER,)) == OLDER
 
 
 def _refused_start_is_told() -> bool:
@@ -118,13 +121,14 @@ def _admission_first(root: Path) -> bool:
 
     def reads(job: dict[str, Any]) -> bool:
         called = str(job.get("uses", ""))
-        local = called.startswith("./")
-        return SENT in ((workflows / called.rsplit("/", 1)[1]).read_text() if local else json.dumps(job))
+        inner = (workflows / called.rsplit("/", 1)[1]).read_text() if called.startswith("./") else ""
+        return SENT.search(json.dumps(job) + inner) is not None
 
     readers = {name for name, job in jobs.items() if reads(job)}
     run = {"GITHUB_REF": "refs/heads/dev", "GITHUB_SHA": TIP, "GATE_PLANT": "true", "GATE_BASE": PROMOTED}
     admit = str(jobs["admission"]["steps"][-1]["run"])
-    unnamed = subprocess.run(["bash", "-e", "-c", admit], env={**run, "GATE_HEAD": ""}, capture_output=True, timeout=5)
+    env = {**os.environ, **run, "GATE_HEAD": ""}
+    unnamed = subprocess.run(["bash", "-e", "-c", admit], env=env, capture_output=True, timeout=5)
     return bool(readers) and readers <= _stopped(jobs) and unnamed.returncode == 1
 
 

@@ -18,8 +18,20 @@ ROOT = Path(__file__).resolve().parents[2]
 NAMES_A_COMMIT = '"$GITHUB_REF" == refs/heads/dev && -z "$GATE_HEAD"'
 
 
-def _any_newer(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
-    return next((gate.graded_head(run) for run in runs), "")
+NEWER_GATE = gate.newer_gate
+
+
+def _first_only(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
+    return NEWER_GATE(repository, head, runs[:1])
+
+
+def _older_too(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
+    return next((commit for run in runs if gate.graded(repository, commit := gate.graded_head(run))), "")
+
+
+def _unproven_too(repository: str, head: str, runs: list[dict[str, Any]]) -> str:
+    with patch.object(gate, "graded", lambda *_: True):
+        return NEWER_GATE(repository, head, runs)
 
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
@@ -30,7 +42,9 @@ def test_the_waiting_gate_check_passes_and_is_registered() -> None:
 
 @pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
 @pytest.mark.parametrize(
-    "newer", [lambda *_: "", _any_newer], ids=["an-older-start-replaces-it", "an-unproven-or-older-gate-holds"]
+    "newer",
+    [lambda *_: "", _first_only, _older_too, _unproven_too],
+    ids=["an-older-start-replaces-it", "only-one-gate-is-read", "an-older-gate-holds", "an-unproven-gate-holds"],
 )
 def test_the_check_fails_once_the_waiting_gate_is_not_kept_for_the_newest_proven_commit(
     newer: Callable[..., str],
@@ -56,6 +70,13 @@ def test_the_check_fails_once_a_refused_start_ends_the_same_with_and_without_a_n
         ("launch-hotfix", " && needs.admission.result == 'success'", ""),
         ("mutation-probe", "!cancelled() && ", "!cancelled() || "),
         ("admission", NAMES_A_COMMIT, "-n ''"),
+        ("queue-order", "    if: github.event_name == 'merge_group'\n", "    env: {H: '${{ inputs.head }}'}\n"),
+        (
+            "feature-suite",
+            "    needs: admission\n    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'\n"
+            "    uses: ./.github/workflows/feature-suite.yml\n",
+            "    uses: ./.github/workflows/probe.yml\n    with: {commit: '${{ github.event.inputs.head }}'}\n",
+        ),
     ],
 )
 def test_the_check_fails_once_a_job_reads_the_sent_commit_before_admission_or_admission_takes_a_run_without_one(
@@ -63,6 +84,7 @@ def test_the_check_fails_once_a_job_reads_the_sent_commit_before_admission_or_ad
 ) -> None:
     workflows = tmp_path / ".github/workflows"
     shutil.copytree(ROOT / ".github/workflows", workflows)
+    (workflows / "probe.yml").write_text("on: {workflow_call: {inputs: {commit: {type: string}}}}\n")
     assert gate_newest_proven.kept(tmp_path)
     text = (workflows / "test.yml").read_text()
     before, start, rest = text.partition(f"\n  {job}:\n")
