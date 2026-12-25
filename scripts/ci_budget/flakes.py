@@ -156,7 +156,7 @@ def refresh(
         try:
             current, before = _since_fix(config.repo, branch, test, run)
             if before:
-                actions.append(f"{len(before)} retry passes were before the newest merged test change")
+                actions.append(f"{len(before)} retry passes were before the newest test change")
             if not current:
                 continue
             sent = ledger.followup(slug, text({**test, "runs": current}))

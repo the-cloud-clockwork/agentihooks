@@ -78,8 +78,8 @@ def test_followups_only_count_retry_passes_after_the_latest_test_fix(
         assert not store.redis.exists(defects.key("sw", "flaky", TEST))
     before = 2 - remaining
     if preceding_old:
-        assert actions.pop(0) == "2 retry passes were before the newest merged test change"
-    assert actions == ([f"{before} retry passes were before the newest merged test change"] if before else []) + (
+        assert actions.pop(0) == "2 retry passes were before the newest test change"
+    assert actions == ([f"{before} retry passes were before the newest test change"] if before else []) + (
         [f"filed a ledger follow up for a test flaky in {remaining} dev runs within seven days"] if remaining else []
     )
     assert len(calls) == (4 if merged else 5) + (4 if preceding_old else 0)
