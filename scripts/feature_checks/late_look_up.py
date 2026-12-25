@@ -8,14 +8,16 @@ from unittest.mock import Mock, patch
 
 LOGINS = ("first", "second", "third")
 SILENT_S = 120
+SECOND_S = 200
 START_S = 1_000_000
 SAFETY_LINE = 30.0
 
 
 def quick() -> bool:
     """Whether a worker on a stored login that no live master uses stays through one failed look up, is held once two
-    minutes brought no answer, and is held at once by an answer that names its account and by a failure after it, while
-    the gate a launch asks holds every stored login on a failed look up."""
+    minutes brought no answer, gets two new minutes after an answer in between, and is held at once by an answer that
+    names its account and by a failure after it, while the gate a launch asks holds every stored login on a failed look
+    up."""
     from hooks import config
     from hooks.context import quota_policy
     from scripts.routing import master_account, reservation
@@ -41,10 +43,13 @@ def quick() -> bool:
         patch.object(quota_policy, "time", clock),
     ):
         silent = [line("quiet", 0, "first"), *(line("quiet", 1 + after) for after in (0, SILENT_S - 1, SILENT_S))]
+        early = [line("again", 0, "first"), line("again", 1), line("again", 2, "first")]
+        again = [*early, *(line("again", SECOND_S + after) for after in (0, SILENT_S - 1, SILENT_S))]
         named = [line("named", 0, "first"), line("named", 1, "second"), line("named", 2)]
         launch = reservation.slot_gate("claude", {}).accounts
     return (
         silent == [None, None, None, SAFETY_LINE]
+        and again == [None, None, None, None, None, SAFETY_LINE]
         and named == [None, SAFETY_LINE, SAFETY_LINE]
         and launch == frozenset(LOGINS)
     )

@@ -1,9 +1,12 @@
 """The fresh session check of a late look up answers no once the rule of the two minutes is broken."""
 
+from collections.abc import Callable
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
+from hooks import state_file
 from hooks.context import quota_policy
 from scripts.feature_checks import late_look_up
 from scripts.routing import reservation
@@ -28,6 +31,22 @@ def test_the_check_fails_on_a_wait_that_is_missing_shorter_or_longer(silent_s: f
 @pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
 def test_the_check_fails_once_the_last_answer_is_not_kept() -> None:
     with patch.object(quota_policy, "_held", side_effect=lambda gate, session_id: gate):
+        assert late_look_up.quick() is False
+
+
+@pytest.mark.feature("worker-keeps-its-seat-on-a-late-look-up")
+def test_the_check_fails_once_an_answer_does_not_start_the_two_minutes_again() -> None:
+    update = state_file.update
+
+    def sticky(kind: str, session_id: str, ttl: float, change: Callable[[dict[str, Any]], None]) -> None:
+        def keep_first(state: dict[str, Any]) -> None:
+            first = {name: state[name] for name in state if name == "silent_since"}
+            change(state)
+            state.update(first)
+
+        update(kind, session_id, ttl, keep_first)
+
+    with patch.object(state_file, "update", sticky):
         assert late_look_up.quick() is False
 
 
