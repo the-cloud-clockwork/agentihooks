@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ from scripts.swarm.store import AgentRecord, RedisStore
 ROOT = Path(__file__).resolve().parents[2]
 ME, SLUG, SID = "engineer@100001-0001", "demo", "sid-quiet"
 MIN = 60_000
-NOW = 100 * MIN
+NOW = int(time.time() * 1000)
 PACKAGE = ".".join(("scripts", "gates"))
 quiet = importlib.import_module(f"{PACKAGE}.quiet")
 SHIM = (
@@ -71,6 +72,7 @@ def hook(tmp_path, monkeypatch):
         "AGENTIHOOKS_AGENT_NAME": ME,
         "AGENTIHOOKS_SWARM_LANE": "eng",
         "AGENTIHOOKS_SWARM_TASK": "t1",
+        "AGENTIHOOKS_GATE_QUIET": "enforce",
     }
 
     def run(tool="Bash", tool_input=LS):

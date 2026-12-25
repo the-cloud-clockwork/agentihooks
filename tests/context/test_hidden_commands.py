@@ -1,6 +1,8 @@
 """The hidden command reader adds what a command hides to what the shared parser finds, and adds nothing it cannot
 read."""
 
+import time
+
 import pytest
 
 from hooks.context.hidden_commands import revealed
@@ -45,6 +47,16 @@ def test_a_hidden_command_keeps_the_folder_it_runs_in() -> None:
 def test_the_hidden_commands_are_read(command: str, hidden: list[list[str]]) -> None:
     found = [tokens for tokens, _ in revealed(command)]
     assert [tokens for tokens in hidden if tokens not in found] == []
+
+
+@pytest.mark.feature("local-test-guard-hidden-forms")
+@pytest.mark.wall_clock
+def test_a_long_run_of_digits_before_a_redirect_reads_fast() -> None:
+    command = f"echo {'1' * 20000} 2>&1 | eval pytest -q"
+    start = time.perf_counter()
+    found = [tokens for tokens, _ in revealed(command)]
+    assert time.perf_counter() - start < 1
+    assert ["pytest", "-q"] in found
 
 
 @pytest.mark.parametrize(

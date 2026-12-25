@@ -35,6 +35,7 @@ CHECKING_MARK = "checking"
 RELEASE_ANNOTATION = "agentihooks.io/release"
 REVISION_ANNOTATION = "deployment.kubernetes.io/revision"
 REVISION_LABEL = "controller-revision-hash"
+JOB_NAME_LABEL = "batch.kubernetes.io/job-name"
 STATEFUL_SET = "statefulsets/"
 RESTAMP_PAUSED_ANNOTATION = "agentihooks.io/restamp-paused"
 SETTLE_ATTEMPTS = 60
@@ -426,6 +427,22 @@ def _mark_lease(api: Kubernetes, path: str, owner: str, marker: str) -> None:
     api.request("PUT", path, marked)
 
 
+def other_release_alive(api: Kubernetes, hive_namespace: str) -> bool:
+    """Tell whether another pod of this release's own Job has not ended, reading its own pod, named by POD_NAME, for
+    the Job's name; True when POD_NAME is unset or that pod is gone, so an unknown release never takes over a mark."""
+    pod_name = os.environ.get("POD_NAME")
+    own = api.request("GET", core_path(hive_namespace, "pods", pod_name)) if pod_name else None
+    if own is None:
+        return True
+    selector = quote(f"{JOB_NAME_LABEL}={own['metadata']['labels'][JOB_NAME_LABEL]}", safe="")
+    listed: Json = api.request("GET", core_path(hive_namespace, "pods") + f"?labelSelector={selector}") or {}
+    pods: list[Json] = listed.get("items") or []
+    return any(
+        pod["metadata"]["name"] != pod_name and pod["status"].get("phase") not in ("Succeeded", "Failed")
+        for pod in pods
+    )
+
+
 def release(
     api: Kubernetes,
     namespace: str,
@@ -442,10 +459,11 @@ def release(
     frees, including a failed status read, rewrites that mark instead of clearing it, so a SyncFail abandon can never
     free a hive this never confirmed healthy. A start probe that finds a pod failed after its first reading rewrites it
     START_PROBE_FAILED_MARK, and every later release on that lease, such as the hook Job's retry, raises PROBE_FAILED on
-    that or OUTCOME_UNRECORDED on CHECKING_MARK without reading or writing, so only the master's clear frees it; a first
-    reading with a pod not started or no current pod, or a refused API read, rewrites it 1, which a later release that
-    passes may still free. Each write retries itself alone on a Conflict; when the outcome write exhausts its retries
-    the original failure is raised and the lease keeps CHECKING_MARK, not the rewritten outcome."""
+    that without reading or writing, so only the master's clear frees it; a first reading with a pod not started or no
+    current pod, or a refused API read, rewrites it 1, which a later release that passes may still free. Each write
+    retries itself alone on a Conflict; when the outcome write exhausts its retries the original failure is raised and
+    the lease keeps CHECKING_MARK, not the rewritten outcome. A later release that finds CHECKING_MARK raises
+    OUTCOME_UNRECORDED and writes nothing while other_release_alive, else it checks the hive again."""
     path = lease_path(namespace, name)
     lease = owned_lease(api, path, owner)
     metadata: Json = lease.get("metadata") or {}
@@ -453,7 +471,7 @@ def release(
     marker = annotations.get(RELEASE_FAILED_ANNOTATION)
     if marker == START_PROBE_FAILED_MARK:
         raise ProbeFailed(PROBE_FAILED)
-    if marker == CHECKING_MARK:
+    if marker == CHECKING_MARK and other_release_alive(api, hive_namespace):
         raise ProbeFailed(OUTCOME_UNRECORDED)
     _mark_lease(api, path, owner, CHECKING_MARK)
     try:

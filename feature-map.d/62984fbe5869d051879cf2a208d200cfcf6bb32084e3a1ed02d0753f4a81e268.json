@@ -1,0 +1,12 @@
+{
+  "id": "mutation-dev-gate-fetches-graded-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3030",
+  "behaviour": "On a dev gate the mutation jobs that need full history check out the whole history of the graded commit and no other branch or tag, and name that commit as dev locally before their first fetch, since tests read origin/dev. Every other event fetches all branches.",
+  "seam": "The checkout steps of the mutation jobs in the Tests workflow",
+  "tests": [
+    "tests/test_ci_mutation_checkout.py::test_a_mutation_job_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit",
+    "tests/test_ci_mutation_checkout.py::test_a_dev_gate_names_the_graded_commit_as_dev_before_the_first_fetch",
+    "tests/test_ci_mutation_checkout.py::test_every_mutation_job_with_more_than_a_fixed_depth_is_held_to_the_light_checkout"
+  ]
+}

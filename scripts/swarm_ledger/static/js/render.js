@@ -64,13 +64,19 @@ function phaseStatus(phase) {
   return doc.phase_status[phase.id] || { state: "", label: "" };
 }
 
+function phaseState(item) {
+  const closed = ["done", "out_of_scope"].includes(phaseStatus(item).state);
+  if (item.done ? !item.out_of_scope : item.out_of_scope || closed) return null;
+  return h("span", { class: "phase-state", text: phaseStatus(item).label });
+}
+
 function phaseRow(item, n) {
   const key = `phases/${item.id}`;
   const box = h("input", { type: "checkbox", "data-focus": `check:${key}`, "aria-label": item.title, disabled: item.out_of_scope ? "" : false });
   box.checked = !!item.done;
   box.addEventListener("change", () => toggle(key, box.checked, "done"));
   const body = h("div", { class: "phase-body" },
-    h("div", { class: "phase-head" }, h("span", { class: "item-title", text: item.title }), h("span", { class: "phase-state", text: phaseStatus(item).label })),
+    h("div", { class: "phase-head" }, h("span", { class: "item-title", text: item.title }), phaseState(item)),
     item.description ? h("p", { class: "desc", text: item.description }) : null, phaseSlices(item));
   const row = h("div", { class: "row" }, box, h("span", { class: "num", text: `${n}.` }), h("div", {}, body), itemActions(key, item));
   return h("li", { class: itemClass(item, key), id: `item-phases-${item.id}` }, holdMark(key), row, commentsView(key, item.comments));

@@ -186,6 +186,7 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "mutation-plan",
         "mutation-stats",
         "mutation-refine",
+        "mutation-probe",
         "mutation-shard",
         "mutation",
     }

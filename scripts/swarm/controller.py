@@ -188,7 +188,7 @@ class FencedRuntime:
         local = registry.show(self.store.redis, machine)
         if not equipped(task, local):
             return needs_refusal(task, [local] if local else [])
-        found, held, maximum = self._workstation_room(machine, task)
+        found, held, maximum = self._workstation_room(machine, task, lane)
         cache = self._local_slots_cache
         taken = local_slots.claim(self.store, machine, self.slug, task["id"], name, maximum, cache) if name else held
         if taken >= maximum:
@@ -200,7 +200,7 @@ class FencedRuntime:
             admission.record(self.store.redis, machine, f"{self.slug}/{name}")
         return ""
 
-    def _workstation_room(self, machine: str, task: dict) -> tuple["Room", int, int]:
+    def _workstation_room(self, machine: str, task: dict, lane: str) -> tuple["Room", int, int]:
         from scripts.hive import admission, ceiling, registry
 
         hive = registry.show(self.store.redis, machine)
@@ -213,7 +213,8 @@ class FencedRuntime:
         )
         top = ceiling.ceiling(hive["max_agents"], reading) if hive is not None else None
         found = admission.room(reading, running, pending, top)
-        maximum = local_slots.maximum(self.store, self.slug, running + found.room)
+        maximum = local_slots.maximum(self.store, self.slug, running + found.room, lane)
+        maximum = local_slots.workstation_bound(self.store, machine, lane, maximum, running, reading)
         found = admission.capped(found, running, maximum)
         return found, held, min(maximum, running + found.room)
 
@@ -228,7 +229,7 @@ class FencedRuntime:
         local = registry.show(self.store.redis, machine)
         if (local is not None and not hosts(waited.role, local, (lane,))) or not equipped(task, local):
             return waited.reason
-        found, held, local_max = self._workstation_room(machine, task)
+        found, held, local_max = self._workstation_room(machine, task, lane)
         refused = f": {found.reason}: {found.detail}"
         reserved = (
             0

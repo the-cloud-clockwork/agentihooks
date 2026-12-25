@@ -2,7 +2,7 @@
   "id": "hive-worker-count-excludes-slave-seat",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-slave-root-slot",
-  "behaviour": "A slave seat counts against its hive the way a master does, outside the eng and ci worker cap: the hive spawn's loaded hives leave slave records and slave session executions out of a hive's agents and room, the local workstation count leaves slave records and slave session names out of its workers, hub admission leaves live slave executions out of the hive's live workers against its max agents, and the hive list workers column leaves slave names out, so a hive at cap two holding one ci agent and one slave still takes one more eng agent.",
+  "behaviour": "A slave seat counts against its hive the way a master does, outside the eng and ci worker cap: the hive spawn's loaded hives leave slave records and slave session executions out of a hive's agents and room, the local workstation count leaves slave records and slave session names out of its workers, hub admission leaves live slave executions out of the hive's live workers against its max agents, and the hive list workers column leaves slave names out, so a hive at cap two holding one ci agent and one slave still takes one more eng agent. The workstation, the hive named root, is the exception since 2026-12-23: its limit counts every session there, masters and slaves included, and holds only worker starts.",
   "seam": "scripts.hive.launch.loaded_hives, Admission._full in scripts.hub.admission, scripts.swarm.local_slots workers and is_master, and the hive list workers column",
   "tests": [
     "tests/hive/test_local_slots.py::test_a_hive_with_limit_two_one_ci_agent_and_one_slave_admits_one_more_eng_agent",

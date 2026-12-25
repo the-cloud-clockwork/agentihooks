@@ -34,6 +34,8 @@ Two releases at most may go out beside a red `Gate — Required`, by the operato
 
 `Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
 
+A dev gate that is already red starts no more mutation probes or shards, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need other required checks and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. A stage needs only checks whose chain of budgets ends early enough to keep the longest chain to `Gate — Required` inside the fifteen minutes of a run: the shards wait for `unit`, `helm-kind` and the image builds, the probes do not. `type-gate-tree`, `tick-scale`, `shard-check`, `coverage-ratchet` and `hierarchy-cpu` do not fit, and `sonar`, `dep-manifest`, `stage-budget`, `queue-fail-fast` and `launch-hotfix` end later than the shards could start, so a red one of them stops nothing. The plan, the statistics parts and the refined plan still run, and a shard that started finishes. With no shard run, `mutation` saves the test statistics the parts measured, on any event, and ends red, so `Gate — Required` is red too. Pull requests and branch dispatches wait for the same checks but mutate beside a red one as before.
+
 The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
 
 A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
@@ -1471,7 +1473,7 @@ A pull request run saves its `mutation-test-stats-v2-<os>-` cache on the pull re
 | **Restore the dev test stats** | Restores the newest `mutation-test-stats-v2-<os>-` dev cache into `.mutation-stats-cache` |
 | **Mint the token that reads the merged pull requests' test stats** | Mints an App token with actions read and pull requests read |
 | **Add the merged pull requests' test stats** | Runs `python -m scripts.ci_stats_seed .mutation-stats-cache --head "$GITHUB_SHA" --before "$BEFORE"`, where `BEFORE` is the push's previous head |
-| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>` |
+| **Save the dev test stats** | Saves the folder as `mutation-test-stats-v2-<os>-<run id>-<attempt>-seed`. The statistics the gate measures itself are saved without the suffix, and a cache key can be saved only once |
 
 ### What the seed adds
 
@@ -1493,7 +1495,7 @@ python -m scripts.ci_stats_seed FOLDER --head HEAD_SHA --before BEFORE_SHA
 | `--head` | The pushed head commit, required. Subjects are read up to it, and it is written to `seeded.sha` at the end |
 | `--before` | The push's previous head, required. It is the start only when `seeded.sha` is missing |
 
-A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history.
+A missing `--head` or `--before` stops the seed with an argparse usage error and exit status 2, before any git or gh call. The seed runs `git` in the current directory, so it needs a clone that holds both commits; the job checks out the full history of the graded commit.
 
 The seed takes no credential argument. Each call runs `gh api repos/{owner}/{repo}/<path>`, where gh fills the owner and repository from the current directory's repository, or from `GH_REPO` when it is set, and authenticates with `GH_TOKEN`. The workflow step sets `GH_TOKEN` to the App token with actions read and pull requests read, `--head` to `$GITHUB_SHA` and `--before` to the push event's `before` commit.
 

@@ -41,13 +41,13 @@ _ASSIGNMENT = (
     rf"(?<![\w$./:-])(?P<name>[A-Za-z_]\w*)=(?P<value>{_WORD.pattern})"
     r"(?P<alone>(?=\s*(?:[;&|)#\n]|$)|[ \t]+[A-Za-z_]\w*=))?"
 )
-_REFERENCE = r"(?P<open>\")?(?<!\\)\$(?:\{(?P<braced>[A-Za-z_]\w*)\}|(?P<bare>[A-Za-z_]\w*))(?P<close>(?=\"))?"
+_REFERENCE = r"(?P<open>\")?(?<!\\)\$(?:\{(?P<braced>[A-Za-z_]\w*)\}|(?P<bare>[A-Za-z_]\w*))"
 _COMMENT = r"(?<![^\s;|&(])#[^\n'\"]*"
 _VARIABLE = re.compile(rf"(?P<text>\\.|{_COMMENT}|'[^']*'|\"(?:\\.|[^\"\\])*\")|{_ASSIGNMENT}|{_REFERENCE}", re.DOTALL)
 _PIECE = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _PLAIN = re.compile(r"[\w./~:@%+=,${} \t-]*")
-_ONE_WORD = re.compile(r"(?:[^'`\\$]|\$(?!\())*")
-_REDIRECTED = re.compile(r"\d*>&\d")
+_ONE_WORD = re.compile(r"(?:(?!\$\()[^'`\\])*")
+_REDIRECTED = re.compile(r"\d{0,10}>&\d")
 _JOINTS = re.compile(r"\|\||&&|[;&()\n]")
 _CONVERSION = re.compile(r"%[a-z]")
 
@@ -62,7 +62,7 @@ def _joined(command: str) -> str:
 
 def _value(reference: re.Match[str], known: dict[str, str]) -> str:
     value = known.get(reference["braced"] or reference["bare"])
-    alone_in_quotes = reference["open"] and reference["close"] is not None
+    alone_in_quotes = reference["open"] and reference.string[reference.end() : reference.end() + 1] == '"'
     if value is None or not (_ONE_WORD if alone_in_quotes else _PLAIN).fullmatch(value):
         return reference[0]
     return (reference["open"] or "") + value.replace('"', '\\"')

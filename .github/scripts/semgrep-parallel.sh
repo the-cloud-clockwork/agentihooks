@@ -23,8 +23,18 @@ own() {
   return "$code"
 }
 
+covered() {
+  local path
+  for path in "$@"; do
+    if ! jq -e --arg path "$path" 'any(.paths.scanned[]?; . == $path)' "$report" > /dev/null; then
+      echo "Semgrep did not scan $path" >&2
+      return 1
+    fi
+  done
+}
+
 baseline() {
-  local config rule helper listed changed code=0 args=() helpers=() report="$RUNNER_TEMP/semgrep.json"
+  local config rule listed changed code=0 args=() helpers=() late=() report="$RUNNER_TEMP/semgrep.json"
   listed="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../../scripts/ci_test_helpers.py" .)"
   [[ -z "$listed" ]] || mapfile -t helpers <<< "$listed"
   echo "CI helpers listed under tests: ${#helpers[@]}: ${helpers[*]}"
@@ -36,13 +46,16 @@ baseline() {
   args+=(--config "$RUNNER_TEMP/grader/.semgrep-incidents")
   for rule in $EXCLUDE_RULES; do args+=(--exclude-rule "$rule"); done
   scan() {
-    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report"
+    semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --baseline-commit "$BASE" --json-output="$report" "$@"
   }
   scan || code=$?
   if [[ "$code" != 0 ]] && jq -e '(.results | length) == 0 and (.errors | length) > 0 and all(.errors[]; .type == "Timeout")' "$report" > /dev/null 2>&1; then
     echo "Semgrep timed out with no other error, scanning once more: $(jq -r '[.errors[] | "\(.rule_id) on \(.path)"] | unique | join(", ")' "$report")" >&2
+    listed="$(jq -r 'if all(.errors[]; .path) then [.errors[].path] | unique[] else empty end' "$report")"
+    [[ -z "$listed" ]] || mapfile -t late <<< "$listed"
     code=0
-    scan || code=$?
+    scan "${late[@]}" || code=$?
+    [[ "$code" != 0 ]] || covered "${late[@]}" || code=1
   fi
   if [[ "$code" == 0 ]] && ! jq -e '(.results | type) == "array" and (.errors | type) == "array"' "$report" > /dev/null 2>&1; then
     echo "Semgrep passed but wrote no valid report to $report" >&2
@@ -52,12 +65,7 @@ baseline() {
     echo "Scanning the changed CI helpers past .semgrepignore: ${helpers[*]}"
     report="$RUNNER_TEMP/semgrep-helpers.json"
     semgrep scan --error --strict --verbose --timeout "$TIMEOUT" --metrics off "${args[@]}" --x-ignore-semgrepignore-files --baseline-commit "$BASE" --json-output="$report" "${helpers[@]}" || code=$?
-    for helper in "${helpers[@]}"; do
-      if [[ "$code" == 0 ]] && ! jq -e --arg path "$helper" 'any(.paths.scanned[]?; . == $path)' "$report" > /dev/null; then
-        echo "Semgrep did not scan the CI helper $helper" >&2
-        code=1
-      fi
-    done
+    [[ "$code" != 0 ]] || covered "${helpers[@]}" || code=1
   fi
   return "$code"
 }

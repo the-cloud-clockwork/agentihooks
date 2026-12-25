@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-hive-access-users",
   "behaviour": "Hive members live in the swarm's records alone. No module under scripts/hive or scripts/hub names the Redis client. A mint, an invite, a refresh and a revoke ask no Redis server for anything, write no Redis user or password and hand out no Redis address, and a refresh drops the address hive.env held. The hive endpoint still answers an empty redis_url, which a host on an older release reads. A hive command on a swarm that is still on Redis is refused and names release 2.17.1581, the last one that moves its keys.",
-  "seam": "scripts.hive.auth.mint, refresh and revoke, scripts.hive.invite.invite, scripts.hive.cli.refresh_env, POST /hive/refresh, scripts.hive.daemon.clients",
+  "seam": "scripts.hive.auth.mint, refresh and revoke, scripts.hive.invite.invite, scripts.hive.cli.refresh_env, POST /hive/refresh, scripts.hive.daemon.clients, and the fresh session check hive-members-without-redis",
   "tests": [
     "tests/hive/test_no_redis_client.py::test_no_hive_or_hub_module_names_the_redis_client",
     "tests/hive/test_no_redis_client.py::test_a_member_is_minted_refreshed_and_revoked_on_records_alone",
@@ -12,6 +12,9 @@
     "tests/hive/test_no_redis_client.py::test_a_host_on_an_older_release_still_finds_the_field_it_reads",
     "tests/hive/test_no_redis_client.py::test_a_refresh_saves_no_redis_address_and_drops_the_one_it_held",
     "tests/hive/test_no_redis_client.py::test_the_hive_service_opens_the_records_anew_and_no_redis_pool",
-    "tests/hive/test_no_redis_client.py::test_a_swarm_still_on_redis_is_refused_with_the_release_that_moves_it"
+    "tests/hive/test_no_redis_client.py::test_a_swarm_still_on_redis_is_refused_with_the_release_that_moves_it",
+    "tests/test_hive_members_without_redis_check.py::test_the_member_check_fails_on_each_way_redis_comes_back",
+    "tests/test_hive_members_without_redis_check.py::test_the_scan_finds_the_client_in_either_folder",
+    "tests/test_hive_members_without_redis_check.py::test_the_member_check_is_registered_and_passes_in_its_own_process"
   ]
 }

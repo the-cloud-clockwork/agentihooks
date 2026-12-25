@@ -634,8 +634,9 @@ class Admission:
         """The hive's live worker executions across every swarm, with the slots it keeps for waiting tasks only it
         takes, against its registry max agents, then the room it keeps for expert lineages; empty below the cap or
         when none is set and no room is kept."""
-        from scripts.hive import placement, registry
+        from scripts.hive import headroom, placement, registry, reports
         from scripts.swarm import expert_launch, expert_lineage
+        from scripts.swarm import lease as swarm_lease
 
         record: Any = registry.show(self.store.redis, hive) or {}  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType, reportUnknownArgumentType]
         cap = record.get("max_agents")
@@ -655,6 +656,9 @@ class Admission:
             )
             if experts:
                 waiting += [(slug, lineage.id) for lineage in expert_lineage.waiting(self.store, slug, agents)]
+        if hive == readiness.ROOT:
+            reading = headroom.read(self.store.redis, hive, swarm_lease.now_ms(self.store))
+            live = max(live, reports.sessions_on(self.store, hive, reading))
         kept = f" with {reserved} kept for tasks only the root hive takes" if reserved else ""
         if cap is not None and live + reserved >= cap:
             return f"{live} of {cap} agents on the hive{kept}"

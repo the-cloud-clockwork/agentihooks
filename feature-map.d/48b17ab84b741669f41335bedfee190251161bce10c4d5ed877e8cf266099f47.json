@@ -1,0 +1,22 @@
+{
+  "id": "week-only-worker-caps",
+  "origin": "operator",
+  "operator_words": "Weekly quota only; no five hour gate.",
+  "ordered_at": "2026-12-07",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-week-only-caps",
+  "behaviour": "Worker capacity and account drain read the week window alone. A Claude account with 1% of its five hour window and 50% of its week left keeps its week based cap in session bands, the balancer, swarm capacity and swarm v2 quota, launches open, routes on its week and is not drained by the drain watch or the Kubernetes approved accounts check. Five hour readings stay as display data only.",
+  "seam": "scripts.session_bands.worker_cap, scripts.session_bands.week_cap, scripts.claude_quota_balancer.account_cap, scripts.swarm.capacity.worker_accounts, scripts.swarm.quota_view.routing_left, scripts.swarm.drain_watch.draining, scripts.swarm_v2.quota.QuotaObservations.cap, scripts.swarm_v2.kubernetes.approved.draining",
+  "semgrep_rule": "week-only-worker-caps",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.session_bands"
+  ],
+  "tests": [
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_session_bands_week_cap",
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_balancer_cap_and_an_open_launch",
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_swarm_capacity_row_open",
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_routes_on_the_week_and_does_not_drain",
+    "tests/test_week_only_caps.py::test_a_spent_five_hour_window_keeps_the_swarm_v2_cap_and_kubernetes_approval"
+  ]
+}

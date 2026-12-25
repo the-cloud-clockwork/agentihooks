@@ -707,9 +707,22 @@ def test_main_requires_the_head_and_the_push_before(folder, given):
         seed.main([str(folder), *given])
 
 
+@pytest.mark.feature("mutation-stats-seed-keeps-the-run-key-free")
+def test_the_seed_saves_under_a_key_the_gates_own_statistics_never_need() -> None:
+    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
+    saves = {
+        job: [step["with"] for step in spec.get("steps", []) if step.get("uses", "").startswith("actions/cache/save")]
+        for job, spec in jobs.items()
+    }
+    [seeded] = saves.pop("mutation-stats-seed")
+    measured = {with_["key"] for kept in saves.values() for with_ in kept if with_["path"] == seeded["path"]}
+    [run_key] = measured
+    assert seeded["key"] == f"{run_key}-seed"
+
+
 def test_dev_pushes_save_the_stats_cache_pull_request_runs_restore():
     jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
-    key = "mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}"
+    key = "mutation-test-stats-v2-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}-seed"
     restored = next(s for s in jobs["mutation-stats"]["steps"] if s.get("name") == "Restore compatible test stats")
     job = jobs["mutation-stats-seed"]
     steps = {step.get("name"): step for step in job["steps"]}

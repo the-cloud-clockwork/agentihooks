@@ -25,7 +25,7 @@ import os
 import re
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -647,7 +647,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     from hooks.config import BROADCAST_ENABLED
     from hooks.context import keep_going, scheduled_prompts
 
-    run = budget.run
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
     _prompt_secrets(payload)
@@ -655,7 +654,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
-    slow: Callable[..., Any] = run if typed or not scheduled_prompts.queued(payload.get("prompt")) else lambda *_: None
+    run = scheduled_prompts.runner(budget.run, payload.get("prompt"), typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id)
@@ -663,13 +662,13 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
     run("amygdala", _prompt_amygdala, session_id)
-    slow("confirm_inbox", _confirm_inbox, session_id)
+    run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
-    slow("swarm_ledger", _swarm_ledger, payload)
+    run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
     run("quota_usage", _prompt_quota_usage, session_id)
-    slow("quota_policy", _prompt_quota_policy, payload, session_id, typed)
+    run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
@@ -679,7 +678,7 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("controls", _prompt_controls, payload, session_id, typed)
     if BROADCAST_ENABLED:
         run("broadcasts", _prompt_broadcasts, session_id)
-    slow("refocus", _inject_refocus, session_id, "prompt")
+    run("refocus", _inject_refocus, session_id, "prompt")
 
 
 def _prompt_quota_usage(session_id: str) -> None:
