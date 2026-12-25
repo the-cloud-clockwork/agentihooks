@@ -1,4 +1,4 @@
-"""The slave, master and dispatcher steps lose no launch result line: it leaves the store once the pass took it."""
+"""The slave, master, dispatcher and expert steps lose no launch result line: it leaves the store once the pass took it."""
 
 import json
 import threading
@@ -12,6 +12,7 @@ import pytest
 
 from scripts.storage.errors import StoreSilent
 from scripts.swarm import seat_launch
+from scripts.swarm.expert_launch import LANE
 from scripts.swarm.store import DISPATCH, MASTER, SLAVE, RedisStore, SwarmConfig
 from scripts.tick import engine, registry
 from scripts.tick.deadline import Deadline
@@ -24,7 +25,7 @@ SLUG = "sw"
 FAILED = "the launch failed"
 LATER = "a later launch failed"
 WAIT_S = 10.0
-STEPS = [("slave-seats", SLAVE), ("master scale", MASTER), ("dispatch seat", DISPATCH)]
+STEPS = [("slave-seats", SLAVE), ("master scale", MASTER), ("dispatch seat", DISPATCH), ("expert seats", LANE)]
 
 pytestmark = [pytest.mark.unit, pytest.mark.parametrize(("name", "lane"), STEPS)]
 

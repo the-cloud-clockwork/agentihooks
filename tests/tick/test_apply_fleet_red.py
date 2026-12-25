@@ -171,7 +171,7 @@ def test_appliers_add_fleet_red_only_with_a_store() -> None:
         tasks.FLEET_RED_LIFTED,
         fleet_red.LISTINGS,
         tasks.GROUPS,
-        *(launch_lines.domain(lane) for lane in ("dispatch", "master", "slave")),
+        *(launch_lines.domain(lane) for lane in ("dispatch", "expert", "master", "slave")),
         tasks.RANK,
         tasks.SIZES,
     ]

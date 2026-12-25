@@ -1,0 +1,21 @@
+{
+  "id": "expert-seat-launch-detached",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-launch-apart",
+  "behaviour": "The expert seats step reserves the seat of each lineage that needs an expert and starts its launch in a detached child, so a slow launch never holds the placement lock. While the launch runs, a pass starts no second expert and does not end the one that is starting. The child places nothing when the lineage ended, the swarm was paused or fell into panic, or no session slot is left. The next pass returns the child's spawned, waiting, skipped or failed line, and a failed launch is tried again. The fresh session check expert-launch-apart runs one pass after a failed launch and one while the seat is reserved.",
+  "seam": "scripts.swarm.expert_seat.run, scripts.swarm.expert_seat.launch, scripts.swarm.seat_launch.place, scripts.swarm.seat_launch.start, scripts.tick.steps.experts",
+  "semgrep_rule": "feature-expert-seat-launch-detached",
+  "tests": [
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_slow_expert_launch_does_not_hold_the_placement_lock",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_pass_during_a_launch_starts_no_second_expert_and_the_next_one_reports_it_once",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_failed_launch_is_reported_with_its_reason_by_the_next_pass_and_tried_again",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_successor_launch_that_finds_no_room_waits_and_hands_its_transfer_back",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_launch_that_outlives_its_reservation_gets_no_second_expert",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_launch_whose_child_was_killed_is_tried_again_once_its_reservation_ends",
+    "tests/tick/steps/test_expert_launch_detached.py::test_an_expert_whose_lineage_stops_during_its_launch_is_ended_once_the_launch_is_over",
+    "tests/tick/steps/test_expert_launch_detached.py::test_a_child_places_nothing_when_its_launch_no_longer_fits",
+    "tests/tick/steps/test_expert_launch_detached.py::test_the_step_starts_no_launch_while_panic_holds",
+    "tests/tick/steps/test_expert_launch_detached.py::test_the_expert_step_stays_placing_and_writes_the_launch_lines_of_its_lane",
+    "tests/test_expert_launch_apart_check.py::test_the_expert_check_needs_a_launch_apart_from_the_pass"
+  ]
+}
