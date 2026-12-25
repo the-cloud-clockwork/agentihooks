@@ -35,7 +35,7 @@ def read(store: StateStore, name: str) -> LeaseState | None:
 
 
 class Lease:
-    def __init__(self, store: StateStore, name: str, holder: str, ttl_ms: int, clock: Clock = wall_ms):
+    def __init__(self, store: StateStore, name: str, holder: str, ttl_ms: int, clock: Clock = wall_ms) -> None:
         if not isinstance(ttl_ms, int) or isinstance(ttl_ms, bool) or ttl_ms <= 0:
             raise ValueError("lease ttl must be a positive integer")
         self.name = name
