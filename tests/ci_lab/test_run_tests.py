@@ -418,11 +418,11 @@ def test_a_hung_test_ends_at_its_limit_with_its_name_and_stacks(
 ) -> None:
     test = "tests/test_plant.py::test_hung"
     tree = _tree(tmp_path / "tree", {"tests/test_plant.py": source})
-    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: []}), {}), timeout=25)
 
-    verdict = run_tests.run((test,), tree, VENV, 1, lab)
+    verdict = run_tests.run((test,), tree, VENV, 1, _lab(tmp_path, _manifest({test: []}), {}))
 
     log = verdict.log.read_text()
+    assert log.count("node down:") == 1, log
     assert (verdict.outcome, verdict.attempts, set(verdict.durations)) == ("failed", 2, {test}), log
     assert f"Timeout: {test} ran past its 4 second limit" in log
     assert [stack for stack in stacks if stack not in log] == [], log
@@ -449,7 +449,7 @@ def test_the_other_worker_keeps_its_tests_and_coverage_when_a_hung_one_is_replac
         "scripts/plant.py": "def two():\n    return 2\n",
     }
     tree = _tree(tmp_path / "tree", files)
-    lab = dataclasses.replace(_lab(tmp_path, _manifest({test: [] for test in (hung, *others)}), {}), timeout=25)
+    lab = _lab(tmp_path, _manifest({test: [] for test in (hung, *others)}), {})
 
     verdict = run_tests.run((hung, *others), tree, VENV, 2, lab)
 

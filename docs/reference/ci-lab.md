@@ -3569,7 +3569,8 @@ such tests makes no unit. They run in the Tests jobs on GitHub Actions, which ha
 
 A test that runs past its limit, 60 seconds unless its marker says otherwise, ends as in the unit legs: `run_tests`
 adds the thread timeout method and the plugin `tests.ci_leg_evidence`, which ends the worker at once, even inside a
-native call that releases the interpreter lock, and prints the test's name and stacks in the log. These options
+native call that releases the interpreter lock, and prints the test's name and stacks in the log. The test does not
+run again in the same attempt, since the lab gives it no retries there. These options
 only change how a hung test ends, so they stay out of the test keys. The stacks of a crash in native code are added
 at the end of the log.
 

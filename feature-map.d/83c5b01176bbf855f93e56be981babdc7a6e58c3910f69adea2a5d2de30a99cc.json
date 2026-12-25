@@ -2,12 +2,13 @@
   "id": "lab-ends-a-native-hang",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-native-hang-ends",
-  "behaviour": "A CI lab test stuck in a native call or blocked ends at its own time limit, named in the lab log with its stacks; a slow test inside its limit passes, the other worker keeps its tests and coverage, and a crash in native code keeps its stack in the log.",
+  "behaviour": "A CI lab test stuck in a native call that releases the interpreter lock, or blocked, ends once at its own time limit, named in the lab log with its stacks; a slow test inside its limit passes, the other worker keeps its tests and coverage, and a crash in native code keeps its stack in the log.",
   "seam": "scripts.ci_lab.run_tests.run, the pytest command and environment of one lab test batch",
   "tests": [
     "tests/ci_lab/test_run_tests.py::test_a_hung_test_ends_at_its_limit_with_its_name_and_stacks",
     "tests/ci_lab/test_run_tests.py::test_a_slow_test_inside_its_own_limit_is_not_ended",
     "tests/ci_lab/test_run_tests.py::test_the_other_worker_keeps_its_tests_and_coverage_when_a_hung_one_is_replaced",
-    "tests/ci_lab/test_run_tests.py::test_a_crash_in_native_code_keeps_its_stack_in_the_log"
+    "tests/ci_lab/test_run_tests.py::test_a_crash_in_native_code_keeps_its_stack_in_the_log",
+    "tests/test_ci_leg_evidence.py::test_a_timed_out_test_leaves_the_queue_only_when_it_has_no_retries"
   ]
 }

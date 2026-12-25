@@ -494,9 +494,42 @@ def test_only_the_test_that_ran_out_of_its_limit_is_reported_as_a_timeout(
     monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
     if written is not None:
         (tmp_path / "timeout-run-gw3.txt").write_text(written, errors="surrogateescape")
-    pytest_handlecrashitem("t.py::test_slow", report)
+    sched = SimpleNamespace(config=SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: 2)))
+    pytest_handlecrashitem("t.py::test_slow", report, sched)
     assert report.longrepr == ("Timeout: t.py::test_slow ran past its 60 second limit" if named else crash)
     report.longrepr = crash
     monkeypatch.delenv("CI_LEG_EVIDENCE")
-    pytest_handlecrashitem("t.py::test_slow", report)
+    pytest_handlecrashitem("t.py::test_slow", report, sched)
     assert report.longrepr == crash
+
+
+@pytest.mark.feature("lab-ends-a-native-hang")
+@pytest.mark.parametrize(
+    ("banner", "reruns", "left"),
+    [
+        ("+++ Timeout +++\n", 0, {"next": {"t.py::test_next": False}, "slow": {"t.py::test_after": False}}),
+        ("+++ Timeout +++\n", 2, None),
+        ("", 0, None),
+    ],
+    ids=["no-retries", "retries", "crash"],
+)
+def test_a_timed_out_test_leaves_the_queue_only_when_it_has_no_retries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, banner: str, reruns: int, left: dict[str, dict[str, bool]] | None
+) -> None:
+    from types import SimpleNamespace
+
+    from scripts.ci_leg_evidence import pytest_handlecrashitem
+
+    slow = "t.py::test_slow"
+    queue = {
+        "next": {"t.py::test_next": False},
+        "slow": {slow: False, "t.py::test_after": False},
+        "alone": {"t.py::test_done": True, slow: False},
+    }
+    kept = {scope: dict(unit) for scope, unit in queue.items()}
+    monkeypatch.setenv("CI_LEG_EVIDENCE", str(tmp_path))
+    (tmp_path / "timeout-run-gw3.txt").write_text(f"Timeout: {slow} ran past its 60 second limit\n{banner}")
+    config = SimpleNamespace(failures_db=SimpleNamespace(get_test_reruns=lambda test: reruns))
+    report = SimpleNamespace(node=SimpleNamespace(workerinput=WORKER), longrepr="crash")
+    pytest_handlecrashitem(slow, report, SimpleNamespace(config=config, workqueue=queue))
+    assert queue == (kept if left is None else left)
