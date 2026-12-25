@@ -1,8 +1,12 @@
 """The live run of the master's seat words: how it judges each stage, whom it tells, when a hive starts it and what the
 fresh session check reads. No session, herdr or store server runs here."""
 
+import contextlib
 import json
 import os
+import subprocess
+import sys
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -356,8 +360,7 @@ def test_the_seeded_login_is_the_longest_valid_one_without_the_part_that_renews_
 ) -> None:
     kept[login.creds(1)] = _stored(2 * HOUR_MS)
     kept[login.creds(2)] = _stored(5 * HOUR_MS, "other")
-    seeded = smoke.seed(HIVE, 0.0, set())
-    assert seeded == {
+    assert smoke.seeds(HIVE, 0.0)[0].login == {
         login.GRANT: {"accessToken": "other", "expiresAt": 5 * HOUR_MS},
         login.ACCOUNT: {"emailAddress": "other@example.com"},
     }
@@ -392,14 +395,17 @@ def test_without_a_login_valid_for_an_hour_nothing_is_played_told_or_kept_and_th
     assert not InboxStore(store.redis).pending_items("master@sw")
 
 
-def _commanded(store: Any, home: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """The access tokens the command played with, on a hive whose image claimed its run."""
+def _commanded(
+    store: Any, home: Path, monkeypatch: pytest.MonkeyPatch, during: Callable[[], None] = lambda: None
+) -> list[str]:
+    """The access tokens the command played with, on a hive whose image claimed its run; ``during`` runs in the run."""
     from argparse import Namespace
 
     tokens: list[str] = []
 
     def played(_kinds: Any, seeded: dict[str, dict[str, Any]]) -> dict[str, Any]:
         tokens.append(seeded[login.GRANT]["accessToken"])
+        during()
         return _record()
 
     for name, value in HIVE.items():
@@ -411,6 +417,71 @@ def _commanded(store: Any, home: Path, monkeypatch: pytest.MonkeyPatch) -> list[
     store.redis.set(store.key("sw", smoke.KEY, "one"), 1)
     smoke.command(store, Namespace(slug="sw", kind=None))
     return tokens
+
+
+def _claimed(monkeypatch: pytest.MonkeyPatch, number: int) -> int:
+    """A master of this host, in a process of its own, takes login ``number``."""
+    monkeypatch.setenv(login.SLOT_ENV, str(number))
+    return login.claim("master@5ea700-0002", os.getppid())
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["a run that ends", "a run that breaks"])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_no_master_of_this_host_can_take_the_played_login_until_the_run_is_over(
+    store: Any, kept: dict[str, dict[str, str]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fails: bool
+) -> None:
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    kept[login.creds(2)] = _stored(2 * HOUR_MS, "other")
+    ran: list[str] = []
+
+    def during() -> None:
+        with pytest.raises(login.LoginRefused, match=smoke.KEY):
+            _claimed(monkeypatch, 1)
+        assert _claimed(monkeypatch, 2)
+        ran.append("refused")
+        if fails:
+            raise RuntimeError("the run broke")
+
+    with pytest.raises(RuntimeError, match="the run broke") if fails else contextlib.nullcontext():
+        _commanded(store, tmp_path, monkeypatch, during)
+    assert ran == ["refused"]
+    assert _claimed(monkeypatch, 1)
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_killed_run_leaves_its_login_free_for_the_next_master(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    killed = (
+        "import os\nfrom scripts import master_claude_login as login\n"
+        f"with login.holding({smoke.KEY!r}, os.getpid(), alone=True, number=2):\n    os._exit(9)\n"
+    )
+    environ = {**os.environ, "AGENTIHOOKS_HOME": str(tmp_path)}
+    assert subprocess.run([sys.executable, "-c", killed], cwd=smoke.ROOT, env=environ, check=False).returncode == 9
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path)
+    assert list(json.loads((login.root(2) / login.OWNER).read_text())["holders"]) == [smoke.KEY]
+    assert _claimed(monkeypatch, 2)
+
+
+@pytest.mark.parametrize("other", [None, "drained"], ids=["the only login", "the other one is used up"])
+@pytest.mark.feature("master-seat-words-smoke")
+def test_the_last_login_with_room_is_left_to_the_masters(
+    store: Any,
+    kept: dict[str, dict[str, str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    other: str | None,
+) -> None:
+    kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    if other:
+        kept[login.creds(2)] = _stored(-1, other)
+    monkeypatch.setattr(login, "drained", lambda account, _now: account == "drainedatexample_com")
+    assert _commanded(store, tmp_path, monkeypatch) == []
+    said = capsys.readouterr().out
+    assert "masteratexample_com is the last login with room for a master" in said
+    assert store.redis.get(store.key("sw", smoke.KEY, "one")) is None
+    assert store.redis.get(store.key("sw", smoke.KEY)) is None
 
 
 def _master(account: str, harness: str = "claude", state: str = "working") -> AgentRecord:
@@ -447,13 +518,14 @@ def test_a_login_a_live_master_holds_is_never_played_and_the_reason_is_named(
     from scripts.inbox.store import InboxStore
 
     kept[login.creds(1)] = _stored(5 * HOUR_MS)
+    kept[login.creds(2)] = _stored(-1, "other")
     store.create(SwarmConfig("other", "/repo", max_eng=0, max_ci=0))
     if holder:
         store.put_agent("other", holder)
     else:
         slot = tmp_path / "master-login"
         (slot / "claude").mkdir(parents=True)
-        (slot / login.OWNER).write_text(json.dumps({"holders": {"master@5ea700-0001": os.getpid()}}))
+        (slot / login.OWNER).write_text(json.dumps({"holders": {"master@5ea700-0001": os.getppid()}}))
         account = {login.ACCOUNT: {"emailAddress": "master@example.com"}}
         (slot / "claude" / login.CONFIG).write_text(json.dumps(account))
     assert _commanded(store, tmp_path, monkeypatch) == []
@@ -483,7 +555,7 @@ def test_a_master_of_the_run_takes_the_seeded_login_and_the_stored_record_stays_
     kept[login.creds(1)] = _stored(5 * HOUR_MS)
     before = json.dumps(kept)
     rig = smoke.Rig(tmp_path, smoke._environ(tmp_path, HIVE, "normal"))
-    smoke.sign_in(rig, smoke.seed(HIVE, 0.0, set()))
+    smoke.sign_in(rig, smoke.seeds(HIVE, 0.0)[0].login)
     monkeypatch.setenv("HOME", rig.environ["HOME"])
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", Path(rig.environ["AGENTIHOOKS_HOME"]))
     monkeypatch.setattr(login, "MANAGED", tmp_path / "none.json")
