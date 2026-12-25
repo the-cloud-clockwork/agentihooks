@@ -1,5 +1,6 @@
 """A short program asks the leader of the records once how far it is and reads every key against that answer."""
 
+import json
 import secrets
 import time
 from collections import Counter
@@ -192,11 +193,11 @@ def test_a_write_whose_answer_was_lost_is_settled_by_no_server_that_holds_less(
 def test_the_leader_is_asked_again_once_its_answer_is_older_than_it_is_believed(
     bus: Any, bucket: str, tmp_path: Path
 ) -> None:
-    reader = Answering(bus, bucket, believed_s=0.5)
+    reader = Answering(bus, bucket, believed_s=1.0)
 
     def read() -> list[Record]:
         first = reader.get("held")
-        time.sleep(0.7)
+        time.sleep(1.2)
         return [first, reader.get("held"), reader.get("absent")]
 
     found, kinds, failed = asked(bus, tmp_path, read)
@@ -229,3 +230,58 @@ def test_a_short_program_needs_every_record_of_a_step_it_stored(bus: Any, bucket
 
     stored = Answering(bus, bucket).many(["first", "second", "third"])
     assert reader.records._needed >= max(record.revision for record in stored.values())
+
+
+@pytest.mark.feature("hooks-ask-the-leader-once")
+def test_what_changed_below_a_name_comes_from_no_server_that_holds_less(
+    bus: Any, bucket: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reader = brief(bus, bucket)
+    server = behind(monkeypatch, reader)
+    writer = Answering(bus, bucket)
+    writer.run(lambda step: step.put("box.first", b"1"))
+    assert set(reader.since("box", 0, 0) or {}) == {"box.first"}
+    writer.run(lambda step: step.put("box.second", b"2"))
+    assert reader.get("held").value == b"one"
+    server.times = 1
+
+    found = reader.since("box", 0, 0)
+
+    assert (set(found or {}), server.stale) == ({"box.first", "box.second"}, 1)
+
+
+@pytest.mark.feature("hooks-ask-the-leader-once")
+def test_a_stored_answer_that_names_no_sequence_has_the_leader_asked_again(
+    bus: Any, bucket: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    reader = brief(bus, bucket)
+    assert reader.get("held").value == b"one"
+    request = bus._nc.request
+
+    async def unnumbered(subject: str, payload: bytes = b"", *args: Any, **kwargs: Any) -> Any:
+        answer = await request(subject, payload, *args, **kwargs)
+        if subject.startswith("$KV.") and answer.data:
+            stored: dict[str, Any] = json.loads(answer.data)
+            answer.data = json.dumps({key: value for key, value in stored.items() if key != "seq"}).encode()
+        return answer
+
+    monkeypatch.setattr(bus._nc, "request", unnumbered)
+    reader.records.run(lambda step: step.put("held", b"two"))
+
+    found, kinds, _ = asked(bus, tmp_path, lambda: reader.get("held"))
+
+    assert (found.value, kinds[INFO]) == (b"two", 1)
+
+
+@pytest.mark.feature("hooks-ask-the-leader-once")
+def test_a_bucket_without_a_gate_reads_a_key_it_lacks_from_the_leader(bus: Any, tmp_path: Path) -> None:
+    name = f"marks-{secrets.token_hex(4)}"
+    writer = Answering(bus, name)
+    writer.provision()
+    writer.run(lambda step: step.put("held", b"one"))
+    reader = brief(bus, name)
+
+    found, kinds, _ = asked(bus, tmp_path, lambda: [reader.get("absent"), reader.get("held")])
+
+    assert [record.value for record in found] == [None, b"one"]
+    assert (found[0].revision, kinds[GET]) == (0, 1)
