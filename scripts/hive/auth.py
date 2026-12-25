@@ -475,7 +475,7 @@ def _materialized(redis: Any, store: RedisStateStore, digests: list[str]) -> int
 
 
 def prune_credentials(redis: Any, apply: bool) -> str:
-    """Counts, and with apply removes, the dead records of the Redis credential store; legacy keys stay."""
+    """Counts, and with apply removes, the dead records of the credential store; legacy keys stay."""
     store = _store(redis)
     if not isinstance(store, RedisStateStore):
         raise HiveError("prune-credentials runs only while the hive credentials are on Redis")

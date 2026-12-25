@@ -56,7 +56,7 @@ class _TLSHandler(BaseHTTPRequestHandler):
 
 def _grant(redis: "StoreClient", credential: str, signer: "Signer | None") -> dict[str, Any]:
     """The member's grant, carrying what the deployment sets: the stores read from NATS, those written to both, and
-    which store leads. A host on a release that still had a Redis login fails without a redis_url, so it gets none."""
+    which store leads. A host on an older release reads redis_url and fails when the field is missing, so it is sent empty."""
     granted = _granted(redis, credential, signer)
     lists = {
         "state_bus_buckets": state.BUS_BUCKETS_ENV,
