@@ -640,7 +640,9 @@ def _chunk_faults(
     return faults
 
 
-def _chunk_steps(state, answers, thresholds, subject="the change"):
+def _chunk_steps(
+    state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float], subject: str = "the change"
+) -> list[str]:
     rows, lines, steps = _rows(state), state.get("plan_lines"), []
     if not rows:
         return steps
