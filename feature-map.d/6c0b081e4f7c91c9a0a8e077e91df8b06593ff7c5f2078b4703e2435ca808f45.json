@@ -1,7 +1,9 @@
 {
   "id": "protected-grader-mutation-beside",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-release",
+  "operator_words": "Twst worked on besides",
+  "ordered_at": "2026-12-24",
   "behaviour": "The protected grader accepts a Gate Required that drops the three mutation jobs together, reads none of them and declares them outside the gate, and refuses every weaker form: a part of them dropped, still needed but no longer read, another need dropped, another step or no declaration.",
   "seam": "scripts.gate_protected.grade and scripts.ci_gate_queue.normalize",
   "tests": [
