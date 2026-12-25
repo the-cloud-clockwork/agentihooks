@@ -139,12 +139,8 @@ def test_keys_that_came_in_one_answer_are_not_asked_for_again(
 
 
 @pytest.fixture
-def listing(
-    records: Answering, monkeypatch: pytest.MonkeyPatch
-) -> Callable[[Callable[[Any], Awaitable[object]]], None]:
-    """Has a listing of a login without direct answers sent only a second after it was asked for, and runs something in
-    that second."""
-    monkeypatch.setattr(records, "_direct", False)
+def listing(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[Any], Awaitable[object]]], None]:
+    """Has a listing sent only a second after it was asked for, and runs something in that second."""
     body, consumer = nats_batch._body, nats_batch._consumer
 
     def paused(*args: Any) -> bytes:
@@ -166,8 +162,12 @@ def listing(
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
-    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+    client: StoreClient,
+    records: Answering,
+    listing: Callable[[Callable[[Any], Awaitable[object]]], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(records, "_direct", False)
     held = [f"k{number}" for number in range(6)]
 
     def write(names: list[str]) -> None:
@@ -183,8 +183,13 @@ def test_a_listing_names_every_key_that_is_written_again_before_it_was_sent(
 
 @pytest.mark.feature("swarm-record-store")
 def test_a_listing_that_lost_a_message_fails(
-    client: StoreClient, listing: Callable[[Callable[[Any], Awaitable[object]]], None]
+    client: StoreClient,
+    records: Answering,
+    listing: Callable[[Callable[[Any], Awaitable[object]]], None],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(records, "_direct", False)
+
     async def lose_one(subscription: Any) -> None:
         heartbeat = True
         while heartbeat:
