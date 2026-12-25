@@ -2,6 +2,7 @@
 the bytes of the Codex and Copilot instruction files, played by the installed code in a new process and a new home."""
 
 import argparse
+import importlib
 import json
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 120
-BESIDE_SECONDS = 2
+BESIDE_SECONDS = 5
 PROFILE = "default"
 WRITTEN = {"codex": ".codex/AGENTS.md", "copilot": ".copilot/copilot-instructions.md"}
 MINE = "\n## My notes\n\nMINE\n"
@@ -61,9 +62,7 @@ def _entry_kept(install: Any, home: Path) -> bool:
 
 def played(home: Path) -> bool:
     """Whether both hold for the installer of this process, whose own home must be ``home``."""
-    from scripts.targets._common import _install_module
-
-    install: Any = _install_module()
+    install: Any = importlib.import_module("scripts.targets._common")._install_module()
     if Path.home() != home or not install.STATE_JSON.is_relative_to(home):
         raise RuntimeError("the installer of this process does not write into the given home")
     with (
