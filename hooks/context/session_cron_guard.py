@@ -22,8 +22,6 @@ SHORTEST = len("--ses")
 def refusal(payload: dict[str, Any]) -> str | None:
     """Return the refusal for a tool call that would create a recurring schedule aimed at the session, else None."""
     fields: object = payload.get("tool_input")
-    if not _seated(payload.get("session_id")):
-        return None
     if not _mapping(fields):
         return None
     name = str(payload.get("tool_name")).split("__")[-1].lower()
@@ -35,7 +33,7 @@ def refusal(payload: dict[str, Any]) -> str | None:
         refused = _shell(fields.get("command") or fields.get("cmd"))
     else:
         return None
-    return REFUSAL if refused else None
+    return REFUSAL if refused and _seated(payload.get("session_id")) else None
 
 
 def _seated(session_id: str | None) -> bool:
