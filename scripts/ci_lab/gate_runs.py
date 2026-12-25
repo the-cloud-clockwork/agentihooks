@@ -17,11 +17,15 @@ RUNS = 1024
 
 class Runs:
     """The commits the runs of recorded checks graded, each run read from GitHub once. A run GitHub did not answer for
-    is not asked for again until `unanswered` is emptied, so its other checks do not wait for a timeout each."""
+    is not asked for again until `retry`, so its other checks do not wait for a timeout each."""
 
     def __init__(self) -> None:
-        self.unanswered: dict[tuple[str, str], FetchUnanswered] = {}
+        self.unanswered: dict[tuple[str, str], str] = {}
         self.commit = lru_cache(RUNS)(self._commit)
+
+    def retry(self) -> None:
+        """Ask GitHub again for the runs it did not answer for."""
+        self.unanswered.clear()
 
     def graded(self, delivery: Mapping[str, Any]) -> Mapping[str, Any]:
         """Return a recorded completed check on the commit the title of its dispatched run names. A check of any other
@@ -37,11 +41,11 @@ class Runs:
 
     def _commit(self, repo: str, number: str) -> str:
         """Return the commit a dispatched run grades, empty for a run of any other event."""
-        if error := self.unanswered.get((repo, number)):
-            raise error
+        if reason := self.unanswered.get((repo, number)):
+            raise FetchUnanswered(reason)
         try:
             run = Actions(repo).json(f"actions/runs/{number}")
         except FetchUnanswered as error:
-            self.unanswered[repo, number] = error
+            self.unanswered[repo, number] = str(error)
             raise
         return graded_head(run) if run["event"] == DISPATCHED else ""

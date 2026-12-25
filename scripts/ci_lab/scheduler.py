@@ -2093,7 +2093,8 @@ class BusInbox:
         observer in delivery order; heads are acknowledged only by `confirm`, so a pass that ends before it stored
         them leaves them replayable. A rerequested check keeps when its event was recorded."""
         heads: list[Head] = []
-        self.unconfirmed, self.runs.unanswered = [], {}
+        self.unconfirmed = []
+        self.runs.retry()
         deadline = time.monotonic() + INTAKE_SECONDS
         while time.monotonic() < deadline:
             deliveries = self.consumer.fetch(self.batch, self.timeout_ms)
@@ -2127,8 +2128,7 @@ class BusInbox:
 
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
-        acknowledging a check that names none; leave one whose run GitHub did not answer for to be delivered again, and
-        terminate one it cannot read with a logged reason."""
+        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
         try:
             check = self.runs.graded(check)
             asking = gate_heads(check, delivery.event.author)
