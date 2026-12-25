@@ -746,8 +746,7 @@ def _prompt_claude_md_cap(payload: dict[str, Any], session_id: str, typed: bool)
     try:
         from hooks.context.claude_md_sanity import parse_max_lines_signal, set_session_max_lines
 
-        requested_max_lines = parse_max_lines_signal(_opening_words(payload, typed))
-        if requested_max_lines is not None:
+        if (requested_max_lines := parse_max_lines_signal(_opening_words(payload, typed))) is not None:
             active_max_lines = set_session_max_lines(session_id, requested_max_lines)
             if active_max_lines is not None:
                 from hooks.common import inject_banner
@@ -822,8 +821,7 @@ def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> No
         )
         from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
 
-        prompt = _opening_words(payload, typed)
-        if prompt:
+        if prompt := _opening_words(payload, typed):
             if session_id not in _KNOWN_SUBAGENT_IDS and contains_release_signal(prompt):
                 set_release_signal(session_id)
                 log(
@@ -1339,8 +1337,7 @@ def _arm_gate_lifts(payload: dict[str, Any]) -> None:
         from scripts.gates.entry import GATES
         from scripts.gates.lift import arm_from_prompt
 
-        words = _opening_words(payload, typed=True)
-        armed = arm_from_prompt(words, payload.get("session_id"), Who.from_env(), GATES)
+        armed = arm_from_prompt(_opening_words(payload, True), payload.get("session_id"), Who.from_env(), GATES)
     except Exception as e:
         log("gate lift: arming or its ledger record failed", {"error": str(e)})
         return
