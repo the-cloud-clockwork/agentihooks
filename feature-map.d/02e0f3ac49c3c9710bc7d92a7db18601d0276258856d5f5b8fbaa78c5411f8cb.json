@@ -5,6 +5,7 @@
   "behaviour": "A session whose events name no project is listed, searched, opened and expanded for a reader whose grant holds its owner, unless the request narrows the projects away from that owner. A reader without the owner gets the answers and totals of a session that does not exist, and an event of a project outside the grant hides the session from its owner too. SQLite and Postgres answer alike.",
   "seam": "session_list, session_search, session_get, session_records, POST /v2/sessions/search",
   "tests": [
+    "tests/test_memory_owner_unnamed_check.py::test_the_unnamed_session_check_needs_the_owner_and_nobody_else",
     "tests/test_memory_search.py::test_a_session_naming_no_project_is_searched_only_where_its_owner_is_asked",
     "tests/test_memory_session_tools.py::test_a_session_naming_no_project_is_listed_only_where_its_owner_is_asked",
     "tests/test_memory_session_tools.py::test_a_stranger_learns_nothing_of_a_session_whose_events_name_no_project",
