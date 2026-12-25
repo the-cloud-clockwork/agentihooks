@@ -19145,6 +19145,11 @@
       "id": "local-master-native-login-without-front-gate",
       "reason": "Every Claude master takes the claude ai login now, so no route choice keeps it for the front door seat; every-master-claude-ai-route holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-route-every-seat"
+    },
+    {
+      "id": "queue-shards-balance-cpu-seconds",
+      "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
     }
   ]
 }
