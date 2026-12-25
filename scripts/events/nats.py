@@ -709,7 +709,7 @@ class NatsStateStore:
         self._loop = loop
         self._js = js
         self._bucket = bucket
-        self._swept = None
+        self._swept = datetime.datetime.now(datetime.UTC)
         self._refusals = refusals
         self._chunked = chunked
         self._kv = self._run(provision_state(js, bucket, replicas) if provision else js.key_value(bucket))

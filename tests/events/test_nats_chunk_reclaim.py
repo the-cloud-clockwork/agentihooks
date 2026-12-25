@@ -285,6 +285,7 @@ def test_sweep_purges_only_idle_unreferenced_chunk_groups():
     js.purge_stream.assert_not_awaited()
 
 
+@pytest.mark.feature("state-store-sweep-clock")
 @pytest.mark.parametrize("scoped", [False, True])
 def test_a_store_just_opened_does_not_sweep_on_its_first_write(bus, scoped, monkeypatch):
     sweep = mock.AsyncMock()
@@ -295,6 +296,7 @@ def test_a_store_just_opened_does_not_sweep_on_its_first_write(bus, scoped, monk
     assert datetime.datetime.now(datetime.UTC) - store._swept < datetime.timedelta(minutes=1)
 
 
+@pytest.mark.feature("state-store-sweep-clock")
 @pytest.mark.parametrize("scoped", [False, True])
 def test_a_store_open_for_the_idle_time_sweeps_on_its_next_write(bus, scoped, monkeypatch):
     sweep = mock.AsyncMock()

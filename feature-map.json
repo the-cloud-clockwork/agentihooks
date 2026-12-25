@@ -18671,6 +18671,20 @@
       "tests": [
         "tests/test_ci_gate_leftovers.py::test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths"
       ]
+    },
+    {
+      "id": "state-store-sweep-clock",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-record-backup-slow-run",
+      "behaviour": "A state store, scoped or plain, starts its sweep clock when it is opened: its first write does not ask the stream leader to list the whole bucket, and it sweeps stale staged parts on the first write after the idle time and once per idle time after that.",
+      "seam": "ScopedStateStore in scripts/events/nats_state.py and NatsStateStore in scripts/events/nats.py opened and written against a real server; nats_payload.due",
+      "rules": [
+        "state-store-sweep-clock-starts-empty"
+      ],
+      "tests": [
+        "tests/events/test_nats_chunk_reclaim.py::test_a_store_just_opened_does_not_sweep_on_its_first_write",
+        "tests/events/test_nats_chunk_reclaim.py::test_a_store_open_for_the_idle_time_sweeps_on_its_next_write"
+      ]
     }
   ],
   "unmapped_rules": [

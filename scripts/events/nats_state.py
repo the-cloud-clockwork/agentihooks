@@ -27,9 +27,9 @@ class LegacyStateUnowned(RuntimeError):
 
 
 class ScopedStateStore:
-    def __init__(self, root: "NatsBus", swarm: str, bucket: str, *, importing: bool = False):
+    def __init__(self, root: "NatsBus", swarm: str, bucket: str, *, importing: bool = False) -> None:
         self._root, self._swarm, self._bucket = root, swarm, bucket
-        self._swept = None
+        self._swept = datetime.datetime.now(datetime.UTC)
         self._stream = root._loop.run(
             existing_stream(
                 root._js, stream_name(swarm, f"STATE_{bucket}"), legacy_stream_name(swarm, f"STATE_{bucket}")

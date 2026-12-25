@@ -141,8 +141,8 @@ async def _single(value: bytes | None) -> list[bytes]:
     return [value] if value else []
 
 
-def due(last: datetime.datetime | None, now: datetime.datetime) -> datetime.datetime | None:
-    return now if last is None or now - last >= IDLE else None
+def due(last: datetime.datetime, now: datetime.datetime) -> datetime.datetime | None:
+    return now if now - last >= IDLE else None
 
 
 async def sweep(

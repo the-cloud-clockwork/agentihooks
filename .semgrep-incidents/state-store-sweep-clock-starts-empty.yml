@@ -1,0 +1,13 @@
+rules:
+  - id: state-store-sweep-clock-starts-empty
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A state store starts its sweep clock empty, so its first write sweeps and the stream leader lists every subject
+      of the bucket for each short lived process that writes one key. Start the clock when the store is opened, with
+      datetime.datetime.now(datetime.UTC), so only a store that lived the idle time sweeps.
+    paths:
+      include:
+        - /scripts/events/*.py
+        - state-store-sweep-clock-starts-empty.py
+    pattern: self._swept = None
