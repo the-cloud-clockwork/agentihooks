@@ -300,7 +300,7 @@ def _word_end(text: str) -> int:
 
 def _bodies(command: str, position: int, delimiters: list[str]) -> tuple[list[str], int]:
     """Return the heredoc texts that start at position, one for each delimiter, and where the last one ends."""
-    bodies = []
+    bodies: list[str] = []
     for delimiter in delimiters:
         end = re.compile(rf"^\t*{re.escape(delimiter)}\r?$", re.MULTILINE).search(command, position)
         bodies.append(command[position : end.start() if end else None])
@@ -314,7 +314,7 @@ def _heredoc_spans(command: str) -> list[tuple[int, int, bool, str]]:
     frames: list[str] = []
     delimiters: list[str] = []
     bodies: list[str] = []
-    spans = []
+    spans: list[tuple[int, int, bool, str]] = []
     start = position = 0
     while found := _FRAME_TOKENS.get(frames[-1] if frames else "", _PLAIN).search(command, position):
         token, position = found[0], found.end()
@@ -338,7 +338,9 @@ def _heredoc_spans(command: str) -> list[tuple[int, int, bool, str]]:
 def _filled(command: str) -> tuple[str, list[str]]:
     """Return the command with each outermost substitution that holds a heredoc replaced by the heredoc text as one
     quoted word, and the scripts those substitutions run."""
-    kept, scripts, last = [], [], 0
+    kept: list[str] = []
+    scripts: list[str] = []
+    last = 0
     for start, end, quoted, text in _heredoc_spans(command):
         word = shlex.quote(text)
         kept += [command[last:start], f'"{word}"' if quoted else word]
@@ -357,7 +359,7 @@ def _heredoc_runs(
     readers: list[tuple[list[str], list[str]]], body: str, depth: int
 ) -> list[tuple[list[str], list[str]]]:
     """Return the commands a heredoc's text runs in the shells and Python interpreters that read it."""
-    result = []
+    result: list[tuple[list[str], list[str]]] = []
     for tokens, here in readers:
         name = Path(tokens[0]).name
         if name in _SHELLS:
@@ -368,7 +370,9 @@ def _heredoc_runs(
 
 
 def _heredocs(command: str, depth: int, folders: list[str]) -> tuple[str, list[tuple[list[str], list[str]]]]:
-    result, kept, quote, carried = [], [], None, ""
+    result: list[tuple[list[str], list[str]]] = []
+    kept: list[str] = []
+    quote, carried = None, ""
     lines = iter(command.splitlines(keepends=True))
     for line in lines:
         carried = carried if quote else ""
