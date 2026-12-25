@@ -11,6 +11,7 @@
     "tests/hive/test_workstation_limit.py::test_a_full_workstation_keeps_placement_room_for_a_master_or_slave_start",
     "tests/hive/test_workstation_limit.py::test_the_local_path_counts_every_session_on_the_workstation_against_a_worker_start",
     "tests/hive/test_workstation_limit.py::test_a_full_workstation_refuses_no_slave_start_in_the_local_path",
+    "tests/hive/test_workstation_limit.py::test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation",
     "tests/hub/test_admission.py::test_the_hub_counts_every_session_on_the_workstation_against_its_limit"
   ],
   "semgrep_rule": "feature-hive-workstation-limit-counts-every-session",

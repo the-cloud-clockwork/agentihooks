@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from scripts import terminate_agent
-from scripts.hive import admission, headroom, launch
+from scripts.hive import admission, headroom, launch, placement
 from scripts.swarm import commands, controller, lease, readiness
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_controller_launch import setup as setup
@@ -92,3 +92,14 @@ def test_a_full_workstation_refuses_no_slave_start_in_the_local_path(
     fenced = controller.FencedRuntime(setup.store, setup.config.slug, setup.held, setup.herdr, "local")
 
     assert fenced.placement_refusal("slave", {"id": "slave"}) == ""
+
+
+@pytest.mark.feature("hive-workstation-limit-counts-every-session")
+def test_a_placed_worker_start_reserves_no_slot_on_a_full_workstation(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fill(setup, monkeypatch, 8)
+    selected = SimpleNamespace(hive=readiness.ROOT, master_placement=None, first=False)
+    request = SimpleNamespace(name="next", lane="eng", task={"id": "next"})
+
+    assert placement.LOCAL_FULL in setup.launcher.reserve_room(request, selected)
