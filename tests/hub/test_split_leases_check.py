@@ -2,6 +2,7 @@
 
 import pytest
 
+from scripts.feature_checks import hub_split_leases
 from scripts.hub.runner import HubRunner
 from scripts.swarm import fresh_proof
 
@@ -12,7 +13,8 @@ CHECK = "hub-split-leases-one-home"
 
 @pytest.mark.feature("hub-split-loops-one-home")
 def test_the_registered_check_sees_split_leases_come_back_to_one_hub() -> None:
-    assert fresh_proof.CHECKS[CHECK]()
+    assert fresh_proof.CHECKS[CHECK] is hub_split_leases.one_home
+    assert hub_split_leases.one_home()
 
 
 @pytest.mark.feature("hub-split-loops-one-home")
