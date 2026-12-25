@@ -196,10 +196,13 @@ def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, w
 
 def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str) -> dict[str, Any]:
     """Return the needs of the job that sums up the gate with each authoritative lab grade as it stands now, read once
-    without a wait; a grade that is missing or pending now is a failure."""
+    without a wait; a grade that is missing or pending now is a failure. The grade of a gate whose Actions job ran and
+    did not pass is emptied, so that job's own result decides."""
     job: Mapping[str, Any] = needs["lab-verdict"]
     outputs: Mapping[str, str] = job["outputs"]
     grades = lab_outputs(grader_root, outputs["authoritative"], fetch, app, 0.0)
+    red = {f"lab_{gate}" for gate, ran in needs.items() if ran["result"] not in PASSED}
+    grades = {name: "" if name in red else grade for name, grade in grades.items()}
     return {**needs, "lab-verdict": {**job, "outputs": {**outputs, **grades}}}
 
 
