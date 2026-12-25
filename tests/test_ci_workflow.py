@@ -1524,9 +1524,10 @@ def test_only_an_unsharded_session_hands_over_its_own_tests(monkeypatch):
 
 def test_dev_push_refreshes_stored_durations_unless_the_run_was_cancelled():
     job = _workflow()["jobs"]["refresh-durations"]
-    assert job["needs"] == ["unit"]
-    assert (
-        job["if"] == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
+    assert job["needs"] == ["unit", "admission"]
+    assert job["if"] == (
+        "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && needs.admission.result == 'success' }}"
     )
     assert job["permissions"] == {"contents": "read"}
     steps = job["steps"]

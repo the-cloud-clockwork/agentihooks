@@ -2,15 +2,16 @@
   "id": "gate-grades-the-commit-whose-short-set-passed",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-grades-green-head",
-  "behaviour": "A gate started for a commit whose short set passed grades that commit while dev has moved on: the start sends it as the head input of a run on dev, every checkout the run reaches reads it, the run title names it when it is not the run's own commit, and the promotion carries it. No run starts, is admitted or promotes when dev changed its workflow files since, and a head outside dev's history, without a green Short set or not ahead of the promoted revision ends red; a head the checks refuse closes no older promotion pull request. The promotion code always comes from the run's own commit.",
+  "behaviour": "A gate started for a commit whose short set passed grades that commit while dev has moved on: the start sends it as the head input of a run on dev, every checkout the run reaches reads it, the run title names it when it is not the run's own commit, and the promotion carries it. No run starts, is admitted or promotes when dev changed its workflow files since; a start refused for that names the round of a newer push that starts the gate, and ends red when none is left. A run on dev that names no head is refused, and no job reads the head after admission refused it. A head outside dev's history, without a green Short set or not ahead of the promoted revision ends red; a head the checks refuse closes no older promotion pull request. The promotion code always comes from the run's own commit.",
   "seam": "scripts.ci_gate_dispatch.start, test.yml admission and checkouts, promote.cjs",
   "tests": [
     "tests/test_ci_gate_dispatch.py::test_the_gate_grades_the_green_commit_while_dev_has_moved_on",
-    "tests/test_ci_gate_dispatch.py::test_no_gate_starts_for_a_commit_whose_workflow_files_dev_has_changed",
+    "tests/test_ci_gate_dispatch.py::test_a_start_refused_for_changed_workflow_files_names_the_round_that_tries_again_or_ends_red",
     "tests/contracts/ci_tiers/test_graded_head.py::test_every_checkout_the_gate_reaches_reads_the_graded_commit",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_promotion_code_comes_from_the_run_and_not_from_the_head_it_checks",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_run_title_names_the_graded_commit_only_when_it_is_not_the_runs_own",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files",
-    "tests/test_ci_gate_workflow.py::test_the_run_of_a_base_is_the_one_that_graded_it_and_not_the_one_that_started_on_it"
+    "tests/test_ci_gate_workflow.py::test_the_run_of_a_base_is_the_one_that_graded_it_and_not_the_one_that_started_on_it",
+    "tests/contracts/ci_tiers/test_graded_head.py::test_no_job_reads_the_sent_commit_after_admission_refused_it"
   ]
 }
