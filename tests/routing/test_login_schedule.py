@@ -1,3 +1,4 @@
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from scripts.host_guard import sync
 from scripts.routing import login_expiry, login_schedule
 from scripts.scheduler import service
 from scripts.scheduler.core import Scheduler
+from scripts.scheduler.lease import held
 from tests.store_double import StoreDouble
 
 
@@ -38,12 +40,13 @@ def test_a_due_check_runs_once_in_its_own_process_and_stays_scheduled(
 ) -> None:
     started = Mock()
     monkeypatch.setattr(login_schedule.subprocess, "Popen", started)
+    monkeypatch.setattr(login_schedule.shutil, "which", lambda name: f"/usr/bin/{name}")
     login_schedule.reconcile()
     (live,) = scheduler.records()
     assert scheduler.run_due(now=live["due"]) == 1
     assert scheduler.run_due(now=live["due"]) == 0
     started.assert_called_once()
-    assert started.call_args.args[0] == [sys.executable, "-m", "scripts.routing.login_schedule"]
+    assert started.call_args.args[0] == ["timeout", "300", sys.executable, "-m", "scripts.routing.login_schedule"]
     assert scheduler.get(live["id"]).state == "active"
 
 
@@ -54,7 +57,7 @@ def test_a_scheduler_store_that_is_silent_never_fails_the_install(monkeypatch: p
 
 
 @pytest.mark.feature("master-login-expiry-warning")
-def test_the_check_warns_the_running_swarms_and_no_ended_or_proof_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_check_warns_each_open_swarm_and_no_ended_or_proof_swarm(monkeypatch: pytest.MonkeyPatch) -> None:
     states = {"one": "running", "two": "paused", "three": "stopped", "four": "stopping", "proof-a1b2c3-x-1": "running"}
     swarms = SimpleNamespace(slugs=lambda: list(states), config=lambda slug: SimpleNamespace(state=states[slug]))
     monkeypatch.setattr(login_schedule.store, "connect", lambda: swarms)
@@ -65,12 +68,27 @@ def test_the_check_warns_the_running_swarms_and_no_ended_or_proof_swarm(monkeypa
 
 
 @pytest.mark.feature("master-login-expiry-warning")
-def test_a_computer_with_no_running_swarm_checks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_check_with_no_open_swarm_is_still_recorded_and_warns_nobody(monkeypatch: pytest.MonkeyPatch) -> None:
+    home = Path(login_expiry.hooks_config.AGENTIHOOKS_HOME)
+    home.mkdir(parents=True, exist_ok=True)
+    monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.setattr(login_schedule.store, "connect", lambda: SimpleNamespace(slugs=lambda: []))
-    warned = Mock()
-    monkeypatch.setattr(login_expiry, "warn_ahead", warned)
+    monkeypatch.setattr(login_expiry.login, "logins", lambda: {2: "operatoratexample_com"})
+    monkeypatch.setattr(login_expiry.login, "refresh_expires", lambda number: 1)
+    monkeypatch.setattr(login_expiry.store, "connect", Mock(side_effect=AssertionError("nobody to warn")))
     assert login_schedule.main() == 0
-    warned.assert_not_called()
+    (row,) = json.loads((home / login_expiry.CHECK).read_text())["logins"]
+    assert row == {"slot": 2, "account": "operatoratexample_com", "ends": "1970-01-01 00:00 UTC"}
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_an_install_leaves_the_schedule_alone_while_another_one_writes_it(
+    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login_schedule, "LOCK_WAIT_S", 0)
+    with held(scheduler.state, scheduler.name("login-check-lock"), 0):
+        assert login_schedule.reconcile().startswith("[--]")
+    assert scheduler.records() == []
 
 
 @pytest.mark.feature("master-login-expiry-warning")

@@ -160,8 +160,8 @@ An hourly cron on the agentihooks scheduler reads that date for each login
 stored on the computer, with no master session needed. Every
 `agentihooks init` registers it, one per computer. Each start of a master or its
 slave runs the same check, and so does one stop a day. A login that ends within
-three days gives one message to the front door master seat of each running
-swarm, and one more once it has ended. No mail is sent. The text names the slot,
+three days gives one message to the front door master seat of each open
+swarm, a paused one included, and one more once it has ended. No mail is sent. The text names the slot,
 the account, the end date, the command that signs in again and the other stored
 logins.
 

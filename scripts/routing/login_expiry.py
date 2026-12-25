@@ -64,11 +64,12 @@ def notify(environ: Mapping[str, str]) -> None:
 
 def _told(path: Path, key: str) -> list[str]:
     try:
-        found: dict[str, object] = json.loads(path.read_text())
+        found: object = json.loads(path.read_text())
     except (OSError, ValueError):
         return []
-    told = found.get("told")
-    return [str(slug) for slug in cast("list[object]", told)] if found.get("key") == key and told else []
+    record = cast("dict[str, object]", found) if isinstance(found, dict) else {}
+    told = record.get("told")
+    return [str(slug) for slug in cast("list[object]", told)] if record.get("key") == key and told else []
 
 
 def _send(text: str, key: str, slug: str) -> bool:
@@ -95,7 +96,7 @@ def _warn(number: int, account: str, slugs: Sequence[str]) -> None:
     if expires is None or expires - now > WARN_MS:
         return
     ends = "ends" if expires > now else "ended"
-    key = f"{account}:{expires}:{ends}"
+    key = f"{number}:{account}:{expires}:{ends}"
     path = login.root(number) / WARNING
     told = _told(path, key)
     others = [f"slot {found}" for found in login.logins() if found != number and not login.failed(found)]
@@ -111,11 +112,12 @@ def _warn(number: int, account: str, slugs: Sequence[str]) -> None:
             path.write_text(json.dumps({"key": key, "told": told}))
 
 
-def warn_ahead(slugs: Sequence[str] = ()) -> None:
+def warn_ahead(slugs: Sequence[str] | None = None) -> None:
     """Warn the front door master seat of each named swarm, else of this session's, of each stored master login whose
     stored end date is within WARN_MS and again once it has ended, and record the dates read. It only reads the logins:
     it never calls Claude and takes no slot's lock."""
     home = Path(hooks_config.AGENTIHOOKS_HOME)
+    named = [os.environ["AGENTIHOOKS_SWARM"]] if slugs is None else slugs
     with (home / "login-warning.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         found = login.logins()
@@ -126,4 +128,4 @@ def warn_ahead(slugs: Sequence[str] = ()) -> None:
         at = time.strftime(DATE, time.gmtime(time.time()))
         (home / CHECK).write_text(json.dumps({"at": at, "logins": rows}) + "\n")
         for number, account in found.items():
-            _warn(number, account, slugs or [os.environ["AGENTIHOOKS_SWARM"]])
+            _warn(number, account, named)

@@ -101,12 +101,23 @@ def test_each_named_swarm_is_warned_and_only_the_one_not_reached_is_tried_again(
 
 
 @pytest.mark.feature("master-login-expiry-warning")
-def test_a_record_of_a_warning_to_the_slave_does_not_silence_the_master(sent: tuple[Mock, Mock]) -> None:
+@pytest.mark.parametrize("older", ['{"key": "KEY", "item": true, "mail": true}', "[]", "{"])
+def test_an_older_or_broken_record_does_not_silence_the_master(sent: tuple[Mock, Mock], older: str) -> None:
     expires = _stored(2, 1)
-    older = {"key": f"{ACCOUNT}:{expires}", "item": True, "mail": True}
-    (login.root(2) / login_expiry.WARNING).write_text(json.dumps(older))
+    (login.root(2) / login_expiry.WARNING).write_text(older.replace("KEY", f"{ACCOUNT}:{expires}"))
     login_expiry.warn_ahead()
     sent[0].assert_called_once()
+
+
+@pytest.mark.feature("master-login-expiry-warning")
+def test_two_slots_of_one_account_that_end_together_are_each_announced(
+    sent: tuple[Mock, Mock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(login_expiry.time, "time", lambda: 1_798_200_000.0)
+    _stored(2, 1)
+    _stored(3, 1)
+    login_expiry.warn_ahead()
+    assert len({sending.kwargs["item_id"] for sending in sent[0].call_args_list}) == 2
 
 
 @pytest.mark.feature("master-login-expiry-warning")
