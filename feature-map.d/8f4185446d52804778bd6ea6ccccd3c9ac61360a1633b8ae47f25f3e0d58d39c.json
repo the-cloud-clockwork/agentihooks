@@ -1,0 +1,10 @@
+{
+  "id": "agent-history-without-source-blobs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The history row of a retired agent leaves out the source blobs of its profile validation and keeps the rest, and the agent still counts as a launch.",
+  "seam": "scripts.swarm.store.RedisStore.drop_agent",
+  "tests": [
+    "tests/swarm/test_execution_archive.py::test_the_history_row_drops_binding_source_blobs_and_still_counts_as_a_launch"
+  ]
+}
