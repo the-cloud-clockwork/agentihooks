@@ -8,7 +8,7 @@ import pytest
 from scripts.feature_checks import swarm_without_redis as check
 from scripts.storage import redis_backend
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-without-redis")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -19,6 +19,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> Mock:
     return made
 
 
+@pytest.mark.feature("swarm-without-redis")
 @pytest.mark.parametrize("setting", [None, "redis"])
 def test_a_host_without_the_records_passes_and_opens_nothing(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], store: Mock, setting: str | None
@@ -31,6 +32,7 @@ def test_a_host_without_the_records_passes_and_opens_nothing(
     store.assert_not_called()
 
 
+@pytest.mark.feature("swarm-without-redis")
 @pytest.mark.parametrize(
     ("answers", "printed"),
     [

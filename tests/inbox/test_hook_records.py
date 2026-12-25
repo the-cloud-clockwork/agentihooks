@@ -16,7 +16,7 @@ from scripts.inbox import hook_records
 from scripts.inbox.record_client import BUCKET, LOGIN_BUCKET
 from scripts.storage.errors import StoreGone
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hooks-follow-the-records")]
+pytestmark = pytest.mark.unit
 
 CONFIG = BusConfig(backend="nats", url="nats://hub", provision=False)
 
@@ -31,6 +31,7 @@ def remembered(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     hook_records._opened.cache_clear()
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 def test_a_silent_server_is_left_alone_for_fifteen_seconds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     assert not hook_records._recently("nats://hub")
@@ -43,6 +44,7 @@ def test_a_silent_server_is_left_alone_for_fifteen_seconds(tmp_path: Path, monke
     assert hook_records._recently("nats://hub", 600)
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_opens_the_nats_bus_of_its_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     open_bus = Mock(return_value="the bus")
     monkeypatch.setattr(nats, "open_bus", open_bus)
@@ -50,6 +52,7 @@ def test_a_hook_opens_the_nats_bus_of_its_settings(monkeypatch: pytest.MonkeyPat
     open_bus.assert_called_once_with(CONFIG)
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
     monkeypatch: pytest.MonkeyPatch, remembered: list[str]
 ) -> None:
@@ -63,6 +66,7 @@ def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
     assert remembered == []
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize(
     ("error", "kept", "told"),
     [
@@ -84,6 +88,7 @@ def test_a_failed_opening_leaves_the_server_or_only_the_login_alone(
     assert remembered == [kept]
 
 
+@pytest.mark.feature("hooks-follow-the-records")
 def test_a_login_that_cannot_be_read_is_left_alone(monkeypatch: pytest.MonkeyPatch, remembered: list[str]) -> None:
     error = TimeoutError()
     monkeypatch.setattr(hook_records, "_settings", Mock(side_effect=error))
