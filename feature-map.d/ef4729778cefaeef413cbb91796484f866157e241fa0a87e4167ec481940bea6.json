@@ -1,0 +1,15 @@
+{
+  "id": "scheduler-lease-names-its-holder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-failover-grader-todays-duties",
+  "behaviour": "The scheduler dispatch lease names its holder: the machine, and the seat whose duties the document serves, the front door seat for a swarm's seat cron document and none for a computer's own document. The seat comes from the document, never from the environment of the process. A renewal keeps the holder, a release leaves the last holder with its time, and a lease written without a holder reads as one with no machine. agentihooks cron holder shows it for this computer's document and every swarm's.",
+  "seam": "scripts.scheduler.lease acquire, renew, release and held_by, scripts.scheduler.core.Scheduler.holder, scripts.swarm.seat_crons.document, agentihooks cron holder",
+  "tests": [
+    "tests/scheduler/test_lease.py::test_a_lease_names_the_machine_and_the_seat_that_hold_it_through_a_renewal",
+    "tests/scheduler/test_lease.py::test_a_released_lease_leaves_its_last_holder_readable",
+    "tests/scheduler/test_lease.py::test_a_lease_written_before_holders_were_named_shows_no_machine",
+    "tests/scheduler/test_lease.py::test_a_dispatch_names_the_scheduler_machine_and_its_seat",
+    "tests/scheduler/test_cli.py::test_cron_holder_shows_who_holds_this_scheduler_and_each_swarm_document",
+    "tests/swarm/test_seat_crons.py::test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat"
+  ]
+}

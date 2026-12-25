@@ -151,6 +151,14 @@ def test_start_puts_the_standing_seat_crons_on_the_scheduler(env: Env) -> None:
     assert all(view["payload"].endswith("Write nothing to the operator.") for view in views)
 
 
+@pytest.mark.feature("scheduler-lease-names-its-holder")
+def test_a_swarms_seat_cron_document_is_held_for_its_front_door_seat() -> None:
+    from scripts.scheduler.lease import Holder
+
+    on = seat_crons.document(seat_crons.swarms(), SLUG)
+    assert on.holder == Holder(on.machine, SEAT)
+
+
 @pytest.mark.feature("master-seat-durable-crons")
 def test_a_second_start_keeps_the_same_seat_crons(env: Env) -> None:
     created()
