@@ -4,7 +4,7 @@ missed, asked of the installed code over a scheduler document held in memory."""
 from typing import Any
 
 SEAT = "slave@probe"
-PENDING = {"id": "claimed", "scheduled_at": 1.0, "slots": [], "delivered": []}
+PENDING: dict[str, Any] = {"id": "claimed", "scheduled_at": 1.0, "slots": [], "delivered": []}
 
 
 def _replaced(held: dict[str, Any]) -> list[dict[str, Any]]:
