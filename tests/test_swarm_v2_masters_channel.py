@@ -1,4 +1,5 @@
 import json
+from inspect import unwrap
 
 import pytest
 
@@ -184,9 +185,9 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
     tools = {}
 
     class Mcp:
-        def tool(self, output_schema: None = None):
+        def tool(self, **_options: object):
             def keep(fn):
-                tools[fn.__name__] = fn
+                tools[fn.__name__] = unwrap(fn)
                 return fn
 
             return keep

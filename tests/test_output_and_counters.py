@@ -3,6 +3,7 @@ counter locking/bounding/reset, and repo-scoped MCP enforcement tools."""
 
 import json
 import threading
+from inspect import unwrap
 from pathlib import Path
 
 import pytest
@@ -132,9 +133,9 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, output_schema: None = None):
+    def tool(self, **_options: object):
         def register(func):
-            self.tools[func.__name__] = func
+            self.tools[func.__name__] = unwrap(func)
             return func
 
         return register

@@ -1,4 +1,5 @@
 import json
+from inspect import unwrap
 from typing import Any
 
 import pytest
@@ -29,9 +30,9 @@ class Collector:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, output_schema: None = None):
+    def tool(self, **_options: object):
         def keep(fn):
-            self.tools[fn.__name__] = fn
+            self.tools[fn.__name__] = unwrap(fn)
             return fn
 
         return keep

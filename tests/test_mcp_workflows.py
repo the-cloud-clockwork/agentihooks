@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from inspect import unwrap
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -44,9 +45,9 @@ class Collector:
     def __init__(self) -> None:
         self.tools: dict[str, Callable[..., str]] = {}
 
-    def tool(self, output_schema: None = None) -> Callable[[Callable[..., str]], Callable[..., str]]:
+    def tool(self, **_options: object) -> Callable[[Callable[..., str]], Callable[..., str]]:
         def keep(fn: Callable[..., str]) -> Callable[..., str]:
-            self.tools[fn.__name__] = fn
+            self.tools[fn.__name__] = unwrap(fn)
             return fn
 
         return keep

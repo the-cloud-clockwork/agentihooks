@@ -672,9 +672,9 @@ def served(inputs, tmp_path, monkeypatch):
     functions = {}
 
     class Server:
-        def tool(self, name=None, output_schema: None = None):
+        def tool(self, name=None, **_options: object):
             def register(function):
-                functions[name or function.__name__] = function
+                functions[name or function.__name__] = inspect.unwrap(function)
                 return function
 
             return register

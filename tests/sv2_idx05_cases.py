@@ -296,7 +296,7 @@ class Recorder:
     def __init__(self):
         self.names = []
 
-    def tool(self, name=None, output_schema: None = None):
+    def tool(self, name=None, **_options: object):
         def register(function):
             self.names.append(name or function.__name__)
             return function

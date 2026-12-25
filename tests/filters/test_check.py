@@ -1,5 +1,6 @@
 import json
 import sys
+from inspect import unwrap
 from pathlib import Path
 
 import pytest
@@ -239,9 +240,9 @@ class _CaptureMCP:
     def __init__(self):
         self.tools = {}
 
-    def tool(self, output_schema: None = None):
+    def tool(self, **_options: object):
         def register(fn):
-            self.tools[fn.__name__] = fn
+            self.tools[fn.__name__] = unwrap(fn)
             return fn
 
         return register
