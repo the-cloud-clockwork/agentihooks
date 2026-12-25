@@ -3234,7 +3234,7 @@ its own fixer beside the lost shard.
 | `baseline shard coverage missing: ` | `tests/coverage_baseline.py` in `coverage-baseline` | `Cannot record the coverage baseline: baseline shard coverage missing: <path>` |
 | `No flake reports under ` | `tests/flake_budget.py` in `flake-budget` | `No flake reports under <folder>` |
 | `Require every planned shard to pass` | the failed step name in `shard-check`, its last step, after `scripts.ci_gate_shards` found a unit shard that did not succeed and the job ran its own checks | `A planned unit shard did not pass; the step Wait for every planned shard names it.` |
-| `Wait for every planned shard` | the same in a run before 25 December 2026, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
+| `Wait for every planned shard` | the same in a run from before the closing step existed, where `scripts.ci_gate_shards` stops on a unit shard that did not succeed | the step fails with `Process completed with exit code 1.` |
 | `kept no samples from durations-` | `tests/refresh_durations.py` in `refresh-durations` | `refresh durations: ...; run 900 kept no samples from durations-3.11-2, durations-3.11-6` |
 
 The consumer names and signs are fixed in `scripts.swarm.promotion_watch` (`SHARD_JOB`, `SHARD_CONSUMERS`,

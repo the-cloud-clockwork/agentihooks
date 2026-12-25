@@ -361,3 +361,19 @@ def test_a_red_planned_shard_leaves_the_reports_read_and_the_job_red(tmp_path: P
 def test_the_closing_step_of_the_shard_check_runs_unless_every_shard_passed(outcome: str, runs: bool) -> None:
     closing = _jobs()["shard-check"]["steps"][-1]
     assert expressions.holds(closing["if"], {"steps.planned-shards.outcome": outcome}) is runs
+
+
+@pytest.mark.feature("red-unit-leg-hides-no-shard-check")
+def test_the_report_check_refuses_an_unknown_shard_plan(tmp_path: Path) -> None:
+    steps = _jobs()["shard-check"]["steps"]
+    require = next(step for step in steps if step.get("name") == "Require every planned shard report")
+    result = subprocess.run(
+        [*_ACTIONS_SHELLS[require.get("shell")], "-c", require["run"]],
+        cwd=tmp_path,
+        env={"PATH": os.defpath},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 1
+    assert "::error::No shard plan" in result.stdout

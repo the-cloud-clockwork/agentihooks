@@ -2483,6 +2483,10 @@ jobs:
         shell: bash
         run: |
           IFS=, read -ra shards <<< "${SHARDS//[][ ]/}"
+          if (( ${#shards[@]} == 0 )); then
+            echo "::error::No shard plan to require reports of."
+            exit 1
+          fi
           missing=()
           for shard in "${shards[@]}"; do
             for kind in durations flakes; do

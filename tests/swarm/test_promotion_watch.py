@@ -1428,7 +1428,7 @@ def test_the_recorded_http_408_checkout_and_the_jobs_it_starved_file_no_task(sto
 
 
 @pytest.mark.feature("red-unit-leg-hides-no-shard-check")
-def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store):
+def test_a_shard_check_closed_red_for_a_lost_shard_files_no_task(store: Any) -> None:
     ledger = Ledger()
     found = [
         ("shard-check (3.12)", failed_steps("Require every planned shard to pass"), []),
