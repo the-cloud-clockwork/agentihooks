@@ -8,15 +8,16 @@ SEAT = "slave@probe"
 NAME = "slave@abcdef-0001"
 
 
-def _settled(state: str) -> tuple[list[str], int]:
-    """Where a swarm in ``state`` moved the message its stopped slave took, and how often it withdrew it."""
+def _settled(state: str, cron: bool = False) -> tuple[list[str], int]:
+    """Where a swarm in ``state`` moved the message, or the ``cron`` notice, its stopped slave took, and how often it
+    withdrew it."""
     from scripts.inbox import exits
     from scripts.inbox.store import Item
     from scripts.swarm import naming
     from scripts.swarm import store as swarm_store
     from scripts.swarm_v2 import masters
 
-    item = Item("probe", "swarm", SEAT, "read the live figures", "delivered", 1, 1)
+    item = Item("probe", "swarm", SEAT, "read the live figures", "delivered", 1, 1, scheduler_cron=cron)
 
     def open_items(address: str) -> list[Item]:
         return [item] if address == SEAT else []
@@ -43,3 +44,8 @@ def _settled(state: str) -> tuple[list[str], int]:
 def kept() -> bool:
     """Whether a slave stop moves the message to the seat, and withdraws it only in a swarm that has stopped."""
     return _settled("running") == ([SEAT], 0) and _settled("stopped") == ([], 1)
+
+
+def notices_end() -> bool:
+    """Whether a slave stop ends the cron notice the slave took, while a message still moves to the seat."""
+    return _settled("running", cron=True) == ([], 0) and _settled("running") == ([SEAT], 0)

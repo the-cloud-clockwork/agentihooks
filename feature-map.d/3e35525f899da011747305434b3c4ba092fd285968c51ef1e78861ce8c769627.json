@@ -8,6 +8,7 @@
     "tests/inbox/test_exits.py::test_the_next_slave_gets_the_mail_that_needs_an_answer_and_none_of_the_pile",
     "tests/inbox/test_exits.py::test_the_sweep_ends_the_notices_of_a_gone_slave_and_leaves_those_of_the_live_one",
     "tests/inbox/test_exits.py::test_a_cron_item_at_a_lane_seat_still_waits_for_its_next_occupant",
+    "tests/inbox/test_exits.py::test_the_registered_check_fails_once_a_slave_stop_keeps_its_cron_notice",
     "tests/scheduler/test_seat_relay.py::test_a_seat_keeps_one_open_item_per_cron",
     "tests/scheduler/test_seat_relay.py::test_the_next_slave_gets_the_email_check_that_follows_a_hand_over",
     "tests/swarm/test_email_overdue.py::test_an_email_overdue_by_thirty_minutes_reaches_the_front_door_master_once",

@@ -955,6 +955,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
     "size-cap-current-dev": fresh_checks.size_cap_current_dev,
     "slave-lane-held": _slave_lane_held,
+    "slave-mail-flood": slave_seat_mail.notices_end,
     "slave-seat-mail-kept": slave_seat_mail.kept,
     "status-batched-reads": fresh_checks.status_batched_reads,
     "step-starvation-rounds": fresh_checks.step_starvation_rounds,

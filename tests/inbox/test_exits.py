@@ -1456,3 +1456,12 @@ def test_a_cron_item_at_a_lane_seat_still_waits_for_its_next_occupant(redis: Any
     inbox.deliver(item.id, "sw-eng-1")
     exits.settle(inbox, "sw-eng-1", "eng-1@sw", "handed off")
     assert (inbox.get(item.id).state, inbox.get(item.id).address) == ("pending", "eng-1@sw")
+
+
+@pytest.mark.feature("slave-mail-flood")
+def test_the_registered_check_fails_once_a_slave_stop_keeps_its_cron_notice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof._observe("slave-mail-flood") is True
+    monkeypatch.setattr(exits, "_repeats", lambda item: False)
+    assert fresh_proof._observe("slave-mail-flood") is False
