@@ -18,6 +18,7 @@ def warned() -> bool:
     from scripts.events.config import BusConfig
     from scripts.events.memory import MemoryBus
     from scripts.routing import login_expiry, login_schedule
+    from scripts.scheduler import commands
     from scripts.scheduler.core import Scheduler
 
     host = Scheduler(MemoryBus(BusConfig(backend="memory"), lambda: 0).state(SLUG), namespace="host")
@@ -35,5 +36,6 @@ def warned() -> bool:
         login_schedule.reconcile()
         login_expiry.warn_ahead([SLUG])
         login_expiry.warn_ahead([SLUG])
-    crons = [entry.record["expression"] for entry in host.owned(login_schedule.OWNER) if entry.state == "active"]
-    return crons == [login_schedule.CRON] and [sent.args[1] for sent in inbox.send.call_args_list] == [f"master@{SLUG}"]
+    crons = [(row["owner"], row["expression"]) for row in commands.entries(host, "cron")]
+    seats = [sent.args[1] for sent in inbox.send.call_args_list]
+    return crons == [(login_schedule.OWNER, login_schedule.CRON)] and seats == [f"master@{SLUG}"]
