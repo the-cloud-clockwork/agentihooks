@@ -59,7 +59,8 @@ def test_a_hook_waits_a_second_at_most_and_creates_nothing(monkeypatch: pytest.M
     monkeypatch.setenv("AGENTIHOOKS_BUS_URL", "nats://hub:4222")
     settings = hook_records._settings()
     assert settings.url == "nats://hub:4222"
-    assert 0 < settings.connect_s <= 1 and 0 < hook_records.ANSWER_S <= 1
+    assert settings.connect_s == hook_records.CONNECT_S
+    assert 0 < hook_records.CONNECT_S <= 1 and 0 < hook_records.ANSWER_S <= 1
     assert not settings.provision
 
 
