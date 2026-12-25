@@ -9,25 +9,21 @@ HEAD, PROMOTED, PUSHED = "a" * 40, "b" * 40, "c" * 40
 MAIN = f"Promote green dev to main\n\nGraded dev revision: {PROMOTED}\n"
 
 
-class _Repository:
-    """The made up repository, whose main names the promoted revision; the installed scheduler reads it."""
+def _gate_base(repo: str, head: str) -> str:
+    """The base the installed scheduler reads for a gate head where main names the promoted revision."""
+    from scripts.ci_lab import scheduler
 
-    def merge_base(self, repo: str, head: str) -> str:
-        return PUSHED
-
-    def gate_base(self, repo: str, head: str) -> str:
-        from scripts.ci_lab import scheduler
-
-        mirrored: Any = MagicMock(**{"_git.return_value": MAIN})
-        return scheduler.MirrorExpander.gate_base(mirrored, repo, head)
+    mirrored: Any = MagicMock(**{"_git.return_value": MAIN})
+    return scheduler.MirrorExpander.gate_base(mirrored, repo, head)
 
 
 def _graded(event: str) -> str | None:
     """The base the lab grades a head of the event against, where the event names the push before it."""
     from scripts.ci_lab import head_bases, intake, webhooks
 
+    bases: Any = MagicMock(**{"gate_base.side_effect": _gate_base})
     asked = intake.request_from(webhooks.HeadEvent(event, REPO, HEAD, PUSHED, "probe", "completed"))
-    request = head_bases.resolved(asked, _Repository(), [])
+    request = head_bases.resolved(asked, bases, [])
     return request.base if request else None
 
 
