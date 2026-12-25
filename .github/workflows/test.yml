@@ -2,8 +2,6 @@ name: Tests
 run-name: ${{ github.event_name == 'workflow_dispatch' && inputs.base && (inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || format('Tests since {0}', inputs.base)) || '' }}
 
 on:
-  pull_request:
-    branches: [dev]
   merge_group:
     types: [checks_requested]
 
