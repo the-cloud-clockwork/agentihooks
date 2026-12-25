@@ -1,6 +1,7 @@
 import json
 from collections.abc import Callable
 from dataclasses import asdict
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock
@@ -250,7 +251,9 @@ def test_the_start_loop_begins_again_after_a_failed_pass(
 
 
 @pytest.mark.feature("hive-claims-its-placed-starts")
-def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.events import factory
     from scripts.events.config import BusConfig
     from scripts.hive import lanes, starts
@@ -275,10 +278,19 @@ def test_the_start_loop_looks_for_starts_every_two_seconds_and_closes_its_bus(mo
     monkeypatch.setattr(starts, "looked", lambda at: steps.append(("looked", at)))
     monkeypatch.setattr(starts.registry, "wall_ms", lambda: 7)
     monkeypatch.setattr(starts, "scheduled_wait", wait)
+    login = tmp_path / "login"
+    login.write_text("the login")
+    given = {
+        "AGENTIHOOKS_BUS": "nats",
+        "AGENTIHOOKS_BUS_URL": "nats://hub",
+        "AGENTIHOOKS_BUS_CREDENTIALS": str(login),
+    }
     with pytest.raises(RuntimeError, match="bus closed"):
-        starts._loop({"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://hub"})
-    opened.assert_called_once_with(BusConfig(backend="nats", url="nats://hub", provision=False))
-    scoped.assert_called_once_with(whole, None)
+        starts._loop(given)
+    opened.assert_called_once_with(
+        BusConfig(backend="nats", url="nats://hub", credentials="the login", provision=False)
+    )
+    scoped.assert_called_once_with(whole, "the login")
     looking.assert_called_once_with(own, bus, "host")
     assert steps == ["claim", ("looked", 7), (2.0, 3.0)] * 2
     bus.close.assert_called_once_with()

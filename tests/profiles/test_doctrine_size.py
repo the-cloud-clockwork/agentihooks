@@ -32,16 +32,16 @@ def test_a_grown_file_is_named(tmp_path: Path) -> None:
 def test_the_sizes_are_shown_largest_first_and_stored_only_when_asked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    baseline, sizes = tmp_path / "baseline.json", {"rules/one.md": 5, "manifestos/two.md": 1200}
+    baseline, sizes = tmp_path / "baseline.json", {"manifestos/one.md": 5, "rules/two.md": 1200}
     monkeypatch.setattr(doctrine_size, "BASELINE", baseline)
     monkeypatch.setattr(doctrine_size, "measure", lambda: sizes)
-    shown = "   1,200  manifestos/two.md\n       5  rules/one.md\n   1,205  total\n"
+    shown = "   1,200  rules/two.md\n       5  manifestos/one.md\n   1,205  total\n"
     assert doctrine_size.main([]) == 0
     assert capsys.readouterr().out == shown
     assert not baseline.exists()
     assert doctrine_size.main(["--write"]) == 0
     assert capsys.readouterr().out == f"{shown}wrote {baseline}\n"
-    assert baseline.read_text() == '{\n  "rules/one.md": 5,\n  "manifestos/two.md": 1200\n}\n'
+    assert baseline.read_text() == '{\n  "manifestos/one.md": 5,\n  "rules/two.md": 1200\n}\n'
     monkeypatch.setenv("NO_COLOR", "1")
     with pytest.raises(SystemExit):
         doctrine_size.main(["--help"])
