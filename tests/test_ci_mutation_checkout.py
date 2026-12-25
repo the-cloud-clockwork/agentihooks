@@ -32,6 +32,8 @@ def test_every_mutation_job_with_more_than_a_fixed_depth_is_held_to_the_light_ch
     assert (held, fetching) == (set(JOBS), set(FETCHING))
 
 
+@pytest.mark.feature("mutation-dev-gate-fetches-graded-history")
+@pytest.mark.parametrize("job", JOBS)
 def test_a_mutation_job_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit(job: str) -> None:
     checkouts = [step["with"] for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
     assert len(checkouts) == (2 if job == "mutation-plan" else 1)
