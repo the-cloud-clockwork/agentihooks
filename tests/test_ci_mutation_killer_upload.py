@@ -89,7 +89,7 @@ def test_a_shard_without_a_store_uploads_what_it_recorded(tmp_path: Path) -> Non
 def test_the_merge_hands_the_old_store_and_every_shards_own_files_to_the_next_gate(tmp_path: Path) -> None:
     stored = [f"scripts.a.x_f{index}__mutmut_1" for index in range(5)]
     uploads = [shard(tmp_path / f"{index}", stored, f"scripts.b.x_g{index}__mutmut_1") for index in range(3)]
-    merged = tmp_path / "merge"
+    merged, saved = tmp_path / "merge", 0
     for step in steps("mutation"):
         given = step.get("with", {})
         if step.get("name") == RESTORE:
@@ -100,6 +100,5 @@ def test_the_merge_hands_the_old_store_and_every_shards_own_files_to_the_next_ga
             for upload in uploads:
                 shutil.copytree(upload, merged / given["path"], dirs_exist_ok=True)
         elif str(step.get("uses", "")).startswith("actions/cache/save@"):
-            assert len(names(merged / given["path"])) == 5 + 3
-            return
-    pytest.fail("The merge job saves no store for the next gate")
+            saved = len(names(merged / given["path"]))
+    assert saved == 5 + 3

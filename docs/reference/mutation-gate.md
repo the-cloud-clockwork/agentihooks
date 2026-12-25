@@ -1352,7 +1352,7 @@ The pull request Tests run carries killing tests between its runs. A kill is rec
 | Job | Killing test step |
 |---|---|
 | `mutation-stats`, when it plans as a single job, `mutation-refine`, `mutation-probe` and `mutation-replan` | Restore the newest `mutation-killers-v1-<os>-<ref>-` cache before building the plan |
-| `mutation-shard` | Restore the same cache; `seed_measured_shard` copies it into the shard work folder, so the shard runs the priced test first. After mutating, upload this shard's kills as `mutation-killers-<shard>` |
+| `mutation-shard` | Restore the same cache; `seed_measured_shard` copies it into the shard work folder, so the shard runs the priced test first. A step marks the restored files as old, and after mutating the shard uploads only the files newer than that mark, its own, as `mutation-killers-<shard>` |
 | `mutation` | Restore the cache, add every shard's kills on top, and save the union under a key naming this run and attempt |
 
 A pull request's first run has no cache and prices every mutant from its traced tests; its second run is the first to use kills. The kill artifacts are kept for one day. Each shard also orders tests by the kills it records during that run.
