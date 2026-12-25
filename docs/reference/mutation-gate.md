@@ -34,6 +34,8 @@ Two releases at most may go out beside a red `Gate — Required`, by the operato
 
 `Gate — Required` keeps its form because the `lint` job of a full gate runs the protected grader of the last release on dev, and that grader refuses another form of it.
 
+A dev gate that is already red starts no more mutation work, because one gate at a time holds the release slot. `mutation-probe` and `mutation-shard` need the checks that end before them anyway and are skipped once one of those ended `failure`. A `cancelled` check does not count, since the lost runner repair may rerun it. `sonar`, `dep-manifest`, `stage-budget`, `queue-fail-fast` and `launch-hotfix` end later than the shards could start, so a red one of them stops nothing. A shard that started finishes, and `mutation` keeps its files for the next gate. With no shard run, `mutation` saves the test statistics the parts measured and ends red, so `Gate — Required` is red too. Pull requests and branch dispatches mutate beside a red check as before.
+
 The summary of the `mutation` job names each survivor by file and mutant, up to 4,000 rows, and each file not graded; when the only shard ran inline in the plan job on dev, the summary of `mutation-plan` holds the same table. The text comes from `scripts/ci_mutation/beside.py`.
 
 A run whose only red jobs are mutation jobs and `Gate — Required` still concludes `failure` in GitHub. `scripts/swarm/dev_red.py` and `scripts/swarm/promotion_watch.py` count it as passed, file no task for it and keep no task blocked by it.
