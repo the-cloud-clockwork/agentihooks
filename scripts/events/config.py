@@ -18,6 +18,12 @@ INLINE_CREDENTIALS = "-----BEGIN NATS USER JWT-----"
 DEFAULT_BACKEND = "memory"
 ROOT_BUS_FILE = "root-bus/bus.env"
 STORE_ENV = "AGENTIHOOKS_SWARM_STORE"
+CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
+REDIS_ENVS = ("REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL")
+NO_NATS = (
+    "the swarm keeps its keys in NATS records and this process names no NATS server; set AGENTIHOOKS_BUS=nats and "
+    "AGENTIHOOKS_BUS_URL, or AGENTIHOOKS_SWARM_REDIS_URL for a swarm that is still on Redis"
+)
 SCOPED_STATE_BUCKETS = (
     "spoke-work",
     "spoke-pending",
@@ -90,10 +96,28 @@ class BusConfig:
         )
 
 
+def names_redis(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether a process names a Redis the swarm can keep its keys in."""
+    return any(environ.get(name) for name in REDIS_ENVS)
+
+
+def on_records(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether the swarm's keys follow the gate into NATS records. The store setting decides; a process without one keeps
+    the Redis it names, and one that names none uses NATS records."""
+    store = environ.get(STORE_ENV)
+    return store == "records" if store else not names_redis(environ)
+
+
+def creates_store(environ: Mapping[str, str] = os.environ) -> bool:
+    """Whether this process makes the buckets and opens the gate of a store nobody set up. Only the chart and the Compose
+    stack ask for it, and never beside a Redis, which may still hold the keys."""
+    return environ.get(CREATE_ENV) == "1" and on_records(environ) and not names_redis(environ)
+
+
 def store_environ(environ: Mapping[str, str] = os.environ) -> Mapping[str, str]:
     """The settings the swarm's keys are opened with while they follow the gate: the process's own, or the root hive's
     saved ones when it has none. Only the store reads them, so the process does nothing else on the bus."""
-    if environ.get(BACKEND_ENV) == "nats" or environ.get(STORE_ENV) != "records":
+    if environ.get(BACKEND_ENV) == "nats" or not on_records(environ):
         return environ
     home = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:

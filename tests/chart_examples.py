@@ -5,7 +5,7 @@ from pathlib import Path
 import yaml
 
 RELEASE = "swarm"
-SWARM = [("Deployment", "-controller"), ("StatefulSet", "-ledger"), ("StatefulSet", "-redis"), ("Deployment", "-hub")]
+SWARM = [("Deployment", "-controller"), ("StatefulSet", "-ledger"), ("Deployment", "-hub")]
 HIVE = [("ConfigMap", "-worktrees"), ("Deployment", "-worker-hive")]
 
 

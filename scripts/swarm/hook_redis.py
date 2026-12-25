@@ -5,6 +5,7 @@ import os
 from collections.abc import MutableMapping
 from typing import Any
 
+from scripts.events.config import on_records
 from scripts.swarm import hook_process
 
 CONNECT_TIMEOUT_S = 0.5
@@ -38,7 +39,7 @@ def _connect(url: str, environ: MutableMapping[str, str]) -> Any:
         url, decode_responses=True, socket_connect_timeout=CONNECT_TIMEOUT_S, socket_timeout=SOCKET_TIMEOUT_S
     )
     try:
-        if environ.get("AGENTIHOOKS_SWARM_STORE") == "records":
+        if on_records(environ):
             found = hook_process.follow(found)
         found.ping()
         return found

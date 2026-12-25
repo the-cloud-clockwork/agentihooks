@@ -20,6 +20,7 @@ EVERY += ["--set", "workers.replicas=1", "--set", "workers.credentialSecret.name
 EVERY += ["--set", "workers.credentialSecret.key=credential"]
 OWN = {STORE: "records", BUS: "nats", BUS_URL: "tls://bus.example:4222"}
 REDIS = ["--set", "redis.url=redis://keys.example:6379/0"]
+REDIS += ["--set", "hive.join.memberRedisUrl=redis://keys.example:6379/0"]
 
 
 def render(chart: str, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -68,7 +69,8 @@ def named_problems(chart: str) -> list[str]:
         return [*found, f"the chart with a Redis address does not render: {kept.stderr.strip()}"]
     for name, rows in containers(kept.stdout).items():
         names = [row["name"] for row in rows]
-        if REDIS_URL not in names or STORE in names or CREATE in names:
+        joined = name.endswith(" worker-hive")
+        if (REDIS_URL not in names and not joined) or STORE in names or CREATE in names:
             found.append(f"{name} does not keep the Redis the release names")
     return found
 

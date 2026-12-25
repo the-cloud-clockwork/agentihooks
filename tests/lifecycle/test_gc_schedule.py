@@ -74,10 +74,9 @@ def test_install_schedules_one_hourly_cron_connected_to_the_gc_slot(scheduler):
     assert not (timer.unit_dir() / "agentihooks-gc.service").exists()
 
 
-def test_install_starts_the_runner_on_the_default_redis_url(scheduler, monkeypatch):
+def test_install_names_no_redis_to_the_runner_when_none_is_set(scheduler, monkeypatch):
     from hooks.lifecycle import timer
     from scripts.scheduler import service
-    from scripts.swarm.store import DEFAULT_URL
 
     for name in ("REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL"):
         monkeypatch.delenv(name, raising=False)
@@ -85,7 +84,7 @@ def test_install_starts_the_runner_on_the_default_redis_url(scheduler, monkeypat
     monkeypatch.setenv("AGENTIHOOKS_PROOF", "kept")
     timer.install_timer("/venv/bin/python", "/opt/agentihooks")
     started_with = service.ensure_running.call_args.args[0]
-    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == DEFAULT_URL
+    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == ""
     assert started_with["AGENTIHOOKS_PROOF"] == "kept"
 
 

@@ -268,7 +268,7 @@ def install_timer(python: str, root: str) -> str:
 def _schedule(python: str, root: str) -> str:
     from scripts.events import state
     from scripts.scheduler.service import ensure_running
-    from scripts.swarm.store import redis_url  # pyright: ignore[reportUnknownVariableType]
+    from scripts.swarm.store import child_environ
 
     try:
         scheduler = _scheduler()
@@ -285,7 +285,7 @@ def _schedule(python: str, root: str) -> str:
         cron.start()
     except state.unavailable():
         return "[--] Redis unreachable: fleet reinstall sweep not scheduled"
-    ensure_running({**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(os.environ)})  # pyright: ignore[reportUnknownVariableType]
+    ensure_running(child_environ())
     return f"[OK] Fleet reinstall sweep scheduled on the agentihooks scheduler ({CRON})"
 
 

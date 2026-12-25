@@ -284,9 +284,9 @@ def supervise():
 
 
 def _scheduler_env():
-    from scripts.swarm.store import redis_url
+    from scripts.swarm.store import child_environ
 
-    return {**os.environ, "AGENTIHOOKS_SWARM_REDIS_URL": redis_url(os.environ)}
+    return child_environ()
 
 
 def _off_installed(held):
