@@ -922,6 +922,8 @@ class HerdrRuntime:
         planned = getattr(self, "_quota_tasks", {}).get(task["id"])
         if planned and planned != avoid and not (requested or saved or want):
             agent, reason = planned, "fallthrough: quota reservation"
+        if not agent and lane == MASTER and front_door.holds(config.slug, task.get("seat", "")):
+            agent = "claude"
         forced = front_door_route.check(profile, masters.title(config.slug, task.get("seat", "")), [], agent)
         route_kind = self._route_kind(lane, agent, task, config.slug, forced)
         if full and not hasattr(self, "_quota_accounts") and route_kind != "interactive":
