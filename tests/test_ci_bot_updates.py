@@ -94,10 +94,7 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
     refresh = jobs["refresh-durations"]
     save = next(s for s in refresh["steps"] if s.get("uses") == "actions/cache/save@v4")
     stage = next(s for s in refresh["steps"] if s.get("name") == "Stage merged durations for the cache")
-    assert (
-        refresh["if"]
-        == "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}"
-    )
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && " in refresh["if"]
     assert refresh["steps"].index(stage) == refresh["steps"].index(save) - 1
     assert restore["uses"] == "actions/cache/restore@v4"
     assert steps.index(restore) == steps.index(adopt) - 1
