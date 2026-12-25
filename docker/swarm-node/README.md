@@ -221,10 +221,10 @@ private headless herdr server and reads its status and socket API schema, then
 launches `claude -p` and `codex exec` from fixture profiles and counts the
 sessions their SessionStart hooks registered. `scripts.swarm_v2.image_attestation`
 qualifies each target against the image manifest's pinned version and the
-accepted herdr contract of the local herdr 0.9.1 runtime path (protocol 22,
+accepted herdr contract of the local herdr 0.9.5 runtime path (protocol 22,
 every socket method the runtime calls, and the server capabilities saved machine
 forwarding needs: endpoint protocol generation one, `surface_interest`,
-`health_check` and `detached_server_daemon`). herdr 0.9.1 reports
+`health_check` and `detached_server_daemon`). herdr 0.9.5 reports
 `detached_server_daemon` true only when the server leads its own session, and
 `herdr machine add` refuses any other server as not ready for saved machines; the
 supervisor and the probe both start `herdr server` in a new session.

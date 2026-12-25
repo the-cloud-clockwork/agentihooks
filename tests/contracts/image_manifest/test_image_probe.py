@@ -174,7 +174,7 @@ def test_herdr_runs_a_private_headless_server_and_reads_its_capabilities(tmp_pat
         {
             "status server --json": done(json.dumps(STATUS)),
             "api schema --json": done(json.dumps(SCHEMA)),
-            "--version": done("herdr 0.9.1\n"),
+            "--version": done("herdr 0.9.5\n"),
         }
     )
     monkeypatch.setattr(image_probe, "run", commands)
@@ -184,7 +184,7 @@ def test_herdr_runs_a_private_headless_server_and_reads_its_capabilities(tmp_pat
     observed = image_probe.herdr(execution, {"PATH": "/bin"})
 
     assert observed == {
-        "version": "herdr 0.9.1",
+        "version": "herdr 0.9.5",
         "status": STATUS,
         "schema": {"protocol": 22, "methods": ["ping", "workspace.list"]},
     }

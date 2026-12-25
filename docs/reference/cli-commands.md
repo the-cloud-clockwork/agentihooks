@@ -944,15 +944,23 @@ reopens its conversation in the same pane.
 
 - A pane started through the agentihooks router (`agentihooks claude`,
   `agentihooks codex`, `init-agent`) tells herdr at SessionStart to resume through
-  the router: `agentihooks claude --agentihooks-fallback-bare --resume <id>` or
-  `agentihooks codex resume <id>`, keeping the pane's `CLAUDE_CONFIG_DIR` or
-  `CODEX_HOME`. The router picks an account with quota left; when none can be
-  picked, Claude starts bare, as herdr's own resume would.
-- herdr takes a resume command from 0.9.2 on. The pinned 0.9.1 answers `unknown
-  option: --`, so a pane outside a swarm then reports its session id and herdr
-  types its own `claude --resume <id>` or `codex resume <id>` into the restored
-  shell. The conversation comes back on the default login, without the router,
-  the launcher or the pane's `CLAUDE_CONFIG_DIR` or `CODEX_HOME`.
+  the router: `agentihooks claude --route <account> --resume <id>` or
+  `agentihooks codex --route <account> resume <id>`, keeping the pane's
+  `CLAUDE_CONFIG_DIR` or `CODEX_HOME`. The pane comes back on its own account
+  and profile; when that account is no longer configured, the router says so in
+  the pane and starts nothing. A session the router sent to the API or to an
+  interactive login names no account:
+  `agentihooks claude --agentihooks-fallback-bare --resume <id>`.
+- herdr takes the command once it has detected the agent, about a second after
+  the start, and answers `resume_not_accepted` before that. The report is offered
+  again every half second, at most 20 times.
+- herdr takes a resume command from 0.9.2 on; the pinned release is 0.9.5. An
+  older client answers `unknown option: --`, and an older server still running
+  under a new client answers ok and keeps nothing. In both cases a pane outside a
+  swarm reports its session id instead, and herdr types its own
+  `claude --resume <id>` or `codex resume <id>` into the restored shell: the
+  conversation comes back on the default login. `agentihooks init` never restarts
+  a running herdr server; `herdr status server` shows the version it runs.
 - A pane whose launcher exported `AGENTIHOOKS_RESUME_LAUNCHER` (for example
   `smith claude ultra`, which sets up the gateway in the shell) reports that
   launcher with the resume arguments: `smith claude ultra --resume <id>` or
@@ -966,8 +974,8 @@ reopens its conversation in the same pane.
   as a shell and never resumes it on the default login. The swarm's reboot
   recovery then reopens the agent once, on an account with quota left, in that
   same pane when herdr shows it waiting at a bare shell with the agent's
-  conversation, else in a new pane. herdr 0.9.1 refuses the placeholder; the
-  refusal is logged and no session id is reported in its place.
+  conversation, else in a new pane. A herdr before 0.9.2 keeps no placeholder;
+  that is logged and no session id is reported in its place.
 
 `AGENTIHOOKS_HERDR_RESUME=off` turns herdr's agent resume off entirely: configure
 then writes `[session] resume_agents_on_restore = false`, and no pane reports a

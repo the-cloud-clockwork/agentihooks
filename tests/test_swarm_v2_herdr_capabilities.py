@@ -63,7 +63,7 @@ def test_the_matrix_names_every_operation_and_every_unforwarded_command():
         ),
         (
             lambda s, c: s.update(version="0.9.2"),
-            "herdr server 0.9.2 is not the client build 0.9.1, so its socket methods are unverified",
+            "herdr server 0.9.2 is not the client build 0.9.5, so its socket methods are unverified",
         ),
         (lambda s, c: s.update(running=False), "herdr server is not running"),
         (lambda s, c: s.pop("running"), "herdr server is not running"),
@@ -219,7 +219,7 @@ def test_a_client_change_under_one_attempt_rechecks_the_verdict() -> None:
     second = gate.verdict(cases.TARGET, "attempt/1")
     assert second is not first
     assert second.refusals == (
-        "herdr server 0.9.1 is not the client build 0.9.2, so its socket methods are unverified",
+        "herdr server 0.9.5 is not the client build 0.9.2, so its socket methods are unverified",
     )
     assert second.client["version"] == "0.9.2"
     assert runner.commands == [
