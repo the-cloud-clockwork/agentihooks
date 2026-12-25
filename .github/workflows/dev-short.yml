@@ -34,7 +34,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 100000
+          filter: tree:0
+          sparse-checkout: |
+            /scripts/__init__.py
+            /scripts/gh_config.py
+            /scripts/ci_gate_dispatch.py
+          sparse-checkout-cone-mode: false
           persist-credentials: false
       - name: Find the last green short run
         id: base

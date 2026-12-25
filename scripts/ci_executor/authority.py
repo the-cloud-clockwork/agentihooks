@@ -9,6 +9,7 @@ from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRE
 PROFILES: dict[str, dict[str, str]] = {
     "read": {"contents": "read"},
     "read-actions": {"actions": "read", "contents": "read"},
+    "read-checks": {"actions": "read", "checks": "read", "contents": "read"},
     "read-pull-requests": {"actions": "read", "contents": "read", "pull-requests": "read"},
     "dispatch": {"actions": "write"},
     "write-actions": {"actions": "write", "contents": "read"},
@@ -16,6 +17,7 @@ PROFILES: dict[str, dict[str, str]] = {
     "write-contents": {"contents": "write"},
     "write-issues": {"contents": "read", "issues": "write"},
     "write-packages": {"contents": "read", "packages": "write"},
+    "publish-charts": {"checks": "read", "contents": "read", "packages": "write"},
 }
 CALLER = "caller"
 APPS = {"TCC_CI_CLIENT_ID": "TCC_CI_APP_PRIVATE_KEY", "AGENTICORE_APP_ID": "AGENTICORE_APP_PRIVATE_KEY"}

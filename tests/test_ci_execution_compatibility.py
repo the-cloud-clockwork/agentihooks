@@ -24,14 +24,11 @@ KNOWN_GAPS = {
     "a job composite cannot hold the deadline of .github/actions/await-download",
     "test.yml/mutation-plan: output docker is not one the executor returns",
     "ci-templates.yml/actionlint: step 1: action actions/setup-go@v5 has no carrier",
-    "dev-push.yml/short-set: its permissions have no protected profile",
     "dev-push.yml/short-set: output publish is not one the executor returns",
-    "dev-short.yml/base: its permissions have no protected profile",
     "executor-recipes-proof.yml/admission: output repository is not one the executor returns",
     "executor-recipes-proof.yml/composites: step 4: action ./source/tests/fixtures/ci_executor/local has no carrier",
     "executor-recipes-proof.yml/composites: step 5: action ./protected/tests/fixtures/ci_executor/local has no carrier",
     "promote.yml/promote: job key environment has no carrier",
-    "swarm-dev-images.yml/batch: its permissions have no protected profile",
 }
 LIGHT = "${{ trusted && 'anton-oss-light' || 'ubuntu-latest' }}"
 QUEUED = "${{ trusted && (queued && 'anton-oss-queue' || 'anton-oss') || 'ubuntu-latest' }}"

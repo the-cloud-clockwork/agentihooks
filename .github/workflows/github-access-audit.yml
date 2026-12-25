@@ -27,6 +27,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          sparse-checkout: |
+            /.github/security/access.json
+            /scripts/github_access.sh
+          sparse-checkout-cone-mode: false
           persist-credentials: false
 
       - name: Mint the TCC Main CI audit token
