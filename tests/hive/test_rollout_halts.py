@@ -6,6 +6,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import rollout_halt
 from scripts.hive import registry, rollout_halts
 from scripts.hive.rollout import CHECKING_MARK, micro_time
 from scripts.swarm.store import RedisStore
@@ -130,7 +131,8 @@ def test_the_registered_check_fails_once_a_halt_is_missed_or_told_to_another_hiv
 
     if fault:
         monkeypatch.setattr(rollout_halts, "halted", wrong)
-    assert fresh_proof.CHECKS["rollout-halt-by-release"]() is not bool(fault)
+    assert rollout_halt.listed() is not bool(fault)
+    assert fresh_proof.CHECKS["rollout-halt-by-release"] is rollout_halt.listed
 
 
 def test_a_lease_within_its_duration_is_not_halted(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
