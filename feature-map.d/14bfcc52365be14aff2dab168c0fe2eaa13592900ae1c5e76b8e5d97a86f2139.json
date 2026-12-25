@@ -2,7 +2,7 @@
   "id": "workstation-failover-independent-drill",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2984",
-  "behaviour": "Independent host failover requires complete checklist evidence, rejects local payload dependencies stale lease dispatch missing receipts and fixture services offered as live; native login and real merges remain unproven until observed.",
+  "behaviour": "Independent host failover requires complete checklist evidence, rejects local payload dependencies stale lease dispatch missing receipts and fixture services offered as live; native login and real merges remain unproven until observed. The required seat duties are the names of the standing seat crons in the one list the crons are made from, and the scheduler row takes its machine and seat from the lease record; a missing duty is a planted fault of the drill too.",
   "seam": "Independent host drill, production master movement and scheduler lease, failover evidence grader",
   "tests": [
     "tests/integration/test_workstation_failover.py::test_complete_checklist_retains_unproven_live_boundaries",
@@ -17,6 +17,8 @@
     "tests/integration/test_workstation_failover.py::test_scenario_evidence_cannot_be_omitted_or_contradicted",
     "tests/integration/test_workstation_failover.py::test_complete_observed_contract_keeps_live_activation_unproven",
     "tests/integration/test_workstation_failover.py::test_inventory_names_every_checklist_duty",
+    "tests/integration/test_workstation_failover.py::test_a_seat_cron_added_to_the_one_list_becomes_a_required_duty",
+    "tests/integration/test_workstation_failover.py::test_each_seat_duty_left_out_of_the_evidence_is_refused",
     "tests/integration/test_workstation_failover.py::test_complete_live_evidence_is_accepted",
     "tests/integration/test_workstation_failover.py::test_recovery_may_use_the_whole_budget_and_no_more",
     "tests/integration/test_workstation_failover.py::test_unusable_durations_are_refused",
