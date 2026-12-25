@@ -1293,6 +1293,9 @@ is reserved, a pass starts no second expert for it and does not end the one that
 is starting. The child places nothing when the lineage ended, or the swarm was
 paused or fell into panic, after the pass started it.
 
+The `reap` step counts no starting agent lost while its seat is reserved, so a launch
+longer than the start grace of six minutes keeps its record and its seat.
+
 The `slave-seats`, `master scale`, `dispatch seat` and `expert seats` steps read the lines of
 their launches with `launch_lines.reporting` and return the removal of those
 lines as a write. The engine applies it only when the pass takes the step's
