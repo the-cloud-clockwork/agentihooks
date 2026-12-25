@@ -3700,7 +3700,7 @@ execution and deadline. The hive looks for its own rows every two seconds, in a 
 (`scripts/hive/starts.py`), and asks the hub for each one with the `claim_start` operation, on the request subject its
 worker claims use. The hub (`scripts/hub/starts.py`) gives a start to the first pod that asks and to that same pod
 again; another pod of the hive gets it only once the first one's alive key is gone, and nobody gets it past its
-deadline.
+deadline. A row that reads as no start is named once in the log and left out, on the hive and in the hub.
 
 Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the same checks as a launch order,
 and writes its answer to the launch record under the hive's own keys. That process holds the restart of the hive while
