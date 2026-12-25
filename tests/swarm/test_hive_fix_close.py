@@ -40,7 +40,10 @@ def signed_in(store: Any, claims: dict[str, Any]) -> Generator[None]:
                 raise StateRefused(f"permissions violation for publish to {subject}")
         await publish(messages, name)
 
-    with patch.object(records, "_publish", granted):
+    async def marked() -> None:
+        return None
+
+    with patch.object(records, "_publish", granted), patch.object(records, "_mark", marked):
         yield
 
 
