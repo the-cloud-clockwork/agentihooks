@@ -225,8 +225,9 @@ def test_an_answer_opens_the_guard_he_chose_or_typed_and_no_other(guard: str, wo
 
 
 @pytest.mark.feature("guard-words-outside-paste")
-def test_a_note_with_the_closing_words_in_a_paste_still_restores_the_controls() -> None:
+@pytest.mark.parametrize(("notes", "shown"), [(paste("enable controls"), ""), ("", "enable controls")])
+def test_the_closing_words_in_a_pasted_note_or_a_preview_still_restore_the_controls(notes: str, shown: str) -> None:
     answer("disable controls", "", "")
     assert opened() == ["controls"]
-    answer("One", paste("enable controls"), "")
+    answer("One", notes, shown)
     assert opened() == []

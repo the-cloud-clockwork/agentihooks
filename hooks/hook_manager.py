@@ -2093,14 +2093,13 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                 contains_pr_signal,
                 contains_release_signal,
             )
-            from hooks.context.prod_lockdown import (
-                set_hotfix_signal,
-                set_release_signal,
-            )
+            from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
+            from scripts.swarm.order_limits import typed_only
 
             session_id = payload.get("session_id", "")
             resp = payload.get("tool_response") or payload.get("tool_output") or {}
             texts: list[str] = []
+            shown: list[str] = []
             if isinstance(resp, dict):
                 answers = resp.get("answers") or {}
                 if isinstance(answers, dict):
@@ -2112,28 +2111,28 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                             if a.get("notes"):
                                 texts.append(str(a["notes"]))
                             if a.get("preview"):
-                                texts.append(str(a["preview"]))
-            combined = " ".join(texts).lower()
-            if combined and session_id:
-                if contains_release_signal(combined):
+                                shown.append(str(a["preview"]))
+            opening, closing = " ".join(map(typed_only, texts)), " ".join([*texts, *shown])
+            if closing and session_id:
+                if contains_release_signal(opening):
                     set_release_signal(session_id)
                     log(
                         "ci_manifesto: release-gate signal via AskUserQuestion answer",
                         {"session_id": session_id},
                     )
-                if contains_hotfix_signal(combined):
+                if contains_hotfix_signal(opening):
                     set_hotfix_signal(session_id)
                     log(
                         "ci_manifesto: hotfix signal via AskUserQuestion answer (session-scoped)",
                         {"session_id": session_id},
                     )
-                if contains_branch_signal(combined):
+                if contains_branch_signal(opening):
                     set_branch_signal(session_id)
                     log(
                         "ci_manifesto: branch signal via AskUserQuestion answer",
                         {"session_id": session_id},
                     )
-                if contains_pr_signal(combined):
+                if contains_pr_signal(opening):
                     set_pr_signal(session_id)
                     log(
                         "ci_manifesto: PR signal via AskUserQuestion answer",
@@ -2154,13 +2153,13 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
                             contains_enable_signal as _ctl_enable,
                         )
 
-                        if _ctl_disable(combined):
+                        if _ctl_disable(opening):
                             set_controls_disabled(session_id)
                             log(
                                 "controls_toggle: bypass via AskUserQuestion",
                                 {"session_id": session_id},
                             )
-                        elif _ctl_enable(combined):
+                        elif _ctl_enable(closing):
                             clear_controls_disabled(session_id, force=True)
                             log(
                                 "controls_toggle: cleared via AskUserQuestion",

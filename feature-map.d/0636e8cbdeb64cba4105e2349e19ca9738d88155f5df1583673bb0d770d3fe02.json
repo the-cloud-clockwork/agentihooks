@@ -12,7 +12,7 @@
     "tests/context/test_guard_words_outside_paste.py::test_a_closing_word_inside_a_paste_still_closes",
     "tests/context/test_guard_words_outside_paste.py::test_words_the_agent_wrote_in_an_option_or_he_pasted_in_a_note_open_nothing",
     "tests/context/test_guard_words_outside_paste.py::test_an_answer_opens_the_guard_he_chose_or_typed_and_no_other",
-    "tests/context/test_guard_words_outside_paste.py::test_a_note_with_the_closing_words_in_a_paste_still_restores_the_controls",
+    "tests/context/test_guard_words_outside_paste.py::test_the_closing_words_in_a_pasted_note_or_a_preview_still_restore_the_controls",
     "tests/context/test_lockdown_typed_words.py::test_the_check_fails_when_a_step_opens_nothing"
   ]
 }
