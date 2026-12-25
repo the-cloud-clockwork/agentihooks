@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 LIMIT = "project_doc_max_bytes"
@@ -35,7 +36,7 @@ def _set(value: int) -> Step:
     return by_hand
 
 
-def _adapter(home: Path):
+def _adapter(home: Path) -> Any:
     from scripts.targets.codex_target import CodexAdapter
 
     class Probe(CodexAdapter):
