@@ -168,6 +168,15 @@ def test_every_resume_of_an_expert_takes_its_lineages_effort_over_the_reported_o
     assert seen.value.args[0] == replace(agent, effort=saved)
 
 
+def test_a_hive_reaps_no_expert_whose_lineage_the_swarm_does_not_hold(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = MagicMock()
+    with pytest.raises(SwarmError, match="no expert lineage expert-9"):
+        _on_a_hive(store, AgentRecord("expert@a1b2c3-0001", "expert", "expert-9"), runtime, monkeypatch)
+    runtime.reap.assert_not_called()
+
+
 def test_a_resume_of_another_lane_keeps_the_agents_own_effort(store: RedisStore) -> None:
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1", effort="high")
     assert expert_lineage.resumed(store, "sw", agent) is agent

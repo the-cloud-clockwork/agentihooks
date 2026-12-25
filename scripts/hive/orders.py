@@ -442,13 +442,13 @@ class Consumer:
             return FOREIGN
         if pod_identity.enabled() and held.member not in ("", pod_identity.name()):
             return Ack(FAILED, {"host_id": self.hive}, f"pod {held.member} holds its conversation and is gone")
+        reopened = expert_lineage.resumed(store, order.slug, held)
         reaped = runtime.reap(held.name)
         if not reaped.ok:
             return Ack(FAILED, {"host_id": self.hive}, reaped.detail or reaped.status.value)
         config = store.config(order.slug)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)
-        reopened = expert_lineage.resumed(store, order.slug, held)
         outcome = runtime.recover(reopened, Recovery.RESUME, config, order.text)
         if not outcome.ok:
             return Ack(FAILED, {"host_id": self.hive}, outcome.detail or outcome.status.value)

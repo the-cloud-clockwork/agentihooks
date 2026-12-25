@@ -9,6 +9,7 @@
     "tests/swarm/test_effort_ceiling.py::test_a_launch_asking_for_max_is_held_at_xhigh_in_every_lane",
     "tests/swarm/test_effort_ceiling.py::test_every_launch_step_holds_max_at_xhigh_or_under_outside_the_expert_lane",
     "tests/swarm/test_effort_ceiling.py::test_an_expert_launch_takes_max_only_from_its_own_effort_flag_on_claude",
+    "tests/swarm/test_effort_ceiling.py::test_an_agent_an_expert_launches_itself_is_held_at_xhigh",
     "tests/swarm/test_effort_ceiling.py::test_a_crew_stage_at_max_is_refused_before_any_write",
     "tests/swarm/test_effort_ceiling.py::test_no_effort_ladder_offers_max_and_a_recorded_max_resumes_at_xhigh",
     "tests/test_select_profile.py::test_the_cli_refuses_max_effort",

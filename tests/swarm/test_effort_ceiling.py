@@ -90,6 +90,19 @@ def test_an_expert_launch_takes_max_only_from_its_own_effort_flag_on_claude() ->
 
 
 @pytest.mark.feature("effort-ceiling-xhigh")
+def test_an_agent_an_expert_launches_itself_is_held_at_xhigh() -> None:
+    seat = {
+        "AGENTIHOOKS_SWARM": "sw",
+        "AGENTIHOOKS_SWARM_LANE": "expert",
+        "AGENTIHOOKS_AGENT_NAME": "expert@a1b2c3-0001",
+        effort_range.VARIABLE: "xhigh:xhigh",
+    }
+    child = init_agent._launch_environ(seat, "helper", False)
+    assert effort_range.launch_args("claude", ["--effort", "max"], child) == ["--effort", "xhigh"]
+    assert init_agent.model_effort("claude", ["--effort", "max"], child)[1] == "xhigh"
+
+
+@pytest.mark.feature("effort-ceiling-xhigh")
 def test_a_crew_stage_at_max_is_refused_before_any_write() -> None:
     with pytest.raises(SystemExit):
         troubleshooting_crew.parser().parse_args(["plan", "sw", "--scouts-effort", "max"])

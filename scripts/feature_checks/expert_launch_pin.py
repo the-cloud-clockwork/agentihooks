@@ -6,14 +6,15 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from scripts.swarm import expert_launch, expert_lineage
+from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord
 
-PIN = f"{expert_launch.HARNESS} {expert_launch.MODEL} at its lineage's {{saved}}"
+PIN = f"{expert_launch.HARNESS} {expert_launch.MODEL}"
 UNKNOWN = "unknown effort"
 RUNS = "{slug} expert {name} runs {harness} {model} at {effort}"
-OFF = f"FAIL: {{line}}, off the pin {PIN}"
+OFF = f"FAIL: {{line}}, off the pin {PIN} at its lineage's {{saved}}"
 NONE = "no working expert"
 
 
@@ -40,8 +41,6 @@ def experts(store: Fleet) -> list[tuple[str, "AgentRecord"]]:
 
 def saved(store: Fleet, slug: str, agent: "AgentRecord") -> str:
     """The effort saved with the expert's lineage; a swarm without that lineage answers an unknown effort."""
-    from scripts.swarm.store import SwarmError
-
     try:
         return expert_lineage.get(store, slug, agent.task).effort
     except SwarmError:
