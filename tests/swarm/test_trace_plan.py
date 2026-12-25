@@ -212,6 +212,20 @@ def test_intent_carries_the_scope_ruling_of_a_slave_or_numbered_master_seat(by: 
     doc = {"tasks": [{"id": "t1", "comments": [said, {**said, "id": "c-2", "by": f"x{by}"}]}]}
     assert trace_plan.intent(doc, "t1")["scope authorizations"] == [said]
 
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_a_coverage_ruling_carries_its_author_time_and_reason() -> None:
+    comments = [
+        {"id": "c-1", "by": "slave@a1b2c3-0002", "at": 5, "text": "In scope: a water bowl\n covered: the bowl is built"},
+        {"id": "c-2", "by": "operator", "at": 6, "edited_at": 9, "text": "Covered: all of it"},
+        {"id": "c-3", "by": "engineer@a1b2c3-0003", "at": 7, "text": "Covered: my own work"},
+        {"id": "c-4", "by": "master@a1b2c3-0001", "text": "Covered:"},
+    ]
+    assert trace_plan.coverage_rulings({"comments": comments}) == [
+        {"id": "c-1", "by": "slave@a1b2c3-0002", "at": 5, "reason": "the bowl is built"},
+        {"id": "c-2", "by": "operator", "at": 9, "reason": "all of it"},
+    ]
+    assert trace_plan.coverage_rulings({}) == []
+
 
 def test_intent_keeps_the_latest_five_scope_authorizations():
     comments = [{"id": f"c-{n}", "by": "operator", "text": f"In scope: piece {n}"} for n in range(7)]

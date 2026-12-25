@@ -1439,6 +1439,20 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
         with patch.object(trace_plan, "_authorizes", authorizes):
             assert not check()
 
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much() -> None:
+    from scripts.gates import intent
+    from scripts.swarm import trace_plan
+
+    check = fresh_proof.CHECKS["coverage-ruling-verdict"]
+    assert check()
+    with patch.object(trace_plan, "coverage_rulings", return_value=[]):
+        assert not check()
+    with patch.object(trace_plan, "_rules", return_value=True):
+        assert not check()
+    with patch.object(intent, "_stands", return_value=True):
+        assert not check()
+
 
 @pytest.mark.feature("block-behind-a-task-reopens-when-it-is-done")
 def test_the_blocked_task_check_fails_once_a_named_block_stays_or_an_open_one_reopens() -> None:
