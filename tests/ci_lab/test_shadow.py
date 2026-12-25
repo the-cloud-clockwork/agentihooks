@@ -32,7 +32,6 @@ CHECK_RUNS = {
     "test-summary": "unmapped",
     "refresh-durations": "unmapped",
     "github.event_name == 'merge_group' && 'Gate — Required' || 'queue-fail-fast'": "unmapped",
-    "Launch hotfix grade": "unmapped",
     "shard-check": "unmapped",
     "coverage-baseline": "unmapped",
     "unit rerun (${{ matrix.python-version }}, ${{ matrix.shard }})": "tests",
