@@ -4644,7 +4644,8 @@ names the task or its issue. An `ops` or `troubleshoot` task that already record
 A `troubleshoot` task marked as a fix that records no link is judged by the commit link `--fix` gives. The commit
 becomes the link of the task, which its fresh session check reads. While that check still waits for a session started
 after the release, `done` leaves the task `open` with no claimant and `awaiting` set to `fresh`, and ends the agent; the
-merge pass closes the task, its group members and its recorded issue once the check passes. A check that is not
+merge pass closes the task, its group members and its recorded issue once the check passes. The login of a hive may not
+write the list of pending checks, so for a close from a hive the merge pass registers the check. A check that is not
 registered is refused and the agent stays. For `code` and `ci` without
 `--commit`, `done` reads the pull request (`--pr`, else the task's recorded one) with `gh pr view` and refuses unless
 it is merged. Both refuse when GitHub cannot be read. The tick backs this up: a `code` or `ci` task an `eng` or `ci`

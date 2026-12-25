@@ -340,7 +340,8 @@ def wait_fresh(
 ) -> bool:
     """Leave the marked fix ``row`` that landed by a commit to its fresh session check with no agent, as the merge pass
     leaves a merged one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as
-    pending; any other refusal, or a claim ``name`` no longer holds, leaves the task as it is."""
+    pending unless a hive sent it, whose check the merge pass registers; any other refusal, or a claim ``name`` no longer
+    holds, leaves the task as it is."""
     waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
     if waits not in str(refused) or not fresh_proof.COMMIT_RE.match(fields.get("pr_url", "")):
         return False

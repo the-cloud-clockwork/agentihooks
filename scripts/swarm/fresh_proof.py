@@ -32,6 +32,7 @@ from scripts.feature_checks import (
     front_door_taken_back,
     gate_head_base,
     hive_compare_refusal,
+    hive_fix_close,
     hive_pod_owner,
     hive_pod_parts,
     hive_pod_terminals,
@@ -49,6 +50,7 @@ from scripts.feature_checks import (
     server_reload,
     slave_seat_mail,
 )
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import fresh_checks, hash_pages, lab_backlog_check, lab_room_check, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
@@ -947,6 +949,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "hand-started-master-record": fresh_checks.hand_started_master_record,
     "hive-code-names": fresh_checks.hive_code_names,
     "hive-compare-refusal": hive_compare_refusal.refused,
+    "hive-fix-close-waits": hive_fix_close.waits,
     "hive-image-release": fresh_checks.hive_image_release,
     "hive-pod-identity": _hive_pod_identity,
     "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
@@ -1229,9 +1232,14 @@ def served(kept_s: float = SERVED_TTL_S) -> frozenset[str] | None:
     return kept[1]
 
 
+class Unregistered(SwarmError):
+    """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
+
+
 def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
-    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused."""
+    loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused. Raises
+    Unregistered when the login may not write the pending list."""
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
     check = task.get(FIELD) or ""
@@ -1245,8 +1253,12 @@ def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_
     if passed(redis, slug, task):
         return ""
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
-    redis.hset(PENDING, field_key(slug, task["id"]), json.dumps(entry))
-    return f"tasks/{task['id']} {WAITS.format(check=check)}"
+    waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
+    try:
+        redis.hset(PENDING, field_key(slug, task["id"]), json.dumps(entry))
+    except NotPermitted as exc:
+        raise Unregistered(waits) from exc
+    return waits
 
 
 def _observe(check: str) -> bool:

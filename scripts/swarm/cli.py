@@ -2271,7 +2271,7 @@ def cmd_merge(store: Any, args: argparse.Namespace) -> None:
 
 def _require_shown(task: dict[str, Any], *links: str) -> None:
     """Refuse to close an unmarked landing an agent or the operator sees. The ledger write refuses a marked one and
-    registers its check, since a hive worker may not write that record."""
+    registers its check, or leaves that to the merge pass on a hive, whose login may not write that record."""
     if refused := fresh_proof.unmarked_landing(task, *links):
         raise SwarmError(refused)
 
