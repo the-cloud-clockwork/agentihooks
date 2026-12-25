@@ -23,7 +23,7 @@ LINT_CONTROLS = [
     "Hold swallowed exceptions in hooks and gates",
     "Hold dead code in hooks and scripts",
     "Hold the locked guard tests",
-    "Report a check step dropped or silenced without a record",
+    "Refuse a check step dropped or silenced without a record",
     "Pin thresholds, floors and allowlists against the base",
 ]
 LINT_SETUP = [
