@@ -65,15 +65,6 @@ def test_a_pod_whose_answer_was_lost_gets_the_same_start_again(rig: SimpleNamesp
 
 
 @pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
-def test_a_row_that_reads_as_no_start_leaves_the_other_starts_to_claim(rig: SimpleNamespace) -> None:
-    from scripts.hive import starts
-
-    rig.store.redis.hset(rig.store.key(SLUG, starts.STARTS), "broken", '{"unknown": 1}')
-    assert ask(rig, "pod-a") == asdict(rig.start)
-    assert ask(rig, "pod-a", task="broken") is None
-
-
-@pytest.mark.feature("hub-hands-a-placed-start-to-one-pod")
 def test_a_start_claimed_by_a_pod_that_is_gone_goes_to_the_next_pod(rig: SimpleNamespace) -> None:
     ask(rig, "pod-a")
     rig.store.redis.delete(rig.orders.pod("one", "pod-a"))

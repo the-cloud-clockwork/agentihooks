@@ -1398,7 +1398,7 @@ A reading holds:
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
-| `pending` | Launch orders of an older controller waiting in the hive's order stream, shown by `hive list`. Room counts the hive's pending launch reservations instead. |
+| `pending` | Launch orders waiting in the hive's order stream, shown by `hive list`. Room counts the hive's pending launch reservations instead. |
 | `agents` | The agent processes running on the machine, counted per harness, such as `{"claude": 6, "codex": 3}`. |
 | `measured_at` | Milliseconds when the reading was taken. |
 
@@ -1857,10 +1857,10 @@ This rule covers placement on hives. A master the controller leaves to the works
 
 #### Retry after a full account reservation
 
-Before the controller places a master's start on a hive, `HiveLaunch.start` reserves one session on the chosen
-account. The native login reserves with a cap of 1; a subscription or api slot uses the cap the hive reports
+Before the controller sends a master's launch order to a hive, `HiveLaunch.send_order` reserves one session on the
+chosen account. The native login reserves with a cap of 1; a subscription or api slot uses the cap the hive reports
 for the account, or the account's own cap when the hive reports none. When the reservations already reach the cap, no
-start is placed. The new execution record is ended, its reason is written to the swarm's `launch-endings` hash, and the
+order is sent. The new execution record is ended, its reason is written to the swarm's `launch-endings` hash, and the
 launch is refused with:
 
 ```text
@@ -3700,19 +3700,14 @@ execution and deadline. The hive looks for its own rows every two seconds, in a 
 (`scripts/hive/starts.py`), and asks the hub for each one with the `claim_start` operation, on the request subject its
 worker claims use. The hub (`scripts/hub/starts.py`) gives a start to the first pod that asks and to that same pod
 again; another pod of the hive gets it only once the first one's alive key is gone, and nobody gets it past its
-deadline. A row that reads as no start is named once in the log and left out, on the hive and in the hub.
+deadline.
 
 Each claimed start launches in its own process, `python -m scripts.hive.starts`, with the same checks as a launch order,
 and writes its answer to the launch record under the hive's own keys. That process holds the restart of the hive while
 it runs. A launch that ended without an answer is tried again, at the earliest one beat after it began. A pod told to drain, or one whose hive
 still runs a fenced execution, claims nothing. The hive record's `starts_claimed_at` is the time the hive last looked.
 
-The controller places every start of a master, a slave, the dispatcher and an expert this way, and the restart of any
-agent after an outage. It places one only on a hive that looked for starts within its live time: a hive on an older
-release, or one whose claim thread stopped, is passed over with `hive <hive> does not claim starts` and placement goes
-on to the next hive. A placed start the hive does not answer within 300 seconds, or the longer time a master login has,
-ends its execution, and the seat is free for the next start. A launch still open from a controller that sent launch
-orders is ended the same way once its deadline passed.
+Nothing places a start yet: the controller still sends launch orders.
 
 ### Running a spoke
 
@@ -3815,7 +3810,7 @@ when:
 - the payload is not JSON, or its task id differs from the order's;
 - `hive_opening` is missing or not text, or `hive_opening_digest` does not match it.
 
-The controller ends the execution, drops the start and reports the spawn refused with
+The controller ends the execution, drops the launch order and reports the spawn refused with
 `hive launch failed: <reason>`.
 
 A payload that passes is written below the hive's own home, in `~/.agentihooks/swarm/<slug>/tasks/<task id>`:
@@ -3901,7 +3896,7 @@ newer hive. Deploy the controller first, then the hives.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Launches on one hive end with `hive launch failed: prompt` | The controller predates prompt transport and sends no opening and digest. | Upgrade the controller, then the hive. |
-| Launches on one hive end with `hive launch failed: expired` | The hive began the start more than 300 seconds after the controller placed it. | Check that the hive beats (`agentihooks hive list` shows `live`) and its `agentihooks-hive` service runs. |
+| Launches on one hive end with `hive launch failed: expired` | The hive picked up the launch order more than 300 seconds after the controller sent it. | Check that the hive beats (`agentihooks hive list` shows `live`) and its `agentihooks-hive` service runs. |
 | A remote task's Contract and proof fold is empty | The hive stopped beating for more than 45 seconds, so its synced copy expired, or the agent has not written a line yet. | Check `agentihooks hive list`. The lines come back on the hive's next heartbeat. |
 | A successor on another host does not see a file its predecessor wrote | The file does not travel: it sits in a subfolder, is a symbolic link, has a hidden or unsupported name, is not UTF-8 text, is over 65,536 bytes and is not `recon.md`, or comes after the first 32 files by name. | Move what the successor needs directly into the task folder as a plain text file under the limit. See [Work folder files on any host](#work-folder-files-on-any-host). |
 | A successor on another host does not see a file its predecessor wrote, and the file is one that travels | The predecessor's hive wrote no copy: it ran a version from before pull request [#7834](https://github.com/the-cloud-clockwork/agentihooks/pull/7834), or it stopped before its next beat. Or the controller runs a version from before #7834 and never writes hive copies into its folders. | Read the key with `redis-cli GET <root>:hive:<id>:workspaces:files:<slug>:<task id>`. Upgrade the controller and the hives. A file that was never copied is only in the predecessor hive's own folder; recover it while that host is up. |
@@ -4200,9 +4195,8 @@ Fencing stops a superseded agent or controller from acting after its replacement
 
 ## Launches on a hive
 
-The controller places a start on a hive; the hive claims it from the hub (see
-[Starts a hive claims](#starts-a-hive-claims)), launches the agent and writes the acknowledgement the controller reads.
-What the start's payload carries and what the hive writes from it are in
+The controller hands a hive a launch order; the hive's own Redis user receives it, launches the agent and writes
+the acknowledgement the controller reads. What the order's payload carries and what the hive writes from it are in
 [Prompt and workspace transport](#prompt-and-workspace-transport).
 
 ### Refusal causes

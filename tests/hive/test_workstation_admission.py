@@ -84,7 +84,7 @@ def test_failed_root_publication_releases_the_shared_local_reservation(setup, mo
         setup.herdr._profile_decision.return_value, "workstation", setup.herdr._quota_accounts[0], "subscription"
     )
     monkeypatch.setattr(setup.launcher, "select", lambda *_: selected)
-    setup.launcher.start = lambda *_: (_ for _ in ()).throw(RuntimeError("publication failed"))
+    setup.launcher.send_order = lambda *_: (_ for _ in ()).throw(RuntimeError("publication failed"))
     with pytest.raises(RuntimeError, match="publication failed"):
         setup.launcher.spawn(request)
     assert setup.store.redis.hgetall(local_slots.key("workstation")) == {}

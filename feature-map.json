@@ -11392,7 +11392,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-drained-accounts",
       "behaviour": "A forced front door master on a hive with no Claude master login and no native login is placed on a subscription slot even when no Claude account has a free seat in the capacity rows, drained at a quota floor or full, and an account drained at the worker week floor gets its launch order at the slot cap its hive advertises; an account with a free seat is still taken first, a row of another harness never opens a claude slot, and an unforced master still waits with no claude slot.",
-      "seam": "HiveLaunch master selection account set over the fleet capacity rows, through HiveLaunch.start",
+      "seam": "HiveLaunch master selection account set over the fleet capacity rows, through send_order",
       "rules": [
         "master-slots-from-free-seats-alone"
       ],
@@ -11459,7 +11459,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-forced-master-slot-reservation",
       "behaviour": "A forced front door master's hive launch order goes out on a token slot the hive caps at zero or whose seats are all held, and its acknowledgement writes the slot's live row so the master counts against the account; an unforced master on that slot is still refused as account reservation is full.",
-      "seam": "HiveLaunch.start against LaunchSlots.reserve_reading and LaunchSlots.acknowledge",
+      "seam": "HiveLaunch.send_order against LaunchSlots.reserve_reading and LaunchSlots.acknowledge",
       "rules": [
         "forced-master-slot-reservation-refused"
       ],

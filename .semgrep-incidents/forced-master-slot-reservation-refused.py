@@ -2,11 +2,11 @@ from typing import Any, Protocol
 
 
 class Launch(Protocol):
-    def start(self, request: Any, account: Any, execution: str) -> str: ...
+    def send_order(self, request: Any, account: Any, execution: str) -> str: ...
 
 
 class RefusesForced(Launch):
-    def start(self, request: Any, account: Any, execution: str) -> str:
+    def send_order(self, request: Any, account: Any, execution: str) -> str:
         reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         # ruleid: forced-master-slot-reservation-refused
         if not reading.accepted:
@@ -15,7 +15,7 @@ class RefusesForced(Launch):
 
 
 class PassesForced(Launch):
-    def start(self, request: Any, account: Any, execution: str) -> str:
+    def send_order(self, request: Any, account: Any, execution: str) -> str:
         reading = self.slots.reserve_reading(account.name, execution, account.cap, 1000)
         # ok: forced-master-slot-reservation-refused
         if not reading.accepted and not request.task.get("forced"):

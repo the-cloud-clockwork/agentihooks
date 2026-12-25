@@ -2,7 +2,7 @@
   "id": "hive-claims-its-placed-starts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-old-launch-path-rest",
-  "behaviour": "A hive claims each start placed on it from the hub, launches it once in its own process with the checks of a launch order and keeps the first answer in its launch record. A launch that ended without an answer is tried again one beat later, a row that reads as no start is named once and left out, a draining or fenced pod claims nothing, a running launch holds the restart of the hive, and the hive record says when the hive last looked for starts.",
+  "behaviour": "A hive claims each start placed on it from the hub, launches it once in its own process with the checks of a launch order and keeps the first answer in its launch record. A launch that ended without an answer is tried again one beat later, a draining or fenced pod claims nothing, a running launch holds the restart of the hive, and the hive record says when the hive last looked for starts.",
   "seam": "scripts.hive.starts.Claimer.poll, scripts.hive.starts.run, scripts.hive.orders.Consumer.begin",
   "tests": [
     "tests/hive/test_starts.py::test_a_hive_launches_a_start_placed_on_it_once_while_its_launch_runs",
@@ -11,9 +11,6 @@
     "tests/hive/test_starts.py::test_an_answered_start_is_not_launched_again",
     "tests/hive/test_starts.py::test_a_launch_that_ended_without_an_answer_is_tried_again_one_beat_later",
     "tests/hive/test_starts.py::test_a_hub_that_does_not_answer_holds_no_other_start",
-    "tests/hive/test_starts.py::test_a_row_that_reads_as_no_start_is_named_once_and_holds_no_other_start",
-    "tests/hive/test_starts.py::test_a_start_still_launching_holds_no_later_start",
-    "tests/hive/test_starts.py::test_a_start_begun_twice_by_one_pod_launches_once",
     "tests/hive/test_starts.py::test_a_claimed_start_binds_a_live_session_through_the_launch_checks",
     "tests/hive/test_starts.py::test_a_start_whose_pod_died_mid_launch_is_answered_restarted_by_the_next_pod",
     "tests/hive/test_starts.py::test_a_retired_start_launches_nothing",
