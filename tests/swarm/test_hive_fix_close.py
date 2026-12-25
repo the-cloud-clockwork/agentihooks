@@ -1,0 +1,130 @@
+"""A marked fix closed from a hive, whose login may not write the list of pending checks, waits for its fresh session check,
+which the controller's merge pass registers."""
+
+import json
+from collections.abc import Generator
+from contextlib import contextmanager
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+from scripts.events.bus import StateRefused
+from scripts.events.memory import subject_matches
+from scripts.hive import nats_grant
+from scripts.storage.errors import NotPermitted, StoreGone
+from scripts.swarm import fresh_proof
+from scripts.swarm import store as swarm_store
+from scripts.swarm.store import SwarmError
+from scripts.swarm_ledger import ledger_tasks
+from tests.helpers.seat import SLUG
+from tests.swarm.test_cli import env, run
+from tests.swarm.test_done_direct_fix import CHECK, COMMIT, WAITING, held, landed, prove, seat_state, turn
+
+_fixture = env, landed
+FIELD = f"{SLUG}/t1"
+FIX = {"id": "t1", "change": "fix", fresh_proof.FIELD: CHECK, "pr_url": COMMIT}
+HIVE = nats_grant.member_claims("user", (SLUG,), member="m1")
+CONTROLLER = nats_grant.controller_claims()
+
+
+@contextmanager
+def signed_in(store: Any, claims: dict[str, Any]) -> Generator[None]:
+    """Answer every write inside as the message server answers a login that holds only ``claims``."""
+    records = store.redis.server.records()
+    publish = records._publish
+
+    async def granted(messages: list[Any], name: str) -> None:
+        for subject, *_ in messages:
+            if not any(subject_matches(allowed, subject) for allowed in claims["pub"]["allow"]):
+                raise StateRefused(f"permissions violation for publish to {subject}")
+        await publish(messages, name)
+
+    with patch.object(records, "_publish", granted):
+        yield
+
+
+@pytest.fixture
+def closing(landed: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
+    """The landed fix behind the ledger's own refusal, which connects with the login of the closing machine."""
+    store, rows, _ = landed
+    written = rows.update_task
+
+    def connect(environ: Any = None) -> Any:
+        return store
+
+    def update_task(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
+        after = {**rows.rows[task_id], **fields}
+        if after["state"] == "done" and (refusal := ledger_tasks.fresh_refusal(slug, after)):
+            raise SwarmError(refusal)
+        return written(slug, task_id, fields, **guards)
+
+    monkeypatch.setattr(swarm_store, "connect", connect)
+    monkeypatch.setattr(rows, "update_task", update_task)
+    return landed
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+def test_a_fix_closed_from_a_hive_waits_and_the_merge_pass_registers_and_closes_it(
+    closing: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, rows, _ = closing
+    capsys.readouterr()
+    with signed_in(store, HIVE):
+        assert run("sw", "done", "--commit", COMMIT) == 0, capsys.readouterr().err
+    assert held(rows) == WAITING
+    assert seat_state(store) == "finished"
+    assert store.redis.hget(fresh_proof.PENDING, FIELD) is None
+
+    with signed_in(store, CONTROLLER):
+        assert turn(store, rows) == []
+    assert held(rows) == WAITING
+    entry = {"slug": SLUG, "task": "t1", "check": CHECK, "pr_url": COMMIT}
+    assert json.loads(store.redis.hget(fresh_proof.PENDING, FIELD)) == entry
+
+    prove(store)
+    with signed_in(store, CONTROLLER):
+        assert turn(store, rows) == ["task t1 done, a fresh session showed its fix"]
+    assert held(rows) == ("done", "", "", COMMIT)
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+def test_a_hive_may_not_write_a_receipt_nor_add_or_remove_a_pending_check(closing: Any) -> None:
+    store, _, _ = closing
+    fresh_proof.require(store.redis, SLUG, {**FIX, "id": "t2"})
+    other = f"{SLUG}/t2"
+    kept = store.redis.hgetall(fresh_proof.PENDING)
+    with signed_in(store, HIVE):
+        for write in (
+            lambda: store.redis.hset(fresh_proof.RECEIPTS, FIELD, "{}"),
+            lambda: store.redis.hset(fresh_proof.PENDING, FIELD, "{}"),
+            lambda: store.redis.hdel(fresh_proof.PENDING, other),
+        ):
+            with pytest.raises(NotPermitted):
+                write()
+        assert ledger_tasks.fresh_refusal(SLUG, FIX)
+    assert store.redis.hgetall(fresh_proof.PENDING) == kept
+    assert store.redis.hgetall(fresh_proof.RECEIPTS) == {}
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+def test_a_store_that_does_not_answer_is_no_wait_and_a_refused_merge_pass_is_told(closing: Any) -> None:
+    store, rows, _ = closing
+    waits = fresh_proof.WAITS.format(check=CHECK)
+    with patch.object(fresh_proof, "passed", side_effect=StoreGone("gone")):
+        assert waits not in ledger_tasks.fresh_refusal(SLUG, FIX)
+    rows.rows["t1"].update(state="open", claimed_by="", awaiting=fresh_proof.FRESH, pr_url=COMMIT)
+    with signed_in(store, HIVE), pytest.raises(SwarmError, match="t1 it waits"):
+        turn(store, rows)
+
+
+@pytest.mark.feature("hive-fix-close-waits")
+def test_the_hive_close_check_fails_once_the_close_or_the_merge_pass_registers_nothing() -> None:
+    check = fresh_proof.CHECKS["hive-fix-close-waits"]
+    assert check()
+    with patch.object(ledger_tasks, "fresh_refusal", return_value="its fresh session receipt could not be read"):
+        assert not check()
+    with patch.object(ledger_tasks, "fresh_refusal", return_value=""):
+        assert not check()
+    with patch("scripts.swarm.ready._close_fresh", return_value=[]):
+        assert not check()
