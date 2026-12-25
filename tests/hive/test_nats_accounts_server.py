@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import signal
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -10,6 +11,7 @@ import pytest
 
 from scripts.events import nkey, subjects
 from scripts.hive import account_push, auth, nats_grant, nats_layout
+from tests.events import nats_server
 from tests.hive.nats_answers import Answers, answer
 from tests.hive.test_account_push_nats import NAMES, Cluster
 from tests.hive.test_account_push_nats import admin as admin
@@ -104,6 +106,72 @@ def test_moved_and_unmoved_members_work_side_by_side_through_every_push(three: C
     assert [three.opens(back), three.opens(logins[moved])] == [EVERYWHERE, EVERYWHERE]
     nats_grant.revoke(admin, signer, moved)
     assert [three.opens(back), three.opens(logins[moved]), three.opens(logins[stays])] == [NOWHERE, NOWHERE, EVERYWHERE]
+
+
+def _reload(cluster: Cluster, signed: dict[str, str]) -> None:
+    """Hand every server new account records the way a release does: in its config, read again without a restart."""
+    for name in NAMES:
+        path = cluster.folder / f"{name}.conf"
+        config = json.loads(path.read_text())
+        config["resolver_preload"].update(signed)
+        path.write_text(json.dumps(config))
+        cluster.processes[name].send_signal(signal.SIGHUP)
+        nats_server.wait_logged(cluster.folder / f"{name}.log", "Reloaded server configuration")
+
+
+async def _asked(cluster: Cluster, login: str, subject: str) -> dict[str, str]:
+    """What a member hears on each server when it sends one request."""
+    from nats.errors import NoRespondersError
+
+    heard: dict[str, str] = {}
+    for name in NAMES:
+        client = await _connected(cluster.urls[name], login)
+        try:
+            heard[name] = (await client.request(subject, b"ask", timeout=5)).data.decode()
+        except NoRespondersError:
+            heard[name] = "no responders"
+        finally:
+            await client.close()
+    return heard
+
+
+@pytest.mark.feature("nats-accounts-of-their-own")
+def test_a_subject_that_came_by_a_config_reload_works_only_after_a_push(three: Cluster, admin: Any) -> None:
+    three.leader()
+    member = auth.mint(admin, "h1", PUBLIC)["id"]
+    earlier = [{**one, "services": [each for each in one["services"] if each != "grants.*.*"]} for one in LAYOUT]
+    before = replace(
+        three.signer,
+        member_swarms={member: ("rig",)},
+        accounts=nats_layout.parse(earlier),
+        moved=frozenset({member}),
+    )
+    after = replace(before, accounts=nats_layout.parse(LAYOUT))
+    nats_grant.push_listed(admin, before)
+    login, subject = nats_grant.mint(after, member, master=True), subjects.grant_request("rig", member)
+    signed = nats_grant.account_jwts(after.operator, after.account, {}, after.accounts)
+    members = next(public for public, jwt in signed.items() if nkey.claims(jwt)["name"] == "MEMBERS")
+
+    async def served() -> None:
+        hub = await _connected(three.urls["three"], _signed(after, "hub", nats_grant.controller_claims()))
+        try:
+
+            async def grant(message: Any) -> None:
+                await message.respond(b"granted")
+
+            await hub.subscribe(f"{subjects.GRANTS}.*.*", queue="hub", cb=grant)
+            await hub.flush()
+            await asyncio.to_thread(_reload, three, signed)
+            for name in NAMES:
+                held = nkey.claims((three.folder / f"{name}-jwt" / f"{members}.jwt").read_text())["nats"]["imports"]
+                assert "grants.*.*" in [one["subject"] for one in held]
+            assert await _asked(three, login, subject) == dict.fromkeys(NAMES, "no responders")
+            await asyncio.to_thread(nats_grant.push_listed, admin, after)
+            assert await _asked(three, login, subject) == dict.fromkeys(NAMES, "granted")
+        finally:
+            await hub.close()
+
+    asyncio.run(served())
 
 
 class Holding(Answers):
