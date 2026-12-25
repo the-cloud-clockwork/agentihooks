@@ -332,15 +332,33 @@ def test_a_local_address_in_the_home_file_is_left_out_with_its_reason(tmp_path: 
 
 
 @pytest.mark.feature("hive-setup-home-settings")
-def test_a_name_the_agentihooks_folder_sets_keeps_that_value(tmp_path: Path) -> None:
+def test_the_home_file_wins_over_the_process_for_a_name_the_agentihooks_folder_also_lists(tmp_path: Path) -> None:
     home, environ = workstation(tmp_path)
     with (home / ".env").open("a") as env:
-        env.write("AGENTICORE_AGENT=file-value\n")
-    environ["AGENTICORE_AGENT"] = "folder-value"
-    with_home_file(tmp_path, environ, "".join(f"{name}=home-value\n" for name in HOME_NAMES))
+        env.write("OTEL_LOGS_EXPORTER=file-value\nMCP_KEY_PUBLISHER=file-value\n")
+    environ |= {"OTEL_LOGS_EXPORTER": "process-value", "MCP_KEY_PUBLISHER": "process-value"}
+    lines = "".join(f"{name}=home-value\n" for name in HOME_NAMES if name != "MCP_KEY_PUBLISHER")
+    with_home_file(tmp_path, environ, lines)
     fake = FakeBao({}, version=1, path=RECORD)
-    setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
-    assert fake.data["AGENTICORE_AGENT"] == "folder-value"
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert fake.data["OTEL_LOGS_EXPORTER"] == "home-value"
+    assert fake.data["MCP_KEY_PUBLISHER"] == "process-value"
+    assert "home env file lacks" not in report
+
+
+@pytest.mark.feature("hive-setup-home-settings")
+def test_a_home_value_that_refers_to_another_name_is_left_out_and_never_filled_from_the_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, environ = workstation(tmp_path)
+    monkeypatch.setenv("ELSEWHERE_KEY", "process-value")
+    lines = "".join(f"{name}=home-value\n" for name in HOME_NAMES if name != "OTEL_RESOURCE_ATTRIBUTES")
+    with_home_file(tmp_path, environ, f"{lines}OTEL_RESOURCE_ATTRIBUTES=team=${{ELSEWHERE_KEY}}\n")
+    fake = FakeBao({}, version=1, path=RECORD)
+    report = setup.publish(environ, bundle_origin.SETTINGS_PATH, False, fake)
+    assert "OTEL_RESOURCE_ATTRIBUTES" not in fake.data
+    assert "OTEL_RESOURCE_ATTRIBUTES (refers to another name)" in report
+    assert "process-value" not in report and "ELSEWHERE_KEY" not in report
 
 
 @pytest.mark.feature("hive-setup-home-settings")

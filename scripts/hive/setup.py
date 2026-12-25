@@ -136,18 +136,23 @@ def home_entries(environ: Mapping[str, str]) -> tuple[dict[str, str], dict[str, 
     """The fixed names with the value of the home env file, since an agent launch sets some of them for itself."""
     from dotenv import dotenv_values
 
-    held = dotenv_values(Path(environ.get("HOME") or Path.home()) / ".env")
+    held = dotenv_values(Path(environ.get("HOME") or Path.home()) / ".env", interpolate=False)
     found = {name: value for name in HOME_SETTINGS if (value := held.get(name))}
-    left_out = {name: reason for name, value in found.items() if (reason := _reason(name, value))}
+    left_out = {
+        name: reason
+        for name, value in found.items()
+        if (reason := "refers to another name" if "${" in value else _reason(name, value))
+    }
     kept = {name: value for name, value in found.items() if name not in left_out}
     return kept, left_out, [name for name in HOME_SETTINGS if name not in found]
 
 
 def publish(environ: Mapping[str, str], path: str, dry_run: bool, opener: Callable | None = None) -> str:
     folder_kept, folder_left_out = entries(environ, registry.home(environ))
-    home_kept, home_left_out, lacking = home_entries(environ)
-    kept = home_kept | folder_kept
-    left_out = {name: reason for name, reason in (home_left_out | folder_left_out).items() if name not in kept}
+    home_kept, home_left_out, absent = home_entries(environ)
+    kept = {name: value for name, value in folder_kept.items() if name not in home_left_out} | home_kept
+    left_out = {name: reason for name, reason in (folder_left_out | home_left_out).items() if name not in kept}
+    lacking = [name for name in absent if name not in kept and name not in left_out]
     skipped = ", ".join(f"{name} ({reason})" for name, reason in sorted(left_out.items())) or "nothing"
     linked = "a bundle is linked" if kept[bundle_origin.URL_KEY] else "no bundle is linked"
     lacks = f"; the home env file lacks {', '.join(lacking)}" if lacking else ""

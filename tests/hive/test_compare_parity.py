@@ -585,7 +585,7 @@ def test_a_name_a_file_sets_to_nothing_is_no_setting_and_an_unreadable_line_stil
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     lines = "BARE_KEY=\nexport QUOTED_KEY=''\nUNCLOSED_KEY='fixture\nREFERRED_KEY=${ELSEWHERE_KEY}\n"
-    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": lines})
+    base = publish_host(redis, tmp_path, "root", monkeypatch, [], {".env": lines}, {"BARE_KEY": "process-value"})
     publish_host(redis, tmp_path, "member", monkeypatch, [], {})
     assert base["settings"] == ["REFERRED_KEY", "UNCLOSED_KEY"]
     assert compare(redis, monkeypatch) == 1

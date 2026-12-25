@@ -5084,7 +5084,8 @@ loopback, unspecified or link local address, naming each with its reason. It add
 It also takes the names in `HOME_SETTINGS` of `scripts/hive/setup.py` from the `.env` file of the home folder: the
 agent settings a hive reads that sit outside the agentihooks folder. The value comes from that file, never from the
 agent environment, since an agent launch sets some of these names for itself. The list is fixed, so nothing else of
-that file is published, and a name it lacks is printed as `the home env file lacks <name>`.
+that file is published, a name it lacks is printed as `the home env file lacks <name>`, and a value that refers to
+another name is left out with that reason.
 
 To write only the origin, read from the `origin` remote and current branch of the linked bundle, else of
 `AGENTIHOOKS_BUNDLE_PATH`:
