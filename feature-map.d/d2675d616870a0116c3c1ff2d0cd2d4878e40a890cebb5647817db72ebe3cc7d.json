@@ -1,0 +1,26 @@
+{
+  "id": "stack-starts-on-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-records-default-on",
+  "behaviour": "With nothing set the swarm keeps its keys in NATS records. An explicit AGENTIHOOKS_SWARM_STORE wins, and a process that names a Redis address and no store keeps that Redis. The chart and the Compose stack with no value set start no Redis, give every swarm process the address of their own NATS, and turn on AGENTIHOOKS_SWARM_STORE_CREATE, with which the first process makes the record buckets and sets a missing gate to records; no other host does that, and neither does a process that names a Redis address. The Compose NATS is reached from the host only behind a login. swarm init refuses an older stack whose settings still hold a Redis password and changes nothing.",
+  "seam": "scripts.events.config.on_records and creates_store, scripts.inbox.record_client.open_records and scripts.swarm.controller.main over a fresh nats-server, compose.yaml and its packaged copy, scripts.swarm.stack_init.init, and helm template of the chart through tests/chart_records.py",
+  "tests": [
+    "tests/events/test_store_rule.py::test_nothing_set_means_nats_records",
+    "tests/events/test_store_rule.py::test_a_named_redis_address_keeps_redis",
+    "tests/events/test_store_rule.py::test_an_explicit_store_wins_over_a_named_address",
+    "tests/events/test_store_rule.py::test_an_explicit_redis_store_needs_no_address",
+    "tests/events/test_store_rule.py::test_only_the_create_setting_lets_a_process_open_a_fresh_store",
+    "tests/events/test_store_rule.py::test_a_process_that_names_a_redis_address_never_opens_a_fresh_store",
+    "tests/events/test_store_rule.py::test_a_host_with_no_store_settings_starts_no_scheduler",
+    "tests/inbox/test_fresh_store_nats.py::test_the_first_process_makes_the_buckets_and_opens_the_gate",
+    "tests/inbox/test_fresh_store_nats.py::test_a_gate_that_says_redis_is_left_alone",
+    "tests/inbox/test_fresh_store_nats.py::test_two_processes_that_start_at_once_end_with_one_open_store",
+    "tests/inbox/test_fresh_store_nats.py::test_a_controller_pass_runs_on_a_fresh_server_with_no_store_and_no_redis_named",
+    "tests/test_stack_without_redis.py::test_the_stack_holds_no_redis_service_volume_port_or_password",
+    "tests/test_stack_without_redis.py::test_every_process_of_the_stack_gets_the_store_and_the_nats_address",
+    "tests/test_stack_without_redis.py::test_the_nats_port_is_published_only_behind_a_required_login",
+    "tests/swarm/test_stack_old_redis.py::test_an_older_stack_on_redis_is_refused_and_left_as_it_was",
+    "tests/swarm/test_stack_old_redis.py::test_a_new_stack_gets_a_nats_login_and_a_client_that_names_no_redis",
+    "tests/swarm/test_stack_old_redis.py::test_the_address_of_a_named_redis_is_still_followed"
+  ]
+}
