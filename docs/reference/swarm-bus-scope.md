@@ -194,7 +194,7 @@ The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint
 on that of the login keys too, so the record client reads up to 500 keys in one request and lists records without a
-consumer. It shows a hive no record it could not read without it. A login signed before 25 December 2026 lacks the right
+consumer. It shows a hive no record it could not read without it. A login signed before hives had this right lacks it
 until `agentihooks hive refresh` runs on that hive and its hive service restarts; it reads keys one by one and lists
 records through a consumer. With several filters such a consumer makes the server search the rest of the stream in one
 hold of its lock, once the bucket holds over a million names, and every other read of it waits meanwhile.

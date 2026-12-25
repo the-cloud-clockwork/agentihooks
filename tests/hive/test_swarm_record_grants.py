@@ -277,7 +277,7 @@ def test_the_direct_answers_of_a_hive_show_no_record_it_could_not_read_without_t
 
 
 def _signed_earlier() -> dict[str, Any]:
-    """The rights of a hive login signed before 25 December 2026, which it keeps until the hive is refreshed."""
+    """The rights of a hive login signed before hives had the direct get, which it keeps until it is signed again."""
     claims = nats_grant.member_claims("reader", ("rig",), member="m1")
     allow = [subject for subject in claims["pub"]["allow"] if ".DIRECT." not in subject]
     return {**claims, "pub": {**claims["pub"], "allow": allow}}
