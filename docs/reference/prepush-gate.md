@@ -237,6 +237,9 @@ file is graded by the type proof of its branch in GitHub:
 gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
 ```
 
+The same run also warns of each [check step the branch drops or
+silences](grader-gate-steps.md#check-steps-a-commit-drops-or-silences) without a record.
+
 While the stages run, the check asks GitHub once for the last 100 runs of `proofs.yml` and looks for the type proof of
 the tree `HEAD` holds. A check that passes then prints one line unless that proof is green:
 

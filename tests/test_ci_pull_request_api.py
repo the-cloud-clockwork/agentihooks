@@ -321,6 +321,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/dead_code.py",
         "scripts/design_rules.py",
         "scripts/docs_sanity.py",
+        "scripts/kept_steps.py",
         "scripts/locked_tests.py",
         "scripts/no_comments.py",
         "scripts/no_ledger_write_doctrine.py",
