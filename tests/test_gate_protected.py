@@ -1367,7 +1367,7 @@ def test_typing_admission_requires_the_exact_reviewed_aggregation(docs: bool, fo
     if form != "unchanged":
         head["jobs"]["gate-required"]["steps"] = ci_reuse.typing_required(head["jobs"]["gate-required"]["steps"])
     if form == "weakened":
-        step = head["jobs"]["gate-required"]["steps"][0]
+        step = head["jobs"]["gate-required"]["steps"][-1]
         step["run"] = step["run"].replace('"type-gate", ', "")
     problems = _grade({"test.yml": head}, base={"test.yml": base})
     assert bool(problems) == (form != "canonical"), problems
@@ -1734,7 +1734,7 @@ def test_selection_diagnostic_preserves_the_current_required_gate(diagnostic):
 def test_selection_diagnostic_cannot_weaken_required_success(diagnostic, before, after):
     base = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     assert before in step["run"]
     step["run"] = step["run"].replace(before, after)
     if diagnostic:
@@ -2598,7 +2598,7 @@ def test_the_current_required_gate_accepts_the_forwarded_statistics_form():
 def test_a_weakened_forwarded_statistics_form_is_red(before, after):
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_forwarded_stats(step["run"]).replace(before, after, 1)
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}
@@ -2636,7 +2636,7 @@ def test_the_required_gate_accepts_a_stats_skip_when_the_plan_collected() -> Non
 def test_a_weakened_collected_statistics_form_is_red(before: str, after: str) -> None:
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _with_collected_stats(step["run"]).replace(before, after, 1)
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}
@@ -2647,7 +2647,7 @@ def test_a_weakened_collected_statistics_form_is_red(before: str, after: str) ->
 def test_the_forwarded_statistics_line_without_the_selection_diagnostic_is_red(prefix):
     base = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())
     head = copy.deepcopy(base)
-    step = head["jobs"]["gate-required"]["steps"][0]
+    step = head["jobs"]["gate-required"]["steps"][-1]
     step["run"] = _FORWARDED_STATS + prefix + _without_forwarded_stats(step["run"])
     assert "The head's Gate — Required changes its steps; the protected branch grades with its own." in _grade(
         {"test.yml": head}, base={"test.yml": base}
