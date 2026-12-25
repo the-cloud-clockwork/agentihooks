@@ -1537,6 +1537,19 @@ def test_a_hub_reads_every_events_ledger_before_it_answers_claims_and_on_every_i
     assert ledger.reads == both
 
 
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+def test_a_hub_counts_the_waiting_root_tasks_of_every_swarm_on_an_interval_it_ends(
+    monkeypatch: pytest.MonkeyPatch, hive: Any
+) -> None:
+    ledger = ReadLedger()
+    _copied_hub(monkeypatch, hive, ledger)
+    [counter] = [each for each in HeldInterval.built if each.every == 40.0]
+    assert counter.events == ["start", "close"]
+    ledger.reads.clear()
+    counter.callback()
+    assert ledger.reads == [("rows", "one"), ("rows", "two")]
+
+
 @pytest.mark.feature("hub-ledger-copies-before-claims")
 def test_a_refused_ledger_read_leaves_a_line_and_the_hub_reads_the_next_swarm_and_serves(
     monkeypatch: pytest.MonkeyPatch, hive: Any, capsys: pytest.CaptureFixture[str]

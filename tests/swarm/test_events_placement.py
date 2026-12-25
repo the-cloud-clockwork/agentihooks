@@ -376,6 +376,46 @@ def test_the_slots_root_keeps_are_counted_while_the_withdrawal_check_still_runs(
     assert during == [True]
 
 
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+@pytest.mark.parametrize("age_ms, live", [(0, 0), (119_999, 0), (120_000, 1)])
+def test_a_root_claim_takes_the_count_of_kept_slots_the_hub_read_beforehand_while_it_is_fresh(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, age_ms: int, live: int
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    counted: list[str] = []
+    count = rig.admitter.view.waiting
+
+    def waiting(slug: str, capabilities: Any) -> int:
+        counted.append(slug)
+        return count(slug, capabilities)
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", waiting)
+    rig.admitter.count_waiting()
+    assert counted == [SLUG]
+    counted.clear()
+    monkeypatch.setattr(rig.admitter, "clock", lambda: 7_000 + age_ms)
+
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+    assert counted == [SLUG] * live
+
+
+@pytest.mark.feature("root-slots-counted-before-the-claim")
+def test_a_count_of_kept_slots_that_fails_leaves_a_line_and_the_claim_counts_itself(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _capped(rig, monkeypatch, {ROOT: 1})
+    count = rig.admitter.view.waiting
+
+    def refused(slug: str, capabilities: Any) -> int:
+        raise SystemExit("the ledger refused the credential")
+
+    monkeypatch.setattr(rig.admitter.view, "waiting", refused)
+    rig.admitter.count_waiting()
+    assert "hub: waiting root tasks not counted: SystemExit: the ledger refused" in capsys.readouterr().err
+    monkeypatch.setattr(rig.admitter.view, "waiting", count)
+    assert rig.admitter.admit(SLUG, ask("plain", ROOT)) == {"held": KEPT}
+
+
 @pytest.mark.feature("root-keeps-slots-for-pinned-tasks")
 @pytest.mark.parametrize("capabilities, held", [((), False), (("gpu",), True)])
 def test_root_keeps_a_slot_only_for_a_workstation_task_it_can_place(
