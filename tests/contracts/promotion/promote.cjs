@@ -1027,3 +1027,82 @@ test('never promotes on a lookalike grade beside the failed plain one', async ()
   await assert.rejects(promote(f), /Graded run jobs did not pass: Promotion ready failure$/);
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
+
+const green = 'd'.repeat(40);
+const lastPromoted = 'e'.repeat(40);
+
+function graded(f, { head = green, order = 'ahead', files = 'same', short = 'success' } = {}) {
+  f.github.rest.git.getTree = async ({ tree_sha }) => ({ data: { tree: [
+    { path: 'README.md', sha: tree_sha }, { path: '.github', sha: tree_sha === head ? files : 'same' }] } });
+  const compare = f.github.rest.repos.compareCommits;
+  f.github.rest.repos.compareCommits = async args => args.head === 'dev' ? { data: { status: order } } : compare(args);
+  const paginate = f.github.paginate;
+  f.github.paginate = async (method, args) => {
+    if (method === f.github.rest.actions.listWorkflowRuns && args.workflow_id === 'dev-push.yml') {
+      assert.deepEqual([args.branch, args.event, args.head_sha], ['dev', 'push', head]);
+      return [{ id: 50, head_sha: head, event: 'push', head_branch: 'dev' }];
+    }
+    if (method === f.github.rest.actions.listJobsForWorkflowRun && args.run_id === 50) {
+      return [{ name: 'Short set', run_id: 50, status: 'completed', conclusion: short }];
+    }
+    return paginate(method, args);
+  };
+  return f;
+}
+
+const sent = (options = {}, head = green) => fixture({ ...options, context: {
+  payload: { repository: { full_name: 'owner/repo' }, inputs: { head } } } });
+
+test('promotes the green head the gate was sent while the run sits on a newer dev commit', async () => {
+  const f = graded(sent());
+  await promote(f);
+  assert.equal(f.writes[0][1].head, `promotion/${green}`);
+  assert.match(f.writes[0][1].body, new RegExp(`^Graded dev revision: ${green}$`, 'm'));
+  assert.equal(f.outputs.graded, green);
+  assert.equal(f.outputs.main, 'rebased');
+});
+
+for (const [why, options, said] of [
+  ['outside dev', { order: 'diverged' }, /is not in the history of dev/],
+  ['ahead of dev', { order: 'behind' }, /is not in the history of dev/],
+  ['with other workflow files', { files: 'other' }, /has other workflow files than its gate run/],
+  ['with a red Short set', { short: 'failure' }, /has no green Short set/],
+  ['with a cancelled Short set', { short: 'cancelled' }, /has no green Short set/],
+]) {
+  test(`refuses a sent head ${why}`, async () => {
+    const f = graded(sent(), options);
+    await assert.rejects(promote(f), said);
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.outputs, {});
+  });
+}
+
+test('refuses a sent head that is not a full commit', async () => {
+  const f = graded(sent({}, 'dev'), { head: 'dev' });
+  await assert.rejects(promote(f), /is not a full commit/);
+  assert.deepEqual(f.writes, []);
+});
+
+test('refuses a sent head that is not ahead of the promoted revision', async () => {
+  const f = graded(sent({ promoted: lastPromoted, orders: { [lastPromoted]: 'behind' } }));
+  await assert.rejects(promote(f), new RegExp(`is not ahead of the promoted revision ${lastPromoted}`));
+  assert.deepEqual(f.writes, []);
+});
+
+for (const [short, expected] of [['success', newer], ['failure', 'graded']]) {
+  test(`a newer run releases the head its title names only with a green Short set: ${short}`, async () => {
+    const f = graded(batchFixture({ candidate: { head_sha: 'f'.repeat(40), display_title: `Tests of ${newer} since ${lastPromoted}` } }),
+      { head: newer, short });
+    await promote(f);
+    assert.equal(f.outputs.graded, expected);
+  });
+}
+
+for (const [short, closed] of [['success', [3, 4]], ['failure', []]]) {
+  test(`the cleanup closes abandoned attempts for a sent head only when it is accepted: ${short}`, async () => {
+    const f = graded(cleanupFixture(census(), { context: { sha: 'f'.repeat(40),
+      payload: { repository: { full_name: 'owner/repo' }, inputs: { head: current } } } }), { head: current, short });
+    await promote.closeAbandoned(f);
+    assert.deepEqual(f.pulls.filter(pull => pull.state === 'closed').map(pull => pull.number), closed);
+  });
+}
