@@ -14,7 +14,7 @@ from scripts import openbao_kv
 from scripts.hive import auth, cli, daemon, invite, machine, registry, server
 from tests.hive.test_invite import BAO_TOKEN, BAO_URL, LIKE, RECORD, URL, Bao
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-members-without-redis")]
+pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[2]
 MODULES = sorted(path for part in ("hive", "hub") for path in (ROOT / "scripts" / part).rglob("*.py"))
