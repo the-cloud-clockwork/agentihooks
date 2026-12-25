@@ -270,6 +270,78 @@ def test_a_head_the_gate_already_holds_is_not_graded_twice(
     assert gate.start(REPOSITORY, commits[2]) == f"The gate already has a run for {commits[2]}"
 
 
+def _mutation(head: str, base: str, status: str = "completed", conclusion: str | None = "failure") -> dict[str, Any]:
+    return {"status": status, "conclusion": conclusion, "display_title": f"Mutation of {head} since {base}"}
+
+
+def _listed(monkeypatch: pytest.MonkeyPatch, runs: list[dict[str, Any]]) -> tuple[list[str], list[tuple[str, ...]]]:
+    """Answer GitHub with the Proofs runs of dev, newest first, and keep what was asked and started."""
+    asked: list[str] = []
+    ran: list[tuple[str, ...]] = []
+    monkeypatch.setattr(gate, "_api", lambda path: asked.append(path) or {"workflow_runs": runs})
+    monkeypatch.setattr(gate, "_run", lambda *command: ran.append(command) or "")
+    return asked, ran
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_gate_starts_the_mutation_run_of_its_own_head_and_base(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = {"status": "in_progress", "conclusion": None, "display_title": "Proofs"}
+    asked, ran = _listed(monkeypatch, [other])
+    assert gate.start_mutation(REPOSITORY, commits[1], commits[2]) == (
+        f"Started the mutation run on {commits[2]} for everything since {commits[1]}"
+    )
+    assert asked == ["repos/o/r/actions/workflows/proofs.yml/runs?branch=dev&event=workflow_dispatch&per_page=100"]
+    command = ("gh", "workflow", "run", "proofs.yml", "--repo", REPOSITORY, "--ref", "dev")
+    named = ("-f", "proof=mutation-gate", "-f", f"base={commits[1]}", "-f", f"head={commits[2]}")
+    assert ran == [(*command, *named)]
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize("status", ["queued", "pending", "in_progress"])
+def test_no_mutation_run_starts_while_one_is_unfinished(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    finished = _mutation(commits[0], commits[0])
+    _, ran = _listed(monkeypatch, [finished, _mutation(commits[1], commits[0], status, None)])
+    assert gate.start_mutation(REPOSITORY, commits[1], commits[2]) == (
+        f"The mutation run of {commits[1]} is not finished; the next one covers {commits[2]}"
+    )
+    assert ran == []
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize(
+    ("last", "conclusion", "since"),
+    [
+        ((1, 0), "failure", 1),
+        ((1, 0), "success", 1),
+        ((1, 0), "cancelled", 0),
+        ((2, 0), "failure", 2),
+        ((3, 2), "failure", 2),
+    ],
+    ids=["skipped-commits", "after-a-green-run", "after-a-cancelled-run", "promoted-head", "not-promoted"],
+)
+def test_the_next_mutation_run_covers_the_commits_no_run_took(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch, last: tuple[int, int], conclusion: str, since: int
+) -> None:
+    head, base = (commits[number] for number in last)
+    older = _mutation(commits[0], commits[0])
+    _, ran = _listed(monkeypatch, [_mutation(head, base, conclusion=conclusion), older])
+    gate.start_mutation(REPOSITORY, commits[2], commits[3])
+    assert [command[-3] for command in ran] == [f"base={commits[since]}"]
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_last_mutation_run_outside_the_history_leaves_the_base_of_the_gate(
+    commits: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, ran = _listed(monkeypatch, [_mutation("f" * 40, "e" * 40)])
+    gate.start_mutation(REPOSITORY, commits[1], commits[2])
+    assert [command[-3] for command in ran] == [f"base={commits[1]}"]
+
+
 @pytest.mark.feature("gate-grades-since-the-last-promotion")
 def test_a_promoted_head_starts_no_gate_and_an_unusable_base_fails(
     commits: list[str], monkeypatch: pytest.MonkeyPatch
