@@ -31,7 +31,6 @@ MOVED = {
     "tick-scale",
     "tick-pattern-tree",
     "sonar-after-unit",
-    "launch-hotfix",
     "refresh-durations",
     "mutation-stats-seed",
     "flake-budget",
