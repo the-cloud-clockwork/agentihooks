@@ -1245,6 +1245,7 @@ def test_the_batch_read_check_fails_once_a_server_behind_is_believed_or_few_keys
 
 @pytest.mark.feature("swarm-record-store")
 def test_the_lost_answer_check_fails_once_a_claim_is_not_asked_for_again_or_by_its_first_record_alone() -> None:
+    from scripts.feature_checks import lost_answer
     from scripts.inbox.records import STEP, Records, Step
 
     def first_alone(records: Any, step: Step, name: str) -> bool:
@@ -1257,8 +1258,8 @@ def test_the_lost_answer_check_fails_once_a_claim_is_not_asked_for_again_or_by_i
     def always(records: Any, step: Step, name: str) -> bool:
         return True
 
-    check = fresh_proof.CHECKS["lost-answer-settled"]
-    assert check()
+    check = lost_answer.told_as_it_ends
+    assert fresh_proof.CHECKS["lost-answer-settled"] is check and check()
     for name, broken in (("_holds", first_alone), ("_holds_after_all", never), ("_holds_after_all", always)):
         with patch.object(Records, name, broken):
             assert not check()
