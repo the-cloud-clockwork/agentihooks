@@ -122,7 +122,7 @@ def serve() -> None:
 
     The identity of the shell that started the process names one session, so the process drops it.
     """
-    from hooks.mcp._restart import OneCodeState
+    from scripts.mcp_serving.restart import OneCodeState
 
     set_env_fallback_allowed(False)
     for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
