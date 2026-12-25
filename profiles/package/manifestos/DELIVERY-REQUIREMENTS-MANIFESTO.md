@@ -12,7 +12,7 @@ CI manifesto §3 ("Fast to dev, gate at main") decides what each tier may hold; 
 2. **Audit.** Level's controls (§3) vs what CI runs; list missing/unproven.
 3. **Arm.** Missing control → own landing, both-ways proof (§1.3).
 4. **Certify.** Every control of it+lower levels is a required check w/ recorded proof (§6).
-5. **Promote.** Only after certifying; never lower silently — demotion is an operator call in `delivery.yaml` w/ reason.
+5. **Promote.** Only after certifying; never lower silently — demotion is an operator call w/ reason (§7).
 
 Levels cumulative: Level N includes levels 1 to N-1.
 
@@ -20,8 +20,8 @@ Levels cumulative: Level N includes levels 1 to N-1.
 |---|---|---|
 | 1 | Baseline | Every repo from its first commit: sandboxes, tools, docs sites, prototypes |
 | 2 | Standard | Anything deployed or consumed by others: services, libraries, CLIs, infra charts |
-| 3 | Hardened | Shared platform code, security boundaries, anything handling money, credentials or customer data |
-| 4 | Assured | Code whose wrong answer causes direct loss: trading and pricing engines, financial math, billing, safety logic |
+| 3 | Hardened | Shared platform code, security boundaries, anything handling money/credentials/customer data |
+| 4 | Assured | Code whose wrong answer causes direct loss: trading/pricing engines, financial math, billing, safety logic |
 
 Every control has one home tier; a level row names other tiers it runs in. `dev` runs at once; `main` moves only by promotion.
 
@@ -33,15 +33,13 @@ Every control has one home tier; a level row names other tiers it runs in. `dev`
 
 ## 1. Rules of the Gates (all levels)
 
-What makes a check a gate, from Level 1.
-
 ### 1.1 Merge rules
 
 - PR-only merge: no bypass but queue jump; no approval-for-check, `--admin`, or "fix later" (M1 required).
 - Grader reads thresholds/floors from base, never PR; `pull_request_target`+ jobs see PR head as data only.
 - Merge at the head checked (PR or merge-group head), via squash-into-integration.
 - Fix targets the failing step, not the job name.
-- Integration keeps merging; promotion waits. Failing check → urgent CI-lane fixer task (check, run id+SHA) + swarm alert; fixed forward by push.
+- Integration keeps merging; promotion waits for green. Failing check → urgent CI-lane fixer task (check, run id+SHA) + swarm alert; fixed forward by push.
 - Release moves only by promotion: app opens+merges integration→release PR on green; no agent/human merges one.
 - Integration landing voids exception proofs — re-run before release.
 - Gate/exception changes: prove in parallel on own heads, land back to back.
@@ -67,7 +65,7 @@ What makes a check a gate, from Level 1.
 
 ## 2. Control Catalog
 
-Each control has an id referenced by levels (§3); Reference is any tool meeting "Red when".
+Levels (§3) name controls by id; Reference is any tool meeting "Red when".
 
 ### 2.1 Governance (G)
 
@@ -93,7 +91,7 @@ Each control has an id referenced by levels (§3); Reference is any tool meeting
 | T6 | Coverage on new code | New/changed lines below level threshold (§4) | Sonar gate `new_coverage` |
 | T7 | Property tests on invariants | Critical calc (money/rounding/sizing/ordering/parsing) lacks property test | Hypothesis, fast-check, proptest |
 | T8 | Hand-built oracle tests | Expected value from code under test, not rule text | Rule tests w/ hand-derived expectations, replay fixtures |
-| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root. A repo whose `delivery.yaml` demotes T9 to `report` (§7) names survivors and files not graded; they hold nothing |
+| T9 | Mutation on changed lines | Mutant on changed line survives w/o sign-off, or tool can't run suite clean | mutmut/Stryker/cargo-mutants/go-mutesting; scope=changed lines/changed fn only; counts killed/survived/timeout/no-tests; tests from module's registered test root. Repo whose `delivery.yaml` demotes T9 to `report` (§7) names survivors+files not graded; they hold nothing |
 | T10 | Mutation sweep/module | Scoped module has unsigned survivors or "no tests" mutant | Scheduled full-module run, one module/job, survivor record |
 | T11 | Locked tests | Enforced test deleted/skipped/xfailed/weakened | Locked manifest+checker; locks at rule's 100% |
 | T12 | Rule catalog | Domain rule has no catalog entry, or entry names no locked test fn id | Catalog YAML + catalog gate |
@@ -139,7 +137,7 @@ Each control has an id referenced by levels (§3); Reference is any tool meeting
 
 ### 2.6 Observability (O)
 
-O1-O4 hold nothing: report/dashboard only, never blocking.
+O1-O4 hold nothing: report/dashboard only.
 
 | Id | Control | Red when | Reference |
 |---|---|---|---|
@@ -197,15 +195,15 @@ Goal: domain rules frozen-test-traceable, refactors equivalent, outputs audited;
 | Duplication on new code | reported | ≤ 3% | ≤ 3% | ≤ 3% |
 | Per-module coverage ratchet | — | lines | lines and branches | lines and branches |
 | Test count floor | — | per suite | per suite | per suite and per module |
-| Mutation, changed lines | — | — | every survivor killed or signed | every survivor killed or signed |
+| Mutation, changed lines | — | — | survivors killed or signed | survivors killed or signed |
 | Mutation, whole module | — | — | — | clean: survivors signed, "no tests" = 0 |
 | Function length | — | ≤ 300 lines | ≤ 300 | ≤ 300 |
 | File length | — | ≤ 3000 lines | ≤ 3000 | ≤ 3000 |
 | Parameters per function | — | ≤ 7 | ≤ 7 | ≤ 7 |
 | Cyclomatic complexity, branches | — | ≤ 12 | ≤ 12 | ≤ 12 |
 | Refactor glue per PR | — | — | — | ≤ ~50 statements, each killed by a test |
-| Audit card confidence | — | — | — | every group closed at 99%: mutant-backed code test, independent recompute, full audit with 0 hard-rule breaks, random sample with 0 disagreements, reproducible and read twice |
-| Dependency and image CVEs | — | no new high or critical | no new high or critical | no new medium or above |
+| Audit card confidence | — | — | — | every group closed at 99%: mutant-backed code test, independent recompute, full audit w/ 0 hard-rule breaks, random sample w/ 0 disagreements, reproducible and read twice |
+| Dependency and image CVEs | — | no new high/critical | no new high/critical | no new medium or above |
 | Integration tier wall time | 10 min | 15 min | 15 min | 15 min |
 | Queue tier wall time, per merge group | 10 min | 15 min | 15 min | 15 min |
 | Promotion tier wall time | reported | reported | reported | reported |
@@ -219,7 +217,6 @@ Goal: domain rules frozen-test-traceable, refactors equivalent, outputs audited;
 
 - **agentihooks and agentihooks-bundle**: lands on `dev` by direct push, no PR (CI §3 minimum); any other repository keeps its own way in.
 - One logical change per landing.
-- Integration keeps merging; promotion waits for green (§1.1).
 
 ### 5.2 Level 2 and above
 
@@ -256,31 +253,31 @@ certification:
 
 ```yaml
 delivery:
-  level: 2                      # 1..4
+  level: 2  # 1..4
   integration_branch: dev
   release_branch: main
   languages: [python]
   sonar_project: <project key>
-  sonar_gate: <gate name>       # derived from level unless overridden
+  sonar_gate: <gate name>  # derived from level unless overridden
   runner_labels: [<pool label>]
   pr_budget_minutes: 15
-  queue_budget_minutes: 15      # promotion is reported, not budgeted
-  modules: tests/registry/MODULES.json   # Level 3+: module → test root map
-  exceptions: []                # each: {control, reason, owner, expires}
-  demotions: []                 # operator only, each: {control, to: report, by: operator, decided, words, reason}
-lab:                            # read from the base branch
-  authoritative: []             # gates the lab grades in place of Actions
+  queue_budget_minutes: 15  # promotion reported, not budgeted
+  modules: tests/registry/MODULES.json  # Level 3+: module → test root map
+  exceptions: []  # each: {control, reason, owner, expires}
+  demotions: []  # operator only, each: {control, to: report, by: operator, decided, words, reason}
+lab:  # read from the base branch
+  authoritative: []  # gates lab grades in place of Actions
   mutation:
-    run_on: every_push          # every_push | ready
+    run_on: every_push  # every_push | ready
     mutants_per_changed_line: all
     arid: []
-  check_prefix: lab             # check runs are lab/<gate>
-  retry: {lost: 1, failed: 0}   # optional, defaults shown: a lost worker retries once, a failed test never
-  queue:                        # optional
-    full_suite_entries: 5       # default; a larger merge group runs the whole suite
+  check_prefix: lab  # check runs are lab/<gate>
+  retry: {lost: 1, failed: 0}  # optional, defaults shown; §1.3
+  queue:  # optional
+    full_suite_entries: 5  # default; larger merge group runs whole suite
 ```
 
 - Exceptions expire (control, reason, owner, expiry date); an expired one is red.
-- A demotion carries the operator's words and date; the control still runs, keeps its red and is named in the release summary. Its level holds for every other repo.
+- Demotion carries operator's words+date; control still runs, keeps its red, is named in release summary; its level holds for every other repo.
 - Lab authority: `lab-verdict` reads `lab.authoritative` from base (checked by `scripts.ci_wiring`); joins only via a commit w/ passing `python -m scripts.ci_lab shadow report`; `AGENTIHOOKS_LAB_OFF=true` empties it (operator rollback).
 - Module registry (Level 3+): mutation/coverage gates use each module's test root; kills outside it read as survivors.
