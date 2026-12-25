@@ -473,8 +473,8 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
     assert collected == [(Path("tree"), tuple(OPTIONS), ["tests/test_a.py"])]
 
 
-def leaving(code: int) -> Callable[[], list[dict[str, Any]]]:
-    return lambda: os._exit(code)
+def leaving(command: str) -> Callable[[], list[dict[str, Any]]]:
+    return lambda: os.execv("/bin/sh", ["sh", "-c", command])
 
 
 def raising() -> list[dict[str, Any]]:
@@ -482,7 +482,9 @@ def raising() -> list[dict[str, Any]]:
 
 
 @pytest.mark.feature("lab-stopped-trace-keeps-its-batches")
-@pytest.mark.parametrize("ending, code", [(leaving(5), 5), (leaving(0), 0), (raising, run_mutation.CRASHED)])
+@pytest.mark.parametrize(
+    "ending, code", [(leaving("exit 5"), 5), (leaving("exit 0"), 0), (leaving("kill -9 $$"), -9), (raising, 3)]
+)
 def test_a_trace_child_that_ends_without_an_answer_ends_the_runner_with_its_code(
     ending: Callable[[], Any], code: int
 ) -> None:
