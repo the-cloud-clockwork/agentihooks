@@ -29,6 +29,7 @@ VERDICT = "plan-verdict.json"
 PURPOSE = "trace-plan"
 FORMAT = "one piece per line: - what | area, area | why"
 SCOPE_MARK = "in scope:"
+COVER_MARK = "covered:"
 MAX_AUTHORIZATIONS = 5
 MAX_PIECES = 100
 RETURNS = 1
@@ -138,9 +139,27 @@ def authorizations(task: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _authorizes(comment: dict[str, Any]) -> bool:
-    marked, by = comment["text"].lstrip().lower().startswith(SCOPE_MARK), comment["by"]
-    ruler = by == "operator" or by.startswith("master@") or naming.master_lane(by)
-    return "relayed_by" in comment or (marked and ruler)
+    marked = comment["text"].lstrip().lower().startswith(SCOPE_MARK)
+    return "relayed_by" in comment or (marked and _rules(comment["by"]))
+
+
+def _rules(by: str) -> bool:
+    return by == "operator" or by.startswith("master@") or naming.master_lane(by)
+
+
+def coverage_rulings(task: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return the rulings among the comments of ``task`` that its plan covers it: who, when it was made or amended,
+    and the reason its marked line gives."""
+    return [
+        {"id": c["id"], "by": c["by"], "at": max(c.get("at") or 0, c.get("edited_at") or 0), "reason": reason}
+        for c in task.get("comments", [])
+        if not c.get("deleted") and _rules(c["by"]) and (reason := _coverage_reason(c["text"]))
+    ]
+
+
+def _coverage_reason(text: str) -> str:
+    lines = (line.strip() for line in text.splitlines())
+    return next((line[len(COVER_MARK) :].strip() for line in lines if line.lower().startswith(COVER_MARK)), "")
 
 
 def _ids(state):

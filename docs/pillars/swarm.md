@@ -1732,7 +1732,8 @@ A ruling also reaches the intent check of the plan. The next `trace-plan` run
 judges a failed plan again with the rulings, so a scope finding the ruling
 settles no longer refuses `done`. A fail about missing work stands until the
 plan or its kept pieces change, because a ruling can bring back a cut piece that
-holds the missing work. A fail about work that weakens what the phase builds
+holds the missing work, or until [a coverage ruling](#rule-a-low-coverage-score-wrong)
+clears it. A fail about work that weakens what the phase builds
 stands until the plan changes, and a pass is kept. When the classifier does not
 answer, the fail stays until a later run.
 
@@ -1843,6 +1844,32 @@ a comment grants scope.
 | A prior cut follow up is still present | Retracing does not close existing follow ups. The master decides their disposition through the normal follow up workflow. |
 | The plan still fails after the piece is kept | Read `reasons`: authorized scope can still exceed one pull request. Narrow the plan without discarding the authorization record. |
 | The report says `unchecked` | The classifier did not answer. Edits are allowed and counted; run tracing again when the classifier is available. |
+
+### Rule a low coverage score wrong
+
+The intent check can fail a plan for missing work although the plan covers the
+task. An `In scope:` comment never clears that. The master, its slave or the
+operator clears it with a comment on the refused task in which a line starts
+with `Covered:` and gives the reason, alone or under an `In scope:` text:
+
+```bash
+agentihooks ledger \
+  --slug example-swarm \
+  --as master@a1b2c3-0001 \
+  comment tasks/t747 \
+  "Covered: The live roll in the proof is what the task asks for."
+```
+
+The engineer runs `trace-plan` again, then `done`. The plan is judged once more
+without its missing work findings: a low coverage score and plan lines left out.
+Every other finding still refuses `done`. The verdict record keeps the ruling as
+`covered`, with its author, time and reason, and the verdict's reason names it.
+
+A ruling holds for the plan whose fail it was given on. It must be newer than
+that fail, and a changed plan, task text or phase is judged afresh and needs its
+own. A ruling without a reason, a deleted one and one of an engineer or ci seat
+clear nothing. It reads the verdict of a plan, so it does not reach the verdict
+of a pull request.
 
 ## Parking on a dependency already merged into dev
 
