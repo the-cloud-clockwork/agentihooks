@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm_ledger.repository import events, refresh, sqlite
+from scripts.swarm_ledger.repository import events, refresh, rows, sqlite
 from tests.swarm_ledger.test_sqlite import CONTENT, chat, store
 
 CLAIM = {"op": "task_update", "id": "u1", "by": "eng", "item": "tasks/t2", "fields": {"state": "claimed"}}
@@ -310,13 +310,71 @@ def test_a_foreign_write_refresh_reads_no_untouched_record_and_no_older_event(tm
     whole_log = [
         query for query in queries if query.startswith("SELECT value FROM events") and "revision>" not in query
     ]
-    listed = [query for query in queries if "parent='[\"tasks\"]'" in query or "parent='[\"chat\"]'" in query]
+    below = [query for query in queries if "parent=" in query or "parent IN" in query]
+    listed = [query for query in below if "'[\"tasks\"]'" in query or "'[\"chat\"]'" in query]
     assert whole_log == []
     assert listed == []
     assert served.state == whole(tmp_path).state
     assert served.state["tasks"][0] is cached.state["tasks"][0]
     state, _ = reader.apply_ops("ledger", ops=[chat(9)])
     assert state == whole(tmp_path).state
+
+
+def row_reads(queries: list[str]) -> list[str]:
+    """The queries that read a ledger's row tables."""
+    return [query for query in queries if any(f"FROM {table} " in query for table in rows.TABLES)]
+
+
+@pytest.mark.feature("ledger-refresh-reads-rows-together")
+@pytest.mark.parametrize("count", [1, 12])
+@pytest.mark.parametrize("ops", [[CLAIM], [{"op": "join", "id": "j1", "by": "eng"}]], ids=["task", "member"])
+def test_a_refresh_of_both_copies_reads_the_reached_rows_in_two_queries(
+    tmp_path: Path, ops: list[dict[str, Any]], count: int
+) -> None:
+    reader: Any = store(tmp_path)
+    writer = store(tmp_path)
+    reader.create("ledger", CONTENT)
+    reader.apply_ops("ledger", ops=[chat(0)])
+    writer.apply_ops("ledger", ops=[*ops, *(chat(n) for n in range(1, count + 1))])
+    queries: list[str] = []
+    reader.trace = queries.append
+    served = reader.current("ledger")
+    assert len(row_reads(queries)) == 2
+    assert served.state == whole(tmp_path).state
+
+
+@pytest.mark.feature("ledger-refresh-reads-rows-together")
+def test_rows_read_ahead_hold_the_children_of_the_root_and_of_changed_containers_alone(tmp_path: Path) -> None:
+    repo = probed(tmp_path, {"kept": {"a": 1}, "new": {"b": {"c": 2}}, "value": 3})
+    changed = [["new"], ["new", "b"], ["new", "b", "c"], ["value"], ["gone"]]
+    paths = {refresh.encode([*PROBE, *parts]) for parts in changed}
+    with repo.connect() as connection:
+        ahead = refresh.read_ahead(connection, "ledger", paths)
+        for parent, below in ahead.below.items():
+            assert below == refresh.child_rows(connection, "ledger", parent)
+    assert set(ahead.below) == {
+        refresh.ROOT,
+        refresh.encode([*PROBE, "new"]),
+        refresh.encode([*PROBE, "new", "b"]),
+    }
+    assert ahead.looked == refresh.touched(paths)
+    assert refresh.encode([*PROBE, "gone"]) not in ahead.stored
+
+
+@pytest.mark.feature("ledger-refresh-reads-rows-together")
+def test_a_container_not_read_ahead_is_read_on_its_own(tmp_path: Path) -> None:
+    stored = {"list": [{"id": "y", "v": 2}]}
+    repo = probed(tmp_path, stored)
+    old = {"list": [{"id": "x", "v": 1}, {"id": "y", "v": 2}]}
+    paths = {refresh.encode([*PROBE, "list", ["id", "x", 0]])}
+    queries: list[str] = []
+    with repo.connect() as connection:
+        ahead = refresh.read_ahead(connection, "ledger", paths)
+        connection.set_trace_callback(queries.append)
+        served = refresh.patched(connection, "ledger", refresh.encode(PROBE), old, paths, ahead)
+    assert served == stored
+    assert len(row_reads(queries)) == len(rows.TABLES)
+    assert all("list" in query for query in row_reads(queries))
 
 
 def relist(repo: Any, old: list[Any], reached: list[list[Any]]) -> list[Any] | None:

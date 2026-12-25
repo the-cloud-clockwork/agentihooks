@@ -1,0 +1,12 @@
+{
+  "id": "ledger-refresh-reads-rows-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-warm-writer-proof",
+  "behaviour": "When another process moved a ledger, a refresh of the held copy and of the private copy the next write takes reads the rows the change reached in two queries, whatever the number of changed records, and a container the change did not name is read on its own. The refreshed copy equals the whole load.",
+  "seam": "scripts.swarm_ledger.repository.refresh.read_ahead and refreshed, scripts.swarm_ledger.repository.writer_copy.refreshed over a second repository's write",
+  "tests": [
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_refresh_of_both_copies_reads_the_reached_rows_in_two_queries",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_rows_read_ahead_hold_the_children_of_the_root_and_of_changed_containers_alone",
+    "tests/swarm_ledger/test_sqlite_refresh.py::test_a_container_not_read_ahead_is_read_on_its_own"
+  ]
+}
