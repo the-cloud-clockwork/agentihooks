@@ -161,8 +161,7 @@ def measure(
 
     basedpyright keeps the types it infers across the files of one process, so the files it checks before a source
     can change what it counts there, while the files after it cannot. A source is therefore counted in its run of the
-    head's every source layout whichever sources are graded, and the borders of the runs follow the paths, so an added
-    file elsewhere leaves that run as it was: each run holding a graded source is checked from its
+    head's every source layout whichever sources are graded: each run holding a graded source is checked from its
     first source through its last graded one, up to four runs at a time according to CPU availability and load and
     to the memory the process's cgroup still allows, one process each. AGENTIHOOKS_TYPE_WORKERS overrides concurrency
     within one through four. An empty list measures nothing, and a path the head has no source for is refused. Each
@@ -213,8 +212,8 @@ def settled(
     """Count every source above its allowed errors once more, alone in its own process, and keep the lower count.
 
     A source read before another can make the checker count errors there that it does not count in the file alone. An
-    error of the file itself shows in both counts, so it is still refused. Past forty such sources the growth is no
-    matter of order and the counts stand.
+    error of the file itself shows in both counts, so it is still refused. With more than forty such sources none is
+    counted again, so a tree broken in many files costs no second pass.
     """
     above = [path for path, count in counts.items() if count > allowed.get(path, 0)]
     if not above or len(above) > _SECOND_COUNTS:
