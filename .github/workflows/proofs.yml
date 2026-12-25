@@ -360,13 +360,13 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/grader"
           python -m scripts.type_gate --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --measured "$RUNNER_TEMP/type-baseline/TYPE_BASELINE.json"
-      - name: Report a check step dropped or silenced without a record
+      - name: Refuse a check step dropped or silenced without a record
         if: ${{ !cancelled() }}
         run: |
           if [[ -f "$RUNNER_TEMP/grader/scripts/kept_steps.py" ]]; then
             cd "$RUNNER_TEMP/grader"
           fi
-          python -m scripts.kept_steps --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE" --report
+          python -m scripts.kept_steps --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
 
   branch-dead-code:
     if: inputs.proof == 'type-gate'

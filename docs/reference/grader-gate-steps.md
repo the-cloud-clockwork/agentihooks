@@ -46,7 +46,7 @@ The protected gate step compares the jobs of a commit with those of its base, no
 `python -m scripts.kept_steps --base TREE --head TREE` compares the steps of the static check jobs, `lint`,
 `type-gate`, `semgrep` and `test-count`, and of the workflows they call. It reads each step that runs a check as the
 CI lab reads one: a lint, format, type or Semgrep tool, a Python module or script file, or the parallel Semgrep
-script. It names such a step of the base that:
+script. It refuses a commit when such a step of the base:
 
 - is gone,
 - got `continue-on-error`, whatever its value unless that is `false`, on itself or on its job,
@@ -66,11 +66,13 @@ To retire a check on purpose, add a record to `.github/retired-steps.json` in th
 [{"job": "semgrep/charts", "step": "the-old-check", "task": "t-old-check", "reason": "its script is gone"}]
 ```
 
-`job` and `step` are the two parts of the name the report prints. A record may stay after the release; a new one for a
-step that still stands, or one whose step came back, is named too.
+The refusal prints this record with the task and the reason left blank; a blank one is refused. A record may stay
+after the release; a new one for a step that still stands, or one whose step came back, is refused too.
 
-The Tests `lint` job and the Proofs `type-gate` run call it with `--report`: each loss is a warning on the run, and
-only a malformed record or a base without the Tests workflow fails the step. Without `--report` a loss fails it.
+The Tests `lint` job and the Proofs `type-gate` run fail on such a loss, with the job, the step and the record to add.
+An error of the check itself, such as a workflow file it cannot read, is named as one, ends with exit code 2 and names
+no dropped step. `--report` turns a loss into a warning, for a reading over old commits and for a branch cut while the
+check only reported.
 
 ## The protected grader checkout
 

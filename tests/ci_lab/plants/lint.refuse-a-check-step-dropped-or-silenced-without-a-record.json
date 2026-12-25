@@ -1,0 +1,11 @@
+{
+  "gate": "lint/refuse-a-check-step-dropped-or-silenced-without-a-record",
+  "reason": "Keep the check, or add this record to: a lint step is taken out with no record of it",
+  "edits": [
+    {
+      "path": ".github/workflows/test.yml",
+      "before": "      - name: Refuse a command substitution as a for loop word list\n        if: ${{ !cancelled() }}\n        run: |\n          cd \"$RUNNER_TEMP/grader\"\n          python -m scripts.ci_for_substitution --root \"$GITHUB_WORKSPACE\"\n\n",
+      "after": ""
+    }
+  ]
+}
