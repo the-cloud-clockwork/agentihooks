@@ -4362,11 +4362,13 @@ five quiet minutes and the successor. Then it
 asks the real gate about the successor's session: no keep going, and the context limit back at its normal value. The same
 question while keep going stands has to find the limit lifted and the first master listed as live. It uses a throwaway ledger
 swarm and a throwaway quick swarm with real Claude sessions, each with its own home, herdr server, store and ledger
-server. Its masters start on the stored claude ai login that is valid longest, an hour at least, without the part that
-renews it, and never reach the secret store, so a run cannot renew or publish a login a live master holds. Without such
-a login it plays nothing, says so and tries again later. It keeps its record in the swarm and tells the front door master when it is red. A hive plays it once for each
-new image it runs on, never from a checkout, and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session
-check `master-seat-words` passes only on a green run of both kinds on the code the session loaded.
+server. Its masters start on the stored claude ai login that is valid longest, an hour at least, and that no live master
+holds, on this host or on any hive, without the part that renews it. No program of the run gets the secret store's
+address or token, so a run cannot renew or publish a login. When no such login is free, or while a master is starting
+and its login is not known yet, it plays nothing, says why and tries again later. It keeps its record in the swarm and
+tells the front door master when it is red. A hive plays it once for each new image it runs on, never from a checkout,
+and logs to `~/.agentihooks/logs/seat-words-smoke.log`. The fresh session check `master-seat-words` passes only on a
+green run of both kinds on the code the session loaded.
 
 `python -m scripts.swarm.hand_start_smoke` plays a cut master start on the same kind of throwaway computer, usually in
 about eight minutes: `master up` is killed once its session runs, and the hive that runs the session has to make the
