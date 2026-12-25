@@ -103,9 +103,32 @@ def test_the_released_copy_grades_storage_and_pages_and_each_step_waits_for_a_ch
     assert all("steps.base.outputs.changed == 'true'" in step["if"] for step in steps[select + 1 :])
     assert not any(step.get("continue-on-error") for step in steps)
     assert [step["run"] for step in steps if "equivalence.sh" in step.get("run", "")] == [
-        f"bash base/tests/swarm_ledger/equivalence.sh {part}" for part in ("plant", "store", "page")
+        f'bash "$GRADER/tests/swarm_ledger/equivalence.sh" {part}' for part in ("plant", "store", "page")
     ]
+    assert [step["id"] for step in steps if "GITHUB_ENV" in step.get("run", "")] == ["grader"]
     assert {step["with"]["path"]: step["with"]["ref"] for step in steps if "checkout@" in step.get("uses", "")} == {
         "head": "${{ github.event.inputs.head || github.sha }}",
         "base": "${{ steps.base.outputs.sha }}",
     }
+
+
+@pytest.mark.feature("ledger-equivalence-holds-the-release")
+@pytest.mark.parametrize(("released", "grader"), [(True, "base"), (False, "head")])
+def test_the_head_grades_only_while_the_release_lacks_the_declared_changes(
+    tmp_path: Path, released: bool, grader: str
+) -> None:
+    tool = tmp_path / "base/tests/swarm_ledger/expected_changes.py"
+    tool.parent.mkdir(parents=True)
+    if released:
+        tool.touch()
+    [pick] = [step for step in _steps() if step.get("id") == "grader"]
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", pick["run"]],
+        cwd=tmp_path,
+        env={**os.environ, "GITHUB_ENV": str(tmp_path / "env")},
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert (tmp_path / "env").read_text() == f"GRADER={tmp_path}/{grader}\n"
+    assert ("::warning::" in result.stdout) != released

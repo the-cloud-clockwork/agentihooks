@@ -1,0 +1,18 @@
+{
+  "id": "ledger-wanted-changes-declared",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-at-the-gate",
+  "behaviour": "An author declares a wanted change of the ledger pages or stored answers in one file of its own under scripts/swarm_ledger/expected_changes, with the reason, the reviewers and the exact count. The equivalence check counts every such file the released revision lacks or holds differently, prints each reason, and still fails on any difference no file names, on a wrong count and on the planted faults.",
+  "seam": "tests/swarm_ledger/expected_changes.py and the store and page steps of tests/swarm_ledger/equivalence.sh",
+  "tests": [
+    "tests/swarm_ledger/test_expected_changes.py::test_every_change_since_the_release_counts_and_a_released_one_does_not",
+    "tests/swarm_ledger/test_expected_changes.py::test_two_changes_that_count_one_name_differently_are_refused",
+    "tests/swarm_ledger/test_expected_changes.py::test_a_change_without_its_reason_count_or_reader_is_refused",
+    "tests/swarm_ledger/test_expected_changes.py::test_only_declared_differences_of_the_stored_answers_pass",
+    "tests/swarm_ledger/test_expected_changes.py::test_each_kind_of_difference_is_named_by_its_path",
+    "tests/swarm_ledger/test_expected_changes.py::test_the_store_step_passes_a_declared_change_and_tells_its_reason",
+    "tests/swarm_ledger/test_expected_changes.py::test_the_store_step_stops_an_undeclared_change",
+    "tests/swarm_ledger/test_expected_changes.py::test_the_store_step_fails_when_the_planted_fault_looks_like_the_declared_head",
+    "tests/swarm_ledger/test_expected_changes.py::test_every_declared_change_in_the_tree_can_be_read"
+  ]
+}

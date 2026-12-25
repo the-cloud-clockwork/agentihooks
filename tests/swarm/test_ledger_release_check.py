@@ -27,8 +27,8 @@ def test_the_registered_check_sees_the_comparison_hold_the_release() -> None:
         ("test.yml", "uses: ./.github/workflows/release-equivalence.yml", "uses: ./.github/workflows/semgrep.yml"),
         ("test.yml", " && needs.ledger-equivalence.result == 'success'", ""),
         ("test.yml", "sonar-after-unit, ledger-equivalence,", "sonar-after-unit,"),
-        ("release-equivalence.yml", "equivalence.sh page", "equivalence.sh store"),
-        ("release-equivalence.yml", "run: bash base/", "continue-on-error: true\n        run: bash base/"),
+        ("release-equivalence.yml", 'equivalence.sh" page', 'equivalence.sh" store'),
+        ("release-equivalence.yml", 'run: bash "$GRADER', 'continue-on-error: true\n        run: bash "$GRADER'),
     ],
 )
 def test_the_registered_check_answers_no_once_a_difference_could_pass(

@@ -132,7 +132,7 @@ def test_load_contract_refuses_a_malformed_contract(tmp_path, value):
         page_replay.load_contract(contract(tmp_path, value))
 
 
-CONTRACT = "scripts/swarm_ledger/expected_page_change.json"
+CONTRACT = "scripts/swarm_ledger/expected_changes/change.json"
 
 
 def page_step(
@@ -146,7 +146,10 @@ def page_step(
         (tmp_path / folder / CONTRACT).write_text(text)
     stub = tmp_path / "bin" / "python"
     stub.parent.mkdir()
-    stub.write_text('#!/usr/bin/env bash\necho "$(basename "$3")" "${@:6}" >> "$CALLS"\ncp "$3/page.json" "$5"\n')
+    stub.write_text(
+        f'#!/usr/bin/env bash\n[[ "$2" != */expected_changes.py ]] || exec "{sys.executable}" "$@"\n'
+        'echo "$(basename "$3")" "${@:6}" >> "$CALLS"\ncp "$3/page.json" "$5"\n'
+    )
     stub.chmod(0o755)
     (tmp_path / "runner").mkdir()
     env = {
@@ -168,18 +171,21 @@ def page_step(
     ("contracts", "flags"),
     [
         ({}, {}),
-        ({"base": "{}", "head": "{}"}, {}),
-        ({"head": "{}"}, {"base": "--remove", "head": "--add", "fault-chat": "--add"}),
-        ({"base": "{}", "head": '{"added": []}'}, {"base": "--remove", "head": "--add", "fault-chat": "--add"}),
+        ({"base": json.dumps(VALID), "head": json.dumps(VALID)}, {}),
+        ({"head": json.dumps(VALID)}, {"base": "--remove", "head": "--add", "fault-chat": "--add"}),
+        (
+            {"base": "{}", "head": json.dumps(VALID)},
+            {"base": "--remove", "head": "--add", "fault-chat": "--add"},
+        ),
     ],
 )
 def test_the_page_step_gives_the_base_the_removed_list_and_the_head_and_fault_the_added_list(
     tmp_path: Path, contracts: dict[str, str], flags: dict[str, str]
 ) -> None:
     result, calls = page_step(tmp_path, contracts)
-    head = tmp_path / "head" / CONTRACT
+    named = tmp_path / "runner" / "expected-page-change.json"
     expected = [
-        f"{folder} {flags[folder]} {head}" if folder in flags else folder for folder in ("base", "head", "fault-chat")
+        f"{folder} {flags[folder]} {named}" if folder in flags else folder for folder in ("base", "head", "fault-chat")
     ]
     assert calls == sorted(expected)
     assert result.returncode == 0
@@ -188,13 +194,13 @@ def test_the_page_step_gives_the_base_the_removed_list_and_the_head_and_fault_th
 
 @pytest.mark.feature("page-equivalence-reviewed-additions")
 def test_the_page_step_still_fails_a_fault_page_equal_to_the_base(tmp_path: Path) -> None:
-    result, _ = page_step(tmp_path, {"head": "{}"}, fault="same")
+    result, _ = page_step(tmp_path, {"head": json.dumps(VALID)}, fault="same")
     assert result.returncode == 1
     assert "FAIL: planted chat fault escaped the page equivalence check" in result.stdout
 
 
 def test_the_expected_page_change_contract_has_a_code_owner():
-    assert _owners("scripts/swarm_ledger/expected_page_change.json")
+    assert _owners(CONTRACT)
 
 
 FOLDS = (
