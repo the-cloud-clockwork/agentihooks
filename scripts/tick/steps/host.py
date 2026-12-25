@@ -191,7 +191,7 @@ def _prompt_backlog(cli: Any, get: Get) -> None:
 def _command_runner(cli: Any, get: Get) -> Any:
     from scripts.swarm import command_runner
 
-    return timing.call(command_runner.consume, get("store"), get("slug"))  # pyright: ignore[reportUnknownMemberType]
+    return cli.skip_refused(command_runner.consume, get("store"), get("slug"))
 
 
 def _refresh_job(cli: Any, get: Get) -> None:

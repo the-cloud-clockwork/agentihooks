@@ -128,7 +128,8 @@ def step_automated_cleanup(
 ) -> list[str]:
     automated_gc: Any = import_module("scripts.swarm.automated_gc")
 
-    return automated_gc.run(slug, store, ledger, runtime, now_ms, partial(tick._collected, slug, store, ledger, rows))
+    collect = partial(tick._collected, slug, store, ledger, rows)
+    return tick.skip_refused(automated_gc.run, slug, store, ledger, runtime, now_ms, collect)
 
 
 def step_exits_sweep(slug: str, store: Any, ledger: Any) -> list[str]:

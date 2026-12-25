@@ -408,7 +408,7 @@ def test_tick_collects_with_the_current_ledger_rows(world, monkeypatch, swarm_st
     monkeypatch.setattr(store, "ensure_code", lambda slug: config if slug == SLUG else None)
     monkeypatch.setattr(tick, "_woken", lambda *_: False)
     monkeypatch.setattr(tick, "_close_inbox", lambda *_: [])
-    monkeypatch.setattr(tick, "skip_refused", lambda *_: [])
+    monkeypatch.setattr(tick, "skip_refused", lambda fn, *args: fn(*args) if fn is automated_gc.run else [])
     monkeypatch.setattr(tick, "skip_dropped", lambda *_: [])
     monkeypatch.setattr(tick.freeze, "watched", lambda slug, actual_store, actual_ledger, doc: doc)
     monkeypatch.setattr(tick.lifetime, "sleeping", lambda *_: True)
