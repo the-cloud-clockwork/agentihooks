@@ -11,6 +11,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 FETCHING = ("mutation-plan", "mutation-stats", "mutation-probe", "mutation-shard", "mutation")
 JOBS = ("mutation-stats-seed", *FETCHING)
 LOCAL_DEV = "git update-ref refs/remotes/origin/dev HEAD"
+DEV_GATE_FILTER = (
+    "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && 'blob:none' || '' }}"
+)
 
 
 def _steps(job: str) -> list[dict[str, Any]]:
@@ -29,16 +32,42 @@ def test_every_mutation_job_with_more_than_a_fixed_depth_is_held_to_the_light_ch
     assert (held, fetching) == (set(JOBS), set(FETCHING))
 
 
-@pytest.mark.feature("mutation-dev-gate-fetches-graded-history")
-@pytest.mark.parametrize("job", JOBS)
 def test_a_mutation_job_of_a_dev_gate_fetches_only_the_history_of_the_graded_commit(job: str) -> None:
-    [checkout] = [step["with"] for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
-    assert set(checkout) == {"ref", "fetch-depth"}
-    depth = str(checkout["fetch-depth"])
-    assert depth.endswith("&& 2147483647 || 0 }}")
-    events = ("push", "pull_request", "merge_group", "workflow_dispatch")
-    assert [event for event in events if enabled(depth, event, {})] == ["workflow_dispatch"]
-    assert not enabled(depth, "workflow_dispatch", {}, ref="refs/heads/feature")
+    checkouts = [step["with"] for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
+    assert len(checkouts) == (2 if job == "mutation-plan" else 1)
+    for checkout in checkouts:
+        assert set(checkout) - {"filter"} == {"ref", "fetch-depth"}
+        depth = str(checkout["fetch-depth"])
+        assert depth.endswith("&& 2147483647 || 0 }}")
+        events = ("push", "pull_request", "merge_group", "workflow_dispatch")
+        assert [event for event in events if enabled(depth, event, {})] == ["workflow_dispatch"]
+        assert not enabled(depth, "workflow_dispatch", {}, ref="refs/heads/feature")
+
+
+@pytest.mark.feature("mutation-plan-leaves-out-old-file-contents")
+def test_only_the_plan_leaves_old_file_contents_out_and_only_on_a_dev_gate() -> None:
+    filters = {
+        job: [step["with"].get("filter") for step in _steps(job) if step.get("uses", "").startswith("actions/checkout")]
+        for job in JOBS
+    }
+    [first, second] = filters.pop("mutation-plan")
+    assert first == second == DEV_GATE_FILTER
+    assert {found for job in filters.values() for found in job} == {None}
+
+
+@pytest.mark.feature("mutation-plan-leaves-out-old-file-contents")
+def test_a_plan_that_runs_tests_fetches_the_old_file_contents_their_workspace_cannot_fetch() -> None:
+    steps = _steps("mutation-plan")
+    names = [step.get("name") for step in steps]
+    fetch = steps[names.index("Fetch the old file contents the test workspaces read")]
+    assert fetch["run"] == 'git fetch --no-tags --refetch --no-filter origin "$(git rev-parse HEAD)"'
+    condition = fetch["if"]
+    collecting = "steps.collect.outputs.collected == 'true'"
+    assert condition.startswith(f"{collecting} && ")
+    dev_gate = condition.removeprefix(f"{collecting} && ")
+    assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
+    decided = next(index for index, step in enumerate(steps) if step.get("id") == "collect")
+    assert decided < steps.index(fetch) < names.index("Collect every stats part as a parallel process")
 
 
 @pytest.mark.feature("mutation-dev-gate-fetches-graded-history")

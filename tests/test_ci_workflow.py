@@ -1345,7 +1345,7 @@ def test_a_stalled_partial_clone_checkout_aborts_within_a_minute_and_retries_onc
     }
     partial = {name: found for name, found in checkouts.items() if any("filter" in s.get("with", {}) for s in found)}
     assert {
-        *("unit", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
+        *("unit", "mutation-plan", "mutation-refine", "lint", "docs", "test-count", "collect", "type-gate"),
         *("coverage-baseline", "coverage-ratchet", "dep-manifest", "lint-actions", "split"),
     } <= set(partial)
     for name, found in partial.items():
@@ -2358,6 +2358,8 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
     assert checkout["with"] == {
         "fetch-depth": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
         " && 2147483647 || 0 }}",
+        "filter": "${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'"
+        " && 'blob:none' || '' }}",
         "ref": "${{ github.event.pull_request.head.sha || github.event.inputs.head }}",
     }
     assert mutation["strategy"] == {
