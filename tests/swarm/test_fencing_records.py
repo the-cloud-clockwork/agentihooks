@@ -546,6 +546,15 @@ def test_an_unrelated_script_error_is_raised_unchanged(store: Any, monkeypatch: 
     assert "FENCE" not in str(raised.value)
 
 
+def test_a_put_stores_its_revision_and_its_value_without_spaces(store: Any) -> None:
+    from scripts.tick.adapters.records_redis import RedisRecords
+    from scripts.tick.ports.records import FencedBatch, RecordWrite
+
+    port = RedisRecords(store.redis)
+    assert port.fenced_batch("sw", FencedBatch((RecordWrite("put", "grants", "g", 0, {"n": 1, "of": ["a"]}),))) == 1
+    assert store.redis.hget(port.key("sw", "grants"), "g") == '{"r":1,"v":{"n":1,"of":["a"]}}'
+
+
 def test_the_batch_keys_name_the_revision_log_lease_touched_hash_and_each_section(store: Any) -> None:
     from scripts.tick.adapters.records_redis import RedisRecords
     from scripts.tick.ports.records import FencedBatch, LeaseFence, RecordWrite
