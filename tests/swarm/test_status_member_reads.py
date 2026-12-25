@@ -164,20 +164,20 @@ def test_one_plain_status_run_lists_each_swarms_agents_once(monkeypatch: pytest.
 
 @pytest.mark.feature("swarm-status-lists-agents-once")
 def test_agents_are_listed_afresh_outside_a_status_run(monkeypatch: pytest.MonkeyPatch) -> None:
-    store = swarm(monkeypatch, 2)
+    store = swarm(monkeypatch, 3)
     with agent_reads.one_listing():
         shown = store.agents("sw")
         shown.clear()
-        started(store, 2)
-        assert len(store.agents("sw")) == 2
-    assert len(store.agents("sw")) == 3
+        store.drop_agent("sw", store.execution_registry.agents("sw")[0].name)
+        assert len(store.agents("sw")) == 3
+    assert len(store.agents("sw")) == 2
 
 
 @pytest.mark.feature("swarm-status-first-reads-together")
 def test_one_plain_status_run_reads_each_heavy_hash_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store = swarm(monkeypatch, 2)
+    store = swarm(monkeypatch, 3)
     missed = {"profile": {"expected": "frontend", "actual": "master", "reason": {}}}
     report = {"agent": "engineer@a1b2c3-0001", "task": "t0", "at": NOW_MS, "state": "failed", "elapsed_ms": 9}
     store.redis.hset(store.key("sw", "launch-check-reports"), "t0", json.dumps({**report, "misses": missed}))
@@ -198,7 +198,7 @@ def test_one_plain_status_run_reads_each_heavy_hash_once(
 
 @pytest.mark.feature("swarm-status-first-reads-together")
 def test_one_plain_status_run_looks_the_live_masters_up_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    store = swarm(monkeypatch, 2)
+    store = swarm(monkeypatch, 3)
     looked: list[Any] = []
 
     def live(environ: Any) -> tuple[master_account.MasterAccount, ...]:
@@ -223,7 +223,7 @@ def test_one_plain_status_run_looks_the_live_masters_up_once(monkeypatch: pytest
 def test_the_pull_view_and_the_launches_are_read_while_the_admission_read_still_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    store = swarm(monkeypatch, 2)
+    store = swarm(monkeypatch, 3)
     viewed, launched = threading.Event(), threading.Event()
     tick_view, launches, admission = ledger_events.tick_view, RedisStore.launches, cli.hive_admission
     waited: list[bool] = []
