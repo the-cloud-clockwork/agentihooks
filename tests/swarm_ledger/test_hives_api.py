@@ -56,6 +56,31 @@ def store(monkeypatch):
     return store
 
 
+@pytest.mark.feature("hives-table-lists-agents-once")
+def test_one_read_of_the_hives_table_lists_each_swarms_agents_once(
+    store: "RedisStore", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm.execution import ExecutionRegistry
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_ledger.api import hives
+
+    store.create(SwarmConfig("empty", "agentihooks", 1, 1))
+    before = hives.view(store, NOW_MS)
+    listed: list[str] = []
+    real = ExecutionRegistry.agents
+
+    def agents(registered: ExecutionRegistry, slug: str) -> list[AgentRecord]:
+        listed.append(slug)
+        return real(registered, slug)
+
+    monkeypatch.setattr(ExecutionRegistry, "agents", agents)
+    assert hives.view(store, NOW_MS) == before
+    assert sorted(listed) == ["empty", "sw"]
+    assert [hive["master"] for hive in before if hive["id"] == "desk"] != [None]
+    hives.view(store, NOW_MS)
+    assert sorted(listed) == ["empty", "empty", "sw", "sw"]
+
+
 def fake_server(store, calls=None):
     from tests.swarm_ledger.api_fakes import as_services
 

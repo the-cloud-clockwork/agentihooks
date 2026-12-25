@@ -78,6 +78,16 @@ def test_a_failed_clone_is_named_and_the_others_land(
 
 
 @pytest.mark.feature("hive-holds-listed-repositories")
+def test_a_repository_the_list_says_is_gone_is_never_cloned(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _list(tmp_path, monkeypatch, json.dumps([{**_entry("two"), "gone": True}, _entry("one")]))
+    repositories.hold()
+    assert [path.name for path in root.iterdir()] == ["one"]
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("hive-holds-listed-repositories")
 def test_a_held_checkout_is_recovered_under_any_folder_name_and_never_cloned_over(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

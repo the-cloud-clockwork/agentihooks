@@ -1,0 +1,16 @@
+{
+  "id": "ledger-control-says-state-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-doctor-line-says-off-once",
+  "behaviour": "No control of the ledger page repeats its own state in words. The Doctor row shows one dot with OFF or ON, ON links to the Doctor's ledger, and a word stands beside it only for a linked Doctor that is not running. A phase row carries no Done beside its ticked box and no Out of scope beside its pressed toggle. The max agents tooltip of a hive names the set cap only when the box shows a lower number, and the receipt tooltip gives the receipt id or nothing. The fresh session check ledger-page-state-once reads the loaded page scripts and fails once one of these repeats is back.",
+  "seam": "static/js/swarm.js renderDoctor, static/js/render.js phaseRow, static/js/hives.js ceilingCell and static/js/context.js receipt, over the page seed of the ledger service",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_layout.py::test_doctor_row_shows_off_or_on_and_toggles_its_own_button",
+    "tests/swarm_ledger/test_swarm_layout.py::test_a_linked_doctor_that_stands_still_says_what_on_cannot",
+    "tests/swarm_ledger/test_phase_rows.py::test_a_phase_row_never_repeats_its_box_or_its_scope_toggle_in_words",
+    "tests/swarm_ledger/test_hives_panel.py::test_the_cap_tooltip_names_the_set_cap_only_when_the_box_shows_less",
+    "tests/swarm_ledger/test_context_page.py::test_the_receipt_tooltip_gives_the_receipt_id_and_nothing_without_one",
+    "tests/swarm_ledger/test_design_system.py::test_the_rule_against_a_word_that_repeats_a_control_stands_in_both_records",
+    "tests/swarm/test_page_words.py::test_the_page_check_fails_once_a_control_repeats_its_state"
+  ]
+}

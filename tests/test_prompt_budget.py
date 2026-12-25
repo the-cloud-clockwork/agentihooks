@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -420,7 +421,7 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
     assert budget.calls == [
         ("operator_mode", hm._operator_mode, (payload, typed)),
         ("master_coding", hm._master_coding, (payload, typed)),
-        ("prod_bypass", hm._prompt_prod_bypass, (payload, "s")),
+        ("prod_bypass", hm._prompt_prod_bypass, (payload, "s", typed)),
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         ("amygdala", hm._prompt_amygdala, ("s",)),
@@ -439,6 +440,35 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("broadcasts", hm._prompt_broadcasts, ("s",)),
         ("refocus", hm._inject_refocus, ("s", "prompt")),
     ]
+
+
+@pytest.mark.feature("inbox-backlog-one-list")
+@pytest.mark.parametrize(
+    "prompt, skipped",
+    [
+        ('<channel source="inbox" item_id="i1" sender="alice" sent_at_ms="1">\nhi\n</channel>', True),
+        ("<task-notification>\n<task-id>t</task-id>\n</task-notification>", True),
+        ("[swarm delivery] go on", False),
+        ("go on", False),
+        ('look at <channel source="inbox">', False),
+    ],
+)
+def test_a_queued_delivery_runs_none_of_the_slow_prompt_steps(
+    monkeypatch: pytest.MonkeyPatch, prompt: str, skipped: bool
+) -> None:
+    from hooks import hook_manager as hm
+
+    budget: Any = _Recorder(False)
+    monkeypatch.setattr(hm, "_prompt_secrets", Mock())
+    monkeypatch.setattr(hm, "_operator_words", Mock(return_value=False))
+    monkeypatch.setattr(hm, "_keep_typed_time", Mock(return_value=False))
+
+    hm._prompt_steps(budget, {"session_id": "s", "prompt": prompt, "cwd": "/w"}, "s")
+
+    ran = [name for name, _, _ in budget.calls]
+    slow = {"confirm_inbox", "swarm_ledger", "quota_policy", "refocus"}
+    assert slow & set(ran) == (set() if skipped else slow)
+    assert {"operator_mode", "swarm_heartbeat", "rules_refresh", "enforcements", "controls"} <= set(ran)
 
 
 class _StarvedBudget(PromptBudget):

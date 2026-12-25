@@ -3,9 +3,27 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from shlex import quote
 
+from scripts.events import config
+
 KEY = "LANGFUSE_MCP_URL"
 START = "# BEGIN agentihooks sampler environment"
 END = "# END agentihooks sampler environment"
+STORE_NAMES = frozenset(
+    {
+        config.STORE_ENV,
+        config.CREATE_ENV,
+        *config.REDIS_ENVS,
+        config.BACKEND_ENV,
+        config.URL_ENV,
+        config.CREDENTIALS_ENV,
+        config.BIND_ENV,
+        config.SCOPED_ENV,
+        config.SWARMS_ENV,
+        config.REPLICAS_ENV,
+        "AGENTIHOOKS_STATE_BACKEND",
+        "AGENTIHOOKS_STATE_BUS_BUCKETS",
+    }
+)
 
 
 def seed(seeder: Callable[[], list[str]], destination: Path, settings: dict) -> list[str]:
@@ -30,12 +48,39 @@ def seed(seeder: Callable[[], list[str]], destination: Path, settings: dict) -> 
     return added
 
 
-def shell_kept(environ: Mapping[str, str]) -> set[str]:
-    """The shell values the runtime env files never replace: the scratch Redis setting a proof swarm launcher
-    exported, so the session it starts binds on the proof Redis rather than the shared one."""
+def proof_names(environ: Mapping[str, str]) -> frozenset[str]:
+    """The settings that say which store a proof swarm's process opens, which no env file may give it; none for a
+    process of any other swarm."""
     from scripts.swarm.naming import PROOF_RE
 
     swarm = environ.get("AGENTIHOOKS_SWARM")
-    return (({"AGENTIHOOKS_SWARM_REDIS_URL"} & set(environ)) if swarm and PROOF_RE.fullmatch(swarm) else set[str]()) | (
-        {"AGENTIHOOKS_PROFILE"} & set(environ)
-    )
+    return STORE_NAMES if swarm and PROOF_RE.fullmatch(swarm) else frozenset[str]()
+
+
+def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
+    """Every store setting of a proof swarm's session, empty where the proof names none, so nothing fills it later;
+    a proof that names no store of its own is refused. Nothing for any other swarm."""
+    names = proof_names(environ)
+    if not names:
+        return {}
+    swarm = environ["AGENTIHOOKS_SWARM"]
+    held = {name: environ.get(name, "") for name in sorted(names)}
+    if not config.on_records(held):
+        raise ValueError(f"proof swarm {swarm} cannot start: {config.ON_REDIS}")
+    if held[config.BACKEND_ENV] != "nats" or not held[config.URL_ENV]:
+        raise ValueError(
+            f"proof swarm {swarm} names no store of its own, and a proof never opens the live one; set "
+            f"{config.BACKEND_ENV}=nats and {config.URL_ENV}"
+        )
+    if held[config.CREDENTIALS_ENV].startswith(config.INLINE_CREDENTIALS):
+        raise ValueError(
+            f"{config.CREDENTIALS_ENV} of proof swarm {swarm} holds the credentials themselves; name a file or an "
+            "OpenBao record"
+        )
+    return {**held, config.STORE_ENV: "records", **dict.fromkeys(config.REDIS_ENVS, "")}
+
+
+def shell_kept(environ: Mapping[str, str]) -> set[str]:
+    """The shell values the runtime env files never replace: the launch profile, and the store settings a proof swarm
+    launcher exported, so the session it starts opens the proof's store rather than the shared one."""
+    return (set(proof_names(environ)) & set(environ)) | ({"AGENTIHOOKS_PROFILE"} & set(environ))

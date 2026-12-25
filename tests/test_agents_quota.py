@@ -650,8 +650,8 @@ def test_a_failed_refresh_retries_on_the_next_call() -> None:
     assert probes == [1]
 
 
-def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time():
-    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(96.0, 2000), QuotaWindow(10.0, 9000))
+def test_a_claude_cap_reads_the_five_hour_window_at_the_given_time() -> None:
+    claude = ProbeResult("ncgma", "allowed", "NORMAL", 4.0, QuotaWindow(10.0, 9000), QuotaWindow(96.0, 2000))
     [row] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 1000.0}, now=1000)
     assert row.cap == 0
     [later] = agents_quota.claude_rows([claude], {}, "cached", {"ncgma": 2000.0}, now=2000)

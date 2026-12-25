@@ -1,0 +1,13 @@
+{
+  "id": "ledger-page-parts-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "After a ledger write the page server reads again only the top level parts that write touched, keeps every other part it holds, and shows the same sections and lists as a server that read everything afresh; it reads every part again when the change log no longer tells what was written.",
+  "seam": "scripts.swarm_ledger.ledger_server.ledger_section and scripts.swarm_ledger.api.routes.collection",
+  "tests": [
+    "tests/swarm_ledger/test_kept_parts.py::test_a_write_makes_the_sections_read_only_the_parts_it_touched",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_touched_part_is_read_again_and_shows_the_write",
+    "tests/swarm_ledger/test_kept_parts.py::test_every_part_is_read_again_when_the_change_log_no_longer_tells",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_slow_read_of_one_part_leaves_the_others_readable"
+  ]
+}

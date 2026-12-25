@@ -1,0 +1,20 @@
+{
+  "id": "lockdown-typed-words-only",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lockdown-typed-words-only",
+  "behaviour": "The words that lift the production lockdown count only when the operator typed them. A prompt that holds emergency, prod override or --emergency-prod sets the five minute lift and the hotfix signal of four hours, on claude, codex and copilot, when he typed the prompt and the words stand outside a pasted block. An inbox message, a swarm delivery, a message of another session, a task notification, a cron or wakeup prompt and a pasted text set neither. The words of the controls toggle are outside this entry. Codex and Copilot mark no pasted text, so there a paste reads as typed.",
+  "seam": "hooks.hook_manager._prompt_prod_bypass and _prompt_signals, observed through hooks.context.prod_lockdown.check_prod_lockdown",
+  "tests": [
+    "tests/context/test_lockdown_typed_words.py::test_a_message_of_another_agent_leaves_the_lockdown_closed",
+    "tests/context/test_lockdown_typed_words.py::test_a_swarm_delivery_leaves_the_lockdown_closed",
+    "tests/context/test_lockdown_typed_words.py::test_a_message_and_a_paste_leave_the_lockdown_closed_on_every_harness",
+    "tests/context/test_lockdown_typed_words.py::test_a_cron_prompt_leaves_the_lockdown_closed",
+    "tests/context/test_lockdown_typed_words.py::test_a_pasted_agent_text_leaves_the_lockdown_closed",
+    "tests/context/test_lockdown_typed_words.py::test_words_typed_beside_a_paste_open_the_lockdown",
+    "tests/context/test_lockdown_typed_words.py::test_a_typed_prompt_opens_the_lockdown_on_every_harness",
+    "tests/context/test_lockdown_typed_words.py::test_the_typed_lift_still_ends_after_five_minutes",
+    "tests/context/test_lockdown_typed_words.py::test_the_registered_fresh_session_check_passes_on_the_installed_hook",
+    "tests/context/test_lockdown_typed_words.py::test_the_check_fails_on_a_hook_that_reads_pasted_words",
+    "tests/context/test_lockdown_typed_words.py::test_the_check_fails_on_a_hook_that_hears_every_prompt_or_none"
+  ]
+}

@@ -290,20 +290,43 @@ class Consumer:
         def runs(agent: AgentRecord) -> bool:
             return pod_owner.runs(redis, self.hive, agent.member, lambda: pod_owner.here(self.runtime, agent.name))
 
+        everyone: dict[str, list[AgentRecord]] = {slug: self.store.agents(slug) for slug in self.store.slugs()}
+        mine = {
+            slug: [
+                agent
+                for agent in agents
+                if agent.execution_id
+                and agent.lane != MASTER
+                and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
+                and runs(agent)
+            ]
+            for slug, agents in everyone.items()
+        }
         hosted = [
             (slug, task)
-            for slug in self.store.slugs()
-            for task, agent in ledger_workspace.latest(self.store.agents(slug)).items()
-            if agent.execution_id
-            and agent.lane != MASTER
-            and (agent.runtime_target.get("host_id") or agent.hive) == self.hive
-            and runs(agent)
+            for slug, agents in everyone.items()
+            for task, agent in ledger_workspace.latest(agents).items()
+            if agent in mine[slug]
         ]
 
         def shared(key: str, copy: parts.Part) -> parts.Part:
             return parts.joined(redis, self.hive, key, copy, ledger_workspace.lines)
 
         ledger_workspace.sync(redis, self.hive, hosted, ttl, shared)
+        for slug, agents in mine.items():
+            live = [agent for agent in agents if agent.state not in ledger_workspace.ENDED]
+            self._bring_flags(slug, {agent.name: agent.task for agent in live})
+
+    def _bring_flags(self, slug: str, tasks: dict[str, str]) -> None:
+        """Copy the quiet flags of the agents this machine runs to its own gate files; a store or a home that refuses
+        costs the flags, never the beat."""
+        from scripts.gates import quiet
+        from scripts.storage.errors import StoreError
+
+        try:
+            quiet.deliver(self.store.redis, slug, tasks, int(time.time() * 1000))
+        except (OSError, StoreError) as exc:
+            print(f"hive quiet flags of {slug} not kept ({exc}); retrying next beat", file=sys.stderr)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:

@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import ledger_probe, ledger_watchdog
+from scripts.swarm import lab_capacity, ledger_probe, ledger_watchdog
 from scripts.swarm.ledger_client import LedgerGone, LedgerRefused
 from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import server_code
-from tests.swarm.test_ledger_probe import Clock, ProbedLedger
+from tests.swarm.test_ledger_probe import Clock, FocusedLedger, ProbedLedger
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
 PID = 4242
@@ -429,6 +429,18 @@ def test_the_writes_after_a_stale_restart_carry_this_swarm_s_inputs(store, tmp_p
     ledger = ProbedLedger(Clock())
     ledger_watchdog.watch(store, "sw", ledger, runtime, host)
     assert asked == [(store, "sw", runtime)] and ledger.writes == [(7, 3.0)] * 3
+
+
+@pytest.mark.feature("ledger-stats-lab")
+def test_the_writes_after_a_stale_restart_carry_the_stored_lab_reading(store: RedisStore, tmp_path: Path) -> None:
+    host = Host(tmp_path)
+    plant(host.proc, host.argv)
+    (host.folder / ".server.pid").write_text(str(PID))
+    block = {"url": "http://lab:8800", "at": 5, "capacity": {"classes": {}}, "error": "", "error_at": 0}
+    store.redis.set(store.key("sw", lab_capacity.KEY), json.dumps(block))
+    ledger = FocusedLedger(Clock())
+    ledger_watchdog.watch(store, "sw", ledger, FakeRuntime(), host)
+    assert ledger.focus == [{"lab": block}] * 3
 
 
 def test_a_slow_write_after_a_stale_restart_alerts_the_master(store, tmp_path):

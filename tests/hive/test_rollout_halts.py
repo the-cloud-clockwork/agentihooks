@@ -7,9 +7,10 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.feature_checks import rollout_halt
-from scripts.hive import registry, rollout_halts
+from scripts.hive import registry, rollout, rollout_halts
 from scripts.hive.rollout import CHECKING_MARK, micro_time
 from scripts.swarm.store import RedisStore
+from tests.hive.test_rollout import Cluster, clocked, pod
 
 SLUG = "rig-grade-swarm"
 OTHER_SLUG = "other-swarm"
@@ -369,3 +370,127 @@ def test_a_kubectl_that_cannot_run_halts_nothing(
 
     monkeypatch.setattr(rollout_halts.subprocess, "run", fail)
     assert rollout_halts.halted(store, SLUG, {rollout_halts.ENV: LEASE}) == []
+
+
+JOB_PODS = "/api/v1/namespaces/hive/pods?labelSelector=batch.kubernetes.io%2Fjob-name%3Drollout-release"
+
+
+class ReleasePods(Cluster):
+    """A cluster whose release Job has the pod release-now and the named others, each in its phase."""
+
+    def __init__(self, **others: str) -> None:
+        super().__init__()
+        self.others = others
+        self.refused = False
+
+    def request(self, method: str, path: str, body: Any = None) -> Any:
+        if self.refused:
+            raise RuntimeError("Kubernetes refused rollout request: 403")
+        if path == "/api/v1/namespaces/hive/pods/release-now":
+            self.calls.append((method, path, body))
+            return {"metadata": {"name": "release-now", "labels": {"batch.kubernetes.io/job-name": "rollout-release"}}}
+        if path == JOB_PODS:
+            self.calls.append((method, path, body))
+            phases = {"release-now": "Running", **self.others}
+            return {"items": [{"metadata": {"name": name}, "status": {"phase": phases[name]}} for name in phases]}
+        return super().request(method, path, body)
+
+
+def _release(cluster: Any) -> None:
+    rollout.release(cluster, "default", "shared", "hive/own", "hive", "own", start_probe_seconds=120)
+
+
+def _marked(cluster: Any, mark: str) -> None:
+    rollout.acquire(cluster, "default", "shared", "hive/own", timeout=0)
+    cluster.lease["metadata"].setdefault("annotations", {})[rollout.RELEASE_FAILED_ANNOTATION] = mark
+
+
+def _mark(cluster: Cluster) -> str | None:
+    mark: str | None = cluster.lease["metadata"].get("annotations", {}).get(rollout.RELEASE_FAILED_ANNOTATION)
+    return mark
+
+
+@pytest.mark.feature("hive-release-heals-its-lost-result")
+@pytest.mark.parametrize("ended", ["dies", "loses its rights"])
+@pytest.mark.parametrize("phase", ["Failed", "Succeeded"])
+def test_a_second_release_frees_the_lease_after_one_that_lost_its_result(
+    monkeypatch: pytest.MonkeyPatch, ended: str, phase: str
+) -> None:
+    cluster: Any = ReleasePods(earlier=phase)
+    clock = clocked(monkeypatch, rollout)
+    monkeypatch.setenv("POD_NAME", "release-now")
+    rollout.acquire(cluster, "default", "shared", "hive/own", timeout=0)
+
+    def lost(*args: Any) -> None:
+        if ended == "dies":
+            raise SystemExit(137)
+        cluster.refused = True
+        raise RuntimeError("Kubernetes refused rollout request: 403")
+
+    with monkeypatch.context() as first, pytest.raises((SystemExit, RuntimeError)):
+        first.setattr(rollout, "start_probe", lost)
+        _release(cluster)
+    assert cluster.lease["spec"]["holderIdentity"] == "hive/own"
+    assert _mark(cluster) == CHECKING_MARK
+
+    cluster.refused = False
+    started = clock.now
+    _release(cluster)
+    assert clock.now - started == 120
+    assert cluster.lease["spec"]["holderIdentity"] == ""
+    assert _mark(cluster) is None
+    assert cluster.lease["metadata"]["annotations"][rollout.HEALTHY_ANNOTATION] == str(clock.time())
+
+
+@pytest.mark.feature("hive-release-heals-its-lost-result")
+def test_a_healed_release_that_fails_its_start_probe_records_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster = ReleasePods(earlier="Failed")
+    clocked(monkeypatch, rollout)
+    monkeypatch.setenv("POD_NAME", "release-now")
+    _marked(cluster, CHECKING_MARK)
+    cluster.pod_reads = [[pod("worker-a")], [pod("worker-a", restarts=1)]]
+    with pytest.raises(rollout.ProbeFailed, match=f"^{rollout.PROBE_FAILED}$"):
+        _release(cluster)
+    assert cluster.lease["spec"]["holderIdentity"] == "hive/own"
+    assert _mark(cluster) == rollout.START_PROBE_FAILED_MARK
+
+
+@pytest.mark.feature("hive-release-heals-its-lost-result")
+def test_a_failed_start_probe_still_refuses_every_later_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster = ReleasePods(earlier="Failed")
+    monkeypatch.setenv("POD_NAME", "release-now")
+    _marked(cluster, rollout.START_PROBE_FAILED_MARK)
+    calls = len(cluster.calls)
+    with pytest.raises(rollout.ProbeFailed, match=f"^{rollout.PROBE_FAILED}$"):
+        _release(cluster)
+    assert [method for method, _, _ in cluster.calls[calls:]] == ["GET"]
+    assert cluster.lease["spec"]["holderIdentity"] == "hive/own"
+    assert _mark(cluster) == rollout.START_PROBE_FAILED_MARK
+
+
+@pytest.mark.feature("hive-release-heals-its-lost-result")
+@pytest.mark.parametrize("phase", ["Running", "Pending", "Unknown"])
+def test_a_release_beside_a_living_one_refuses_and_writes_nothing(monkeypatch: pytest.MonkeyPatch, phase: str) -> None:
+    cluster = ReleasePods(earlier="Failed", living=phase)
+    monkeypatch.setenv("POD_NAME", "release-now")
+    _marked(cluster, CHECKING_MARK)
+    calls = len(cluster.calls)
+    with pytest.raises(rollout.ProbeFailed, match=f"^{rollout.OUTCOME_UNRECORDED}$"):
+        _release(cluster)
+    assert [method for method, _, _ in cluster.calls[calls:]] == ["GET", "GET", "GET"]
+    assert cluster.lease["spec"]["holderIdentity"] == "hive/own"
+    assert _mark(cluster) == CHECKING_MARK
+
+
+@pytest.mark.feature("hive-release-heals-its-lost-result")
+def test_a_release_whose_own_pod_is_gone_refuses_on_the_mark(monkeypatch: pytest.MonkeyPatch) -> None:
+    cluster = ReleasePods()
+    original = cluster.request
+    monkeypatch.setattr(
+        cluster, "request", lambda method, path, body=None: None if "/pods/" in path else original(method, path, body)
+    )
+    monkeypatch.setenv("POD_NAME", "release-gone")
+    _marked(cluster, CHECKING_MARK)
+    with pytest.raises(rollout.ProbeFailed, match=f"^{rollout.OUTCOME_UNRECORDED}$"):
+        _release(cluster)
+    assert _mark(cluster) == CHECKING_MARK

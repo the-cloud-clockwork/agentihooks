@@ -104,6 +104,8 @@ def test_restart_retains_exit_evidence_before_relaunch(tmp_path, monkeypatch):
     monkeypatch.setattr(refresh.time, "sleep", sleep)
 
     def run(argv, **kwargs):
+        if "--dry-run" in argv:
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
         calls.append(argv)
         if argv[1] == "terminate-agent":
             record.write_text(json.dumps({"exit_status": 143, "pane_tail": "native stopped", "pane_id": "pane-test"}))
@@ -242,6 +244,8 @@ def test_restart_waits_for_native_evidence(tmp_path, monkeypatch, capsys, arrive
     calls = []
 
     def run(argv, **kwargs):
+        if "--dry-run" in argv:
+            return subprocess.CompletedProcess(argv, 0, b"", b"")
         calls.append(argv)
         return subprocess.CompletedProcess(argv, 0, "", "")
 

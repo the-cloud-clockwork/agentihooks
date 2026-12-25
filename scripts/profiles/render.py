@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import os
@@ -422,7 +423,22 @@ def _link_commands(skills: Path, commands: Path) -> None:
         if not doctrine.codex_alias(command, skill.exists() or deferred.is_dir()):
             continue
         skill.mkdir()
-        (skill / "SKILL.md").hardlink_to(command.resolve())
+        try:
+            (skill / "SKILL.md").hardlink_to(command.resolve())
+        except OSError as refused:
+            if refused.errno != errno.EXDEV:
+                raise
+            shutil.copyfile(command, skill / "SKILL.md")
+
+
+def _commands_fresh(skills: Path, commands: Path) -> bool:
+    return all(
+        skill.read_bytes() == command.read_bytes()
+        for command in commands.glob("*")
+        if command.is_file()
+        and not (skills / command.stem).is_symlink()
+        and (skill := skills / command.stem / "SKILL.md").is_file()
+    )
 
 
 def _skills(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Path]:
@@ -843,6 +859,7 @@ def render_codex(
         and connectors.path(root.name, "codex", root.parent).is_file()
         and _read_json(out / STAMP) == current
         and _target_doctrine_fresh(out, stamp)
+        and _commands_fresh(out / "skills", root / "claude" / "commands")
         and all((out / item).is_symlink() for item in (homes.CODEX_ROLLOUTS if isolate else ()))
         and (not master or ((out / "AGENTS.md").is_file() and not (out / "AGENTS.md").is_symlink()))
     ):

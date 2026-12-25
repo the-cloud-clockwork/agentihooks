@@ -29,6 +29,7 @@ __all__ = [
     "StaticGate",
     "Worker",
     "ci_only",
+    "commands",
     "commit_ids",
     "discover",
     "gate_commit_ids",
@@ -194,7 +195,7 @@ def _scripts(text: str, target: str) -> set[str]:
     return {module for value in values if (module := _module(value)) is not None}
 
 
-def _commands(run: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def commands(run: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Return the gate tools and the Python modules a step's run text names, each sorted.
 
     A Python command makes its step a gate through its target: a module after -m, a script file, or a script on
@@ -276,7 +277,7 @@ def _gate(
     if "run" not in step:
         return None
     run = str(step["run"])
-    found, modules = _commands(run)
+    found, modules = commands(run)
     tools = tools or found
     if not tools:
         return None

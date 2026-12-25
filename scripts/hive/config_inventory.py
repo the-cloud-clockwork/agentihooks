@@ -1,3 +1,4 @@
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,6 +8,7 @@ from hooks.context import profile_chain
 from scripts.profiles import shipped
 
 GLOBAL_TARGETS = ("claude", "codex")
+STATED_RULE = re.compile(r"<!-- (?:doctrine|rule): (rule/\S+) -->")
 
 
 @dataclass(frozen=True)
@@ -95,6 +97,21 @@ def _present(folder: Path, kind: str) -> set[str]:
         for name in _names(folder)
         if ((folder / name / "SKILL.md").is_file() if kind == "skills" else (folder / name).is_file())
     }
+
+
+def _on_demand(home: Path, kind: str) -> set[str]:
+    from scripts.profiles import doctrine
+
+    if kind == "skills":
+        return _present(home / doctrine.DIR / "skills", kind)
+    try:
+        doctrine.texts(home)
+        places = {row["id"]: row["place"] for row in doctrine.record(home)["docs"]}
+        stated = set(STATED_RULE.findall((home / "CLAUDE.md").read_text()))
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+    held = {doc_id for doc_id, place in places.items() if place == "demand" or doc_id in stated}
+    return {f"{doc_id.removeprefix('rule/')}.md" for doc_id in held if doc_id.startswith("rule/")}
 
 
 def _profile(path: Path) -> bool:
@@ -204,7 +221,7 @@ def collect(home: Path, state: Path, installed: Mapping[str, Any]) -> dict[str, 
     for kind in ("rules", "skills"):
         expected = _features(sources, chain, kind) if chain else set[str]()
         actual = _names(home / ".claude" / kind)
-        present = _present(home / ".claude" / kind, kind)
+        present = _present(home / ".claude" / kind, kind) | _on_demand(home / ".claude", kind)
         found[kind] = sorted(present & expected)
         errors.extend(f"global {kind} missing {name}" for name in sorted(expected - present))
         for name in sorted(actual - expected):

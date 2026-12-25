@@ -175,7 +175,6 @@ MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
 MOVED[("runner-reachability.yml", "batch")] = BATCH
 
-# These exchange a GitHub OIDC token, which the Anton runners have timed out fetching.
 if (WORKFLOWS / "hive-join.yml").exists():
     MOVED[("hive-join.yml", "smoke")] = QUEUED
 if (WORKFLOWS / "events-smoke.yml").exists():

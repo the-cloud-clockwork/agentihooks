@@ -13,7 +13,7 @@ import time
 import uuid
 from pathlib import Path
 
-SHUTDOWN_WAIT_SECONDS = 12
+SHUTDOWN_WAIT_SECONDS = 20
 EVIDENCE_SECONDS = 10
 
 

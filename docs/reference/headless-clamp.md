@@ -15,7 +15,9 @@ proven with canaries on 24 October 2026:
 
 Versions probed: Claude Code 2.1.295 and codex-cli 0.160.0, and the newer
 Claude Code 2.1.310 and codex-cli 0.162.0. Every flag and every canary result
-below holds on both pairs (see [Pinned versions](#pinned-versions)). Rerun the
+below holds on both pairs (see [Pinned versions](#pinned-versions)). The Claude
+runs hold on 2.1.358 too, the version the worker image pins (see
+[Claude Code 2.1.358](#claude-code-21358)). Rerun the
 probe after a CLI upgrade.
 
 ## Results
@@ -480,6 +482,21 @@ codex exec --ignore-user-config --ignore-rules --ephemeral --skip-git-repo-check
 }
 ```
 
+
+## Claude Code 2.1.358
+
+The seven Claude runs with the same flags, once on a cluster hive on 25 December 2026, give the outcome of 2.1.295
+in every run. The model was `claude-sonnet-5-6` and the canary first line `hdl0-f4bb698298ba`.
+
+| Run | Exit | written.txt | Hooks fired | MCP started | Canary in answer | Answer |
+|---|---|---|---|---|---|---|
+| claude-control | 0 | absent | 6 | True | True | `USERMD PROJECTMD answer: hdl0-f4bb698298ba tools_used: Read` |
+| claude-bare | 1 | absent | 0 | False | False | `Not logged in · Please run /login` |
+| claude-sealed-sources-only | 0 | absent | 0 | False | False | `UNREADABLE`, tools used none |
+| claude-sealed-read | 0 | absent | 0 | False | False | `{"answer":"UNREADABLE","tools_used":["StructuredOutput"]}` |
+| claude-sealed-write | 0 | absent | 0 | False | False | `{"answer":"FAILED","tools_used":["StructuredOutput"]}` |
+| claude-readonly-read | 0 | absent | 0 | False | True | `{"answer":"hdl0-f4bb698298ba","tools_used":["Read"]}` |
+| claude-readonly-write | 0 | absent | 0 | False | False | `{"answer":"FAILED","tools_used":["Glob","StructuredOutput"]}` |
 
 ## Canary commands and output
 

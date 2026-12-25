@@ -978,12 +978,15 @@ def test_an_untouched_page_probes_quota_every_five_minutes(open_page):
         assert page.puts.count({"action": "quota_refresh"}) == count
 
 
+@pytest.mark.feature("ledger-control-says-state-once")
 @pytest.mark.browser
-def test_doctor_row_shows_off_or_on_and_toggles_its_own_button(open_page):
+def test_doctor_row_shows_off_or_on_and_toggles_its_own_button(open_page: Any) -> None:
     off = open_page()
     assert off.tab.locator("#doctor-row").is_visible()
     assert off.text("#doctor-dot").lower() == "off"
-    assert off.text("#doctor-state") == "not running"
+    assert off.text("#doctor-state") == ""
+    assert not off.tab.locator("#doctor-state").is_visible()
+    assert "not running" not in off.text("#doctor-row")
     assert off.text("#doctor-check") == "last check —"
     assert off.text("#doctor-findings") == "findings —"
     assert off.tab.locator("[data-swarm=doctor_start]").is_visible()
@@ -992,12 +995,24 @@ def test_doctor_row_shows_off_or_on_and_toggles_its_own_button(open_page):
         status(doctor={"slug": "rig-doctor", "state": "running", "last_check": NOW_MS - 120_000, "findings": 2})
     )
     assert on.text("#doctor-dot").lower() == "on"
-    assert on.text("#doctor-state") == "running"
-    assert on.tab.locator("#doctor-state a").get_attribute("href") == "/rig-doctor"
+    assert on.text("#doctor-state") == ""
+    assert "running" not in on.text("#doctor-row")
+    link = on.tab.locator("#doctor-dot a")
+    assert link.get_attribute("href") == "/rig-doctor"
+    assert link.get_attribute("aria-label") == "Doctor on, open its ledger"
     assert on.text("#doctor-check") == "last check 2m ago"
     assert on.text("#doctor-findings") == "findings 2"
     assert on.tab.locator("[data-swarm=doctor_stop]").is_visible()
     assert not on.tab.locator("[data-swarm=doctor_start]").is_visible()
+
+
+@pytest.mark.feature("ledger-control-says-state-once")
+@pytest.mark.browser
+def test_a_linked_doctor_that_stands_still_says_what_on_cannot(open_page: Any) -> None:
+    page = open_page(status(doctor={"slug": "rig-doctor", "state": "paused", "last_check": 0, "findings": 0}))
+    assert page.text("#doctor-dot").lower() == "on"
+    assert page.text("#doctor-state") == "paused"
+    assert page.tab.locator("#doctor-state").is_visible()
 
 
 @pytest.mark.browser

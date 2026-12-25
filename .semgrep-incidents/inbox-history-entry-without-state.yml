@@ -1,0 +1,15 @@
+rules:
+  - id: inbox-history-entry-without-state
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A message's history also holds entries that note an event, such as an escalation, and those have no state. Reading
+      the state of every entry raises a KeyError on them; on 25 December it ended the exits sweep of nearly every tick
+      pass. Find the last receiver with scripts.inbox.store.last_taker, or read the state with get.
+    paths:
+      include:
+        - /scripts/inbox/
+        - /scripts/swarm/
+        - /scripts/tick/
+        - inbox-history-entry-without-state.py
+    pattern: $ENTRY["state"] in ("delivered", "read")

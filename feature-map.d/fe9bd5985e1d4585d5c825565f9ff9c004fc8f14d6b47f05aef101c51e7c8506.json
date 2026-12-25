@@ -1,0 +1,21 @@
+{
+  "id": "check-step-loss-is-named",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-steps-of-graded-head",
+  "behaviour": "A commit that takes a step out of a check job, ignores its failure, skips it in a gate run or empties its command is named against its base, in the lint job and in the type proof. A moved, renamed or edited step that still calls its check is not. A record with the job, the step, the task and the reason lets the loss through; a malformed record fails, and a record of a step that still stands is named.",
+  "seam": "scripts.kept_steps.lost over two sets of workflow files, and python -m scripts.kept_steps over two trees",
+  "tests": [
+    "tests/test_kept_steps.py::test_a_lint_step_of_this_repository_dropped_or_silenced_is_named",
+    "tests/test_kept_steps.py::test_a_step_a_gate_run_no_longer_grades_with_is_named",
+    "tests/test_kept_steps.py::test_a_step_that_still_calls_its_check_is_kept",
+    "tests/test_kept_steps.py::test_a_step_whose_job_is_silenced_or_skipped_is_named",
+    "tests/test_kept_steps.py::test_every_step_of_a_called_workflow_whose_call_is_skipped_is_named",
+    "tests/test_kept_steps.py::test_a_dropped_step_is_not_covered_by_one_that_was_already_there",
+    "tests/test_kept_steps.py::test_a_step_dropped_from_a_called_workflow_is_named_even_when_another_scan_is_added",
+    "tests/test_kept_steps.py::test_a_record_lets_its_own_loss_through_and_no_other",
+    "tests/test_kept_steps.py::test_a_record_of_a_step_that_stands_is_named_until_it_goes",
+    "tests/test_kept_steps.py::test_a_malformed_record_lets_nothing_through_and_is_named",
+    "tests/test_kept_steps.py::test_the_command_refuses_a_loss_and_a_report_names_it",
+    "tests/test_kept_steps.py::test_a_base_without_the_workflow_is_refused"
+  ]
+}

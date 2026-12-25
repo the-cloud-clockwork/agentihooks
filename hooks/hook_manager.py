@@ -645,9 +645,8 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going
+    from hooks.context import keep_going, scheduled_prompts
 
-    run = budget.run
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
     _prompt_secrets(payload)
@@ -655,9 +654,10 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     keep_going.tell(payload, typed)
     master_checkpoints.prompt(payload, typed)
     _order_limits(payload, typed)
+    run = scheduled_prompts.runner(budget.run, payload.get("prompt"), typed)
     run("operator_mode", _operator_mode, payload, typed)
     run("master_coding", _master_coding, payload, typed)
-    run("prod_bypass", _prompt_prod_bypass, payload, session_id)
+    run("prod_bypass", _prompt_prod_bypass, payload, session_id, typed)
     run("signals", _prompt_signals, payload, session_id, typed)
     if typed:
         run("gate_lifts", _arm_gate_lifts, payload)
@@ -792,19 +792,19 @@ def _prompt_amygdala(session_id: str) -> None:
         log("amygdala_hook failed", {"error": str(e)})
 
 
-def _prompt_prod_bypass(payload: dict, session_id: str) -> None:
+def _prompt_prod_bypass(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.prod_lockdown import contains_bypass_phrase, set_bypass
+        from scripts.swarm.order_limits import typed_only
 
-        prompt = payload.get("prompt", "")
-        if prompt and contains_bypass_phrase(prompt):
+        if typed and contains_bypass_phrase(typed_only(payload.get("prompt", ""))):
             set_bypass(session_id)
             log("prod_lockdown: bypass active this turn", {"session_id": session_id})
     except Exception as e:
         log("prod_lockdown bypass detection failed", {"error": str(e)})
 
 
-def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
+def _prompt_signals(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     try:
         from hooks.context.branch_guard import set_branch_signal, set_pr_signal
         from hooks.context.ci_manifesto import (
@@ -814,6 +814,7 @@ def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
             contains_release_signal,
         )
         from hooks.context.prod_lockdown import set_hotfix_signal, set_release_signal
+        from scripts.swarm.order_limits import typed_only
 
         prompt = payload.get("prompt", "")
         if prompt and typed:
@@ -823,7 +824,7 @@ def _prompt_signals(payload: dict, session_id: str, typed: bool) -> None:
                     "ci_manifesto: release-gate signal active this turn",
                     {"session_id": session_id},
                 )
-            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(prompt):
+            if session_id not in _KNOWN_SUBAGENT_IDS and contains_hotfix_signal(typed_only(prompt)):
                 set_hotfix_signal(session_id)
                 log(
                     "ci_manifesto: hotfix signal active this session",

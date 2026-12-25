@@ -116,7 +116,7 @@ keep_layers() {
   keep_layers swarm terminal
 ) &
 build=$!
-{ node="$(bash "$chart/ci/pull-kind-node.sh")" && kind create cluster --name "$cluster" --image "$node"; } &
+{ node="$(bash "$chart/ci/pull-kind-node.sh")" && bash "$chart/ci/create-kind-cluster.sh" "$cluster" "$node"; } &
 cluster_setup=$!
 load_lock="$(mktemp)"
 trap finish EXIT

@@ -155,7 +155,10 @@ def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
         {"target": server.answer_reloads, "args": (Server,), "daemon": True},
         {"target": server.refresh_streams, "args": (list,), "daemon": True},
     ]
-    assert [(t["target"].__wrapped__, t["daemon"]) for t in threads[3:]] == [(server.follow_shared, True)]
+    assert [(t["target"].__wrapped__, t["daemon"]) for t in threads[3:]] == [
+        (server.follow_shared, True),
+        (server.keep_parts, True),
+    ]
     assert steps == [
         "bind",
         "activate",
@@ -300,10 +303,10 @@ def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, t
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server.storage, "shared", lambda: "postgresql://ledger@db.test/ledger")
     server.serve()
-    assert [thread["daemon"] for thread in threads] == [True] * 4
+    assert [thread["daemon"] for thread in threads] == [True] * 5
     assert threads[0]["target"].__wrapped__ is server.watch_ledgers
     assert [t["target"] for t in threads[1:3]] == [server.answer_reloads, server.refresh_streams]
-    assert threads[3]["target"].__wrapped__ is server.follow_shared
+    assert [t["target"].__wrapped__ for t in threads[3:]] == [server.follow_shared, server.keep_parts]
 
 
 def test_the_shared_follow_reads_every_watched_ledger_each_quarter_second(monkeypatch, capsys):

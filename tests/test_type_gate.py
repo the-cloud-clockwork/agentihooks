@@ -431,7 +431,7 @@ def test_the_direct_importers_setting_measures_only_changes_and_their_direct_imp
     monkeypatch.delenv(type_gate.DIRECT_IMPORTERS)
     assert type_gate.main(command) == 0
     assert json.loads(measured.read_text()) == {**recorded, "hooks/far.py": 1, "hooks/lib.py": 1, "hooks/user.py": 1}
-    assert runs == [sorted(recorded)] * 2
+    assert runs == [["hooks/lib.py", "hooks/user.py"], ["hooks/far.py", "hooks/lib.py", "hooks/user.py"]]
 
 
 def test_a_head_without_source_changes_runs_no_checker(
@@ -710,6 +710,60 @@ def test_the_gate_checks_a_run_of_the_every_source_layout_through_its_last_grade
         [files[30], files[130], files[150]], 1
     )
     assert sorted(runs) == [files[:31], files[122:151]]
+
+
+def _changed_sources(tmp_path: Path, count: int, changed: list[int], baseline: dict[str, int]) -> tuple[Path, Path]:
+    names = [f"tests/test_{index:04}.py" for index in range(count)]
+    base = _tree(tmp_path / "base", dict.fromkeys(names, ""), baseline)
+    edits = {names[index]: "x = 1\n" for index in changed}
+    return base, _tree(tmp_path / "head", {**dict.fromkeys(names, ""), **edits}, baseline)
+
+
+@pytest.mark.feature("type-gate-reads-graded-sources-first")
+def test_a_grade_with_no_source_above_its_record_reads_the_graded_sources_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    graded = [f"tests/test_{index:04}.py" for index in range(0, 402, 2)]
+    base, head = _changed_sources(tmp_path, 402, list(range(0, 402, 2)), dict.fromkeys(graded, 1))
+    runs = _record_checks(monkeypatch, head)
+    assert _grade(base, head, capsys) == (0, "201 type errors in 201 files, 201 allowed, 0 errors\n")
+    assert sorted(runs) == [graded[:200], graded[200:]]
+
+
+@pytest.mark.feature("type-gate-reads-graded-sources-first")
+def test_a_source_above_its_record_is_counted_in_its_run_and_alone_before_it_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held, above = "tests/test_0030.py", "tests/test_0150.py"
+    base, head = _changed_sources(tmp_path, 201, [30, 150], {held: 1})
+    runs = _record_checks(monkeypatch, head)
+    code, out = _grade(base, head, capsys)
+    assert code == 1
+    assert f"::error::{above} has 1 type errors, more than the 0 the base allows\n" in out
+    assert f"::error::{held}" not in out
+    [layout] = [run for run in type_gate.runs(type_gate.sources(head)) if above in run]
+    assert runs == [[held, above], layout[: layout.index(above) + 1], [above]]
+
+
+@pytest.mark.feature("type-gate-reads-graded-sources-first")
+@pytest.mark.parametrize("clean", ["in its run", "alone"])
+def test_a_source_above_its_record_only_beside_the_other_graded_ones_is_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], clean: str
+) -> None:
+    above = "tests/test_0150.py"
+    base, head = _changed_sources(tmp_path, 201, [30, 150], {})
+
+    def run(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "--version" in command:
+            return subprocess.CompletedProcess(command, 0, f"basedpyright {type_gate.BASEDPYRIGHT_VERSION}\n", "")
+        checked = command[command.index("--pythonpath") + 2 :]
+        way = "alone" if checked == [above] else "beside" if "tests/test_0149.py" not in checked else "in its run"
+        errors = [{"file": str(head / above), "severity": "error"}] if way != clean else []
+        report = {"generalDiagnostics": errors, "summary": {"filesAnalyzed": len(checked)}}
+        return subprocess.CompletedProcess(command, 1, json.dumps(report), "")
+
+    monkeypatch.setattr(type_gate.subprocess, "run", run)
+    assert _grade(base, head, capsys) == (0, "0 type errors in 0 files, 0 allowed, 0 errors\n")
 
 
 @pytest.mark.feature("type-gate-one-context")

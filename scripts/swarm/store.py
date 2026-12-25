@@ -744,8 +744,10 @@ class RedisStore:
     def revive_agent(self, slug: str, agent: "AgentRecord", *, taken_back: bool = False) -> None:
         self.execution_registry.revive(slug, agent, taken_back=taken_back)
 
-    def agents(self, slug):
-        return self.execution_registry.agents(slug)
+    def agents(self, slug: str) -> "list[AgentRecord]":
+        from scripts.swarm import agent_reads
+
+        return agent_reads.shared(self.redis, slug, lambda: self.execution_registry.agents(slug))
 
     def drop_agent(
         self,
@@ -842,6 +844,7 @@ class RedisStore:
 
     def _history_row(self, slug: str, name: str, previous: str, lives: list[AgentRecord], ended: int) -> str:
         row = json.loads(previous)
+        row.get("profile_decision", {}).get("validation", {}).pop("source_blobs", None)
         reason = "finished" if row["state"] == "finished" else "retired"
         if self.handoff(slug, row["task"]):
             reason = "handed off"
@@ -949,7 +952,13 @@ class RedisStore:
 
     def launches(self, slug: str, task: str | None = None) -> list[dict]:
         """Every launch row; with ``task``, launch and history rows are decoded only when their raw record names it."""
-        needle = "" if task is None else json.dumps(task)
+        from scripts.swarm import agent_reads
+
+        if task is None:
+            return agent_reads.shared(self.redis, slug, lambda: self._launch_rows(slug, ""), "launches")
+        return self._launch_rows(slug, json.dumps(task))
+
+    def _launch_rows(self, slug: str, needle: str) -> list[dict[str, Any]]:
         launched = self.redis.hgetall(self.key(slug, "launches"))
         rows = {name: json.loads(raw) for name, raw in launched.items() if needle in raw}
         history = [json.loads(raw) for raw in self.redis.lrange(self.key(slug, "history"), 0, -1) if needle in raw]

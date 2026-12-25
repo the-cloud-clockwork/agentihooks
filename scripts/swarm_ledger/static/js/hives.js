@@ -42,7 +42,8 @@ function moveButton(hive) {
 
 function ceilingCell(hive) {
   const capped = hive.cap != null;
-  return h("span", { title: capped ? `capped at ${hive.cap}` : "computed from the hive's own memory, swap and load" },
+  const tip = capped ? (hive.unread || hive.cap !== hive.max_agents) && `capped at ${hive.cap}` : "computed from the hive's own memory, swap and load";
+  return h("span", { title: tip },
     ceilingBox(hive), label(capped ? "cap" : "auto", capped ? "pending" : "auto"));
 }
 

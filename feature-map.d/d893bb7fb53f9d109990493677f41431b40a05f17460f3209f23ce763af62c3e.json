@@ -1,0 +1,10 @@
+{
+  "id": "reuse-job-fetches-only-dev-history",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reuse-checkout-lighter",
+  "behaviour": "On a dispatch on dev the reuse job of the Tests workflow fetches the whole history of dev, not every branch and tag, as its template says. A live job that fetches everything there is refused.",
+  "seam": "the reuse job of .github/workflows/test.yml against scripts.gate_protected.reuse_jobs",
+  "tests": [
+    "tests/test_ci_reuse.py::test_the_required_workflow_uses_the_protected_canonical_aggregation"
+  ]
+}

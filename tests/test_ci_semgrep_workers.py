@@ -49,6 +49,7 @@ if [[ -n "$report" ]]; then printf '%s' "$(printenv "FAKE_REPORT_$attempt" || ec
 exit "$(printenv "FAKE_${role^^}_EXIT_$attempt" || printenv "FAKE_${role^^}_EXIT" || echo 0)"
 """
 TIMEOUTS_ONLY = json.dumps({"results": [], "errors": [{"type": "Timeout", "rule_id": "slow", "path": "a.py"}]})
+RESCANNED = json.dumps({"results": [], "errors": [], "paths": {"scanned": ["a.py"]}})
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -173,6 +174,42 @@ def test_both_workers_start_before_either_ends_and_both_passing_pass(repo: Path)
 
 
 @pytest.mark.feature("semgrep-strict-workers-concurrent")
+@pytest.mark.parametrize(("mode", "other"), [("own", "baseline"), ("baseline", "own")])
+def test_a_named_scan_runs_alone_and_reports_its_own_time(repo: Path, mode: str, other: str) -> None:
+    code, output = _run(repo, MODES=mode)
+    assert code == 0, output
+    assert f"{mode} worker: passed, ran from 0.0 s to " in output
+    assert f"{other} worker:" not in output
+    assert len(_calls(repo, mode)) == 1
+    assert _calls(repo, other) == []
+    assert _private_trees(repo) == []
+
+
+@pytest.mark.feature("semgrep-strict-worker-deadline")
+@pytest.mark.parametrize("mode", ["own", "baseline"])
+def test_a_named_scan_past_its_deadline_fails(repo: Path, mode: str) -> None:
+    code, output = _run(repo, MODES=mode, WORKER_SECONDS="2", **{f"FAKE_{mode.upper()}_SLEEP": "30"})
+    assert code != 0
+    assert f"{mode} worker: timed out at its 2 s deadline" in output
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+@pytest.mark.parametrize(("modes", "message"), [("", "MODES names no scan"), ("other", "MODES names no scan other")])
+def test_a_coordinator_told_to_run_no_known_scan_fails(repo: Path, modes: str, message: str) -> None:
+    code, output = _run(repo, MODES=modes)
+    assert code != 0
+    assert message in output
+    assert not (repo.parent / "fake" / "calls").exists()
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_scan_named_twice_fails_since_one_result_would_hide_the_other(repo: Path) -> None:
+    code, output = _run(repo, MODES="own own")
+    assert code != 0
+    assert "MODES names the scan own twice" in output
+
+
+@pytest.mark.feature("semgrep-strict-workers-concurrent")
 def test_own_scans_the_head_while_baseline_rewrites_its_private_tree(repo: Path) -> None:
     code, output = _run(repo, FAKE_BARRIER="1", FAKE_OWN_SLEEP="0.5")
     assert code == 0, output
@@ -261,7 +298,7 @@ def test_a_ci_helper_missing_from_the_scanned_paths_fails_the_baseline_scan(repo
     unscanned = json.dumps({"results": [], "errors": [], "paths": {"scanned": ["tests/kept.py"]}})
     code, output = _run(repo, "baseline", BASE=base, FAKE_REPORT_2=unscanned)
     assert code != 0
-    assert "Semgrep did not scan the CI helper tests/shards.py" in output
+    assert "Semgrep did not scan tests/shards.py" in output
 
 
 @pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
@@ -349,6 +386,32 @@ def test_the_baseline_retry_shares_its_worker_deadline(repo: Path) -> None:
     assert code != 0
     assert len(_calls(repo, "baseline")) == 2
     assert "baseline worker: timed out at its 3 s deadline" in output
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_the_second_scan_runs_every_rule_on_only_the_files_that_ran_out_of_time(repo: Path) -> None:
+    code, output = _run(
+        repo, "baseline", FAKE_BASELINE_EXIT_1="1", FAKE_REPORT_1=TIMEOUTS_ONLY, FAKE_REPORT_2=RESCANNED
+    )
+    assert code == 0, output
+    first, second = (call.partition(" args=")[2] for call in _calls(repo, "baseline"))
+    assert second == f"{first} a.py"
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_second_scan_that_leaves_out_a_file_that_ran_out_of_time_fails(repo: Path) -> None:
+    code, output = _run(repo, "baseline", FAKE_BASELINE_EXIT_1="1", FAKE_REPORT_1=TIMEOUTS_ONLY)
+    assert code != 0
+    assert "Semgrep did not scan a.py" in output
+
+
+@pytest.mark.feature("semgrep-strict-worker-failure")
+def test_a_timeout_that_names_no_file_scans_the_whole_tree_again(repo: Path) -> None:
+    unnamed = json.dumps({"results": [], "errors": [{"type": "Timeout"}, {"type": "Timeout", "path": "a.py"}]})
+    code, output = _run(repo, "baseline", FAKE_BASELINE_EXIT_1="1", FAKE_REPORT_1=unnamed)
+    assert code == 0, output
+    first, second = (call.partition(" args=")[2] for call in _calls(repo, "baseline"))
+    assert second == first
 
 
 @pytest.mark.feature("semgrep-strict-worker-cleanup")

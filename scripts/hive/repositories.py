@@ -30,6 +30,7 @@ class Repository:
     name: str
     url: str
     branch: str
+    gone: bool = False
 
     @property
     def origin(self) -> str:
@@ -74,10 +75,18 @@ def _parsed(row: object) -> Repository | None:
     values = {name: str(fields.get(name) or "") for name in FIELDS}
     if not all(pattern.fullmatch(values[name]) for name, pattern in FIELDS.items()):
         return None
-    return Repository(**values)
+    return Repository(**values, gone=fields.get("gone") is True)
 
 
-def without_remote(path: Path) -> bool:
+def without_remote(folders: list[Path]) -> list[str]:
+    """The names of the folders no other hive can hold: they have no origin, or the list says their origin is gone."""
+    from scripts.hive.daemon import origin
+
+    gone = {repository.origin for repository in listed() if repository.gone}
+    return sorted(folder.name for folder in folders if _no_origin(folder) or origin(folder) in gone)
+
+
+def _no_origin(path: Path) -> bool:
     from scripts.hive.daemon import ORIGIN
 
     git = path / ".git"
@@ -90,7 +99,7 @@ def without_remote(path: Path) -> bool:
 def hold() -> None:
     from scripts.hive import daemon
 
-    repositories = listed()
+    repositories = [repository for repository in listed() if not repository.gone]
     if not repositories:
         return
     root = daemon.checkout_root()

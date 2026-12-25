@@ -825,6 +825,18 @@ def test_archive_drops_binding_source_blobs_and_keeps_the_rest_of_the_validation
     assert store.execution("fixture", first.execution_id).profile_decision["validation"]["state"] == "validated"
 
 
+@pytest.mark.feature("agent-history-without-source-blobs")
+def test_the_history_row_drops_binding_source_blobs_and_still_counts_as_a_launch(store: RedisStore) -> None:
+    first = validated(store, "eng-1@fixture")
+    store.drop_agent("fixture", first.name)
+
+    [row] = [json.loads(raw) for raw in store.redis.lrange(store.key("fixture", "history"), 0, -1)]
+    assert row["profile_decision"] == {
+        "validation": {key: value for key, value in VALIDATION.items() if key != "source_blobs"}
+    }
+    assert [launch["agent"] for launch in store.launches("fixture")] == [first.name]
+
+
 def test_archive_compacts_rows_archived_before_it_dropped_source_blobs(store):
     first = validated(store, "eng-1@fixture")
     store.drop_agent("fixture", first.name)

@@ -73,15 +73,15 @@ def _timed(call: Callable[[], object], clock: Callable[[], float]) -> tuple[floa
     return clock() - started, "", ""
 
 
-def measure(ledger, slug: str, inputs: dict, clock: Callable[[], float] = time.monotonic) -> Sample | None:
+def measure(
+    ledger: Any, slug: str, inputs: dict[str, Any], clock: Callable[[], float] = time.monotonic
+) -> Sample | None:
     read, write = getattr(ledger, "metadata", None), getattr(ledger, "time_left", None)
     if read is None or write is None:
         return None
     started, before = clock(), ledger_host.snapshot()
     read_s, read_failure, read_refusal = _timed(lambda: read(slug), clock)
-    write_s, write_failure, write_refusal = _timed(
-        lambda: write(slug, inputs.get("slots"), inputs.get("ci_minutes")), clock
-    )
+    write_s, write_failure, write_refusal = _timed(lambda: time_left.write(write, slug, inputs), clock)
     after, elapsed = ledger_host.snapshot(), clock() - started
     return Sample(
         read_s=read_s,

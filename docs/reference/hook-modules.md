@@ -161,7 +161,7 @@ stay because they serve a condition that works.
 | `order_limit` | Refuses a new builder while a timed order or a held task has nobody on it | 1 live refusal on the workstation, on 23 December | works |
 | `prompt_guard` | Refuses a command that would stop on a prompt nobody answers | 117 live refusals, last on 24 December | works |
 | `push_stop` | Refuses the stop after a push with no recorded progress | 469 live refusals, last on 24 December | works |
-| `quiet_claim` | Refuses a tool call of a claim marked quiet | None seen. Proof: one refused call of a quiet claim | unknown |
+| `quiet_claim` | Records a tool call of a claim marked quiet; refuses it when the swarm sets `quiet-gate=deny` | None seen: before 25 December the flag never reached the hives. Proof: one recorded call of a quiet claim on a hive | unknown |
 | `relevance` | Strips evidence that does not bear on the case | None seen. Proof: one stripped item in a judge case | unknown |
 | `rerun_budget` | Refuses CI reruns past the budget | 1 live refusal, last on 7 December, and 1 on the workstation, on 14 December | works |
 | `subagent_budget` | Refuses sub-agents past the task's budget | 73 live refusals, last on 24 December | works |

@@ -652,11 +652,14 @@ def test_stop_keeps_the_lease_of_a_detached_poll_still_running(bus: Bus, monkeyp
 
 
 def _doubled(
-    declared: registry.Registry, polls: dict[str, Callable[[Callable[[], bool]], None]], without: str = ""
+    declared: registry.Registry,
+    polls: dict[str, Callable[[Callable[[], bool]], None]],
+    without: str = "",
+    handlers: dict[str, registry.Handler] | None = None,
 ) -> registry.Registry:
-    """The reactors of ``declared`` in their own groups, doing nothing but the given polls."""
+    """The reactors of ``declared`` in their own groups, doing nothing but the given polls and handlers."""
     doubles = [
-        replace(reactor, handler=lambda _: None, poll=polls.get(reactor.name))
+        replace(reactor, handler=(handlers or {}).get(reactor.name, lambda _: None), poll=polls.get(reactor.name))
         for reactor in declared
         if reactor.name != without
     ]
@@ -704,6 +707,72 @@ def test_every_free_lease_of_a_leaving_hub_is_taken_while_another_reactor_is_hel
         ):
             time.sleep(0.01)
         assert free == set()
+    finally:
+        ended.set()
+        held.set()
+        assert _ended(serving)
+        staying.stop()
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("hub-wait-ends-own-leases")
+@pytest.mark.parametrize("slow", ["its first read", "its first event"])
+def test_a_held_wait_end_leaves_no_other_lease_of_a_leaving_hub_without_a_holder(
+    bus: Bus, monkeypatch: pytest.MonkeyPatch, slow: str
+) -> None:
+    monkeypatch.setattr(runner, "IDLE_S", 0.05)
+    busy, backlog = "wait-ends-merged", ["e1", "e2", "e3"]
+    held, working, ended = threading.Event(), threading.Event(), threading.Event()
+    served: list[str] = []
+
+    def hold(at: str) -> None:
+        if at == slow:
+            working.set()
+            held.wait(60)
+
+    def handler(merged: Envelope) -> None:
+        hold("its first event")
+        served.append(merged.id)
+
+    def reached(state: Callable[[], bool]) -> bool:
+        deadline = time.monotonic() + 10
+        while not state() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return state()
+
+    declared = registry.configured(bus)
+    singletons = {reactor.name for reactor in declared if reactor.singleton}
+    leases = bus.state(lease.BUCKET)
+    leaving = runner.HubRunner(bus, _doubled(declared, {}, without=busy), "leaving", clock=Clock(), detach=False)
+    leaving.run_once(timeout_ms=0)
+    assert {name for name in singletons if _holder(leases, name) == "leaving"} == singletons - {busy}
+    staying = runner.HubRunner(bus, _doubled(declared, {}, handlers={busy: handler}), "staying", clock=Clock())
+    consumer = cast(Any, staying)._consumers[busy]
+    fetch = consumer.fetch
+
+    def read(batch: int, timeout_ms: int) -> Any:
+        hold("its first read")
+        return fetch(batch, timeout_ms)
+
+    monkeypatch.setattr(consumer, "fetch", read)
+    for name in backlog:
+        bus.events.publish("swarm.s.pull.merged", event(name, 1, key=name))
+
+    def serve() -> None:
+        while not ended.is_set():
+            staying.run_once(timeout_ms=0)
+            time.sleep(0.01)
+
+    serving = _started(serve)
+    try:
+        assert working.wait(10)
+        leaving.stop()
+        reached(lambda: all(_holder(leases, name) == "staying" for name in singletons))
+        assert {name for name in singletons if _holder(leases, name) != "staying"} == set()
+        assert served == []
+        held.set()
+        assert reached(lambda: len(served) >= len(backlog))
+        assert served == backlog
     finally:
         ended.set()
         held.set()
@@ -1219,7 +1288,7 @@ def test_a_single_pass_hub_serves_its_detached_reactors_inside_the_pass(
     hosted = runner.HubRunner
     monkeypatch.setattr(runner, "HubRunner", lambda *args, **options: built.append(options) or hosted(*args, **options))
     assert runner.main(["run", "--once"]) == 0
-    assert [options["detach"] for options in built] == [False]
+    assert built == [{"detach": False}]
     assert handler.seen == [("e1", 1)]
     assert "reconciler: handled\n" in capsys.readouterr().out
     assert not _detached_alive()

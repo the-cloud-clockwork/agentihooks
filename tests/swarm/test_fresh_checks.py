@@ -1496,6 +1496,24 @@ def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_muc
         assert not check()
 
 
+@pytest.mark.feature("intent-check-coverage-ruling")
+def test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much() -> None:
+    from scripts.gates import intent
+    from scripts.swarm import coverage_ruling_check, trace_plan
+
+    check = fresh_proof.CHECKS["weaken-ruling-verdict"]
+    assert check is coverage_ruling_check.weaken_ruling_verdict
+    assert check()
+    with patch.object(trace_plan, "coverage_rulings", return_value=[]):
+        assert not check()
+    with patch.object(trace_plan, "_rules", return_value=True):
+        assert not check()
+    with patch.object(intent, "_stands", return_value=True):
+        assert not check()
+    with patch.object(intent, "GATE_AREAS", ()):
+        assert not check()
+
+
 @pytest.mark.feature("herdr-native-resume")
 def test_the_herdr_resume_check_fails_once_the_session_id_is_lost_or_a_swarm_pane_leaves_one() -> None:
     from hooks.lifecycle import herdr_resume

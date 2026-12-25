@@ -5,8 +5,19 @@ Whichever path shows a write first marks it; the others skip it, so each write r
 
 import contextlib
 import os
+from collections.abc import Callable
 
-from scripts.inbox.store import MOVE_ATTEMPTS, InboxError, InboxStore, Item, now_ms, owner_key, prefix, redelivery_ms
+from scripts.inbox.store import (
+    MOVE_ATTEMPTS,
+    OPERATOR,
+    InboxError,
+    InboxStore,
+    Item,
+    now_ms,
+    owner_key,
+    prefix,
+    redelivery_ms,
+)
 from scripts.swarm.naming import NameRegistry
 
 TTL_S = 30 * 24 * 3600
@@ -96,8 +107,28 @@ def first_showing(marks, name, slug, events):
         return list(events)
 
 
-def claim(store: InboxStore, me: str, limit: int = CLAIM_BATCH, skip: dict[str, int] | None = None) -> list[Item]:
-    """Deliver at most limit oldest pending items across me, my seat and aliases, leaving out the ids in skip.
+def from_operator(item: Item) -> bool:
+    """Whether item is a message of the operator, not a notice the swarm's own controls send under that name."""
+    if item.sender != OPERATOR or not item.fyi:
+        return item.sender == OPERATOR
+    from scripts.swarm.control_notifications import CONTROL_REF
+
+    return not item.ref.startswith(CONTROL_REF)
+
+
+def operator_first(waiting: list[Item]) -> list[Item]:
+    return sorted(waiting, key=lambda item: not from_operator(item))
+
+
+def claim(
+    store: InboxStore,
+    me: str,
+    limit: int = CLAIM_BATCH,
+    skip: dict[str, int] | None = None,
+    choose: Callable[[list[Item]], list[Item]] = operator_first,
+) -> list[Item]:
+    """Deliver at most limit of the pending items across me, my seat and aliases that choose picks from them all, oldest
+    first behind the operator's when it is not given, leaving out the ids in skip.
 
     Close ledger writes already shown; an item whose seen check fails returns to pending and joins skip for one
     redelivery window plus one wake window, so the wake ladder can escalate it between retries. A Redis or store
@@ -116,7 +147,7 @@ def claim(store: InboxStore, me: str, limit: int = CLAIM_BATCH, skip: dict[str, 
     hold = window + _wake_window_ms()
     for item_id in [item_id for item_id, at in skip.items() if now - at >= hold]:
         del skip[item_id]
-    waiting = [item for item in store.pending_mail(me) if item.id not in skip][:limit]
+    waiting = choose([item for item in store.pending_mail(me) if item.id not in skip])[:limit]
     shown: list[Item] = []
     flight: list[Item] = []
     try:

@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +14,7 @@ import yaml
 from scripts.hub import admission
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.store import InboxStore
-from scripts.swarm import cli, commands, model_catalog, name_state, readiness, resume, snapshot
+from scripts.swarm import cli, commands, model_catalog, name_state, readiness, resume, snapshot, snapshot_job
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import tick
 from tests.helpers import narrow_ledger
@@ -833,10 +834,24 @@ def test_restore_uses_the_newest_snapshot_unless_pointed_at_another(store):
     assert store.config("sw").max_eng == 3
 
 
-def test_the_tick_takes_an_automatic_snapshot_and_restore_from_names_an_older_one(env, capsys):
+def test_the_tick_takes_an_automatic_snapshot_and_restore_from_names_an_older_one(
+    env: tuple[RedisStore, FakeLedger, FakeRuntime],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     store, ledger, rt = env
+    jobs: list[threading.Thread] = []
+
+    def start(*args: Any) -> bool:
+        jobs.append(threading.Thread(target=snapshot_job.run, args=args))
+        jobs[-1].start()
+        return True
+
+    monkeypatch.setattr(snapshot_job, "start", start)
     cli.main(["sw", "create", "--repo", "/repo"])
     cli.main(["sw", "start"])
+    for job in jobs:
+        job.join()
     assert [p.name.startswith("auto-") for p in snapshot.automatic("sw")] == [True]
     assert "automatic snapshot" in capsys.readouterr().out
     older = snapshot.automatic("sw")[0]

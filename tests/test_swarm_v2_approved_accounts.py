@@ -2,7 +2,7 @@ import pytest
 
 from hooks.context import account_sessions
 from scripts import session_bands
-from scripts.swarm import capacity
+from scripts.swarm import capacity, quota_view
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import quota
@@ -123,7 +123,7 @@ def test_the_launch_account_is_the_approved_key_holding_the_fewest_slots():
 
 def test_a_key_whose_newest_quota_reading_is_exhausted_is_never_chosen():
     store, route = _route({"akey", "bkey"}, {"bkey": 1})
-    _observe(store, "akey", five_used=97.0)
+    _observe(store, "akey", week_used=97.0)
     assert route.choose(2) == "bkey"
     _observe(store, "akey", status="rejected")
     assert route.choose(2) == "bkey"
@@ -138,9 +138,9 @@ def test_a_key_whose_fleet_slots_are_full_is_never_chosen():
 
 def test_the_quota_band_lowers_the_launch_cap_of_an_observed_key():
     store, route = _route({"akey", "bkey"}, {"akey": 2, "bkey": 2})
-    _observe(store, "akey", five_used=96.0)
+    _observe(store, "akey", week_used=96.0)
     assert route.choose(3) == "bkey"
-    _observe(store, "akey", five_used=10.0)
+    _observe(store, "akey", week_used=10.0)
     assert route.choose(3) == "akey"
 
 
@@ -174,11 +174,13 @@ def test_each_approved_key_is_offered_as_a_claude_seat_with_its_cap_held_slots_a
     ]
 
 
-def test_a_key_at_the_last_five_hour_band_waits_behind_a_key_whose_week_resets_later():
+def test_a_key_at_the_last_five_hour_band_waits_behind_a_key_whose_week_resets_later() -> None:
     store, route = _route({"akey", "bkey"})
-    _observe(store, "akey", five_used=95.0, week_reset=NOW_MS // 1000 + 24 * HOUR)
-    _observe(store, "bkey", week_reset=NOW_MS // 1000 + 72 * HOUR)
+    _observe(store, "akey", five_used=95.0, week_reset=NOW_MS // 1000 + 72 * HOUR)
+    _observe(store, "bkey", week_reset=NOW_MS // 1000 + 24 * HOUR)
     assert route.choose(2) == "bkey"
+    _observe(store, "akey", five_used=95.0, week_reset=NOW_MS // 1000 + 12 * HOUR)
+    assert route.choose(2) == "akey"
 
 
 def test_no_approved_key_chooses_no_account():
@@ -442,7 +444,7 @@ def test_the_launch_cap_still_bounds_the_kubernetes_worker_route() -> None:
 
 
 DRAINING = {
-    "claude five hour at five": ("claude", 5.0, 50.0, True),
+    "claude five hour at five": ("claude", 5.0, 50.0, False),
     "claude five hour above five": ("claude", 5.1, 50.0, False),
     "claude week at ten": ("claude", None, 10.0, True),
     "claude week above ten": ("claude", None, 10.1, False),
@@ -456,7 +458,8 @@ DRAINING = {
 def test_a_swarm_account_drains_at_ten_percent_of_its_week_or_five_of_its_five_hours(
     harness: str, five: float | None, week: float | None, expected: bool
 ) -> None:
-    assert approved.draining(harness, five, week) is expected
+    assert approved.draining(week) is expected
+    assert quota_view.routing_left({"harness": harness, "five_left": five, "week_left": week}) == week
 
 
 def test_a_draining_fleet_reading_takes_no_hive_agent() -> None:
@@ -470,6 +473,9 @@ def test_a_draining_fleet_reading_takes_no_hive_agent() -> None:
 def test_a_claude_fleet_reading_at_five_percent_of_its_five_hours_takes_no_hive_agent() -> None:
     store, route = _route({"akey"})
     _observe(store, "akey", five_used=95.0)
+    [row] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
+    assert (row.state, row.cap, row.five_left) == ("OPEN", session_bands.OPEN, 5.0)
+    _observe(store, "akey", five_used=95.0, week_used=90.0)
     [row] = approved.FleetAccounts(route, 6)({}, NOW_MS / 1000, refresh=False)
     assert (row.state, row.cap, row.five_left) == ("CLOSED", 0, 5.0)
 

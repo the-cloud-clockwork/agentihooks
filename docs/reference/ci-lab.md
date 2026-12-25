@@ -2689,8 +2689,14 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
-   `queue.LAG`. The mutation units of a hotfix or pull request grade enter the pull request class
-   with that same mark in the atomic enqueue (`Queue.enqueue`), so they lease after every
+   `queue.LAG`. In the pull request class two kinds of units go ahead of it, by a lead kept as a
+   negative mark (`Queue.enqueue`). The type check of a branch is placed `queue.LEAD` (8192) places ahead of
+   its sequence number, so it leases before the Semgrep and other units earlier branches still wait
+   for, and passes no unit enqueued longer ago than that. Every unit of a release gate head is placed
+   `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
+   reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
+   order. The mutation units of a hotfix or pull request grade enter the pull request class
+   with the mark `queue.LAG` in the atomic enqueue (`Queue.enqueue`), so they lease after every
    unmarked hotfix and pull request job and ahead of every queue class job; a reap or retry keeps
    the mark. A unit that a more urgent grade enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
@@ -2706,7 +2712,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, and reaped jobs keep their reap order. A retried job takes a fresh sequence
+   that was not reaped, except a release gate's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
    number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
@@ -3042,6 +3048,16 @@ steps the lab leaves to GitHub's own run: those of `static_gate_exclusions.json`
 step stays, even emptied, is graded and fails on the missing file. A removed step that runs no such script stays
 graded, and every other pull request or hotfix grade runs each step of its base. A gate head whose workflow files
 do not have the shape GitHub reads cannot be expanded and gets a failed check.
+
+The same two grades also run each step the graded commit adds, or writes with another command, env, condition,
+earlier step or matrix value (`scripts.ci_lab.head_steps`), beside every step of the base, so a commit adds to its
+grading and never loosens it. Such a unit is named `<job>/<step>@head`, its worker reads the step from the graded
+commit's tree, its key covers that whole tree, and the check text names it. A step of the commit that reads a secret
+or a context name the lab has not, whose condition or whose earlier step's condition reads the event name or the
+dispatched head, or that the catalog of the base or of the commit excludes, is not run: a gate run is dispatched and
+the lab reads it as a pull request, so such a condition could skip here a step GitHub runs. It is named as left to
+GitHub's own run. In a group the lab decides GitHub skips that run, so there the unit
+stays, the worker refuses it and the group ends without a verdict, which `lab-verdict` reads as a failure.
 
 Before it expands such a grade, the scheduler resolves the merge through `scripts.ci_lab.merges`: one GitHub
 read of the pull request and a git read of the merge's parents, run off the scheduler pass and bound in time,
@@ -6662,6 +6678,12 @@ the plant's required check must fail with `lint` as its only failing static gate
 pushes, expired or incomplete grades and other failing gates fail the command. The failing
 gate must carry its expected diagnostic in the trusted check output text: Ruff `I001` or
 `forbidden comment`. A check title or summary cannot satisfy that requirement.
+
+The expected diagnostic is the `reason` of the plant up to its first colon. It must be text the check prints:
+a message, a test name or a rule id. `scripts.ci_lab.plant_texts` reads those from the scripts, inline Python
+and rule files the workflow step runs, and `tests/ci_lab/test_plant_expected_text.py` compares every plant with
+them, so a check that rewords its message turns that test red until the plant follows.
+The test reads source only: that the text reaches the log is shown by the plant's own proof.
 
 Dispatch both plants with
 `gh workflow run proofs.yml --ref dev -f proof=lab-plants -f base=<dev commit>`. The job runs only when

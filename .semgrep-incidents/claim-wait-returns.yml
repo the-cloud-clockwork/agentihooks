@@ -1,0 +1,16 @@
+rules:
+  - id: claim-wait-returns
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The operator cut the release wait, the apply wait and the fleet red wait on 2026-12-25: a running swarm's admits
+      gate judges only whether the swarm is running. Composing one of them into admission again holds claimable tasks.
+    paths:
+      include:
+        - /scripts/
+        - claim-wait-returns.py
+    pattern-either:
+      - pattern: release_wait.checker(...)
+      - pattern: apply_wait.checker(...)
+      - pattern: fleet_red.checker(...)
+      - pattern: 'lambda $TASK: $CONFIG.state == "running" and ...'

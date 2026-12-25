@@ -10,6 +10,7 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -131,7 +132,7 @@ class ResourceClient:
         holds, from its first page, giving up with the conflict after the retries."""
         rows, query, snapshot, restarts = [], {"limit": 100}, None, itertools.count()
         swarm = path.startswith("swarm/")
-        read = resources.swarm_read if swarm else resources.read
+        read = resources.swarm_read if swarm else partial(resources.read, cache={})
         while True:
             try:
                 reply = (

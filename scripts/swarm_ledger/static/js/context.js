@@ -52,7 +52,7 @@ function itemLine(card, item) {
 }
 
 function receipt(card) {
-  return h("span", { class: "ctx-tags", title: card.receipt || card.receipt_state }, label(card.receipt_state));
+  return h("span", { class: "ctx-tags", title: card.receipt || undefined }, label(card.receipt_state));
 }
 
 let contextSignature = null;

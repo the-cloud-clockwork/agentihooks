@@ -369,7 +369,8 @@ name, the https address without a login, and the branch to clone:
 ]
 ```
 
-A new repository needs one line there and nothing else. `hive run` reads the list once at its start, on worker pods and
+A new repository needs one line there and nothing else. When a repository no longer exists on the server, `"gone": true`
+on its line keeps the hives from cloning it, and compare names its folder like one without a remote. `hive run` reads the list once at its start, on worker pods and
 on joined machines alike, so a hive takes a changed list at its next start. The workstation hive, `root`, only compares.
 
 In the background, four at a time, the hive clones each listed repository that no checkout under `HIVE_REPO_ROOT` has as
@@ -1080,7 +1081,7 @@ Three intended differences are accepted, each by exact name, so a new name alway
 
 A name an env file sets to nothing is no setting, so no hive has to carry it.
 
-Global profiles, rules and skills are traced to the installed profile sources. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
+Global profiles, rules and skills are traced to the installed profile sources. A rule or skill the global profile keeps on demand in its `doctrine` folder counts as present, and so does a rule its `CLAUDE.md` carries whole. The profiles section also reads each hive global Claude and Codex chain from its installation record, independent of swarm overrides: `hive compare --base root --sections profiles` prints these names without SSH, an upgrade or a restart. Different target chains and an older report with no global profile data fail the profile comparison. Unmanaged folders and files are listed as information and do not become parity requirements. Compiled role installs are checked through their persona and source manifest binding. Their rules folder is intentionally absent. Recorded source skill names, or the recorded source revisions for older renders, define their skill requirements. A role rendered from an earlier revision is listed as stale information; a broken persona binding or missing original skill fails comparison even when the global name lists match. Legacy homes without compiled evidence retain loose artifact checks. Older compiled package sources without a recorded skill inventory report that evidence gap as stale information; mounted skills are still checked, and newly added package skills are never retroactively required. Host owned live jobs are excluded from cron parity; master seat jobs follow their seat. Required MCP servers present in the native installation count even when their ownership remains foreign. Failed probes retain bounded, redacted diagnostics outside comparable name lists. Unhealthy snapshots expire after two minutes and refresh after one minute; healthy snapshots retain their fifteen minute expiry. A previously cached unhealthy report is refreshed when the old longer expiry is detected.
 
 The first line is the base with a count per section; every other live hive follows as `equal`, `differs` with one
 `<section> missing|extra <name>` line per difference, or `no configuration published`. The command exits 1 when
@@ -1609,14 +1610,15 @@ that holds a token but has not obtained its own reading still shows the account'
 api slots keep their own.
 
 A Claude login account takes sessions up to one ceiling, the `AGENTIHOOKS_HIVE_SESSION_CEILING` (default 12) of the
-hub, until its quota is exhausted: under 5% of either window a hive reports 0 and the account closes for every hive.
+hub, until its week is exhausted: under 5% of its week a hive reports 0 and the account closes for every hive. Its
+five hour window never bounds the cap.
 The hub answers each slot request with its own ceiling, whatever ceiling the asking hive or pane reports, and sends it
 with the answer to every heartbeat. A hive takes that value over in its own environment and hands it to the panes it
 opens, so a hive started with an older value lowers it for nobody. The hub offers a hive a task only while the
 account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
 is the one computation, and the lane spokes and the launches of claimed starts spawn through `capacity.worker_accounts`, so the
-hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes keep the band.
+hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes read the same week.
 
 When a hive spawn is still refused as unavailable, the spoke gives the claim back with the refusal. The hub then holds
 that task off that hive until the hive's reported caps or session counts change or an agent of the swarm that had
@@ -1632,13 +1634,11 @@ newest reading any live hive publishes for that account. A hive names a slot by 
 example `claude:lab_one`, and the controller names the same account by its Secret key, `lab-one`; the two are matched
 with `_` and `-` treated as the same character, so a hive's reading reaches the controller's row.
 
-An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining:
+An observed account closes for new hive agents, with state `CLOSED` and cap `0`, when it is draining: its week is at
+or under 10% left, for Claude and Codex alike. The five hour window no longer closes an account on its own, for
+either harness.
 
-- its week is at or under 10% left, for Claude and Codex alike;
-- for Claude only, its five hour window is at or under 5% left. Codex rows ignore the five hour window and keep their
-  week band.
-
-Both thresholds are fixed in code; there is no setting for them. An observed row also closes when its latest reading
+The threshold is fixed in code; there is no setting for it. An observed row also closes when its latest reading
 is `rejected` by the provider, when it is the primary Claude login (rank zero of `AGENTIHOOKS_MASTER_LOGIN_ORDER`)
 with its week at or under `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` left (default 2), or when it is the Claude account
 a live master holds and its week has reached the workers' ceiling (see [reserved
@@ -1651,8 +1651,8 @@ A closed row holds no free seat, so hive placement skips it. When a task's plann
 another open Claude account; when every Claude account is closed or full, the task waits with the reason `no Claude
 account has room after hive sessions: <account> <n> sessions of <cap>, ...`; an unobserved account shows its launch
 cap there, and a task pinned to one account ends with `; pinned to <account>`. A quota successor is chosen from the
-same rows, so it never lands on a closed account either. The account opens again on the first reading above both
-thresholds, typically after its week or five hour window resets.
+same rows, so it never lands on a closed account either. The account opens again on the first reading above the
+threshold, typically after its week resets.
 
 Worked example. Two approved keys, `lab-one` and `lab-two`. A hive publishes `claude:lab_one` with 97% of the week
 used and no five hour reading; `lab-two` has no reading yet:
@@ -1662,8 +1662,8 @@ used and no five hour reading; `lab-two` has no reading yet:
 | `lab-one` | - | 3% | `CLOSED`, cap 0 | None, even when the task was planned there |
 | `lab-two` | - | - | `OPEN`, launch cap | Takes the agent |
 
-With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` at its quota band, cap 6
-with no five hour reading, whatever the launch cap.
+With the same hive reading at 89% of the week used, `lab-one` has 11% left and stays `OPEN` with no
+per account session cap, whatever its five hour window reads.
 
 Checks:
 
@@ -1679,7 +1679,7 @@ agentihooks hive show <hive-id>
 |---|---|---|
 | A task waits with `no Claude account has room after hive sessions` | Each account in the reason with `sessions of 0` | The account is closed: draining, rejected, or reserved for the primary login or a live master. Wait for its window to reset, or add another account to the controller Secret and to a hive. |
 | A hive agent starts on an account that `balance` shows at 3% of its week | Whether the controller runs a release that carries the draining rule, and whether the hive is `live` in `agentihooks hive list` | Roll the controller onto the current release. A reading from a hive that is not live is ignored, so restore its heartbeat. |
-| An account with quota left stays closed | Its five hour left for Claude, and the reading's age | A Claude account at or under 5% of its five hour window is closed until that window resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
+| An account with quota left stays closed | Its week left for Claude and Codex alike, and the reading's age | A Claude or Codex account at or under 10% of its week is closed until the week resets. A stale reading counts as unobserved and keeps the launch cap rather than closing the row. |
 
 The regression test `test_a_closed_account_a_hive_advertises_gets_no_placement` plants a hive reading with a 97% week
 and no five hour window and checks that the row is `CLOSED` with cap 0, that launch keeps only the open account and
@@ -2392,7 +2392,9 @@ mark raises and the ledger cannot take the release either, the admission is kept
 by one.
 
 Until 24 December a claim made about 150 requests one after another, 40 before its first write, so a store that took
-50 ms for one made the claim late by itself.
+50 ms for one made the claim late by itself. Until 25 December the account check inside `full` still made 42 more, on a
+thread of its own that the `in a row` figure does not count: 4.3 seconds on the live store against 1.4 with the 11 it
+makes now (`admission_keys.accounts`).
 
 #### Checking admission reads on a live swarm
 
@@ -2436,15 +2438,6 @@ may publish (`scripts/hub/free_hub.py`). The `late:` line counts the wait from t
 older than 15 seconds or nobody at that subject, the first hub answers the claim itself. Hubs settle this every five
 seconds; a `hub: the free hub is not known` line means that failed. Before, claims went to either hub at random: on 25
 December the one with the loops was late 13 of 13 times, the other 1 of 7.
-
-The machine counts too: that day hubs without loops were late 1 of 8 times on the calm machine and 4 of 14 on the busy
-one. So the loops run on the busier machine (`scripts/hub/loop_home.py`). Every five seconds a hub reads how much of the
-last five minutes a task of its machine waited for a processor (`/proc/pressure/cpu`). The record `loops` in
-`hub-leases` names one hub and its figure; a hub whose machine is busier by 0.15 or more takes it over. The other hub
-then leaves each loop between two rounds, with a `lease left by <pod> to <pod>` line, and does not ask for its lease for
-15 seconds. It is only a preference: once the record is 15 seconds old, or the loop was not taken, the hub asks for
-the lease as always, and leaves a loop again only after ten minutes. Two machines alike, or a figure that cannot be
-read, move nothing. A `hub: the loads of the machines are not compared` line means the comparison failed.
 
 An admission reads the hub pod's own copies of the ledgers. Every pod fills them before it answers claims and reads
 them again every 30 seconds (`Admission.copy`), because only one pod runs the reactors that read the ledgers on their
@@ -6180,16 +6173,16 @@ With `enabled: true` and at least one worker hive, the chart adds:
 
 | Piece | What it does |
 |---|---|
-| PreSync Job `<fullname>-rollout-acquire` | Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
-| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`; a value outside 0 to 1200 fails the render with `workers.rollout.startProbeSeconds must be between 0 and 1200`, so the Job's 5500 seconds hold its retries): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Before any of those reads, the release writes a sticky `checking` mark on `agentihooks.io/release-failed`, each of its writes retrying itself alone on a Conflict. Once the hive passes, the Job frees the Lease, records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off, and clears the mark. A turn that replaced no worker pod leaves the earlier time in place; an outcome write that exhausts its own retries raises the original failure and leaves the Lease held and still marked `checking`, never the rewritten outcome. Any other failure before the Lease frees rewrites the mark instead of clearing it, so the lease keeps `agentihooks.io/release-failed` and stays held. A pod replaced, restarted or no longer started at a later reading of the start probe rewrites it `start-probe`, and a release that finds either that or `checking` already on the Lease raises at once with no read and no write, so only `clear` frees it; the Job's own retries included. A not serving failure, a first reading of the start probe with a pod not started or no current pod, or a refused API read rewrites it `1`, and a later retry that finds the hive serving and passes the probe still frees the Lease. |
+| Sync Job `<fullname>-rollout-acquire` | Runs in sync wave -1, before every worker and every object with no wave. Takes the Lease `<namespace>/<leaseName>` for the owner `<release namespace>/<release name>`. A Lease held by another owner and not expired is waited on, checked every 5 seconds, for up to 5400 seconds; the Job then fails with `another hive rollout owns the lease; no workload was changed` and the sync changes nothing. The Job sets the renew time once and nothing renews it, so a held Lease expires 3600 seconds after it was taken. |
+| PostSync Job `<fullname>-rollout-release` | Frees the Lease only when every worker hive Deployment of the release is serving: replicas above 0, the current generation observed, and updated, ready and available replicas all equal to replicas. Otherwise it fails with `replacement hive is not serving; rollout ownership retained` and retries, up to 3 times. When it still fails, the sync fails. A serving hive then holds the start probe for `workers.rollout.startProbeSeconds` (default 120, passed as `--start-probe-seconds`; a value outside 0 to 1200 fails the render with `workers.rollout.startProbeSeconds must be between 0 and 1200`, so the Job's 5500 seconds hold its retries): every 5 seconds and once more at the end, every pod of each worker's current ReplicaSet must be a live pod in phase `Running`, Ready (which needs a heartbeat in the last 60 seconds), with every container ready, the same pods as at the start and no container restarted. A current ReplicaSet with no pod, or any pod that fails, fails the Job with `replacement hive failed its start probe; rollout ownership retained`. Pods of older ReplicaSets are not read. `0` skips the start probe. Before any of those reads, the release writes a sticky `checking` mark on `agentihooks.io/release-failed`, each of its writes retrying itself alone on a Conflict. Once the hive passes, the Job frees the Lease, records the time on its `agentihooks.io/healthy-at` annotation, which starts the next hive's cool off, and clears the mark. A turn that replaced no worker pod leaves the earlier time in place; an outcome write that exhausts its own retries raises the original failure and leaves the Lease held and still marked `checking`, never the rewritten outcome. Any other failure before the Lease frees rewrites the mark instead of clearing it, so the lease keeps `agentihooks.io/release-failed` and stays held. A pod replaced, restarted or no longer started at a later reading of the start probe rewrites it `start-probe`, and a release that finds that on the Lease raises at once with no read and no write, so only `clear` frees it; the Job's own retries included. A `checking` left by a release that died or lost its rights is healed by the next release of the same hive: when no other pod of its own Job, read by `POD_NAME`, is still alive, it checks the hive again and records the result. Beside a living one it fails with `the earlier release outcome was never recorded; rollout ownership retained` and writes nothing. A not serving failure, a first reading of the start probe with a pod not started or no current pod, or a refused API read rewrites it `1`, and a later retry that finds the hive serving and passes the probe still frees the Lease. |
 | SyncFail Job `<fullname>-rollout-abandon` | Frees a Lease owned by this release after a failure before PostSync health confirmation. A failed PostSync release marks the Lease and retains ownership; abandon preserves that marker and owner until manual recovery. When the acquire Job found the hive serving and a worker Deployment no longer serves, for example because its new image never becomes healthy, abandon writes the marker `1` and keeps the Lease, so later hives halt; a later sync of the same hive that serves frees it. |
 | Readiness probe | `python3 -m scripts.hive.rollout ready` every 5 seconds: ready while the marker `HIVE_READY_FILE` (`/tmp/hive-ready`) was touched in the last 60 seconds. The start script removes the marker, and `hive run` touches it after each successful heartbeat, so a pod is ready from its first beat and turns unready after 60 seconds without one. |
 | Bounded drain | The preStop drain waits `workers.rollout.drainSeconds` instead of `workers.drainSeconds`, and the grace period is that value plus 30 seconds. A value outside 0 to 1500 fails the render with `workers.rollout.drainSeconds must be between 0 and 1500`. |
 | Sync waves | Each worker hive Deployment of the release gets its own sync wave: wave 1 for the first worker hive, then one wave per further `workers.hives` entry, so ArgoCD rolls them in order inside one sync. |
-| RBAC | A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role in the hive namespace that may get and update the release's worker hive Deployments, and list and update every ReplicaSet and get and list every pod in that namespace, because ReplicaSet names are generated. |
+| RBAC | Ordinary objects in sync waves -3 and -2, never Argo CD hooks: a hook object is deleted at the start of every sync attempt and made again only in a later pass, which left the Jobs without their account. A ServiceAccount `<fullname>-rollout`, a Role in the Lease namespace that may create Leases and get and update the named one, and a Role in the hive namespace that may get and update the release's worker hive Deployments, and list and update every ReplicaSet and get and list every pod in that namespace, because ReplicaSet names are generated. |
 | `release` stamp | Written to the pod annotation `agentihooks.io/release`; changing it changes the pod template and rolls the hives through the Lease. When it is empty, a chart whose `appVersion` is a release version stamps that `appVersion` on each worker hive whose `workers.image.tag` is `release`, so every release chart rolls those hives once. |
 
-A worker that already runs the stamped release keeps its pod. A release chart passes its `appVersion` to the PreSync
+A worker that already runs the stamped release keeps its pod. A release chart passes its `appVersion` to the
 acquire Job as `--release`, unless `workers.rollout.release` names another stamp. Once that Job holds the Lease, it compares each worker hive's pods with its own image
 digest. The Job runs the worker image at that `appVersion` tag, so an equal digest stands in for the release the worker
 reports. When every pod is a ready pod of the Deployment's
@@ -6253,7 +6246,7 @@ The dev hive image reports the next patch as a development version, such as `2.1
 the hub itself runs a newer release than that.
 
 A hive whose Application syncs inside an Argo CD sync window mirrors that window in `workers.rollout.syncWindow`.
-Without `overrun`, a sync the window closes on stops where it is, so a PreSync acquire that took the Lease just before
+Without `overrun`, a sync the window closes on stops where it is, so an acquire that took the Lease just before
 the window closed would hold it with no PostSync to free it; on 12 December that stranded the Lease for an hour and
 halted the other hive. The chart therefore computes the rollout budget, `drainSeconds` plus the 600 second worker
 progress deadline plus `startProbeSeconds` plus 300 seconds, and passes the window and budget to the acquire Job as `--sync-window-schedule`,
@@ -6288,7 +6281,7 @@ release is younger than the cool off in
 no Lease.
 
 Hives in separate releases roll in turn when they share one `namespace` and `leaseName`: the second release's
-PreSync waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
+acquire waits until the first release's PostSync finds its hive serving and frees the Lease. The hive drained during
 its turn sends each agent one inbox order to hand off, so successors start on its other pod or on the hives that are
 still serving.
 
@@ -6353,7 +6346,7 @@ turn.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| A sync fails at PreSync with `another hive rollout owns the lease; no workload was changed` | Another release held the Lease for the whole 5400 second wait. | Read the holder with the `kubectl get lease` command above and fix that release's roll; the next sync retries. |
+| A sync fails with `another hive rollout owns the lease; no workload was changed` | Another release held the Lease for the whole 5400 second wait. | Read the holder with the `kubectl get lease` command above and fix that release's roll; the next sync retries. |
 | A hive's `rollout-release` Job fails with `replacement hive is not serving; rollout ownership retained` and its sync fails | A worker Deployment has not observed its current generation with every replica updated, ready and available. A stale heartbeat or Redis failure can cause this. The failed release marker retains the Lease owner through abandon, halting later hives. | Read the worker log and Deployment status, fix the cause, then retry release for that owner once every worker serves. Manual clear is for investigated stuck ownership. |
 | A hive's `rollout-release` Job fails with `replacement hive failed its start probe; rollout ownership retained` | A pod of the new worker went unready, stopped running, was replaced or restarted a container during the start probe, or the current ReplicaSet has no pod. The Lease stays held and marked release-failed. When the first reading failed, the mark is `1`, and one of the Job's retries or a later sync of the same hive that passes the probe frees the Lease. When a later reading failed, the mark is `start-probe`, and the retries and any later sync of the same hive keep it so. While the Lease stays held, every later hive's acquire halts and the master gets its alert. | Read the worker pod's log and events and fix the release by pull request. Once the hive is confirmed unhealthy and fixed, free the Lease from a shell with cluster access with `python -m scripts.hive.rollout clear --namespace <lease namespace> --name <lease name> --owner <holder>`; it refuses unless that owner still holds the Lease and it is expired or release-failed. |
 | The render fails with `workers.rollout.drainSeconds must be between 0 and 1500` | The value is negative or above 1500. | Set a value from 0 to 1500. |
@@ -6573,7 +6566,7 @@ curl -X PATCH http://127.0.0.1:8765/api/v1/hives/pod-a \
 |---|---|---|
 | A launch waits with "no hive for `<role>` lists the repo `<repo>`" | `agentihooks hive show <id>`, the `repos` list | Clone the repo under `HIVE_REPO_ROOT` with an `origin` remote matching the swarm's repo name, or point `HIVE_REPO_ROOT` at the clones. |
 | A launch waits with "no live hive takes" a role | `agentihooks hive list`: `stale` hives, roles | Restart `agentihooks hive run` (`agentihooks hive install` keeps it running), or add the role with `agentihooks hive set`. |
-| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its five hour window to recover. |
+| A master launch on a hive reports "account reservation is full" | `agentihooks hive show <id>`: the slot's `cap` for the account | For zero capacity, check quota freshness, account access, quota left and the ceiling under [automatic quota refresh](#automatic-quota-refresh). Otherwise end a session on that account or wait for its week to recover. |
 
 ## Related pages
 

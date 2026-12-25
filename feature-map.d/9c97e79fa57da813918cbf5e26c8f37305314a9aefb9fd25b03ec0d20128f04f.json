@@ -1,0 +1,10 @@
+{
+  "id": "swarm-findings-one-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The health findings a run changed are saved in one store request however many they are, and a run that changed none writes nothing.",
+  "seam": "scripts.swarm.health.verdicts.VerdictStore.visible",
+  "tests": [
+    "tests/swarm/test_status_member_reads.py::test_changed_findings_are_saved_in_one_store_request"
+  ]
+}

@@ -3,8 +3,9 @@
 import json
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -47,6 +48,7 @@ from scripts.swarm import (
     tick_master,
     timing,
 )
+from scripts.swarm.agent_reads import LISTINGS, one_listing
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.health import (
     activity,
@@ -102,10 +104,29 @@ def task_counts(tasks):
     return {s: sum(1 for t in tasks if t.get("state") == s) for s in ("open", "claimed", "blocked", "pr", "done")}
 
 
+@contextmanager
+def one_run() -> Iterator[None]:
+    """One run of the status command: the hive members, each swarm's agents, launches and launch check reports and the
+    live masters are read once, and the findings read beside each other."""
+    from scripts.hive import scope
+    from scripts.routing import master_account
+
+    with scope.one_pass(), one_listing(), master_account.one_reading():
+        yield
+
+
 def at_once(*reads: Callable[[], Any]) -> list[Any]:
     """Each read's answer in the order given, with every read running at the same time."""
     with ThreadPoolExecutor(len(reads)) as pool:
         return [answer.result() for answer in [pool.submit(copy_context().run, read) for read in reads]]
+
+
+def with_view(store: Any, slug: str, read: Callable[[str], dict[str, Any]]) -> tuple[dict[str, Any], Any]:
+    """The ledger of ``slug`` as ``read`` gives it and the view of the pull requests it names."""
+    from scripts.swarm import ledger_events
+
+    doc = read(slug)
+    return doc, ledger_events.tick_view(InboxStore(store.redis), store, slug, doc)
 
 
 def section_lines(name: str, read: Callable[[], list[str]]) -> list[str]:
@@ -190,36 +211,38 @@ def gather_findings(
     green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
     hives = registry.hives(store.redis)
-    detected = (
-        live_binding.findings(store, slug)
-        + retire_watch.findings(store, slug)
-        + stall_watch.findings(store, slug)
-        + drain_watch.findings(store, slug, limits, now_ms())
-        + launch_check.findings(store, slug)
-        + spawn_stall.findings(store, slug)
-        + harness_pin.findings(store, slug, now_ms())
-        + step_starvation.findings(store, slug, now_ms())
-        + night_watch.findings(store, slug)
-        + master_critical.findings(store, slug, now_ms())
-        + timing.call(merge_stall.findings, store, slug, config.repo, now_ms())
-        + prompt_backlog.findings(store, slug)
-        + urgent_hold.findings(store, slug)
-        + focus_unclaimed.findings(store, slug)
-        + order_waiting.findings(store, slug)
-        + ordering_dependencies.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
-        + placement_waits.findings(store, slug, now_ms())
-        + master_hive_findings.findings(store, slug, config, now_ms())
-        + standing.findings(store.redis, slug, now_ms())
-        + early_ends.findings(store, slug)  # pyright: ignore[reportUnknownArgumentType]
-        + hive_writes.findings(store.redis, hives)
-        + quiet_hives.findings(store.redis, now_ms(), hives)
-        + missing_pods.findings(hives, now_ms())
-        + missing_ledger.findings(store, now_ms())
-        + slow_links.findings(hives, now_ms())
-        + restore_wait.findings(store, slug, now_ms())
-        + fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms())
-        + operator_grace.findings(store, slug, now_ms())
-    )
+    detectors: list[Callable[[], list[health.Finding]]] = [
+        lambda: live_binding.findings(store, slug),
+        lambda: retire_watch.findings(store, slug),
+        lambda: stall_watch.findings(store, slug),
+        lambda: drain_watch.findings(store, slug, limits, now_ms()),
+        lambda: launch_check.findings(store, slug),
+        lambda: spawn_stall.findings(store, slug),
+        lambda: harness_pin.findings(store, slug, now_ms()),
+        lambda: step_starvation.findings(store, slug, now_ms()),
+        lambda: night_watch.findings(store, slug),
+        lambda: master_critical.findings(store, slug, now_ms()),
+        lambda: timing.call(merge_stall.findings, store, slug, config.repo, now_ms()),
+        lambda: prompt_backlog.findings(store, slug),
+        lambda: urgent_hold.findings(store, slug),
+        lambda: focus_unclaimed.findings(store, slug),
+        lambda: order_waiting.findings(store, slug),
+        lambda: ordering_dependencies.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
+        lambda: placement_waits.findings(store, slug, now_ms()),
+        lambda: master_hive_findings.findings(store, slug, config, now_ms()),
+        lambda: standing.findings(store.redis, slug, now_ms()),
+        lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
+        lambda: hive_writes.findings(store.redis, hives),
+        lambda: quiet_hives.findings(store.redis, now_ms(), hives),
+        lambda: missing_pods.findings(hives, now_ms()),
+        lambda: missing_ledger.findings(store, now_ms()),
+        lambda: slow_links.findings(hives, now_ms()),
+        lambda: restore_wait.findings(store, slug, now_ms()),
+        lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
+        lambda: operator_grace.findings(store, slug, now_ms()),
+    ]
+    answers = at_once(*detectors) if LISTINGS.get() is not None else [detector() for detector in detectors]
+    detected = [finding for found in answers for finding in found]
     snapshot = health_compute.Snapshot(ledger, rows, counted, limits, waiting, green, talk, detected)
     return Gathered(health_compute.compact(snapshot), agents)
 

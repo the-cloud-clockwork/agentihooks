@@ -445,5 +445,15 @@ def test_the_unreadable_section_rule_is_mirrored() -> None:
     assert f"**{rule['name']}.** {rule['body']}" in record
 
 
+@pytest.mark.feature("ledger-control-says-state-once")
+def test_the_rule_against_a_word_that_repeats_a_control_stands_in_both_records() -> None:
+    record = (ROOT / "DESIGN.md").read_text()
+    donts = json.loads((ROOT / ".impeccable/design.json").read_text())["narrative"]["donts"]
+    rule = next(dont for dont in donts if "repeats the state" in dont)
+    assert rule.startswith("Don't write a word beside a control")
+    assert f"- **Don't**{rule.removeprefix("Don't")}" in record
+    assert "`not running`" not in record
+
+
 if __name__ == "__main__":
     unittest.main()

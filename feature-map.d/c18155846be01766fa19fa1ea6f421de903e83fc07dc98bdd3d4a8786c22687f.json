@@ -2,7 +2,7 @@
   "id": "intent-check-scope-ruling",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-ruling-clears-intent-verdict",
-  "behaviour": "A scope ruling on a task, from its master, the master's slave or the operator, has a failed plan judged again with the ruling at the next plan trace, so a scope finding the ruling settles no longer refuses done. A fail about missing work stands while the plan and its kept pieces stay the same, a fail about a weakened gate stands until the plan changes, an engineer's own comment clears nothing, and the fail stays when the classifier does not answer.",
+  "behaviour": "A scope ruling on a task, from its master, the master's slave or the operator, has a failed plan judged again with the ruling at the next plan trace, so a scope finding the ruling settles no longer refuses done. A fail about missing work stands while the plan and its kept pieces stay the same, a fail about a weakened gate stands until the plan changes or a coverage ruling lifts it, an engineer's own comment clears nothing, and the fail stays when the classifier does not answer.",
   "seam": "scripts.gates.intent.plan_check and scripts.gates.intent.IntentGate.decide",
   "tests": [
     "tests/gates/test_intent_plan.py::test_a_scope_ruling_clears_the_scope_finding_that_refused_done",

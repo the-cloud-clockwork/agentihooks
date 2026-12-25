@@ -3,6 +3,7 @@ other hives; a hive that stopped beating has no report."""
 
 import json
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.hive import parts, pod_identity, registry
@@ -11,7 +12,7 @@ from scripts.swarm import agent_reads
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
-    from scripts.swarm.store import AgentRecord
+    from scripts.swarm.store import AgentRecord, RedisStore
 
 LOST_MS = 10 * 60_000
 STARTUP_MS = 6 * 60_000
@@ -67,6 +68,15 @@ def census(
         kind = agent.harness or HARNESS_UNKNOWN
         counts[kind] = counts.get(kind, 0) + 1
     return counted
+
+
+def sessions_on(store: "RedisStore", hive: str, reading: Mapping[str, Any] | None) -> int:
+    agents = [
+        agent if agent.hive or agent.runtime_target else replace(agent, hive=hive)
+        for slug in store.slugs()
+        for agent in store.agents(slug)
+    ]
+    return sum(census({hive: reading}, agents)[hive].values())
 
 
 def pane_key(agent: "AgentRecord") -> str:

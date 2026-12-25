@@ -53,14 +53,18 @@ def test_an_item_that_leaves_the_inbox_and_returns_is_not_pushed_again(channel_b
     assert session.shown == [item.id]
 
 
-def test_a_burst_waits_pending_while_the_session_holds_ten_unconfirmed_pushes(channel_backend):
+@pytest.mark.feature("inbox-backlog-one-list")
+def test_a_burst_waits_pending_while_the_session_holds_ten_unconfirmed_pushes(channel_backend, monkeypatch):
     _, inbox = channel_backend
     session, pushed = Session(), channel.Pushed()
-    items = [inbox.send("alice", "bob", f"burst {n}") for n in range(25)]
-    _pass(inbox, session, pushed)
-    assert session.shown == [item.id for item in items[:5]]
-    for _ in range(4):
-        _pass(inbox, session, pushed)
+    at = [now_ms()]
+    monkeypatch.setattr(channel, "now_ms", lambda: at[0])
+    items = []
+    for _ in range(3):
+        items += [inbox.send("alice", "bob", f"burst {len(items) + n}") for n in range(5)]
+        for _ in range(2):
+            _pass(inbox, session, pushed)
+        at[0] += channel.MINUTE_MS
     assert session.shown == [item.id for item in items[:10]]
     assert {inbox.get(item.id).state for item in items[10:]} == {"pending"}
     inbox.confirm(items[0].id, "bob")

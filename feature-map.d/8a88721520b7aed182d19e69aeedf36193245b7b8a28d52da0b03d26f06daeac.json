@@ -1,0 +1,10 @@
+{
+  "id": "ledger-page-parts-warm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "A started page server reads the page parts of the ledgers written last before anyone opens a page, and again every minute, from the ledger database only and with no request to the message store; a ledger it cannot read is named in the log and leaves the others read.",
+  "seam": "scripts.swarm_ledger.ledger_server.keep_parts and serve",
+  "tests": [
+    "tests/swarm_ledger/test_kept_parts.py::test_a_started_server_reads_the_parts_before_the_first_visit_without_the_message_store"
+  ]
+}

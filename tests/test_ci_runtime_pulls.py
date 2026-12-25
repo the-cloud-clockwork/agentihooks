@@ -614,20 +614,50 @@ printf '%s\\n' "$*" >> "$PULL_LOG"
     assert (waits.read_text().splitlines() if waits.exists() else []) == ["10"] * min(failures, 2)
 
 
+@pytest.mark.feature("kind-cluster-second-start")
 def test_kind_smoke_creates_the_cluster_from_the_retried_node_pull():
     text = (ROOT / "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh").read_text()
     creates = [line for line in text.splitlines() if "kind create cluster" in line]
     pull = 'node="$(bash "$chart/ci/pull-kind-node.sh")"'
-    assert creates == [f'{{ {pull} && kind create cluster --name "$cluster" --image "$node"; }} &']
+    assert creates == []
+    create = 'bash "$chart/ci/create-kind-cluster.sh" "$cluster" "$node"'
+    assert f"{{ {pull} && {create}; }} &" in text.splitlines()
 
 
 def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
     lines = (ROOT / "deploy/helm/agentihooks-swarm/ci/kind-published.sh").read_text().splitlines()
     pull = lines.index('node="$(bash "$(dirname "$0")/pull-kind-node.sh")"')
-    create = lines.index('kind create cluster --name "$cluster" --image "$node" &')
+    create = lines.index('bash "$(dirname "$0")/create-kind-cluster.sh" "$cluster" "$node" &')
     wait = lines.index('until docker pull -q "$image"; do')
     assert pull < create < wait
-    assert [line for line in lines if "kind create cluster" in line] == [lines[create]]
+    assert not [line for line in lines if "kind create cluster" in line]
+
+
+@pytest.mark.feature("kind-cluster-second-start")
+@pytest.mark.parametrize("failures", [0, 1, 2])
+def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(tmp_path, failures):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "kind").write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$KIND_LOG"
+if [[ $1 == create ]]; then (( $(grep -c '^create' "$KIND_LOG") > FAILURES )); fi
+"""
+    )
+    (tools / "kind").chmod(0o755)
+    log = tmp_path / "kind.log"
+    result = subprocess.run(
+        ["bash", str(ROOT / "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh"), "proof", "node@sha256:one"],
+        env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "KIND_LOG": str(log), "FAILURES": str(failures)},
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    create, delete = "create cluster --name proof --image node@sha256:one", "delete cluster --name proof"
+    assert result.returncode == (1 if failures == 2 else 0), result.stderr
+    assert log.read_text().splitlines() == ([create] if failures == 0 else [create, delete, create])
+    assert result.stderr.count("did not start") == (1 if failures else 0)
 
 
 def test_startup_stages_creates_the_cluster_from_the_retried_node_pull():

@@ -19,6 +19,7 @@ from scripts.hive import (
     placement_waits,
     pod_identity,
     registry,
+    reports,
     starts,
 )
 from scripts.hive import config as hive_config
@@ -27,7 +28,7 @@ from scripts.hive.orders import STALE_EPOCH, Ack, CommandOrder, Orders, Start
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice
+from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness
 from scripts.swarm.store import ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -136,15 +137,27 @@ def loaded_hives(
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
         hive["unread"] = hive["cap"] is None and reading is None
-        found = admission.capped(admission.room(reading, pending=held), used, hive["max_agents"])
-        hive["room"] = found.room
-        hive["refusal"] = admission.refusal(found)
-        hive["limit"] = f"{found.reason}: {found.detail}"
-        if hive["prefer"]:
-            ranked = admission.capped(admission.room(reading, pending=held, first=True), used, hive["max_agents"])
-            hive[placement.FIRST_ROOM] = ranked.room
-            hive[placement.FIRST_REFUSAL] = admission.refusal(ranked)
+        hive.update(_rooms(reading, held, used, hive))
+        if hive["id"] == readiness.ROOT:
+            counted = reports.sessions_on(store, hive["id"], reading)
+            hive[placement.SEAT_ROOMS] = _rooms(reading, held, used, {**hive, "max_agents": None})
+            hive["agents"] = max(hive["agents"], counted)
+            hive.update(_rooms(reading, held, max(used, counted), hive))
     return hives
+
+
+def _rooms(reading: dict[str, Any] | None, held: int, used: int, hive: dict[str, Any]) -> dict[str, Any]:
+    def fit(first: bool) -> admission.Room:
+        found = admission.room(reading, pending=held, first=first)
+        return found if hive["max_agents"] is None else admission.capped(found, used, hive["max_agents"])
+
+    found = fit(False)
+    rooms = {"room": found.room, "refusal": admission.refusal(found), "limit": f"{found.reason}: {found.detail}"}
+    if hive["prefer"]:
+        ranked = fit(True)
+        rooms[placement.FIRST_ROOM] = ranked.room
+        rooms[placement.FIRST_REFUSAL] = admission.refusal(ranked)
+    return rooms
 
 
 def live_hives(store: RedisStore, reservations: Callable[[Any, str], int] = admission.pending) -> list[dict[str, Any]]:
@@ -220,7 +233,7 @@ def _master_harness(config: SwarmConfig) -> str:
 def _master_closed(row: capacity.Account) -> bool:
     """Whether ``row`` refuses a master: at the master floor, or closed for a reason the worker drain floor does not
     explain."""
-    drained = approved.draining(row.harness, row.five_left, row.week_left)
+    drained = approved.draining(row.week_left)
     return row.state == CLOSED and (_master_floor(row) is not None or not drained)
 
 
@@ -460,6 +473,8 @@ class HiveLaunch:
         one, and a slave pinned to a listed hive only on that one, because its master runs there. A front door moved
         off a claude ai login passes a listed hive that offers none while another listed hive offers one."""
         hives, listed = self.hives(), config.master_hives
+        if lane in (placement.MASTER, SLAVE):
+            hives = [{**hive, **hive.get(placement.SEAT_ROOMS, {})} for hive in hives]
         if lane == SLAVE and task.get("hive") in listed:
             listed = [task["hive"]]
         elif task.get(placement.LOGIN_ONLY) and _master_harness(config) == CLAUDE:
@@ -523,7 +538,7 @@ class HiveLaunch:
         hives = _by_mode(config, hives, role, now)
         if lane != placement.MASTER:
             for index, hive in enumerate(hives):
-                if hive["id"] == hive_id():
+                if hive["id"] == hive_id() and not local_slots.uncapped(hive["id"], lane):
                     bound = local_slots.maximum(self.store, self.slug, hive["max_agents"])
                     taken = local_slots.held(self.store, hive["id"], self.slug, task["id"])
                     hives[index] = _local_capped(hive, taken, bound)
@@ -905,7 +920,8 @@ class HiveLaunch:
         limit = admission.room(reading, first=selected.first).room
         if local:
             running = local_slots.running(self.store, self.slug, request.task["id"])
-            bound = local_slots.maximum(self.store, self.slug, running + limit)
+            bound = local_slots.maximum(self.store, self.slug, running + limit, request.lane)
+            bound = local_slots.workstation_bound(self.store, selected.hive, request.lane, bound, running, reading)
             taken = local_slots.claim(self.store, selected.hive, self.slug, request.task["id"], request.name, bound)
             if taken >= bound:
                 refused = f"no hive has room{placement.LOCAL_FULL}{taken} of its {bound} agents"

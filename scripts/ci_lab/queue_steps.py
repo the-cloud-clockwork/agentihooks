@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 __all__ = [
     "BAND",
     "FRONT",
+    "GATE",
     "LAG",
+    "LEAD",
     "QUEUE",
     "RANKS",
     "Change",
@@ -41,6 +43,8 @@ RANKS = len(CLASSES)
 BAND = 2**40
 LAG = BAND // 2
 FRONT = BAND // 4
+GATE = 3 * BAND // 8
+LEAD = 2**13
 QUEUE = CLASSES.index("queue")
 
 
@@ -96,9 +100,10 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         ended = held.get("outcome")
         if ended not in UNSTORED or (ended == UNSERVED and held.get("retired") == "1"):
             placed, before = redis.zscore(pending, job), int(held.get("rank", RANKS))
-            if placed is not None and rank < before:
+            had = int(held.get("lag", 0))
+            if placed is not None and (rank < before or (rank == before and lag < min(had, 0))):
                 redis.hset(key, "rank", rank)
-                counter = int(placed) - int(held.get("lag", 0))
+                counter = int(placed) - had
                 redis.zadd(pending, {job: _score(counter, rank) - _score(0, before) + lag})
                 if lag:
                     redis.hset(key, "lag", lag)
