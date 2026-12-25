@@ -230,3 +230,27 @@ def test_a_throwaway_server_that_ends_at_once_fails_the_check(
     _ended(capsys, "run")
     monkeypatch.setattr(bus_backup.shutil, "which", lambda _: "/bin/false")
     assert _failed(capsys, "check") == "FAILED: the throwaway server did not start"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_an_unforeseen_error_still_ends_with_the_failed_line(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bus_backup.backup_jetstream, "drill", lambda *_: {}[PAYLOAD])
+    assert _failed(capsys, "run") == "FAILED: KeyError"
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_throwaway_server_that_ignores_the_stop_is_killed(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _ended(capsys, "run")
+    stubborn, pid = tmp_path / "nats-server", tmp_path / "pid"
+    stubborn.write_text(f"#!/bin/sh\ntrap '' TERM\necho $$ > {pid}\nexec sleep 60\n")
+    stubborn.chmod(0o755)
+    monkeypatch.setattr(bus_backup.shutil, "which", lambda _: str(stubborn))
+    monkeypatch.setattr(bus_backup, "START_S", 1.0)
+    monkeypatch.setattr(bus_backup, "STOP_S", 0.2)
+    assert _failed(capsys, "check") == "FAILED: the throwaway server did not start"
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)

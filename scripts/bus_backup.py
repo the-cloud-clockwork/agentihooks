@@ -10,14 +10,12 @@ import shutil
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from botocore.exceptions import BotoCoreError, ClientError  # pyright: ignore[reportMissingTypeStubs]
-from nats.errors import Error as NatsError
 from nats.js.errors import APIError
 
 from hooks.memory import archive
@@ -116,7 +114,7 @@ def _url(ports: Path, process: subprocess.Popen[bytes]) -> str:
 
 
 @contextmanager
-def _throwaway() -> Iterator[str]:
+def _throwaway() -> Generator[str]:
     program = _program()
     with tempfile.TemporaryDirectory(prefix="bus-backup-", ignore_cleanup_errors=True) as held:
         folder = Path(held)
@@ -129,7 +127,11 @@ def _throwaway() -> Iterator[str]:
             yield _url(folder / f"{Path(program).name}_{process.pid}.ports", process)
         finally:
             process.terminate()
-            process.wait(STOP_S)
+            try:
+                process.wait(STOP_S)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 def _restored(copy: _Copy, set_id: str) -> str:
@@ -185,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
     except (Failed, backup.Refused, archive.EvidenceIntegrityError, APIError) as error:
         print(f"FAILED: {error}")
         return 1
-    except (NatsError, BotoCoreError, ClientError, OSError, ValueError, subprocess.TimeoutExpired) as error:
+    except Exception as error:
         print(f"FAILED: {type(error).__name__}")
         return 1
     return 0

@@ -220,6 +220,9 @@ async def _named(js: JetStreamContext, store: Store, name: str) -> dict[str, Any
     except NotFoundError:
         raise Refused(f"there is no stream {name}") from None
     records = await _whole(js, info)
+    after = await js.stream_info(name)
+    if after.created != info.created or after.state.last_seq < info.state.last_seq:
+        raise Refused(f"{name} went back while it was copied")
     summary = _Summary(name.startswith(BUCKET))
     for record in records:
         summary.add(record)

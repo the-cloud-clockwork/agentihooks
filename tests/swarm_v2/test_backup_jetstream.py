@@ -395,6 +395,26 @@ def test_a_stream_written_faster_than_it_is_read_is_refused(
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
+def test_a_stream_made_anew_during_the_copy_is_refused(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read = JetStreamContext.get_msg
+    calls = 0
+
+    async def remaking(js: JetStreamContext, stream: str, **request: Any) -> api.RawStreamMsg:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await js.delete_stream(EVENTS)
+            await js.add_stream(name=EVENTS, subjects=["drill.>"])
+        return await read(js, stream, **request)
+
+    monkeypatch.setattr(JetStreamContext, "get_msg", remaking)
+    with pytest.raises(backup.Refused, match=f"{EVENTS} went back while it was copied"):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
 def test_a_session_answers_on_the_inbox_its_login_may_hear(
     store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
