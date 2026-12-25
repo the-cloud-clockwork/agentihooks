@@ -37,10 +37,21 @@ Every read checks the current session state, so a consumer that is behind still 
 - `Propagator.pack` withholds a pack that cites any session that is not retained, with one detail for every refusal.
 - `Propagator.lesson` returns only retained support and reports the lesson redacted when none remains.
 
-A pack and a lesson are stored with the owners of the sessions they were made from. Both reads need a grant that
-holds every one of those owners; any other reader gets the detail of a pack or lesson that does not exist, and so
-does every reader of one that names no session. A lesson keeps its first owners when a revocation narrows its
-support or redacts it.
+A pack and a lesson are kept per owner: the owners of the sessions they were made from are part of the key, so equal
+names of two owners are two entries and a write replaces only the entry of the same owners. A read needs a grant that
+holds every one of those owners and every project that an event of those sessions names at the time of the read, as
+the session tools ask for the session itself. Any other reader gets the detail of a pack or lesson that does not
+exist, and so does every reader of one that names no session. A lesson keeps its first owners and sessions when a
+revocation narrows its support or redacts it, since its text was made from all of them.
+
+A reader who may read several entries of one name gets `Ambiguous`, which lists the owners of those entries and of no
+other, and picks one with the `owners` argument of `pack` or `lesson`. Owners the grant does not hold get the detail
+of an entry that does not exist.
+
+Entries stored before names were kept per owner are carried over once, in one transaction, when `Propagator` opens the
+catalog. Their owners come from their sessions and they are read by the rules above. A lesson that a revocation had
+already narrowed or redacted no longer tells which sessions it was made from, so every reader gets the detail of one
+that does not exist, until it is stored again.
 
 `Propagator.exposures(domain, session_uid)` counts every surface that still holds the session. A propagation
 that deleted only the vector rows leaves the search chunk previews and the cached pack, and fails this check.
