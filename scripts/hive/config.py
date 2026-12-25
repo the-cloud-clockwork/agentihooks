@@ -80,6 +80,7 @@ HIVE_ONLY_BY_REASON = {
         "HIVE_LINKED_PROFILES",
     ),
     "a hive signs in to GitHub as the App": (
+        "GITHUB_APP_ID",
         "GITHUB_APP_INSTALLATION_ID",
         "GITHUB_APP_PRIVATE_KEY",
         "HIVE_GITHUB_AUTH_MODE",
