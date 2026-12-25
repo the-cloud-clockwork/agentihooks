@@ -89,7 +89,10 @@ def _scheduler_heads(url: str) -> list[scheduler.Head]:
     """Start the scheduler's bind mode bus, read one batch through its durable consumer, then stop it."""
     bus = factory.open_bus(BusConfig(backend="nats", url=url, provision=False))
     try:
-        return scheduler.BusInbox(bus.lab_heads.consumer(scheduler.DURABLE, scheduler.SUBJECT)).heads()
+        inbox = scheduler.BusInbox(bus.lab_heads.consumer(scheduler.DURABLE, scheduler.SUBJECT))
+        heads = inbox.heads()
+        inbox.confirm()
+        return heads
     finally:
         bus.close()
 

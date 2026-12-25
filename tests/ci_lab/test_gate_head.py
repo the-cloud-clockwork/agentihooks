@@ -134,6 +134,7 @@ def test_a_gate_event_that_comes_twice_makes_one_waiting_entry_and_one_grade(eng
     lab.tick(3000)
     assert any(line.startswith("already graded ") for line in lab.tick(4000))
     assert len(engine.runs()) == 1
+    assert engine.client.hgetall(scheduler.WAITING) == {}
     assert all(delivery.acked for delivery in consumer.deliveries)
 
 
@@ -297,6 +298,104 @@ def test_a_gate_base_git_cannot_read_is_named_and_the_pass_takes_the_other_heads
     assert f"received {head} on lane" in actions
 
 
+UNREAD = [
+    GitAuthRefused("no token"),
+    subprocess.TimeoutExpired("git fetch", 60),
+    subprocess.CalledProcessError(128, ["git", "ls-remote"]),
+]
+
+
+def failing(monkeypatch: pytest.MonkeyPatch, error: Exception, times: int) -> list[str]:
+    """Make the first reads of a gate base fail with the error and return the heads asked for."""
+    asked: list[str] = []
+    answer = scheduler.MirrorExpander.gate_base
+
+    def read(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+        asked.append(head)
+        if len(asked) <= times:
+            raise error
+        return answer(self, repo, head)
+
+    monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", read)
+    return asked
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("error", UNREAD, ids=["refused-token", "git-timeout", "git-failed"])
+def test_a_gate_whose_base_read_fails_once_stays_waiting_and_is_graded_by_the_next_try(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    engine.quiet_ms = 500
+    asked = failing(monkeypatch, error, 1)
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    lab.tick(1000)
+    assert engine.client.hlen(scheduler.WAITING) == 1
+    lab.tick(1600)
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    assert (grade.head, grade.base) == (head, promoted)
+    assert engine.client.hgetall(scheduler.WAITING) == {}
+    assert asked == [head, head]
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("error", UNREAD, ids=["refused-token", "git-timeout", "git-failed"])
+def test_a_gate_whose_base_is_never_read_is_refused_at_the_limit_with_the_reason(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    engine.quiet_ms = 500
+    asked = failing(monkeypatch, error, 1000)
+    lab, inbox = engine.start()
+    inbox.pending.append(gate(repo, head))
+    lab.tick(1000)
+    for number in range(1, scheduler.UNANSWERED_FETCHES):
+        lab.tick(1000 + 600 * number)
+        assert engine.client.hlen(scheduler.WAITING) == 1
+    actions = lab.tick(1000 + 600 * scheduler.UNANSWERED_FETCHES)
+    assert engine.client.hgetall(scheduler.WAITING) == {}
+    assert len(asked) == 1 + scheduler.UNANSWERED_FETCHES
+    [refused] = [line for line in actions if line.startswith(f"cannot expand {head}")]
+    assert f"cannot resolve the promoted base of gate head {head}: {error}" in refused
+    assert engine.runs() == []
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize(
+    ("event", "action", "step", "waiting"),
+    [
+        ("push", "pushed", "_hold", 1),
+        ("merge_group", "checks_requested", "_hold", 1),
+        ("pull_request", "closed", "_close", 0),
+    ],
+    ids=["push", "merge-group", "closed"],
+)
+def test_a_scheduler_that_ends_before_it_stores_or_closes_a_head_leaves_the_event_to_its_successor(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, event: str, action: str, step: str, waiting: int
+) -> None:
+    repo, base, _ = origin
+    _, head = released(repo)
+    engine.quiet_ms = 10_000
+    delivery = Delivery(webhooks.envelope(HeadEvent(event, f"file://{repo}", head, base, APP, action, "dev")))
+    consumer = Redelivering([delivery])
+
+    def ended(*_: object) -> str:
+        raise KeyboardInterrupt
+
+    replaced = reading(engine, consumer)
+    monkeypatch.setattr(replaced, step, ended)
+    with pytest.raises(KeyboardInterrupt):
+        replaced.tick(1000)
+    assert not delivery.acked
+    reading(engine, consumer).tick(2000)
+    assert (engine.client.hlen(scheduler.WAITING), delivery.acked) == (waiting, True)
+
+
 @pytest.mark.feature("lab-gate-head-grade")
 def test_a_plant_head_refused_its_token_holds_no_other_head_and_is_taken_in_later(
     engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
@@ -401,7 +500,8 @@ def test_each_head_takes_the_base_of_its_own_kind(
 def test_a_head_whose_base_cannot_be_read_is_named_and_grades_nothing(kind: str, error: Exception, action: str) -> None:
     actions = ["earlier"]
     asking = replace(REQUEST, plant=kind == "plant", gate=kind == "gate")
-    assert head_bases.resolved(asking, Bases(error), actions) is None
+    held = kind == "gate" and isinstance(error, subprocess.TimeoutExpired)
+    assert head_bases.resolved(asking, Bases(error), actions) == (replace(asking, base="") if held else None)
     assert actions == ["earlier", action]
 
 

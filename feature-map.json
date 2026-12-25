@@ -1510,7 +1510,9 @@
         "tests/ci_lab/test_scheduler_stale_heads.py::test_a_listing_without_the_lab_app_settings_raises_an_os_error",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_the_listing_asks_the_lab_app_for_read_access_to_pull_requests_and_refs",
         "tests/ci_lab/test_scheduler_stale_heads.py::test_the_service_scheduler_lists_wanted_heads_through_the_lab_app",
-        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_first_pass_retires_a_resolved_merge_grade_by_its_head"
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_the_first_pass_retires_a_resolved_merge_grade_by_its_head",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_a_late_repeat_of_a_close_leaves_the_head_of_the_reopened_pull_request_waiting",
+        "tests/ci_lab/test_scheduler_stale_heads.py::test_a_late_push_of_a_closed_pull_request_gets_no_new_work"
       ]
     },
     {
@@ -14204,7 +14206,8 @@
         "tests/ci_lab/test_scheduler_intake.py::test_a_short_or_empty_batch_ends_intake_without_another_fetch",
         "tests/ci_lab/test_scheduler_intake.py::test_a_full_completed_check_batch_does_not_hide_the_head_in_the_next_batch",
         "tests/ci_lab/test_scheduler_intake.py::test_intake_stops_at_its_deadline_and_the_next_call_reads_the_remaining_heads",
-        "tests/ci_lab/test_scheduler_intake.py::test_a_later_batch_failure_leaves_all_collected_heads_unacknowledged"
+        "tests/ci_lab/test_scheduler_intake.py::test_a_later_batch_failure_leaves_all_collected_heads_unacknowledged",
+        "tests/ci_lab/test_scheduler_intake.py::test_a_rerequest_the_bus_delivers_twice_is_graded_once_and_a_later_rerequest_is_graded_again"
       ]
     },
     {

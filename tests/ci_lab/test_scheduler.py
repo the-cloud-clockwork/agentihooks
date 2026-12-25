@@ -1683,6 +1683,8 @@ def test_the_bus_inbox_reads_each_head_with_its_branch_as_lane_and_acknowledges_
     consumer = Consumer([*deliveries])
     inbox = scheduler.BusInbox(consumer)
     assert inbox.heads() == [scheduler.Head(branched, "dev"), scheduler.Head(bare, HEAD_B)]
+    assert [delivery.acked for delivery in deliveries] == [False, False]
+    inbox.confirm()
     assert [delivery.acked for delivery in deliveries] == [True, True]
     assert [delivery.termed for delivery in deliveries] == [False, False]
     assert consumer.asked == [(scheduler.BATCH, scheduler.FETCH_MS)]
@@ -1713,6 +1715,7 @@ def test_the_bus_inbox_terminates_each_head_missing_a_field_with_a_logged_reason
     inbox = scheduler.BusInbox(Consumer([*deliveries]))
     with caplog.at_level(logging.WARNING, logger=scheduler.__name__):
         assert inbox.heads() == [scheduler.Head(bare, HEAD_B)]
+    inbox.confirm()
     assert [delivery.termed for delivery in deliveries] == [True, True, False]
     assert [delivery.acked for delivery in deliveries] == [False, False, True]
     assert caplog.record_tuples == [

@@ -112,7 +112,10 @@ def _restarted(run: Run) -> Run:
     return Run(run.lab, run.lab.build(0, Policy()))
 
 
-def _pull(action: str, head: str, branch: str = "feature", owner: str = OWNER, base: str = BASE) -> dict[str, Any]:
+def _pull(
+    action: str, head: str, branch: str = "feature", owner: str = OWNER, base: str = BASE, second: int | None = None
+) -> dict[str, Any]:
+    updated = {} if second is None else {"updated_at": f"2026-12-24T10:00:{second:02}Z"}
     return {
         "action": action,
         "repository": {"html_url": REPO},
@@ -121,6 +124,7 @@ def _pull(action: str, head: str, branch: str = "feature", owner: str = OWNER, b
             "head": {"sha": head, "ref": branch, "label": f"{owner}:{branch}"},
             "base": {"sha": base, "label": f"{OWNER}:dev"},
             "user": {"login": ACTOR},
+            **updated,
         },
     }
 
@@ -241,7 +245,9 @@ def test_the_bus_inbox_reads_the_lane_key_then_the_branch_then_the_head() -> Non
     bare = replace(laned, data={**laned.data, "lane": ""})
     older = replace(laned, data={name: value for name, value in laned.data.items() if name != "lane"})
     deliveries = [Delivery(item) for item in (laned, both, branched, bare, older)]
-    heads = scheduler.BusInbox(Consumer([*deliveries])).heads()
+    inbox = scheduler.BusInbox(Consumer([*deliveries]))
+    heads = inbox.heads()
+    inbox.confirm()
     assert [head.lane for head in heads] == ["feature", "feature", "pushed", HEAD_A, HEAD_A]
     assert [delivery.acked for delivery in deliveries] == [True] * 5
     assert [delivery.termed for delivery in deliveries] == [False] * 5
@@ -320,6 +326,31 @@ def test_a_closed_pull_request_drops_its_waiting_head_and_starts_no_grade(lab: C
     assert run.tick(1100) == [f"closed feature of {REPO}: dropped the waiting head {HEAD_A}"]
     assert run.lab.client.hgetall(scheduler.WAITING) == {}
     assert run.tick(2000) == []
+    assert run.grades() == []
+
+
+@pytest.mark.feature("lab-retire-stale-pull-request-heads")
+def test_a_late_repeat_of_a_close_leaves_the_head_of_the_reopened_pull_request_waiting(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=500)
+    for at, action, second in ((1000, "opened", 1), (1100, "closed", 2), (1200, "reopened", 3), (1300, "closed", 2)):
+        _deliver(run, _pull(action, HEAD_A, second=second))
+        actions = run.tick(at)
+    assert actions == [f"left out {HEAD_A} on feature: a newer event of its lane came before it"]
+    assert list(run.lab.client.hgetall(scheduler.WAITING)) == [PULL_LANE]
+
+
+@pytest.mark.feature("lab-retire-stale-pull-request-heads")
+def test_a_late_push_of_a_closed_pull_request_gets_no_new_work(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)
+    for at, action, head, second in (
+        (1000, "opened", HEAD_A, 1),
+        (1100, "closed", HEAD_B, 3),
+        (1200, "synchronize", HEAD_B, 2),
+    ):
+        _deliver(run, _pull(action, head, second=second))
+        run.tick(at)
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
+    run.tick(2000)
     assert run.grades() == []
 
 

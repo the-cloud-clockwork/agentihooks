@@ -11,6 +11,7 @@
     "tests/ci_lab/test_scheduler_release.py::test_a_head_cut_short_by_a_stop_during_its_expansion_is_started_by_the_next_scheduler_and_graded",
     "tests/ci_lab/test_scheduler_release.py::test_five_starts_in_a_row_cut_short_by_a_stop_count_up_and_the_sixth_pass_refuses_the_head",
     "tests/ci_lab/test_scheduler_release.py::test_an_expander_error_the_release_loop_does_not_name_still_removes_the_waiting_field_before_it_leaves_the_pass",
-    "tests/ci_lab/test_scheduler_release.py::test_a_cut_short_refusal_counts_toward_the_pass_s_starts_cap_so_a_later_head_waits"
+    "tests/ci_lab/test_scheduler_release.py::test_a_cut_short_refusal_counts_toward_the_pass_s_starts_cap_so_a_later_head_waits",
+    "tests/ci_lab/test_scheduler_release.py::test_a_scheduler_that_ends_while_it_stores_a_grade_leaves_the_head_to_the_next_one_which_makes_it_live"
   ]
 }
