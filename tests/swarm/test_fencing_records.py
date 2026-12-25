@@ -546,19 +546,12 @@ def test_an_unrelated_script_error_is_raised_unchanged(store: Any, monkeypatch: 
     assert "FENCE" not in str(raised.value)
 
 
-def test_the_batch_call_lists_keys_and_arguments_in_script_order(store: Any) -> None:
+def test_the_batch_keys_name_the_revision_log_lease_touched_hash_and_each_section(store: Any) -> None:
     from scripts.tick.adapters.records_redis import RedisRecords
     from scripts.tick.ports.records import FencedBatch, LeaseFence, RecordWrite
 
-    port = RedisRecords(store.redis, "p")
-    keys, args = port.batch_call(
-        "sw",
-        FencedBatch(
-            (RecordWrite("put", "grants", "g", 4, {"n": 1}), RecordWrite("delete", "claims", "t", 2)),
-            LeaseFence("home", 3, 9),
-        ),
-    )
-    assert keys == [
+    writes = (RecordWrite("put", "grants", "g", 4, {"n": 1}), RecordWrite("delete", "claims", "t", 2))
+    assert RedisRecords(store.redis, "p").batch_keys("sw", FencedBatch(writes, LeaseFence("home", 3, 9))) == [
         "p:{sw}:fence:revision",
         "p:{sw}:fence:log",
         "p:{sw}:fence:meta",
@@ -566,22 +559,7 @@ def test_the_batch_call_lists_keys_and_arguments_in_script_order(store: Any) -> 
         "p:{sw}:fence:grants",
         "p:{sw}:fence:claims",
     ]
-    assert args == [
-        json.dumps({"owner": "home", "epoch": 3, "now_ms": 9}),
-        1000,
-        "home",
-        "sw:records",
-        "g",
-        4,
-        "put",
-        '{"n":1}',
-        "t",
-        2,
-        "delete",
-        "",
-    ]
-    assert port.batch_call("sw", FencedBatch(()))[1] == ["", 1000, "", "sw:records"]
-    assert RedisRecords(store.redis, "p", touched="doc").batch_call("sw", FencedBatch(()))[0][3] == "doc"
+    assert RedisRecords(store.redis, "p", touched="doc").batch_keys("sw", FencedBatch(()))[3] == "doc"
 
 
 def test_the_whole_document_port_reads_sections_and_records(store: Any) -> None:

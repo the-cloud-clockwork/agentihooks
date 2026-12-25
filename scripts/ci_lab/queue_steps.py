@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
@@ -65,11 +65,11 @@ class Change:
         def body(redis: "Commands") -> int | str:
             return self.body(redis, keys, args)
 
-        script = Script("", (*keys, *ahead), tuple(args))
+        together = (*keys, *ahead)
         if client is not None:
-            return step(client, body, script)
+            return step(client, body, together)
         with self.turn:
-            return step(self.client, body, script)
+            return step(self.client, body, together)
 
 
 def _score(counter: int, rank: int) -> int:

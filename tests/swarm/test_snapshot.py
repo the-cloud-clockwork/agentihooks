@@ -288,12 +288,13 @@ def close_mid_export(
 def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_that_keep_each_address_whole(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every live client now answers on_records, so _dump always reads one script per group and DUMP_BATCH no longer
-    splits a group; what still holds is that an address's own keys never land split across two scripts."""
+    """Every live client now answers on_records, so _dump always reads one step per group and DUMP_BATCH no longer
+    splits a group; what still holds is that an address's own keys never land split across two steps."""
     from scripts.swarm import store as store_module
 
     calls: list[tuple[list[str], dict[str, list[str]]]] = []
-    store = RedisStore(dump_reads(calls))
+    steps: list[list[str]] = []
+    store = RedisStore(dump_reads(monkeypatch, calls, steps))
     seed(store, "sw")
     eng = next(agent.name for agent in store.agents("sw") if agent.lane == "eng")
     inbox = InboxStore(store.redis)
@@ -304,8 +305,10 @@ def test_an_export_over_more_keys_than_one_batch_reads_them_in_bounded_scripts_t
         store.redis.sadd(inbox.key(shared), *(agent.name for agent in store.agents("sw")))
     whole = store.export("sw")
     calls.clear()
+    steps.clear()
     monkeypatch.setattr(store_module, "DUMP_BATCH", 8)
     batched = store.export("sw")
+    assert sorted(steps) == sorted([*keys, *(key for key, words in sets.items() if words)] for keys, sets in calls)
     held = {inbox.key("item", item.id), inbox.key("history", item.id), inbox.key("pending", eng)}
     assert any(held <= set(keys) and eng in sets.get(inbox.key("waiting"), []) for keys, sets in calls)
     assert all(not (held & set(keys)) or held <= set(keys) for keys, sets in calls)
@@ -337,31 +340,28 @@ def test_dump_packs_groups_in_order_and_runs_a_group_larger_than_a_batch_alone(
     assert [sets for _, sets in batches] == [{"shared": ["x", "z"]}, {}, {"shared": ["y"]}]
 
 
-def dump_reads(calls: list[tuple[list[str], dict[str, list[str]]]]) -> Any:
-    """A store double that appends the keys and set checks of every DUMP_KEYS step it runs to calls."""
-    from scripts.swarm.store import DUMP_KEYS
+def dump_reads(
+    monkeypatch: pytest.MonkeyPatch, calls: list[tuple[list[str], dict[str, list[str]]]], steps: list[list[str]]
+) -> Any:
+    """A store double that adds the keys and set checks of every group an export reads to calls, and the keys of every
+    step that reads one to steps."""
+    from scripts.swarm import store as store_module
     from tests.store_double import StoreDouble
 
-    def on_command(*command: object) -> None:
-        if command[:2] == ("EVAL", DUMP_KEYS):
-            calls.append(dump_call([str(arg) for arg in command[2:]]))
+    read, name = store_module._dump_batch, f"{store_module._dump_batch.__qualname__}.<locals>.body"
 
+    def batch(redis: Any, keys: list[str], sets: dict[str, list[str]]) -> Any:
+        calls.append((keys, sets))
+        return read(redis, keys, sets)
+
+    def on_command(*command: Any) -> None:
+        if command[:2] == ("EVAL", name):
+            steps.append([*command[3:]])
+
+    monkeypatch.setattr(store_module, "_dump_batch", batch)
     double = StoreDouble()
     double.server.on_command = on_command
     return double
-
-
-def dump_call(words: list[str]) -> tuple[list[str], dict[str, list[str]]]:
-    """The keys one DUMP_KEYS script reads and the candidates it checks in each set, from its EVAL arguments."""
-    count = int(words[0])
-    keys, argv = words[1 : count + 1], words[count + 1 :]
-    values, at = int(argv[0]), 1
-    sets: dict[str, list[str]] = {}
-    for shared in keys[values:]:
-        size = int(argv[at])
-        sets[shared] = argv[at + 1 : at + 1 + size]
-        at += size + 1
-    return keys[:values], sets
 
 
 def test_snapshot_writes_one_document_with_the_ledger_and_worktrees(store, tmp_path, monkeypatch):

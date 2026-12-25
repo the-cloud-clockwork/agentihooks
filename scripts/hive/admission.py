@@ -9,7 +9,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from scripts.inbox.record_step import Script, step
+from scripts.inbox.record_step import step
 from scripts.swarm.keyspace import ROOT
 
 if TYPE_CHECKING:
@@ -40,27 +40,6 @@ POD_CPU_FIELDS = frozenset({"pod_cpus", "pod_load"})
 LINE = f"under the {HOST_PERCENT} percent line"
 QUOTA_MARKS = ("account has room", "account reservation is full")
 
-_RESERVE = """
-local now = redis.call('TIME')
-local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', millis)
-if redis.call('ZSCORE', KEYS[1], ARGV[1]) then return {1, redis.call('ZCARD', KEYS[1])} end
-local held = redis.call('ZCARD', KEYS[1])
-if held >= tonumber(ARGV[2]) then return {0, held} end
-redis.call('ZADD', KEYS[1], millis + tonumber(ARGV[3]), ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[3])
-return {1, held}
-"""
-
-_RECORD = """
-local now = redis.call('TIME')
-local millis = tonumber(now[1]) * 1000 + math.floor(tonumber(now[2]) / 1000)
-redis.call('ZADD', KEYS[1], millis + tonumber(ARGV[2]), ARGV[1])
-redis.call('PEXPIRE', KEYS[1], ARGV[2])
-"""
-_ADMITTED = """
-redis.call('HINCRBY', KEYS[2], 'admitted', 1)
-"""
 _UNBOUNDED = "+inf"
 
 
@@ -326,7 +305,7 @@ def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms:
         commands.pexpire(name, ttl_ms)
         return [1, held]
 
-    admitted, held = step(redis, body, Script(_RESERVE, (name,), (member, limit, ttl_ms)))
+    admitted, held = step(redis, body, (name,))
     return bool(admitted), int(held)
 
 
@@ -340,8 +319,7 @@ def record(redis: "StoreClient", machine: str, member: str, totals: str = "") ->
         if totals:
             commands.hincrby(totals, "admitted", 1)
 
-    text, keys = (_RECORD + _ADMITTED, (name, totals)) if totals else (_RECORD, (name,))
-    step(redis, body, Script(text, keys, (member, PENDING_MS)))
+    step(redis, body, (name, totals) if totals else (name,))
 
 
 def pending(redis: "StoreClient", machine: str) -> int:
