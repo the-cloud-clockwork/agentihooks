@@ -2,9 +2,12 @@
 installed launch code in an empty home of its own. It starts no agent, opens no browser and sends no email."""
 
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+HOMES = {"HOME": "", "AGENTIHOOKS_HOME": "ah", "CLAUDE_CONFIG_DIR": "claude"}
 
 
 def refused() -> bool:
@@ -20,6 +23,8 @@ def refused() -> bool:
     refusals = list[str]()
     with (
         TemporaryDirectory() as folder,
+        patch.dict(os.environ, {name: str(Path(folder) / part) for name, part in HOMES.items()}),
+        patch.object(os, "execvpe") as replaced,
         patch.object(login.hooks_config, "AGENTIHOOKS_HOME", Path(folder) / "ah"),
         patch.object(login.openbao_kv, "from_env", return_value=None),
         patch.object(login, "refusal", return_value=""),
@@ -33,8 +38,7 @@ def refused() -> bool:
         for name in ("settings.json", login.CONFIG):
             (rendered / name).write_text(json.dumps({}))
         environ = {
-            "HOME": folder,
-            "CLAUDE_CONFIG_DIR": str(rendered),
+            **{name: os.environ[name] for name in HOMES},
             "AGENTIHOOKS_SWARM": "probe",
             "AGENTIHOOKS_PROFILE": "master",
             "AGENTIHOOKS_AGENT_NAME": "master@probe-1",
@@ -45,4 +49,5 @@ def refused() -> bool:
                 launch("claude", ["--name", "master 1 · probe"], environ, str(Path(folder) / "route"))
             except balancer.RoutingError as exc:
                 refusals.append(str(exc))
-    return [login.NO_LOGIN in reason for reason in refusals] == [True, True] and not (picked.called or started.called)
+    reached = picked.called or started.called or replaced.called
+    return [login.NO_LOGIN in reason for reason in refusals] == [True, True] and not reached
