@@ -2,10 +2,10 @@
   "id": "semgrep-own-scan-names-its-errors",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reds-1553530130",
-  "behaviour": "When the scan of the repo's own rules fails, its log names the type, file, line and message of every error in the scan's report, or says that no readable report was left, and the scan keeps its exit code.",
+  "behaviour": "When the scan of the repo's own rules fails, its log names the type, file and message of every error in the scan's report, or says that no readable report was left, and the scan keeps its exit code.",
   "seam": "the own mode of .github/scripts/semgrep-parallel.sh",
   "tests": [
-    "tests/test_ci_semgrep_workers.py::test_a_failed_own_scan_names_the_file_line_and_message_of_each_error",
+    "tests/test_ci_semgrep_workers.py::test_a_failed_own_scan_names_the_file_and_message_of_each_error",
     "tests/test_ci_semgrep_workers.py::test_a_failed_own_scan_without_a_readable_report_keeps_its_exit_code_and_says_so"
   ]
 }

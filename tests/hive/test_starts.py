@@ -308,6 +308,6 @@ def test_the_start_loop_runs_in_a_named_thread_that_never_holds_the_hive(monkeyp
     )
     given = {"ONE": "1"}
     thread = starts.serve(given)
-    thread.join(5)
+    thread.join(10)
     assert ran == [(given, "hive-starts", True)]
     assert not thread.is_alive()

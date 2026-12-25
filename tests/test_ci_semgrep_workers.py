@@ -201,18 +201,17 @@ def test_both_workers_read_the_protected_grader_rules_and_the_head_rules(repo: P
 
 
 @pytest.mark.feature("semgrep-own-scan-names-its-errors")
-def test_a_failed_own_scan_names_the_file_line_and_message_of_each_error(repo: Path) -> None:
-    error = {
+def test_a_failed_own_scan_names_the_file_and_message_of_each_error(repo: Path) -> None:
+    unread = {
         "type": ["PartialParsing", []],
         "path": "scripts/a.py",
-        "message": "`1` was unexpected",
-        "spans": [{"start": {"line": 201}}],
+        "message": "Syntax error at line scripts/a.py:267: `[` was unexpected",
     }
-    report = json.dumps({"results": [], "errors": [error, {"type": "Timeout"}]})
+    report = json.dumps({"results": [], "errors": [unread, {"type": "Timeout"}]})
     code, output = _run(repo, "own", FAKE_OWN_EXIT="3", FAKE_REPORT_1=report)
     assert code == 3, output
-    assert "Semgrep error: PartialParsing in scripts/a.py line 201: `1` was unexpected" in output
-    assert "Semgrep error: Timeout in no file line unknown: no message" in output
+    assert "Semgrep error: PartialParsing in scripts/a.py: Syntax error at line scripts/a.py:267: `[`" in output
+    assert "Semgrep error: Timeout in no file: no message" in output
 
 
 @pytest.mark.feature("semgrep-own-scan-names-its-errors")

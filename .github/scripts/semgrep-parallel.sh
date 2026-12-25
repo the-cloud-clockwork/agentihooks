@@ -16,7 +16,7 @@ own() {
   (cd "$copy" && semgrep --metrics off --test --strict --config rules rules)
   semgrep scan --error --strict --timeout 30 --metrics off --json-output="$report" --config "$RUNNER_TEMP/grader/$RULES" --config "$RULES" . || code=$?
   if [[ "$code" != 0 ]]; then
-    jq -r '.errors[]? | "Semgrep error: \(.type | if type == "array" then .[0] else . end) in \(.path // "no file") line \(.spans[0].start.line? // "unknown"): \(.message // "no message")"' "$report" >&2 ||
+    jq -r '.errors[]? | "Semgrep error: \(.type | if type == "array" then .[0] else . end) in \(.path // "no file"): \(.message // "no message")"' "$report" >&2 ||
       echo "Semgrep left no readable report in $report" >&2
   fi
   return "$code"
