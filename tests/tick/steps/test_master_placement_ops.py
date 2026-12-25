@@ -562,7 +562,8 @@ def test_recover_master_prefers_the_seat_occupant_and_keeps_its_execution_record
     assert masters._recover_master("sw", config, store, _runtime(calls, live), NOW) == [
         f"adopted live master {occupant}"
     ]
-    assert calls == [("put_agent", ("sw", replace(held, pane_id=f"placed {occupant}")))]
+    adopted = replace(held, pane_id=f"placed {occupant}", launched_at=held.started_at)
+    assert calls == [("put_agent", ("sw", adopted))]
 
 
 @pytest.mark.feature("master-route-writers-keep-the-route")
