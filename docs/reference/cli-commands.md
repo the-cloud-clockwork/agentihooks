@@ -1127,6 +1127,29 @@ agentihooks command and its own interpreter with no path setup.
 agentihooks progress-data rig-grade-swarm
 ```
 
+## `agentihooks progress-email`
+
+The settings, last send time and send lock of the operator's progress email are one
+record per repository in the swarm store, alike on every computer. The progress email
+skill and the late email alarm read and write it through this command's record.
+
+```bash
+agentihooks progress-email read agentihooks
+agentihooks progress-email due agentihooks
+```
+
+| Action | What it does |
+|---|---|
+| `read` | Prints the settings and the send history as JSON, without the recipient's address unless `--address` is given |
+| `due` | Prints `yes` when the next email is due, else `no` |
+| `lock` | Takes the send lock and prints `locked`. It exits 1 with `refused` while the email is not due or another send of the last 15 minutes holds the lock |
+| `unlock` | Ends the caller's own send lock |
+| `settings` | Merges the settings given as JSON on standard input |
+| `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+
+A computer that still holds the folder `~/.swarm-progress-notification-email/<repo>/`
+brings its values into the record at its first command, while there is no record.
+
 ## `agentihooks classify`, `classifier stats`, `classifier eval`
 
 Ask the LiteLLM decision models typed questions, and read the decision log. Details in

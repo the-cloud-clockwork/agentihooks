@@ -2,13 +2,12 @@
 seat, but for the safety nudge kept at the front door seat, ensured when a swarm starts or its front door master joins
 and cancelled when the swarm stops or closes."""
 
-import json
 import shutil
 import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -20,7 +19,7 @@ from scripts.scheduler.core import BUCKET, Scheduler
 from scripts.scheduler.lease import Busy, Lease, LostLock, dispatch_lock, held
 from scripts.scheduler.model import next_due
 from scripts.scheduler.slots import InboxSlot, swarm_store
-from scripts.swarm import naming, safety_nudge
+from scripts.swarm import naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -31,13 +30,13 @@ LOCK = "seat-crons-lock"
 WAIT_S = 30
 ENDED = ("stopping", "stopped")
 QUIET = "Write nothing to the operator."
-EMAIL_ROOT = ".swarm-progress-notification-email"
 EMAIL_CHECK = "13,43 * * * *"
 EMAIL_READ: dict[str, float] = {}
 OVERDUE_S = 1800
 OVERDUE = (
     "The progress email to the operator is overdue: the due check of {at:%Y-%m-%d %H:%M} UTC should have sent it and "
-    "none went out since. Find out what kept the slave from sending it, then have it sent now. Its state is in {folder}."
+    "none went out since. Find out what kept the slave from sending it, then have it sent now. Its state "
+    "shows with agentihooks progress-email read {repo}."
 )
 DOCUMENT = "seat-crons"
 TICKED = "tick"
@@ -54,6 +53,7 @@ class Place:
     slug: str
     email: Path
     resources: Path
+    enabled: object = None
 
 
 @dataclass(frozen=True)
@@ -81,31 +81,17 @@ def _resources(place: Place) -> list[str]:
 
 
 def _email(place: Place) -> list[str] | None:
-    try:
-        enabled = json.loads(place.email.read_text()).get("enabled")
-    except (OSError, ValueError, AttributeError):
-        enabled = None
-    if enabled is False:
+    if place.enabled is False:
         return None
-    return [] if enabled is True else [f"an enabled {place.email}"]
+    return [] if place.enabled is True else [f"an enabled {place.email}"]
 
 
-def missed_check(where: Place, now: float) -> float | None:
+def missed_check(record: progress_email.Record | None, now: float) -> float | None:
     """When the due check ran that should have sent the progress email, once OVERDUE_S passed after it with none sent;
-    None while the email is on time, off or not kept on this computer. An email never sent counts from the time its
-    state was written."""
-    try:
-        state = json.loads(where.email.read_text())
-        written, every = where.email.stat().st_mtime, float(state["cadence_hours"]) * 3600
-        if state["enabled"] is not True:
-            return None
-    except (OSError, ValueError, TypeError, KeyError):
+    None while the email is on time, off or not set up."""
+    due = None if record is None else progress_email.due_at(record)
+    if due is None:
         return None
-    try:
-        sent = json.loads((where.email.parent / "history.json").read_text())["last_sent"]
-        due = datetime.fromisoformat(sent).timestamp() + every
-    except (OSError, ValueError, TypeError, KeyError):
-        due = written
     check = next_due(EMAIL_CHECK, "UTC", due)
     return check if now - check >= OVERDUE_S else None
 
@@ -121,12 +107,14 @@ def _alarm(store: RedisStore, slug: str, now: float) -> None:
     EMAIL_READ[slug] = now
     try:
         config = store.config(slug)
-        where = place(config, Path.home())
-        check = None if config.state in ENDED else missed_check(where, now)
+        if config.state in ENDED:
+            return
+        repo = Path(config.repo).name
+        check = missed_check(progress_email.read(store, repo, Path.home()), now)
         if check is None:
             return
         key = f"progress-email:{slug}:{check:.0f}"
-        text = OVERDUE.format(at=datetime.fromtimestamp(check, UTC), folder=where.email.parent)
+        text = OVERDUE.format(at=datetime.fromtimestamp(check, UTC), repo=repo)
         inbox = InboxStore(store.redis)
         inbox.send("swarm", front_door.seat(slug), text, ref=f"inbox-escalation:{key}", item_id=stable_id(key))
     except DuplicateItem:
@@ -208,7 +196,7 @@ def place(config: SwarmConfig, home: Path) -> Place:
     duties = home / ".agentihooks" / "swarm" / config.slug / "master"
     return Place(
         config.slug,
-        home / EMAIL_ROOT / Path(config.repo).name / "state.json",
+        home / progress_email.FOLDER / Path(config.repo).name / "state.json",
         duties / "resource-check.log",
     )
 
@@ -444,6 +432,8 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path) -> list[str]:
     retired slave report cron the code aimed at the slave seat are cancelled. The folder of the task completion check
     is made with an empty list when it is missing."""
     where = place(config, home)
+    email = progress_email.read(swarm_store(on.state), where.email.parent.name, home)
+    where = replace(where, enabled=email and email["state"].get("enabled"))
     front = front_door.seat(config.slug)
     side = slave_seats.slave_seat_address(config.slug, front)
     kept: list[str] = []

@@ -1,0 +1,174 @@
+"""agentihooks progress-email: the settings, last send time and send lock of the operator's progress email, one record per
+repository in the swarm store, so every computer gives the same due answer and the same late alarm.
+
+A computer that still holds the folder the email skill once kept them in brings its values over at its first command,
+while the store has no record of that repository; from then on nothing reads the folder.
+"""
+
+import argparse
+import json
+import os
+import socket
+import sys
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, TypedDict
+
+from scripts.events.bus import StateConflict
+from scripts.events.redis_state import AtomicStateStore
+from scripts.swarm import store as swarm_store
+from scripts.swarm.store import RedisStore
+
+BUCKET = "progress-email"
+FOLDER = ".swarm-progress-notification-email"
+LOCK_S = 15 * 60
+WRITE_TRIES = 16
+
+
+class Lock(TypedDict):
+    by: str
+    at: float
+
+
+class Record(TypedDict):
+    """One repository's progress email; set_at is when its settings were last written, from which an email never sent
+    is due."""
+
+    state: dict[str, Any]
+    history: dict[str, Any]
+    lock: Lock | None
+    set_at: float
+
+
+def _document(path: Path) -> dict[str, Any]:
+    try:
+        found = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def _folder(repo: str, home: Path) -> Record | None:
+    folder = home / FOLDER / repo
+    if not (state := _document(folder / "state.json")):
+        return None
+    set_at = (folder / "state.json").stat().st_mtime
+    return Record(state=state, history=_document(folder / "history.json"), lock=None, set_at=set_at)
+
+
+def read(store: RedisStore, repo: str, home: Path) -> Record | None:
+    """The repository's record, or the values of this computer's folder while the store holds none."""
+    entry = AtomicStateStore(store.redis, BUCKET).get(repo)
+    return _folder(repo, home) if entry is None else json.loads(entry.value)
+
+
+def change[T](store: RedisStore, repo: str, home: Path, edit: Callable[[Record], T]) -> T:
+    """Edit the record in one step no other computer can come between. The folder's values are written even when the
+    edit changes nothing; with neither record nor folder an edit that changes nothing writes nothing."""
+    states = AtomicStateStore(store.redis, BUCKET)
+    for _ in range(WRITE_TRIES):
+        entry = states.get(repo)
+        found = _folder(repo, home) if entry is None else None
+        record: Record = (
+            json.loads(entry.value) if entry else found or Record(state={}, history={}, lock=None, set_at=0)
+        )
+        before = json.dumps(record)
+        result = edit(record)
+        after = json.dumps(record)
+        if after == before and found is None:
+            return result
+        try:
+            if entry is None:
+                states.create(repo, after.encode())
+            else:
+                states.update(repo, after.encode(), entry.revision)
+            return result
+        except StateConflict:
+            continue
+    raise StateConflict(f"the progress email record of {repo} kept changing")
+
+
+def due_at(record: Record) -> float | None:
+    """When the next email is due, None while the email is off or has no cadence."""
+    try:
+        every = float(record["state"]["cadence_hours"]) * 3600
+    except (KeyError, TypeError, ValueError):
+        return None
+    if record["state"].get("enabled") is not True:
+        return None
+    try:
+        return datetime.fromisoformat(record["history"]["last_sent"]).timestamp() + every
+    except (KeyError, TypeError, ValueError):
+        return record["set_at"]
+
+
+def due(record: Record, now: float) -> bool:
+    at = due_at(record)
+    return at is not None and now >= at
+
+
+def lock(record: Record, by: str, now: float) -> bool:
+    """Take the send lock, only while the email is due and no other send of the last LOCK_S seconds holds it."""
+    held = record["lock"]
+    if not due(record, now) or (held is not None and now - held["at"] < LOCK_S):
+        return False
+    record["lock"] = Lock(by=by, at=now)
+    return True
+
+
+def unlock(record: Record, by: str) -> None:
+    if (held := record["lock"]) is not None and held["by"] == by:
+        record["lock"] = None
+
+
+def settings(record: Record, given: dict[str, Any], now: float) -> None:
+    record["state"].update(given)
+    record["set_at"] = now
+
+
+def sent(record: Record, report: dict[str, Any], now: float) -> None:
+    """Record a sent email: its time, the tasks left it gave and the commits it named, and end the send lock."""
+    history = record["history"]
+    commits: set[str] = {*(history.get("reported_commits") or []), *report["commits"]}
+    history["last_sent"] = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    history["left"] = report["left"]
+    history["reported_commits"] = sorted(commits)
+    record["lock"] = None
+
+
+def main(argv: list[str]) -> int:
+    """Run one action on a repository's record; settings and sent take their values as JSON on standard input. The
+    recipient's address is left out of what read prints unless --address asks for it."""
+    parser = argparse.ArgumentParser(prog="agentihooks progress-email")
+    parser.add_argument("action", choices=("read", "due", "lock", "unlock", "settings", "sent"))
+    parser.add_argument("repo")
+    parser.add_argument("--address", action="store_true", help="let read show the recipient's address")
+    args = parser.parse_args(argv)
+    now, by = time.time(), os.environ.get("AGENTIHOOKS_AGENT_NAME") or socket.gethostname()
+    given: dict[str, Any] = json.load(sys.stdin) if args.action in ("settings", "sent") else {}
+
+    def act(record: Record) -> tuple[int, str]:
+        match args.action:
+            case "due":
+                return 0, "yes" if due(record, now) else "no"
+            case "lock":
+                return (0, "locked") if lock(record, by, now) else (1, "refused")
+            case "unlock":
+                unlock(record, by)
+                return 0, "unlocked"
+            case "settings":
+                settings(record, given, now)
+                return 0, "saved"
+            case "sent":
+                sent(record, given, now)
+                return 0, "recorded"
+            case _:
+                hidden = () if args.address else ("recipient",)
+                state = {key: value for key, value in record["state"].items() if key not in hidden}
+                return 0, json.dumps({"state": state, "history": record["history"]})
+
+    code, text = change(swarm_store.connect(), args.repo, Path.home(), act)  # pyright: ignore[reportUnknownMemberType]
+    print(text)
+    return code

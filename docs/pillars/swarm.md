@@ -1475,8 +1475,9 @@ For grouped CI stage counts, worst times, run links and report retention, see
 ### Overdue progress email
 
 When the progress email is on and no email went out 30 minutes after the due check that should have sent it, the front door
-master gets one inbox item for that email. The scheduler of the computer that holds the email's state reads it once a
-minute; a computer without that state reports nothing.
+master gets one inbox item for that email. The email's state is one record per repository in the swarm store, so the
+scheduler of any computer that serves the swarm's seat crons reads the same one, once a minute; see
+[`agentihooks progress-email`](../reference/cli-commands.md#agentihooks-progress-email).
 
 ### Task completion check
 
