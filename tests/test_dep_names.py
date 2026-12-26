@@ -195,8 +195,16 @@ def test_a_module_that_answers_for_another_leads_to_the_changed_name(stands_in: 
         "from scripts import limits, table\n\n\ndef test_direct(monkeypatch):\n"
         "    monkeypatch.setattr(table, 'run', limits)\n",
         "from scripts import limits\n\n\nclass Held:\n    run = 1\n    own: 'run'\n\n\ndef test_direct():\n    Held, limits\n",
+        "from scripts import limits\n\n\ndef test_direct(result):\n    assert result.run == limits.LIMIT\n",
     ],
-    ids=["a-word-is-no-module", "parameter", "docstring", "patched-on-another-module", "quoted-annotation"],
+    ids=[
+        "a-word-is-no-module",
+        "parameter",
+        "docstring",
+        "patched-on-another-module",
+        "quoted-annotation",
+        "attribute-of-an-unrelated-object",
+    ],
 )
 def test_a_file_that_cannot_hold_the_module_or_names_another_is_no_user(text: str) -> None:
     assert not _uses(text, "run", table="def first(name):\n    return name\n")
@@ -214,6 +222,29 @@ def test_a_module_of_the_same_name_in_another_folder_is_no_user() -> None:
     assert dep_names.readers(_manifest(), changed, tree) == set()
     tree["scripts/limits.py"] = "from scripts.lab import limits as Held\n"
     assert dep_names.readers(_manifest(), changed, tree) == {TESTS["direct"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("path", "text", "used"),
+    [
+        ("scripts/lab/user.py", "from .limits import run\n\nOWN = run\n", True),
+        ("scripts/lab/user.py", "from . import limits\n\nOWN = limits.run\n", True),
+        ("scripts/lab/deep/user.py", "from ..limits import run\n\nOWN = run\n", True),
+        ("scripts/other/user.py", "from .limits import run\n\nOWN = run\n", False),
+    ],
+)
+def test_a_relative_import_means_the_module_beside_the_file(path: str, text: str, used: bool) -> None:
+    old = "run = 4\n"
+    name = path.removesuffix(".py").replace("/", ".")
+    tree = {
+        "scripts/lab/limits.py": old,
+        "scripts/other/limits.py": old,
+        path: text,
+        "tests/test_direct.py": f"from {name} import OWN\n\n\ndef test_direct():\n    assert OWN\n",
+    }
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/lab/limits.py", old, "run = 40\n")]
+    assert bool(dep_names.readers(_manifest(), changed, tree)) == used
 
 
 @pytest.mark.feature("gate-follows-changed-names")
