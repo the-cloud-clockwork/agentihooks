@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from profiles.package.roles._guards import order_limit as guard
-from scripts.swarm import checkpoints, expert_commands, expert_lineage, limits
+from scripts.swarm import checkpoints, expert_commands, expert_lineage, fresh_proof, limits
 from scripts.swarm.store import RedisStore
 from tests.swarm.expert_fixture import MASTER, acting, mission_file, run, store
 from tests.swarm.test_expert_mission import GOOD
@@ -153,3 +153,15 @@ def test_an_expert_start_succeeds_and_says_so_when_the_limits_cannot_be_saved(
         start(monkeypatch, mission_file, ON_ORDER, EARLY)
     told = expert_commands.UNNAMED.format(lineage="expert-1", slug="sw", error="disk full")
     assert told in capsys.readouterr().err and names() == [("", "")]
+
+
+@pytest.mark.feature("order-time-limits")
+def test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts() -> None:
+    check = fresh_proof.CHECKS["limit-names-its-expert"]
+    assert check()
+    with patch.object(limits, "staff", return_value=None):
+        assert not check()
+    with patch.object(limits, "quotes", return_value=True):
+        assert not check()
+    with patch.object(limits, "leave", return_value=None):
+        assert not check()
