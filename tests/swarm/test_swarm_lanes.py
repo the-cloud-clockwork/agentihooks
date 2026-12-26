@@ -2,7 +2,8 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import swarm_lanes
+from scripts.feature_checks import swarm_lane_shares
+from scripts.swarm import fresh_proof, swarm_lanes
 
 WEIGHTS = [60, 20, 20]
 
@@ -135,3 +136,23 @@ def test_urgent_tasks_come_first_and_count_for_their_lane() -> None:
     for task in tasks:
         task["rank"] = "urgent" if task["id"].startswith("hot") else "normal"
     assert order(tasks, lane_of, {1: 6}) == ["hot1", "hot2", "c1", "b1", "a1"]
+
+
+@pytest.mark.feature("swarm-lane-shares")
+@pytest.mark.parametrize(
+    ("broken", "stand_in"),
+    [
+        ("", None),
+        ("work_lanes", lambda doc: {task["id"]: task.get("swarm_lane", 1) for task in doc["tasks"]}),
+        ("targets", lambda _, seats, wanting: dict.fromkeys(wanting, seats // len(wanting))),
+        ("interleave", lambda tasks, *_: list(tasks)),
+        ("URGENT", "no rank"),
+    ],
+)
+def test_the_registered_check_passes_and_fails_once_an_answer_breaks(
+    monkeypatch: pytest.MonkeyPatch, broken: str, stand_in: Any
+) -> None:
+    assert fresh_proof.CHECKS["swarm-lane-shares"] is swarm_lane_shares.answers
+    if broken:
+        monkeypatch.setattr(swarm_lanes, broken, stand_in)
+    assert swarm_lane_shares.answers() is (broken == "")
