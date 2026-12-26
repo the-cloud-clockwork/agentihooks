@@ -513,7 +513,7 @@ own conversation and seat, as it does for one whose process died.
 | The master is inside a tool call or a declared wait, or the operator talks to it | It is ended at the first pass after that is over. |
 | The master is starting, has no pane on its record or runs on another hive | This rule does not judge it. |
 | Another starter holds the master launch lock | Nothing is ended; the next pass tries again. |
-| The process does not end | The seat keeps its master and nothing starts beside it; the next pass tries again. |
+| A process of that name still runs after the end | The seat keeps its master and nothing starts beside it; the next pass tries again. |
 
 ### Adopting a live master with no agent record
 

@@ -65,6 +65,7 @@ def _held(pane: str, calls: tuple[str, ...] = (), minutes: tuple[int, ...] = (0,
         for swapped in (
             patch.dict("os.environ", {"AGENTIHOOKS_MASTER_DOWN_MINUTES": "5"}),
             patch.object(runtime, "_pane_process", return_value=SimpleNamespace(pid=1, start_time=1)),
+            patch.object(lost_pane, "_carrying", return_value=1),
             patch.object(herdr_host, "_cli", _herdr(pane)),
             patch.object(activity, "open_calls", return_value=list(calls)),
             patch.object(quiet, "declared_wait", return_value=False),
@@ -76,19 +77,20 @@ def _held(pane: str, calls: tuple[str, ...] = (), minutes: tuple[int, ...] = (0,
 
 def _resumes(process_left: bool) -> bool:
     """Whether the seat goes on to its resume once the process was ended, or is still there."""
-    from scripts.swarm import master_lock, reaper, retire_watch, runtime
+    from scripts.swarm import lost_pane, master_lock, reaper, retire_watch
     from scripts.tick.steps import agents
 
     calls: Any = MagicMock()
     calls.retire.return_value = True
     judging: Any = SimpleNamespace(slug=SLUG, store=_store(), runtime=calls, now_ms=NOW)
-    left = SimpleNamespace(pid=1, start_time=1) if process_left else None
     with ExitStack() as patched:
         for swapped in (
             patch.object(master_lock, "held", return_value=nullcontext("")),
             patch.object(reaper, "scratch_homes", return_value=[]),
             patch.object(retire_watch, "failed"),
-            patch.object(runtime, "_pane_process", return_value=left),
+            patch.object(lost_pane, "holds", return_value=False),
+            patch.object(lost_pane, "orphan", return_value=SimpleNamespace(pid=1, start_time=1)),
+            patch.object(lost_pane, "_carrying", return_value=int(process_left)),
             patch.object(agents, "_missing", return_value=["resumed"]),
         ):
             patched.enter_context(swapped)
