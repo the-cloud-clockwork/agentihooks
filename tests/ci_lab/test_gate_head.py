@@ -191,23 +191,24 @@ def titled(monkeypatch: pytest.MonkeyPatch, github: Titled) -> list[str]:
 
 @pytest.mark.feature("lab-gate-grades-named-commit")
 @pytest.mark.parametrize(
-    ("event", "title", "head"),
+    ("event", "title", "head", "base"),
     [
-        ("workflow_dispatch", f"Tests of {PICKED} since {'c' * 40}", PICKED),
-        ("workflow_dispatch", f"Tests since {'c' * 40}", HEAD_A),
-        ("workflow_dispatch", f"Tests of {PICKED[:39]} since {'c' * 40}", HEAD_A),
-        ("pull_request", f"Tests of {PICKED} since {'c' * 40}", HEAD_A),
+        ("workflow_dispatch", f"Tests of {PICKED} since {'c' * 40}", PICKED, "c" * 40),
+        ("workflow_dispatch", f"Tests since {'c' * 40}", HEAD_A, "c" * 40),
+        ("workflow_dispatch", f"Tests of {PICKED[:39]} since {'c' * 40}", HEAD_A, ""),
+        ("workflow_dispatch", f"Tests of {PICKED} since {'c' * 39}", PICKED, ""),
+        ("pull_request", f"Tests of {PICKED} since {'c' * 40}", HEAD_A, ""),
     ],
-    ids=["names-a-commit", "names-none", "names-no-full-commit", "pull-request-title"],
+    ids=["names-a-commit", "names-none", "names-no-full-commit", "names-no-full-base", "pull-request-title"],
 )
 def test_the_lab_grades_the_commit_the_title_of_a_gate_run_names(
-    monkeypatch: pytest.MonkeyPatch, event: str, title: str, head: str
+    monkeypatch: pytest.MonkeyPatch, event: str, title: str, head: str, base: str
 ) -> None:
     opened = titled(monkeypatch, Titled({"event": event, "display_title": title, "head_sha": HEAD_A}))
     delivery = recorded(details_url=RUN_LINK)
     [found] = scheduler.BusInbox(Consumer([delivery])).heads()
     assert found == scheduler.Head(
-        HeadEvent("gate", REPO, head, "", APP, "completed"), f"gate/{head}", "", delivery.event.time
+        HeadEvent("gate", REPO, head, base, APP, "completed"), f"gate/{head}", "", delivery.event.time
     )
     assert opened == ["acme/widgets"]
 
@@ -408,6 +409,96 @@ def test_the_promoted_revision_is_the_whole_line_a_promotion_names_and_nothing_e
         head_bases.promoted(f"Graded dev revision: {HEAD_A[:39]}")
 
 
+def dispatched(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, base: str) -> Redelivering:
+    """Return the event of a gate run whose title names the head and the base, as the bus hands it out."""
+    title = f"Tests of {head} since {base}"
+    titled(monkeypatch, Titled({"event": "workflow_dispatch", "display_title": title, "head_sha": HEAD_A}))
+    return Redelivering([recorded(f"file://{repo}", details_url=RUN_LINK)])
+
+
+def moved_on(repo: Path, head: str) -> str:
+    """Promote the dev commit before the head to main and return it."""
+    newer = _git(repo, "rev-parse", f"{head}~1").strip()
+    promote(repo, f"Promote green dev to main (#2)\n\nGraded dev revision: {newer}")
+    return newer
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("named", [True, False], ids=["full-commit", "branch-name"])
+def test_a_promotion_between_dispatch_and_start_leaves_a_gate_head_the_base_its_run_names(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    consumer = dispatched(monkeypatch, repo, head, promoted if named else "origin/dev")
+    newer = moved_on(repo, head)
+    lab = reading(engine, consumer)
+    lab.tick(1000)
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    base = promoted if named else newer
+    assert (grade.head, grade.base, grade.grader) == (head, base, base)
+    summaries = {output.summary for _, name, _, _, output, _ in engine.poster.posts if name == "lint"}
+    assert summaries == {f"1 units of lint on {head} against {base}"}
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_gate_head_keeps_the_base_its_run_names_through_an_unread_base_and_a_restart(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    engine.quiet_ms = 500
+    consumer = dispatched(monkeypatch, repo, head, promoted)
+    moved_on(repo, head)
+    failing(monkeypatch, subprocess.TimeoutExpired("git fetch", 60), 1)
+    reading(engine, consumer).tick(1000)
+    assert engine.client.hlen(scheduler.WAITING) == 1
+    successor = reading(engine, consumer)
+    successor.tick(1600)
+    [run] = engine.runs()
+    grade = successor.grade(run)
+    assert grade is not None
+    assert (grade.head, grade.base) == (head, promoted)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+def test_a_second_gate_of_a_waiting_head_replaces_the_base_the_first_one_named(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    engine.quiet_ms = 500
+    reading(engine, dispatched(monkeypatch, repo, head, promoted)).tick(1000)
+    newer = moved_on(repo, head)
+    lab = reading(engine, dispatched(monkeypatch, repo, head, newer))
+    lab.tick(1200)
+    assert engine.client.hlen(scheduler.WAITING) == 1
+    lab.tick(2000)
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    assert (grade.head, grade.base) == (head, newer)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
+@pytest.mark.parametrize("own", [True, False], ids=["the-head", "no-ancestor"])
+def test_a_gate_run_that_names_a_base_its_head_does_not_follow_gets_no_grade(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, own: bool
+) -> None:
+    repo = origin[0]
+    _, head = released(repo)
+    _git(repo, "checkout", "-q", "-b", "feature")
+    stray = _commit(repo, {"src/a.py": "a = 5\n"})
+    _git(repo, "checkout", "-q", "dev")
+    base = head if own else stray
+    lab = reading(engine, dispatched(monkeypatch, repo, head, base))
+    reason = f"{head} is no dev head after the promoted revision {base}"
+    assert f"cannot resolve the promoted base of gate head {head}: {reason}" in lab.tick(1000)
+    assert engine.runs() == []
+
+
 @pytest.mark.feature("lab-gate-head-grade")
 @pytest.mark.parametrize(
     "error",
@@ -444,11 +535,11 @@ def failing(monkeypatch: pytest.MonkeyPatch, error: Exception, times: int) -> li
     asked: list[str] = []
     answer = scheduler.MirrorExpander.gate_base
 
-    def read(self: scheduler.MirrorExpander, repo: str, head: str) -> str:
+    def read(self: scheduler.MirrorExpander, repo: str, head: str, *named: str) -> str:
         asked.append(head)
         if len(asked) <= times:
             raise error
-        return answer(self, repo, head)
+        return answer(self, repo, head, *named)
 
     monkeypatch.setattr(scheduler.MirrorExpander, "gate_base", read)
     return asked
