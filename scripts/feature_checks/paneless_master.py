@@ -24,6 +24,10 @@ class _Keys(dict[str, Any]):
         self.pop(key, None)
 
 
+def _key(*parts: str) -> str:
+    return ":".join(parts)
+
+
 def _agent() -> Any:
     from scripts.swarm.store import MASTER, AgentRecord
 
@@ -32,7 +36,7 @@ def _agent() -> Any:
 
 def _store() -> Any:
     store: Any = MagicMock(redis=_Keys())
-    store.key.side_effect = lambda *parts: ":".join(parts)
+    store.key.side_effect = _key
     return store
 
 
