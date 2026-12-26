@@ -11,7 +11,7 @@ from scripts.feature_checks import mutation_hang_limit
 from scripts.swarm import fresh_proof
 from tests.swarm.hold_discovery import tracked
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 WITHOUT_ENGINE = """
 import sys
 
