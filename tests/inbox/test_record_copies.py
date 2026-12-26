@@ -331,7 +331,15 @@ def test_the_copy_used_longest_ago_goes_first(monkeypatch: pytest.MonkeyPatch, h
 
 
 TEXT = f"{KEY}-published"
-LONG = 2 * record_layout.PIECE
+SMALL_PIECE = 64
+LONG = 2 * SMALL_PIECE
+
+
+@pytest.fixture
+def small_pieces(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Strings of LONG are split, short enough for pytest to print how two of them differ."""
+    monkeypatch.setattr(record_layout, "STRING_BYTES", SMALL_PIECE)
+    monkeypatch.setattr(record_layout, "PIECE", SMALL_PIECE)
 
 
 def _text(held: Held, store: RecordStore) -> tuple[str | None, int]:
@@ -341,6 +349,7 @@ def _text(held: Held, store: RecordStore) -> tuple[str | None, int]:
 
 
 @pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
 def test_a_long_string_is_read_again_by_its_head_alone_until_it_changes(held: Held, store: RecordStore) -> None:
     whole = 3
     for value in ("a" * LONG, "b" * LONG):
@@ -357,10 +366,11 @@ def test_a_long_string_is_read_again_by_its_head_alone_until_it_changes(held: He
 
 
 @pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
 def test_a_long_string_written_again_and_again_leaves_one_copy(
     monkeypatch: pytest.MonkeyPatch, held: Held, store: RecordStore
 ) -> None:
-    monkeypatch.setattr(record_store, "COPIES_BYTES", LONG + LONG // 2)
+    monkeypatch.setattr(record_store, "COPIES_BYTES", sum(map(len, ROWS)) + LONG + LONG // 2)
     assert _rows(store) == ROWS
     for letter in "abcd":
         store.transact([("set", (TEXT, letter * LONG), {})])
@@ -371,6 +381,7 @@ def test_a_long_string_written_again_and_again_leaves_one_copy(
 
 
 @pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
 def test_a_long_string_with_a_missing_piece_leaves_no_copy(held: Held, store: RecordStore) -> None:
     store.transact([("set", (TEXT, "a" * LONG), {})])
     [name, *_] = [name for name in held.records if name.startswith(parts_root(TEXT, "").rstrip("."))]
@@ -381,6 +392,7 @@ def test_a_long_string_with_a_missing_piece_leaves_no_copy(held: Held, store: Re
 
 
 @pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
 def test_a_long_string_in_a_joined_step_comes_from_its_copy_until_the_step_changes_it(
     held: Held, store: RecordStore
 ) -> None:
@@ -399,6 +411,7 @@ def test_a_long_string_in_a_joined_step_comes_from_its_copy_until_the_step_chang
 
 
 @pytest.mark.feature("record-list-copies")
+@pytest.mark.usefixtures("small_pieces")
 def test_a_long_string_under_watch_uses_no_copy(held: Held, store: RecordStore) -> None:
     store.transact([("set", (TEXT, "a" * LONG), {})])
     assert _text(held, store)[0] == "a" * LONG
