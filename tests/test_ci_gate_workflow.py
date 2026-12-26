@@ -620,8 +620,9 @@ def test_the_released_grader_alone_can_pass_the_ratchet() -> None:
     assert '--beside-red "$GITHUB_WORKSPACE/red-shards"' in beside["run"]
     reports = _step("coverage-ratchet", "Download the red shards' reports")
     record = _step("coverage-ratchet", "Fetch the base's per test record")
-    token = _step("coverage-ratchet", "Mint the token that reads the base's per test record")
-    assert reports["if"] == record["if"] == token["if"] == red
+    find = _step("coverage-ratchet", "Find the run that published the base baseline")
+    assert reports["if"] == record["if"] == red
+    assert find["if"] == "steps.app-token.outcome == 'success' && github.event_name != 'workflow_dispatch'"
     assert reports["with"]["pattern"] == "{durations,red-executed-lines}-3.12-*"
     assert record["env"]["BASE"] == beside["env"]["BASE"] == "${{ steps.base.outputs.commit }}"
 
@@ -790,6 +791,7 @@ def test_coverage_ratchet_restores_a_missed_base_baseline_from_a_passed_run_of_t
     assert mint["if"] == (
         "steps.cached.outcome == 'success' && steps.cached.outputs.cache-hit != 'true'"
         " && steps.restored.outputs.commit == ''"
+        " || github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'"
     )
     assert download["with"]["run-id"] == "${{ steps.base-run.outputs.id }}"
     assert download["with"]["name"] == "coverage-baseline"

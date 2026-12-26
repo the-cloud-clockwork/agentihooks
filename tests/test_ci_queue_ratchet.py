@@ -130,7 +130,8 @@ def test_a_dispatched_run_with_a_red_shard_is_graded_and_never_passes(event: str
         "needs.unit.result": f"'{unit}'",
         "needs.unit-rerun.result": "'skipped'",
     }
-    assert _holds(ratchet["if"], states) == runs
+    assert _holds(ratchet["if"], states | {"needs.select.result": "'success'"}) == runs
+    assert _holds(ratchet["if"], states | {"needs.select.result": "'failure'"}) == (runs and unit == "success")
     [beside] = [step for step in ratchet["steps"] if step.get("name") == "Name the lost lines beside the red shards"]
     assert beside["run"].rstrip().endswith("\nexit 1")
     assert "||" not in beside["run"]
