@@ -257,6 +257,43 @@ def test_a_promotion_builds_no_mutation_unit_and_an_ordinary_pull_request_still_
     assert len(ordinary.gates["mutation"]) == 1
 
 
+@pytest.mark.feature("lab-promotion-goes-first")
+def test_the_units_of_a_promotion_lease_before_every_unit_a_branch_already_waits_for(
+    engine: Engine, origin: Origin
+) -> None:
+    repo, main, _ = origin
+    graded = _commit(repo, {"delivery.yaml": FLAGGED, "src/a.py": "a = 3\n"})
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(graded, main, "feature", ACTOR))
+    lab.tick(1000)
+    inbox.pending.append(engine.head(head, main, lane))
+    lab.tick(2000)
+    assert [job.partition(":")[0] for job in lab.queue.pending()] == [head, graded, graded]
+
+
+@pytest.mark.feature("lab-promotion-goes-first")
+def test_a_waiting_promotion_starts_before_a_branch_that_waits_longer(
+    engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, main, _ = origin
+    graded = _commit(repo, {"delivery.yaml": FLAGGED, "src/a.py": "a = 3\n"})
+    lane = f"promotion/{graded}"
+    head = snapshot(repo, graded, main, lane)
+    monkeypatch.setattr(scheduler, "STARTS_PER_PASS", 1)
+    engine.quiet_ms = 500
+    lab, inbox = engine.start()
+    inbox.pending.append(engine.head(graded, main, "feature", ACTOR))
+    lab.tick(1000)
+    inbox.pending.append(engine.head(head, main, lane))
+    lab.tick(1100)
+    assert engine.runs() == []
+    lab.tick(2000)
+    started = [grade.head for run in engine.runs() if (grade := lab.grade(run)) is not None]
+    assert started == [head]
+
+
 @pytest.mark.feature("lab-posts-gate-required")
 def test_a_scheduler_restarted_in_the_quiet_window_still_posts_the_required_gate(
     engine: Engine, origin: Origin
