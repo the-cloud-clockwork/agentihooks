@@ -1,0 +1,13 @@
+{
+  "id": "hive-proof-keeps-cluster-log",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-image-proof-cluster-log",
+  "behaviour": "When the throwaway cluster of the hive image proof does not start, the proof keeps the output of the start and the log of its node beside its other files before the cluster is deleted, with keys and tokens hidden. A redaction that fails saves no text. The proof still ends red, the cluster is still deleted, and a green proof or a cluster that did start saves nothing more.",
+  "seam": "cleanup of deploy/worker/kind-proof.sh run in bash with stub docker, kind and kubectl, and scripts.cluster_log on standard input",
+  "tests": [
+    "tests/deployment/test_worker_hive_image.py::test_a_cluster_that_does_not_start_leaves_its_log_and_its_nodes_log_without_a_key",
+    "tests/deployment/test_worker_hive_image.py::test_a_green_proof_or_a_started_cluster_saves_no_cluster_log",
+    "tests/deployment/test_worker_hive_image.py::test_a_failed_redaction_saves_no_raw_log_and_still_deletes_the_cluster",
+    "tests/deployment/test_worker_hive_image.py::test_the_node_of_a_failed_start_waits_for_the_cleanup_and_its_logs_are_uploaded"
+  ]
+}

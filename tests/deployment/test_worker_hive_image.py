@@ -828,10 +828,14 @@ def test_kind_proof_warms_nats_without_downloading_the_worker_base_twice() -> No
     )
 
 
-def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
+def cleanup_source() -> str:
     text = PROOF.read_text()
     start = text.index("cleanup() {")
-    function = text[start : text.index("\n}\n", start) + 3]
+    return text[start : text.index("\n}\n", start) + 3]
+
+
+def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
+    function = cleanup_source()
     tools = tmp_path / "bin"
     tools.mkdir()
     for name in ("docker", "kubectl"):
@@ -852,6 +856,99 @@ def run_cleanup(tmp_path: Path, status: int) -> tuple[int, list[str]]:
 @pytest.mark.parametrize("status", [0, 3])
 def test_a_failed_kind_cluster_delete_keeps_the_proof_exit_status(tmp_path: Path, status: int) -> None:
     assert run_cleanup(tmp_path, status) == (status, ["delete cluster --name worker-hive-proof"])
+
+
+KEY_BODY = "MIIEowIBAAKCAQEAplantedbody"
+ADMIN_KEY = "LS0tLS1CRUdJTi" + "BSU0EgUFJJVkFURSBLRVktLS0tLQplanted"
+JOIN_TOKEN = "plantd." + "0123456789abcdef"
+CERTIFICATE_KEY = "c0ffee" * 10 + "beef"
+SESSION = "planted" + "Session0123456789abcdef"
+PLANTED = (KEY_BODY, ADMIN_KEY, JOIN_TOKEN, CERTIFICATE_KEY, SESSION)
+PLANTED_LOG = "\n".join(
+    [
+        "-----BEGIN RSA " + "PRIVATE KEY-----",
+        KEY_BODY,
+        "-----END RSA " + "PRIVATE KEY-----",
+        f"    client-key-data: {ADMIN_KEY}",
+        f"kubeadm join 172.18.0.2:6443 --token {JOIN_TOKEN} --certificate-key {CERTIFICATE_KEY}",
+        f"Authorization: Bearer {SESSION}",
+    ]
+)
+
+
+def failed_start(tmp_path: Path, status: int, *, ready: bool, redactor: bool = True) -> tuple[int, list[str], Path]:
+    """Run the cleanup of a proof that ends with ``status`` over a cluster log and a node that both hold planted keys;
+    answer its exit status, the docker and kind commands in order and the folder of the proof."""
+    out, tools, log, planted = (tmp_path / name for name in ("out", "bin", "commands", "planted"))
+    out.mkdir()
+    tools.mkdir()
+    planted.write_text(f"{PLANTED_LOG}\n")
+    (out / "cluster.log").write_text(f"{PLANTED_LOG}\nthe API server did not answer in time\n")
+    stubs = {
+        "kubectl": "",
+        "kind": 'printf "kind %s\\n" "$*" >> "$COMMANDS"\n',
+        "docker": 'printf "docker %s\\n" "$*" >> "$COMMANDS"\ncat "$PLANTED"\necho "node says $1"\n',
+    }
+    if not redactor:
+        stubs["python3"] = "exit 1\n"
+    for name, body in stubs.items():
+        (tools / name).write_text(f"#!/usr/bin/env bash\n{body}")
+        (tools / name).chmod(0o755)
+    env = {**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "COMMANDS": str(log), "PLANTED": str(planted)}
+    env["HIVE_REGISTRY_KEEP"] = "true"
+    script = (
+        f"set -euo pipefail\ncluster=worker-hive-proof\nout={out}\n{cleanup_source()}trap cleanup EXIT\n"
+        f"{'cluster_ready=true' if ready else ''}\nexit {status}\n"
+    )
+    result = subprocess.run(["bash", "-c", script], env=env, cwd=ROOT, capture_output=True, text=True)
+    return result.returncode, log.read_text().splitlines(), out
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_a_cluster_that_does_not_start_leaves_its_log_and_its_nodes_log_without_a_key(tmp_path: Path) -> None:
+    status, commands, out = failed_start(tmp_path, 3, ready=False)
+    assert status == 3
+    assert "the API server did not answer in time" in (out / "cluster.txt").read_text()
+    node = (out / "node.txt").read_text()
+    assert "node says logs" in node
+    assert "node says exec" in node
+    saved = "".join(path.read_text() for path in out.glob("*.txt"))
+    assert [secret for secret in PLANTED if secret in saved] == []
+    assert commands == [
+        "docker logs worker-hive-proof-control-plane",
+        "docker exec worker-hive-proof-control-plane journalctl --no-pager",
+        "kind delete cluster --name worker-hive-proof",
+    ]
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+@pytest.mark.parametrize(("status", "ready"), [(0, True), (0, False), (3, True)])
+def test_a_green_proof_or_a_started_cluster_saves_no_cluster_log(tmp_path: Path, status: int, ready: bool) -> None:
+    ended, commands, out = failed_start(tmp_path, status, ready=ready)
+    assert ended == status
+    assert commands == ["kind delete cluster --name worker-hive-proof"]
+    assert not {"cluster.txt", "node.txt"} & {path.name for path in out.iterdir()}
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_a_failed_redaction_saves_no_raw_log_and_still_deletes_the_cluster(tmp_path: Path) -> None:
+    status, commands, out = failed_start(tmp_path, 3, ready=False, redactor=False)
+    assert status == 3
+    assert commands[-1] == "kind delete cluster --name worker-hive-proof"
+    assert {name: (out / name).read_text() for name in ("cluster.txt", "node.txt")} == {
+        "cluster.txt": "",
+        "node.txt": "",
+    }
+
+
+@pytest.mark.feature("hive-proof-keeps-cluster-log")
+def test_the_node_of_a_failed_start_waits_for_the_cleanup_and_its_logs_are_uploaded() -> None:
+    lines = PROOF.read_text().splitlines()
+    (create,) = (line for line in lines if "kind create cluster" in line)
+    assert "--retain" in create.split()
+    assert lines[lines.index('wait "$cluster_pid"') + 1] == "cluster_ready=true"
+    upload = next(step for step in hive_jobs()["kind"]["steps"] if step.get("name") == "Retain proof output")
+    assert upload["with"]["path"] == "~/scratchpad/worker-hive-proof/*.txt"
 
 
 def test_kind_proof_ends_the_drain_hold_once_the_hive_reads_draining():
