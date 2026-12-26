@@ -493,6 +493,7 @@ def test_the_front_door_master_skips_a_master_login_its_capacity_rows_mark_close
     task = {**master(setup), "seat": "master@fixture"}
     master_login_hive(setup)
     write_hive(setup, id="fallback", master_login={"claude": "spare"}, excluded=[], ui="yes", prefer={"master": 9})
+    write_hive(setup, excluded=[], ui="yes", master_login={"claude": "login"}, prefer={"master": 1})
     setup.herdr._quota_accounts = [
         Account("claude", "account", "room", 0, 80, 80, 6),
         Account("claude", "login", state, 0, 80, 1, 6 if state == "OPEN" else 0),
