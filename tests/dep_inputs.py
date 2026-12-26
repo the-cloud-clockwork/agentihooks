@@ -239,7 +239,7 @@ class DepInputs:
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.starts: dict[str, list[tuple]] = {}
-        self.trees: dict[str, tuple[tuple[int, ...], str]] = {}
+        self.trees: dict[str, tuple[tuple[int, ...], tuple[str, ...]]] = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -462,9 +462,9 @@ class DepInputs:
         lines = log.read_text().splitlines() if log.is_file() else []
         return {line for line in lines if not line.startswith("(")}
 
-    def unfollowed(self, log: str) -> str:
-        """What keeps the processes a test started from being followed whole, asked again once the log, git's trace or
-        the starts grew."""
+    def unfollowed(self, log: str) -> tuple[str, ...]:
+        """What keeps the processes a test started from being followed whole, each missing file they looked for by its
+        name, asked again once the log, git's trace or the starts grew."""
         starts, trace = self.starts.get(log, []), log + TRACED
         size = *(self.stat(path).st_size if self.exists(path) else 0 for path in (log, trace)), len(starts)
         known = self.trees.get(log)
@@ -472,13 +472,15 @@ class DepInputs:
             return known[1]
         found = [*starts, *entries(Path(log).read_text().splitlines() if size[0] else ())]
         absent = self.kept({entry[1] for entry in found if entry[0] == "missing"}).values()
-        failed = min(set(absent) - WRITTEN, default="")
-        cause = f"read.failed:{failed}" if failed else unfollowed(found)
-        if not cause and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
+        causes = tuple(f"read.failed:{path}" for path in sorted(set(absent) - WRITTEN))
+        if not causes and (cause := unfollowed(found)):
+            causes = (cause,)
+        if not causes and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
             cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), self.places)
-        if cause != RUNNING:
-            self.trees[log] = size, cause
-        return cause
+            causes = (cause,) if cause else ()
+        if causes != (RUNNING,):
+            self.trees[log] = size, causes
+        return causes
 
     def settled(self, reasons: set[Reason | Waiting], forget: bool = False) -> set[Reason]:
         """The marks that stand: each process that waited for the reports of its tree goes when they are whole. Forget
@@ -488,13 +490,12 @@ class DepInputs:
             if len(reason) != 4:
                 found.add(reason)
                 continue
-            cause = self.unfollowed(reason[3])
-            mark = (f"{reason[0]}:{cause}", reason[1], reason[2])
-            if cause:
-                found.add(mark)
-            if forget and cause != RUNNING:
+            causes = self.unfollowed(reason[3])
+            marks = {(f"{reason[0]}:{cause}", reason[1], reason[2]) for cause in causes}
+            found.update(marks)
+            if forget and causes != (RUNNING,):
                 reasons.discard(reason)
-                reasons.update({mark} if cause else ())
+                reasons.update(marks)
         return found
 
     def importing(self, frame: FrameType | None) -> str | None:

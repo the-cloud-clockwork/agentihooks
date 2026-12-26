@@ -290,7 +290,8 @@ def listing() -> int:
     import time
 
     from scripts import master_claude_login as login
-    from scripts import master_logins
+    from scripts import master_login_renewal, master_logins
+    from scripts.routing import login_expiry
 
     found = login.logins()
     if not found:
@@ -299,8 +300,10 @@ def listing() -> int:
         held = ", ".join(sorted(login.holders(login.root(number)))) or "free"
         five, week, _ = master_logins.usage(account, time.time())
         model = master_logins.fable_usage(account, time.time())
+        ends = login_expiry.date(login.refresh_expires(number))
         print(
-            LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week) + f", {model}"
+            LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week)
+            + f", {model}, ends {ends}, {master_login_renewal.tried(number)}"
         )
     return 0
 

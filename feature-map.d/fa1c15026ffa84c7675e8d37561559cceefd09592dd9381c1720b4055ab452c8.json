@@ -1,0 +1,10 @@
+{
+  "id": "lab-quiet-pass-reads-no-unit-record-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3238",
+  "behaviour": "The fresh session check lab-quiet-pass-reads-no-unit-record settles three grades of 450 waiting units each in the installed CI lab over records in memory. It passes when a second look reads fewer records than one grade has units and a unit that finished moves its grade alone, and fails when each unit's record is read again or the finished unit moves nothing.",
+  "seam": "scripts.feature_checks.lab_quiet_grades.unread, registered in scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_lab_queue_check.py::test_the_quiet_grade_check_fails_once_each_unit_s_record_is_read_or_a_finished_unit_moves_nothing"
+  ]
+}

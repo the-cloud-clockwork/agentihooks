@@ -209,7 +209,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Swarm command line and setup
 
-- `scripts/swarm`: `agent_up`, `clearance`, `cli`, `cli_parser`, `handoff_commands`, `instruction_cli`, `learned_cli`, `naming`, `probe`, `progress_data`, `rename`, `resolve`, `stack_env`, `stack_init`, `status`, `swarm_init`, `tasks_read`, `templates`
+- `scripts/swarm`: `agent_up`, `clearance`, `cli`, `cli_parser`, `handoff_commands`, `instruction_cli`, `lane_settings`, `learned_cli`, `naming`, `probe`, `progress_data`, `rename`, `resolve`, `stack_env`, `stack_init`, `status`, `swarm_init`, `tasks_read`, `templates`
 
 ### Snapshot, restore and reboot recovery
 

@@ -9,6 +9,7 @@ import pytest
 from hooks import hook_manager
 from hooks.lifecycle import codex_refresh_kick, login_warning_kick, start_kicks
 from scripts import master_claude_login as login
+from scripts import master_login_renewal as renewal
 from scripts.inbox import store
 from scripts.routing import login_expiry, native_login
 from scripts.swarm import operator_email
@@ -68,6 +69,32 @@ def test_a_new_sign_in_that_ends_soon_warns_again(sent: tuple[Mock, Mock]) -> No
     login_expiry.warn_ahead()
     assert item.call_count == 2
     assert len({sending.kwargs["item_id"] for sending in item.call_args_list}) == 2
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+@pytest.mark.parametrize(
+    ("outcome", "person"),
+    [("captcha", True), ("signed_out", True), ("timeout", False), ("browser_not_reachable", False)],
+)
+def test_the_warning_gives_the_reason_of_the_last_try_and_says_when_a_person_is_needed(
+    sent: tuple[Mock, Mock], outcome: str, person: bool
+) -> None:
+    _stored(2, 2)
+    entry = {"at": 1_798_200_000.0, "account": ACCOUNT, "result": f"the browser authorization ended in {outcome}"}
+    (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).write_text(json.dumps({"2": entry}))
+    login_expiry.warn_ahead()
+    text = sent[0].call_args.args[2]
+    assert f"last try 2026-12-25 12:00 UTC: the browser authorization ended in {outcome}." in text
+    assert ("This needs a person" in text) is person
+    assert "--master --slot 2 --renew" in text
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_warning_says_that_no_renewal_was_tried(sent: tuple[Mock, Mock]) -> None:
+    _stored(2, 2)
+    login_expiry.warn_ahead()
+    text = sent[0].call_args.args[2]
+    assert "no renewal tried" in text and "needs a person" not in text
 
 
 @pytest.mark.feature("master-login-expiry-warning")

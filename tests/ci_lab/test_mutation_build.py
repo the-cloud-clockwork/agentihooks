@@ -412,7 +412,7 @@ def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(
         expander.expand(heads[0])
     _settled(expander.builds)
     [line] = capsys.readouterr().out.splitlines()
-    title, _, parts = line.partition(": ")
+    title, _, parts = line.partition("; ")[0].partition(": ")
     assert re.fullmatch(rf"preparation of {heads[0].head} took \d+\.\d s", title)
     named = [re.fullmatch(r"(.+) \d+\.\d s in \d+", part) for part in parts.split(", ")]
     assert None not in named
@@ -458,7 +458,8 @@ def test_a_preparation_that_fails_still_names_its_seconds(
 
     _begin(builds, _asked(), broken)
     _settled(builds)
-    assert capsys.readouterr().out == f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1\n"
+    line = f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1; 20.0 s in no step\n"
+    assert capsys.readouterr().out == line
 
 
 @pytest.mark.feature("lab-scheduler-kept-module-walk")

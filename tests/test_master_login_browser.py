@@ -445,6 +445,19 @@ def test_a_browser_whose_token_is_unset_starts_no_session(environ: Environ, page
     assert not shown.log.exists()
 
 
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_browser_of_an_account_is_here_only_with_its_row_its_token_and_its_command(environ: Environ) -> None:
+    command = Path(environ["PATH"].split(os.pathsep)[0]) / "npx"
+    here = {**environ, "PATH": str(command.parent)}
+    assert not browser.held(ACCOUNT, here)
+    command.write_text("#!/bin/sh\n")
+    command.chmod(0o755)
+    assert browser.held(ACCOUNT, here) and browser.held(EMAIL, here)
+    assert not browser.held("unknown@example.com", here)
+    assert not browser.held("lost@example.com", here)
+    assert not browser.held(ACCOUNT, {**here, TOKEN: ""})
+
+
 @pytest.mark.feature("master-login-browser-click")
 def test_the_time_limit_ends_the_session_and_all_it_started(environ: Environ, page: Imitate) -> None:
     shown = page(AUTHORIZE.format(EMAIL), hangs=True)

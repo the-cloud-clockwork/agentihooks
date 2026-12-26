@@ -488,6 +488,10 @@ def _called(path: str) -> str:
     return file.parent.name if file.name == "__init__.py" else file.stem
 
 
+def _folder(path: str) -> str:
+    return PurePosixPath(path.removesuffix("/__init__.py")).parent.name
+
+
 def _dotted(path: str) -> str:
     return path.removesuffix(".py").removesuffix("/__init__").replace("/", ".")
 
@@ -599,12 +603,11 @@ class Names:
         """Whether a file names another one's module itself: by an import, by its path or by a computed import."""
         if (known := self.direct.get((path, origin))) is None:
             text, called = self.tree[path], _called(origin)
-            folder = PurePosixPath(origin.removesuffix("/__init__.py")).parent.name
             if path not in self.paired:
                 self.paired[path] = set(PAIR.findall(text))
             known = self.direct[path, origin] = (
                 any(self.same(self.full(target, path), origin) for found in taken(text).values() for target in found)
-                or (folder, called) in self.paired[path]
+                or (_folder(origin), called) in self.paired[path]
                 or self.computes(path, origin)
             )
         return known
@@ -746,18 +749,19 @@ class Names:
             )
         return known
 
-    def stands(self, base: Base, path: str, origin: str, unit: str) -> bool:
-        """Whether a base a function of a file looks something up on can be another one's module. A parameter is one
-        only when something hands it there."""
+    def stands(self, word: str, base: Base, path: str, origin: str, unit: str) -> bool:
+        """Whether a base a function of a file looks a word up on can be another one's module. A parameter is one only
+        when something hands it there, a folder never, and a text that spells both alike only with the folder."""
         if not isinstance(base, str):
-            return _called(origin) in base
+            return _called(origin) in base and (word != _called(origin) or _folder(origin) in base)
         if base == ANYWHERE or base.startswith(UNKNOWN):
             name = base.removeprefix(UNKNOWN)
             if self.spotted_as(self.spots(origin), path, unit, name):
                 return True
             return f"{unit}:{name}" not in read(self.tree[path]).given and self.holds(path, origin)
         target = self.full(base, path)
-        return self.same(target, origin) or self.gives(target, origin)
+        folder = _dotted(origin).startswith(f"{target}.")
+        return (self.same(target, origin) and not folder) or self.gives(target, origin)
 
     def gives(self, target: str, origin: str) -> bool:
         """Whether a dotted name of another file can be the module of a third one."""
@@ -830,7 +834,9 @@ class Names:
             if found.words.isdisjoint(away):
                 return False
             reach = self.body(path, unit).reach if isinstance(found, Function) else found.body.reach
-            return any(self.stands(base, path, origin, unit) for word, base in reach for origin in away.get(word, ()))
+            return any(
+                self.stands(word, base, path, origin, unit) for word, base in reach for origin in away.get(word, ())
+            )
 
         own.update(*(found.binds for found in module.statements if found.imports and uses(found)))
         statements = [found for found in module.statements if uses(found)]

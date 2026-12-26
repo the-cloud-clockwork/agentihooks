@@ -38,7 +38,7 @@ NOW_MS = NOW_S * 1000
 MINUTE_MS = 60_000
 LAB = "https://github.com/the-cloud-clockwork/agentihooks/runs/123"
 EXPECTED = """\
-swarm@a1b2c3  sw  running  eng 40  ci 0  plan 1  review 0  max agents 50  masters step 0  scaling auto  focus weight 50  effort medium to high  master model MODEL  repo agentihooks
+swarm@a1b2c3  sw  running  eng 40  ci 0  plan 1  review 0  max agents 50  masters step 0  scaling auto  focus weight 50  lane weights 60,20,20  effort medium to high  master model MODEL  repo agentihooks
 gate modes  GATE MODES
 tasks  open 0  claimed 6  blocked 0  pr 0  done 0
 spawns last hour  none
