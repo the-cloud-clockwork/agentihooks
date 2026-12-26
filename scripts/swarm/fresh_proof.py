@@ -1491,6 +1491,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "week-only-worker-caps": week_only_caps.kept,
     "work-sources-read": fresh_checks.work_sources_read,
     "worker-question-route": fresh_checks.worker_question_route,
+    "worker-tools-cut-goes-on": worker_tools_copy.cut_goes_on,
     "worker-tools-registry-copy": worker_tools_copy.read_first,
     "workflow-secret-names": workflow_secret_names.told_apart,
 }

@@ -7,6 +7,8 @@ import tarfile
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
+from itertools import repeat
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, call
@@ -1019,6 +1021,128 @@ def test_a_slow_copy_spends_the_same_total_budget(
         worker_image.fetch("herdr", tool, tmp_path)
     assert worker_image.ATTEMPT_SECONDS < now[0] <= worker_image.FETCH_SECONDS + 50
     assert not (tmp_path / tool["sha256"]).exists()
+
+
+class Line:
+    """A slow or closing line to servers that each hold one body and answer a range."""
+
+    def __init__(
+        self, bodies: dict[str, bytes], seconds: int = 0, gives: Iterable[int] = (), ranges: bool = True
+    ) -> None:
+        self.bodies = bodies
+        self.seconds = seconds
+        self.gives = iter(gives)
+        self.ranges = ranges
+        self.now = 0.0
+        self.asked: list[tuple[str, int]] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+    def opened(self, source: str | urllib.request.Request, timeout: int) -> io.BytesIO:
+        url = source if isinstance(source, str) else source.full_url
+        if "/token?" in url:
+            return io.BytesIO(b'{"token": "anonymous"}')
+        wanted = None if isinstance(source, str) else source.get_header("Range")
+        start = int(wanted.removeprefix("bytes=").removesuffix("-")) if wanted else 0
+        host = url.split("/")[2]
+        self.asked.append((host, start))
+        if start >= len(self.bodies[host]):
+            raise urllib.error.HTTPError(url, 416, "Range Not Satisfiable", http.client.HTTPMessage(), None)
+        ranged = wanted is not None and self.ranges
+        return Answer(self, self.bodies[host][start if ranged else 0 :], 206 if ranged else 200)
+
+
+class Answer(io.BytesIO):
+    def __init__(self, line: Line, body: bytes, status: int) -> None:
+        super().__init__(body[: next(line.gives, len(body))])
+        self.line = line
+        self.length = len(body)
+        self.status = status
+
+    def read1(self, size: int | None = -1, /) -> bytes:
+        self.line.now += self.line.seconds
+        chunk = self.read(1)
+        self.length -= len(chunk)
+        return chunk
+
+
+def over(monkeypatch: pytest.MonkeyPatch, line: Line, wanted: bytes, copied: bool) -> bytes:
+    monkeypatch.setattr(worker_image.time, "monotonic", line.monotonic)
+    monkeypatch.setattr(worker_image.time, "sleep", line.sleep)
+    monkeypatch.setattr(worker_image.urllib.request, "urlopen", line.opened)
+    tool = {"url": "https://example.test/1.2.3/codex", "sha256": hashlib.sha256(wanted).hexdigest()}
+    return worker_image.fetch("codex", {**tool, "copy": COPIES} if copied else tool, None)
+
+
+BODY = b"0123456789"
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+@pytest.mark.parametrize("host", ["ghcr.io", "example.test"])
+def test_a_tool_slower_than_one_try_goes_on_from_the_bytes_it_holds(monkeypatch: pytest.MonkeyPatch, host: str) -> None:
+    line = Line({host: BODY}, seconds=40)
+    assert over(monkeypatch, line, BODY, copied=host == "ghcr.io") == BODY
+    assert line.asked == [(host, 0), (host, 4), (host, 8)]
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+def test_a_copy_that_stays_slow_hands_its_bytes_to_the_public_address(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    body = BODY * 2
+    line = Line({"ghcr.io": body, "example.test": body}, seconds=40)
+    assert over(monkeypatch, line, body, copied=True) == body
+    assert line.asked == [("ghcr.io", 0), ("ghcr.io", 4), ("ghcr.io", 8), ("example.test", 12), ("example.test", 16)]
+    assert line.now <= worker_image.FETCH_SECONDS
+    assert "codex: no copy from ghcr.io after 480.0 seconds, 12 bytes held, using" in capsys.readouterr().out
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+def test_a_line_closed_early_is_a_cut_and_not_a_finished_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = Line({"example.test": BODY}, gives=repeat(3))
+    assert over(monkeypatch, line, BODY, copied=False) == BODY
+    assert line.asked == [("example.test", start) for start in (0, 3, 6, 9)]
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+def test_a_server_without_ranges_sends_the_file_from_its_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = Line({"example.test": BODY}, gives=[3], ranges=False)
+    assert over(monkeypatch, line, BODY, copied=False) == BODY
+    assert line.asked == [("example.test", 0), ("example.test", 3)]
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+@pytest.mark.parametrize(("body", "again"), [(BODY, [0, 3, 6, 9]), (BODY[:5], [0, 3])])
+def test_wrong_bytes_of_a_cut_copy_are_dropped_for_a_whole_public_file(
+    monkeypatch: pytest.MonkeyPatch, body: bytes, again: list[int]
+) -> None:
+    line = Line({"ghcr.io": b"x" * 20, "example.test": body}, gives=repeat(3))
+    assert over(monkeypatch, line, body, copied=True) == body
+    assert line.asked == [("ghcr.io", start) for start in (0, 3, 6)] + [
+        ("example.test", start) for start in (9, *again)
+    ]
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+def test_wrong_public_bytes_fail_the_locked_checksum_after_a_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = Line({"example.test": BODY[::-1]}, gives=[3])
+    with pytest.raises(ValueError, match="artifact checksum mismatch: codex"):
+        over(monkeypatch, line, BODY, copied=False)
+    assert line.asked == [("example.test", 0), ("example.test", 3), ("example.test", 0)]
+
+
+@pytest.mark.feature("worker-tools-cut-goes-on")
+@pytest.mark.parametrize("tries", [1, 3])
+def test_the_registered_cut_check_fails_once_a_cut_copy_gets_no_second_try(
+    monkeypatch: pytest.MonkeyPatch, tries: int
+) -> None:
+    monkeypatch.setattr(worker_image, "COPY_ATTEMPTS", tries, raising=False)
+    assert worker_tools_copy.cut_goes_on() is (tries > 1)
+    assert fresh_proof.CHECKS["worker-tools-cut-goes-on"] is worker_tools_copy.cut_goes_on
 
 
 @pytest.mark.feature("worker-tools-registry-copy")
