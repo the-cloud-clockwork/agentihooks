@@ -5118,6 +5118,9 @@ The grace period is `workers.drainSeconds` plus 30 seconds, so a Recreate rollou
 old hive's agents hand off, or when the wait runs out. With `workers.rollout.enabled` the drain is bounded by
 `workers.rollout.drainSeconds` and the hives roll one at a time; see
 [Release roll one hive at a time](#release-roll-one-hive-at-a-time).
+A step the message server does not answer is tried again every 15 seconds until the wait ends, and the pod's log says
+`hive drain: no answer (...); trying again in 15 s`. Before, one missed answer failed the preStop, and Kubernetes
+stopped the pod at once with its agents still at work.
 
 The bundle origin and the token come from the hive settings record through `workers.envFromSecrets`. Write the
 whole record from the workstation with one command:
