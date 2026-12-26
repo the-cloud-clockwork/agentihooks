@@ -1,0 +1,20 @@
+{
+  "id": "inbox-send-name-ends",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-inbox-names-end",
+  "behaviour": "The bus keeps a send name and a receipt name for each inbox message. The step that closes a message notes it, and the next inbox wake poll of the hub removes its send name from the state stream of its swarm. While the message is open in any world, a hive member's cancelled copy of a relayed message included, the name stays and a repeated send with the same id finds the first one; a message that opens again loses its note. A removal that fails is named in the hub log and tried again an hour later. The receipt name stays, so a receipt that comes again after the close is refused. A message that closed before this was built keeps its name.",
+  "seam": "scripts.inbox.store InboxStore.close, withdraw, reopen and renew with scripts.hub.inbox_wake InboxWake.flush over the store double and the in memory bus, and SeatInbox.forget_send and ScopedStateStore.delete on a real message server with the hub's login",
+  "tests": [
+    "tests/hub/test_inbox_send_names.py::test_the_send_name_stays_while_the_message_is_open_and_ends_once_it_closed",
+    "tests/hub/test_inbox_send_names.py::test_a_repeated_receipt_is_refused_after_the_send_name_ended",
+    "tests/hub/test_inbox_send_names.py::test_a_repeated_send_finds_the_first_one_while_its_message_is_open",
+    "tests/hub/test_inbox_send_names.py::test_the_cancelled_copy_of_a_relayed_message_leaves_the_name_to_the_open_one",
+    "tests/hub/test_inbox_send_names.py::test_a_message_that_opened_again_keeps_its_name",
+    "tests/hub/test_inbox_send_names.py::test_a_removal_that_failed_is_named_and_tried_again_an_hour_later",
+    "tests/hub/test_inbox_send_names.py::test_a_message_whose_wake_goes_out_after_its_close_leaves_no_name",
+    "tests/hub/test_inbox_send_names.py::test_a_hub_that_lost_its_lease_removes_no_name",
+    "tests/hub/test_inbox_send_names.py::test_the_name_of_a_message_that_closed_long_ago_is_not_touched",
+    "tests/events/test_nats_state_delete.py::test_a_send_name_leaves_the_list_and_the_receipt_name_stays",
+    "tests/events/test_nats_state_delete.py::test_a_delete_takes_every_revision_of_the_key_and_only_at_the_one_it_names"
+  ]
+}
