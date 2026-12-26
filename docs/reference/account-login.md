@@ -94,7 +94,8 @@ in the first empty slot; `--slot N` logs slot N in again. Up to
 `$AGENTIHOOKS_HOME/master-login-N/claude`, each with its own OpenBao record,
 `secret/agentihooks/master-claude-login` and
 `secret/agentihooks/master-claude-login-N`. `--list` prints each stored login,
-its account, the live master holding it and its five hour and week usage; `--remove N` deletes a free login
+its account, the live master holding it, its five hour and week usage, the date its
+sign in ends and the last renewal try with its result; `--remove N` deletes a free login
 and clears its record. A login command refuses while a master or another login
 command holds that slot. Native Claude is the only refresher of the login.
 `--renew` is the form for a held slot, see [below](#sign-in-again-while-sessions-run).
@@ -255,6 +256,28 @@ agentihooks claude login: master login slot 1 is unchanged: the browser authoriz
 
 One renewal runs at a time on a machine. What a killed one left is removed by the next.
 
+Each renewal, by hand or by the clock, writes its time before the sign in starts and its result after it to
+`$AGENTIHOOKS_HOME/login-tries.json`, one entry a slot and no key. A try that was killed stays there as
+`started, no result yet`.
+
+### Renewal by the clock
+
+The hourly login check starts the renewal by itself, in a process of its own, and waits for nothing. A slot is due:
+
+- from seven days before its sign in ends, and after it ended;
+- at once when its login was refused before that date: it failed the check of a launch, its renewal was refused, or
+  Claude Code emptied its file.
+
+A refused login comes first, then the one that ends first. One slot is renewed at a time on a machine, one in each
+hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
+
+A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
+variable its server refers to, and the command of that server on the `PATH`. Before the sign in the process takes a
+newer login another machine stored, and then leaves the slot alone.
+
+The Swarm page shows the end date, the last try and its result for each slot in the Hives panel, from what each hive
+reports, and `--list` shows them for this machine.
+
 ### One renewer at a time
 
 Claude Code renews a login by itself when its access ends within five minutes,
@@ -357,13 +380,14 @@ stored on the computer, with no master session needed. Every
 slave runs the same check, and so does one stop a day. A login that ends within
 three days gives one message to the front door master seat of each open
 swarm, a paused one included, and one more once it has ended. No mail is sent. The text names the slot,
-the account, the end date, the command that signs in again and the other stored
-logins.
+the account, the end date, the command that signs in again, the last renewal try with
+its result, and the other stored logins. After a captcha or a signed out browser it
+says that a person is needed.
 
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or
 stored without one, is not announced here: the launch that finds it refused
-sends the existing expiry alert.
+sends the existing expiry alert, and the clock renews it.
 
 A message that could not be sent is tried again at the next check. The record of
 the warnings is `expiry-warning.json` in the slot's folder. Each check writes the

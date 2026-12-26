@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 from scripts import aicode_tokens, master_login_browser, openbao_kv
 from scripts import master_claude_login as login
@@ -45,8 +45,16 @@ RENEWED = "master login slot {number} ({account}) signed in again, it ends {ends
 TAKEN = "this slot runs on it"
 WAITING = "stored in OpenBao; this slot takes it at its next sync"
 DATE = "%Y-%m-%d %H:%M UTC"
+SIGNED_IN = "signed in again"
+PERSON = tuple(CLICK.format(outcome=outcome) for outcome in (Outcome.CAPTCHA, Outcome.SIGNED_OUT))
 
 SignIn = Callable[[Mapping[str, str], Path, str], str]
+
+
+class Try(TypedDict):
+    at: float
+    account: str
+    result: str
 
 
 def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
@@ -142,16 +150,47 @@ def _signed_in(environ: Mapping[str, str], target: Path, account: str, sign_in: 
         return exc.strerror or str(exc)
 
 
-def last_try(number: int) -> dict[str, object] | None:
-    return None
+def _tries() -> dict[str, Try]:
+    read = cast("Callable[[Path], dict[str, Try]]", login._read)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    return read(Path(login.hooks_config.AGENTIHOOKS_HOME) / TRIES)
+
+
+@contextmanager
+def _recorded(number: int, account: str) -> Generator[None]:
+    """Keep this try of slot ``number`` as its last one, from before the sign in, so a killed one counts as well."""
+    write = cast("Callable[[Path, dict[str, Try]], None]", login._write)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    at, path = time.time(), Path(login.hooks_config.AGENTIHOOKS_HOME) / TRIES
+
+    def keep(result: str) -> None:
+        write(path, {**_tries(), str(number): {"at": at, "account": account, "result": result}})
+
+    keep(STARTED)
+    try:
+        yield
+    except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
+        keep(str(exc))
+        raise
+    keep(SIGNED_IN)
+
+
+def last_try(number: int) -> Try | None:
+    """The last try on the login slot ``number`` holds, by the clock or by hand; None for a login never tried here."""
+    found = _tries().get(str(number))
+    return found if found and found["account"] == login.login_account(number) else None
 
 
 def tried(number: int) -> str:
-    return ""
+    """The last try of slot ``number`` in words."""
+    found = last_try(number)
+    if found is None:
+        return "no renewal tried"
+    return f"last try {time.strftime(DATE, time.gmtime(found['at']))}: {found['result']}"
 
 
 def needs_person(number: int) -> bool:
-    return False
+    """Whether the last try of slot ``number`` met a page only a person can pass."""
+    found = last_try(number)
+    return found is not None and found["result"] in PERSON
 
 
 def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
@@ -163,7 +202,7 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
     bao = openbao_kv.from_env(environ)
     if bao is None:
         raise login.LoginRefused(NO_STORE)
-    with _alone(), _private(number) as target:
+    with _alone(), _recorded(number, account), _private(number) as target:
         record = openbao_kv.read(bao, login.creds(number))[0]
         refused = _signed_in(environ, target, account, sign_in)
         stored = login.order(cast("dict[str, object]", json.loads(record.get("grant") or "{}")))[0]

@@ -9,6 +9,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -222,7 +223,13 @@ def _decide(seen: Seen, email: str) -> Outcome:
 
 
 def held(account: str, environ: Mapping[str, str]) -> bool:
-    return False
+    """Whether the browser of ``account`` belongs to this machine: its row, its settings and its command are here."""
+    browser = _browser(account)
+    return (
+        browser is not None
+        and all(environ.get(name) for name in browser.needs())
+        and shutil.which(browser.command, path=environ.get("PATH")) is not None
+    )
 
 
 def authorize(link: str, account: str, environ: Mapping[str, str], timeout: float = BUDGET.browser) -> Outcome:

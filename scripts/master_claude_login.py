@@ -918,6 +918,13 @@ def failed(number: int) -> bool:
     return _read(root(number) / FAILED).get("credentials") == _stamp(number)
 
 
+def refused(number: int) -> bool:
+    """Whether the login of slot ``number`` was refused on this machine, whatever its end date says: it failed its
+    check, its renewal was refused, or Claude Code emptied its file."""
+    grant = slot_grant(number)
+    return failed(number) or _refused(number, grant) or not grant.get("accessToken")
+
+
 def mark_held_failed(name: str) -> list[int]:
     """Mark failed every local slot ``name`` holds, so its relaunch tries another stored login first."""
     held = [number for number in numbers() if name in holders(root(number))]
