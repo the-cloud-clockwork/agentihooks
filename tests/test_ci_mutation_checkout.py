@@ -1,4 +1,3 @@
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -6,7 +5,6 @@ import pytest
 import yaml
 
 from tests.contracts.ci_tiers.test_workflow import enabled
-from tests.test_redis_double_gate import LIST
 
 pytestmark = pytest.mark.unit
 _ROOT = Path(__file__).resolve().parents[1]
@@ -73,45 +71,6 @@ def test_a_plan_that_runs_tests_fetches_the_old_file_contents_their_workspace_ca
     assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
     decided = next(index for index, step in enumerate(steps) if step.get("id") == "collect")
     assert decided < steps.index(fetch) < names.index("Collect every stats part as a parallel process")
-
-
-@pytest.mark.feature("mutation-stats-leave-out-old-file-contents")
-def test_a_statistics_part_fetches_the_old_list_a_test_reads_before_it_runs_tests(tmp_path: Path) -> None:
-    steps = _steps("mutation-stats")
-    names = [step.get("name") for step in steps]
-    fetch = steps[names.index("Fetch the old list a test reads")]
-    collect = next(index for index, step in enumerate(steps) if "--stats-part" in step.get("run", ""))
-    assert steps.index(fetch) < collect
-    dev_gate = fetch["if"].removesuffix(" && needs.mutation-plan.outputs.forwarded != 'true'")
-    assert [enabled(dev_gate, event, {}) for event in ("pull_request", "workflow_dispatch")] == [False, True]
-    assert not enabled(dev_gate, "workflow_dispatch", {}, ref="refs/heads/feature")
-
-    def git(folder: Path, *command: str) -> str:
-        identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
-        return subprocess.run(
-            ["git", *identity, *command], cwd=folder, check=True, capture_output=True, text=True
-        ).stdout
-
-    source = tmp_path / "source"
-    (source / "tests").mkdir(parents=True)
-    git(source, "init", "--quiet")
-    git(source, "config", "uploadpack.allowFilter", "true")
-    git(source, "config", "uploadpack.allowAnySHA1InWant", "true")
-    for text in ("old\n", "new\n"):
-        (source / LIST).write_text(text)
-        git(source, "add", ".")
-        git(source, "commit", "--quiet", "-m", text)
-    clone = tmp_path / "clone"
-    git(tmp_path, "clone", "--quiet", "--filter=blob:none", source.as_uri(), str(clone))
-    borrowed = tmp_path / "borrowed"
-    borrowed.mkdir()
-    git(borrowed, "init", "--quiet")
-    (borrowed / ".git/objects/info/alternates").write_text(f"{clone / '.git/objects'}\n")
-    old = f"{git(clone, 'rev-parse', 'HEAD~1').strip()}:{LIST}"
-    with pytest.raises(subprocess.CalledProcessError):
-        git(borrowed, "show", old)
-    subprocess.run(["bash", "-euc", fetch["run"]], cwd=clone, check=True)
-    assert git(borrowed, "show", old) == "old\n"
 
 
 @pytest.mark.feature("mutation-dev-gate-fetches-graded-history")

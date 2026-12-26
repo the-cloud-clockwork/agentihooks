@@ -8,14 +8,10 @@ from scripts.swarm import stack_env, stack_init
 
 def test_adoption_keeps_shared_connections_in_stack_and_client(tmp_path):
     database = "postgresql://ledger@database.internal/ledger"
-    redis = "rediss://swarm.internal:6379/0"
-    chosen = {
-        "AGENTIHOOKS_SWARM_DATABASE_URL": database,
-        "AGENTIHOOKS_SWARM_REDIS_URL": redis,
-    }
+    chosen = {"AGENTIHOOKS_SWARM_DATABASE_URL": database}
     (tmp_path / "stack").mkdir()
     env_file = tmp_path / "stack" / ".env"
-    assert stack_init.adopt(env_file, chosen) is True
+    stack_init.adopt(env_file, chosen)
     values = stack_env.settings(env_file)
     assert {key: values[key] for key in chosen} == chosen
     client = dict(line.split("=", 1) for line in stack_env.client_env(values).splitlines())
@@ -23,16 +19,20 @@ def test_adoption_keeps_shared_connections_in_stack_and_client(tmp_path):
     assert client["LEDGER_URL"] == "http://127.0.0.1:8765"
 
 
-def test_external_clients_keep_database_without_rebuilding_redis_address():
+def test_a_client_gets_the_database_and_the_nats_of_the_settings():
     values = {
         "SWARM_PORT": "8767",
+        "SWARM_NATS_PASSWORD": "pw",
+        "SWARM_NATS_PORT": "4223",
+        "SWARM_BUS_URL": "nats://swarm:pw@nats:4222",
         "AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@shared/ledger",
-        "AGENTIHOOKS_SWARM_REDIS_URL": "rediss://shared:6379/0",
     }
     assert stack_env.client_env(values) == (
         "AGENTIHOOKS_DEPLOYMENT=compose\n"
         "LEDGER_URL=http://127.0.0.1:8767\n"
-        "AGENTIHOOKS_SWARM_REDIS_URL=rediss://shared:6379/0\n"
+        "AGENTIHOOKS_SWARM_STORE=records\n"
+        "AGENTIHOOKS_BUS=nats\n"
+        "AGENTIHOOKS_BUS_URL=nats://swarm:pw@127.0.0.1:4223\n"
         "AGENTIHOOKS_SWARM_DATABASE_URL=postgresql://ledger@shared/ledger\n"
     )
 
@@ -43,7 +43,6 @@ def test_initialization_retains_selected_urls_and_shell_quotes_database_options(
 
     chosen = {
         "AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@shared/ledger?sslmode=verify-full&sslrootcert=/certs/ca.crt",
-        "AGENTIHOOKS_SWARM_REDIS_URL": "rediss://shared:6379/0",
     }
     env_file = tmp_path / "settings"
     values = stack_env.settings(env_file, chosen)
@@ -66,7 +65,6 @@ def test_native_initialization_propagates_shared_settings_without_adoption(tmp_p
     monkeypatch.setattr(stack_init.shutil, "which", lambda name: f"/usr/bin/{name}")
     chosen = {
         "AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@shared/ledger",
-        "AGENTIHOOKS_SWARM_REDIS_URL": "rediss://shared:6379/0",
     }
     environ = {"AGENTIHOOKS_HOME": str(tmp_path), **chosen}
     out = io.StringIO()
@@ -75,22 +73,6 @@ def test_native_initialization_propagates_shared_settings_without_adoption(tmp_p
     assert {key: stack_env.read_env(folder / ".env")[key] for key in chosen} == chosen
     assert {key: stack_env.read_env(folder / "client.env")[key] for key in chosen} == chosen
     assert all(value not in out.getvalue() for value in chosen.values())
-
-
-@pytest.mark.feature("stack-starts-on-records")
-def test_adoption_refuses_a_host_loopback_redis_and_changes_nothing(tmp_path: Path) -> None:
-    (tmp_path / "stack").mkdir()
-    env_file = tmp_path / "stack" / ".env"
-    env_file.write_text("SWARM_PORT=8766\n")
-    for host in ("127.0.0.1", "127.0.1.1", "localhost", "[::1]"):
-        environ = {"AGENTIHOOKS_SWARM_REDIS_URL": f"redis://{host}:6379/0"}
-        assert stack_init.adopt(env_file, environ) is False
-        assert env_file.read_text() == "SWARM_PORT=8766\n"
-    assert not stack_init.loopback("redis://[::1:6379/0")
-    assert not stack_init.loopback("redis://redis:6379/0")
-    assert not stack_init.loopback("unix:///run/redis.sock")
-    assert stack_init.adopt(env_file, {}) is True
-    assert "AGENTIHOOKS_SWARM_REDIS_URL" not in stack_env.read_env(env_file)
 
 
 @pytest.mark.feature("stack-starts-on-records")

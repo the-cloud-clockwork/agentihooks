@@ -1,6 +1,6 @@
 import json
-import os
 import subprocess
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -47,15 +47,18 @@ def _legacy_units(*suffixes):
     return folder
 
 
-def test_install_schedules_one_hourly_cron_connected_to_the_gc_slot(scheduler):
+def test_install_schedules_one_hourly_cron_connected_to_the_gc_slot(
+    scheduler: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from hooks.lifecycle import timer
     from scripts.scheduler import service
 
+    monkeypatch.setenv("AGENTIHOOKS_PROOF", "kept")
     assert timer.install_timer("/venv/bin/python", "/opt/agentihooks") == SCHEDULED
     assert timer.install_timer("/venv/bin/python", "/opt/agentihooks") == SCHEDULED
     assert service.ensure_running.call_count == 2
     started_with = service.ensure_running.call_args.args[0]
-    assert started_with["AGENTIHOOKS_SWARM_REDIS_URL"] == os.environ["AGENTIHOOKS_SWARM_REDIS_URL"]
+    assert started_with["AGENTIHOOKS_PROOF"] == "kept"
     [entry_id] = timer.scheduled(scheduler)
     record = scheduler.get(entry_id).record
     assert record["kind"] == "cron" and record["expression"] == "0 * * * *" and record["state"] == "active"
@@ -169,12 +172,11 @@ def test_scheduled_lists_only_live_gc_entries(scheduler):
 
 
 def test_unreachable_redis_reports_and_starts_no_runner(monkeypatch, systemctl):
-    from redis.exceptions import ConnectionError
-
     from hooks.lifecycle import maintenance, timer
+    from scripts.storage.errors import StoreGone
 
     def refused():
-        raise ConnectionError("refused")
+        raise StoreGone("refused")
 
     running = Mock()
     monkeypatch.setattr(timer, "_scheduler", refused)

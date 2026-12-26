@@ -1,11 +1,10 @@
 {
   "id": "swarm-restore-in-parts",
   "origin": "inventory",
-  "behaviour": "On NATS records a snapshot that does not fit one step goes back in parts: every key is replaced whole, the rest is dropped last, one restore runs at a time, and a swarm left half restored is refused to everything but a restore or a removal. On Redis a restore stays one transaction.",
-  "seam": "scripts.swarm.store.RedisStore.restore, create, remove and export, on fakeredis and over a real nats-server",
+  "behaviour": "On NATS records a snapshot that does not fit one step goes back in parts: every key is replaced whole, the rest is dropped last, one restore runs at a time, and a swarm left half restored is refused to everything but a restore or a removal.",
+  "seam": "scripts.swarm.store.RedisStore.restore, create, remove and export, on the store double and over a real nats-server",
   "tests": [
     "tests/swarm/test_restore_parts_nats.py::test_a_swarm_over_one_steps_limit_is_restored_whole_and_again_over_itself",
-    "tests/swarm/test_restore_parts_nats.py::test_a_redis_restore_that_fails_leaves_the_old_swarm_as_it_was",
     "tests/swarm/test_restore_parts_nats.py::test_a_new_swarm_left_half_restored_is_not_listed_and_only_a_restore_goes_on",
     "tests/swarm/test_restore_parts_nats.py::test_an_old_swarm_left_half_restored_stays_listed_and_paused_and_is_not_exported",
     "tests/swarm/test_restore_parts_nats.py::test_nothing_else_touches_a_swarm_while_its_restore_runs",

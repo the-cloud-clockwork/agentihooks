@@ -1,9 +1,6 @@
-"""The night watch swaps its state the same on Redis, by its script, and on NATS records, by its step."""
+"""The night watch swaps its state the same in memory, by its double, and on NATS records, by its step."""
 
 import json
-import os
-import subprocess
-import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -17,18 +14,7 @@ from scripts.swarm.store import RedisStore
 from tests.events.nats_server import running
 from tests.inbox.records_backend import hold, opened, shares
 
-ROOT = Path(__file__).resolve().parents[3]
 NOW = 1_800_000_000_000
-WITHOUT_NATS = """
-import sys
-sys.modules["nats"] = None
-import fakeredis
-from scripts.swarm.health import night_watch
-from scripts.swarm.store import RedisStore
-store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-print(night_watch.take_respawn(store, "sw", "master", 1000), night_watch.read(store, "sw")["generation"])
-print("scripts.inbox.record_client" in sys.modules)
-"""
 STATE_FILES = (
     *shares("tests/swarm/test_night_watch.py", 8),
     "tests/swarm/test_night_watch_budget.py",
@@ -50,12 +36,12 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         yield found
 
 
-@pytest.fixture(params=["redis", "records"])
+@pytest.fixture(params=["memory", "records"])
 def client(request: pytest.FixtureRequest) -> Iterator[Any]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
-    if request.param == "redis":
-        fake = fakeredis.FakeRedis(decode_responses=True)
+    if request.param == "memory":
+        fake = StoreDouble()
         fake.ping()
         yield fake
         return
@@ -82,15 +68,6 @@ def test_only_one_of_several_racing_takes_gets_the_respawn(client: Any) -> None:
         waits = list(pool.map(lambda _: night_watch.take_respawn(store, "sw", "master", NOW), range(4)))
     assert sorted(waits) == [0, *[NOW + night_watch.REVIVE_GAP_MS] * 3]
     assert json.loads(client.get(store.key("sw", night_watch.KEY))) == {"respawns": [NOW], "generation": 1}
-
-
-@pytest.mark.feature("night-watch-on-records")
-def test_a_respawn_is_taken_on_plain_redis_where_nats_is_not_installed() -> None:
-    environ = {name: value for name, value in os.environ.items() if name != "AGENTIHOOKS_SWARM_STORE"}
-    found = subprocess.run(
-        [sys.executable, "-c", WITHOUT_NATS], cwd=ROOT, env=environ, capture_output=True, text=True, check=True
-    )
-    assert found.stdout.split() == ["0", "1", "False"]
 
 
 @pytest.mark.feature("night-watch-on-records")

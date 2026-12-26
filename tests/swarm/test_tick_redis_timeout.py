@@ -24,7 +24,7 @@ class TimingOutRuntime(FakeRuntime):
         self.reads = 0
 
     def conversations(self):
-        from redis.exceptions import TimeoutError as RedisTimeoutError
+        from scripts.storage.errors import StoreSilent as RedisTimeoutError
 
         self.reads += 1
         raise RedisTimeoutError("Timeout reading from socket")
@@ -48,8 +48,8 @@ def test_a_redis_timeout_in_the_conversations_step_lets_the_pass_finish(store, m
     assert observed == ["sw"]
     assert len(models) == 1
     assert closed == ["sw"]
-    assert [failure for failure in failures if failure[1] == "TimeoutError"] == [
-        ("scripts.tick.steps.agents._conversations", "TimeoutError")
+    assert [failure for failure in failures if failure[1] == "StoreSilent"] == [
+        ("scripts.tick.steps.agents._conversations", "StoreSilent")
     ]
     assert "skipped scripts.tick.steps.agents._conversations: its Redis read timed out" in actions
     assert (
@@ -59,7 +59,7 @@ def test_a_redis_timeout_in_the_conversations_step_lets_the_pass_finish(store, m
 
 
 def test_a_step_that_times_out_returns_its_skipped_action():
-    from redis.exceptions import TimeoutError as RedisTimeoutError
+    from scripts.storage.errors import StoreSilent as RedisTimeoutError
 
     def step():
         raise RedisTimeoutError("slow")
@@ -68,7 +68,7 @@ def test_a_step_that_times_out_returns_its_skipped_action():
 
 
 def test_a_dropped_connection_still_raises_from_a_plain_step():
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     def step():
         raise RedisConnectionError("gone")

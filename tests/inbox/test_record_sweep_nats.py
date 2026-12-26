@@ -18,7 +18,7 @@ from scripts.events.factory import open_bus
 from scripts.events.record_names import LAB_BUCKET, LOGIN_BUCKET
 from scripts.inbox import record_sweep
 from scripts.inbox import records as records_module
-from scripts.inbox.record_client import GATE, HELD, ON_RECORDS, ON_REDIS, StoreClient
+from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 from scripts.inbox.record_layout import PARTS
 from scripts.inbox.record_store import Answering, RecordStore, as_redis
 from scripts.inbox.record_sweep import Sweeper, Swept
@@ -27,7 +27,8 @@ from scripts.storage.errors import StoreGone, StoreRefused, StoreSilent
 from tests.events.nats_server import running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
-MOVING_BACK = f"{HELD} {ON_RECORDS} a-move"
+ON_REDIS = "redis"
+MOVING_BACK = "held records a-move"
 
 
 @pytest.fixture(scope="module")
@@ -64,7 +65,7 @@ def leave_parts(records: Answering, *keys: str) -> None:
         store.transact([("delete", (key,), {})])
 
 
-@pytest.mark.parametrize("side", [ON_REDIS, MOVING_BACK, f"{HELD} {ON_REDIS} a-move"])
+@pytest.mark.parametrize("side", [ON_REDIS, MOVING_BACK, f"held {ON_REDIS} a-move"])
 @pytest.mark.feature("swarm-record-sweep")
 def test_nothing_is_swept_while_the_gate_does_not_say_nats(records: Answering, side: str) -> None:
     leave_parts(records, "old")
@@ -103,7 +104,7 @@ def test_a_gate_that_is_held_during_a_sweep_stops_it(
 
 @pytest.mark.feature("swarm-record-sweep")
 def test_a_part_in_use_stays_while_its_value_is_written_anew(records: Answering) -> None:
-    client, done = StoreClient(None, lambda: records), threading.Event()
+    client, done = StoreClient(lambda: records), threading.Event()
     value: dict[str, str] = {}
 
     def sweeping() -> int:
@@ -321,7 +322,7 @@ def test_two_sweeps_at_once_remove_the_unused_parts_and_no_other(
 ) -> None:
     monkeypatch.setattr(record_sweep, "PARTS_AT_ONCE", 50)
     leave_parts(records, *"abcdef")
-    client = StoreClient(None, lambda: records)
+    client = StoreClient(lambda: records)
     buses = [open_bus(BusConfig(backend="nats", url=url)) for _ in range(2)]
     ready = threading.Barrier(3)
 

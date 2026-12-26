@@ -351,7 +351,7 @@ def test_ledger_operation_renames_crew_and_old_author_resolves(store, monkeypatc
     old = "sw-eng-1"
     new = store.next_name("sw", "eng")
     store.names.alias(old, new)
-    monkeypatch.setattr("hooks._redis.get_redis", lambda: store.redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: store.redis)
     doc = {"tasks": [{"id": "t1", "claimed_by": old}], "orchestrator": old}
     meta = {"rev": 3, "stamps": {}, "members": {old: {"claims": [], "handled_rev": 1}}}
     ctx = core.Context(meta, 1)

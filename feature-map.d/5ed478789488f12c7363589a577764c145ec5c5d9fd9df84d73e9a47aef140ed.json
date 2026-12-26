@@ -1,0 +1,14 @@
+{
+  "id": "ci-gates-on-records",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t2066",
+  "behaviour": "The load gates, the events smoke and the feature suite start no Redis. on-records.sh runs a command on the NATS records of a server of its own, with no Redis named, ends the server with the command and keeps its exit code. base-only-deps.sh installs only the packages the compared base still pins and the head dropped, at the pin of the base.",
+  "seam": ".github/scripts/on-records.sh and base-only-deps.sh, run with a stand in server, and the workflows that call them",
+  "tests": [
+    "tests/test_ci_on_records.py::test_a_command_gets_records_of_its_own_and_no_redis_and_its_server_ends_with_it",
+    "tests/test_ci_on_records.py::test_the_exit_of_the_command_is_the_exit_of_the_script",
+    "tests/test_ci_on_records.py::test_only_the_packages_the_head_dropped_are_installed_at_the_pin_of_the_base",
+    "tests/test_ci_on_records.py::test_no_gate_starts_a_redis_and_each_that_opens_the_store_installs_the_pinned_nats_server",
+    "tests/test_ci_on_records.py::test_a_gate_that_runs_the_base_beside_the_head_installs_what_only_the_base_needs"
+  ]
+}

@@ -1205,6 +1205,9 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/count-record.zip" || exit 0
           python -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("record.json"))' "$RUNNER_TEMP/count-record.zip" > "$RUNNER_TEMP/base-record.json" || rm -f "$RUNNER_TEMP/base-record.json"
 
+      - name: Install what only the base still needs
+        run: bash .github/scripts/base-only-deps.sh "$RUNNER_TEMP/base/.github/test-requirements.lock" .github/test-requirements.lock uv pip install --python "$HOME/venv/bin/python"
+
       # The base revision's copy grades, so a pull request cannot loosen its own floor.
       - name: Hold the base revision's test count
         env:
@@ -5222,12 +5225,6 @@ jobs:
       - name: Name the graded commit as dev
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
         run: git update-ref refs/remotes/origin/dev HEAD
-
-      # A test workspace borrows this checkout's objects and cannot fetch a missing one.
-      - name: Fetch the old list a test reads
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && needs.mutation-plan.outputs.forwarded != 'true'
-        env: *low-speed
-        run: git log -1 -m -p --format= -- tests/redis_double_allowed.txt > /dev/null
 
       - name: Take the helper scripts from the workflow revision
         if: needs.mutation-plan.outputs.forwarded != 'true'

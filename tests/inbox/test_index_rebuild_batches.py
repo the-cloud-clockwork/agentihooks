@@ -26,7 +26,7 @@ def seeded(count: int) -> InboxStore:
 
 
 def bounded(store: InboxStore, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, int]]:
-    from redis.exceptions import ConnectionError as RedisConnectionError
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     real = store.redis.pipeline
     reads: list[tuple[str, int]] = []

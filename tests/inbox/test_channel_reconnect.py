@@ -51,8 +51,8 @@ def test_running_channel_rechecks_pending_items_after_redis_returns(channel_back
 
 def test_channel_replaces_a_failed_subscriber_and_resets_its_backoff(channel_backend, monkeypatch):
     import anyio
-    from redis.exceptions import ConnectionError
 
+    from scripts.storage.errors import StoreGone
     from tests.inbox.test_channel_server import session
 
     server, inbox = channel_backend
@@ -70,7 +70,7 @@ def test_channel_replaces_a_failed_subscriber_and_resets_its_backoff(channel_bac
                 reads.append(timeout)
                 if len(reads) == 1:
                     return None
-                raise ConnectionError("subscriber disconnected")
+                raise StoreGone("subscriber disconnected")
 
             monkeypatch.setattr(subscription, "get_message", get_message)
         return subscription

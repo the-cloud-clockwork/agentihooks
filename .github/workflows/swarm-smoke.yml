@@ -62,20 +62,12 @@ jobs:
             ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} ${LAYERS_TO:+--cache-to "$LAYERS_TO"} . &
           build=$!
           status=0
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7 &&
-            docker tag public.ecr.aws/docker/library/redis:7 mirror.gcr.io/library/redis:7 &
-          redis=$!
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.1-alpine &&
             docker tag public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine &
           nats=$!
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nginx:1.27-alpine &&
-            docker tag public.ecr.aws/docker/library/nginx:1.27-alpine mirror.gcr.io/library/nginx:1.27-alpine &
-          nginx=$!
-          bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:7-alpine &&
-            docker tag public.ecr.aws/docker/library/redis:7-alpine mirror.gcr.io/library/redis:7-alpine || status=$?
-          wait "$redis" || status=$?
+            docker tag public.ecr.aws/docker/library/nginx:1.27-alpine mirror.gcr.io/library/nginx:1.27-alpine || status=$?
           wait "$nats" || status=$?
-          wait "$nginx" || status=$?
           wait "$build" || status=$?
           exit "$status"
       - uses: actions/setup-python@v5
@@ -136,8 +128,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/swarm-smoke-runtime-images"
           docker save -o "$RUNNER_TEMP/swarm-smoke-runtime-images/images.tar" \
             mirror.gcr.io/library/python:3.12.12-slim-bookworm \
-            public.ecr.aws/docker/library/redis:7 mirror.gcr.io/library/redis:7 \
-            public.ecr.aws/docker/library/redis:7-alpine mirror.gcr.io/library/redis:7-alpine \
             public.ecr.aws/docker/library/nats:2.15.1-alpine mirror.gcr.io/library/nats:2.15.1-alpine
       - name: Save the runtime images for later runs
         if: steps.runtime-images.outputs.cache-hit != 'true' && steps.build.outcome == 'success'

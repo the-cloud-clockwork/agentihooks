@@ -439,16 +439,14 @@ def test_slugs_of_answers_slug_of_for_every_name_with_one_legacy_read_for_codes_
 
 
 def test_resolve_names_needs_no_redis(monkeypatch):
-    import hooks._redis
 
-    monkeypatch.setattr(hooks._redis, "get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
     assert naming.resolve_names(["a", "b"]) == {"a": "a", "b": "b"}
 
 
 def test_resolve_names_reads_aliases_through_the_registry(store, redis, monkeypatch):
-    import hooks._redis
 
     new = store.next_name("sw", "eng")
     store.names.alias("sw-eng-1", new)
-    monkeypatch.setattr(hooks._redis, "get_redis", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
     assert naming.resolve_names(["sw-eng-1", "x"]) == {"sw-eng-1": new, "x": "x"}

@@ -2432,7 +2432,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
-        and step.get("name") not in ("Restore latest dev durations", "Fetch the old list a test reads")
+        and step.get("name") != "Restore latest dev durations"
         and "actions/checkout@" not in step.get("uses", "")
     ]
     checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]

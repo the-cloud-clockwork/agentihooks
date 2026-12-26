@@ -162,7 +162,7 @@ def test_a_refused_terminal_object_names_why_and_records_no_host_key(failure, re
 
 
 def test_a_host_key_the_store_cannot_record_names_the_store():
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     class Down:
         def record(self, scope, host_public):

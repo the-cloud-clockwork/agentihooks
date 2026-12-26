@@ -2,14 +2,12 @@ import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from shlex import quote
-from typing import Any, cast
 
 from scripts.events import config
 
 KEY = "LANGFUSE_MCP_URL"
 START = "# BEGIN agentihooks sampler environment"
 END = "# END agentihooks sampler environment"
-_, REDIS, HIVE_REDIS = config.REDIS_ENVS
 STORE_NAMES = frozenset(
     {
         config.STORE_ENV,
@@ -65,25 +63,21 @@ def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
     names = proof_names(environ)
     if not names:
         return {}
-    from scripts.swarm_ledger import ledger_link
-
     swarm = environ["AGENTIHOOKS_SWARM"]
     held = {name: environ.get(name, "") for name in sorted(names)}
-    redis = ("" if cast(Any, ledger_link).local_mode(environ) else held[HIVE_REDIS]) or held[REDIS]
-    store = held[config.STORE_ENV] or ("redis" if redis else "records")
-    on_nats = held[config.BACKEND_ENV] == "nats" and held[config.URL_ENV]
-    if not (on_nats if store == "records" else redis):
-        nats = f"{config.BACKEND_ENV}=nats and {config.URL_ENV}, or {REDIS} for a proof on its own Redis"
+    if not config.on_records(held):
+        raise ValueError(f"proof swarm {swarm} cannot start: {config.ON_REDIS}")
+    if held[config.BACKEND_ENV] != "nats" or not held[config.URL_ENV]:
         raise ValueError(
             f"proof swarm {swarm} names no store of its own, and a proof never opens the live one; set "
-            f"{nats if store == 'records' else REDIS}"
+            f"{config.BACKEND_ENV}=nats and {config.URL_ENV}"
         )
     if held[config.CREDENTIALS_ENV].startswith(config.INLINE_CREDENTIALS):
         raise ValueError(
             f"{config.CREDENTIALS_ENV} of proof swarm {swarm} holds the credentials themselves; name a file or an "
             "OpenBao record"
         )
-    return {**held, config.STORE_ENV: store, REDIS: redis, HIVE_REDIS: ""}
+    return {**held, config.STORE_ENV: "records", **dict.fromkeys(config.REDIS_ENVS, "")}
 
 
 def shell_kept(environ: Mapping[str, str]) -> set[str]:

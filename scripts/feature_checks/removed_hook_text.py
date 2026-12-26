@@ -56,7 +56,7 @@ def tell(event, **fields):
 
 
 with (
-    patch("hooks._redis.get_redis", return_value=None),
+    patch("scripts.swarm.store.shared_client", return_value=None),
     patch("hooks.lifecycle.deps_kick.kick"),
     patch("hooks.lifecycle.guard.kick"),
     patch("hooks.lifecycle.start_kicks.kick"),

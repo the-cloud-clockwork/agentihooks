@@ -2,8 +2,8 @@ from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
-from redis.exceptions import ConnectionError as RedisConnectionError
 
+from scripts.storage.errors import StoreGone as RedisConnectionError
 from scripts.swarm_ledger import ledger_server
 
 pytestmark = pytest.mark.unit

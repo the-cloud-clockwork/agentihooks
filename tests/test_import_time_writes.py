@@ -20,7 +20,7 @@ def tracked_tests(folder: Path) -> Path:
 
 
 TESTS = tracked_tests(Path(__file__).resolve().parent)
-ALLOWED = {"ledger_guard.py": [50, 51, 53, 55], "redis_key_guard.py": [14], "swarm_ledger/legacy_page.py": [10]}
+ALLOWED = {"ledger_guard.py": [50, 51, 53, 55], "redis_key_guard.py": [12], "swarm_ledger/legacy_page.py": [10]}
 MUTATORS = frozenset({"update", "append", "extend", "insert", "add", "setdefault", "__setitem__"})
 
 

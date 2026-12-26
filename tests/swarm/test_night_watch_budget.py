@@ -71,10 +71,10 @@ def test_a_pass_inside_its_budget_saves_its_state_and_records_no_skip(monkeypatc
 
 
 def test_a_redis_failure_records_a_skip_instead_of_failing_the_tick(capsys):
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent
 
     def timed_out(*args):
-        raise RedisTimeout("Timeout reading from socket")
+        raise StoreSilent("Timeout reading from socket")
 
     store = SimpleNamespace(redis=SimpleNamespace(get=timed_out), key=lambda *parts: ":".join(parts))
 
@@ -92,9 +92,9 @@ class SetRefused(Stalled):
             return getattr(self.client, name)
 
         def refused(*args: Any, **kwargs: Any) -> None:
-            from redis.exceptions import ConnectionError as RedisConnectionError
+            from scripts.storage.errors import StoreGone
 
-            raise RedisConnectionError("Connection reset by peer")
+            raise StoreGone("Connection reset by peer")
 
         return refused
 
@@ -132,70 +132,9 @@ def test_a_budget_passes_calls_through_while_time_remains():
     assert redis_budget.Budget(client, 60).why == ""
 
 
-def test_a_real_client_gets_its_own_pool_with_a_bounded_timeout_and_no_retries():
-    import redis
-
-    client = redis.Redis.from_url("redis://127.0.0.1:1/3", decode_responses=True, socket_timeout=10)
-    capped = redis_budget.capped(client)
-    options = capped.connection_pool.connection_kwargs
-
-    assert capped.connection_pool is not client.connection_pool
-    assert capped.connection_pool.connection_class is client.connection_pool.connection_class
-    assert options["socket_timeout"] == redis_budget.CALL_TIMEOUT_S == 5
-    assert options["retry"].get_retries() == 0
-    assert (options["db"], options["decode_responses"]) == (3, True)
-    assert client.connection_pool.connection_kwargs["socket_timeout"] == 10
-
-
-def test_the_capped_pool_keeps_the_connection_class_and_never_backs_off():
-    import redis
-    from redis.backoff import NoBackoff
-
-    client = redis.Redis.from_url("unix:///run/redis-budget-test.sock")
-    pool = redis_budget.capped(client).connection_pool
-
-    assert pool.connection_class is redis.UnixDomainSocketConnection
-    assert type(pool.connection_kwargs["retry"]._backoff) is NoBackoff
-
-
 def test_a_budget_refuses_at_its_exact_deadline(monkeypatch):
     monkeypatch.setattr(redis_budget.time, "monotonic", lambda: 100.0)
     budget = redis_budget.Budget(SimpleNamespace(get=lambda key: pytest.fail("reached Redis at the deadline")), 0)
 
     with pytest.raises(redis_budget.Spent):
         budget.get("key")
-
-
-def test_a_client_that_is_not_a_plain_redis_stays_as_it_is():
-    from tests.store_double import StoreDouble
-
-    client = StoreDouble()
-
-    assert redis_budget.capped(client) is client
-
-
-def test_release_disconnects_only_a_pool_built_for_the_pass():
-    disconnected = []
-    capped = SimpleNamespace(connection_pool=SimpleNamespace(disconnect=lambda: disconnected.append(True)))
-    source = SimpleNamespace(connection_pool=SimpleNamespace(disconnect=lambda: pytest.fail("source disconnected")))
-
-    redis_budget.release(source, source)
-    redis_budget.release(capped, source)
-
-    assert disconnected == [True]
-
-
-def test_bounded_routes_the_store_and_every_part_holding_its_client_through_the_budget():
-    from tests.store_double import StoreDouble
-
-    store = RedisStore(StoreDouble())
-    budget = redis_budget.Budget(store.redis, 60)
-    bound = redis_budget.bounded(store, budget)
-
-    assert type(bound) is RedisStore
-    assert bound.redis is budget
-    assert (bound.seats.redis, bound.memory.redis, bound.culture.redis, bound.names.redis) == (budget,) * 4
-    assert bound.execution_registry.store is bound
-    assert store.execution_registry.store is store
-    assert store.redis is not budget and store.seats.redis is store.redis
-    assert bound.names.mint is store.names.mint

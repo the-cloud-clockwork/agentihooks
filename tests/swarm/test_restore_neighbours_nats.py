@@ -56,19 +56,6 @@ def test_a_removal_whose_lease_ended_leaves_the_swarm_that_was_restored_meanwhil
 
 
 @pytest.mark.feature("swarm-removal-lease")
-def test_a_restore_on_redis_ends_a_removal_that_still_holds_its_lease(monkeypatch: pytest.MonkeyPatch) -> None:
-    import fakeredis
-
-    store = RedisStore(fakeredis.FakeRedis(decode_responses=True))
-    state, held = exported(1)
-    store.create(SwarmConfig("sw", "/repo", 1, 1))
-    monkeypatch.setattr(exits, "forget_swarm", lambda *_: store.restore("sw", state))
-    with pytest.raises(SwarmError, match="lost its lease and stopped"):
-        store.remove("sw")
-    assert everything(store.redis) == held
-
-
-@pytest.mark.feature("swarm-removal-lease")
 def test_a_removal_that_stopped_part_way_leaves_a_stopped_swarm_the_next_one_removes(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

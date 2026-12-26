@@ -25,9 +25,8 @@ TASKS = [{"id": "t1", "claimed_by": "me"}, {"id": "t2", "claimed_by": "other"}]
 
 @pytest.fixture(autouse=True)
 def no_redis(monkeypatch):
-    import hooks._redis
 
-    monkeypatch.setattr(hooks._redis, "get_redis", lambda: None)
+    monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: None)
 
 
 def args(**changes):

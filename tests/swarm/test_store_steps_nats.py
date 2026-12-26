@@ -1,4 +1,4 @@
-"""The swarm store retires a row and dumps keys the same on Redis, by its scripts, and on NATS records, by its steps."""
+"""The swarm store retires a row and dumps keys the same in memory, by its doubles, and on NATS records, by its steps."""
 
 import random
 from collections.abc import Callable, Iterator
@@ -41,10 +41,10 @@ def url(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
 
 @pytest.fixture
 def clients(url: str, request: pytest.FixtureRequest) -> Iterator[tuple[Any, Any]]:
-    import fakeredis
+    from tests.store_double import StoreDouble
 
     with opened(url, f"store-{abs(hash(request.node.name))}") as records:
-        yield fakeredis.FakeRedis(decode_responses=True), records
+        yield StoreDouble(), records
 
 
 @pytest.mark.feature("swarm-store-steps-on-records")
@@ -58,12 +58,12 @@ def test_random_retirements_answer_and_store_the_same(clients: tuple[Any, Any]) 
             if fill:
                 for part in PARTS:
                     client.hset(part, name, held)
-        on_redis, on_records = (retire_row(each, PARTS, "history", name, previous, row, 4) for each in clients)
-        assert on_records == on_redis
-        answers.add(on_redis)
-        redis, records = ([*map(each.hgetall, PARTS), each.lrange("history", 0, -1)] for each in clients)
-        assert records == redis
-        assert len(redis[-1]) <= 4
+        on_memory, on_records = (retire_row(each, PARTS, "history", name, previous, row, 4) for each in clients)
+        assert on_records == on_memory
+        answers.add(on_memory)
+        memory, records = ([*map(each.hgetall, PARTS), each.lrange("history", 0, -1)] for each in clients)
+        assert records == memory
+        assert len(memory[-1]) <= 4
     assert answers == {True, False}
 
 
@@ -79,11 +79,11 @@ def test_a_dump_reads_every_kind_of_key_the_same(clients: tuple[Any, Any]) -> No
     asked: dict[str, list[str]] = {"set": ["x", "absent", "z"], "nothing": ["x"], "unasked": []}
     names: list[str] = [*KEYS]
     groups = [(names, asked)]
-    (redis, held), (records, held_there) = (store_module._dump(client, groups) for client in clients)
-    ends = [{key: row.pop("ttl_ms") for key, row in dumped.items()} for dumped in (redis, records)]
-    assert list(redis) == list(KEYS[:5])
-    assert [key for key in KEYS if records.get(key) != redis.get(key)] == []
-    assert redis["zset"]["value"] == [("m", 1.5), ("n", 2.0)]
+    (memory, held), (records, held_there) = (store_module._dump(client, groups) for client in clients)
+    ends = [{key: row.pop("ttl_ms") for key, row in dumped.items()} for dumped in (memory, records)]
+    assert list(memory) == list(KEYS[:5])
+    assert [key for key in KEYS if records.get(key) != memory.get(key)] == []
+    assert memory["zset"]["value"] == [("m", 1.5), ("n", 2.0)]
     assert held_there == held == {"set": ["x", "z"]}
     assert all(0 < found.pop("text") <= 60_000 for found in ends)
     assert ends[0] == ends[1] == dict.fromkeys(KEYS[1:5], 0)

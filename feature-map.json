@@ -721,7 +721,7 @@
       "id": "hive-member-queue-priority",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-queue-priority-noperm",
-      "behaviour": "A hive member queue call applies automatic priority through its restricted Redis ACL, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
+      "behaviour": "A hive member queue call applies automatic priority with the write rights of its own login, preserves running groups and waiting order, and reports a denied priority write plainly after enqueue.",
       "seam": "scripts.swarm.queue_priority.automatic",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_queue_applies_priority_or_reports_a_permission_refusal"
@@ -731,8 +731,8 @@
       "id": "hive-member-expert-complete",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/phases/p130",
-      "behaviour": "An expert on a worker hive ends its lineage on a mission proof through the member's restricted Redis grant: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four Redis refuses the completion.",
-      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a member credential on a Redis that enforces the member grant",
+      "behaviour": "An expert on a worker hive ends its lineage on a mission proof with the member's own write rights: a hive member may write the lineage records, the running set, the proofs and the closing set, the four keys expert complete writes, and no other expert key. Without any one of the four the store refuses the completion.",
+      "seam": "auth.writable_keys over the expert lineage keys; the swarm command expert complete through cli.main with a store that refuses a member every key outside that list",
       "tests": [
         "tests/hive/test_auth.py::test_a_member_writes_the_expert_keys_a_completion_writes_and_no_other_expert_key",
         "tests/hive/test_auth.py::test_a_member_expert_ends_its_lineage_on_a_proof_and_is_refused_without_one_of_its_keys"
@@ -7096,16 +7096,16 @@
     {
       "id": "hook-redis-reuse",
       "origin": "inventory",
-      "behaviour": "A hook process reaches Redis through one client with short timeouts, pinged once, and a slow Redis costs that timeout once; gate shims share the swarm gate config for a few seconds.",
-      "seam": "The hook Redis client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
+      "behaviour": "A hook process reaches the store through one client with short waits, pinged once, and a store that is slow or refuses the login costs that wait once; gate shims share the swarm gate config for a few seconds.",
+      "seam": "The hook store client shared by the swarm heartbeat, the inbox delivery and the gate mode reader",
       "tests": [
-        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_builds_one_redis_client_and_pings_it_once",
-        "tests/context/test_hook_redis_reuse.py::test_the_hook_client_uses_short_timeouts",
-        "tests/context/test_hook_redis_reuse.py::test_a_slow_redis_costs_the_short_timeout_once_per_process",
-        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_redis",
-        "tests/context/test_hook_redis_reuse.py::test_a_refused_password_is_kept_for_the_process",
         "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_lives_under_the_agentihooks_home_named_by_swarm_and_redis",
-        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten"
+        "tests/context/test_hook_redis_reuse.py::test_the_gate_cache_holds_from_its_write_until_the_window_ends_and_is_rewritten",
+        "tests/context/test_hook_redis_reuse.py::test_one_hook_process_opens_one_store_client_and_pings_it_once",
+        "tests/context/test_hook_redis_reuse.py::test_a_refused_login_is_kept_for_the_process",
+        "tests/context/test_hook_redis_reuse.py::test_a_slow_store_costs_the_short_wait_once_per_process",
+        "tests/context/test_hook_redis_reuse.py::test_gate_shims_inside_the_cache_window_do_not_reach_the_store",
+        "tests/inbox/test_hook_records.py::test_a_hook_waits_a_second_at_most_and_creates_nothing"
       ]
     },
     {
@@ -8605,9 +8605,9 @@
       "behaviour": "A ledger watch on a remote host, such as a hive worker with no agent token, asks the shared database in process every interval and reads the ledger when it changed, and prints each operator event once; it fetches no agent token, so the hive member Redis login never meets the hive credential store its ACL refuses, while a watch on a local host still follows the ledger server's event stream with its credentials.",
       "seam": "scripts.swarm_ledger.watch_ledger.credentials, stream and polled, driven by scripts.swarm_ledger.watch_ledger.main",
       "tests": [
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_cannot_read_the_credential_store",
         "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_an_event_written_between_its_reads_once",
-        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream"
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_remote_watch_takes_no_credentials_and_a_local_watch_follows_the_ledger_server_stream",
+        "tests/swarm_ledger/test_hive_watch_in_process.py::test_a_hive_watch_prints_operator_events_while_its_member_login_reaches_no_credential_store"
       ]
     },
     {
@@ -11121,7 +11121,6 @@
         "tests/test_swarm_chart_controller_probes.py::test_api_disabled_liveness_runs_the_controller_live_command",
         "tests/test_swarm_chart_controller_probes.py::test_kind_checks_the_rendered_http_probes",
         "tests/test_swarm_v2_readiness.py::test_readiness_is_open_and_reports_redis_without_deep_diagnostics",
-        "tests/test_swarm_v2_readiness.py::test_readiness_redis_uses_bounded_sockets_without_retries",
         "tests/test_swarm_v2_readiness.py::test_readiness_deadline_covers_stalled_setup_without_spawning_more_checks",
         "tests/test_swarm_v2_readiness.py::test_overlapping_readiness_calls_share_one_ping",
         "tests/test_swarm_v2_readiness.py::test_readiness_checks_start_a_fresh_generation",
@@ -12548,7 +12547,7 @@
         "tests/tick_scale/test_gate.py::test_a_step_that_did_not_end_ok_is_a_miss",
         "tests/tick_scale/test_gate.py::test_a_gated_step_that_only_rested_never_ran",
         "tests/tick_scale/test_gate.py::test_steps_outside_the_gate_are_ignored",
-        "tests/tick_scale/test_gate.py::test_the_gate_refuses_a_redis_that_is_not_loopback_before_flushing_it"
+        "tests/tick_scale/test_gate.py::test_the_gate_seeds_a_server_of_its_own_and_takes_no_address_of_another"
       ]
     },
     {
@@ -12786,17 +12785,6 @@
       "tests": [
         "tests/swarm_ledger/test_follow_delivery.py::test_the_shared_follow_waits_at_most_its_own_interval",
         "tests/swarm_ledger/test_follow_delivery.py::test_a_write_another_process_stores_reaches_the_publisher_within_the_follow_interval"
-      ]
-    },
-    {
-      "id": "redis-command-map-caller-argument-typing",
-      "origin": "inventory",
-      "behaviour": "The Redis command map types an unannotated function, method, staticmethod or constructor parameter as a Redis client when a caller inside the program passes it one, by position or keyword, keeping that typing local to the callee so the same parameter name is not treated as a client everywhere, and a getattr call naming its method with a literal string maps to the Redis command it sends; the receiver fixpoint pass stops once a pass changes nothing.",
-      "seam": "scripts.swarm.code_reach.Program._typed, _spread and _arguments against Program.commands",
-      "tests": [
-        "tests/swarm/test_redis_commands.py::test_an_unannotated_parameter_is_typed_from_the_argument_its_caller_passes",
-        "tests/swarm/test_redis_commands.py::test_a_getattr_call_with_a_literal_redis_method_name_shows_up_in_the_map",
-        "tests/swarm/test_redis_commands.py::test_receiver_typing_stops_once_a_pass_changes_nothing"
       ]
     },
     {
@@ -13545,10 +13533,10 @@
       "id": "proof-master-launch-scratch-redis",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-proof-master-scratch-redis",
-      "behaviour": "A pane launched for a scratch proof swarm, its master included, exports that swarm's AGENTIHOOKS_SWARM_REDIS_URL after the operator env, so its hooks read the scratch Redis rather than the shared one; a pane of a live swarm keeps the operator env setting.",
+      "behaviour": "A pane launched for a scratch proof swarm, its master included, exports that swarm's own NATS store settings after the operator env and blanks the Redis ones, so its hooks read the scratch store rather than the shared one; a pane of a live swarm keeps the operator env setting.",
       "seam": "scripts.init_agent._swarm_exports in the launcher script init-agent writes for a swarm pane",
       "tests": [
-        "tests/test_proof_master_redis.py::test_a_proof_swarm_master_pane_reads_the_scratch_redis",
+        "tests/test_proof_master_redis.py::test_a_proof_swarm_master_pane_reads_the_scratch_store",
         "tests/test_proof_master_redis.py::test_a_live_swarm_pane_keeps_the_operator_redis"
       ]
     },
@@ -15425,7 +15413,7 @@
       "tests": [
         "tests/test_ci_events_smoke_pr.py::test_events_smoke_selection",
         "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests",
-        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_and_redis_service"
+        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_alone"
       ]
     },
     {
@@ -18405,7 +18393,6 @@
         "tests/scheduler/test_wake_reap.py::test_a_wake_list_gaining_expiry_before_unlink_survives",
         "tests/hive/test_scheduler_wake_grant.py::test_member_grant_allows_own_scheduler_unlink_and_refuses_foreign_writes",
         "tests/scheduler/test_wake_reap.py::test_expiry_gained_after_client_ttl_response_is_not_deleted",
-        "tests/scheduler/test_wake_reap.py::test_reap_accepts_binary_keys_and_arbitrary_timer_payloads",
         "tests/scheduler/test_wake_reap_concurrency.py::test_a_timer_registered_during_cleanup_keeps_its_wake_list",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wake_deletion_holds_the_dispatch_lease",
         "tests/scheduler/test_wake_reap_concurrency.py::test_idle_wakes_referenced_by_live_timers_write_no_lease",
@@ -18417,7 +18404,8 @@
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_preserves_current_live_references",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_refreshes_references_after_a_state_write",
         "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_defers_after_bounded_contention_then_retries",
-        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease"
+        "tests/events/test_scheduler_wake_reap.py::test_atomic_cleanup_rejects_a_released_lease",
+        "tests/scheduler/test_wake_reap.py::test_reap_accepts_arbitrary_timer_payloads"
       ]
     },
     {
@@ -19122,6 +19110,16 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066-lab-nats-only"
     },
     {
+      "id": "redis-command-map-caller-argument-typing",
+      "reason": "The map listed the Redis commands each part of the swarm sends, for the user rights of a Redis the chart no longer takes; nothing ran it any more.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
+      "id": "records-live-processes",
+      "reason": "It listed the processes that stood in the way of the move of the keys out of Redis; the move command left with release 2.17.1581.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
       "id": "master-token-slot-route-report",
       "reason": "No master launches on a token any more, so there is no token launch whose hive slot could be reported; master-login-no-token holds the refusal.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-master-login-no-token"
@@ -19150,6 +19148,11 @@
       "id": "queue-shards-balance-cpu-seconds",
       "reason": "Nothing reads the CPU seconds the durations refresh kept and the queue split adopted since the planner balances on wall seconds; queue-shards-balance-wall-seconds holds the balance and queue-leg-live-evidence the per attempt records.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-queue-cpu-seconds-retire"
+    },
+    {
+      "id": "mutation-stats-leave-out-old-file-contents",
+      "reason": "The old content a mutation statistics part fetched was the list of the files that may load the Redis fake. The Redis client and its fake are gone, and that list, its gate test and the fetch step went with them, so no test reads an old file content there.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
     },
     {
       "id": "mutation-run-slot",

@@ -22,7 +22,12 @@ CREATE_ENV = "AGENTIHOOKS_SWARM_STORE_CREATE"
 REDIS_ENVS = ("REDIS_URL", "AGENTIHOOKS_SWARM_REDIS_URL", "AGENTIHOOKS_HIVE_REDIS_URL")
 NO_NATS = (
     "the swarm keeps its keys in NATS records and this process has no NATS settings; set AGENTIHOOKS_BUS=nats and "
-    "AGENTIHOOKS_BUS_URL, or AGENTIHOOKS_SWARM_REDIS_URL for a swarm that is still on Redis"
+    "AGENTIHOOKS_BUS_URL"
+)
+ON_REDIS = (
+    "this process names a Redis for the swarm's keys, and the swarm keeps them in NATS records only. Move the keys with "
+    "release 2.17.1581, the last one that carries the move command (python -m scripts.inbox.records_move), then set "
+    "AGENTIHOOKS_SWARM_STORE=records"
 )
 SCOPED_STATE_BUCKETS = (
     "spoke-work",
@@ -97,15 +102,23 @@ class BusConfig:
 
 
 def names_redis(environ: Mapping[str, str] = os.environ) -> bool:
-    """Whether a process names a Redis the swarm can keep its keys in."""
+    """Whether a process names a Redis that may still hold the swarm's keys."""
     return any(environ.get(name) for name in REDIS_ENVS)
 
 
 def on_records(environ: Mapping[str, str] = os.environ) -> bool:
-    """Whether the swarm's keys follow the gate into NATS records. The store setting decides; a process without one keeps
-    the Redis it names, and one that names none uses NATS records."""
+    """Whether a process may use the swarm's NATS records. The store setting decides; a process without one that names a
+    Redis may not, and one that names none may."""
     store = environ.get(STORE_ENV)
     return store == "records" if store else not names_redis(environ)
+
+
+def refuse_redis(environ: Mapping[str, str] = os.environ) -> None:
+    """Refuse a process whose keys may still be in a Redis, as a store that cannot be reached, so hooks go on."""
+    if not on_records(environ):
+        from scripts.storage.errors import StoreGone
+
+        raise StoreGone(ON_REDIS)
 
 
 def creates_store(environ: Mapping[str, str] = os.environ) -> bool:
@@ -115,9 +128,10 @@ def creates_store(environ: Mapping[str, str] = os.environ) -> bool:
 
 
 def store_environ(environ: Mapping[str, str] = os.environ) -> Mapping[str, str]:
-    """The settings the swarm's keys are opened with while they follow the gate: the process's own, or the root hive's
-    saved ones when it has none. Only the store reads them, so the process does nothing else on the bus."""
-    if environ.get(BACKEND_ENV) == "nats" or not on_records(environ):
+    """The settings the swarm's keys are opened with: the process's own, or the root hive's saved ones when it has none.
+    Only the store reads them, so the process does nothing else on the bus."""
+    refuse_redis(environ)
+    if environ.get(BACKEND_ENV) == "nats":
         return environ
     home = Path(environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks")
     try:

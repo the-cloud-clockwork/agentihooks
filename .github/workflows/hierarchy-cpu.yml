@@ -102,26 +102,13 @@ jobs:
         with:
           version: '0.12.23'
           enable-cache: false
-      - name: Start Redis on this runner
-        run: |
-          if command -v redis-server >/dev/null; then
-            echo "redis-server comes from the runner image; no package fetch"
-            redis-server --version
-          else
-            archive=/etc/apt/sources.list.d/ubuntu.sources
-            [[ -f "$archive" ]] || archive=/etc/apt/sources.list
-            only_archive=(-o Acquire::Retries=5 -o "Dir::Etc::sourcelist=$archive" -o Dir::Etc::sourceparts=-)
-            sudo apt-get update -qq "${only_archive[@]}" || echo "::warning::apt archive index refresh incomplete; installing redis-server from the indexes that loaded"
-            sudo apt-get install -y -qq --no-install-recommends "${only_archive[@]}" redis-server
-          fi
-          redis-server --port 6379 --save '' --appendonly no --daemonize yes
-          for _ in {1..30}; do redis-cli -p 6379 ping 2>/dev/null | grep -q PONG && exit 0; sleep 1; done
-          exit 1
       - name: Install dependencies shared by both revisions
         working-directory: head
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+      - name: Install what only the base still needs
+        run: bash head/.github/scripts/base-only-deps.sh base/.github/test-requirements.lock head/.github/test-requirements.lock uv pip install --system
       - name: Prepare identical hierarchy probes for base and head
         run: |
           mkdir hierarchy-evidence
@@ -150,9 +137,6 @@ jobs:
             wait "${pids[$index]}" || failed="$failed ${order[$index]}"
           done
           [[ -z "$failed" ]] || { echo "::error::hierarchy probe failed on$failed"; exit 1; }
-      - name: Stop Redis
-        if: always()
-        run: redis-cli -p 6379 shutdown nosave || true
       - name: Preserve the pair's hierarchy profiles and exact response bodies
         if: always()
         uses: ./head/.github/actions/retry-upload
@@ -202,26 +186,16 @@ jobs:
         with:
           version: '0.12.23'
           enable-cache: false
-      - name: Start Redis on this runner
-        run: |
-          if command -v redis-server >/dev/null; then
-            echo "redis-server comes from the runner image; no package fetch"
-            redis-server --version
-          else
-            archive=/etc/apt/sources.list.d/ubuntu.sources
-            [[ -f "$archive" ]] || archive=/etc/apt/sources.list
-            only_archive=(-o Acquire::Retries=5 -o "Dir::Etc::sourcelist=$archive" -o Dir::Etc::sourceparts=-)
-            sudo apt-get update -qq "${only_archive[@]}" || echo "::warning::apt archive index refresh incomplete; installing redis-server from the indexes that loaded"
-            sudo apt-get install -y -qq --no-install-recommends "${only_archive[@]}" redis-server
-          fi
-          redis-server --port 6379 --save '' --appendonly no --daemonize yes
-          for _ in {1..30}; do redis-cli -p 6379 ping 2>/dev/null | grep -q PONG && exit 0; sleep 1; done
-          exit 1
+      - name: Install the pinned nats server
+        timeout-minutes: 3
+        uses: ./head/.github/actions/nats-server
       - name: Install dependencies shared by both revisions
         working-directory: head
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+      - name: Install what only the base still needs
+        run: bash head/.github/scripts/base-only-deps.sh base/.github/test-requirements.lock head/.github/test-requirements.lock uv pip install --system
       - name: Prepare the same load harness for base and head
         run: |
           mkdir load-evidence
@@ -239,20 +213,15 @@ jobs:
           set -o pipefail
           order=(base head)
           [[ "$PAIR" == [135] ]] || order=(head base)
-          database=1
           pids=()
           for side in "${order[@]}"; do
-            mkdir -p "$GITHUB_WORKSPACE/load-home/$side"
             ( cd "$side" \
               && python -c 'import pathlib, scripts.swarm_ledger.ledger_server as m; assert pathlib.Path(m.__file__).resolve().is_relative_to(pathlib.Path.cwd().resolve()), m.__file__' \
-              && REDIS_URL="redis://127.0.0.1:6379/$database" \
-              AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
-              AGENTIHOOKS_HOME="$GITHUB_WORKSPACE/load-home/$side" \
+              && bash "$GITHUB_WORKSPACE/head/.github/scripts/on-records.sh" "$GITHUB_WORKSPACE/load-home/$side" \
               python -m tests.ledger_load.memory \
               --folder "$GITHUB_WORKSPACE/load-evidence/$side" \
               --base "$BUDGETS" 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side.log" ) &
             pids+=("$!")
-            database=$((database + 1))
           done
           exited=()
           for index in "${!order[@]}"; do
@@ -266,13 +235,10 @@ jobs:
           alone() {
             for side in "${order[@]}"; do
               ( cd "$side" \
-                && REDIS_URL="redis://127.0.0.1:6379/$database" \
-                AGENTIHOOKS_SWARM_REDIS_URL="redis://127.0.0.1:6379/$database" \
-                AGENTIHOOKS_HOME="$GITHUB_WORKSPACE/load-home/$side" \
+                && bash "$GITHUB_WORKSPACE/head/.github/scripts/on-records.sh" "$GITHUB_WORKSPACE/load-home/$side-alone" \
                 python -m tests.ledger_load.memory \
                 --folder "$GITHUB_WORKSPACE/load-evidence/$side-alone" \
                 --base "$BUDGETS" 2>&1 | tee "$GITHUB_WORKSPACE/load-evidence/$side-alone.log" ) || exited+=("$side-alone")
-              database=$((database + 1))
             done
           }
           grade() {
@@ -284,9 +250,6 @@ jobs:
           }
           alone
           grade
-      - name: Stop Redis
-        if: always()
-        run: redis-cli -p 6379 shutdown nosave || true
       - name: Preserve the pair's load measurements and server logs
         if: always()
         uses: ./head/.github/actions/retry-upload

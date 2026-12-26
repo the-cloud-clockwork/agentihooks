@@ -11,28 +11,25 @@ NO_READING = "missing telemetry: no fresh headroom reading"
 
 
 def _member_store(readable: str) -> Any:
-    """A store whose hive admission counts run under a Redis ACL user that may read only one hive's admission key,
-    while every other key reads as the member's read only grant on the swarm keyspace would."""
-    import fakeredis
-
+    """A store whose hive admission counts run under a login that may read only one hive's admission key, while
+    every other key reads as the member's read only grant on the swarm keyspace would."""
     from scripts.hive import admission
+    from scripts.storage.errors import NotPermitted
     from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble, StoreServer
 
-    server = fakeredis.FakeServer()
-    admin = fakeredis.FakeRedis(server=server, decode_responses=True)
-    admin.acl_setuser(
-        "hive-near", enabled=True, nopass=True, categories=["+@all"], keys=[f"~{admission.key(readable)}"]
-    )
-    member = fakeredis.FakeRedis(server=server, decode_responses=True, username="hive-near")
-    member.auth("", username="hive-near")
+    server = StoreServer()
 
-    class Counted(fakeredis.FakeRedis):
-        def zcount(self, name: Any, min: Any, max: Any) -> Any:
-            if str(name).startswith(admission.key("")):
-                return member.zcount(name, min, max)
-            return super().zcount(name, min, max)
+    def refuse_other_admission(*command: Any) -> None:
+        if (
+            command[0] == "ZCOUNT"
+            and command[1].startswith(admission.key(""))
+            and command[1] != admission.key(readable)
+        ):
+            raise NotPermitted(REFUSED)
 
-    return RedisStore(Counted(server=server, decode_responses=True))
+    server.on_command = refuse_other_admission
+    return RedisStore(StoreDouble(server))
 
 
 def _beat(store: Any, now: int, *hives: str) -> None:

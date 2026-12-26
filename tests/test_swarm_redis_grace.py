@@ -103,10 +103,10 @@ def test_live_fails_at_once_with_a_zero_grace_window(home, monkeypatch):
 
 
 def test_live_rides_out_a_redis_error_raised_by_the_probe_itself(home, monkeypatch):
-    import redis
+    from scripts.storage.errors import StoreGone
 
     def dropped(environ, store):
-        raise redis.ConnectionError("Connection refused")
+        raise StoreGone("Connection refused")
 
     monkeypatch.setattr("scripts.swarm.controller.connect", lambda: "store")
     monkeypatch.setattr(controller_probes, "live", dropped)
@@ -222,9 +222,9 @@ def passes(monkeypatch, errors: list[BaseException]) -> list[int]:
 
 
 def test_the_pass_loop_keeps_running_through_redis_errors_inside_the_window(monkeypatch, capsys):
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    calls = passes(monkeypatch, [redis.ConnectionError("refused"), redis.ConnectionError("refused"), StopLoop()])
+    calls = passes(monkeypatch, [StoreGone("refused"), StoreGone("refused"), StopLoop()])
 
     with pytest.raises(StopLoop):
         controller._passes(STORE, None, PROOF, False, redis_grace.Outage(30, Clock()))
@@ -233,10 +233,10 @@ def test_the_pass_loop_keeps_running_through_redis_errors_inside_the_window(monk
 
 
 def test_the_pass_loop_ends_once_redis_errors_outlast_the_window(monkeypatch):
-    import redis
+    from scripts.storage.errors import StoreGone
 
     clock = Clock()
-    calls = passes(monkeypatch, [redis.ConnectionError("refused"), redis.ConnectionError("refused")])
+    calls = passes(monkeypatch, [StoreGone("refused"), StoreGone("refused")])
     monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: setattr(clock, "now", clock.now + 31))
 
     with pytest.raises(Unreachable, match="past the 30s grace window"):
@@ -245,9 +245,9 @@ def test_the_pass_loop_ends_once_redis_errors_outlast_the_window(monkeypatch):
 
 
 def test_a_single_pass_reports_a_tolerated_redis_error_as_failed(monkeypatch):
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    passes(monkeypatch, [redis.ConnectionError("refused")])
+    passes(monkeypatch, [StoreGone("refused")])
 
     assert controller._passes(STORE, None, PROOF, True, redis_grace.Outage(30, Clock())) == 1
 
@@ -311,18 +311,18 @@ def test_startup_gives_up_once_the_refusal_outlasts_the_window(monkeypatch):
 
 def refusing_wait(seconds: float) -> None:
     """Stand in for the scheduler timer while Redis refuses its state reads."""
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    raise redis.ConnectionError("Error 111 connecting to agentihooks-swarm-redis:6379. Connection refused.")
+    raise StoreGone("Error 111 connecting to agentihooks-swarm-redis:6379. Connection refused.")
 
 
 @pytest.mark.feature("controller-waits-ride-out-redis-outage")
 def test_the_pass_loop_rides_out_redis_refusing_its_waits_between_passes(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import redis
+    from scripts.storage.errors import StoreGone
 
-    outcomes: list[BaseException | None] = [None, redis.ConnectionError("refused"), StopLoop()]
+    outcomes: list[BaseException | None] = [None, StoreGone("refused"), StopLoop()]
     calls: list[int] = []
     slept: list[float] = []
 

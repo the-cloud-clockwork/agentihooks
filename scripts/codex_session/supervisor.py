@@ -29,7 +29,7 @@ from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2 import masters
 
 if TYPE_CHECKING:
-    from redis import Redis
+    from scripts.inbox.record_client import StoreClient
 
 NO_DAEMON = "--no-daemon"
 REQUIRED_HOOKS = ("sessionStart", "userPromptSubmit", "preToolUse", "postToolUse", "stop")
@@ -665,7 +665,7 @@ def end_join_report(store: RedisStore, agent: AgentRecord, now_ms: int) -> None:
     """End the agent's hive join report so no heartbeat grades its home after removal."""
     from scripts.hive import join_report
 
-    redis = cast("Redis", store.redis)
+    redis = cast("StoreClient", store.redis)
     report: dict[str, Any] = join_report.read(redis, agent)
     if report:
         join_report.end(

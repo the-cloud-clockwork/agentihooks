@@ -278,6 +278,9 @@ def run_load_step(tmp_path: Path, measures: dict[str, dict]) -> subprocess.Compl
         package.mkdir(parents=True)
         for module in (package.parent / "__init__.py", package / "__init__.py", package / "ledger_server.py"):
             module.touch()
+    on_records = workspace / "head/.github/scripts/on-records.sh"
+    on_records.parent.mkdir(parents=True)
+    on_records.write_text('shift\nexec "$@"\n')
     for name, found in measures.items():
         (tmp_path / f"{name}.measure").write_text(log(found) + "\n")
     recorded = tmp_path / "history.json"

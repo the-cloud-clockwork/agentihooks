@@ -352,7 +352,7 @@ def test_a_holder_records_its_machine_when_one_is_known(monkeypatch):
 
 @pytest.mark.feature("swarm-tick-lock")
 def test_a_pass_whose_release_failed_leaves_a_lock_the_next_pass_replaces(locked_store, monkeypatch):
-    from redis.exceptions import ConnectionError as RedisDown
+    from scripts.storage.errors import StoreGone as RedisDown
 
     store, held = locked_store
     key = store.key("sw", "tick-lock")

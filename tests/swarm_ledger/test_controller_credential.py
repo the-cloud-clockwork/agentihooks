@@ -111,8 +111,7 @@ DNS_REFUSAL = "Error -3 connecting to agentihooks-swarm-redis:6379. Temporary fa
 def test_the_hive_controller_command_rides_out_redis_refusing_at_controller_start(
     hive: Any, capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import redis
-
+    from scripts.storage import errors
     from scripts.swarm import lease, redis_grace
 
     asked: list[int] = []
@@ -122,7 +121,7 @@ def test_the_hive_controller_command_rides_out_redis_refusing_at_controller_star
         asked.append(1)
         assert len(asked) < 10, "the controller start kept asking Redis without waiting"
         if len(asked) < 3:
-            raise redis.ConnectionError(DNS_REFUSAL)
+            raise errors.StoreGone(DNS_REFUSAL)
         return hive
 
     monkeypatch.setattr(cli, "redis_client", client)
@@ -143,19 +142,18 @@ def test_the_hive_controller_command_rides_out_redis_refusing_at_controller_star
 def test_the_hive_controller_command_fails_once_redis_refuses_past_the_grace_window(
     hive: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import redis
-
+    from scripts.storage import errors
     from scripts.swarm import redis_grace
 
     def client() -> object:
-        raise redis.ConnectionError(DNS_REFUSAL)
+        raise errors.StoreGone(DNS_REFUSAL)
 
     monkeypatch.setattr(cli, "redis_client", client)
     monkeypatch.setattr(cli.time, "sleep", lambda seconds: pytest.fail("waited past the Redis grace window"))
     monkeypatch.setattr(cli.time, "monotonic", lambda: 100.0)
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setenv(redis_grace.GRACE_ENV, "0")
-    with pytest.raises(redis.ConnectionError, match="Temporary failure in name resolution"):
+    with pytest.raises(errors.StoreGone, match="Temporary failure in name resolution"):
         cli.main(["controller", "--holder", "pod-b"])
     assert not (tmp_path / auth.CONTROLLER_ENV_FILE).exists()
 

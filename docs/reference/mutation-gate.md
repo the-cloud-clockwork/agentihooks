@@ -1318,12 +1318,11 @@ rest of the unit suite in CI:
 | Test | Contract |
 |---|---|
 | `test_suite_never_runs_the_real_deps_preflight` | Under the suite, the dependency preflight finds no manifest even when the linked bundle holds `deps.json` |
-| `test_fakeredis_test_modules_import_without_loading_redis` | Importing every test module that names `fakeredis` or `store_double` loads neither `fakeredis` nor `redis` |
-| `test_fakeredis_test_modules_run_on_every_worker` | No test module that names `fakeredis` or `store_double` carries an `xdist_group` mark in its module `pytestmark` |
+| `test_modules_on_the_store_double_run_on_every_worker` | No test module that names `store_double` carries an `xdist_group` mark in its module `pytestmark` |
 
-A broken contract fails the unit suite with the test name above. Move the
-`fakeredis` or `redis` import into a fixture or test, or remove the module's
-`xdist_group` mark, then push again.
+A broken contract fails the unit suite with the test name above. Fix the
+module that raises on import, or remove the module's `xdist_group` mark, then
+push again.
 
 ## Measured shards and split mutants
 

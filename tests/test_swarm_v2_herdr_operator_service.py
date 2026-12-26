@@ -356,6 +356,7 @@ def test_the_service_reads_the_transport_from_its_environment(tmp_path):
     import io
     import json
 
+    from scripts.events.config import NO_NATS
     from scripts.swarm_v2.herdr import operator_setup
     from scripts.swarm_v2.herdr.attach import ClientHome
     from scripts.swarm_v2.herdr.operator_service import TRANSPORT
@@ -374,9 +375,7 @@ def test_the_service_reads_the_transport_from_its_environment(tmp_path):
     operator_setup.sync_pass(running, root, out)
 
     assert out.flushed == 1
-    assert json.loads(out.getvalue())["refused"] == {
-        TRANSPORT: "the publication transport needs AGENTIHOOKS_HIVE_REDIS_URL or AGENTIHOOKS_SWARM_REDIS_URL"
-    }
+    assert json.loads(out.getvalue())["refused"] == {TRANSPORT: f"the swarm's store refused the connection: {NO_NATS}"}
     assert herdr.commands == []
 
 

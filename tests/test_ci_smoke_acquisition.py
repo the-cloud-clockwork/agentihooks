@@ -17,16 +17,14 @@ def test_hive_join_acquires_nats_before_starting_without_another_pull() -> None:
     assert " --pull never " in start
 
 
-def test_smoke_retags_redis_to_the_compose_registry():
-    registry = "mirror.gcr.io/library/redis"
+def test_smoke_retags_nats_to_the_compose_registry():
+    registry = "mirror.gcr.io/library/nats"
+    tag = "2.15.1-alpine"
     workflow = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())
     step = next(step for step in workflow["jobs"]["smoke"]["steps"] if step.get("name") == "Build the swarm image")
-    for tag in ("7", "7-alpine"):
-        assert (
-            f"bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/redis:{tag} &&" in step["run"]
-        )
-        assert f"docker tag public.ecr.aws/docker/library/redis:{tag} {registry}:{tag}" in step["run"]
-    assert "pull-runtime-image.sh mirror.gcr.io/library/redis" not in step["run"]
+    assert f"bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:{tag} &&" in step["run"]
+    assert f"docker tag public.ecr.aws/docker/library/nats:{tag} {registry}:{tag}" in step["run"]
+    assert "pull-runtime-image.sh mirror.gcr.io/library/nats" not in step["run"]
 
 
 def test_terminal_clients_acquires_every_python_base_before_building():
@@ -44,7 +42,7 @@ def test_terminal_clients_acquires_every_python_base_before_building():
         assert commands.index(pull) < build
 
 
-def test_smoke_steps_after_the_build_run_only_when_the_build_and_redis_pulls_succeeded():
+def test_smoke_steps_after_the_build_run_only_when_the_build_and_image_pulls_succeeded():
     steps = yaml.safe_load((ROOT / ".github/workflows/swarm-smoke.yml").read_text())["jobs"]["smoke"]["steps"]
     build = next(i for i, step in enumerate(steps) if step.get("name") == "Build the swarm image")
     assert steps[build]["id"] == "build"

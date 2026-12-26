@@ -37,7 +37,7 @@ def records(url: str, request: pytest.FixtureRequest) -> Iterator[Answering]:
 
 @pytest.fixture
 def client(records: Answering) -> StoreClient:
-    return StoreClient(None, lambda: records)
+    return StoreClient(lambda: records)
 
 
 @pytest.mark.feature("swarm-record-buckets")

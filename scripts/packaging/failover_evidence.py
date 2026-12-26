@@ -93,7 +93,7 @@ def validate_row(row: dict[str, Any], *, live: bool) -> None:
 def validate_isolation(record: dict[str, Any]) -> None:
     isolation = record.get("isolation", {})
     shared = isolation.get("shared")
-    if isolation.get("writable_mounts") != [] or shared != ["cluster", "nats", "redis"]:
+    if isolation.get("writable_mounts") != [] or shared != ["cluster", "nats"]:
         raise EvidenceError("isolation: undeclared shared dependency or writable mount")
     expected = "reachable" if record["scenario"] in ("drain", "scheduler-death") else "killed and disconnected"
     if isolation.get("workstation") != expected:

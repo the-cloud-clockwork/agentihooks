@@ -132,9 +132,8 @@ def broken(store, monkeypatch):
 
 
 def test_a_wait_whose_subscription_was_cut_subscribes_again_and_reads_the_mailbox_again(store, broken):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
     from scripts.inbox.receive import receive
+    from scripts.storage.errors import StoreGone as RedisConnectionError
 
     items = []
 
@@ -148,11 +147,10 @@ def test_a_wait_whose_subscription_was_cut_subscribes_again_and_reads_the_mailbo
     assert [subscription.subscribed for subscription in opened] == [False, False]
 
 
-@pytest.mark.parametrize("error", ["ConnectionError", "TimeoutError"])
+@pytest.mark.parametrize("error", ["StoreGone", "StoreSilent"])
 def test_a_connection_that_keeps_breaking_is_tried_once_a_second_until_the_deadline(store, broken, error):
-    from redis import exceptions
-
     from scripts.inbox.receive import receive
+    from scripts.storage import errors as exceptions
 
     def cut():
         raise getattr(exceptions, error)("cut")
@@ -164,15 +162,14 @@ def test_a_connection_that_keeps_breaking_is_tried_once_a_second_until_the_deadl
 
 
 def test_a_refused_channel_reaches_the_caller_at_once(store, broken):
-    from redis.exceptions import NoPermissionError
-
     from scripts.inbox.receive import receive
+    from scripts.storage.errors import NotPermitted
 
     def refused():
-        raise NoPermissionError("this user has no permissions to access the channel")
+        raise NotPermitted("this user has no permissions to access the channel")
 
     clock, opened = broken(refused)
-    with pytest.raises(NoPermissionError):
+    with pytest.raises(NotPermitted):
         receive(store, "master", 60)
     assert clock.slept == [] and [subscription.subscribed for subscription in opened] == [False]
 

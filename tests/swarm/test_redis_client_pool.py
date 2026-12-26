@@ -1,77 +1,85 @@
-from types import SimpleNamespace
-from unittest.mock import Mock
+"""scripts.swarm.store's one client per process: cached by pid, pinged fresh before every handoff."""
+
+import os
+from collections.abc import Callable, Iterator
+from inspect import unwrap
+from pathlib import Path
+from typing import cast
 
 import pytest
 
+from scripts.inbox import record_client
+from scripts.storage.errors import StoreGone
 from scripts.swarm import store
+from tests.conftest import _isolate_real_user_paths
+from tests.store_double import StoreServer
+
+ENVIRON = {
+    "AGENTIHOOKS_SWARM_REDIS_URL": "",
+    "AGENTIHOOKS_HIVE_REDIS_URL": "",
+    "REDIS_URL": "",
+    "AGENTIHOOKS_SWARM_STORE": "records",
+}
+
+
+@pytest.fixture(autouse=True)
+def _cleared() -> Iterator[None]:
+    store._pooled_client.cache_clear()
+    yield
+    store._pooled_client.cache_clear()
 
 
 @pytest.fixture
-def source():
-    def connect(*args, **kwargs):
-        return SimpleNamespace(ping=Mock())
+def server(monkeypatch: pytest.MonkeyPatch) -> StoreServer:
+    made = StoreServer()
+    monkeypatch.setattr(record_client, "open_records", made.records)
+    return made
 
-    return SimpleNamespace(Redis=SimpleNamespace(from_url=Mock(side_effect=connect)))
 
-
-def test_repeated_connections_reuse_the_pool_and_check_it_each_time(source):
-    first = store._pinged(source, "rediss://localhost/0")
-    second = store._pinged(source, "rediss://localhost/0")
+def test_a_process_keeps_one_client_across_calls(server: StoreServer) -> None:
+    first = store.redis_client(dict(ENVIRON))
+    second = store.redis_client(dict(ENVIRON))
 
     assert second is first
-    assert first.ping.call_count == 2
-    source.Redis.from_url.assert_called_once_with(
-        "rediss://localhost/0", decode_responses=True, socket_connect_timeout=3, socket_timeout=10
+    first.set("probe", "1")
+    assert second.get("probe") == "1"
+
+
+def test_a_child_process_does_not_reuse_the_parents_client(
+    server: StoreServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "getpid", lambda: 100)
+    first = store.redis_client(dict(ENVIRON))
+    monkeypatch.setattr(os, "getpid", lambda: 101)
+    second = store.redis_client(dict(ENVIRON))
+
+    assert second is not first
+    monkeypatch.setattr(os, "getpid", lambda: 100)
+    assert store.redis_client(dict(ENVIRON)) is first
+
+
+def test_a_test_starts_without_the_client_an_earlier_one_opened(
+    server: StoreServer, tmp_path: Path, request: pytest.FixtureRequest
+) -> None:
+    earlier = store.redis_client(dict(ENVIRON))
+    root = tmp_path / "nested"
+    root.mkdir()
+    setup = cast(
+        Callable[[Path, pytest.MonkeyPatch, pytest.FixtureRequest], Iterator[None]], unwrap(_isolate_real_user_paths)
     )
 
+    with pytest.MonkeyPatch.context() as isolated:
+        fixture = setup(root, isolated, request)
+        next(fixture)
+        next(fixture, None)
 
-def test_changed_connection_settings_do_not_reuse_another_pool(source):
-    first = store._pinged(source, "rediss://localhost/0")
-    second = store._pinged(source, "rediss://localhost/1")
-
-    assert second is not first
-    assert store._pinged(source, "rediss://localhost/0") is first
-
-
-def test_a_child_process_does_not_reuse_the_parent_pool(source, monkeypatch):
-    monkeypatch.setattr(store.os, "getpid", lambda: 100)
-    first = store._pinged(source, "rediss://localhost/0")
-    monkeypatch.setattr(store.os, "getpid", lambda: 101)
-    second = store._pinged(source, "rediss://localhost/0")
-
-    assert second is not first
-    assert store._pinged(source, "rediss://localhost/0") is second
+    assert store.redis_client(dict(ENVIRON)) is not earlier
 
 
-def test_a_changed_factory_does_not_reuse_a_previous_client(source):
-    first = store._pinged(source, "rediss://localhost/0")
-    source.Redis.from_url = Mock(return_value=SimpleNamespace(ping=Mock()))
-    second = store._pinged(source, "rediss://localhost/0")
+def test_the_client_is_pinged_fresh_before_every_handoff(server: StoreServer) -> None:
+    kept = store.redis_client(dict(ENVIRON))
+    server.connected = False
 
-    assert second is not first
-    source.Redis.from_url.assert_called_once()
-
-
-def test_a_reused_pool_does_not_hide_a_later_authentication_refusal(source):
-    import redis
-
-    first = store._pinged(source, "rediss://localhost/0")
-    first.ping.side_effect = redis.AuthenticationError("refused")
-
-    with pytest.raises(redis.AuthenticationError, match="^refused$"):
-        store._pinged(source, "rediss://localhost/0")
-
-
-def test_eight_current_endpoints_keep_their_pools(source):
-    clients = [store._pinged(source, f"rediss://localhost/{database}") for database in range(8)]
-
-    for database, client in enumerate(clients):
-        assert store._pinged(source, f"rediss://localhost/{database}") is client
-
-
-def test_old_endpoints_leave_the_bounded_pool_cache(source):
-    first = store._pinged(source, "rediss://localhost/0")
-    for database in range(1, 9):
-        store._pinged(source, f"rediss://localhost/{database}")
-
-    assert store._pinged(source, "rediss://localhost/0") is not first
+    with pytest.raises(StoreGone):
+        store.redis_client(dict(ENVIRON))
+    assert store._pooled_client(os.getpid()) is kept

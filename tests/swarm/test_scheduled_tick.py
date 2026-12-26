@@ -551,15 +551,15 @@ def test_a_delivery_record_resolves_both_roots(tmp_path):
 
 
 def test_a_clean_tick_whose_delivery_cannot_be_recorded_still_exits_clean(monkeypatch, capsys):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     def down(scheduler, root, at):
-        raise ConnectionError("down")
+        raise StoreGone("down")
 
     _holding(monkeypatch)
     monkeypatch.setattr(scheduled_tick, "record", down)
     assert scheduled_tick.main(lambda argv, **kwargs: _Tick([0])) == 0
-    assert capsys.readouterr().err == "the swarm tick delivery could not be recorded: ConnectionError: down\n"
+    assert capsys.readouterr().err == "the swarm tick delivery could not be recorded: StoreGone: down\n"
 
 
 @pytest.mark.parametrize(
@@ -648,14 +648,14 @@ def test_a_restart_on_a_current_delivery_says_the_record_is_current(capsys):
 
 
 def test_a_restart_names_an_unreadable_delivery_record_and_still_restarts(capsys):
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
     def down() -> str:
-        raise ConnectionError("refused")
+        raise StoreGone("refused")
 
     assert _restart_said(capsys, down) == (
         "restarted the scheduler tick",
-        "restarting the scheduler: the swarm tick delivery record could not be read: ConnectionError: refused\n",
+        "restarting the scheduler: the swarm tick delivery record could not be read: StoreGone: refused\n",
     )
 
 

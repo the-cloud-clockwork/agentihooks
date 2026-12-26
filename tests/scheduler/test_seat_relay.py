@@ -193,7 +193,7 @@ def test_a_partly_delivered_seat_cron_moved_onto_its_pending_copy_doubles_no_tar
 def test_a_swarm_store_that_refuses_a_pending_seat_cron_leaves_it_pending_on_the_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from redis.exceptions import NoPermissionError
+    from scripts.storage.errors import NotPermitted
 
     redis, _, host = _world()
     made = commands.add_cron(host, OWNER, InboxSlot(SEAT), "doc check", expression=EVERY_TEN, now=T0)
@@ -201,10 +201,10 @@ def test_a_swarm_store_that_refuses_a_pending_seat_cron_leaves_it_pending_on_the
     left = host.get(made["id"]).record
 
     def refuse(change: Any) -> None:
-        raise NoPermissionError("read only")
+        raise NotPermitted("read only")
 
     monkeypatch.setattr(seat_crons, "document", lambda store, slug: SimpleNamespace(change=refuse))
-    with pytest.raises(NoPermissionError):
+    with pytest.raises(NotPermitted):
         seat_crons.serve(host, now=made["due"])
 
     assert host.get(made["id"]).record == left

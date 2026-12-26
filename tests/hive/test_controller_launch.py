@@ -2378,9 +2378,8 @@ def test_wait_pruning_keeps_active_tasks_and_drops_removed_tasks(setup, state):
 
 
 def test_wait_record_retries_a_conflicting_writer(setup, monkeypatch):
-    from redis.exceptions import WatchError
-
     from scripts.hive import placement, placement_waits
+    from scripts.storage.errors import Changed
 
     pipeline = setup.store.redis.pipeline()
     execute = pipeline.execute
@@ -2390,7 +2389,7 @@ def test_wait_record_retries_a_conflicting_writer(setup, monkeypatch):
         attempts.append(True)
         if len(attempts) == 1:
             pipeline.reset()
-            raise WatchError()
+            raise Changed()
         return execute()
 
     monkeypatch.setattr(pipeline, "execute", conflict_once)

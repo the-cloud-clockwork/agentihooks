@@ -176,11 +176,10 @@ def test_the_routing_client_is_the_redis_state_store_by_default(monkeypatch):
 
 @pytest.mark.parametrize("error", ["OSError", "ConnectionError"])
 def test_an_unreachable_redis_falls_back_to_the_file_store(monkeypatch, error):
-    import redis
-
+    from scripts.storage.errors import StoreGone
     from scripts.swarm import store
 
-    errors = {"OSError": ConnectionRefusedError, "ConnectionError": redis.ConnectionError}
+    errors = {"OSError": ConnectionRefusedError, "ConnectionError": StoreGone}
 
     def refused(environ):
         raise errors[error]("refused")
@@ -267,13 +266,13 @@ def test_unreadable_settings_close_only_the_api_side(monkeypatch, capsys):
 
 
 def test_a_redis_read_failure_is_a_settings_error(monkeypatch, tmp_path):
-    import redis
+    from scripts.storage.errors import StoreSilent
 
     class Failing:
         def get(self, key):
-            raise redis.TimeoutError("slow")
+            raise StoreSilent("slow")
 
     monkeypatch.setattr(place, "_client", lambda environ: Failing())
     with pytest.raises(place.SettingsError) as raised:
         place.policy("codex", {"AGENTIHOOKS_HOME": str(tmp_path)})
-    assert str(raised.value) == "routing settings are unreadable: TimeoutError"
+    assert str(raised.value) == "routing settings are unreadable: StoreSilent"

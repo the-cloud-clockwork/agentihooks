@@ -15,7 +15,6 @@ from tests.inbox.records_backend import hold, shares
 ROOT = Path(__file__).resolve().parents[2]
 OWN = {"test_on_records.py", "test_record_commands.py"}
 ABOUT_REDIS_ALONE = {
-    "test_live_processes.py",
     "test_mailbox_pages.py",
     "test_row_batches.py",
     "test_waker_reconnect.py",

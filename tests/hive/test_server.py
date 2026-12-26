@@ -62,12 +62,12 @@ def _wrapped(cause):
         return exc
 
 
-@pytest.mark.parametrize("kind", ["TimeoutError", "ConnectionError"])
+@pytest.mark.parametrize("kind", ["StoreSilent", "StoreGone"])
 @pytest.mark.parametrize("wrap", [False, True])
-def test_a_redis_that_does_not_answer_gets_a_fixed_503(port, kind, wrap, monkeypatch):
-    from redis import exceptions
+def test_a_store_that_does_not_answer_gets_a_fixed_503(port, kind, wrap, monkeypatch):
+    from scripts.storage import errors
 
-    error = getattr(exceptions, kind)("Timeout reading from socket")
+    error = getattr(errors, kind)("Timeout reading from socket")
     monkeypatch.setattr(auth, "refresh", _raises(_wrapped(error) if wrap else error))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})
@@ -82,10 +82,10 @@ def test_a_refusal_with_another_cause_stays_a_403(port, monkeypatch):
     )
 
 
-def test_any_redis_error_on_the_credential_lookup_is_a_refusal(admin, port, monkeypatch):
-    from redis.exceptions import InvalidResponse
+def test_any_store_error_on_the_credential_lookup_is_a_refusal(admin, port, monkeypatch):
+    from scripts.storage.errors import StoreError
 
-    monkeypatch.setattr(admin, "hget", _raises(InvalidResponse("unknown reply from the server")))
+    monkeypatch.setattr(admin, "hget", _raises(StoreError("unknown reply from the server")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (
         403,
@@ -93,10 +93,10 @@ def test_any_redis_error_on_the_credential_lookup_is_a_refusal(admin, port, monk
     )
 
 
-@pytest.mark.parametrize("kind", ["TimeoutError", "ConnectionError"])
+@pytest.mark.parametrize("kind", ["StoreSilent", "StoreGone"])
 def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch):
-    from redis import exceptions
+    from scripts.storage import errors
 
-    monkeypatch.setattr(admin, "hget", _raises(getattr(exceptions, kind)("Timeout reading from socket")))
+    monkeypatch.setattr(admin, "hget", _raises(getattr(errors, kind)("Timeout reading from socket")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})

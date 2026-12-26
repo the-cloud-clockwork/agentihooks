@@ -530,7 +530,7 @@ def hook_pipelines(store: RedisStore, monkeypatch: pytest.MonkeyPatch, hook: Any
 
 
 def interrupted(when):
-    from redis.exceptions import ConnectionError as TransportLost
+    from scripts.storage.errors import StoreGone as TransportLost
 
     def execute(pipe):
         if when == "before":
@@ -542,14 +542,14 @@ def interrupted(when):
 
 
 def conflicting(failures):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     left = [failures]
 
     def execute(pipe):
         if left[0]:
             left[0] -= 1
-            raise WatchError("fixture conflict")
+            raise Changed("fixture conflict")
         return pipe.execute()
 
     return execute
@@ -557,7 +557,7 @@ def conflicting(failures):
 
 @pytest.mark.parametrize("when", ["before", "after"])
 def test_an_interrupted_registration_recovers_on_retry(store, authority, clock, execution, monkeypatch, when):
-    from redis.exceptions import ConnectionError as TransportLost
+    from scripts.storage.errors import StoreGone as TransportLost
 
     token = issue(authority, execution)
     before = protected(store)
@@ -738,9 +738,8 @@ def test_a_minimal_body_registers_and_a_partial_body_is_still_checked(store, aut
 
 @pytest.mark.parametrize("operation", ["register", "disable", "issue"])
 def test_writes_retry_a_concurrent_change_then_give_up(store, authority, execution, monkeypatch, operation):
-    from redis.exceptions import WatchError
-
     from scripts.events.redis_state import WRITE_TRIES
+    from scripts.storage.errors import Changed
 
     token = issue(authority, execution)
 
@@ -759,7 +758,7 @@ def test_writes_retry_a_concurrent_change_then_give_up(store, authority, executi
     token = issue(authority, execution)
 
     def always_raced(pipe):
-        raise WatchError("fixture conflict")
+        raise Changed("fixture conflict")
 
     _real, calls = hook_pipelines(store, monkeypatch, always_raced)
     with pytest.raises(GrantRefused) as error:
@@ -778,7 +777,7 @@ def test_writes_retry_a_concurrent_change_then_give_up(store, authority, executi
 
 
 def test_enabling_clears_the_disabled_mark_or_names_its_contention(store, authority, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     authority.disable("fixture")
     authority.enable("fixture")
@@ -787,7 +786,7 @@ def test_enabling_clears_the_disabled_mark_or_names_its_contention(store, author
     authority.disable("fixture")
 
     def always_raced(pipe):
-        raise WatchError("fixture conflict")
+        raise Changed("fixture conflict")
 
     hook_pipelines(store, monkeypatch, always_raced)
     with pytest.raises(GrantRefused) as error:
@@ -976,15 +975,14 @@ def test_a_renewal_raced_by_revocation_is_refused(store, authority, execution, m
 
 
 def test_a_grant_rewrite_that_keeps_racing_is_unavailable(store, authority, execution, monkeypatch):
-    from redis.exceptions import WatchError
-
     from scripts.events.redis_state import WRITE_TRIES
+    from scripts.storage.errors import Changed
 
     token = registered(authority, execution)
     before = audit_of(store, token)
 
     def always_raced(pipe):
-        raise WatchError("raced")
+        raise Changed("raced")
 
     _, calls = hook_pipelines(store, monkeypatch, always_raced)
     assert refusal(authority.renew, token) == (
@@ -1001,7 +999,7 @@ def test_a_grant_rewrite_that_keeps_racing_is_unavailable(store, authority, exec
 
 
 def test_a_grant_rewrite_retries_after_a_race_until_it_commits(store, authority, execution, monkeypatch):
-    from redis.exceptions import WatchError
+    from scripts.storage.errors import Changed
 
     token = registered(authority, execution)
     raced = []
@@ -1009,7 +1007,7 @@ def test_a_grant_rewrite_retries_after_a_race_until_it_commits(store, authority,
     def raced_until_last(pipe):
         if len(raced) < WRITE_ATTEMPTS - 1:
             raced.append(True)
-            raise WatchError("raced")
+            raise Changed("raced")
         return pipe.execute()
 
     _, calls = hook_pipelines(store, monkeypatch, raced_until_last)

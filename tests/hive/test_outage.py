@@ -3,16 +3,16 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from redis import exceptions
 
 from scripts.events.bus import StateConflict
 from scripts.hive import daemon, daemon_failures
+from scripts.storage import errors
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("hive-recoverable-writes")
-@pytest.mark.parametrize("error", [StateConflict, exceptions.ConnectionError, exceptions.TimeoutError])
+@pytest.mark.parametrize("error", [StateConflict, errors.StoreGone, errors.StoreSilent])
 def test_failed_step_publishes_and_waits_until_its_deadline(
     monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
@@ -119,7 +119,7 @@ def test_a_write_failure_after_the_heartbeat_keeps_the_connection(
     client = Mock()
     clock = [0.0]
     connect = Mock(side_effect=[(client, client), KeyboardInterrupt])
-    join = Mock(side_effect=exceptions.ResponseError("late refusal"))
+    join = Mock(side_effect=errors.StoreRefused("late refusal"))
     backoff = Mock()
 
     def wait(delay: float, timeout: float) -> None:

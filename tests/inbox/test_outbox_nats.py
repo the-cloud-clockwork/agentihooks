@@ -50,9 +50,9 @@ def server(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Server]:
             found.answer()
 
 
-@pytest.fixture(params=["records", "redis"])
+@pytest.fixture(params=["records", "memory"])
 def client(request: pytest.FixtureRequest, server: Server, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
-    """The swarm's keys in NATS or still in Redis; the names are in NATS and every send rings there in both."""
+    """The swarm's keys in NATS or kept in memory; the names are in NATS and every send rings there in both."""
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.setenv("AGENTIHOOKS_BUS_URL", server.url)
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "names")
@@ -65,12 +65,12 @@ def client(request: pytest.FixtureRequest, server: Server, monkeypatch: pytest.M
     )
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "alice")
-    if request.param == "redis":
-        import fakeredis
+    if request.param == "memory":
+        from tests.store_double import StoreDouble
 
-        redis = fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True)
-        monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
-        yield redis
+        memory = StoreDouble()
+        monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: memory)
+        yield memory
         return
     with opened(server.url, f"outbox-{secrets.token_hex(8)}") as found:
         monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: found)

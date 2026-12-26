@@ -15,9 +15,7 @@ from scripts.swarm.store import PREFIX
 PRESSURE_OFF_KEY = "host-pressure-off"
 
 if TYPE_CHECKING:
-    from redis import Redis
-    from redis.client import Pipeline
-
+    from scripts.inbox.record_client import StoreClient, StorePipeline
     from scripts.swarm.store import RedisStore
 
 
@@ -25,10 +23,10 @@ def key(kind: str) -> str:
     return f"{PREFIX}:host:{socket.gethostname()}:incident:{kind}"
 
 
-def step(redis: Redis, kind: str, bad: bool) -> str:
+def step(redis: StoreClient, kind: str, bad: bool) -> str:
     root = key(kind)
 
-    def change(pipe: Pipeline) -> str:
+    def change(pipe: StorePipeline) -> str:
         held = pipe.hgetall(root)
         active = held.get("active") == "1"
         field, other = ("bad", "good") if bad else ("good", "bad")
@@ -49,7 +47,7 @@ def step(redis: Redis, kind: str, bad: bool) -> str:
     return redis.transaction(change, root, value_from_callable=True)
 
 
-def deliver(redis: Redis, kind: str, raised: str, resolved: str) -> None:
+def deliver(redis: StoreClient, kind: str, raised: str, resolved: str) -> None:
     root = key(kind)
     token = str(uuid4())
     lock_key = f"{root}:delivery"
@@ -64,7 +62,7 @@ def deliver(redis: Redis, kind: str, raised: str, resolved: str) -> None:
             redis.lpop(f"{root}:outbox")
     finally:
 
-        def release(pipe: Pipeline) -> None:
+        def release(pipe: StorePipeline) -> None:
             if pipe.get(lock_key) == token:
                 pipe.multi()
                 pipe.delete(lock_key)
@@ -72,12 +70,12 @@ def deliver(redis: Redis, kind: str, raised: str, resolved: str) -> None:
         redis.transaction(release, lock_key)
 
 
-def mail(redis: Redis, kind: str, address: str, text: str, resolved: bool = False) -> bool:
+def mail(redis: StoreClient, kind: str, address: str, text: str, resolved: bool = False) -> bool:
     root = key(kind)
     mail_key = f"{root}:mail:{address}"
     field = "resolved" if resolved else "raised"
 
-    def claim(pipe: Pipeline) -> bool:
+    def claim(pipe: StorePipeline) -> bool:
         generation, active = pipe.hmget(root, "generation", "active")
         generation = generation or "0"
         held = pipe.hgetall(mail_key)

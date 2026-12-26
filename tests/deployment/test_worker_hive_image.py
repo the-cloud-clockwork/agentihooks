@@ -211,7 +211,7 @@ def test_base_lock_satisfies_every_requirement_of_the_workstation_install():
         canonicalize_name(name): version
         for name, version in re.findall(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+)", lock, re.M)
     }
-    assert {"croniter", "boto3", "psycopg2-binary", "redis"} <= {canonicalize_name(r.name) for r in wanted}
+    assert {"croniter", "boto3", "psycopg2-binary"} <= {canonicalize_name(r.name) for r in wanted}
     unmet = [
         str(r)
         for r in wanted

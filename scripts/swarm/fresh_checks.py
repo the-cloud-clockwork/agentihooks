@@ -445,8 +445,9 @@ def hook_caches_without_redis() -> bool:
     from pathlib import Path
     from tempfile import TemporaryDirectory
 
-    from hooks import _redis, config, hook_manager
+    from hooks import config, hook_manager
     from hooks.context import branch_guard, enforcement, file_read_cache, swarm_refocus
+    from scripts.swarm import store
 
     scopes = ("probe", "probe/scout")
     manager, guard = cast(Any, hook_manager), cast(Any, branch_guard)
@@ -454,7 +455,7 @@ def hook_caches_without_redis() -> bool:
         TemporaryDirectory() as folder,
         patch.object(config, "AGENTIHOOKS_HOME", Path(folder)),
         patch.object(branch_guard, "AGENTIHOOKS_HOME", Path(folder)),
-        patch.object(_redis, "get_redis", return_value=None) as asked,
+        patch.object(store, "shared_client", return_value=None) as asked,
         patch.object(hook_manager, "log"),
         patch.object(hook_manager, "_request_trace_flush"),
         patch.object(swarm_refocus, "mark_compacted"),
@@ -1293,24 +1294,24 @@ def cleanup_batched_reads() -> bool:
 
 
 def storage_own_errors() -> bool:
-    """Whether a failed call on Redis and one on NATS records each raise our class, the latter no Redis client error."""
-    from redis.backoff import NoBackoff
-    from redis.retry import Retry
-
+    """Whether a store that was cut off and a command it cannot take each raise our own class."""
     from scripts.inbox import record_commands
+    from scripts.inbox.record_store import as_redis
     from scripts.storage import errors
-    from scripts.storage.redis_backend import is_the_clients, redis
 
-    def raises(call: Callable[[], object], ours: type[Exception], on_redis: bool) -> bool:
+    def lost() -> None:
+        with as_redis():
+            raise ConnectionError("the probe cut the store off")
+
+    def raises(call: Callable[[], object], ours: type[Exception]) -> bool:
         try:
             call()
         except Exception as error:
-            return isinstance(error, ours) and is_the_clients(error) is on_redis
+            return isinstance(error, ours)
         return False
 
-    lost = redis.Redis(unix_socket_path="/nonexistent/probe.sock", retry=Retry(NoBackoff(), 0))
-    return raises(lambda: lost.get("probe"), errors.StoreGone, True) and raises(
-        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue, False
+    return raises(lost, errors.StoreGone) and raises(
+        lambda: record_commands.zadd(cast(Any, None), "probe", {}), errors.BadValue
     )
 
 

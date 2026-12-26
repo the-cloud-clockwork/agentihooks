@@ -71,7 +71,7 @@ def test_a_lock_that_changed_hands_is_never_renewed_by_its_old_holder(
 def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
     swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent as RedisTimeout
 
     store, _ = swarm
     renew, failed = master_lock._renew, []
@@ -94,7 +94,7 @@ def test_a_redis_error_in_one_renewal_leaves_the_next_renewal_to_run(
 def test_a_release_that_fails_leaves_no_renewal_running(
     swarm: tuple[Any, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from redis.exceptions import TimeoutError as RedisTimeout
+    from scripts.storage.errors import StoreSilent as RedisTimeout
 
     store, _ = swarm
 
@@ -142,9 +142,9 @@ class Conflicted:
         return None
 
     def execute(self) -> None:
-        from redis.exceptions import WatchError
+        from scripts.storage.errors import Changed
 
-        raise WatchError("the lock changed during the renewal")
+        raise Changed("the lock changed during the renewal")
 
 
 @pytest.mark.feature("master-fallback-reboot-hardening")

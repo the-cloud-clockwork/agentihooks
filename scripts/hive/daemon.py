@@ -575,9 +575,9 @@ def _back_off(exc: Exception, failures: int) -> None:
 
 def clients(source: "StoreClient") -> tuple["StoreClient", "StoreClient"]:
     """Two clients of the swarm's records that share nothing already read, so a loop that starts again opens them anew."""
-    from scripts.inbox.record_client import StoreClient, open_records
+    from scripts.inbox.record_client import StoreClient
 
-    return StoreClient(source.base, open_records), StoreClient(source.base, open_records)
+    return StoreClient(source.opens), StoreClient(source.opens)
 
 
 def unit(binary: str) -> str:

@@ -192,35 +192,33 @@ def test_the_exit_sweep_moves_a_gone_member_agents_mail_to_its_seat(store, agent
 
 
 class AnsweringPingThenHung:
-    """A hive Redis that answers ping, then times out on every later call."""
+    """A hive's store that answers ping, then times out on every later call."""
 
     def ping(self):
         return True
 
     def __getattr__(self, name):
-        from redis.exceptions import TimeoutError as RedisTimeoutError
+        from scripts.storage.errors import StoreSilent
 
         def hung(*args, **kwargs):
-            raise RedisTimeoutError("Timeout reading from socket")
+            raise StoreSilent("Timeout reading from socket")
 
         return hung
 
 
 @pytest.fixture
 def silent_redis():
-    """A real Redis client on a socket the kernel accepts and nobody ever answers, with a short socket timeout."""
-    import socket
+    """A hive's store that the connection was dropped from, as a Redis that stopped answering would."""
+    from scripts.storage.errors import StoreGone
 
-    import redis as redis_lib
+    class Dropped:
+        def __getattr__(self, name: str) -> Any:
+            def gone(*args: Any, **kwargs: Any) -> Any:
+                raise StoreGone("Timeout reading from socket")
 
-    listener = socket.socket()
-    listener.bind(("127.0.0.1", 0))
-    listener.listen(8)
-    host, port = listener.getsockname()
-    client = redis_lib.Redis(host=host, port=port, socket_timeout=0.2, socket_connect_timeout=0.2)
-    yield client
-    client.close()
-    listener.close()
+            return gone
+
+    return Dropped()
 
 
 def _with_world(monkeypatch, world):
@@ -312,23 +310,6 @@ def test_a_pass_with_every_world_down_records_the_exit_and_the_next_pass_settles
     assert InboxStore.worlds is worlds
     assert exits.sweep(InboxStore(store.redis), "sw", store, lambda: {}) == []
     assert member.get(item.id).address == SEAT
-
-
-def test_the_tick_redis_client_every_world_reads_through_carries_a_socket_timeout(monkeypatch):
-    import redis as redis_lib
-
-    from scripts.swarm import store as swarm_store
-
-    seen = {}
-
-    class Client:
-        def ping(self):
-            return True
-
-    monkeypatch.setattr(redis_lib.Redis, "from_url", lambda url, **kwargs: seen.update(kwargs) or Client())
-    swarm_store._pinged(redis_lib, "redis://hive:6379")
-    assert seen["socket_timeout"] == 10
-    assert seen["socket_connect_timeout"] == 3
 
 
 def test_the_exit_sweep_withdraws_the_master_escalation_of_a_member_agents_unfillable_seat(store, agent, mail):

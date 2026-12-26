@@ -20,7 +20,7 @@ REARM = {"command": f"agentihooks ledger watch {SLUG} --as {ENG}"}
 
 @pytest.fixture(autouse=True)
 def no_redis():
-    with patch("hooks._redis.get_redis", return_value=None):
+    with patch("scripts.swarm.store.shared_client", return_value=None):
         yield
 
 

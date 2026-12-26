@@ -28,9 +28,9 @@ def _conflict():
 
 
 def _redis_down():
-    from redis.exceptions import ConnectionError
+    from scripts.storage.errors import StoreGone
 
-    raise ConnectionError("down")
+    raise StoreGone("down")
 
 
 def _bus_down():

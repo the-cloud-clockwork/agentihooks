@@ -11,7 +11,7 @@ def followed() -> bool:
 
     records, key = cast(Any, fresh_proof)._LabRecords(), "agentihooks:swarm:probe:agents"
     records.put(GATE, ON_RECORDS.encode())
-    client = StoreClient(None, lambda: records)
+    client = StoreClient(lambda: records)
     agents = {f"eng-{number}": "working" for number in range(450)}
     client.hset(key, mapping=agents)
 

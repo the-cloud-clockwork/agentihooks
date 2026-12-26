@@ -1,6 +1,6 @@
-from typing import Protocol
+from typing import Any, Protocol
 
-from redis import Redis
+Redis = Any
 
 _PENDING = "return redis.call('ZCOUNT', KEYS[1], ARGV[1], '+inf')"
 
