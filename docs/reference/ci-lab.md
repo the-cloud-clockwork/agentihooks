@@ -2319,10 +2319,10 @@ That repository's `tests/unit/ci_lab/test_remote.py` renders every object below 
 
 | Object | What it does |
 |---|---|
-| StatefulSet `ci-lab-remote` | One replica on the scheduler's image, `ghcr.io/the-cloud-clockwork/agentihooks-swarm`, so the image updater that moves the scheduler moves the remote too. It runs as user 10001 with a read only root filesystem and no service account token, and takes the scheduler's node affinity, which keeps it off the pools in the chart value `scheduler.excludedPools`. It requests 100m of CPU and 256Mi of memory and may use up to 1Gi of memory. Its `reloader.stakater.com/auto` annotation makes Reloader restart the pod when the Secret `ci-lab-remote` changes |
-| Init container `init` | Runs `git init --bare /srv/git/agentihooks.git` on every start. On a repository that already exists git reinitializes it and keeps every ref and object |
+| Deployment `ci-lab-remote` | One replica on the scheduler's image, `ghcr.io/the-cloud-clockwork/agentihooks-swarm`, so the image updater that moves the scheduler moves the remote too. It runs as user 10001 with a read only root filesystem and no service account token, and takes the scheduler's node affinity, which keeps it off the pools in the chart value `scheduler.excludedPools`. It requests 100m of CPU and 256Mi of memory and may use up to 1Gi of memory. Its `reloader.stakater.com/auto` annotation makes Reloader restart the pod when the Secret `ci-lab-remote` changes |
+| Init container `init` | Creates the bare repository `/srv/git/agentihooks.git` and fetches `dev` into it from GitHub before the server starts |
 | Container `remote` | Runs `python /etc/ci-lab-remote/serve.py`, listening on port 8790, named `http`. A TCP readiness probe on that port runs every 10 seconds |
-| Claim `repo` | `local-path`, `ReadWriteOnce`, 20Gi, mounted at `/srv/git`. It holds the repository and the request bodies spooled during a push |
+| Volume `repo` | An `emptyDir` of at most 20Gi mounted at `/srv/git`, so no machine holds the pod. It holds the repository and the request bodies spooled during a push. A new pod, which each new scheduler image brings, starts from `dev` alone: a grade head not yet relayed to GitHub is gone, and its author pushes it again |
 | Volume `scratch` | An `emptyDir` of at most 2Gi mounted at `/tmp` |
 | ConfigMap `ci-lab-remote` | `serve.py`, `gitconfig`, `pre-receive` and `post-receive`, mounted read only at `/etc/ci-lab-remote`. The pod template carries a checksum of these files, so a change to one rolls the pod |
 | Service `ci-lab-remote` | Headless, port 8790. Pods reach the remote at `http://ci-lab-remote.ci-lab.svc:8790/agentihooks.git` |
@@ -2358,8 +2358,8 @@ seconds.
   hooks as `GIT_PUSH_OPTION_COUNT` and `GIT_PUSH_OPTION_0`, and hook output reaches the pusher as
   `remote:` lines.
 - **Pack bodies.** Git sends a pack larger than its `http.postBuffer` in chunked encoding. The
-  server spools every request body to an unnamed file on the `repo` claim before it starts the
-  backend, so the backend reads the whole body with its length. A push needs room on the claim for
+  server spools every request body to an unnamed file on the `repo` volume before it starts the
+  backend, so the backend reads the whole body with its length. A push needs room on that volume for
   its spooled body as well as for the objects git keeps.
 - **Errors.** A URL that names a repository other than `agentihooks.git` gets the backend's `404`.
   A backend that ends without writing its headers gets `500`.
@@ -2443,7 +2443,7 @@ which the lab answers `401`.
 
 {% raw %}
 ```bash
-kubectl -n ci-lab get statefulset ci-lab-remote
+kubectl -n ci-lab get deployment ci-lab-remote
 kubectl -n ci-lab get pushsecret ci-lab-remote-token
 kubectl -n ci-lab get externalsecret ci-lab-remote
 kubectl -n ci-lab get secret ci-lab-remote --template='{{range $k,$v:=.data}}{{$k}} {{end}}'
@@ -2451,7 +2451,7 @@ kubectl -n ci-lab get service ci-lab-remote ci-lab-remote-lan
 ```
 {% endraw %}
 
-The StatefulSet shows `1/1` ready, the PushSecret `Synced`, the ExternalSecret ready, the key
+The Deployment shows `1/1` ready, the PushSecret `Synced`, the ExternalSecret ready, the key
 listing `CI_LAB_REMOTE_TOKEN` and the LAN Service its external address. The key listing prints key
 names only, never values.
 
@@ -2493,7 +2493,7 @@ An empty repository lists nothing and exits 0. Once heads are pushed, each line 
 `Authentication failed`, and the pod log shows the `401`:
 
 ```bash
-kubectl -n ci-lab logs ci-lab-remote-0 -c remote --since=10m
+kubectl -n ci-lab logs deploy/ci-lab-remote -c remote --since=10m
 ```
 
 ### Troubleshooting
@@ -2501,8 +2501,8 @@ kubectl -n ci-lab logs ci-lab-remote-0 -c remote --since=10m
 | Symptom | Cause | Check |
 |---|---|---|
 | `git ls-remote` fails with `could not read Username` | The request carried no token, so the lab answered `401` and no credential helper answered git | The `test -n` line above, then the helper with `git config --get-regexp '^credential\..*\.helper$'` |
-| `Authentication failed` while the token is set | The value differs from the one the pod read at start: another copy, or a value replaced in OpenBao that the ExternalSecret has not copied yet, which takes up to five minutes before Reloader restarts the pod | Map the value again from `k8s/ci-lab-remote`; after a replacement, compare the ExternalSecret's last refresh with the pod's start time in `kubectl -n ci-lab get externalsecret ci-lab-remote` and `kubectl -n ci-lab get pod ci-lab-remote-0` |
-| `Failed to connect` or a timeout | The host is outside the NetworkPolicy's ranges, the LAN Service has no external address, or the pod is not ready | `kubectl -n ci-lab get service ci-lab-remote-lan` and the StatefulSet's ready count |
+| `Authentication failed` while the token is set | The value differs from the one the pod read at start: another copy, or a value replaced in OpenBao that the ExternalSecret has not copied yet, which takes up to five minutes before Reloader restarts the pod | Map the value again from `k8s/ci-lab-remote`; after a replacement, compare the ExternalSecret's last refresh with the pod's start time in `kubectl -n ci-lab get externalsecret ci-lab-remote` and `kubectl -n ci-lab get pods -l app.kubernetes.io/component=remote` |
+| `Failed to connect` or a timeout | The host is outside the NetworkPolicy's ranges, the LAN Service has no external address, or the pod is not ready | `kubectl -n ci-lab get service ci-lab-remote-lan` and the Deployment's ready count |
 | A push is rejected with `lab remote: only refs/grade/* takes pushes, refused <ref>` | One of its refs lies outside `refs/grade/*`, which rejects the whole push | Push `HEAD:refs/grade/<task>` alone |
 | A grade push lands but prints a hook error in place of `lab grade:` | The remote container lacks the hook's settings | [Grade hook environment](#grade-hook-environment) |
 | A request answers `404` | The URL names a repository other than `agentihooks.git` | `AGENTIHOOKS_LAB_REMOTE` ends in `/agentihooks.git` |
