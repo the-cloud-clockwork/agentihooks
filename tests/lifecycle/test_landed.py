@@ -12,7 +12,6 @@ from scripts import gc_cli
 
 from .conftest import Repo, age, git, snap
 
-pytestmark = pytest.mark.feature("landed-branch-leaves-github")
 URL = "https://github.com/acme/widgets.git"
 
 
@@ -60,6 +59,7 @@ def heads(repo: Repo) -> set[str]:
     return set(git(repo.origin, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads").split())
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stays(hub: Repo) -> None:
     land(hub, published(hub, "done"))
     half = published(hub, "half")
@@ -74,6 +74,7 @@ def test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stay
     assert heads(hub) == {"dev", "half", "open-work"}
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_branch_with_a_merge_commit_stays(hub: Repo) -> None:
     tree = published(hub, "joined")
     commit(hub.primary, "side")
@@ -87,6 +88,7 @@ def test_a_branch_with_a_merge_commit_stays(hub: Repo) -> None:
     assert "joined" in heads(hub)
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_the_head_and_the_base_of_an_open_pull_request_stay(
     hub: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -98,6 +100,7 @@ def test_the_head_and_the_base_of_an_open_pull_request_stay(
     assert {"head", "base"} <= heads(hub)
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_every_branch_stays_when_github_names_no_open_pull_requests(
     hub: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -110,6 +113,7 @@ def test_every_branch_stays_when_github_names_no_open_pull_requests(
 @pytest.mark.parametrize(
     "name", ["dev", "main", "master", "v1", "trunk", "diffcheck/lab-plant-x", "gh-readonly-queue/dev/pr-1"]
 )
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_branch_no_agent_landed_stays_though_dev_holds_its_head(hub: Repo, name: str) -> None:
     if name != "dev":
         git(hub.primary, "push", "-q", "origin", f"dev:refs/heads/{name}")
@@ -118,6 +122,7 @@ def test_a_branch_no_agent_landed_stays_though_dev_holds_its_head(hub: Repo, nam
     assert name in heads(hub)
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_branch_that_moved_after_the_judgement_stays(hub: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
     tree = published(hub, "moving")
     land(hub, tree)
@@ -134,6 +139,7 @@ def test_a_branch_that_moved_after_the_judgement_stays(hub: Repo, monkeypatch: p
     assert git(hub.origin, "rev-parse", "moving") == git(tree, "rev-parse", "HEAD")
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_the_sweep_removes_the_published_branch_of_an_ended_owner_only(hub: Repo, tmp_path: Path) -> None:
     ended, parked, shared = (published(hub, name) for name in ("ended", "parked", "shared"))
     land(hub, ended)
@@ -151,6 +157,7 @@ def test_the_sweep_removes_the_published_branch_of_an_ended_owner_only(hub: Repo
     assert heads(hub) == {"dev", "parked", "shared"}
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_the_command_reports_and_removes_only_with_enforce(hub: Repo, capsys: pytest.CaptureFixture[str]) -> None:
     land(hub, published(hub, "done"))
     ask = ["gc", "--landed", str(hub.primary), "--branch", "done"]
@@ -162,6 +169,7 @@ def test_the_command_reports_and_removes_only_with_enforce(hub: Repo, capsys: py
     assert "done" not in heads(hub)
 
 
+@pytest.mark.feature("landed-branch-leaves-github")
 def test_a_repository_outside_github_is_left_alone(repo: Repo) -> None:
     land(repo, published(repo, "done"))
     assert landed.drop(repo.primary, ["done"], act=True) == {"done": "kept: origin is not on GitHub"}
