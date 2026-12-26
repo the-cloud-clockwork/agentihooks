@@ -2,7 +2,7 @@
   "id": "mutation-spinning-test-ended",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-hanging-mutant-sooner",
-  "behaviour": "A mutant is ended as a timeout once one of its tests has used far more processor time than its recorded seconds, long before the limit of its whole function. A slow test that waits keeps its result. The retry without the recorded killer is limited by the tests it still runs, and a hang it would meet again is not run twice.",
+  "behaviour": "A mutant is ended as a timeout once one of its tests has used far more processor time than its recorded seconds, long before the limit of its whole function. A slow test that waits keeps its result. The retry without the recorded killer is limited by the tests it still runs, and a hang it would meet again is not run twice. The fresh session check mutation-hang-limit plays both limits without a mutant.",
   "seam": "scripts.ci_mutation.timeouts.retry_timeouts around real child processes",
   "tests": [
     "tests/test_ci_mutation_spinning_test.py::test_an_endless_loop_is_a_timeout_long_before_the_limit_of_its_function",
@@ -12,6 +12,9 @@
     "tests/test_ci_mutation_spinning_test.py::test_a_hang_the_retry_would_meet_again_is_not_run_twice",
     "tests/test_ci_mutation_spinning_test.py::test_the_retry_is_limited_by_the_tests_it_still_runs",
     "tests/test_ci_mutation_spinning_test.py::test_the_watch_reads_no_process_that_is_not_its_child",
-    "tests/test_ci_mutation_spinning_test.py::test_only_the_tests_of_a_mutant_are_watched"
+    "tests/test_ci_mutation_spinning_test.py::test_only_the_tests_of_a_mutant_are_watched",
+    "tests/swarm/test_mutation_hang_limit_check.py::test_the_hang_check_fails_once_a_limit_moves",
+    "tests/swarm/test_mutation_hang_limit_check.py::test_the_hang_check_fails_once_the_watch_ends_no_mutant",
+    "tests/swarm/test_mutation_hang_limit_check.py::test_the_hang_check_runs_in_a_session_without_the_mutation_engine"
   ]
 }
