@@ -213,8 +213,11 @@ python -m scripts.feature_checks.master_login_one_store
 The live check reads every slot that holds a login file on the machine against
 its record and prints one line a slot, digests and times only. It exits 1 when a
 slot holds the renewal key though the record names another renewer, holds a
-login file without an access key while the record holds a login, or holds a
-login whose access ended while the record holds a newer one.
+login file without an access key while the record holds a login, holds a
+login whose access ended while the record holds a newer one, or holds a login
+whose access ended while a session on the machine reads it. A slot whose access
+ended with no session on it reads `ended`, never `ok`, and does not fail the
+check.
 Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
 login file on the machine is left alone; a launch restores it from the record.
 
