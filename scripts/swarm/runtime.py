@@ -228,8 +228,11 @@ def _unchosen(lane: str) -> str:
     return "claude" if lane == MASTER else ""
 
 
-def _login_harness(lane: str) -> str:
-    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided."""
+def _login_harness(lane: str, task: dict[str, Any]) -> str:
+    """The harness of a master nothing names one for: Claude while a claude ai login is stored here, else undecided.
+    A slave keeps the one of its assignment, complete or not."""
+    if lane == SLAVE:
+        return (task.get("launch_assignment") or {}).get("harness", "")
     return "claude" if lane == MASTER and master_claude_login.logins() else ""
 
 
@@ -880,7 +883,7 @@ class HerdrRuntime:
             raise SpawnError(f"{kind} {want} cannot mount the claude only profile {profile}", "unsupported")
         title = _titled(config.slug, lane, task.get("seat", ""))
         named = (MASTER, title[-1]) if title else (profile, name)
-        asked = want or requested or saved.get("harness") or _login_harness(lane)
+        asked = want or requested or saved.get("harness") or _login_harness(lane, task)
         forced = front_door_route.check(*named, [], asked)
         route_kind = self._route_kind(lane, asked, task, forced)
         quota_transfer = (task.get("handoff_envelope") or {}).get("reason") == "quota"

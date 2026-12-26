@@ -85,16 +85,19 @@ def test_a_codex_slave_keeps_its_token_slot(setup: Any) -> None:
 
 
 @pytest.mark.feature("slave-on-master-login")
+@pytest.mark.parametrize("model", ["opus", ""])
 @pytest.mark.parametrize("route", [{}, {"route_kind": "master-login"}, {"route_kind": "subscription"}])
 def test_a_slave_starts_on_the_slot_of_its_masters_login(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: dict[str, str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: dict[str, str], model: str
 ) -> None:
     from scripts import master_claude_login
 
     monkeypatch.setattr(master_claude_login, "logins", lambda: {1: "other", 3: "of_master"})
     monkeypatch.setattr(master_claude_login, "drained", lambda account, now: False)
     runner, config, seen = _runner(tmp_path, lambda *_: pytest.fail("a slave asked for a token account"), "slave")
-    task = {"id": "slave", "title": "proof", "seat": "slave@proof", "launch_assignment": assigned("of-master"), **route}
+    config.lanes = {}
+    task = {"id": "slave", "title": "proof", "seat": "slave@proof", **route}
+    task["launch_assignment"] = {**assigned("of-master"), "model": model}
     placed = runner.spawn(config, "slave", "slave@a1b2c3-0002", task)
     assert _passed(seen[0])[:4] == ["--route", "claude-ai", "--slot", "3"]
     assert (placed.route_kind, placed.desired_route_kind) == ("interactive", None)
