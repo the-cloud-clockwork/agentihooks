@@ -6,10 +6,10 @@ import itertools
 import json
 import subprocess
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts.ci_mutation.scope import module_name, resolve_imports, selected_name, selects, test_file
 
@@ -66,7 +66,32 @@ def file_name(path: str) -> str:
     return Path(path).name
 
 
-def discovery_inputs(nodes: list[ast.AST], names: set[str], resources: dict[str, set[str]]) -> set[str]:
+class Scan(NamedTuple):
+    """A call that lists files: what it calls, the folders its text constants may name, whether it scans the path of a
+    package and the pattern it keeps to."""
+
+    kind: str
+    folders: tuple[str, ...]
+    packaged: bool
+    pattern: str | None
+
+
+class Facts(NamedTuple):
+    """What the walk reads from one source file, whatever tree holds it: the names it imports, those it loads by a
+    constant name, its text constants, its scans and whether it loads a module under a computed name."""
+
+    names: tuple[str, ...]
+    loaded: tuple[str, ...]
+    texts: tuple[str, ...]
+    scans: tuple[Scan, ...]
+    computed: bool
+
+
+Matches = dict[tuple[Scan, frozenset[str]], set[str]]
+
+
+def scan_calls(nodes: list[ast.AST]) -> list[Scan]:
+    """Return each different scan among the nodes."""
     scanners = {
         name: name
         for name in ("glob", "rglob", "iterdir", "listdir", "scandir", "walk", "iter_modules", "walk_packages")
@@ -78,46 +103,53 @@ def discovery_inputs(nodes: list[ast.AST], names: set[str], resources: dict[str,
         for alias in node.names
         if alias.name in scanners
     )
-    inputs = set()
+    scans: dict[Scan, None] = {}
     for node in nodes:
-        if not isinstance(node, ast.Call) or loader_name(node.func) not in scanners:
-            continue
-        if (
-            isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id == "ast"
-        ):
+        if not isinstance(node, ast.Call) or (kind := scanners.get(loader_name(node.func) or "")) is None:
             continue
         expressions = [*node.args, *(keyword.value for keyword in node.keywords)]
         if isinstance(node.func, ast.Attribute):
+            if isinstance(node.func.value, ast.Name) and node.func.value.id == "ast":
+                continue
             expressions.append(node.func.value)
         parts = [part for expression in expressions for part in ast.walk(expression)]
-        scoped = {
-            path
-            for part in parts
-            if isinstance(part, ast.Constant) and isinstance(part.value, str)
-            for path in resources.get(part.value.rstrip("/") + "/", ())
-        }
-        if any(isinstance(part, ast.Attribute) and part.attr == "__path__" for part in parts):
-            scoped.update(path for name in names for path in resources.get(name.replace(".", "/") + "/", ()))
-        candidates = scoped or {path for paths in resources.values() for path in paths}
-        kind = scanners[loader_name(node.func)]
-        if kind in ("iter_modules", "walk_packages"):
-            candidates = {path for path in candidates if Path(path).suffix == ".py"}
-        elif (
-            kind in ("glob", "rglob")
-            and node.args
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[0].value, str)
-        ):
-            pattern = node.args[0].value
-            candidates = {
-                path
-                for path in candidates
-                if fnmatch.fnmatchcase(path, pattern) or fnmatch.fnmatchcase(file_name(path), pattern)
-            }
-        inputs.update(candidates)
-    return inputs
+        texts = {part.value for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+        packaged = any(isinstance(part, ast.Attribute) and part.attr == "__path__" for part in parts)
+        first = node.args[0] if node.args and kind in ("glob", "rglob") else None
+        pattern = first.value if isinstance(first, ast.Constant) and isinstance(first.value, str) else None
+        scans[Scan(kind, tuple(sorted({text.rstrip("/") + "/" for text in texts})), packaged, pattern)] = None
+    return list(scans)
+
+
+def matched(scan: Scan, names: frozenset[str], resources: dict[str, set[str]]) -> set[str]:
+    """Return the files of the tree a scan may find, any of them when it names no folder the tree has."""
+    folders = [*scan.folders, *(name.replace(".", "/") + "/" for name in names)]
+    scoped = {path for folder in folders for path in resources.get(folder, ())}
+    candidates = scoped or {path for paths in resources.values() for path in paths}
+    if scan.kind in ("iter_modules", "walk_packages"):
+        return {path for path in candidates if Path(path).suffix == ".py"}
+    if scan.pattern is None:
+        return candidates
+    return {
+        path
+        for path in candidates
+        if fnmatch.fnmatchcase(path, scan.pattern) or fnmatch.fnmatchcase(file_name(path), scan.pattern)
+    }
+
+
+def scanned(scans: Iterable[Scan], names: Iterable[str], resources: dict[str, set[str]], matches: Matches) -> set[str]:
+    """Return the files the scans of a source file that imports names may find, matching a scan of matches once."""
+    found: list[set[str]] = []
+    for scan in scans:
+        key = (scan, frozenset(names if scan.packaged else ()))
+        if key not in matches:
+            matches[key] = matched(*key, resources)
+        found.append(matches[key])
+    return found[0] if len(found) == 1 else set[str]().union(*found)
+
+
+def discovery_inputs(nodes: list[ast.AST], names: set[str], resources: dict[str, set[str]]) -> set[str]:
+    return scanned(scan_calls(nodes), names, resources, {})
 
 
 @functools.cache
@@ -137,6 +169,51 @@ def parsed_source(text: str, package: tuple[str, ...]) -> tuple[list[ast.AST], s
     return nodes, set(resolve_imports(imports, package))
 
 
+def source_facts(text: str, package: tuple[str, ...]) -> Facts:
+    """Read the facts of a source file of the package."""
+    nodes, imported = parsed_source(text, package)
+    loaders = {name: name for name in DYNAMIC_IMPORTS} | {
+        alias.asname or alias.name: alias.name
+        for node in nodes
+        if isinstance(node, ast.ImportFrom) and node.module in ("importlib", "importlib.util", "builtins")
+        for alias in node.names
+        if alias.name in DYNAMIC_IMPORTS
+    }
+    dynamic = [node for node in nodes if isinstance(node, ast.Call) and loader_name(node.func) in loaders]
+    called = {id(node.func) for node in dynamic}
+    computed = any(id(node) not in called and loader_name(node) in loaders for node in nodes)
+    loaded: set[str] = set()
+    for node in dynamic:
+        first = node.args[0] if node.args else None
+        if (
+            isinstance(first, ast.Constant)
+            and isinstance(first.value, str)
+            and not first.value.startswith(".")
+            and loaders[loader_name(node.func) or ""] != "spec_from_file_location"
+        ):
+            loaded.add(first.value)
+        else:
+            computed = True
+    texts = {node.value for node in nodes if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    names = imported | plugin_names(nodes)
+    return Facts(
+        tuple(sorted(names)),
+        tuple(sorted(loaded)),
+        tuple(sorted(text for text in texts if text and not text.endswith("/"))),
+        tuple(scan_calls(nodes)),
+        computed,
+    )
+
+
+def named_files(facts: Facts, modules: dict[str, str], resources: dict[str, set[str]]) -> set[str]:
+    """Return the files of the tree a source file names: the modules it imports, with the packages that hold them, and
+    the files its text constants spell."""
+    names = (name.split(".") for name in (*facts.names, *facts.loaded))
+    prefixes = {".".join(parts[: index + 1]) for parts in names for index in range(len(parts))}
+    found = {modules[prefix] for prefix in prefixes if prefix in modules}
+    return found.union(*(resources[text] for text in facts.texts if text in resources))
+
+
 def test_inputs(
     root: Path,
     path: str | list[str],
@@ -154,58 +231,22 @@ def test_inputs(
     pending = set(starts) | {
         conftest for start in starts for conftest in conftest_candidates(start) if conftest in known
     }
-    inputs = {}
+    inputs: dict[str, str] = {}
+    matches: Matches = {}
     while pending:
         current = pending.pop()
         if current not in records:
             content = (root / current).read_bytes()
-            dependencies = set()
-            unresolved = []
+            dependencies: set[str] = set()
+            unresolved: list[ast.AST] = []
             if Path(current).suffix == ".py":
-                text = content.decode()
-                nodes, names = parsed_source(text, Path(current).parent.parts)
-                names.update(plugin_names(nodes))
+                facts = source_facts(content.decode(), Path(current).parent.parts)
                 if discovered is not None:
-                    discovered[current] = discovery_inputs(nodes, names, resources)
-                loaders = {name: name for name in DYNAMIC_IMPORTS} | {
-                    alias.asname or alias.name: alias.name
-                    for node in nodes
-                    if isinstance(node, ast.ImportFrom) and node.module in ("importlib", "importlib.util", "builtins")
-                    for alias in node.names
-                    if alias.name in DYNAMIC_IMPORTS
-                }
-                dynamic = [node for node in nodes if isinstance(node, ast.Call) and loader_name(node.func) in loaders]
-                called = {id(node.func) for node in dynamic}
-                unresolved = [node for node in nodes if id(node) not in called and loader_name(node) in loaders]
-                for node in dynamic:
-                    if (
-                        node.args
-                        and isinstance(node.args[0], ast.Constant)
-                        and isinstance(node.args[0].value, str)
-                        and not node.args[0].value.startswith(".")
-                        and loaders[loader_name(node.func)] != "spec_from_file_location"
-                    ):
-                        names.add(node.args[0].value)
-                    else:
-                        unresolved.append(node)
-                for name in names:
-                    parts = []
-                    for part in name.split("."):
-                        parts.append(part)
-                        prefix = ".".join(parts)
-                        if prefix in modules:
-                            dependencies.add(modules[prefix])
-                literals = {
-                    node.value
-                    for node in nodes
-                    if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value
-                }
-                dependencies.update(
-                    resource for value in literals if not value.endswith("/") for resource in resources.get(value, ())
-                )
-
-            if unresolved:
-                dependencies.update(dynamic_modules)
+                    discovered[current] = scanned(facts.scans, facts.names, resources, matches)
+                dependencies = named_files(facts, modules, resources)
+                if facts.computed:
+                    dependencies.update(dynamic_modules)
+                    unresolved.append(ast.Pass())
             records[current] = (hashlib.sha256(content).hexdigest(), dependencies, unresolved)
         digest, dependencies, unresolved = records[current]
         inputs[current] = digest

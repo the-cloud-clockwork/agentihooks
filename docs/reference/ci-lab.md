@@ -4845,6 +4845,13 @@ takes the closure of every module of the tree. The runner walks it once and keep
 back. Its name covers the content of every tracked file, the runner's own code and the Python version, so a walk of any
 other content is never used. The pod keeps the newest four.
 
+A walk over other content parses only the files that changed. The runner keeps what the walk reads from each source file
+(its imports, its text constants, its folder scans and whether it loads a module under a computed name) as a line of
+`modules.facts` in the same folder, under the file's content and package, the runner's own code and the Python version.
+What those facts mean in a tree is worked out on every walk. A line that cannot be read is made again. The file keeps to
+64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
+(`module_walk.FACTS_DAYS`).
+
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
 25 December 2026, against 8 seconds an average test file takes to trace.
 
