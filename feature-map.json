@@ -19318,6 +19318,11 @@
       "id": "queue-sweep-keeps-merged-group-runs",
       "reason": "No ruleset has a merge queue, so the select step that cancelled older queue runs could never start and is gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3115"
+    },
+    {
+      "id": "feature-suite-pull-request-tier",
+      "reason": "No pull request run starts the feature suite any more; the gate to main runs it on every release candidate as a job of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
     }
   ]
 }
