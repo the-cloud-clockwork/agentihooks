@@ -14,11 +14,27 @@ from scripts.hub.registry import Reactor
 from scripts.inbox import wake
 from scripts.inbox.bus import Message, SeatInbox, SentElsewhere
 from scripts.inbox.seats import is_seat
-from scripts.inbox.store import REDELIVERED, REDELIVERER, InboxError, InboxStore, Item, redelivery_ms
+from scripts.inbox.store import (
+    CLOSED,
+    REDELIVERED,
+    REDELIVERER,
+    SWEEP_RETRY_MS,
+    Gone,
+    InboxError,
+    InboxStore,
+    Item,
+    redelivery_ms,
+)
 from scripts.swarm import outage
 from scripts.swarm.delivery import HerdrMessenger
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import connect
+
+PASS_ITEMS = 32
+
+
+def _swarm_of(inbox: InboxStore, address: str) -> str:
+    return address.partition("@")[2] if is_seat(address) else inbox.names.slug_of(address)
 
 
 class InboxWake:
@@ -59,7 +75,7 @@ class InboxWake:
             key = inbox.key("wake-outbox")
             now = self.clock()
             members = sorted(inbox.redis.smembers(key), key=lambda item_id: self._key(str(now), item_id))
-            for item_id in members[:32]:
+            for item_id in members[:PASS_ITEMS]:
                 if not guard():
                     return
                 try:
@@ -67,7 +83,7 @@ class InboxWake:
                 except InboxError:
                     inbox.redis.srem(key, item_id)
                     continue
-                swarm = item.address.partition("@")[2] if is_seat(item.address) else inbox.names.slug_of(item.address)
+                swarm = _swarm_of(inbox, item.address)
                 if swarm:
                     try:
                         message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
@@ -84,7 +100,37 @@ class InboxWake:
                             file=sys.stderr,
                         )
                         continue
+                    if item.state in CLOSED:
+                        inbox.note_closed(inbox.redis, item.id, item.address)
                 inbox.redis.srem(key, item_id)
+            if not self._end_names(inbox, now, guard):
+                return
+
+    def _end_names(self, inbox: InboxStore, now: int, guard: Callable[[], bool]) -> bool:
+        """Remove the send names of the items noted as closed; False once guard refuses. A name stays while its item is
+        open in any world, as after a hive member's copy of a relayed item was cancelled."""
+        for item_id, address in inbox.closed_names(now, PASS_ITEMS):
+            if not guard():
+                return False
+            swarm = _swarm_of(inbox, address)
+            try:
+                if swarm and not self._open(item_id):
+                    SeatInbox(self.bus, swarm).forget_send(item_id)
+            except Exception as exc:
+                print(
+                    f"hub: inbox wake swarm={swarm} item={item_id} keeps its send name: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
+                inbox.put_off_note(item_id, address, now + SWEEP_RETRY_MS)
+                continue
+            inbox.drop_note(item_id, address)
+        return True
+
+    def _open(self, item_id: str) -> bool:
+        try:
+            return InboxStore(self.store.redis).receiving(item_id).state not in CLOSED
+        except Gone:
+            return False
 
     def _wake(self, swarm: str, item) -> None:
         request = Envelope(
