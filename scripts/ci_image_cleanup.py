@@ -41,7 +41,7 @@ KEEP = timedelta(days=14)
 LISTS = f"repos/{ORG}/antoncore/actions/artifacts"
 LIST_BRANCHES = frozenset({"main", "dev"})
 LIST_DAYS = 30
-COVER = timedelta(hours=359)
+COVER = timedelta(days=15)
 LIST_AGE = timedelta(hours=36)
 TAGS_PAGE = 1000
 READERS = 16
