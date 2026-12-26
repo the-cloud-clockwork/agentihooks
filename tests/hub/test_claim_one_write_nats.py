@@ -163,6 +163,20 @@ def test_the_last_place_of_a_swarm_goes_to_one_of_two_claims_at_once(url: str) -
         assert len(running_on(rig.store, "t1") + running_on(rig.store, "t2")) == 1
 
 
+@pytest.mark.feature("hub-admission-lane-cap")
+def test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once(url: str) -> None:
+    with swarm(url) as rig:
+        rig.store.update(SLUG, max_eng=1, scaling="manual")
+        first, second = rig.hub(), rig.hub()
+        answers = at_once(
+            lambda: first.admit(SLUG, ask(hive="hive-a")),
+            lambda: second.admit(SLUG, ask(hive="hive-b", task="t2")),
+        )
+        assert len([answer for answer in answers if answer and "name" in answer]) == 1
+        assert "1 of 1 eng agents" in [answer.get(hive_admission.HELD) for answer in answers if answer]
+        assert len(running_on(rig.store, "t1") + running_on(rig.store, "t2")) == 1
+
+
 @pytest.mark.feature("hub-claim-one-write")
 @pytest.mark.parametrize("moves", [1, 2])
 def test_a_claim_reads_once_more_when_the_agent_list_moved_and_is_refused_when_it_moved_again(
