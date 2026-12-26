@@ -1,5 +1,5 @@
-"""Live check that a pass of the installed CI lab scheduler leaves its quiet grades alone without reading the records of
-their open units, and still moves a grade once one of its units finished, asked over records in memory."""
+"""Live check that a pass of the installed CI lab scheduler leaves its quiet grades alone without reading the record of
+each of their open units, and still moves a grade once one of its units finished, asked over records in memory."""
 
 from typing import Any, cast
 
@@ -35,8 +35,8 @@ def unread() -> bool:
     engine._survey()
 
     def quiet() -> list[str]:
-        pending = frozenset(engine.queue.pending())
-        return [run for run in runs if engine._settled(engine._quiets[run], pending, 1000)]
+        places = engine.queue.places()
+        return [run for run in runs if engine._settled(engine._quiets[run], places, 1000)]
 
     first = quiet()
     before = records.sent
