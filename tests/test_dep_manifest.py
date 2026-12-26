@@ -193,6 +193,90 @@ def test_tests_files_and_global_inputs_invalidate_their_dependants(tmp_path):
     assert dep_manifest.invalidated(manifest, [("profiles/x.py", "", "y")])[1] == "profiles/x.py"
 
 
+def _loaders() -> dict[str, Any]:
+    """A record where a and b loaded the kit helper, c loaded another one and d left no whole record."""
+    modules = {
+        "tests/test_a.py": ["tests/__init__.py", "tests/kit.py", "tests/test_a.py"],
+        "tests/test_b.py": ["tests/__init__.py", "tests/kit.py", "tests/test_a.py", "tests/test_b.py"],
+        "tests/test_c.py": ["tests/__init__.py", "tests/deep/near.py", "tests/test_c.py"],
+        "tests/test_d.py": None,
+    }
+    tests = {f"{module}::test_it": {"units": [], "files": [], "escapes": False} for module in modules}
+    return {"version": 2, "commit": "c", "environment": "e", "units": [], "loaded": modules, "tests": tests}
+
+
+def _hit_modules(manifest: dict[str, Any], path: str, old: str | None = "", new: str | None = "x") -> str:
+    hit, cause = dep_manifest.invalidated(manifest, [(path, old, new)])
+    assert cause is None
+    return "".join(sorted(test.removeprefix("tests/test_")[0] for test in hit))
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_changed_helper_reruns_the_tests_that_loaded_it_and_those_without_a_record() -> None:
+    manifest = _loaders()
+    assert _hit_modules(manifest, "tests/kit.py") == "abd"
+    assert _hit_modules(manifest, "tests/kit.py", new=None) == "abd"
+    assert _hit_modules(manifest, "tests/deep/near.py") == "cd"
+    assert _hit_modules(manifest, "tests/unused.py") == "d"
+    del manifest["loaded"]["tests/test_c.py"]
+    assert _hit_modules(manifest, "tests/kit.py") == "abcd"
+    del manifest["loaded"]
+    assert _hit_modules(manifest, "tests/unused.py") == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+@pytest.mark.parametrize(
+    "path", ["tests/conftest.py", "tests/deep/conftest.py", "tests/dep_inputs.py", "tests/dep_child.py"]
+)
+def test_a_changed_conftest_or_recorder_file_reruns_every_test(path: str) -> None:
+    assert _hit_modules(_loaders(), path) == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_new_helper_reruns_the_tests_whose_import_it_can_shadow() -> None:
+    manifest = _loaders()
+    assert _hit_modules(manifest, "tests/deep/fresh.py", old=None) == "d"
+    assert _hit_modules(manifest, "tests/loose/near.py", old=None) == "cd"
+    assert _hit_modules(manifest, "tests/deep/__init__.py", old=None) == "abcd"
+    assert _hit_modules(manifest, "tests/loose/json.py", old=None) == "abcd"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_changed_test_module_reruns_the_modules_that_loaded_it() -> None:
+    assert _hit_modules(_loaders(), "tests/test_a.py") == "ab"
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_the_manifest_holds_what_each_test_module_loaded_and_null_for_one_without_a_whole_report(
+    tmp_path: Path,
+) -> None:
+    rows = [
+        {"test": "tests/test_a.py::one", "files": [], "escapes": False, "loaded": ["tests/kit.py"]},
+        {"test": "tests/test_a.py::two", "files": [], "escapes": False, "loaded": ["tests/late.py"]},
+        {"test": "tests/test_b.py::one", "files": [], "escapes": False, "loaded": ["tests/test_b.py"]},
+        {"test": "tests/test_b.py::two", "files": [], "escapes": False},
+    ]
+    report = tmp_path / "part.jsonl"
+    report.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    manifest = dep_manifest.build(tmp_path / ".coverage", [report], tmp_path, "c", "e")
+    assert manifest["loaded"] == {"tests/test_a.py": ["tests/kit.py", "tests/late.py"], "tests/test_b.py": None}
+    whole = {**manifest, "loaded": {"tests/test_a.py": ["tests/more.py"], "tests/test_b.py": ["tests/test_b.py"]}}
+    merged = dep_manifest.merge([manifest, whole], "c", "e")
+    assert merged["loaded"] == {
+        "tests/test_a.py": ["tests/kit.py", "tests/late.py", "tests/more.py"],
+        "tests/test_b.py": None,
+    }
+    assert dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(merged))))["loaded"] == merged["loaded"]
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+def test_a_part_without_the_map_leaves_its_test_modules_without_a_record() -> None:
+    old = _loaders()
+    del old["loaded"]
+    merged = dep_manifest.merge([{**part, "loading": [], "lines": {}} for part in (_loaders(), old)], "c", "e")
+    assert merged["loaded"] == dict.fromkeys(_loaders()["loaded"])
+
+
 @pytest.mark.feature("lab-verdict-outside-to-manifest")
 def test_a_change_to_a_file_a_test_opened_outside_its_record_invalidates_that_test() -> None:
     manifest = {
