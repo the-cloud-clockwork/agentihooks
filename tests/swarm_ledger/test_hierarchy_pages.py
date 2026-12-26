@@ -168,7 +168,7 @@ def test_the_phase_pass_of_a_ledger_above_the_cap_reads_no_page(large, monkeypat
 
     monkeypatch.setattr(masters, "held", lambda redis, slug, agents: {})
     document = state(40, 100)
-    kept = SimpleNamespace(hset=lambda *args: None, hdel=lambda *args: None)
+    kept = SimpleNamespace(get=lambda key: None, set=lambda *args: None)
     store = SimpleNamespace(agents=lambda slug: [], redis=kept, key=lambda *parts: ":".join(parts))
     ledger = Ledger()
     found = phases.phase_changes(document)

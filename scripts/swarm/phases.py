@@ -60,8 +60,10 @@ def apply_change(inbox: Any, store: Any, slug: str, ledger: Any, change: PhaseCh
     """Set the checkbox ``change`` names and return the action line; keep a done phase for ``tell_done`` and tell the
     master of a reopened one."""
     ledger.set_phase(slug, change.phase_id, change.done, TICKED if change.done else REOPENED)
+    kept = _kept(store, slug)
     if not change.done:
-        store.redis.hdel(store.key(slug, KEPT), change.phase_id)
+        if kept.pop(change.phase_id, None):
+            store.redis.set(store.key(slug, KEPT), json.dumps(kept))
         text = (
             f"For your information: phase {change.phase_id} {change.title} reopened for {', '.join(change.open_ids)}."
         )
@@ -70,8 +72,14 @@ def apply_change(inbox: Any, store: Any, slug: str, ledger: Any, change: PhaseCh
     elif not change.thin:
         named = change.ordered or change.count > 1
         row = {"id": change.phase_id, "title": change.title, "count": change.count, "named": named, "at": now_ms()}
-        store.redis.hset(store.key(slug, KEPT), change.phase_id, json.dumps(row))
+        store.redis.set(store.key(slug, KEPT), json.dumps({**kept, change.phase_id: row}))
     return f"phase {change.phase_id} {'ticked' if change.done else 'reopened'}"
+
+
+def _kept(store: Any, slug: str) -> dict[str, dict[str, Any]]:
+    """The done phases the master was not told of yet, by phase id."""
+    raw = store.redis.get(store.key(slug, KEPT))
+    return json.loads(raw) if raw else {}
 
 
 def tell_done(inbox: Any, store: Any, slug: str) -> list[str]:
@@ -79,16 +87,15 @@ def tell_done(inbox: Any, store: Any, slug: str) -> list[str]:
 
     The message id comes from the kept phases, so a pass that ends before it drops them sends nothing twice.
     """
-    key = store.key(slug, KEPT)
-    kept: dict[str, str] = store.redis.hgetall(key)
-    rows = sorted((json.loads(raw) for raw in kept.values()), key=lambda row: (not row["named"], row["at"], row["id"]))
+    kept = _kept(store, slug)
+    rows = sorted(kept.values(), key=lambda row: (not row["named"], row["at"], row["id"]))
     if not rows or now_ms() - min(row["at"] for row in rows) < COLLECT_MS:
         return []
     mail = Mail(inbox, store, slug)
     with contextlib.suppress(DuplicateItem):
-        item_id = stable_id(KEPT, slug, *sorted(kept.values()))
+        item_id = stable_id(KEPT, slug, json.dumps(rows))
         mail.inbox.send(SENDER, mail.master, _done_text(rows), fyi=True, item_id=item_id)
-    store.redis.hdel(key, *kept)
+    store.redis.delete(store.key(slug, KEPT))
     return [f"told {mail.master}: {len(rows)} done phases"]
 
 

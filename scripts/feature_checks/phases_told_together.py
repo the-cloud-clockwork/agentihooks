@@ -1,32 +1,27 @@
 """Fresh session check that phases closed in one pass reach the master in one message once ten minutes are over."""
 
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts.swarm import phases
 
 SLUG, PHASES = "probe", 30
 
 
-class _Hashes:
-    """The hash calls the phase notice makes, kept in this process."""
+class _Values:
+    """The value calls the phase notice makes, kept in this process."""
 
     def __init__(self) -> None:
-        self.kept: dict[str, dict[str, str]] = {}
+        self.held: dict[str, str] = {}
 
-    def hset(self, key: str, field: str, value: str) -> None:
-        """Keep one field."""
-        self.kept.setdefault(key, {})[field] = value
+    def get(self, key: str) -> str | None:
+        return self.held.get(key)
 
-    def hdel(self, key: str, *fields: str) -> None:
-        """Drop the fields."""
-        for field in fields:
-            self.kept.get(key, {}).pop(field, None)
+    def set(self, key: str, value: str) -> None:
+        self.held[key] = value
 
-    def hgetall(self, key: str) -> dict[str, str]:
-        """Answer every field."""
-        return dict(self.kept.get(key, {}))
+    def delete(self, key: str) -> None:
+        self.held.pop(key, None)
 
 
 def once() -> bool:
@@ -37,19 +32,17 @@ def once() -> bool:
         "phases": [{"id": name, "title": "Old work"} for name in ids],
         "tasks": [{"id": name.removeprefix("enhance-"), "phase": name, "state": "done"} for name in ids],
     }
-    sent: list[str] = []
-    clock = [0]
-    inbox = SimpleNamespace(send=lambda _by, _to, text, **_: sent.append(text))
-    store = SimpleNamespace(redis=_Hashes(), key=lambda *parts: ":".join(parts))
-    ledger = SimpleNamespace(set_phase=lambda *_: None)
-    mail = SimpleNamespace(inbox=inbox, master=f"master@{SLUG}")
-    with patch.object(phases, "Mail", return_value=mail), patch.object(phases, "now_ms", lambda: clock[0]):
+    inbox, clock = Mock(), Mock(return_value=0)
+    store = Mock(redis=_Values(), key=Mock(return_value="kept"))
+    mail = Mock(inbox=inbox, master=f"master@{SLUG}")
+    with patch.object(phases, "Mail", return_value=mail), patch.object(phases, "now_ms", clock):
         for change in phases.phase_changes(doc):
             if isinstance(change, phases.PhaseChange):
-                phases.apply_change(inbox, store, SLUG, ledger, change)
+                phases.apply_change(inbox, store, SLUG, Mock(), change)
         phases.tell_done(inbox, store, SLUG)
-        early = list(sent)
-        clock[0] = phases.COLLECT_MS
+        early = inbox.send.call_count
+        clock.return_value = phases.COLLECT_MS
         phases.tell_done(inbox, store, SLUG)
         phases.tell_done(inbox, store, SLUG)
+    sent = [str(call.args[2]) for call in inbox.send.call_args_list]
     return not early and len(sent) == 1 and f"{PHASES} phases are done" in sent[0]

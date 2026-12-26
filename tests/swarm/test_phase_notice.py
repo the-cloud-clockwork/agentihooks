@@ -56,7 +56,7 @@ class Swarm:
 @pytest.fixture
 def swarm(monkeypatch: pytest.MonkeyPatch) -> Swarm:
     found = Swarm()
-    monkeypatch.setattr(phases, "now_ms", lambda: found.at, raising=False)
+    monkeypatch.setattr(phases, "now_ms", lambda: found.at)
     return found
 
 
@@ -146,7 +146,7 @@ def test_a_pass_that_ends_between_the_send_and_the_clean_up_sends_no_second_mess
     swarm.ledger.add("p1", "First", "t1")
     swarm.run()
     with monkeypatch.context() as broken:
-        broken.setattr(swarm.store.redis, "hdel", lost)
+        broken.setattr(swarm.store.redis, "delete", lost)
         with pytest.raises(ConnectionError):
             swarm.run(TEN_MINUTES)
     swarm.ledger.add("p2", "Second", "t2")

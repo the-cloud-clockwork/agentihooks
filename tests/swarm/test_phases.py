@@ -46,7 +46,7 @@ def run(store, ledger):
 
 def run_past_the_window(store, ledger, monkeypatch):
     """Run a pass once the ten minutes that collect closed phases are over."""
-    monkeypatch.setattr(phases, "now_ms", lambda: now_ms() + 10 * 60_000, raising=False)
+    monkeypatch.setattr(phases, "now_ms", lambda: now_ms() + 10 * 60_000)
     return run(store, ledger)
 
 
