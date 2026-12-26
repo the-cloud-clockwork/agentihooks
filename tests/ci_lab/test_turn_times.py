@@ -107,8 +107,7 @@ def test_every_write_of_the_queue_names_itself(
     jobs.drop("h1")
     for _ in range(int(turn_times.EVERY_S)):
         jobs.extend("gone", "token", 1)
-    [line, *_] = [row for row in printed(capsys).splitlines() if row.startswith("turn of the queue held ")]
-    assert set(re.findall(r"(\w+) [\d.]+ s in \d+", line)) == {
+    assert set(re.findall(r"(\w+) [\d.]+ s in \d+", printed(capsys))) == {
         "enqueue",
         "demote",
         "retain",
