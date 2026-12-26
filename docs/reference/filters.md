@@ -179,8 +179,9 @@ by the filter before it.
 
 Send backs are counted per session, filter and target under
 `<runtime>/filters/rounds/`. The target is the resolved file path, or for a
-synthetic tool the tool name and the text's place in the input. Sending the same
-text again counts as a round.
+synthetic tool the tool name and the text's place in the input. For `judge` the
+target also holds the case, so each case has its own count and a reworded case
+starts a new one. Sending the same text again counts as a round.
 
 When the count reaches `max_rounds`, the next run allows the text, adds the
 findings as context marked `passed after N send-backs`, and writes
