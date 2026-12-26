@@ -29,13 +29,13 @@ def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[
 
 def _restored(number: int, copy: Mapping[str, str], name: str) -> None:
     with login._locked(login.root(number)) as folder:
-        target = login.home(number)
-        if target.is_dir() and not login._inside(folder, name):  # pyright: ignore[reportPrivateUsage]
-            login._aside(folder, target)  # pyright: ignore[reportPrivateUsage]
-        if login.holders(folder):
+        if login._inside(folder, name):  # pyright: ignore[reportPrivateUsage]
             return
+        target = login.home(number)
         target.mkdir(mode=login.PRIVATE_DIR, exist_ok=True)
-        login.restore(copy, target)
+        login._aside(folder, target)  # pyright: ignore[reportPrivateUsage]
+        if not login.holders(folder):
+            login.restore(copy, target)
 
 
 def _home(environ: Mapping[str, str], number: int) -> Path:

@@ -173,13 +173,31 @@ def test_a_slot_a_live_process_runs_in_without_a_claim_is_left_as_it_is_by_every
     slot = _slot()
     (slot / "CLAUDE.md").write_text("the persona a running session reads")
     _process_table(tmp_path, monkeypatch, slot, slot)
+    restored: list[Path] = []
+    monkeypatch.setattr(login, "restore", lambda stored, target, force=False: bool(restored.append(target)))
     if front_door:
         child, _, _ = claude_ai._front(_environ(rendered), tmp_path)
     else:
         child, _, _ = claude_ai.prepare(_environ(rendered, "slave@a-1"), tmp_path, 1)
     assert (slot / "CLAUDE.md").read_text() == "the persona a running session reads"
     assert not list(login.root().glob("copy-*"))
+    assert restored == []
     assert child[STORE] == str(slot)
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_slot_without_a_login_is_restored_though_a_process_names_its_folder(
+    ah: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    (slot / login.CREDENTIALS).unlink()
+    (slot / "CLAUDE.md").write_text("copied persona")
+    _process_table(tmp_path, monkeypatch, slot, slot)
+    restored: list[Path] = []
+    monkeypatch.setattr(login, "restore", lambda stored, target, force=False: bool(restored.append(target)))
+    claude_ai._restored(1, {}, "slave@a-1")
+    assert restored == [slot]
+    assert _entries(slot) == {login.CONFIG}
 
 
 @pytest.mark.feature("master-session-linked-folder")

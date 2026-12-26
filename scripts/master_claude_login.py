@@ -634,13 +634,15 @@ def _linked(held: Mapping[str, object]) -> list[str]:
     return cast("list[str]", held.get(LINKED) or [])
 
 
-def _inside(folder: Path, name: str) -> list[str]:
-    """The other live holders of the slot that may be running inside its folder: a session an older version started
-    there, or a login in progress. A holder that took the slot for a session in a folder of its own is not one. A live
-    process with the slot folder as its config folder is one, though no record names it."""
+def _inside(folder: Path, name: str) -> bool:
+    """Whether somebody else may be running inside the slot's folder: a live holder not marked as running in a folder
+    of its own, so a session an older version started there or a login in progress, or, while the slot holds a login,
+    a live process with the slot folder as its config folder, though no record names it."""
     apart = _linked(cast("dict[str, object]", _read(folder / OWNER)))
-    held = sorted(owner for owner in holders(folder) if owner != name and owner not in apart)
-    return [*held, *(["a live process"] if (folder / "claude").resolve() in homes.live_homes(homes.PROC) else [])]
+    if any(owner != name and owner not in apart for owner in holders(folder)):
+        return True
+    target = folder / "claude"
+    return _private(target) is not None and target.resolve() in homes.live_homes(homes.PROC)
 
 
 def _unmark(target: Path, name: str) -> None:
