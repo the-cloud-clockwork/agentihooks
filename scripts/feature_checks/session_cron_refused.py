@@ -40,7 +40,7 @@ def _quick(home: str) -> bool:
     )
     registry.save(folder, registry.Swarm(QUICK, home, seats))
     paths.register(os.environ, QUICK, folder)
-    worker = {NAME: f"{QUICK}-eng-1", SEAT: "eng-1", FOLDER: str(folder)}
+    worker = {NAME: seats[1].name, SEAT: seats[1].seat, FOLDER: str(folder)}
     try:
         reached = all(isinstance(commands.target_slot("seat", f"{seat.seat}@{QUICK}"), QuickSlot) for seat in seats)
     except commands.CommandError:
