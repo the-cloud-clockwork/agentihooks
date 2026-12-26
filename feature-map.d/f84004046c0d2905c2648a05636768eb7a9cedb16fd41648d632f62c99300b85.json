@@ -1,0 +1,11 @@
+{
+  "id": "writer-lock-announced-without-old-pull-request-jobs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3220",
+  "behaviour": "The frozen gate registry accepts the writer lock workflow and its CI lab version without the four jobs and the five selection steps that only a pull request run could start, keeping the inputs, lab-sandbox and scenario jobs, and accepts the result reuse script without its check for runs that reused tests of earlier pull request runs.",
+  "seam": "tests/registry/FROZEN_GATES.json and the stored candidates of writer-lock.yml and scripts/ci_reuse.py",
+  "tests": [
+    "tests/test_ci_writer_lock.py::test_the_registry_accepts_the_writer_lock_and_its_lab_version_without_the_old_pull_request_jobs",
+    "tests/test_ci_writer_lock.py::test_the_registry_accepts_the_result_reuse_without_a_check_for_old_pull_request_runs"
+  ]
+}

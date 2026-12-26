@@ -70,6 +70,25 @@ def test_writer_lock_keys_inputs_before_starting_the_postgres_scenario() -> None
     assert steps[-1]["with"] == {"key": "${{ needs.inputs.outputs.key }}"}
 
 
+@pytest.mark.feature("writer-lock-announced-without-old-pull-request-jobs")
+def test_the_registry_accepts_the_writer_lock_and_its_lab_version_without_the_old_pull_request_jobs() -> None:
+    blobs = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())[".github/workflows/writer-lock.yml"]
+    plain, lab = (yaml.safe_load((ROOT / "tests/registry/FROZEN_CANDIDATES" / blob).read_text()) for blob in blobs[-2:])
+    assert set(plain["jobs"]) == {"inputs", "lab-sandbox", "scenario"}
+    assert set(lab["jobs"]) == {"lab-admission", *plain["jobs"]}
+    for workflow in (plain, lab):
+        jobs = workflow["jobs"]
+        assert set(jobs["inputs"]["outputs"]) == {"hit", "key"}
+        assert [step["name"] for step in jobs["inputs"]["steps"] if "name" in step] == ["Key the declared inputs"]
+        assert jobs["lab-sandbox"]["if"] == "github.workflow == 'Writer lock'"
+
+
+@pytest.mark.feature("writer-lock-announced-without-old-pull-request-jobs")
+def test_the_registry_accepts_the_result_reuse_without_a_check_for_old_pull_request_runs() -> None:
+    blob = json.loads((ROOT / "tests/registry/FROZEN_GATES.json").read_text())["scripts/ci_reuse.py"][-1]
+    assert "reused-branch-" not in (ROOT / "tests/registry/FROZEN_CANDIDATES" / blob).read_text()
+
+
 def test_writer_lock_key_covers_the_scenario_repository_and_install_inputs():
     entry = json.loads((ROOT / ".github/input-keys.json").read_text())["writer-lock"]
     assert {
