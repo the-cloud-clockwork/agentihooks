@@ -4,6 +4,7 @@ import signal
 from collections.abc import Callable
 from contextlib import suppress
 from hashlib import sha256
+from importlib import import_module
 from pathlib import Path
 from threading import Thread
 from time import monotonic, sleep, time
@@ -113,14 +114,13 @@ def count(payload: dict[str, Any]) -> None:
     """Leave one row in the swarm's gate log for a check that got no answer; one that fails costs the row, never the
     hook's other guards."""
     with suppress(Exception):
-        from scripts.gates import log
         from scripts.gates.base import Who
 
-        gates: Any = log
+        log: Any = import_module("scripts.gates.log")
         who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
         reason = f"no answer at {payload.get('hook_event_name')}, so the call passed"
-        row = gates.Row.of("claim-fence", "count", who, payload.get("tool_name") or "", reason)
-        gates.append(os.environ[SWARM], row)
+        row = log.Row.of("claim-fence", "count", who, payload.get("tool_name") or "", reason)
+        log.append(os.environ[SWARM], row)
 
 
 def check(payload: dict) -> str | None:

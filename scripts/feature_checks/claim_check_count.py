@@ -4,6 +4,7 @@ nobody and leaves one count row in the swarm's gate log."""
 import json
 import os
 import tempfile
+from importlib import import_module
 from typing import Any
 from unittest.mock import patch
 
@@ -14,9 +15,8 @@ def told() -> bool:
     """Whether one check without an answer passes, asks for TLS at once each time and is counted."""
     from hooks.context import claim_fence
     from scripts.events.config import BusConfig
-    from scripts.gates import log
 
-    gates: Any = log
+    log: Any = import_module("scripts.gates.log")
     tried: list[bool] = []
 
     def away(config: BusConfig) -> None:
@@ -41,5 +41,5 @@ def told() -> bool:
             patch.object(claim_fence, "terminate") as ended,
         ):
             passed = claim_fence.check({"hook_event_name": "PreToolUse", "tool_name": "Bash"}) is None
-            kinds = [row["kind"] for row in gates.recent(SLUG)]
+            kinds = [row["kind"] for row in log.recent(SLUG)]
     return passed and not ended.called and tried == [True] * claim_fence.ATTEMPTS and kinds == ["count"]
