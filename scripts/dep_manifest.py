@@ -425,7 +425,7 @@ def _beside(source: str, text: str, tree: set[str]) -> set[str]:
 
 
 def _used(repo: Path, revision: str) -> frozenset[str] | None:
-    """Return the files the jobs the unit tests need use at a revision, None when that cannot be decided."""
+    """Return the files the jobs that prepare or run unit tests use at a revision, None when that cannot be decided."""
     try:
         workflow = yaml.safe_load(_show(repo, revision, TESTS) or "")
         jobs = _judged_jobs(workflow)
