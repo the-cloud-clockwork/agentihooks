@@ -338,8 +338,8 @@ def batches(manifest: Mapping[str, Any], durations: Mapping[str, float], target:
 
 
 def joined(cut: Sequence[tuple[str, ...]], durations: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
-    """Return the batches with neighbouring whole files joined while their seconds fit the target, each at the place of
-    its first file. The parts of a split file and a file over the target stay alone.
+    """Return the batches with whole files joined in order while their seconds fit the target, each at the place of its
+    first file. The parts of a split file and a file over the target stay alone, and the files around them still join.
 
     A test without a recorded duration counts the mean of the recorded ones; without any, nothing is joined.
     """
@@ -370,6 +370,7 @@ def units(
     durations: Mapping[str, float],
     toolchain: Toolchain,
     former: Mapping[str, str] | None = None,
+    *,
     join: bool = False,
 ) -> tuple[Unit, ...]:
     """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
