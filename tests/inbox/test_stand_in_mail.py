@@ -3,17 +3,20 @@ reaches the acting pair; with no stand in all of it goes where it always did."""
 
 import asyncio
 import socket
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from scripts.inbox.record_commands import READS
 from scripts.inbox.store import InboxStore, Item
 from scripts.scheduler import commands
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import quota_notice, seat_crons
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import stand_in
+from scripts.swarm_v2 import slave_seats, stand_in
+from scripts.tick import registry
 
 pytestmark = pytest.mark.unit
 
@@ -270,6 +273,69 @@ def test_an_item_the_lost_master_took_is_delivered_once_more_and_only_to_the_sta
     assert delivered is not None and delivered.delivery_session == "acting"
     assert stand_in.take_mail(swarm, SLUG) == []
     assert acting.pending_mail(TWO) == []
+
+
+def passed(swarm: RedisStore) -> list[str]:
+    """What one tick pass says of the mail of the front door pair."""
+    tick: Any = import_module("scripts.swarm.tick")
+    steps: dict[str, Any] = {step.name: step for step in registry.steps()}
+    assert "stand in mail" in steps, "no step of the tick moves the mail"
+    state = {"slug": SLUG, "config": swarm.config(SLUG), "store": swarm, "now_ms": 1, "box": {}}
+    return steps["stand in mail"].call(tick, state.__getitem__)
+
+
+@pytest.mark.feature("stand-in-seat-mail")
+@pytest.mark.parametrize(("seat", "receiver"), [(FRONT, SECOND), (SLAVE, SECOND_SLAVE)])
+def test_an_item_stored_at_the_silent_seat_after_the_first_move_reaches_the_acting_pair_on_the_next_pass(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch, seat: str, receiver: str
+) -> None:
+    looked_up = slave_seats.reroute_item
+
+    def before_the_record(redis: Any, sender: str, address: str, **rest: Any) -> str:
+        to = looked_up(redis, sender, address, **rest)
+        opened(swarm)
+        assert stand_in.take_mail(swarm, SLUG) == []
+        return to
+
+    inbox = InboxStore(swarm.redis)
+    with monkeypatch.context() as patched:
+        patched.setattr(slave_seats, "reroute_item", before_the_record)
+        late = inbox.send("operator", seat, "a late question")
+    assert held(swarm) == {seat: [late.id]}
+    before = inbox.history(late.id)
+
+    assert passed(swarm) == ["moved 1 open items of the front door pair to the pair that stands in"]
+    assert held(swarm) == {receiver: [late.id]}
+    moved = inbox.get(late.id)
+    assert (moved.sender, moved.text, moved.state) == ("operator", "a late question", "pending")
+    history = inbox.history(late.id)
+    assert history[:-1] == before
+    assert history[-1]["reason"] == f"{receiver} stands in for {seat}"
+
+    assert passed(swarm) == []
+    assert inbox.history(late.id) == history
+
+
+@pytest.mark.feature("stand-in-seat-mail")
+def test_a_pass_with_nothing_to_move_writes_nothing(swarm: RedisStore) -> None:
+    opened(swarm)
+    seen: set[str] = set()
+    swarm.redis.server.on_command = lambda *command: seen.add(str(command[0]).lower())
+    assert passed(swarm) == []
+    assert seen and seen <= READS
+
+
+@pytest.mark.feature("stand-in-seat-mail")
+def test_no_pass_moves_an_item_without_a_record_or_once_the_duties_return(
+    swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting(swarm, monkeypatch)
+    placed = held(swarm)
+    assert passed(swarm) == []
+    opened(swarm)
+    assert stand_in.mark_returning(swarm.redis, SLUG, 1)
+    assert passed(swarm) == []
+    assert held(swarm) == placed
 
 
 @pytest.mark.feature("stand-in-seat-mail")
