@@ -34,6 +34,7 @@ LISTINGS = {"os.listdir", "os.scandir"}
 RUNNING = "running"
 TRACE = "GIT_TRACE2_EVENT"
 INSTALLED = ("/usr/", "/bin/")
+SERVER = "nats-server"
 GIT_ALONE = {"init", "clone", "version", "--version"}
 HOOK = f"{os.sep}tests{os.sep}dep_child.py"
 DOUBTS = (OSError, RuntimeError, TypeError, ValueError)
@@ -146,6 +147,29 @@ def apart(command: list[str], base: str, environment: Mapping[Any, Any], roots: 
     return not any(includes(path, roots) for path in configs)
 
 
+def alone(program: str, words: list[str], base: str, roots: tuple[str, ...]) -> bool:
+    """Whether a message server starts on nothing of the repository: it is the program itself, no script of its name,
+    and neither its words nor the files these name include a file or name one of the repository."""
+    import re
+
+    roots = (*roots, *(os.path.join(os.path.realpath(root), "") for root in roots))
+    texts = list(words)
+    with open(program, "rb") as binary:
+        if binary.read(4) != b"\x7fELF":
+            return False
+    for word in words:
+        if identity(place := os.path.join(base, word)) and os.path.isfile(place):
+            with open(place) as config:
+                texts.append(config.read())
+            if "include" in texts[-1]:
+                return False
+    names = {name for text in texts for name in (text, *re.split(r"[\s\"'=:,;(){}\[\]]+", text)) if name}
+    places = [os.path.join(base, name) for name in names if "\n" not in name]
+    return not any(root.rstrip(os.sep) in text for root in roots for text in texts) and not any(
+        identity(place) and os.path.join(os.path.realpath(place), "").startswith(roots) for place in places
+    )
+
+
 def started(args: tuple[Any, ...], frame: FrameType | None, roots: tuple[str, ...]) -> Entry:
     """The entry of a process a Popen starts: its parent, the program file the system will find and the arguments, or
     for a git call that stays apart from the repository its arguments, to be found in git's own trace."""
@@ -161,6 +185,8 @@ def started(args: tuple[Any, ...], frame: FrameType | None, roots: tuple[str, ..
     if found and os.path.basename(name) == "git" and found.startswith(INSTALLED):
         if apart(words, base, os.environ if environment is None else environment, roots):
             return "git", ["git", *words[1:]]
+    if found and os.path.basename(name) == SERVER and alone(found, words[1:], base, roots):
+        return "alone", SERVER
     return "start", os.getpid(), identity(found) if found else None, words
 
 
