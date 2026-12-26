@@ -14,15 +14,19 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import is_seat, seat_address
-from scripts.swarm.store import MASTER, PREFIX, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import masters
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
+    from scripts.inbox.store import Item
 
 ACTING, RETURNING = "acting", "returning"
 WORKING = "working"
 HISTORY_KEPT = 100
+NOTE = "front-door-note:"
+STANDS_IN = "{acting} stands in for {seat}"
+TAKER = "swarm"
 
 
 @dataclass(frozen=True)
@@ -124,6 +128,36 @@ def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
 
 def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
+
+
+def take_mail(store: RedisStore, slug: str) -> list[str]:
+    """Move the open items of the front door seat, its slave seat and the sessions in them to the acting pair, pending
+    again, and return their ids. A note for the front door and a notice for one life stay. With no record, and on a
+    second run, nothing moves."""
+    from scripts.inbox.store import InboxStore
+    from scripts.swarm_v2 import slave_seats
+
+    if not current(store.redis, slug).state:
+        return []
+    moved: list[str] = []
+    for seat in (seat_address(slug, MASTER), seat_address(slug, SLAVE)):
+        to = slave_seats.mail_seat(store.redis, seat)
+        reason = STANDS_IN.format(acting=to, seat=seat)
+        addresses = [address for address in (seat, store.seats.occupant(seat).occupant) if address]
+        for inbox in InboxStore(store.redis).worlds():
+            for item in (item for address in addresses for item in inbox.open_items(address)):
+                if not _stays(item) and inbox.redirect(item.id, TAKER, to, reason, expected_address=item.address):
+                    moved.append(item.id)
+    return moved
+
+
+def _stays(item: "Item") -> bool:
+    from scripts.gates import push_stop
+    from scripts.hive import handoff_order
+    from scripts.swarm import quota_notice
+
+    one_life = handoff_order.is_order(item) or push_stop.is_notice(item) or quota_notice.is_notice(item)
+    return one_life or item.ref.startswith(NOTE)
 
 
 def home(store: RedisStore, config: SwarmConfig) -> str:

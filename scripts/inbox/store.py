@@ -279,6 +279,7 @@ class InboxStore:
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
+        aimed = address
         if not self.keep_seat:
             address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
         home = self.home(address)
@@ -309,6 +310,7 @@ class InboxStore:
         key = self.key("item", item.id)
         pooled = home == self.world and requested == address and not self.keep_seat
         masters = self.pool.masters_for(sender, address) if pooled else []
+        stands_in = slave_seats.stands_in(self.redis, aimed, address)
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)
@@ -326,7 +328,7 @@ class InboxStore:
             else:
                 pipe.zadd(self.key("pending", address), {item.id: at})
                 pipe.sadd(self.key("waiting"), address)
-            pipe.rpush(self.key("history", item.id), _entry("pending", sender, "", at))
+            pipe.rpush(self.key("history", item.id), _entry("pending", sender, stands_in, at))
             pipe.sadd(self.key("wake-outbox"), item.id)
             if self.persist is not None:
                 self.persist(pipe)

@@ -853,7 +853,7 @@ def _slave_reply_route() -> bool:
 
     from scripts.inbox.seats import Occupancy, SeatRegistry
     from scripts.swarm.store import RedisStore
-    from scripts.swarm_v2 import slave_seats
+    from scripts.swarm_v2 import slave_seats, stand_in
 
     name = "slave@abcdef-0001"
 
@@ -863,6 +863,7 @@ def _slave_reply_route() -> bool:
             patch.object(SeatRegistry, "known_seat", return_value="slave@probe-swarm"),
             patch.object(SeatRegistry, "occupant", return_value=Occupancy(name, 1)),
             patch.object(RedisStore, "agents", return_value=agents),
+            patch.object(stand_in, "current", return_value=stand_in.StandIn()),
         ):
             return slave_seats.reroute_item(object(), "engineer@abcdef-0002", name)
 
