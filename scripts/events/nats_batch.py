@@ -326,8 +326,8 @@ async def page_from(
     since old messages come from the server's disk and a call that outlasts the bus's limit would never get past them.
 
     The last page ends with what the leader held when it began: one stored later is counted too, and may expire before
-    it is sent. The server moves a begin that is no longer held on to the first message it holds, and a heartbeat that
-    comes before that message names the place, not the end.
+    it is sent. A heartbeat ends the page only once it is past all of that, because the server starts at the first
+    message it still holds, and one that comes before that message names a place past begin.
 
     A server behind the leader has no last page before it holds what the leader held when the page began, and one that
     stays behind fails the page."""
@@ -338,13 +338,12 @@ async def page_from(
         sub, info = await _consumer(js, stream, [subject], True, True, begin)
         behind = info.get("cluster", {}).get("leader", leader) != leader
         total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
-        known = max(info["delivered"].get("stream_seq", 0), held - 1 if behind else 0)
         try:
             while (more := after < held and (behind or number < total)) and number < size:
                 if number and time.monotonic() > ends:
                     break
                 number += 1
-                if (msg := await _numbered(js, sub, number, max(after, known))) is None:
+                if (msg := await _numbered(js, sub, number, held - 1)) is None:
                     return found, 0
                 found.pop(msg.subject, None)
                 found[msg.subject] = _read(msg)

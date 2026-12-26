@@ -3258,6 +3258,7 @@
         "tests/events/test_nats_batch_units.py::test_a_page_that_fails_removes_its_reader",
         "tests/events/test_nats_batch_units.py::test_a_page_goes_on_at_a_heartbeat_that_comes_before_its_first_message",
         "tests/events/test_nats_batch_units.py::test_a_page_is_over_once_all_the_leader_held_came",
+        "tests/events/test_nats_batch_units.py::test_a_page_ends_only_at_a_heartbeat_past_all_the_leader_held",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_are_the_last_ones_sent_before_it",
         "tests/events/test_nats_batch_units.py::test_headers_up_to_a_mark_never_answer_with_less",
         "tests/events/test_nats_batch_units.py::test_last_per_subject_fails_when_a_message_went_lost",
