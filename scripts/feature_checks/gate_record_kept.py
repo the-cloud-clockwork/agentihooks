@@ -1,6 +1,6 @@
 """Live check that a changed CODEOWNERS file reruns its reader alone, while a file the unit jobs install from still
-voids the whole record of the last gate, and that of the jobs of the Tests workflow only one that prepares or runs
-tests voids it."""
+voids the whole record of the last gate. A changed job of the Tests workflow voids it only when the job prepares or
+runs tests."""
 
 import json
 

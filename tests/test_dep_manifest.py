@@ -1604,9 +1604,6 @@ def test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_actio
     assert dep_manifest.invalidated(_github_record(), changed) == (STARTS, None)
 
 
-DECIDING = {"admission", "queue-order", "lab-authority", "reuse"}
-
-
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
@@ -1624,14 +1621,17 @@ def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> No
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    assert jobs.keys() >= DECIDING
-    counted = dep_manifest.producers(jobs) - DECIDING
+    counted = dep_manifest.producers(jobs)
     handed = {name: {key: value for key, value in jobs[name].items() if key not in ("if", "needs")} for name in counted}
-    read = re.compile(rf"needs(?:\.|\[')(?:{'|'.join(sorted(DECIDING))})\b|toJSON\(needs\)")
+    known = "|".join(sorted(counted))
+    read = re.compile(rf"\$\{{\{{(?:(?!\}}\}}).)*\bneeds\b(?!\.(?:{known})\.)")
     assert {name for name, job in handed.items() if read.search(json.dumps(job))} == set()
-    steps = [step for name in DECIDING for step in jobs[name]["steps"]]
-    stored = [step for step in steps if re.search("upload|cache", step.get("uses", ""))]
-    assert [step["with"]["name"] for step in stored] == ["required-tree-${{ github.run_attempt }}"]
+    steps = [step for name in dep_manifest.DECIDING_JOBS for step in jobs[name]["steps"]]
+    used = {step["uses"].split("@")[0] for step in steps if "uses" in step}
+    upload = "./.github/actions/retry-upload"
+    assert used == {"actions/checkout", "actions/setup-python", "actions/create-github-app-token", upload}
+    stored = [step["with"]["name"] for step in steps if step.get("uses") == upload]
+    assert stored == ["required-tree-${{ github.run_attempt }}"]
     assert "github.event_name != 'merge_group'" in jobs["reuse"]["if"]
 
 
