@@ -368,7 +368,6 @@ class Stoppable(Direct):
 
 
 def traced_file(body: bytes) -> str:
-    """Return the test file whose record an object holds."""
     [name] = {test.partition("::")[0] for test in json.loads(gzip.decompress(body))["record"]["durations"]}
     return name
 
@@ -389,9 +388,9 @@ def test_a_trace_that_ends_half_way_leaves_the_next_worker_only_the_rest(
 
     assert lab.grade("one")[0] == FAILED
     assert traced.read_text().split() == list(lab.files)
-    middle = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
-    for path in middle[:lost]:
-        del lab.bucket.bodies[path]
+    if lost:
+        [early] = [path for path, body in lab.bucket.bodies.items() if traced_file(body) == lab.files[MANY // 4]]
+        del lab.bucket.bodies[early]
     stored = {traced_file(body) for body in lab.bucket.bodies.values()}
     ended = (MANY - 1) // run_mutation.BATCH * run_mutation.BATCH
     assert stored <= set(lab.files[:ended])
