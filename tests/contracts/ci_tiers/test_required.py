@@ -68,7 +68,8 @@ def gate(event, needs, mutation="true", scope="full"):
 @pytest.mark.parametrize("event,required,scope", TIERS)
 def test_each_tier_accepts_its_required_jobs_and_skipped_other_jobs(event, required, scope):
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    listed = set(jobs["gate-required"]["needs"]) | (gate_protected.MUTATION_NEEDS & required)
+    gone = gate_protected.MUTATION_NEEDS | gate_protected.DEAD_JOBS
+    listed = set(jobs["gate-required"]["needs"]) | (gone & required)
     needs = {name: {"result": "success" if name in required else "skipped"} for name in listed}
     result = gate(event, needs, scope=scope)
     assert result.returncode == 0, result.stdout + result.stderr
