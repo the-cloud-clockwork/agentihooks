@@ -306,3 +306,20 @@ def test_a_resume_order_for_a_master_whose_seat_went_on_is_refused(hives: Hives)
         ack = Consumer(hives.store.redis, THERE, _runtime(hives.machine, master.name)).command(order)
     assert ack.status == FAILED
     assert hives.kept()
+
+
+@pytest.mark.parametrize("fault", ["", "dropped at once", "order refused", "tool call unseen"])
+def test_the_registered_check_fails_once_a_master_of_another_hive_is_dropped_or_ended_early(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import remote_paneless_master
+    from scripts.swarm import fresh_proof, lost_pane
+
+    if fault == "dropped at once":
+        monkeypatch.setattr(lost_pane, "away", lambda *_given: None)
+    elif fault == "order refused":
+        monkeypatch.setattr(Consumer, "_holding", lambda *_given: None)
+    elif fault:
+        monkeypatch.setattr(lost_pane, "holds", lambda *_given: False)
+    assert fresh_proof.CHECKS["remote-master-without-pane-resumes"] is remote_paneless_master.resumed
+    assert fresh_proof._observe("remote-master-without-pane-resumes") is not bool(fault)

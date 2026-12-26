@@ -1,0 +1,23 @@
+{
+  "id": "remote-master-without-pane-resumes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lost-pane-other-hive",
+  "behaviour": "A working master placed on another hive, whose hive still reports its process while its pane is gone, is held for the minutes the outage pass waits for a down master, five by default, and its hive is then sent one resume order for that launch. That hive takes the order by the seat of the master, since a master claims no task, and under the master launch lock judges the pane and the open tool calls itself, ends the left over process, and reopens the conversation in the seat. A pane that comes back, or a hive that reports nothing, starts the minutes again. A declared wait, the operator talking, an open tool call, a held launch lock or a silent herdr keeps the master, and an order nobody answered ends nobody and keeps the seat while the hive reopens it. A process that does not end gets no second master beside it. A master with no process left, a finished one, and one its hive ended but could not reopen free the seat at once.",
+  "seam": "scripts.tick.steps.agents._reap, scripts.swarm.lost_pane.away, scripts.hive.orders.Consumer.resume",
+  "tests": [
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_master_of_another_hive_is_held_five_minutes_and_resumes_there_in_its_own_conversation",
+    "tests/swarm/test_lost_pane_other_hive.py::test_the_seat_is_kept_while_the_hive_reopens_the_master",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_master_whose_hive_does_not_say_its_pane_is_gone_stays",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_pane_that_comes_back_starts_the_minutes_again",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_hive_that_never_takes_the_order_ends_nobody",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_tool_call_only_its_own_hive_can_see_keeps_the_master_until_it_is_over",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_declared_wait_keeps_the_master_until_it_is_over",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_master_the_operator_talks_to_is_kept",
+    "tests/swarm/test_lost_pane_other_hive.py::test_what_the_hive_sees_when_it_takes_the_order_still_keeps_the_master",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_process_that_does_not_end_gets_no_second_master_beside_it",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_master_its_hive_ended_but_could_not_reopen_frees_the_seat",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_master_that_runs_no_more_goes_at_once_as_before",
+    "tests/swarm/test_lost_pane_other_hive.py::test_a_resume_order_for_a_master_whose_seat_went_on_is_refused",
+    "tests/swarm/test_lost_pane_other_hive.py::test_the_registered_check_fails_once_a_master_of_another_hive_is_dropped_or_ended_early"
+  ]
+}
