@@ -295,6 +295,23 @@ def test_a_successor_told_to_stop_waits_no_longer(monkeypatch: pytest.MonkeyPatc
     drain.assert_called_once()
 
 
+@pytest.mark.feature("scheduler-runner-reload-on-package-build")
+def test_a_successor_ends_when_another_supervisor_took_the_place_of_the_old_one(
+    monkeypatch: pytest.MonkeyPatch, packages: Path
+) -> None:
+    held: dict[str, object] = {"pid": 4242, "root": str(packages), "revision": ""}
+    _held(monkeypatch, held)
+
+    def drain(_pid: int, _environ: object) -> bool:
+        assert held["pid"] == 4242
+        held.update(pid=4343, revision=OLD)
+        return False
+
+    monkeypatch.setattr(service, "drain", drain)
+    with service.machine_lock("supervisor"), pytest.raises(service.AlreadyRunning):
+        service.supervise(Event())
+
+
 OLD_SERVICE = """
 import json, os, signal, sys, time
 from scripts.scheduler import service

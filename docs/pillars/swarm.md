@@ -6356,9 +6356,9 @@ runtime folder:
 {"pid": 41237, "root": "/home/me/.local/share/agentihooks", "revision": "6a3cc6a66...", "started": 1792736201.5}
 ```
 
-`root` is the checkout the supervisor's code was loaded from, `revision` is `git rev-parse HEAD` of that checkout read
-once before the lock is taken (empty when git fails or the root is not a git checkout), and `started` is the time the
-lock was taken. The guard trusts the record only while its `pid` matches the pid in `supervisor.lock`; a missing,
+`root` is the checkout or `site-packages` folder the supervisor's code was loaded from, `revision` is the build its
+runner started from (see [The build the scheduler follows](#the-build-the-scheduler-follows)), first read before the
+lock is taken, and `started` is the time the lock was taken or the runner moved to a new build. The guard trusts the record only while its `pid` matches the pid in `supervisor.lock`; a missing,
 unreadable or mismatched record counts as no record.
 
 **When it recycles.** Each wait pass compares the lock holder with the installed agentihooks and recycles it on the
@@ -6368,7 +6368,7 @@ first reason that applies:
 |---|---|
 | `the scheduler supervisor <pid> left no record of the code it loaded` | No usable record: a supervisor from code older than this guard, or a record from another process. |
 | `the scheduler supervisor <pid> runs <root>, not the installed <installed>` | The supervisor runs another checkout. Both paths are resolved, so a symlink to the installed root counts as installed. |
-| `the scheduler supervisor <pid> loaded revision <loaded>, not the installed revision <current>` | Same root, but the installed checkout moved on since the supervisor started. |
+| `the scheduler supervisor <pid> loaded revision <loaded>, not the installed revision <current>` | Same root, but the installed checkout moved on since the supervisor started, or the supervisor of an installed package names no build. A package supervisor that names its build moves its runner itself and is left alone. |
 
 No lock holder, or a holder that matches root and revision, is left alone.
 
@@ -6409,6 +6409,35 @@ journalctl --user -u agentihooks-swarm-waits.service --since "-1h" \
 
 After a recycle, `supervisor.json` names a new `pid`, the installed root, the installed revision and a `started`
 time inside the window of that log line.
+
+#### The build the scheduler follows
+
+The supervisor reads its build once a second, names it as `revision` in `supervisor.json` and starts its runner again
+when it changed. `scripts.scheduler.service.build` reads it:
+
+| The code runs from | Build | Empty when |
+|---|---|---|
+| A checkout | `git rev-parse HEAD` | git fails |
+| A `site-packages` or `dist-packages` folder | `vcs_info.commit_id` in `direct_url.json` of the package, else its version | No single `agentihooks-*.dist-info` folder holds an `INSTALLER` file. The installer writes that file after every other one, so a package that is being replaced has no build. |
+
+An empty build never moves a runner. For an installed package three more rules hold:
+
+- **The new build answers first.** The supervisor runs `python -m scripts.scheduler.service probe` from the new
+  package. The old runner goes on until that probe reads the scheduler entries, or its credential is refused, and the
+  build still reads the same. A probe that fails is tried again after 30 seconds.
+- **No runner starts from half a package.** When the runner ends during an update, the next one waits for a whole
+  package. After 300 seconds without one the supervisor ends with `PackageGone`, and the next `ensure_running` call or
+  its unit starts it from what is installed then.
+- **A supervisor that names no build is replaced.** Code from before 26 December 2026 leaves `revision` empty on a
+  package and can never notice an update. The first `ensure_running` call from the installed package, which
+  `agentihooks init` makes in every update, starts a successor. It prints `the scheduler supervisor <pid> takes over
+  from supervisor <pid>, which names no build`, sends the old one SIGTERM and waits for its lock as long as its pass
+  runs. The `successor` lock lets one wait at a time.
+
+The runner that is told to stop finishes the pass it is in, so a timer that fires is neither cut off nor fired twice.
+On 25 December the automation machine still ran the scheduler of 23 December after three updates
+([issue 16931](https://github.com/the-cloud-clockwork/agentihooks/issues/16931)). `tests/scheduler/test_package_build.py`
+pins the rules, one test with the real processes; the fresh session check is `timer-service-package-build`.
 
 #### A supervisor started off the installed code exits with its starter
 
