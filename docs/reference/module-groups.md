@@ -421,7 +421,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Masters on hives
 
-- `scripts/hive`: `master_hive_findings`, `master_login_recovery`, `master_notice`
+- `scripts/hive`: `login_screens`, `master_hive_findings`, `master_login_recovery`, `master_notice`
 
 ### Scheduled workflow runs on hives
 
