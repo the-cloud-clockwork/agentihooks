@@ -1,4 +1,6 @@
-"""The places of one swarm lane: its live agents on every hive against its cap, and the places agents left to a task."""
+"""The places of one swarm lane: its live agents on every hive against its cap, and the places agents left to a task.
+
+While ``HOLDS`` is off the hub only logs the offers a full lane would hold, and no hive counts its lanes."""
 
 import json
 from dataclasses import dataclass
@@ -9,6 +11,7 @@ from scripts.swarm import capacity, hash_pages, preempt
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord
 
+HOLDS = False
 DECISION = "quota-capacity"
 HISTORY = "history"
 ENDED_ROWS = 100  # pragma: no mutate

@@ -259,7 +259,7 @@ def spokes(store: Any, bus: Any, runtime: Any, hive: str, taken: Iterable[str], 
                     swarm_room=partial(committed.count.swarm_room, slug),
                     alone=partial(pod_owner.alone, getattr(store, "redis", None), hive),
                     slots_left=committed.count.left,
-                    places=partial(committed.count.places, slug, lane),
+                    places=partial(committed.count.places, slug, lane) if lane_places.HOLDS else None,
                 )
                 held[slug, lane] = Spoke(spoke_config, bus, runtime, tasks, view=lambda: None)
                 queue = readiness.queue_name(slug, lane)

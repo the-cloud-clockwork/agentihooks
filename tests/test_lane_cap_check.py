@@ -12,18 +12,22 @@ UNCAPPED = lane_places.Places("ci", 2, None)
 
 
 @pytest.mark.feature("hub-admission-lane-cap")
-def test_the_registered_check_passes_on_the_code_as_it_is() -> None:
+@pytest.mark.parametrize("holds", [True, False])
+def test_the_registered_check_passes_only_with_the_lane_hold_on(monkeypatch: pytest.MonkeyPatch, holds: bool) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", holds)
     assert fresh_proof.CHECKS["lane-cap-at-hub-claim"] is lane_cap.holds
-    assert lane_cap.holds() is True
+    assert lane_cap.holds() is holds
 
 
 @pytest.mark.feature("hub-admission-lane-cap")
 def test_the_check_fails_once_the_hub_counts_no_lane(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", True)
     monkeypatch.setattr(lane_places, "read", lambda *_args: UNCAPPED)
     assert lane_cap.holds() is False
 
 
 @pytest.mark.feature("hive-take-lane-cap")
 def test_the_check_fails_once_the_hive_counts_no_lane(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", True)
     monkeypatch.setattr(lanes.HiveCount, "places", lambda *_args: UNCAPPED)
     assert lane_cap.holds() is False

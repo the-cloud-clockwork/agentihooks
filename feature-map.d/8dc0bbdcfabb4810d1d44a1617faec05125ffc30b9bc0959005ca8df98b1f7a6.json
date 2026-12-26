@@ -1,7 +1,7 @@
 {
   "id": "hive-take-lane-cap",
   "origin": "inventory",
-  "behaviour": "A hive spoke whose lane runs its cap of agents across every hive takes no offer, so a full lane asks the hub nothing. When a place of the full lane is kept for a handed off or urgent task, the spoke takes only the offer of that task.",
+  "behaviour": "A hive spoke whose lane runs its cap of agents across every hive takes no offer, so a full lane asks the hub nothing. When a place of the full lane is kept for a handed off or urgent task, the spoke takes only the offer of that task. While the lane hold is off the spoke counts no lane.",
   "seam": "Spoke.poll and lanes.spokes",
   "tests": [
     "tests/hive/test_lane_cap.py::test_a_spoke_takes_no_offer_of_a_full_lane_until_an_agent_ends",

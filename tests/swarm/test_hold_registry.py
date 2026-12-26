@@ -1,7 +1,8 @@
 """Every hold found in the source is registered with the number it moves, or sits on the list of holds that predate
 the 48 hour rule, which may only shrink. The one other list, ``STANDING_ORDERS``, names the holds of a standing order of
 the operator, which never end by themselves: the swarm's max agents at hub admission, ordered on 6 December 2026, as
-its refusal, as the wait for its lock and as the claim it undoes when its lock lapsed, and the refusal to close a landing no fresh session showed,
+its refusal, as the wait for its lock and as the claim it undoes when its lock lapsed; the lane cap there, one of the four holds on a claim he kept on 14 December
+2026; and the refusal to close a landing no fresh session showed,
 by his reply of 14 December 2026 accepting "Count a fix as done only when a session started after it shows the new
 behaviour"; it refuses only landings that change more than text or tests. It grows for such an order alone.
 
@@ -46,7 +47,10 @@ PREDATES_RULE = frozenset(
 )
 LAST = "        or change_class.reason(task, doc)\n    )"
 PLANTED = "        or change_class.reason(task, doc)\n        or planted(task)\n    )"
-STANDING_ORDERS = {"claim": frozenset({"swarm.busy", "swarm.full", "_claim"}), "close": frozenset({"_require_shown"})}
+STANDING_ORDERS = {
+    "claim": frozenset({"swarm.busy", "swarm.full", "places.refusal", "_claim"}),
+    "close": frozenset({"_require_shown"}),
+}
 PATHS_PREDATE_RULE = {
     "claim": STANDING_ORDERS["claim"]
     | frozenset(

@@ -14,7 +14,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.hive import admission as hive_admission
-from scripts.hive import registry
+from scripts.hive import lane_places, registry
 from scripts.hub import admission
 from scripts.inbox import records, store_calls
 from scripts.swarm import admission_view, capacity, launch_check, offer_quota
@@ -164,7 +164,8 @@ def test_the_last_place_of_a_swarm_goes_to_one_of_two_claims_at_once(url: str) -
 
 
 @pytest.mark.feature("hub-admission-lane-cap")
-def test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once(url: str) -> None:
+def test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", True)
     with swarm(url) as rig:
         rig.store.update(SLUG, max_eng=1, scaling="manual")
         first, second = rig.hub(), rig.hub()

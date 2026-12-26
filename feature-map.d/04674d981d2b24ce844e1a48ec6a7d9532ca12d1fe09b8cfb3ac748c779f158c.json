@@ -1,7 +1,7 @@
 {
   "id": "hub-admission-lane-cap",
   "origin": "inventory",
-  "behaviour": "Hub admission holds an offer before the claim, naming the count, the cap and the lane, when the live agents of its lane across every hive, agents still starting included, reach the lane cap in force. The cap is the autoscaled ceiling under automatic scaling and the stored cap otherwise, with the plan floor, and a cap of zero starts none. The hold carries a wait, so the offer stays queued with its delivery unspent. For ten minutes a place an agent left by a handoff is kept for the successor of its task, and one it gave up for an urgent task for that task.",
+  "behaviour": "Hub admission holds an offer before the claim, naming the count, the cap and the lane, when the live agents of its lane across every hive, agents still starting included, reach the lane cap in force. The cap is the autoscaled ceiling under automatic scaling and the stored cap otherwise, with the plan floor, and a cap of zero starts none. The hold carries a wait, so the offer stays queued with its delivery unspent. For ten minutes a place an agent left by a handoff is kept for the successor of its task, and one it gave up for an urgent task for that task until its own start ended. While the lane hold is off the offer is admitted and one hub log line names the lane, the offer and the count that would hold it.",
   "seam": "Admission.admit",
   "tests": [
     "tests/hub/test_admission_lane_cap.py::test_an_offer_of_a_lane_at_its_cap_is_held_before_the_claim_and_spends_no_delivery",
@@ -16,8 +16,9 @@
     "tests/hub/test_admission_lane_cap.py::test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that_gave_it",
     "tests/hub/test_admission_lane_cap.py::test_a_lane_cap_of_zero_starts_no_agent_and_keeps_no_place",
     "tests/hub/test_claim_one_write_nats.py::test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once",
-    "tests/test_lane_cap_check.py::test_the_registered_check_passes_on_the_code_as_it_is",
-    "tests/test_lane_cap_check.py::test_the_check_fails_once_the_hub_counts_no_lane"
+    "tests/test_lane_cap_check.py::test_the_registered_check_passes_only_with_the_lane_hold_on",
+    "tests/test_lane_cap_check.py::test_the_check_fails_once_the_hub_counts_no_lane",
+    "tests/hub/test_admission_lane_cap.py::test_with_the_lane_hold_off_the_offer_is_admitted_and_one_line_names_the_lane_and_the_offer"
   ],
   "rules": [
     "admission-skips-lane-cap"

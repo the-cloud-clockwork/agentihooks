@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from scripts.hive import lane_places
 from scripts.hub import admission
 from scripts.swarm import preempt
 from scripts.swarm.store import AgentRecord
@@ -18,6 +19,11 @@ from tests.swarm.test_readiness import task
 
 NOW = 7_000
 CI = {"task": "t2", "lane": "ci"}
+
+
+@pytest.fixture(autouse=True)
+def holding(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", True)
 
 
 def agent(rig: SimpleNamespace, lane: str, task_id: str, state: str = "working", hive: str = "hive-b") -> str:
@@ -69,6 +75,23 @@ def test_an_offer_of_a_lane_at_its_cap_is_held_before_the_claim_and_spends_no_de
     assert rig.store.claimant(SLUG, "t2") is None
     assert rig.rows["t2"]["state"] == "open"
     assert len(rig.store.agents(SLUG)) == 2
+
+
+@pytest.mark.feature("hub-admission-lane-cap")
+def test_with_the_lane_hold_off_the_offer_is_admitted_and_one_line_names_the_lane_and_the_offer(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(lane_places, "HOLDS", False)
+    offered(rig, "t3")
+    agent(rig, "ci", "a")
+
+    assert rig.admitter.admit(SLUG, ask(**CI))["hive"] == "hive-a"
+    assert "lane cap" not in capsys.readouterr().err
+
+    assert rig.admitter.admit(SLUG, ask(task="t3", lane="ci"))["hive"] == "hive-a"
+    assert [line for line in capsys.readouterr().err.splitlines() if "lane cap" in line] == [
+        "hub: lane cap log only swarm=sw lane=ci task=t3 hive=hive-a would be held: 2 of 2 ci agents"
+    ]
 
 
 @pytest.mark.feature("hub-admission-lane-cap")
