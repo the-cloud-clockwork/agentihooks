@@ -118,7 +118,7 @@ def test_a_count_that_fails_beside_the_pass_is_named_and_the_grade_ends(
 
 
 @pytest.mark.feature("lab-passed-units-counted-beside-the-pass")
-def test_the_service_counts_passed_units_beside_its_pass(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_service_is_built_with_a_counting_thread(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     environ = shadow_environ(tmp_path, monkeypatch, "http://127.0.0.1:9")
     built = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), Consumer([]))
     assert isinstance(built.counting, Beside)

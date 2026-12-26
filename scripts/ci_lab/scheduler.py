@@ -1866,9 +1866,10 @@ class Scheduler:
 
     @pass_times.step("finished")
     def _finished(self, slot: Slot, job: Job, tier: int, state: State) -> None:
-        """Count the finished attempt once, then retain its outcome unless the retry policy runs it again; a job that
-        ran again drops its kept flake rows once it ends. With `counting`, a passed job is counted beside the pass, since
-        one count takes 0.7 seconds of a slow store and nothing runs or replaces that job again."""
+        """Count the finished attempt once and retain its outcome unless the retry policy runs it again; a job that ran
+        again drops its kept flake rows once it ends. With `counting`, a passed job is counted beside the pass, maybe
+        after its outcome is stored, since one count takes 0.4 to 0.7 seconds of a slow store and nothing runs or
+        replaces that job again. Any other job is counted before its outcome is retained."""
         uploaded = self._uploaded(job)
         if uploaded is not None:
             count = partial(self._count, job, tier, uploaded[0])
