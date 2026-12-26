@@ -172,7 +172,7 @@ def _launched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, store: RedisStore
             handed.update(kwargs["env"])
         return SimpleNamespace(returncode=1, stdout="", stderr="stopped by the test")
 
-    monkeypatch.setenv(SETTING, "served")
+    monkeypatch.setenv(SETTING, "own")
     monkeypatch.setattr(runtime, "connect", lambda: store)
     rig: Any = runtime.HerdrRuntime(home=tmp_path, run=run)
     argv = ["agentihooks", "init-agent", "--dir", str(tmp_path), "--agent", "claude", "--profile", "engineer"]
