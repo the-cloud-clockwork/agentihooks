@@ -11,8 +11,9 @@ from scripts.events import memory
 from scripts.events.bus import Bus, WorkQueue
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
+from scripts.feature_checks import better_offer_first
 from scripts.inbox.store import InboxStore
-from scripts.swarm import freeze, preempt, readiness
+from scripts.swarm import freeze, fresh_proof, preempt, readiness
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.repository import hierarchy
 
@@ -324,6 +325,16 @@ def test_a_better_offer_the_bus_refuses_inside_the_dedupe_window_moves_no_waitin
     view = snapshot(doc([task("n1"), urgent]))
     assert readiness.publish(bus, view, clock.now) == []
     assert queued(bus, "eng", view) == ["n1"]
+
+
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+def test_the_registered_check_sees_the_better_task_first_and_fails_once_young_offers_stay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert fresh_proof.CHECKS["better-offer-first"] is better_offer_first.taken_first
+    assert better_offer_first.taken_first()
+    monkeypatch.setattr(readiness, "behind", lambda *args: set())
+    assert not better_offer_first.taken_first()
 
 
 @pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")

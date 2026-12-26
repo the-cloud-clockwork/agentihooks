@@ -27,6 +27,7 @@ from hooks.context import profile_chain
 from scripts.feature_checks import (
     agent_list_changes,
     backend_master_attach,
+    better_offer_first,
     brain_proxy_session,
     brain_server_once,
     broadcast_held,
@@ -1117,6 +1118,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "agent-member-unwritten": _agent_member_unwritten,
     "another-seat-mail-stores": seat_mail_stores.named,
     "backend-master-attach": backend_master_attach.attached,
+    "better-offer-first": better_offer_first.taken_first,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "brain-proxy-refused-session": brain_proxy_session.kept,
     "brain-server-once-per-home": brain_server_once.lists_brain_once,
