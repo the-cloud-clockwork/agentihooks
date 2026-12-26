@@ -242,7 +242,13 @@ class DepInputs:
         listing through a descriptor, which names no folder."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
-        if loading(frame) or digesting(frame) or not self.origin(frame) or self.current is self.shared and not self.collecting:
+        if (
+            loading(frame)
+            or digesting(frame)
+            or not self.origin(frame)
+            or self.current is self.shared
+            and not self.collecting
+        ):
             return
         if isinstance(path, (str, bytes)) or path is None:
             folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
