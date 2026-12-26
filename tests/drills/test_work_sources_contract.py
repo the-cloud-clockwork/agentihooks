@@ -215,9 +215,10 @@ def test_subject_listing_joins_overlapping_pages_and_raises_a_server_error(monke
 def test_latest_allows_purged_pages_and_refuses_lost_keys() -> None:
     found = nats_batch.Last(b"value", {}, 1)
     names = {"state.one": 1, "state._chunks.old": 1}
+    reads = [[found, None], [None, None], *([[None]] * work_sources.ROUNDS)]
     with (
         patch.object(work_sources, "listed", new=AsyncMock(return_value=(names, 2))),
-        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[found, None], [None, None], [None]])),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=reads)),
     ):
         assert asyncio.run(work_sources.latest(object(), "state-one")) == {"state.one": found}
         with pytest.raises(RuntimeError, match="^NATS stream lost 1 listed keys during capture: state-one$"):
@@ -227,14 +228,14 @@ def test_latest_allows_purged_pages_and_refuses_lost_keys() -> None:
 @pytest.mark.feature("drill-work-ledger")
 def test_latest_leaves_out_a_key_deleted_during_the_read_and_takes_one_written_again() -> None:
     kept, written = nats_batch.Last(b"value", {}, 1), nats_batch.Last(b"again", {}, 5)
-    before = {"state.kept": 1, "state.ended": 1, "state.written": 1}
-    after = {"state.kept": 1, "state.written": 1}
+    before = {"state.kept": 1, "state.ended": 1, "state.late": 1, "state.written": 1}
+    listings = [(before, 3), ({name: 1 for name in before if name != "state.ended"}, 5), ({"state.kept": 1}, 6)]
+    reads = [[kept, None, None, None], [None, None, written], [None]]
     with (
-        patch.object(work_sources, "listed", new=AsyncMock(side_effect=[(before, 3), (after, 5)])),
-        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=[[kept, None, None], [written]])) as reader,
+        patch.object(work_sources, "listed", new=AsyncMock(side_effect=listings)),
+        patch.object(nats_batch, "one_by_one", new=AsyncMock(side_effect=reads)),
     ):
         assert asyncio.run(work_sources.latest(object(), "state-one")) == {"state.kept": kept, "state.written": written}
-    assert reader.await_args_list[1].args[2] == ["state.written"]
 
 
 @pytest.mark.feature("drill-work-ledger")

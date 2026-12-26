@@ -38,6 +38,7 @@ FIELDS = (
 LIST_S = 30
 OVERLAP = 1_000
 PAGE = 1_024
+ROUNDS = 3
 SPAN = 4_096
 
 
@@ -124,20 +125,28 @@ async def listed(js: Any, stream: str, wanted: str) -> tuple[dict[str, int], int
         begin = max(end - OVERLAP, begin + 1)
 
 
+async def readable(js: Any, stream: str, names: list[str]) -> dict[str, nats_batch.Last]:
+    found = zip(names, await nats_batch.one_by_one(js, stream, names), strict=True)
+    return {name: last for name, last in found if last is not None}
+
+
 async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
+    """The last message of every listed key. A delete takes a key's name out of the stream, so a key that reads empty
+    is read again and then looked up in a new listing: gone, it ended during the read; still listed after every round,
+    it is lost."""
     subjects = list((await listed(js, stream, ">"))[0])
     result: dict[str, nats_batch.Last] = {}
     for begin in range(0, len(subjects), PAGE):
-        page = subjects[begin : begin + PAGE]
-        found = zip(page, await nats_batch.one_by_one(js, stream, page), strict=True)
-        result.update({subject: last for subject, last in found if last is not None})
-    if unread := [name for name in subjects if name not in result and "._chunks." not in name]:
+        result.update(await readable(js, stream, subjects[begin : begin + PAGE]))
+    unread = [name for name in subjects if name not in result and "._chunks." not in name]
+    for _ in range(ROUNDS):
+        if not unread:
+            break
+        result.update(await readable(js, stream, unread))
         standing = (await listed(js, stream, ">"))[0]
-        again = [name for name in unread if name in standing]
-        found = zip(again, await nats_batch.one_by_one(js, stream, again), strict=True)
-        result.update({subject: last for subject, last in found if last is not None})
-        if lost := [name for name in again if name not in result]:
-            raise RuntimeError(f"NATS stream lost {len(lost)} listed keys during capture: {stream}")
+        unread = [name for name in unread if name not in result and name in standing]
+    if unread:
+        raise RuntimeError(f"NATS stream lost {len(unread)} listed keys during capture: {stream}")
     return result
 
 
