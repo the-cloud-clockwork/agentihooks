@@ -1,7 +1,6 @@
 """The folders the CI lab writes in its bucket: the list against the code that writes them, and against expiry rules."""
 
 import ast
-import re
 from pathlib import Path
 from typing import Any
 
@@ -9,11 +8,11 @@ import pytest
 
 from scripts.ci_lab import __main__ as cli
 from scripts.ci_lab import digests, folders, objects, scheduler
+from scripts.feature_checks import lab_folders
+from scripts.feature_checks.lab_folders import STORE_MODULE, folder, used
+from scripts.swarm import fresh_proof
 
 REPO = Path(__file__).resolve().parents[2]
-STORE_MODULE = "scripts.ci_lab.objects"
-SINKS = frozenset({"write_once", "upload_url"})
-LITERAL = re.compile(r"lab/[a-z][a-z-]*/")
 KINDS = [kind for kind in digests.SCHEMAS if kind != "grade"]
 BY_KIND = {
     "scripts/ci_lab/objects.py": {"lab/<kind>/", "lab/[a-z]+/"},
@@ -23,58 +22,6 @@ RULES = [
     {"ID": "a", "Status": "Enabled", "Filter": {"Prefix": "lab/test/"}, "Expiration": {"Days": 7}},
     {"ID": "b", "Status": "Enabled", "Filter": {"Prefix": "logs/"}, "Expiration": {"Days": 14}},
 ]
-
-
-def _roots(tree: ast.Module) -> set[str]:
-    """The names a module gives the root of the lab's objects."""
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == STORE_MODULE:
-            found |= {name.asname or name.name for name in node.names if name.name == "ROOT"}
-        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and node.value.value == objects.ROOT:
-            found |= {target.id for target in node.targets if isinstance(target, ast.Name)}
-    return found
-
-
-def _text(node: ast.expr, roots: set[str]) -> str:
-    """The text an expression builds, with <its source> for a part only a run knows."""
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return node.value
-    if isinstance(node, ast.JoinedStr):
-        return "".join(_text(part, roots) for part in node.values)
-    if isinstance(node, ast.FormattedValue):
-        return _text(node.value, roots)
-    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        return _text(node.left, roots) + _text(node.right, roots)
-    source = ast.unparse(node)
-    if source in {*roots, "objects.ROOT", f"{STORE_MODULE}.ROOT"}:
-        return objects.ROOT
-    return f"<{source.replace('/', '.')}>"
-
-
-def _folder(path: str) -> str:
-    """The folder of a path: two levels under the lab's root, the first level elsewhere."""
-    depth = 2 if path.startswith(objects.ROOT) else 1
-    return "".join(f"{part}/" for part in path.split("/")[:depth])
-
-
-def used(source: str) -> set[str]:
-    """Every bucket folder a module names: paths built on the lab's root, literal lab paths and what it writes to."""
-    tree = ast.parse(source)
-    roots = _roots(tree)
-    found: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.JoinedStr | ast.BinOp):
-            text = _text(node, roots)
-            if text.startswith(objects.ROOT) and text != objects.ROOT:
-                found.add(_folder(text))
-        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and LITERAL.match(node.value):
-            found.add(_folder(node.value))
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in SINKS:
-            text = _text(node.args[0], roots) if node.args else ""
-            if "/" in text and not text.startswith("<"):
-                found.add(_folder(text))
-    return found
 
 
 def knows_the_store(source: str) -> bool:
@@ -117,7 +64,21 @@ def test_the_list_holds_the_folder_of_every_path_builder() -> None:
     paths += [objects.flakes_path(kind, key) for kind, key in keys.items()]
     paths += [objects.grade_prefix("1"), objects.upload_path("j", "log"), objects.failed_path("j")]
     paths += [objects.manifest_folder("a/b"), objects.record_path("n")]
-    assert {_folder(path) for path in paths} <= set(folders.FOLDERS)
+    assert {folder(path) for path in paths} <= set(folders.FOLDERS)
+
+
+@pytest.mark.feature("lab-folders-match-expiry")
+def test_the_registered_check_fails_once_the_planted_folder_is_on_the_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert fresh_proof.CHECKS["lab-new-folder-named"] is lab_folders.named
+    assert lab_folders.named()
+    monkeypatch.setattr(folders, "FOLDERS", (*folders.FOLDERS, *used(lab_folders.PLANT)))
+    assert not lab_folders.named()
+
+
+@pytest.mark.feature("lab-folders-match-expiry")
+def test_the_registered_check_fails_once_a_new_folder_goes_unseen(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(lab_folders, "PLANT", "")
+    assert not lab_folders.named()
 
 
 @pytest.mark.parametrize(
