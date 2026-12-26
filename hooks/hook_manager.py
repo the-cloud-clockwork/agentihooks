@@ -310,12 +310,12 @@ def on_session_start(payload: dict[str, Any]) -> None:
     if payload.get("source") == "compact":
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
+    from hooks.context import keep_going, master_question, operator_mode, rules_refresh
     from hooks.lifecycle.guard import session_event
 
     session_event()
-    from hooks.context import keep_going, master_question, operator_mode
-
     operator_mode.reset(payload)
+    rules_refresh.compacted(payload)
     master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)

@@ -13,6 +13,7 @@ Properties:
 - Sessions started AFTER the refresh never see the marker (they got fresh
   rules at SessionStart, so they don't need it)
 - Each session consumes the marker at most once
+- A rendered home that keeps its doctrine on demand is told once per content, and again after a compaction
 - Markers auto-GC after MAX_AGE_SECONDS
 """
 
@@ -21,11 +22,15 @@ import json
 import shlex
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
+from hooks import state_file
 from hooks.common import inject_context, log
 from scripts.claude_config import claude_home
 
 MAX_AGE_SECONDS = 24 * 3600
+TOLD = "rules-told"
+TOLD_SECONDS = 7 * 24 * 3600
 
 
 def home_profile(home: Path) -> str | None:
@@ -77,6 +82,28 @@ def home_rules(home: Path) -> str:
     if disclosed(home):
         return reload_notice(home)
     return collect_profile_rules(home / "rules", home / "CLAUDE.md", home / "CLAUDE.local.md")
+
+
+def _content(home: Path) -> str:
+    """The digest a rendered home that keeps its doctrine on demand is named by, "" for any other home."""
+    if home_profile(home) is None or not disclosed(home):
+        return ""
+    return home.resolve().parent.name.partition("-")[0]
+
+
+def _knows(session_id: str, content: str) -> bool:
+    return bool(content) and content in state_file.read(TOLD, session_id, TOLD_SECONDS)
+
+
+def _told(session_id: str, content: str) -> None:
+    if content:
+        state_file.update(TOLD, session_id, TOLD_SECONDS, lambda kept: kept.update({content: True}))
+
+
+def compacted(payload: dict[str, Any]) -> None:
+    """A compaction may have dropped the note, so the next refresh tells the session again."""
+    if payload.get("source") == "compact":
+        state_file.drop(TOLD, payload.get("session_id", ""))
 
 
 def _refresh_dir() -> Path:
@@ -187,6 +214,7 @@ def maybe_inject(session_id: str) -> None:
     - If marker is expired → delete it, no-op
     - If session_id not in pending → no-op
     - If the session's profile home differs from the marker's → consume without delivery
+    - If the session was told of this content of its home → consume without delivery
     - Otherwise: inject its own home's rules, remove session from pending, save (or delete if last one)
     """
     if not session_id:
@@ -211,11 +239,16 @@ def maybe_inject(session_id: str) -> None:
             continue
 
         home = claude_home()
+        latest = current_home(home)
+        content = _content(latest)
         if marker.get("home") != profile_home(home):
             log("rules_refresh: other profile home skipped", {"profile": profile, "session_id": session_id})
+        elif _knows(session_id, content):
+            log("rules_refresh: known content skipped", {"profile": profile, "session_id": session_id})
         else:
-            rules = home_rules(current_home(home))
+            rules = home_rules(latest)
             inject_context(rules)
+            _told(session_id, content)
             log(
                 "rules_refresh: delivered",
                 {
