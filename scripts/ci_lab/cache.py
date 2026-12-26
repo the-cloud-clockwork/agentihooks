@@ -20,6 +20,7 @@ LIMIT = "CI_LAB_CACHE_LIMIT_BYTES"
 POD_UID = "CI_LAB_CACHE_POD_UID"
 SCAN_SECONDS = 10.0
 MARKER = "ci-lab-cache-v1\n"
+WALKS = Path("store/walks")
 _pid = os.getpid
 _uid = os.getuid
 _terminate = os._exit
@@ -124,6 +125,19 @@ def _adopt(previous: Path, generation: Path) -> None:
             mirror.rename(target)
 
 
+def _take_facts(previous: Path, generation: Path) -> None:
+    """Move the kept facts of source files of an earlier Pod's healthy generation into this Pod's, unread, so the start
+    waits for no parse: each line names the content and the reader it is from, and a broken line is read again."""
+    walks, taken = previous / WALKS, generation / WALKS
+    if _invalid(previous) or not _folder(previous / "store") or not _folder(walks):
+        return
+    for file in sorted(walks.glob("*.facts")):
+        target = taken / file.name
+        if file.is_file() and not file.is_symlink() and not target.exists():
+            _directory(taken)
+            file.rename(target)
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
@@ -141,6 +155,7 @@ def _generation(root: Path, pod: str) -> Path:
     for previous in list(root.iterdir()):
         if previous.name != pod and _pod(previous.name) and _marked(previous):
             _adopt(previous, generation)
+            _take_facts(previous, generation)
             shutil.rmtree(previous)
     return generation
 
