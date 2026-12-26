@@ -14,6 +14,8 @@
     "tests/swarm/test_new_store_copies_check.py::test_the_check_fails_once_the_feature_is_broken",
     "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_goes_on_after_a_forced_restore_when_the_server_that_leads_it_stops",
     "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_is_restored_with_one_copy_and_a_line_while_one_of_three_servers_is_down",
+    "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_is_restored_with_three_copies_while_one_of_four_servers_is_down",
+    "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_cluster_of_two_servers",
     "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_single_server",
     "tests/swarm_v2/test_restored_store_copies.py::test_a_restore_into_a_single_server_still_fails_when_every_stream_is_to_have_three_copies",
     "tests/swarm_v2/test_restored_store_copies.py::test_another_refusal_of_a_listed_store_ends_the_restore_and_tells_nothing_of_copies",

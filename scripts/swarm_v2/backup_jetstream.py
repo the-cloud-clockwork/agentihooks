@@ -437,8 +437,10 @@ async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict
 
 
 async def _created(js: JetStreamContext, stream: api.StreamConfig, replicas: int, copies: int) -> api.StreamInfo:
-    """Create a stream with ``copies``, or with ``replicas`` and a line that says so while fewer servers are up. A
-    server that is down is still given a copy, so the stream is made again when the answer names one."""
+    """Create a stream with ``copies``, or with ``replicas`` and a line that says so while fewer servers are up.
+
+    The server gives a copy to one that is down only when too few others are up, and accepts the stream then. That
+    stream, still empty, is deleted and created with ``replicas``."""
     if copies > replicas:
         try:
             created = await js.add_stream(stream, num_replicas=copies)  # pyright: ignore[reportUnknownMemberType]

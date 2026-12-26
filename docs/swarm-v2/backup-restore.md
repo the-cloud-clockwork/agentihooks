@@ -112,8 +112,8 @@ A state store named in `server.copied`, which defaults to `AGENTIHOOKS_BUS_COPIE
 replicas from the start, so the restart of the server that leads it does not stop it. While fewer than three servers are
 up it is created at `server.replicas` instead, and standard error says so:
 `restore: KV_names gets 1 instead of 3 copies: a server that would hold a copy is down`. The servers decide who is up:
-one that was stopped counts as down at once, one that was killed only after a few minutes. The throwaway server of
-`agentihooks bus-backup` is given an empty list.
+one that was stopped counts as down at once, and one that was killed once nothing was heard of it for 150 seconds
+(`orphMax` in nats-server 2.15.4). The throwaway server of `agentihooks bus-backup` is given an empty list.
 
 | `status` | Meaning |
 |---|---|

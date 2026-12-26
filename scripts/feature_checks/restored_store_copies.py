@@ -19,6 +19,8 @@ THREE, ONE_DOWN, ALONE = (3, 3), (3, 2), (1, 1)
 class _Server:
     """The replica count each stream was last given, on a cluster of so many servers with so many of them up."""
 
+    add_consumer: Any = None
+
     def __init__(self, servers: int, up: int) -> None:
         self.servers, self.up = servers, up
         self.counts: dict[str, int] = {}

@@ -144,6 +144,38 @@ def test_a_listed_store_is_restored_with_one_copy_and_a_line_while_one_of_three_
     assert _told(capsys.readouterr().err) == [INBOX, NAMES]
 
 
+@pytest.mark.timeout(180)
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_listed_store_is_restored_with_three_copies_while_one_of_four_servers_is_down(
+    copy: str,
+    store: archive.ObjectStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(COPIED_STORES_ENV, LISTED)
+    with nats_server.cluster(tmp_path / "cluster", 4) as servers:
+        left = servers.stop(servers[3])[0]
+        report = backup_jetstream.drill(store, copy, backup_jetstream.Server(left))
+        assert (report["status"], _copies(left)) == (backup.VERIFIED, {INBOX: 3, NAMES: 3, PLAIN: 1})
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_cluster_of_two_servers(
+    copy: str,
+    store: archive.ObjectStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv(COPIED_STORES_ENV, LISTED)
+    with nats_server.cluster(tmp_path / "cluster", 2) as servers:
+        report = backup_jetstream.drill(store, copy, backup_jetstream.Server(servers[0]))
+        assert (report["status"], _copies(servers[0])) == (backup.VERIFIED, {INBOX: 1, NAMES: 1, PLAIN: 1})
+    assert _told(capsys.readouterr().err) == [INBOX, NAMES]
+
+
 @pytest.mark.feature("new-stores-start-with-three-copies")
 def test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_single_server(
     copy: str,
