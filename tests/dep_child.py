@@ -47,7 +47,7 @@ def registered_log(children: str) -> str | None:
         while pid > 1:
             for suffix in ("", ".child"):
                 registration = os.path.join(children, f"{pid}{suffix}")
-                if os.path.isfile(registration):
+                if identity(registration):
                     with open(registration) as found:
                         return found.read()
             with open(f"/proc/{pid}/stat", "rb") as status:
