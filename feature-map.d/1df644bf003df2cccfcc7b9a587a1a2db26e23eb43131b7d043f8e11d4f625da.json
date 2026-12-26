@@ -18,6 +18,7 @@
     "tests/gates/test_intent_hives.py::test_a_call_that_merges_nothing_never_asks_github",
     "tests/gates/test_intent_hives.py::test_the_machine_of_the_tick_refuses_on_its_own_record_and_writes_no_second_row",
     "tests/gates/test_intent_hives.py::test_a_split_pull_request_on_a_hive_is_judged_by_the_verdict_of_the_tick",
-    "tests/swarm/test_intent_verdict_hives.py::test_the_intent_verdict_check_fails_once_a_verdict_stays_behind_or_an_old_copy_counts"
+    "tests/swarm/test_intent_verdict_hives.py::test_the_intent_verdict_check_fails_once_a_verdict_stays_behind_or_an_old_copy_counts",
+    "tests/gates/test_intent_hives.py::test_both_halves_of_a_split_task_keep_their_own_verdict_on_the_hive"
   ]
 }

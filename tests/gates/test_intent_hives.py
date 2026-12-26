@@ -266,3 +266,17 @@ def test_a_split_pull_request_on_a_hive_is_judged_by_the_verdict_of_the_tick(rig
     assert rig.call() == 0
     rig.heads[URL] = "bbb"
     assert rig.call() == 2
+
+
+@pytest.mark.feature("intent-verdict-reaches-hives")
+def test_both_halves_of_a_split_task_keep_their_own_verdict_on_the_hive(rig: SimpleNamespace) -> None:
+    halves = {"split": ["1-2", "3-4"], "split_pulls": [URL, OTHER]}
+    rig.heads[OTHER] = "ccc"
+    rig.acting = HIVE
+    intent.stamp(SLUG, "t1", OTHER, rig.doc(**halves), "coach", rig.now - 10 * MIN)
+    rig.tick("pass", **halves)
+    rig.tick("fail", rig.now + MIN, **{**halves, "pr_url": OTHER})
+    rig.beat()
+    assert rig.call() == 0
+    assert rig.call(f"gh pr merge {OTHER}") == 2
+    assert "missing behaviour" in log.recent(SLUG)[-1]["reason"]

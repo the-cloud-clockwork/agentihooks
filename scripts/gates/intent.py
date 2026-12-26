@@ -1492,7 +1492,7 @@ class IntentGate:
     def matches(self, call):
         return call.tool == "Bash" and any(word in call.command for word in ("merge", "done", "ready"))
 
-    def decide(self, call: Call, who: Who, state: Verdicts, mode: str = "enforce") -> Decision:
+    def decide(self, call: Call, who: Who, state: Any, mode: str = "enforce") -> Decision:
         """Judge the call by the records of this machine; one they let through is held against the verdicts the tick
         gave on another machine, which only records what it would refuse."""
         decision: Decision = self._judge(call, who, state, mode)

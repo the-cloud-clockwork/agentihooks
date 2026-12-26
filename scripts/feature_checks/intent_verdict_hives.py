@@ -5,8 +5,8 @@ import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import patch
+from typing import Any, cast
+from unittest.mock import Mock, patch
 
 from scripts.feature_checks.quiet_flag_hives import _Marks  # pyright: ignore[reportPrivateUsage]
 
@@ -28,8 +28,9 @@ def _recorded(root: Path, seen_ago_ms: int, head: str) -> bool:
     store: Any = SimpleNamespace(redis=_Marks())
     tick, hive = root / "tick", root / "hive"
     judged = {"url": URL, "head": HEAD}
-    Verdicts(SLUG, intent.NAME, tick).write("t1", intent.FAIL, "a probe", now)
-    check: Any = intent.Check(SLUG, "coach", now, None, None, lambda url: None, lambda state: None, home=tick)
+    own: Any = Verdicts(SLUG, intent.NAME, tick)
+    own.write("t1", intent.FAIL, "a probe", now)
+    check: Any = intent.Check(SLUG, "coach", now, None, None, Mock(), Mock(), home=tick)
     check._save_pull(TASK, {"verdict": intent.FAIL, "reason": "a probe", "at": now, **judged})
     with (
         patch.object(scope, "readings", return_value="own"),
@@ -42,7 +43,8 @@ def _recorded(root: Path, seen_ago_ms: int, head: str) -> bool:
         intent_carry.keep(SLUG, AGENT, "t1", raw, now - seen_ago_ms, hive)
         who, call = Who(name=AGENT, swarm=SLUG, task="t1"), Call("Bash", {"command": f"gh pr merge {URL}"})
         passed = intent.IntentGate().decide(call, who, Verdicts(SLUG, intent.NAME, hive), "coach").allowed
-    return passed and [row["kind"] for row in log.recent(SLUG, home=hive)] == ["observe"]
+    rows = cast("list[dict[str, Any]]", log.recent(SLUG, home=hive))  # pyright: ignore[reportUnknownMemberType]
+    return passed and [row["kind"] for row in rows] == ["observe"]
 
 
 def reached() -> bool:
