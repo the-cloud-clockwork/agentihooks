@@ -602,7 +602,7 @@ def _respawn_front(
         if agent.lane == tick.MASTER and gone and tick.master_seats.is_lead(slug, agent):
             drop(agent.name)
             actions.append(f"dropped the gone master {agent.name}")  # pyright: ignore[reportUnknownMemberType]
-    launch = partial(master_tick_launch.start, forced=True) if forced else tick._master
+    launch: Any = partial(master_tick_launch.start, forced=True) if forced else tick._master
     return actions + (
         tick._recover_master(slug, config, store, runtime, now_ms) or launch(slug, config, store, runtime, now_ms)
     )
