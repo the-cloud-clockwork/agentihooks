@@ -63,7 +63,8 @@ access to the repository's `dev` branch to read its runner trust list and retry 
 binds the listeners only after these clients and the scheduler have been built.
 A new pod keeps the git mirrors of the pod before it when a
 [cache policy](#bound-a-persistent-scheduler-cache) is set, so its first fetch brings only new
-commits. Without them the first fetch brings the whole repository, so it has
+commits, and the [kept facts](#shared-stats-records) of its source files, so its first grade parses only the files that changed.
+Without the mirrors the first fetch brings the whole repository, so it has
 `START_FETCH_TIMEOUT_S`, 300 seconds; the fetches of the passes keep `FETCH_TIMEOUT_S`, 60 seconds.
 While the start reads `dev`, a git call that still runs past its bound (30 seconds for the branch
 listing) does not end it: the scheduler prints `reading <repository> again in 2s: <error>`,
@@ -222,8 +223,9 @@ The policy derives `CI_LAB_GIT_MIRROR` and `CI_LAB_MIRROR_STORE` under a Pod-spe
 generation in the root. An exclusive root lock protects ownership. A container restart in
 the same Pod retains healthy cache data. A replacement Pod starts a fresh generation, moves the
 git mirrors in the store of each earlier healthy generation into it without the `*.lock` files a
-killed git left, and removes the rest, leftover checkouts included, of every earlier generation
-marked as owned. An invalid
+killed git left, moves the `*.facts` files of its `walks` folder unread, and removes the rest, leftover checkouts
+included, of every earlier generation marked as owned. A broken line of a facts file is read again
+from its source file. A linked `walks` folder or facts file is never adopted. An invalid
 generation, a symlinked store or mirror, and a mirror in which git cannot read the object of every
 ref, as after a pack was cut short, are never adopted. Foreign directories and symlink
 targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
@@ -4994,7 +4996,8 @@ but parses only those whose text no head of the last seven days held.
 
 The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
 facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod
-adopts only the git mirrors, so its first build walks every module once. The folder counts toward
+adopts the facts but not the walks, so its first build walks every module once and parses only the files whose text or
+reader changed. The folder counts toward
 `CI_LAB_CACHE_LIMIT_BYTES`.
 
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
