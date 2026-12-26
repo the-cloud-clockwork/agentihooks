@@ -304,6 +304,32 @@ def test_a_helper_that_appears_reruns_the_modules_that_asked_for_it_alone() -> N
     assert planned["tests"] == ["tests/test_b.py::test_it", "tests/test_c.py::test_it"]
 
 
+@pytest.mark.feature("missing-document-reruns-its-askers")
+def test_a_document_that_appears_reruns_the_tests_that_looked_for_it_alone() -> None:
+    def test(*kinds: str) -> dict[str, Any]:
+        reasons = {"reasons": [[kind, "hooks/a.py", False] for kind in kinds]} if kinds else {}
+        return {"units": [], "files": [], "escapes": bool(kinds), **reasons}
+
+    tests = {
+        "file": test("importlib", "read.failed:profiles/a/note.json"),
+        "child": test("subprocess.Popen:read.failed:profiles/a/note.json"),
+        "folder": test("read.failed:profiles/a"),
+        "near": test("read.failed:profiles/a/note.json.old", "read.failed:note.json"),
+        "shell": test("subprocess.Popen:sh"),
+        "legacy": {"units": [], "files": [], "escapes": True},
+        "plain": test(),
+    }
+    manifest = {"version": 2, "commit": "c", "units": [], "tests": tests}
+
+    def hit(path: str) -> set[str]:
+        return dep_manifest.invalidated(manifest, [(path, None, None)])[0]
+
+    assert hit("profiles/a/note.json") == {"file", "child", "folder"}
+    assert hit("profiles/a/deep/other.md") == {"folder"}
+    assert hit("profiles/b.md") == set()
+    assert hit("scripts/tool.sh") == tests.keys() - {"plain"}
+
+
 @pytest.mark.feature("missing-helper-reruns-its-askers")
 def test_the_manifest_holds_the_missing_helpers_each_test_module_asked_for(tmp_path: Path) -> None:
     def built(*asked: list[str] | None) -> dict[str, Any]:

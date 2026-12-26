@@ -197,6 +197,7 @@ On a gate run each unit shard runs `python -m scripts.dep_manifest build --parti
 - a new Python file also invalidates the tests of the modules that asked for it while it was missing. The manifest lists, under `absent`, the files under `tests/`, `hooks/` and `scripts/` that the imports of each test module, or of a test helper it reaches, named and that were not there. A name that something loaded answers, such as a value of a package or a third party package, is left out. A missing import inside `hooks/` or `scripts/` is not followed, and a manifest without `absent` names none;
 - a test module whose entry under `loaded` is null has a test without a whole record, such as a reused one whose earlier gate kept no input report. Its tests always run. A manifest without `loaded` lets every changed helper invalidate every test;
 - any other file invalidates the tests that opened it;
+- a file also invalidates the tests that looked for it, or for a folder above it, while it was missing. The mark `read.failed:<path>` of a test names what it looked for; for a Python process it started, the mark names the first missing file only;
 - a file that appears or goes invalidates the tests that listed its folder, when the folder then holds other names;
 - any change under `hooks/`, `scripts/` or `tests/` invalidates every test that carries a mark, such as one that started a process without a report.
 

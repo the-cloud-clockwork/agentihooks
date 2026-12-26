@@ -1,0 +1,13 @@
+{
+  "id": "missing-document-reruns-its-askers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3249",
+  "behaviour": "A gate runs again each test that looked for a file or folder which was missing once a changed file is that path or lies below it, wherever the file lies, and no other test for it. The look counts when the test, a fixture or a Python process it started made it. A record without reasons is judged as before.",
+  "seam": "scripts.dep_manifest invalidated and plan, and a nested pytest session under tests.dep_inputs",
+  "tests": [
+    "tests/test_dep_manifest.py::test_a_document_that_appears_reruns_the_tests_that_looked_for_it_alone",
+    "tests/ci/test_dep_missing_document.py::test_a_planted_document_reruns_the_recorded_tests_that_looked_for_it_alone",
+    "tests/swarm/test_gate_missing_helper_check.py::test_the_registered_document_check_sees_the_asker_rerun_alone",
+    "tests/swarm/test_gate_missing_helper_check.py::test_the_registered_document_check_fails_once_the_asker_is_missed_or_every_test_reruns"
+  ]
+}
