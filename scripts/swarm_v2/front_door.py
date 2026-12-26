@@ -152,7 +152,7 @@ class Door:
         self.slug, self.inner, self.connect, self.home = slug, inner, connect or _connect, home
         self._redis = None
 
-    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply: Callable[..., bool]) -> bool:
+    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply: Callable[..., Any]) -> bool:
         from scripts.swarm.naming import lane_of
 
         if "by" not in op:
