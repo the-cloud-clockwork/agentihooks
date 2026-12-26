@@ -138,7 +138,7 @@ async def latest(js: Any, stream: str) -> dict[str, nats_batch.Last]:
     result: dict[str, nats_batch.Last] = {}
     for begin in range(0, len(subjects), PAGE):
         result.update(await readable(js, stream, subjects[begin : begin + PAGE]))
-    unread = [name for name in subjects if name not in result and "._chunks." not in name]
+    unread: list[str] = [name for name in subjects if name not in result and "._chunks." not in name]
     for _ in range(ROUNDS):
         if not unread:
             break
