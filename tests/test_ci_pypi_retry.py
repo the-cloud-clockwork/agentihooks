@@ -452,7 +452,7 @@ def test_a_head_that_predates_the_helper_still_runs_it_from_the_workflow_revisio
     git(origin, "add", ".")
     git(origin, "commit", "-qm", "workflow revision")
     workflow_sha = git(origin, "rev-parse", "HEAD").strip()
-    steps = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["mutation-plan"]["steps"]
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
     take = next(s for s in steps if s.get("name") == "Take the helper scripts from the workflow revision")
     install = next(s for s in steps if s.get("name") == "Install dependencies")
     runner_temp = tmp_path / "runner"
