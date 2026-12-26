@@ -91,7 +91,7 @@ def test_test_summary_never_delays_required_grading():
     assert len(steps) == 1, "Required grading must not check out or download summary artifacts"
     assert steps[0]["name"] == "Require every gate to succeed"
     summary = jobs["test-summary"]
-    assert summary["if"] == "${{ always() }}"
+    assert summary["if"] == "${{ always() && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1) }}"
     assert set(summary["needs"]) == {"unit", "unit-selected"}
     assert summary.get("name", "test-summary") != "Gate — Required"
     assert "test-summary" not in gate["needs"]

@@ -1,7 +1,8 @@
 """Live check that the waiting place of the release gate stays with the newest proven commit, that no job of the gate
-reads the sent commit before admission took it, that a start refused for moved workflow files is tried again or ends
-red, and that a gate CI did not start ends in admission without taking that place. The installed start is played
-against a made up GitHub, and the workflow is read from this checkout."""
+reads the sent commit before admission took it, that a commit reserved at its push gets its gate after dev moved its
+workflow files, that a start refused for moved files is tried again or ends red, that a first attempt runs no job, and
+that admission ends a gate CI did not start or run again. The installed start is played against a made up GitHub, and
+the workflow is read from this checkout."""
 
 import json
 import os
@@ -17,31 +18,51 @@ ROOT = Path(__file__).resolve().parents[2]
 PROMOTED, OLDER, NEWER, TIP = HISTORY = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 WAITS, RED = "waits", "red"
 BY_HAND = "Only CI starts a gate on dev"
+CI, HAND = "tcc-main-ci[bot]", "nestorcolt"
 SENT = re.compile(r"\binputs\.head\b")
 STATUS_FUNCTION = re.compile(r"\b(?:always|cancelled|failure)\(\)")
 SUCCEEDED = re.compile(r"needs\.([\w-]+)\.result == 'success'")
 NOT_THE_GATE = re.compile(r"github\.event_name (?:== '(?!workflow_dispatch')\w+'|!= 'workflow_dispatch')")
 
 
+def _gate_run(number: int, head: str, commit: str, **given: Any) -> dict[str, Any]:
+    """A gate run of the head on the commit as GitHub lists it: an ended reservation unless it is given otherwise."""
+    title = f"Tests of {head} since {PROMOTED}"
+    reserved = {"run_attempt": 1, "status": "completed", "conclusion": "skipped", "actor": {"login": CI}}
+    return {"id": number, "head_sha": commit, "display_title": title, **reserved, **given}
+
+
 def _start(
-    head: str, green: set[str], gates: tuple[str, ...] = (), rounds: tuple[str, ...] = (), moved: bool = False
+    head: str,
+    green: set[str],
+    gates: tuple[str, ...] = (),
+    rounds: tuple[str, ...] = (),
+    moved: bool = False,
+    held_on: str = "",
 ) -> str:
-    """What the installed start does for the head: the head it sends to a new gate run, or that it waits or ends red.
-    The gates are the commits of the unfinished gate runs, and the rounds are the unfinished pushes, newest first."""
+    """What the installed start does for the head: the head of the gate run it starts, or that it waits or ends red. The
+    gates are the commits of the unfinished gate runs, the rounds are the unfinished pushes, newest first, and a head
+    held on a commit has its gate run reserved there."""
     from scripts import ci_gate_dispatch
+
+    started: list[str] = []
+    listed = [
+        _gate_run(place, gate, TIP, run_attempt=2, status="pending", conclusion=None)
+        for place, gate in enumerate(gates)
+    ]
+    if held_on:
+        listed.append(_gate_run(len(listed), head, held_on))
 
     def api(path: str) -> Any:
         if "/check-runs?" in path:
             passed = path.split("/commits/")[1].split("/")[0] in green
             return {"check_runs": [{"conclusion": "success" if passed else "failure"}]}
         if "/dev-push.yml/" in path:
-            listed = [(TIP, "completed"), *((commit, "in_progress") for commit in rounds), (head, "completed")]
-            runs = [{"head_sha": sha, "status": status} for sha, status in listed]
+            pushes = [(TIP, "completed"), *((commit, "in_progress") for commit in rounds), (head, "completed")]
+            runs = [{"head_sha": sha, "status": status} for sha, status in pushes]
             return {"workflow_runs": [{**run, "run_number": len(runs) - at} for at, run in enumerate(runs)]}
         if "/test.yml/" in path:
-            waiting = {"status": "pending", "conclusion": None, "head_sha": TIP}
-            titles = [f"Tests of {gate} since {PROMOTED}" for gate in gates]
-            return {"workflow_runs": [{**waiting, "display_title": title} for title in titles]}
+            return {"workflow_runs": listed}
         if "/compare/" in path:
             base, other = path.split("/compare/")[1].split("?")[0].split("...")
             return {"status": "ahead" if HISTORY.index(other) > HISTORY.index(base) else "behind"}
@@ -49,7 +70,14 @@ def _start(
             return {"tree": [{"path": ".github", "sha": path if moved else "same"}]}
         return {"sha": TIP, "commit": {"message": f"Graded dev revision: {PROMOTED}"}}
 
-    run = Mock(return_value="")
+    def run(*command: str) -> str:
+        if command[-1].endswith("/rerun"):
+            again = int(command[-1].split("/")[-2])
+            started.extend(ci_gate_dispatch.graded_head(run) for run in listed if run["id"] == again)
+        elif command[-1].startswith("head="):
+            listed.insert(0, _gate_run(len(listed), command[-1].removeprefix("head="), TIP))
+        return ""
+
     with (
         patch.object(ci_gate_dispatch, "_api", api),
         patch.object(ci_gate_dispatch, "_run", run),
@@ -59,7 +87,7 @@ def _start(
             ci_gate_dispatch.start("o/r", head)
         except SystemExit:
             return RED
-    return str(run.call_args.args[-1]).removeprefix("head=") if run.called else WAITS
+    return started[0] if started else WAITS
 
 
 def _newest_waits() -> bool:
@@ -74,6 +102,14 @@ def _refused_start_is_told() -> bool:
     """Whether a start refused for moved workflow files waits on a newer round, and ends red when none is left."""
     again = _start(OLDER, {OLDER}, rounds=(NEWER,), moved=True) == WAITS
     return again and _start(OLDER, {OLDER}, moved=True) == RED
+
+
+def _reserved_start_holds() -> bool:
+    """Whether a head reserved on its own workflow files gets its gate after dev moved them, unless a newer proven gate
+    is unfinished, while one reserved on other files gets none."""
+    started = _start(OLDER, {OLDER}, moved=True, held_on=OLDER) == OLDER
+    gives_way = _start(OLDER, {OLDER, NEWER}, gates=(NEWER,), moved=True, held_on=OLDER) == WAITS
+    return started and gives_way and _start(OLDER, {OLDER}, moved=True, held_on=TIP) == RED
 
 
 def _split(condition: str, mark: str) -> list[str]:
@@ -100,19 +136,37 @@ def _never(condition: str, stopped: set[str]) -> bool:
     return needed[1] in stopped if needed else NOT_THE_GATE.fullmatch(condition) is not None
 
 
-def _stopped(jobs: dict[str, dict[str, Any]]) -> set[str]:
-    """The jobs that cannot run once admission refused: one without a status function needs all its needs."""
+def _stopped(jobs: dict[str, dict[str, Any]], ended: set[str]) -> set[str]:
+    """The jobs that cannot run once the ended ones did not succeed: one without a status function needs all its
+    needs."""
     from scripts.ci_wiring import needs_of
 
-    stopped, before = {"admission"}, 0
+    stopped, before = set(ended), 0
     while len(stopped) > before:
         before = len(stopped)
         for name, job in jobs.items():
-            condition = str(job.get("if", "")).removeprefix("${{").removesuffix("}}").strip()
+            condition = _condition(job)
             held = not STATUS_FUNCTION.search(condition) and bool(needs_of(job) & stopped)
             if held or _never(condition, stopped):
                 stopped.add(name)
     return stopped
+
+
+def _condition(job: dict[str, Any]) -> str:
+    return str(job.get("if", "")).removeprefix("${{").removesuffix("}}").strip()
+
+
+def _first_attempt_only_reserves(root: Path) -> bool:
+    """Whether the first attempt of a gate run on dev runs no job and has a group of its own, so one gate runs at a time
+    and only a rerun CI triggered replaces the waiting one."""
+    from scripts.ci_branch_lanes import RESERVED_GATE_CONCURRENCY, with_dispatch_lanes
+    from scripts.ci_gate_queue import FIRST_ATTEMPT
+
+    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
+    jobs: dict[str, dict[str, Any]] = workflow["jobs"]
+    skipped = {name for name, job in jobs.items() if FIRST_ATTEMPT in _split(_condition(job), "&&")}
+    reserved = with_dispatch_lanes(RESERVED_GATE_CONCURRENCY)
+    return workflow["concurrency"] == reserved and _stopped(jobs, skipped) == set(jobs)
 
 
 def _admission_first(root: Path) -> bool:
@@ -127,30 +181,35 @@ def _admission_first(root: Path) -> bool:
         return SENT.search(json.dumps(job) + inner) is not None
 
     readers = {name for name, job in jobs.items() if reads(job)}
-    ended, said = _admitted(jobs, "tcc-main-ci[bot]")
-    return bool(readers) and readers <= _stopped(jobs) and ended == 1 and BY_HAND not in said
+    ended, said = _admitted(jobs, CI, CI)
+    return bool(readers) and readers <= _stopped(jobs, {"admission"}) and ended == 1 and BY_HAND not in said
 
 
-def _admitted(jobs: dict[str, dict[str, Any]], actor: str) -> tuple[int, str]:
-    """How admission ends a run on dev that the actor started without naming a commit, and what it says."""
+def _admitted(
+    jobs: dict[str, dict[str, Any]], actor: str, again: str, head: str = "", files: str = ""
+) -> tuple[int, str]:
+    """How admission ends a run on dev that the first login started and the second runs again, and what it says. The run
+    names no commit, or an older one whose workflow files GitHub answers with."""
     run = {"GITHUB_REF": "refs/heads/dev", "GITHUB_SHA": TIP, "GATE_PLANT": "true", "GATE_BASE": PROMOTED}
-    admit = str(jobs["admission"]["steps"][-1]["run"])
-    env = {**os.environ, **run, "GATE_HEAD": "", "GITHUB_ACTOR": actor}
+    logins = {"GITHUB_ACTOR": actor, "GITHUB_TRIGGERING_ACTOR": again, "GITHUB_REPOSITORY": "o/r"}
+    answers = f'gh() {{ case "$2" in */compare/*) echo ahead;; */trees/{TIP}) echo own;; *) echo "{files}";; esac; }}\n'
+    admit = answers + str(jobs["admission"]["steps"][-1]["run"])
+    env = {**os.environ, **run, **logins, "GATE_HEAD": head}
     ended = subprocess.run(["bash", "-e", "-c", admit], env=env, capture_output=True, text=True, timeout=5)
     return ended.returncode, ended.stdout
 
 
-def _by_hand_refused(root: Path) -> bool:
-    """Whether a gate that CI did not start keeps out of the waiting place and ends in admission with the reason, and
-    a later attempt of a gate of CI replaces no waiting run."""
-    from scripts.ci_branch_lanes import STARTED_GATE_CONCURRENCY, with_dispatch_lanes
-
-    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
-    ended, said = _admitted(workflow["jobs"], "nestorcolt")
-    expected = with_dispatch_lanes(STARTED_GATE_CONCURRENCY)
-    return ended == 1 and BY_HAND in said and workflow["concurrency"] == expected
+def _admission_holds(root: Path) -> bool:
+    """Whether admission ends a gate that CI did not start, or that CI did not run again, with the reason, and takes a
+    commit only with the workflow files of its run."""
+    jobs = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
+    by_hand = (_admitted(jobs, *logins, OLDER, "own") for logins in ((HAND, HAND), (HAND, CI), (CI, HAND)))
+    refused = all(ended == 1 and BY_HAND in said for ended, said in by_hand)
+    taken, moved = (_admitted(jobs, CI, CI, OLDER, files)[0] for files in ("own", "other"))
+    return refused and taken == 0 and moved == 1
 
 
 def kept(root: Path = ROOT) -> bool:
     """Whether all repairs of the waiting gate hold in the installed start and the workflow at the root."""
-    return _newest_waits() and _refused_start_is_told() and _admission_first(root) and _by_hand_refused(root)
+    starts = _newest_waits() and _refused_start_is_told() and _reserved_start_holds()
+    return starts and _admission_first(root) and _admission_holds(root) and _first_attempt_only_reserves(root)
