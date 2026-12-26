@@ -12,7 +12,7 @@ import json
 import os
 import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 from typing import Any, cast
 
@@ -77,7 +77,9 @@ def limits(environ=None):
     return Limits(**values)
 
 
-def ntfy(url, title, text, environ, opener=urllib.request.urlopen):
+def ntfy(
+    url: str, title: str, text: str, environ: Mapping[str, str], opener: Callable[..., Any] = urllib.request.urlopen
+) -> str:
     """An empty answer when posted, else why not."""
     headers = {TITLE: title}
     user, password = environ.get(NTFY_USER), environ.get(NTFY_PASS)
