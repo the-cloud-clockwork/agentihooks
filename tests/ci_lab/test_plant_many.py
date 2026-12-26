@@ -163,7 +163,7 @@ def test_a_twin_another_run_published_at_the_same_moment_is_taken(root: Path) ->
 @pytest.mark.feature("lab-plants-one-clean-twin")
 def test_every_plant_of_a_run_is_graded_together_on_one_clean_grade(root: Path) -> None:
     lab = Lab(root)
-    lab.lasts = {"clean twin": 60, "one plant": 100, "two plant": 100, "own plant": 100}
+    lab.lasts = {"clean twin": 60, "own twin": 60, "one plant": 100, "two plant": 100, "own plant": 100}
     results = grade(root, lab, "one", "two", "own")
     assert lab.pushed == ["clean twin", "own twin", "one plant", "two plant", "own plant"]
     assert lab.now < 200
@@ -188,7 +188,7 @@ def test_a_red_clean_twin_stops_the_run_with_its_reason(root: Path) -> None:
     lab.wrong = {"clean twin"}
     results = grade(root, lab, "one", "two", "own")
     assert list(results) == [SHARED]
-    assert "twin grade has the wrong verdict: ['one']" in str(results[SHARED])
+    assert "twin grade has the wrong verdict: ['one', 'required']" in str(results[SHARED])
     assert "one plant" not in lab.pushed and "own plant" not in lab.pushed
 
 
@@ -234,6 +234,27 @@ def test_a_slow_plant_expires_alone_at_the_end_of_the_run(root: Path) -> None:
     assert isinstance(results["one"], TimeoutError)
     assert isinstance(results["two"], dict)
     assert lab.now == 600
+
+
+@pytest.mark.feature("lab-plants-one-clean-twin")
+def test_a_slow_twin_of_its_own_holds_no_other_plant_back(root: Path) -> None:
+    lab = Lab(root)
+    lab.lasts = {"own twin": 1000}
+    results = grade(root, lab, "one", "own")
+    assert isinstance(results["one"], dict)
+    assert isinstance(results["own"], TimeoutError)
+    assert "own plant" not in lab.pushed
+    assert lab.pushed_at[lab.pushed.index("one plant")] < 10
+
+
+@pytest.mark.feature("lab-plants-one-clean-twin")
+def test_a_plant_whose_turn_comes_after_the_time_limit_is_named_and_not_pushed(root: Path) -> None:
+    lab = Lab(root)
+    lab.lasts = {"clean twin": 9}
+    results = grade(root, lab, "one", "two", timeout_s=12)
+    assert {type(result) for result in results.values()} == {TimeoutError}
+    assert list(results) == ["one", "two"]
+    assert lab.pushed == ["clean twin", "one plant"]
 
 
 @pytest.mark.feature("lab-plants-one-clean-twin")

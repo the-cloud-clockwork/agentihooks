@@ -80,6 +80,7 @@ class GitHub:
                 git(
                     self.root,
                     "update-index",
+                    "--add",
                     "--cacheinfo",
                     f"{entry['mode']},{entry['sha']},{entry['path']}",
                     environ=environ,

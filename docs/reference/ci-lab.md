@@ -6722,9 +6722,9 @@ on that base makes the same commit and reads the same grade; another base makes 
 taken. A plant commit uses `diffcheck/lab-plant-<plant>-<base>`, and so does a twin with edits of its own. No plant pull
 request is opened.
 
-All twins are pushed first. A clean twin that is red or gets no grade stops the run with that reason, and no plant is
-pushed; it stays red for its base, so take another dev commit. A twin with its own edits holds back its own plant only.
-Then every plant is pushed and one process waits for all of them. Each gives its own result, a JSON row or
+A plant is pushed once its twin is green, and one process waits for all of them. A clean twin that is red or gets no
+grade stops the run with that reason, and no plant that stands on it is pushed; it stays red for its base, so take
+another dev commit. A twin with its own edits holds back its own plant only. Each plant gives its own result, a JSON row or
 `<plant>: <reason>` on standard error, and the command fails when one is not proven. A rerun on the same base reads the
 grades that finished in between. A read that GitHub refuses is tried again, up to ten times in a row.
 

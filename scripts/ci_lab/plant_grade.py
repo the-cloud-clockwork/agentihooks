@@ -4,7 +4,7 @@ import re
 import subprocess
 import sys
 import time
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,21 +74,23 @@ def _finished(repository: str, head: str, run: str, ports: Ports, deadline: floa
 
 
 def _graded(
-    root: Path, repository: str, pairs: Mapping[str, Pair], ports: Ports, deadline: float, timeout_s: float
+    root: Path, repository: str, queue: deque[tuple[str, Pair]], ports: Ports, deadline: float, timeout_s: float
 ) -> Iterator[tuple[str, Answer]]:
-    """Push every head, each named with its pair, then give each its checks or the error that ended it, in the order
-    they finish. A read GitHub fails is tried again, `READS` times in a row at most."""
+    """Push every queued head with its pair, then give each its checks or the error that ended it, in the order they
+    finish. The caller may queue further heads between two answers. A read GitHub fails is tried again, `READS` times
+    in a row at most."""
     pending: dict[str, str] = {}
-    for index, (head, pair) in enumerate(pairs.items()):
-        if index:
-            ports.sleep(PUSH_PAUSE_S)
-        try:
-            ports.push(root, pair, head, repository)
-            pending[head] = _run(repository, head, pair.base)
-        except FAULTS as error:
-            yield head, error
     failed: Counter[str] = Counter()
-    while pending and ports.clock() < deadline:
+    while (queue or pending) and ports.clock() < deadline:
+        while queue and ports.clock() < deadline:
+            head, pair = queue.popleft()
+            try:
+                ports.push(root, pair, head, repository)
+                pending[head] = _run(repository, head, pair.base)
+            except FAULTS as error:
+                yield head, error
+            if queue:
+                ports.sleep(PUSH_PAUSE_S)
         for head, run in list(pending.items()):
             try:
                 answer: Answer = _finished(repository, head, run, ports, deadline)
@@ -96,14 +98,15 @@ def _graded(
             except subprocess.SubprocessError as error:
                 failed[head] += 1
                 answer = error if failed[head] == READS else []
-            except (ValueError, TimeoutError) as error:
+            except (ValueError, OSError) as error:
                 answer = error
             if answer:
                 del pending[head]
                 yield head, answer
-        if pending:
+        if pending and not queue:
             pause = max(READ_PAUSE_S, READ_PAUSE_EACH_S * len(pending))
             ports.sleep(min(pause, max(0, deadline - ports.clock())))
+    pending |= {head: _run(repository, head, pair.base) for head, pair in queue}
     for head, run in pending.items():
         yield head, TimeoutError(f"grade {run} did not finish within {timeout_s} seconds")
 
@@ -160,9 +163,9 @@ def prove_all(
     ports: Ports,
     timeout_s: float = TIMEOUT_S,
 ) -> Iterator[tuple[str, dict[str, str] | Exception]]:
-    """Grade the named plants together and give each its proof or the error that refuses it, as it ends. Their twins
-    are graded first; plants without twin edits share the clean twin of the base, and when that one is not green it is
-    the last result, under `CLEAN_TWIN`, and no plant is pushed. `timeout_s` bounds the whole run."""
+    """Grade the named plants together and give each its proof or the error that refuses it, as it ends. A plant is
+    pushed once its twin is green. Plants without twin edits share the clean twin of the base; when that one is not
+    green it is the last result, under `CLEAN_TWIN`. `timeout_s` bounds the whole run."""
     if timeout_s <= 0:
         raise ValueError("the grade timeout must be positive")
     deadline = ports.clock() + timeout_s
@@ -176,20 +179,22 @@ def prove_all(
             twins.setdefault(pair.green, []).append(pair)
     greens: dict[str, str] = {}
     plants: dict[str, Pair] = {}
-    heads = {green: group[0] for green, group in twins.items()}
-    for green, answer in _graded(root, repository, heads, ports, deadline, timeout_s):
-        if heads[green].clean and (stop := _clean(answer)):
-            yield CLEAN_TWIN, stop
-            return
-        for pair in twins[green]:
+    queue = deque((green, group[0]) for green, group in twins.items())
+    for head, answer in _graded(root, repository, queue, ports, deadline, timeout_s):
+        for pair in twins.get(head, []):
+            if pair.clean and (stop := _clean(answer)):
+                yield CLEAN_TWIN, stop
+                return
             link = _judged(answer, pair, False)
             if isinstance(link, Exception):
                 yield pair.name, link
             else:
                 greens[pair.name] = link
                 plants[pair.red] = pair
-    for red, answer in _graded(root, repository, plants, ports, deadline, timeout_s):
-        pair = plants[red]
+                queue.append((pair.red, pair))
+        if head in twins:
+            continue
+        pair = plants[head]
         link = _judged(answer, pair, True)
         if isinstance(link, Exception):
             yield pair.name, link
