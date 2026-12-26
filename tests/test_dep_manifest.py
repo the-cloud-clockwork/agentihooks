@@ -1604,6 +1604,37 @@ def test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_actio
     assert dep_manifest.invalidated(_github_record(), changed) == (STARTS, None)
 
 
+DECIDING = {"admission", "queue-order", "lab-authority", "reuse"}
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert dep_manifest.producers(jobs) == {
+        "unit",
+        "unit-rerun",
+        "unit-lost",
+        "unit-selected",
+        "split",
+        "collect",
+        "select",
+    }
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start() -> None:
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert jobs.keys() >= DECIDING
+    counted = dep_manifest.producers(jobs) - DECIDING
+    handed = {name: {key: value for key, value in jobs[name].items() if key not in ("if", "needs")} for name in counted}
+    read = re.compile(rf"needs(?:\.|\[')(?:{'|'.join(sorted(DECIDING))})\b|toJSON\(needs\)")
+    assert {name for name, job in handed.items() if read.search(json.dumps(job))} == set()
+    steps = [step for name in DECIDING for step in jobs[name]["steps"]]
+    stored = [step for step in steps if re.search("upload|cache", step.get("uses", ""))]
+    assert [step["with"]["name"] for step in stored] == ["required-tree-${{ github.run_attempt }}"]
+    assert "github.event_name != 'merge_group'" in jobs["reuse"]["if"]
+
+
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_python_the_unit_jobs_run_names_only_the_runner_classes_beside_the_lock_files() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]

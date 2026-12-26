@@ -2,7 +2,7 @@
   "id": "gate-ignores-unexecuted-github-files",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reuses-dev-tests",
-  "behaviour": "A changed file under .github voids the record of the dev run a full gate reuses only when a job the unit tests need uses it. The Tests workflow at both commits decides that: the unit, split and collect jobs and the jobs they need, the local actions, scripts and files their steps name, and what those name in turn. Any other file there, such as CODEOWNERS or an action of the protected jobs, runs every test of a module where one test read it and every test whose inputs could not be followed; one that appears or goes runs every module that read a file under .github. A changed Semgrep example follows the same rule. The Tests workflow itself voids the record only when one of those jobs, its env or its defaults changed. A use that cannot be decided, the test lock files, and every such file for a record of version one still run every test.",
+  "behaviour": "A changed file under .github voids the record of the dev run a full gate reuses only when a job the unit tests need uses it. The Tests workflow at both commits decides that: the unit, split and collect jobs and the jobs they need, except admission, queue-order, lab-authority and reuse, which only decide whether tests start, the local actions, scripts and files their steps name, and what those name in turn. Any other file there, such as CODEOWNERS or an action of the protected jobs, runs every test of a module where one test read it and every test whose inputs could not be followed; one that appears or goes runs every module that read a file under .github. A changed Semgrep example follows the same rule. The Tests workflow itself voids the record only when one of those jobs, its env or its defaults changed. A use that cannot be decided, the test lock files, and every such file for a record of version one still run every test.",
   "seam": "scripts.dep_manifest.global_input, changes, global_change and invalidated, asked by scripts.ci_test_plan.main",
   "tests": [
     "tests/test_dep_manifest.py::test_a_github_file_no_unit_job_executes_reruns_its_readers_and_reuses_the_rest",
@@ -14,12 +14,16 @@
     "tests/test_dep_manifest.py::test_a_use_that_cannot_be_decided_runs_every_test",
     "tests/test_dep_manifest.py::test_another_workflow_runs_every_test_once_the_use_cannot_be_decided",
     "tests/test_dep_manifest.py::test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_action",
+    "tests/test_dep_manifest.py::test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count",
+    "tests/test_dep_manifest.py::test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start",
     "tests/test_dep_manifest.py::test_the_python_the_unit_jobs_run_names_only_the_runner_classes_beside_the_lock_files",
     "tests/test_dep_manifest.py::test_a_changed_semgrep_example_reruns_its_readers_and_the_marked_tests_only",
     "tests/test_dep_manifest.py::test_the_changes_hand_over_both_sides_of_a_github_file",
     "tests/test_ci_split_start.py::test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change",
     "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_sees_the_record_outlive_a_changed_owners_file",
     "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_every_github_file_voids_the_record",
-    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_an_installed_file_no_longer_voids_the_record"
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_an_installed_file_no_longer_voids_the_record",
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_sees_the_record_outlive_a_changed_deciding_job",
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_every_job_or_none_voids_the_record"
   ]
 }

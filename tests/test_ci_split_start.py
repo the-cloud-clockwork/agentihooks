@@ -55,10 +55,16 @@ def _plan(monkeypatch: pytest.MonkeyPatch, repo: Path, head: str, out: Path) -> 
 
 UPLOAD = ".github/actions/upload/action.yml"
 LIVE: dict[str, Any] = {
-    "unit": {"needs": ["select"]},
-    "split": {},
-    "select": {"steps": [{"uses": "./.github/actions/upload"}]},
+    "unit": {"needs": ["select", "admission", "lab-authority"]},
+    "unit-rerun": {"needs": "unit-lost"},
+    "unit-lost": {"needs": ["unit"]},
+    "split": {"needs": ["admission", "queue-order"]},
+    "select": {"needs": ["reuse"], "steps": [{"uses": "./.github/actions/upload"}]},
     "collect": {},
+    "admission": {},
+    "queue-order": {},
+    "lab-authority": {},
+    "reuse": {},
     "lint": {},
 }
 GLOBAL = [UPLOAD, ".github/test-requirements.lock", ".github/workflows/test.yml", "pyproject.toml"]
@@ -150,7 +156,13 @@ def test_the_early_answer_names_a_file_under_tests_only_when_it_reruns_every_tes
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
-@pytest.mark.parametrize(("job", "reused"), [("lint", 1), ("unit", 0), ("split", 0), ("select", 0), ("collect", 0)])
+@pytest.mark.parametrize(
+    ("job", "reused"),
+    [
+        *((job, 1) for job in ("lint", "admission", "queue-order", "lab-authority", "reuse")),
+        *((job, 0) for job in ("unit", "unit-rerun", "unit-lost", "split", "select", "collect")),
+    ],
+)
 def test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, job: str, reused: int
 ) -> None:
