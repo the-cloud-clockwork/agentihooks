@@ -14,6 +14,7 @@ from hooks.context.account_sessions import agent_pid
 from scripts.events.bus import calls_within
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.events.tls_first import opened
 from scripts.swarm.naming import master_lane
 
 VARIABLE = "AGENTIHOOKS_CLAIM_FENCE"
@@ -47,7 +48,7 @@ def owned(raw: str) -> bool | None:
     """Return whether the pinned claim is still held, or None when the bus read fails."""
     try:
         claim = json.loads(raw)
-        bus = open_bus(BusConfig.from_environ())
+        bus = opened(BusConfig.from_environ(), open_bus)
         try:
             with calls_within(READ_S):
                 entry = bus.for_swarm(os.environ[SWARM]).state("spoke-work").get(claim["key"])
@@ -108,6 +109,19 @@ def remember(raw: str) -> None:
         path.touch()
 
 
+def count(payload: dict[str, Any]) -> None:
+    """Leave one row in the swarm's gate log for a check that got no answer."""
+    from scripts.gates import log
+    from scripts.gates.base import Who
+
+    gates: Any = log
+    who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    reason = f"no answer at {payload.get('hook_event_name')}, so the call passed"
+    row = gates.Row.of("claim-fence", "count", who, payload.get("tool_name") or "", reason)
+    with suppress(OSError):
+        gates.append(os.environ[SWARM], row)
+
+
 def check(payload: dict) -> str | None:
     raw = os.environ.get(VARIABLE)
     if not raw or not os.environ.get(SWARM) or payload.get("hook_event_name") == "SessionEnd":
@@ -117,6 +131,8 @@ def check(payload: dict) -> str | None:
     held = bounded(raw)
     if held:
         remember(raw)
+    elif held is None:
+        count(payload)
     if held is not False:
         return None
     terminate(agent_pid())
