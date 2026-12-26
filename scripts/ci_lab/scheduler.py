@@ -835,6 +835,13 @@ def summary(state: State) -> dict[str, Any]:
     }
 
 
+def _give_back(started: int) -> None:
+    """Give the memory the started heads of a pass freed back to the system, which the C library keeps otherwise."""
+    if started:
+        with pass_times.part("memory given back"):
+            heap.release()
+
+
 class Unmerged(ValueError):
     """GitHub has resolved no merge of a pull request with its head as that merge's second parent, yet."""
 
@@ -1369,9 +1376,7 @@ class Scheduler:
                     raise
             if started == STARTS_PER_PASS or looked_at == LOOKED_AT_PER_PASS:
                 break
-        if started:
-            with pass_times.part("memory given back"):
-                heap.release()
+        _give_back(started)
         return actions
 
     def _refuse(self, request: GradeRequest, lane: str, ref: str, error: Exception, now_ms: int) -> list[str]:
