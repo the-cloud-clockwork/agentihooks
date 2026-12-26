@@ -19,8 +19,8 @@ from scripts.targets import get_adapter
 from scripts.targets._common import (
     MCP_SERVER_NAME,
     _install_module,  # pyright: ignore[reportPrivateUsage]
-    claude_home_header,
     managed_mcp_names,
+    with_home_named,
 )
 
 Servers = dict[str, Any]
@@ -64,8 +64,7 @@ def _claude(home: Path) -> None:
     entry, served = _shared("claude", home, direct)
     doc = _i.load_json(_i._CLAUDE_JSON)
     plain = {key: value for key, value in entry.items() if key not in connectors.CODEX_ONLY}
-    plain["headers"].update(claude_home_header(home))
-    _settle(doc["mcpServers"], plain, served, "Claude")
+    _settle(doc["mcpServers"], with_home_named(MCP_SERVER_NAME, plain, home), served, "Claude")
     _i.save_json(_i._CLAUDE_JSON, doc)
     if served:
         state = _i._load_state()
