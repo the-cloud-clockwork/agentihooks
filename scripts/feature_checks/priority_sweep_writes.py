@@ -13,7 +13,7 @@ def every_one_cleared() -> bool:
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm_ledger.api import schemas
 
-    accepted = Draft202012Validator(schemas.MUTATION)
+    accepted: Any = Draft202012Validator(schemas.MUTATION)
     cleared: list[str] = []
 
     class Ledger(LedgerClient):
