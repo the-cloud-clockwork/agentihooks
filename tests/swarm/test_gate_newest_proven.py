@@ -4,7 +4,7 @@ import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -120,12 +120,10 @@ def test_the_check_fails_once_the_reserved_block_is_weakened(tmp_path: Path, old
 
 @pytest.mark.feature("gate-reserved-at-the-push")
 @pytest.mark.parametrize(
-    "replaced",
-    [{"reservations": lambda runs: []}, {"workflow_files": lambda repository, commit: "same"}],
+    ("name", "found"),
+    [("reservations", list[dict[str, Any]]()), ("workflow_files", "same")],
     ids=["the-reservation-is-not-read", "the-workflow-files-are-not-compared"],
 )
-def test_the_check_fails_once_a_start_overlooks_the_reservation_or_its_workflow_files(
-    replaced: dict[str, Callable[..., Any]],
-) -> None:
-    with patch.multiple(gate, **replaced), patch.object(gate.time, "sleep"):
+def test_the_check_fails_once_a_start_overlooks_the_reservation_or_its_workflow_files(name: str, found: object) -> None:
+    with patch.object(gate, name, Mock(return_value=found)), patch("time.sleep"):
         assert not gate_newest_proven.kept()

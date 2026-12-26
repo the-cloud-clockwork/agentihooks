@@ -162,7 +162,7 @@ def test_required_gate_runs_after_parallel_unit_and_lint() -> None:
             "sonar-prepare",
         }
     )
-    assert gate["if"] == "${{ always() && !(github.ref == 'refs/heads/dev' && github.run_attempt == 1) }}"
+    assert gate["if"] == "${{ always() }}"
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority"]
     assert jobs["split"]["needs"] == ["admission"]
     assert jobs["lint"]["needs"] in (["admission"], ["admission", "lab-authority"])

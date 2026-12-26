@@ -22,7 +22,14 @@ WORKSPACE = re.compile(r"\$\{?GITHUB_WORKSPACE\}?")
 # These API functions run only in local downloads or steps bound to the App token.
 LOCAL_ONLY = {
     ROOT / "scripts/ci_budget/rate_limit.py": {"reset_wait", "budget"},
-    ROOT / "scripts/ci_gate_dispatch.py": {"_api", "start", "start_mutation", "graded_all"},
+    ROOT / "scripts/ci_gate_dispatch.py": {
+        "_api",
+        "dispatch",
+        "reserve",
+        "start",
+        "start_mutation",
+        "graded_all",
+    },
     ROOT / "scripts/ci_stats_seed.py": {"api"},
     ROOT / "tests/refresh_durations.py": {"_gh", "ci_run_ids", "ci_download"},
     ROOT / "scripts/swarm/prompt.py": {"issue_step", "manual_ship"},
