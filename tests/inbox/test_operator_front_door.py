@@ -172,7 +172,7 @@ def test_any_other_answer_to_an_operator_item_goes_to_the_acting_seat_with_his_i
 
 @pytest.mark.feature("stand-in-operator-answers")
 @pytest.mark.parametrize("agent", [SPARE, BOSS], ids=["acting", "old-front-door"])
-def test_no_master_writes_to_the_operator_first_while_another_stands_in(
+def test_a_first_write_to_the_operator_is_refused_to_the_acting_seat_and_handed_to_it_from_the_old_front_door(
     stood_in: InboxStore, monkeypatch: pytest.MonkeyPatch, agent: AgentRecord
 ) -> None:
     refused = run_as(monkeypatch, agent, "send", "operator", "the phase is planned")
@@ -194,6 +194,7 @@ def test_a_queued_answer_of_the_old_front_door_is_referred_at_replay(inbox: Inbo
     assert outbox.flush(inbox).applied == ["a1"]
     answer = inbox.get("a1")
     assert (answer.address, answer.ref, answer.text) == (SECOND_SEAT, asked.id, "two tasks left")
+    assert inbox.reply(asked.id, BOSS.name, "two tasks left", answer_id="a1") == answer
     held = inbox.get(asked.id)
     assert (held.address, held.state) == (SECOND_SEAT, "delivered" if moved else "pending")
     assert inbox.inbox("operator") == []
