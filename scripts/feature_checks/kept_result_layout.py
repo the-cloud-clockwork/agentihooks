@@ -9,17 +9,16 @@ from scripts.ci_mutation import kept
 
 SOURCE = "import os\nimport re\n\n\ndef f(value):\n    return value + 1\n"
 LAYOUT = "import re\n\nimport os\n\n# moved\ndef f(value):\n\n    return value + 1\n"
-CODE = (SOURCE.replace("import re\n", "import re\nimport sys\n"), SOURCE.replace("value + 1", "value + 2"))
+CODE = ((SOURCE.replace("import re\n", "import re\nimport sys\n"), 7), (SOURCE.replace("value + 1", "value + 2"), 6))
 
 
-def _key(text: str) -> str:
-    with TemporaryDirectory() as folder, patch.object(kept, "version", return_value="0"):
+def _key(text: str, changed: int) -> str:
+    with TemporaryDirectory() as folder, patch.object(kept, "version", str):
         root = Path(folder)
         (root / "probe.py").write_text(text)
-        lines = {number for number, line in enumerate(text.splitlines(), 1) if "return" in line}
-        return kept.keys(root, {"probe.py": lines}, {"probe.py": []})["probe.py"]
+        return kept.keys(root, {"probe.py": {changed}}, {"probe.py": []})["probe.py"]
 
 
 def outlives() -> bool:
-    key = _key(SOURCE)
-    return _key(LAYOUT) == key and all(_key(text) != key for text in CODE)
+    key = _key(SOURCE, 6)
+    return _key(LAYOUT, 8) == key and all(_key(text, changed) != key for text, changed in CODE)
