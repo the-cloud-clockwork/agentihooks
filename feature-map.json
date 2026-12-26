@@ -1578,8 +1578,8 @@
       "id": "lab-scheduler-pass-moves-changed-grades",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-grade-state-load",
-      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open jobs are looked for in the pending order, read once a pass, and in the leased jobs, so a quiet pass reads no job record however many grades wait, and a job in neither, finished, lost or gone, moves its grade; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from the lab's records.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.stand and states over the store double",
+      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open jobs are looked for in the pending order, read once a pass, and in the leased jobs, and a job in neither, finished, lost or gone, moves its grade; a quiet pass reads the state of at most CHECKED pending or leased jobs, the next ones each pass, however many grades wait, and finds a record lost while its job still waits; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from the lab's records.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.places, stand and states over the store double",
       "tests": [
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_it",
@@ -1594,10 +1594,11 @@
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_live_grade_stored_without_a_revision_takes_one_with_no_field_write_and_is_then_left_unwritten",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_after_a_grade_s_first_unit_was_collected_leaves_it_unread_while_its_other_unit_waits",
         "tests/ci_lab/test_queue.py::test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_missing_job_reads_none",
-        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_no_job_record_and_the_waiting_order_once_however_many_grades_wait",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_a_bounded_number_of_job_records_and_the_waiting_order_once_however_many_grades_wait",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_same_pass",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_and_finished_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_next_pass",
-        "tests/ci_lab/test_queue.py::test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone"
+        "tests/ci_lab/test_queue.py::test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone",
+        "tests/ci_lab/test_queue.py::test_a_record_lost_while_its_job_stays_pending_or_leased_is_found_a_few_records_a_time"
       ]
     },
     {
