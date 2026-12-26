@@ -209,10 +209,12 @@ def test_the_minutes_follow_the_setting_of_the_outage_pass(seat: Seat, monkeypat
 def test_the_registered_check_fails_once_a_master_without_a_pane_is_left_or_a_healthy_one_is_ended(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
+    from scripts.feature_checks import paneless_master
     from scripts.swarm import fresh_proof, lost_pane
 
     if fault == "never judged":
         monkeypatch.setattr(lost_pane, "orphan", lambda _agent: None)
     elif fault:
         monkeypatch.setattr(lost_pane, "holds", lambda *_given: False)
+    assert fresh_proof.CHECKS["master-without-pane-resumes"] is paneless_master.resumed
     assert fresh_proof._observe("master-without-pane-resumes") is not bool(fault)
