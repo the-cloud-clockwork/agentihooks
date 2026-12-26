@@ -72,6 +72,41 @@ def test_a_unit_whose_claim_failed_is_leased_by_the_next_worker(
     assert [grant.job for grant in lab.lease("w2", 1, frozenset(), 0)] == ["h1:test:a"]
 
 
+@pytest.mark.feature("lab-heavy-unit-room")
+def test_a_worker_keeps_room_for_a_large_unit_another_worker_is_claiming(
+    jobs: queue.Queue, lab: leases.Leases, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs.enqueue([gate(TYPE_GATE), unit("a")], "h1", {})
+    beside: list[leases.Grant] = []
+
+    def refused(**_: Any) -> int:
+        beside.extend(lab.lease("w2", 1, frozenset(), 0, 2 * GIB, 4 * GIB))
+        return 0
+
+    monkeypatch.setattr(jobs, "_claim", refused)
+    lab.lease("w1", 1, frozenset(), 0, 4 * GIB, 4 * GIB)
+    assert beside == []
+    assert (lab.room.worker, lab.room.until_ms) == ("w2", lab.clock() + leases.ROOM_MS)
+
+
+@pytest.mark.feature("lab-full-worker-walks-nothing")
+def test_a_walk_ends_once_its_grants_filled_the_memory(
+    jobs: queue.Queue, lab: leases.Leases, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs.enqueue([gate(TYPE_GATE), unit("a"), unit("b")], "h1", {})
+    met: list[str] = []
+    waiting = jobs.waiting
+
+    def walking() -> Any:
+        for job, read in waiting():
+            met.append(job)
+            yield job, read
+
+    monkeypatch.setattr(jobs, "waiting", walking)
+    assert len(lab.lease("w1", 3, frozenset(), 0, 7 * GIB // 2, 4 * GIB)) == 1
+    assert len(met) == 1
+
+
 @pytest.mark.feature("lab-full-worker-walks-nothing")
 def test_a_worker_with_less_memory_than_any_unit_takes_reads_no_queue(
     jobs: queue.Queue, lab: leases.Leases, monkeypatch: pytest.MonkeyPatch

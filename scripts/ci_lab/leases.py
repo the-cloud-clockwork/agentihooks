@@ -216,7 +216,7 @@ class Leases:
             held = True if solo(job.unit) else held
             free_slots -= job.requirement.slots
             free_memory_bytes -= job.requirement.memory_bytes
-            if free_slots <= 0:
+            if requirements.slots_for(free_slots, free_memory_bytes) <= 0:
                 call.ended = "full slots"
                 break
         else:

@@ -6,6 +6,7 @@
   "seam": "scripts.ci_lab.leases.Leases.lease over the store double",
   "tests": [
     "tests/ci_lab/test_lease_claims.py::test_a_worker_with_less_memory_than_any_unit_takes_reads_no_queue",
-    "tests/ci_lab/test_lease_claims.py::test_a_worker_that_filled_its_memory_gives_its_room_to_the_next"
+    "tests/ci_lab/test_lease_claims.py::test_a_worker_that_filled_its_memory_gives_its_room_to_the_next",
+    "tests/ci_lab/test_lease_claims.py::test_a_walk_ends_once_its_grants_filled_the_memory"
   ]
 }

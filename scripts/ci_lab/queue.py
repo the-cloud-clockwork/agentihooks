@@ -288,13 +288,13 @@ class Queue:
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
         """Yield the pending jobs in lease order, each with the call that reads its record. The order is taken once and
         the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job claimed since
-        or being claimed now is left out."""
+        is left out."""
         began = time.monotonic()
         order, read = self._order()
         for page in batched(order, PAGE):
             self._keep(page, read)
             for job, _ in page:
-                if job not in self._claiming and self._taken.get(job, 0.0) < began:
+                if self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
 
     def pending_slots(self) -> dict[str, int]:
@@ -380,6 +380,10 @@ class Queue:
         leased_ms: int,
         memory_bytes: int = resources.UNBOUNDED,
     ) -> bool:
+        """Lease the job to the worker; False when it is no longer pending, does not fit the worker's memory or another
+        thread is claiming it now, which asks the store nothing."""
+        if job.id in self._claiming:
+            return False
         keys = [_job(job.id), _key("pending"), _key("leased"), _head(job.head, "pending"), _head(job.head, "leased")]
         args = [
             job.id,
