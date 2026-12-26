@@ -316,17 +316,23 @@ The server itself is read from the `.mcp.json` of the same profile, and every
 One short Claude session on a pool token gets that one server and five of its
 tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
 page code or reads a file. It opens the link in one tab, reads the account the page
-shows, clicks authorize when it is the right one, and closes its tab. It never signs
-in or out and solves no CAPTCHA. It reports what it saw, and code decides:
+shows, clicks authorize when it is the right one, and closes its tab. It solves no
+CAPTCHA and never signs out. It reports what it saw, and code decides:
 
 | Outcome | When |
 |---|---|
 | `success` | The page of the right account was clicked and is gone |
 | `captcha` | A CAPTCHA stands in place of the page or came after the click |
-| `signed_out` | The browser shows a sign in or password page |
-| `wrong_account` | The page shows another account, or none |
+| `signed_out` | Claude ai asks to sign in without a Google button, or Google asks for a password, a code, a phone or another proof, or shows the account as signed out |
+| `wrong_account` | The page shows another account, or none, or Google does not list the account |
 | `browser_not_reachable` | No row or token for the account on this machine, or the browser opened no page |
 | `timeout` | The limit of 300 seconds passed, or the page never came to an authorization |
+
+When claude ai asks to sign in and offers Continue with Google, the session clicks
+that button once and follows Google in the tab or in its small window. It picks the
+entry whose address is exactly the one of the login, only while Google shows it as
+signed in, confirms the question to go on to Claude and then works the authorization
+page. It adds and switches no Google account.
 
 `browser_not_reachable` and `timeout` are worth another try later. `captcha` and
 `signed_out` need a person.

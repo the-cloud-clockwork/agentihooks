@@ -30,10 +30,11 @@ TABLES = "profiles/*/login-browsers.json"
 NAVIGATE, CLICK = "browser_navigate", "browser_click"
 TOOLS = (NAVIGATE, "browser_snapshot", "browser_find", CLICK, "browser_tabs")
 AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN = "authorized", "authorize", "captcha", "sign_in"
+OTHER_ACCOUNT = "other_account"
 SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "page": {"type": "string", "enum": [AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN, "other"]},
+        "page": {"type": "string", "enum": [AUTHORIZED, AUTHORIZE, CAPTCHA, SIGN_IN, OTHER_ACCOUNT, "other"]},
         "account": {"type": "string"},
     },
     "required": ["page", "account"],
@@ -41,25 +42,46 @@ SCHEMA: dict[str, Any] = {
 }
 ROLE = (
     "You work one browser tab for the owner of the browser, who ordered this authorization of Claude Code. You type "
-    "nothing, solve no CAPTCHA, never sign in, sign out or switch accounts, open no second tab and never resize the "
-    "window."
+    "nothing, solve no CAPTCHA, never sign out, never add or switch a Google account, open no second tab yourself and "
+    "never resize the window. You sign in only through the button Continue with Google, with the one account named to "
+    "you, and only while Google shows it as signed in."
 )
 ASK = """Open this link with browser_navigate in the one tab: {link}
 
 Take one browser_snapshot, then do what fits the page:
 - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
-- It asks to sign in, for an email or for a password: click nothing. page is sign_in.
+- It has a password field, or it asks to sign in and has no button Continue with Google: click nothing. page is sign_in.
+- It asks to sign in and has the button Continue with Google: take the way through Google below, one time only.
 - It asks to authorize Claude Code: put the email address of the account it shows in account, empty when it shows none.
   Click its authorize button once, and only when that address is {email}. If it is another one or none, click nothing
   and page is authorize.
 - Anything else, or the link does not open: page is other.
 
-After the click take no snapshot. Search the page once with browser_find and the regex /captcha|are you human/i: with a
-match, page is captcha. Without one, page is authorized when the authorize page is gone, else authorize. Only when the
-address of the new page is a code callback, click the target button:has-text("Copy") once.
+After the click on the authorize button take no snapshot. Search the page once with browser_find and the regex
+/captcha|are you human/i: with a match, page is captcha. Without one, page is authorized when the authorize page is
+gone, else authorize. Only when the address of the new page is a code callback, click the target
+button:has-text("Copy") once.
 
-Last, close your tab with browser_tabs and the action close, and answer. Never write the link, a code or a page address
-in your answer.
+The way through Google:
+1. Click the button Continue with Google once and never again.
+2. Google opens in your tab or in a small window. Call browser_tabs with the action list: a tab that was not there
+   before is that window, go to it with the action select. Touch no other tab.
+3. Take one browser_snapshot before each click, and again, three times at most, while a page still loads. Then:
+   - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
+   - It asks to type an address, or for a password, a passkey, a code, a phone or any other proof of who you are: click
+     nothing. page is sign_in.
+   - It lists accounts: look for the entry whose address is exactly {email}. Without one, click nothing and page is
+     other_account. When it is marked as signed out, click nothing and page is sign_in. Else click that entry once.
+     Never click the entry that uses, adds or removes an account.
+   - It asks whether to go on to Claude: when it shows another address than {email}, click nothing and page is
+     other_account. When it asks for more than the name, the address, the language and the picture of the account, click
+     nothing and page is other. Else click its button to continue once.
+   - Anything else: click nothing. page is other.
+4. When the window is gone or your tab is back at Claude, go to your tab with browser_tabs, take one browser_snapshot
+   and do what fits the page as above. If it asks to sign in once more, click nothing and page is sign_in.
+
+Last, in every case, close each tab and window you opened, and no other, with browser_tabs and the action close, and
+answer. Never write the link, a code or a page address in your answer.
 """
 
 
@@ -70,6 +92,9 @@ class Outcome(StrEnum):
     WRONG_ACCOUNT = "wrong_account"
     BROWSER_NOT_REACHABLE = "browser_not_reachable"
     TIMEOUT = "timeout"
+
+
+STOPS = {CAPTCHA: Outcome.CAPTCHA, SIGN_IN: Outcome.SIGNED_OUT, OTHER_ACCOUNT: Outcome.WRONG_ACCOUNT}
 
 
 @dataclass(frozen=True)
@@ -172,8 +197,12 @@ def _seen(stream: str) -> Seen:
         for block in cast("list[dict[str, Any]]", content if isinstance(content, list) else []):
             if block.get("type") == "tool_use":
                 called[block["id"]] = block["name"].rpartition("__")[2]
-            elif block.get("type") == "tool_result" and not block.get("is_error"):
-                worked.add(called.get(block["tool_use_id"], ""))
+            elif block.get("type") == "tool_result":
+                tool = called.get(block["tool_use_id"], "")
+                if not block.get("is_error"):
+                    worked.add(tool)
+                elif tool == CLICK:
+                    worked.discard(CLICK)
     answer = claude.reply(stream)
     said = cast("dict[str, str]", answer) if isinstance(answer, dict) else {}
     return Seen(frozenset(worked), said.get("page", ""), said.get("account", ""))
@@ -182,10 +211,8 @@ def _seen(stream: str) -> Seen:
 def _decide(seen: Seen, email: str) -> Outcome:
     if NAVIGATE not in seen.worked:
         return Outcome.BROWSER_NOT_REACHABLE
-    if seen.page == CAPTCHA:
-        return Outcome.CAPTCHA
-    if seen.page == SIGN_IN:
-        return Outcome.SIGNED_OUT
+    if seen.page in STOPS:
+        return STOPS[seen.page]
     if seen.page in (AUTHORIZE, AUTHORIZED) and _name(seen.account) != _name(email):
         return Outcome.WRONG_ACCOUNT
     if seen.page == AUTHORIZED and CLICK in seen.worked:
