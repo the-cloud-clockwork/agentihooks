@@ -91,6 +91,7 @@ COUNTERS = frozenset(
         contract.CACHE_MISSES_TOTAL,
         contract.CORE_SECONDS_TOTAL,
         contract.HEADS_GRADED_TOTAL,
+        contract.JOB_MEMORY_READINGS_TOTAL,
         contract.UNITS_REDELIVERED_TOTAL,
         contract.UNITS_LOST_TOTAL,
         contract.VERDICT_MISMATCH_TOTAL,
