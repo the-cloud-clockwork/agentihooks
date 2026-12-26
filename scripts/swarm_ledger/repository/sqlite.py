@@ -6,8 +6,9 @@ import sys
 import threading
 import time
 import weakref
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext, suppress
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,7 @@ from . import artifact_files, heap, hierarchy, host_entries, live_rows, media_fi
 from .entry import Entry
 from .events import append_events, read_events, trim_events, write_events
 from .fragments import document
-from .rows import TABLES, assemble, diff, encode, flatten, load, read_rows, write_rows
+from .rows import TABLES, assemble, diff, encode, flatten, load, placed, read_rows, write_rows
 from .seeds import read_seeds, sync_values, write_seeds
 from .writer_copy import written
 
@@ -130,6 +131,21 @@ def summarize(slug: str, state: dict) -> dict:
 def scope(parts: list) -> tuple[list, str]:
     """The exact ancestor paths of `parts` and the prefix every descendant path starts with."""
     return [encode(parts[:depth]) for depth in range(len(parts) + 1)], encode(parts)[:-1] + ","
+
+
+@contextmanager
+def transaction(connection: Any) -> Iterator[None]:
+    """One read transaction of its own on connection, which has none open."""
+    with connection:
+        connection.execute(BEGIN)
+        yield
+
+
+def stored_generation(connection: Any, slug: str) -> int:
+    row = connection.execute(GENERATION, (slug,)).fetchone()
+    if row is None:
+        raise Missing(slug)
+    return row[0]
 
 
 def partial_rows(connection: Any, slug: str, keys: tuple[list[Any], ...]) -> dict[str, tuple[Any, ...]]:
@@ -602,35 +618,45 @@ class SQLiteLedgerRepository:
     def _key(self, slug):
         return str(self.path), slug
 
-    def _entry(self, connection: sqlite3.Connection, slug: str) -> Entry:
-        """The stored ledger; a reader whose snapshot predates a cached write gets that newer committed copy."""
-        row = connection.execute(GENERATION, (slug,)).fetchone()
-        if row is None:
-            raise Missing(slug)
+    def _entry(self, connection: sqlite3.Connection, slug: str, reader: bool = False) -> Entry:
+        """The stored ledger; a reader whose snapshot predates a cached write gets that newer committed copy. A reader
+        passes a connection with no transaction open: each read runs in its own one, so none is open while it waits
+        for another thread's load or builds what it fetched. A write passes the transaction it stands in."""
+        reading = partial(transaction, connection) if reader else nullcontext
+        with reading():
+            generation = stored_generation(connection, slug)
         cached = self._cache.get(self._key(slug))
-        if cached is not None and cached.generation >= row[0]:
+        if cached is not None and cached.generation >= generation:
             return cached
         with self._guard:
             loading = self._loads.setdefault(self._key(slug), threading.Lock())
         with request_metrics.locked(loading):
             cached = self._cache.get(self._key(slug))
-            if cached is not None and cached.generation >= row[0]:
+            if cached is not None and cached.generation >= generation:
                 return cached
             if cached is None and self.copies is not None:
                 with request_metrics.step("copy_adopt"):
-                    cached = self.copies.adopt(slug, row[0])
-            with request_metrics.step("copy_refresh"):
-                state, writer = self._refreshed(connection, slug, cached, row[0])
-            whole = state is None
-            if whole:
-                with request_metrics.step("copy_load"):
-                    state = load(connection, slug)
+                    cached = self.copies.adopt(slug, generation)
+            found = events = None
+            with reading():
+                if reader:
+                    generation = stored_generation(connection, slug)
+                with request_metrics.step("copy_refresh"):
+                    state, writer = self._refreshed(connection, slug, cached, generation)
+                if state is None:
+                    with request_metrics.step("copy_load"):
+                        found, events = load(connection, slug), read_events(connection, slug)
+                elif "events" in state["_meta"]:
+                    events = read_events(connection, slug, state["_meta"]["events"])
+            whole = found is not None
             with request_metrics.step("copy_document"):
+                if found is not None:
+                    state = placed(found)
+                    found = None
                 if "events" in state["_meta"]:
-                    held = None if whole else state["_meta"]["events"]
-                    state["_meta"] = {**state["_meta"], "events": read_events(connection, slug, held)}
+                    state["_meta"] = {**state["_meta"], "events": events}
                 fragments = document(state, None if whole else cached.fragments)
-                entry = Entry(row[0], None, fragments.value, fragments, writer)
+                entry = Entry(generation, None, fragments.value, fragments, writer)
                 self._remember(slug, entry)
                 self._keep(connection, slug, entry, whole)
         if whole:
@@ -702,24 +728,21 @@ class SQLiteLedgerRepository:
     def get_document(self, slug: str) -> dict:
         self._adopt(slug)
         with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug).mutable()
+            return self._entry(connection, slug, reader=True).mutable()
 
     def current(self, slug: str) -> Entry:
         """The stored entry: its generation, text and a parsed copy that callers only read."""
         self._adopt(slug)
         with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            return self._entry(connection, slug)
+            return self._entry(connection, slug, reader=True)
 
-    def encoded_view(self, slug: str, view) -> str | bytes:
+    def encoded_view(self, slug: str, view: Callable[[dict[str, Any]], str | bytes]) -> str | bytes:
         """view(state) of the stored ledger, built once per generation and keyed by view, so view is a module
         level function that never changes the state it reads. Builds run one at a time under VIEW_BUILD, since each
         holds a whole encoded copy of a ledger, so a view must not call encoded_view."""
         self._adopt(slug)
         with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            entry = self._entry(connection, slug)
+            entry = self._entry(connection, slug, reader=True)
         if view not in entry.views:
             with VIEW_BUILD:
                 if view not in entry.views:
@@ -741,8 +764,7 @@ class SQLiteLedgerRepository:
         set as encoded_view builds."""
         self._adopt(slug)
         with self.connect() as connection, connection:
-            connection.execute(BEGIN)
-            entry = self._entry(connection, slug)
+            entry = self._entry(connection, slug, reader=True)
             paths = (
                 refresh.changed_paths(connection, slug, since, entry.generation, CHANGES_KEPT)
                 if 0 < since <= entry.generation
@@ -787,10 +809,7 @@ class SQLiteLedgerRepository:
         """The ledger's stored generation, read without loading its rows."""
         self._adopt(slug)
         with self._reader() as connection:
-            row = connection.execute(GENERATION, (slug,)).fetchone()
-        if row is None:
-            raise Missing(slug)
-        return row[0]
+            return stored_generation(connection, slug)
 
     def touched_parts(self, slug: str, since: int) -> tuple[int, set[str] | None]:
         """The ledger's generation and the top level parts written after generation since, those of `_meta` by their own
