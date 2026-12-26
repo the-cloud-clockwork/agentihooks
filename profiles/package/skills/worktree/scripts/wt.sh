@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 # wt.sh — the one worktree lifecycle for every repo and every agentic session.
 #
-# Every worktree lives at  $WORKTREE_ROOT/<repo>/<name>  (default ~/dev/worktrees),
-# on branch <name>, cut from fresh origin/<base>, where <base> is WT_BASE_BRANCH (default dev). The repo is the primary checkout
-# of the git repo containing the current directory (or --repo DIR), so running
-# it from inside another worktree still resolves the real repo.
+# Every worktree lives at $WORKTREE_ROOT/<repo>/<name> (default ~/dev/worktrees) on branch <name>, cut from fresh
+# origin/<base> (WT_BASE_BRANCH, default dev). The repo is the primary checkout of the current directory or --repo DIR.
 #
 # Usage:
 #   wt.sh new  [name] [--repo DIR] [--from REF]  # worktree + branch <name> off fresh origin/<base> (or REF); prints the path
@@ -14,15 +12,8 @@
 #              [--pushed]                    # parked work: drop a clean worktree and its local branch once origin holds its head; keep the remote branch unless its work is on origin/<base>
 #                                             # (<name> may be a _tmp path printed by 'tmp'; those are removed even if dirty)
 #   wt.sh root                                # print the worktree root
-#
-# When free space (the smaller of the worktree filesystem and, on WSL, /mnt/c) is below WT_MIN_FREE_GB (50) or
-# the repo already has WT_MAX_PER_REPO (60) worktrees, new and tmp first evict the oldest safe worktrees through
-# 'agentihooks gc --make-room' and refuse only when nothing safe is left. Both record the calling agent session
-# as owner through 'agentihooks lease' when agentihooks is installed.
-#
-# Names come from code: with agentihooks installed, new and tmp take the name 'agentihooks name' builds for the
-# calling session when none is given, and refuse a given name it did not build. Without agentihooks or outside an
-# agent session, the given name stands.
+# Below WT_MIN_FREE_GB (50) free or at WT_MAX_PER_REPO (60) worktrees, new and tmp first run 'agentihooks gc --make-room'.
+# With agentihooks installed they record the session as owner and refuse a name 'agentihooks name' did not build.
 set -euo pipefail
 
 die() { echo "wt: $*" >&2; exit 1; }
@@ -379,7 +370,7 @@ case "${cmd}" in
     ;;
 
   -h|--help|help)
-    sed -n '2,20p' "${BASH_SOURCE[0]}"
+    sed -n '2,16p' "${BASH_SOURCE[0]}"
     ;;
 
   *)
