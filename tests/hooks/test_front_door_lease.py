@@ -263,3 +263,17 @@ def test_the_gate_entry_judges_the_same_call(rig: SimpleNamespace, capsys: pytes
 @pytest.mark.feature("front-door-lease")
 def test_the_seats_of_the_pair_are_the_lanes_of_the_front_door() -> None:
     assert (MASTER, SLAVE) == front_lease.PAIR
+
+
+@pytest.mark.feature("front-door-lease")
+def test_the_live_check_plays_the_lease_and_fails_once_it_never_ends(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.feature_checks import front_door_lease
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["front-door-lease"] is front_door_lease.stops_and_returns
+    assert front_door_lease.main() == 0
+    monkeypatch.setattr(lease_file, "holds", lambda lease: True)
+    assert front_door_lease.main() == 1
+    assert "FAIL" in capsys.readouterr().out
