@@ -19,6 +19,9 @@
     "tests/test_week_only_handoff.py::test_a_spent_five_hour_window_neither_warns_nor_excludes_an_account",
     "tests/test_week_only_handoff.py::test_the_week_warning_still_fires_at_its_line",
     "tests/test_week_only_handoff.py::test_the_handoff_thresholds_carry_no_five_hour_setting",
-    "tests/test_week_only_handoff.py::test_a_claude_swarm_agent_hears_of_the_week_only"
+    "tests/test_week_only_handoff.py::test_a_claude_swarm_agent_hears_of_the_week_only",
+    "tests/test_week_only_handoff.py::test_the_registered_check_passes_on_the_installed_rule",
+    "tests/test_week_only_handoff.py::test_the_check_fails_once_the_five_hours_count_again",
+    "tests/test_week_only_handoff.py::test_the_check_fails_once_a_spent_week_no_longer_hands_off_or_warns"
   ]
 }

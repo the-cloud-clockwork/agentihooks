@@ -5,8 +5,9 @@ from dataclasses import asdict
 import pytest
 
 from hooks.context import quota_policy as qp
+from scripts.feature_checks import week_only_handoff
 from scripts.inbox.store import InboxStore
-from scripts.swarm import capacity, quota_handoff, quota_notice
+from scripts.swarm import capacity, fresh_proof, quota_handoff, quota_notice
 from scripts.swarm.store import AgentRecord, RedisStore
 
 
@@ -102,3 +103,38 @@ def test_a_claude_swarm_agent_hears_of_the_week_only(
     assert quota_handoff.warn("sw", store, {}) == warned
     assert quota_notice.apply("sw", store, decision) == sent
     assert len(InboxStore(store.redis).pending_items("agent")) == len(warned) + len(sent)
+
+
+@pytest.mark.feature("week-only-quota-handoff")
+def test_the_registered_check_passes_on_the_installed_rule() -> None:
+    assert fresh_proof.CHECKS["week-only-quota-handoff"] is week_only_handoff.quiet
+    assert week_only_handoff.quiet() is True
+
+
+@pytest.mark.feature("week-only-quota-handoff")
+def test_the_check_fails_once_the_five_hours_count_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    def always(*args: object, **kwargs: object) -> qp.Decision:
+        return qp.Decision("handoff", "five", "probe", 50.0, None, qp.Candidate("other", 99.0, 10.0, 0, 0.0), ())
+
+    def five_left(self: qp.Candidate) -> float:
+        return 100.0 - (self.five_used or 0.0)
+
+    def spent(account: capacity.Account, thresholds: quota_handoff.Thresholds) -> list[str]:
+        return ["week"] if min(account.five_left or 0.0, account.week_left or 0.0) < 10 else []
+
+    for owner, name, value in (
+        (qp, "evaluate", always),
+        (qp.Candidate, "routing_left", property(five_left)),
+        (quota_handoff, "windows", spent),
+    ):
+        with monkeypatch.context() as patched:
+            patched.setattr(owner, name, value)
+            assert week_only_handoff.quiet() is False
+
+
+@pytest.mark.feature("week-only-quota-handoff")
+def test_the_check_fails_once_a_spent_week_no_longer_hands_off_or_warns(monkeypatch: pytest.MonkeyPatch) -> None:
+    for owner, name in ((qp, "evaluate"), (quota_handoff, "windows")):
+        with monkeypatch.context() as patched:
+            patched.setattr(owner, name, lambda *args: [] if name == "windows" else None)
+            assert week_only_handoff.quiet() is False
