@@ -70,7 +70,7 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
   claim ITEM                          take ownership of an item's operator events
   task add ID TITLE --lane eng|ci|slave [--phase P] [--description D] [--depends-on IDS] [--territory AREAS] [--gain N] [--profile NAME]
            [--kind K] [--must M --check C --judge J] [--push] [--scaffold] [--artifact] [--workstation] [--rank R]
-           [--difficulty D]
+           [--difficulty D] [--swarm-lane 1|2|3]
                                       add a swarm task; IDS and AREAS are comma separated; K is code (default), ci,
                                       ops, troubleshoot, tune or research; M, C, J form its proof contract;
                                       --push marks a proof that needs a pushed branch and a CI run, so the task
@@ -86,7 +86,8 @@ Usage: ledger.py --slug SLUG --as NAME <command> [args]
                                       critical path; only the master, a planner or the operator sets it;
                                       D is the task size, S, M or L, recorded as the operator's choice
   task set ID FIELD=VALUE...          set state, claimed_by, issue_url, pr_url, depends_on, territory, kind, rank,
-                                      difficulty (S, M or L), artifact (yes or no) or plan_slice of a task;
+                                      difficulty (S, M or L), artifact (yes or no), swarm_lane (1, 2 or 3)
+                                      or plan_slice of a task;
                                       lane=slave holds it for a slave seat: no worker claims it, lane=eng frees it;
                                       phase moves it to another phase, from the master or a planner;
                                       a move naming no slice drops it, into a phase with a plan as a follow up;
@@ -125,6 +126,7 @@ import ledger_workspace  # noqa: E402
 from scripts.gates.base import Who
 from scripts.swarm_ledger import (
     ledger_plans,
+    ledger_swarm_lane,
     ledger_task_duplicates,
     ports,
     storage,
@@ -182,6 +184,7 @@ ADD_ONLY_FLAGS: tuple[tuple[str, object, str], ...] = (
     ("workstation", False, "use workstation=yes"),
     ("profile", None, "use profile=NAME"),
     ("requires_harness", None, "use requires_harness=claude or requires_harness=codex"),
+    ("swarm_lane", None, "use swarm_lane=1, 2 or 3"),
 )
 
 
@@ -992,6 +995,7 @@ def _task_add_fields(args: argparse.Namespace) -> dict[str, Any]:
         ("not_duplicate", args.not_duplicate),
         ("plan_slice", args.plan_slice),
         ("covers_job", args.covers_job),
+        ("swarm_lane", args.swarm_lane),
         ("change", args.change),
         ("repairs", args.repairs),
         ("fresh_check", args.fresh_check),
@@ -1027,6 +1031,7 @@ def _task_set_fields(values: list[str]) -> dict[str, Any]:
         if fields[key] not in ("yes", "no"):
             sys.exit(f"task set takes {key}=yes or {key}=no")
         fields[key] = fields[key] == "yes"
+    fields = ledger_swarm_lane.from_text(fields)
     if "difficulty_confidence" in fields:
         try:
             fields["difficulty_confidence"] = float(fields["difficulty_confidence"])
@@ -1195,6 +1200,7 @@ def build_parser() -> argparse.ArgumentParser:
     phase.add_argument(
         "--not-duplicate", default="", help="why the phase differs from the one it resembles; skips the duplicate check"
     )
+    phase.add_argument("--swarm-lane", type=int, choices=ledger_swarm_lane.LANES, help="phase add: its swarm lane")
     phase.add_argument("--quote", help="phase add: the operator's words, filing the phase as his order")
     order = sub.add_parser("order", help="mark phases/<id> or tasks/<id> as the operator's order")
     order.add_argument("item")
@@ -1318,6 +1324,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--repositories", help="comma separated absolute local repository paths; defaults to the swarm repository"
     )
     task.add_argument("--rank", help="queue rank: urgent, high, normal (default) or low; next means urgent")
+    task.add_argument("--swarm-lane", type=int, choices=ledger_swarm_lane.LANES, help="task add: its swarm lane")
     task.add_argument(
         "--plan-slice", default="", help="task slice anchor; computes its plan lines; none uses the task description"
     )
