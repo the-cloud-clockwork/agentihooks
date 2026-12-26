@@ -296,6 +296,23 @@ def test_a_decision_is_on_under_the_seat_number_and_off_on_a_token_route(seat, n
     assert remote_control.decision("master", "codex", "interactive", "rig", True, seat) == {}
 
 
+@pytest.mark.feature("every-master-remote-control")
+@pytest.mark.parametrize("own", [True, False])
+def test_the_registered_check_passes_and_fails_once_a_numbered_master_loses_its_title(
+    monkeypatch: pytest.MonkeyPatch, own: bool
+) -> None:
+    from scripts.feature_checks import master_remote_control
+    from scripts.swarm import fresh_proof
+    from scripts.swarm_v2 import masters
+
+    assert fresh_proof.CHECKS["master-remote-control-seats"] is master_remote_control.numbered
+    if own:
+        assert master_remote_control.numbered() is True
+    else:
+        monkeypatch.setattr(masters, "title", lambda slug, _: f"master 1 · {slug}")
+    assert master_remote_control.probe() is own
+
+
 @pytest.mark.parametrize("kind", ["interactive", "api", "subscription"])
 def test_the_login_off_always_reports_flag(kind):
     assert remote_control.off_reason(kind, False) == "flag"
