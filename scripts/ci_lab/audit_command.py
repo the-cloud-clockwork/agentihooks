@@ -22,6 +22,7 @@ from scripts.ci_lab.objects import Objects
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.worker_image import WorkerImage
+from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S
 from scripts.github_app import GitHubAppAuth
 from scripts.swarm.ledger_client import LedgerClient
 
@@ -83,6 +84,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
         auth=auth,
     )
     expander.measured = lambda slug: times
+    expander.mirror(source.repo).fetch(source.head, timeout=START_FETCH_TIMEOUT_S)
     request = GradeRequest(source.repo, source.head, source.base, Priority.PROMOTION, "ci-lab-audit", True)
     plan = expander.expand(request)
     tests = {(unit.kind, unit.key): unit for group in plan.gates.values() for unit in group if unit.kind == "test"}
