@@ -19,8 +19,11 @@ def kept() -> bool:
 
     meta: dict[str, Any] = {"rev": 0, "stamps": {}, "events": []}
     ledger = SimpleNamespace(metadata=_nothing, time_left=client(meta).time_left)
-    config = SimpleNamespace(template=priming.TEMPLATE)
-    store = SimpleNamespace(redis=SimpleNamespace(get=_nothing), key="{}:{}".format, config=lambda slug: config)
+
+    def config(slug: str) -> SimpleNamespace:
+        return SimpleNamespace(template=priming.TEMPLATE)
+
+    store = SimpleNamespace(redis=SimpleNamespace(get=_nothing), key="{}:{}".format, config=config)
 
     def full(watched: list[str]) -> None:
         time_left.refresh(SLUG, store, ledger, None, {freeze.WATCHED: watched})
