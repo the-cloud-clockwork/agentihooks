@@ -116,6 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     cleared = load_clearances(Path.cwd()) if any(report.get("units") for report in reports) else {}
     merged: dict[str, Any] = merge_reports(reports, cleared)
     merged["failed"] = merged["failed"] or bool(missing) or bool(short)
+    if missing:
+        merged["missing_shards"] = missing
     whole = whole_files(reports, bool(missing))
     named = {entry["path"] for entry in merged["not_mutated"]}
     lost = unreported(Path.cwd(), reports, whole, missing, short)

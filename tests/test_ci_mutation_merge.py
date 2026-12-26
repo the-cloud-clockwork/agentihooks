@@ -170,7 +170,8 @@ def test_main_fails_and_names_the_missing_shard_when_a_report_is_absent(tmp_path
     _write(shards, 1, {"files": [_file("scripts/a.py", {"killed": 1})], "not_mutated": [], "failed": False})
     out = tmp_path / "gate"
     assert merge.main([str(shards), "--shards", "3", "--output", str(out)]) == 1
-    assert json.loads((out / "report.json").read_text())["failed"] is True
+    merged = json.loads((out / "report.json").read_text())
+    assert (merged["failed"], merged["missing_shards"]) == (True, ["0", "2"])
     assert "missing mutation shard reports: 0, 2" in capsys.readouterr().out
 
 
