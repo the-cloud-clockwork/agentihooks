@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from scripts.ci_lab import caches, contract
 from scripts.ci_lab.capacity import Load, document, predicted_wait, slots_wanted
 from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab.pass_times import step
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -227,6 +228,7 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.UNITS_OVERDUE, load.overdue)
 
 
+@step("observe unit")
 def observe_unit(
     registry: Registry, priority: str, kind: str, slots: int, report: Mapping[str, Any], job: str = ""
 ) -> None:

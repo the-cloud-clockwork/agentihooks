@@ -1875,6 +1875,7 @@ class Scheduler:
             unit_reports.keep(self.objects, state, slot, job, uploaded)
             rerun_rows.ended(self.objects, job)
 
+    @pass_times.step("rerun")
     def _rerun(self, job: Job) -> bool:
         """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
         first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they

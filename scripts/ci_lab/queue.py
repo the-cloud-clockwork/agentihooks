@@ -12,6 +12,7 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.outcomes import LOST
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
 from scripts.ci_lab.units import Unit
 
@@ -397,6 +398,7 @@ class Queue:
         """The records of every leased job, which a claim adds up."""
         return [_job(job) for job in self.leased()]
 
+    @step("tally")
     def tally(self, job: Job) -> bool:
         """Mark the job's finished attempt counted; True only for the first caller of that attempt. It never waits for
         the queue's turn: it changes only the job's own record, and runs again when another write changed that first."""

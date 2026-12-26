@@ -13,6 +13,7 @@ from scripts import dep_manifest
 from scripts.ci_lab import expand_tests
 from scripts.ci_lab.objects import Objects, failed_path
 from scripts.ci_lab.outcomes import FAILED
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue import Job, Queue
 
 __all__ = ["dropped", "ended", "kept", "rerun", "rows"]
@@ -43,6 +44,7 @@ def kept(objects: Objects, job: Job) -> list[dict[str, Any]]:
     return [{**row, "attempts": runs, "outcome": "flaky", "run": job.unit.key, "run_attempt": runs} for row in found]
 
 
+@step("rerun ended")
 def ended(objects: Objects, job: Job) -> None:
     """Remove the flake rows a job that ran again kept, once it ends with a result."""
     if job.attempts:

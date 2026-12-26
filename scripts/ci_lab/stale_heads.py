@@ -18,6 +18,7 @@ import requests
 
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
 from scripts.ci_lab.outcomes import UNSERVED
+from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.queue import Job, Queue
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.webhooks import PLANT_PREFIX
@@ -113,6 +114,7 @@ def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, t
     }
 
 
+@step("unserved")
 def retire_unserved(queue: Queue, reachable: Callable[[str, str], bool], job: Job, repo: str, head: str) -> None:
     """Retire a finished unserved job only when no ref GitHub serves reaches its head, so a head nobody wants is never
     leased again; on a head still wanted, or when the refs cannot be read, the job fails its gate closed and stays
