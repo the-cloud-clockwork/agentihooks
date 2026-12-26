@@ -14,7 +14,6 @@ import time
 import warnings
 from pathlib import Path
 
-import nats as nats_py
 import pytest
 from nats.aio.client import Client
 from nats.js.api import DiscardPolicy, StreamConfig
