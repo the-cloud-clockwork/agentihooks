@@ -755,6 +755,28 @@ def test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_lef
 
 
 @pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+@pytest.mark.parametrize(("left", "asks"), [(1, False), (2, True)])
+def test_the_plan_runs_the_last_tests_under_one_percent_and_follows_no_name_for_them(left: int, asks: bool) -> None:
+    tests: dict[str, Any] = {
+        f"tests/test_a.py::test_{n}": {"units": [0] if n >= left else [], "files": [], "escapes": False}
+        for n in range(200)
+    }
+    manifest: dict[str, Any] = {"commit": "c" * 40, "units": ["hooks/sample.py::double"], "tests": tests}
+    changed: list[tuple[str, str | None, str | None]] = [
+        ("hooks/sample.py", SOURCE, SOURCE.replace("value * 2", "value * 3"))
+    ]
+    asked: list[bool] = []
+
+    def readers() -> set[str]:
+        asked.append(True)
+        return {"tests/test_a.py::test_0"}
+
+    chosen = dep_manifest.plan(manifest, changed, "41", readers)
+    assert asked == [True] * asks
+    assert (chosen["invalidated"], chosen["tests"]) == ((199, ["tests/test_a.py::test_1"]) if asks else (200, []))
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
 def test_a_changed_file_the_record_holds_no_unit_of_is_not_compared(monkeypatch: pytest.MonkeyPatch) -> None:
     compared: list[str | None] = []
 
