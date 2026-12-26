@@ -60,10 +60,45 @@ def test_a_sandboxed_planner_validates_its_recorded_outer_launch(
     assert binding.validate(canary)["pid"] == launched["pid"]
 
 
+@pytest.mark.parametrize("loaded", ["anton,brain", "engineer", None])
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_a_planner_whose_shell_loaded_another_profile_name_validates_its_recorded_launch(
+    mounted: tuple[Path, Path, dict[str, Any]], monkeypatch: pytest.MonkeyPatch, loaded: str | None
+) -> None:
+    home, report, _ = mounted
+    if loaded is None:
+        monkeypatch.delenv("AGENTIHOOKS_PROFILE")
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_PROFILE", loaded)
+    result = binding.validate(binding.inspect(home, "planner", "codex")["canary"])
+    assert (result["state"], result["profile"]) == ("validated", "planner")
+    assert binding.confirm(report, "planner", "codex", "account-one") == result
+
+
+@pytest.mark.feature("codex-planner-sandbox-canary")
+def test_the_planner_shell_check_fails_once_the_shell_decides_the_role_or_any_thread_passes() -> None:
+    from unittest.mock import patch
+
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["planner-canary-shell"]
+    sandboxed = binding._sandbox_process
+
+    def by_shell() -> tuple[int, str, dict[str, str], str]:
+        if binding.os.environ.get("AGENTIHOOKS_PROFILE") != "planner":
+            raise ValueError("profile canary has no supported live harness ancestor")
+        return sandboxed()
+
+    assert check()
+    with patch.object(binding, "_sandbox_process", by_shell):
+        assert not check()
+    with patch.object(binding, "_children", return_value={"thread-other"}):
+        assert not check()
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
-        ("AGENTIHOOKS_PROFILE", "engineer"),
         ("CODEX_HOME", "/other/home"),
         ("CODEX_THREAD_ID", "thread-other"),
     ],

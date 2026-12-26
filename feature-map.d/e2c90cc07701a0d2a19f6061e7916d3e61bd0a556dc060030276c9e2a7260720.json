@@ -2,10 +2,12 @@
   "id": "codex-planner-sandbox-canary",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-planner-canary",
-  "behaviour": "A read only sandboxed Codex planner and each recorded sub agent thread whose parent is the planner thread validate their mounted profile against the supervisor recorded outer launch, any other thread or missing or foreign execution evidence is rejected, and the planner keeps its existing filesystem grants.",
+  "behaviour": "A read only sandboxed Codex planner and each recorded sub agent thread whose parent is the planner thread validate their mounted profile against the supervisor recorded outer launch, whatever profile name their shell loaded from the machine's env files, any other thread or missing or foreign execution evidence is rejected, and the planner keeps its existing filesystem grants.",
   "seam": "binding.validate, binding.bind_child, binding.record, the Codex supervisor thread binding and sub agent watch, and planner launch permissions",
   "tests": [
     "tests/profiles/test_codex_planner_canary.py::test_a_sandboxed_planner_validates_its_recorded_outer_launch",
+    "tests/profiles/test_codex_planner_canary.py::test_a_planner_whose_shell_loaded_another_profile_name_validates_its_recorded_launch",
+    "tests/profiles/test_codex_planner_canary.py::test_the_planner_shell_check_fails_once_the_shell_decides_the_role_or_any_thread_passes",
     "tests/profiles/test_codex_planner_canary.py::test_a_sandboxed_canary_refuses_another_execution",
     "tests/profiles/test_codex_planner_canary.py::test_a_sandboxed_canary_requires_the_complete_launch_record",
     "tests/profiles/test_codex_planner_canary.py::test_planner_permissions_keep_the_repository_read_only",
