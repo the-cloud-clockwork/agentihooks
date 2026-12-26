@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from scripts import agent_choice
@@ -63,6 +64,8 @@ STARTING = (
     "raise the count with set masters=N, or run master up --replace to retire it first"
 )
 
+ONLY_TYPED = "only the operator's own master up --replace, typed in a terminal, ends the stand in"
+TERMINAL = Path("/dev/tty")
 KEPT = "the start of master {name} failed while its session may be running, so its record stays starting: {error}"
 
 
@@ -337,7 +340,7 @@ def _start_fresh(
             raise SwarmError(STARTING.format(name=leads[0].name, state=leads[0].state, count=count))
         _on_master_hive(store, slug, at, False)
         return _beside(store, slug, runtime, at, live)
-    _on_master_hive(store, slug, at, True)
+    ends_stand_in = _on_master_hive(store, slug, at, True, replace_live and not forced)
     operator_grace.refuse(store, slug, front, live, at)
     take_master.retired(store, slug, runtime, front + [a for a in starting if a.name not in live])
     seat = seat_address(slug, MASTER)
@@ -345,6 +348,10 @@ def _start_fresh(
         raise SwarmError(OCCUPIED.format(seat=seat, name=occupant))
     for name in master_move.supersede(store, slug, live, at):
         print(f"took the front door seat from silent master {name}", file=sys.stderr)
+    if ends_stand_in:
+        from scripts.swarm_v2 import stand_in
+
+        stand_in.end(store.redis, slug, at)
     return _new(store, slug, runtime, at, forced)
 
 
@@ -353,17 +360,42 @@ def _seat_occupant(store: Any, seat: str) -> str:
     return store.seats.occupant(seat).occupant
 
 
-def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool) -> None:
-    """Refuse to start a master on this host unless the swarm's master hive list gives it to that master's seat."""
-    listed = store.config(slug).master_hives
-    if not listed:
-        return
+def _on_master_hive(store: RedisStore, slug: str, at: int, front: bool, replaces: bool = False) -> bool:
+    """Refuse to start a master on this host unless the swarm's master hive list gives it to that master's seat and,
+    for the front door, no stand in holds it. Whether the start must end the stand in first: only a replace order the
+    operator typed passes one, and only where this host may take the seat without it."""
     from scripts.hive import placement
     from scripts.hive.launch import loaded_hives
     from scripts.swarm.commands import hive_id
+    from scripts.swarm_v2 import stand_in
 
-    if refused := placement.master_home_refusal(loaded_hives(store), listed, hive_id(), at, front):
+    listed = store.config(slug).master_hives
+    home = stand_in.front_home(store.redis, slug) if front else None
+    if not (listed or home):
+        return False
+    hives, host = loaded_hives(store), hive_id()
+    refused = placement.master_home_refusal(hives, listed, host, at, front, home)
+    ends = bool(home and refused)
+    if ends:
+        if not (replaces and _typed(store)):
+            raise SwarmError(f"{refused}; {ONLY_TYPED}")
+        refused = placement.master_home_refusal(hives, listed, host, at, front)
+    if refused:
         raise SwarmError(refused)
+    return ends
+
+
+def _typed(store: RedisStore) -> bool:
+    """Whether the operator typed this command at a terminal. The forced runner of critical mode runs master up
+    --replace under no agent name either, but in a session of its own, which has no terminal."""
+    from scripts.gates.base import Who
+    from scripts.swarm import clearance
+
+    try:
+        with TERMINAL.open():
+            return clearance.is_operator(store, Who.from_env())
+    except OSError:
+        return False
 
 
 def _front_taken(store: RedisStore, slug: str, last: str, live: set[str], at: int) -> str:

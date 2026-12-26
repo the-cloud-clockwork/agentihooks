@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from scripts.hive import placement
 from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import is_seat, seat_address
@@ -93,6 +94,41 @@ def _seat(slug: str, record: StandIn) -> str:
 def acts(redis: Any, slug: str, seat: str) -> bool:
     """Whether the seat does the front door's duties now. A master with no seat counts as the front door."""
     return (seat or seat_address(slug, MASTER)) == acting_seat(redis, slug)
+
+
+def front_home(redis: Any, slug: str) -> placement.Home | None:
+    """What placement needs to hold the front door on its home hive while a stand in acts, None while none does."""
+    record = current(redis, slug)
+    return placement.Home(record.home, record.seat) if record.state else None
+
+
+def refusal(store: RedisStore, slug: str, now_ms: int, host: str = "") -> str:
+    """Why no front door may start now, or on ``host`` when one is named: a stand in acts and the home hive is silent
+    or another host. Empty when it may."""
+    home = front_home(store.redis, slug)
+    if home is None:
+        return ""
+    from scripts.hive import registry
+
+    record = registry.show(store.redis, home.hive)
+    return placement.master_home_refusal([record] if record else [], [], host or home.hive, now_ms, True, home)
+
+
+def seated(store: RedisStore, slug: str, live: set[str], doc: dict[str, Any]) -> str:
+    """The live master that sits in the acting seat of an open record, empty when there is none."""
+    from scripts.swarm import master_start
+
+    record = current(store.redis, slug)
+    if not record.state:
+        return ""
+    sitting = (a for a in store.agents(slug) if a.lane == MASTER and a.seat == record.seat)
+    return next((agent.name for agent in sitting if master_start.seated(agent, live, doc)), "")
+
+
+def end(redis: Any, slug: str, now_ms: int) -> None:
+    """Close the record at whatever epoch it holds, for the operator's own replace order."""
+    while (record := current(redis, slug)).state and not close_record(redis, slug, record.epoch, now_ms):
+        continue
 
 
 def _write(redis: Any, slug: str, epoch: int, states: tuple[str, ...], change: Callable[[StandIn], StandIn]) -> bool:

@@ -753,12 +753,14 @@ def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record
 
 def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:
     """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows; a
-    seat asked to retire is left empty and spends no respawn."""
+    seat asked to retire, or a front door a stand in holds, is left empty and spends no respawn."""
     from scripts.swarm.health import night_watch
 
     address = seat_address(slug, master_bare)
     if address in _retiring(store, slug):
         return [REVIVE_RETIRING.format(master=address)]
+    if master_bare == MASTER and (refused := stand_in.refusal(store, slug, now_ms)):
+        return [refused]
     if wait := night_watch.take_respawn(store, slug, master_bare, now_ms):
         return [REVIVE_WAITS.format(master=address, at=clock(wait))]
     actions = respawn() or [REVIVE_EMPTY.format(master=address)]

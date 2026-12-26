@@ -164,6 +164,14 @@ def continuity_text(slug: str, agent: AgentRecord, transfer: dict[str, Any]) -> 
     return f"{prompt.SEAT_BRIEF}\n{text}" if agent.seat else text
 
 
+def front_hold(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> str:
+    """Why this host may not reopen ``agent`` while a stand in acts; only the front door is held."""
+    from scripts.swarm.commands import hive_id
+    from scripts.swarm_v2 import masters, stand_in
+
+    return stand_in.refusal(store, slug, now_ms, hive_id()) if masters.is_lead(slug, agent) else ""
+
+
 def _attempt(
     store: RedisStore, slug: str, agent: AgentRecord, worktree: str, context: "RestoreContext", transfer: dict
 ) -> "Outcome":
@@ -180,6 +188,7 @@ def _attempt(
     from scripts.swarm import slave_login
 
     why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
+    why = why or front_hold(store, slug, agent, context.at)
     if not why:
         try:
             placed = context.runtime.resume(

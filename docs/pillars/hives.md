@@ -4206,6 +4206,22 @@ default in the code, not a swarm setting, because a setting lives in the store. 
 blocked. Once the gate refuses, one line beside his text tells the master that it does not act now. The next beat lifts
 all of it with no step by anyone.
 
+#### While another master stands in
+
+`agentihooks swarm SLUG acting` names the seat that acts as front door. While a stand in record is open, a front door
+master starts only on the home hive the record names, and only while that hive beats. The home hive then replaces the
+master hive list for the front door, and the other master seats keep the list. While the home hive is silent:
+
+- The tick, the night watch, critical mode, the master fallback, the tick watch repair, `master revive`, a restore and
+  a forced start launch no front door and raise no alert for its seat while the stand in is live. Each says why in one
+  line.
+- `master up` and `take-master` are refused on every host.
+- `master up --replace` ends the stand in and starts a front door where it runs, when the operator types it in a
+  terminal and the master hive list allows that host. The forced runner of critical mode uses the same command and is
+  refused.
+
+Nothing opens a stand in record yet.
+
 #### Master move code preload
 
 The `master move fail over` step runs in the tick's `observe` group with a waiting budget floor of two seconds
