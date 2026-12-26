@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-test-swarm-own-database",
   "behaviour": "A swarm stack whose own .env names a database writes its ledger there, whatever AGENTIHOOKS_SWARM_DATABASE_URL the session that starts, adopts or reloads it holds, an empty one included. A stack that names none uses the session's address, keeps a marked copy of it and follows it when it changes; an address written into the stack's .env afterwards is its own again. No address is printed. A fresh session check, stack-own-database, asks the same of made up stacks.",
-  "seam": "scripts.swarm.stack_init.init and compose over scripts.swarm.stack_env.settings, with the address docker compose config renders and a ledger written to two throwaway Postgres databases",
+  "seam": "scripts.swarm.stack_init.init and compose over scripts.swarm.stack_env.settings, and the agentihooks swarm init command with the address docker compose config renders and a ledger written to two throwaway Postgres databases",
   "tests": [
     "tests/swarm/test_stack_own_database.py::test_the_database_a_stack_brings_wins_over_the_session",
     "tests/swarm/test_stack_own_database.py::test_a_stack_that_brings_none_follows_the_session_when_its_database_changes",
