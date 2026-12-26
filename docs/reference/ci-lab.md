@@ -2693,8 +2693,8 @@ A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that name
 the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. The line ends with the seconds that stand in no
-step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the retirement on the
-first pass, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
+step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the look at the
+old grades that ends each pass until it is through, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
@@ -3112,34 +3112,37 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   trust list and the shadow recorder stay those of the repository `CI_LAB_REPOSITORY` names.
 - A push that named no branch gets no promotion grade. Intake holds no head of the promotion class
   that has no grade ref and whose lane is its own head, and prints `ignored <head>: a push that
-  named no branch asks for no grade`. On its first pass a scheduler retires what is stored that
-  way: `Scheduler._retire_pushes` drops every such waiting head, forgets every such live grade and
-  drops the pending units of that head unless another live grade grades it. It reads each promotion
-  grade document once, one at a time: of a grade it retires it keeps only the head, and of a grade
-  it keeps it holds the summary at the revision stored before the read, so the same pass reads that
-  grade again only when another writer stored it in between. The open check runs of each grade it
+  named no branch asks for no grade`. A restarted scheduler retires what is stored that way:
+  `scripts.ci_lab.old_grades.Sweep` drops every such waiting head at the end of the first pass,
+  forgets every such live grade and drops the pending units of that head unless another live grade
+  grades it. It reads the lane from the summary the pass already took of each live grade, so it
+  reads no document of a grade it keeps. The open check runs of each grade it
   forgets end as `cancelled`. One
   line counts them, `retired the promotion grades of pushes that named no branch: <n> waiting heads
   dropped, <n> live grades retired, <n> pending units dropped`, and a pass that finds none prints
   no line.
-- On its first pass a scheduler retires the stale grades a restart finds live. For each repository
-  with a live pull request grade that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
+- A restarted scheduler retires the stale grades it finds live, after it read its new heads. The
+  same `Sweep` runs at the end of each pass over the grades that were live before the first one:
+  eight a pass, or a tenth of them when that is more, the grades of one head together, so it looks
+  at each once and is through within ten passes. A grade started later is not looked at. For each repository
+  with a pull request grade in the part that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
   reads the open pull request heads and the heads of the plant branches through the lab App: two
   paged listings, 100 open pull requests a page, each followed through its `next` links and
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
   two pages moves a later one out of a single reading. After them it reads the head of every branch
   once, from one `git ls-remote` of the branches: git answers them all at one time, and the
-  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. `Scheduler._retire_heads` then forgets
+  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. The part then forgets
   every such grade whose head the settled reading does not name, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
-  repository one line counting the heads listed, its live pull request grades, the grades retired
-  and the pending units dropped. When GitHub refuses a page, a listing is longer than 50 pages,
+  repository one line counting the heads listed, the pull request grades looked at, the grades
+  retired and the pending units dropped. Each part lists its repositories again, so a head wanted again
+  before its part keeps its grade. When GitHub refuses a page, a listing is longer than 50 pages,
   a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a
-  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the pass
-  retires nothing of that repository and prints `cannot list the wanted heads of <repo>`; later
-  passes do not list again. A head pushed with a signed notice and no pull request keeps its grade
+  row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the part
+  retires nothing of that repository and prints `cannot list the wanted heads of <repo>`, and its
+  grades are not looked at again. A head pushed with a signed notice and no pull request keeps its grade
   through a restart while a branch still names it.
 
 Known limits: a rerequested check run and a signed notice name no lane, so such a head still has

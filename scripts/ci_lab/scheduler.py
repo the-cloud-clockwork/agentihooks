@@ -66,6 +66,7 @@ from scripts.ci_lab import (
     merges,
     metrics,
     mutation_build,
+    old_grades,
     open_pulls,
     pass_times,
     reach,
@@ -739,7 +740,8 @@ def _moved(state: State) -> list[tuple[str, str, str | None]]:
 class _Quiet:
     """What can move a live grade without its document, taken at the revision it was read or stored at: its tier and
     repository, whether a slot waits for the budget, the jobs of its open slots not yet started and started, whether a
-    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final."""
+    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final; and
+    whether a push that named no branch asked for it."""
 
     revision: int
     tier: int
@@ -753,6 +755,7 @@ class _Quiet:
     final: bool
     required: tuple[str, ...]
     scope: str
+    branchless: bool
 
 
 def _quiet(state: State, revision: int) -> _Quiet:
@@ -772,6 +775,7 @@ def _quiet(state: State, revision: int) -> _Quiet:
         final=all(slot.outcome for slot in slots),
         required=tuple(state.required),
         scope=_scope(state),
+        branchless=stale_heads.branchless(state.tier, state.lane, state.head, state.ref),
     )
 
 
@@ -848,8 +852,6 @@ class Unmerged(ValueError):
 class Scheduler:
     """The lab's grading over its store state, verdict store, object store and ports."""
 
-    _swept = False
-
     def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
@@ -871,18 +873,28 @@ class Scheduler:
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
         self.counting: Beside | None = None
+        self._old = old_grades.Sweep(
+            old_grades.Ports(
+                self,
+                self._origins,
+                lambda: {run for run, quiet in self._quiets.items() if quiet.branchless},
+                self._drop_pending,
+                self._forget,
+            )
+        )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
-        push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
-        of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
-        budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
-        grades holding it."""
+        """Run one pass: retire the merge group grades whose merge group was ejected, intake, end the pending mutation
+        units of a dev grade a newer push waits behind, and every pending unit once it is old, release quiet lanes, reap
+        expired leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries,
+        enqueue the held units the budget admits, then advance every live grade, counting each finished job in the most
+        urgent tier of the live grades holding it, and last look at the next old grades until each was looked at
+        once."""
+        self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
-        swept = self._sweep() + merged_retirement.replay(retirement)
+        replayed = merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
             *self._intake(now_ms),
@@ -902,7 +914,7 @@ class Scheduler:
             live = sorted(self.client.smembers(LIVE))
         for run in live:
             actions.extend(self._advance(run, tiers, places, now_ms))
-        return swept + actions
+        return [*replayed, *actions, *self._old.part()]
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -1497,78 +1509,6 @@ class Scheduler:
             self.queue.demote(head)
             self._reached.add((repo, head))
         return True
-
-    @pass_times.step("sweep")
-    def _sweep(self) -> list[str]:
-        """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
-        stale pull request grades when the scheduler holds a listing of the heads still wanted; the listing port is
-        read on that pass, so a scheduler built with no ports builds."""
-        swept, self._swept = self._swept, True
-        if swept:
-            return []
-        wanted = self.ports.wanted
-        return [*self._retire_pushes(), *([] if wanted is None else self._retire_heads(wanted))]
-
-    def _retire_heads(self, wanted: Callable[[str], frozenset[str]]) -> list[str]:
-        """Close every live pull request grade with no grade ref whose head is neither an open pull request head nor
-        a branch head, listing the wanted heads of each such repository once and never asking about one head:
-        the run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
-        grades that head. Its open checks end as cancelled. A listing that fails retires nothing of that repository and is named in
-        the actions, and each listed repository gets one line counting the heads listed, its live pull request
-        grades, the grades retired and the pending units dropped."""
-        origins = self._origins()
-        actions: list[str] = []
-        heads: dict[str, frozenset[str]] = {}
-        for repo in stale_heads.repositories(origins):
-            try:
-                heads[repo] = wanted(repo)
-            except OSError as error:
-                actions.append(f"cannot list the wanted heads of {repo}: {error}")
-        gone = stale_heads.stale(origins, heads)
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        units: defaultdict[str, int] = defaultdict(int)
-        for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
-            reason = f"{head} is no branch head or open pull request head of {repo}"
-            refused = retired_checks.cancel(self, run, reason, gone)
-            self._forget(run)
-            units[repo] += len(dropped)
-            actions += [f"retired {run}: {reason}, dropped {len(dropped)} pending units", *refused]
-        return [*actions, *(stale_heads.listed(repo, len(heads[repo]), origins, gone, units[repo]) for repo in heads)]
-
-    def _retire_pushes(self) -> list[str]:
-        """Drop every waiting promotion head and close every live promotion grade a push that named no branch asked
-        for, which holds its own head as its lane and no grade ref: the run is forgotten and the pending jobs of its
-        head are dropped unless another live grade grades that head. Its open checks end as cancelled. Each promotion grade
-        document is read alone, once: of a grade it retires only the head is kept, and of a grade it keeps the summary
-        at the revision stored before the read. One line counts the waiting heads dropped, the grades retired and the
-        pending units dropped; a pass that finds none adds no line."""
-        held = {name: json.loads(raw) for name, raw in self.client.hgetall(WAITING).items()}
-        waiting = sorted(
-            name
-            for name, entry in held.items()
-            if stale_heads.branchless(
-                entry["request"]["tier"], entry["lane"], entry["request"]["head"], entry.get("ref", "")
-            )
-        )
-        if waiting:
-            self.client.hdel(WAITING, *waiting)
-        origins = self._origins()
-        revisions = self.client.hgetall(REVISIONS)
-        gone: dict[str, str] = {}
-        for run in sorted(origins):
-            grade = self.grade(run) if origins[run]["tier"] == Priority.PROMOTION else None
-            if grade is not None and stale_heads.branchless(grade.tier, grade.lane, grade.head, grade.ref):
-                gone[run] = grade.head
-            elif grade is not None:
-                self._quiets[run] = _quiet(grade, _revision(revisions, run))
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        dropped, refused = 0, list[str]()
-        for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
-            refused += retired_checks.cancel(self, run, "the push that asked for it named no branch", gone)
-            self._forget(run)
-        return [stale_heads.unbranched(len(waiting), len(gone), dropped), *refused] if waiting or gone else []
 
     @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:
