@@ -16,6 +16,7 @@ from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polli
 
 WORKFLOWS = Path(".github/workflows")
 GATE = "test.yml"
+GATE_ATTEMPT = 2
 MUTATION = "Mutation of "
 WATCHED = {GATE: "", "proofs.yml": MUTATION}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
@@ -148,8 +149,11 @@ def decide(run: dict[str, Any], jobs: list[dict[str, Any]]) -> tuple[str, str]:
     failed = [job["name"] for job in jobs if job.get("conclusion") in RED]
     if failed:
         return "cancel", f"failed on its own: {', '.join(failed)}"
-    if run["run_attempt"] != 1:
-        return "cancel", f"attempt {run['run_attempt']} lost its runner again"
+    attempt = run["run_attempt"]
+    if attempt == GATE_ATTEMPT and gate_on_dev(run):
+        return "rerun", f"attempt {attempt} of a gate lost its runner"
+    if attempt != 1:
+        return "cancel", f"attempt {attempt} lost its runner again"
     return "rerun", "first attempt lost its runner"
 
 
@@ -183,9 +187,13 @@ def titled(run: dict[str, Any], start: str) -> bool:
     return str(run.get("display_title") or "").startswith(start)
 
 
+def gate_on_dev(run: dict[str, Any]) -> bool:
+    return (run.get("event"), run.get("head_branch")) == ("workflow_dispatch", "dev") and not titled(run, MUTATION)
+
+
 def newer_gate(repo: str, run: dict[str, Any]) -> bool:
     """Whether the run is a gate on dev behind which a newer one is not finished, whose place a rerun would take."""
-    if (run.get("event"), run.get("head_branch")) != ("workflow_dispatch", "dev") or titled(run, MUTATION):
+    if not gate_on_dev(run):
         return False
     url = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?event=workflow_dispatch&branch=dev&per_page=100"
     gates = json.loads(_api(url))["workflow_runs"]

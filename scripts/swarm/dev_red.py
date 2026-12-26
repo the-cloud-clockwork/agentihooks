@@ -19,7 +19,10 @@ if TYPE_CHECKING:
     from scripts.swarm.ledger_client import LedgerClient
     from scripts.swarm.store import RedisStore, SwarmConfig
 
-ENDPOINT = f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=20"
+ENDPOINTS = tuple(
+    f"repos/{{owner}}/{{repo}}/actions/workflows/{WORKFLOW}/runs?branch=dev&event=workflow_dispatch&status={conclusion}&per_page=20"
+    for conclusion in sorted(FINISHED)
+)
 GRADED_JQ = (
     'head_sha: (((.display_title // "") | capture("^Tests of (?<head>[0-9a-f]{40}) since ") | .head) // .head_sha)'
 )
@@ -50,18 +53,21 @@ def key(slug: str) -> str:
     return ":".join((PREFIX, slug, "dev-red"))
 
 
-def latest(repo_dir: str, run: Callable = subprocess.run) -> dict | None:
-    output = github_reads.rest(
-        "swarm.dev_red",
-        ["api", ENDPOINT, "--jq", JQ],
-        run,
-        **github_reads.location(repo_dir),
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=60,
-    ).stdout
-    runs = [json.loads(line) for line in output.splitlines()]
+def latest(repo_dir: str, run: Callable[..., Any] = subprocess.run) -> dict[str, Any] | None:
+    """The newest finished gate, asked for by conclusion so that skipped and cancelled runs fill no page."""
+    runs: list[dict[str, Any]] = []
+    for endpoint in ENDPOINTS:
+        output = github_reads.rest(
+            "swarm.dev_red",
+            ["api", endpoint, "--jq", JQ],
+            run,
+            **github_reads.location(repo_dir),
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+        runs += [json.loads(line) for line in output.splitlines()]
     return max((r for r in runs if r["conclusion"] in FINISHED), key=lambda r: r["id"], default=None)
 
 

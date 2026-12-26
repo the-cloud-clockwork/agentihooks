@@ -100,14 +100,13 @@ CLOSE_BATCH = 50
 CLEARED = "A later dev gate run of Tests passed, so the swarm closed this promotion task."
 REPLACED = "Dev gate run {run_id} of Tests failed on a new cause, so the swarm raised a new promotion alert."
 HELD = "dev gate run {run_id} passed but its promote job did not succeed, so the promotion red stays open"
-NEWER_RUNS = (
-    f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=20"
-)
-NEWER_JQ = f".workflow_runs[] | {{id, {dev_red.GRADED_JQ}}} | @json"
+GATE_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
+NEWER_JQ = f".workflow_runs[] | {{id, conclusion, {dev_red.GRADED_JQ}}} | @json"
 CONTAINS = ("ahead", "identical")
 REPAIRED = "dev gate run {run_id} failed only on checks a newer dev gate run already passed"
-UNTAKEN_RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{dev_red.WORKFLOW}/runs?branch=dev&event=workflow_dispatch&per_page=100"
-UNTAKEN_RUNS_JQ = f".workflow_runs[] | {{id, status, conclusion, {dev_red.GRADED_JQ}, html_url, created_at}} | @json"
+UNTAKEN_RUNS_JQ = (
+    f".workflow_runs[] | {{id, status, conclusion, {dev_red.GRADED_JQ}, html_url, run_started_at}} | @json"
+)
 UNTAKEN_JOBS_JQ = ".jobs[] | {id, name, status, conclusion, runner_name, labels, created_at, completed_at} | @json"
 ACTIVE = ("queued", "in_progress", "pending", "requested", "waiting")
 WAITING = ("queued", "pending")
@@ -154,8 +153,8 @@ def listed_step(job: dict[str, Any], step: str) -> str:
 def repaired(repo_dir: str, last: dict, failed: list[str], run: Callable = subprocess.run) -> set[str]:
     passed: set[str] = set()
     with contextlib.suppress(*dev_red.READ_ERRORS):
-        for newer in _read(repo_dir, NEWER_RUNS, NEWER_JQ, run, pages=()):
-            if newer["id"] <= last["id"] or set(failed) <= passed:
+        for newer in _read(repo_dir, GATE_RUNS, NEWER_JQ, run, pages=()):
+            if newer["id"] <= last["id"] or newer.get("conclusion") == "skipped" or set(failed) <= passed:
                 continue
             if newer["head_sha"] != last["head_sha"]:
                 compare = f"repos/{{owner}}/{{repo}}/compare/{last['head_sha']}...{newer['head_sha']}"
@@ -602,14 +601,14 @@ def _untaken(
     repo = release_wait.repository(config) or config.repo
     read = key(slug, "untaken-read")
     with contextlib.suppress(*dev_red.READ_ERRORS):
-        listed = _read(repo, UNTAKEN_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
+        listed = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)
         for last in listed:
             cancelled = last.get("conclusion") == "cancelled"
             if not (cancelled or last.get("status") in ACTIVE) or redis.sismember(read, str(last["id"])):
                 continue
-            if now_ms - iso_ms(last["created_at"]) < UNTAKEN_MS:
+            if now_ms - iso_ms(last["run_started_at"]) < UNTAKEN_MS:
                 continue
             found = _jobs(repo, last["id"], UNTAKEN_JOBS_JQ, run)
             if cancelled:

@@ -119,6 +119,7 @@ def _recorded(run: dict[str, Any], repository: str) -> bool:
         run["event"] in ("push", "workflow_dispatch")
         and run["head_branch"] == "dev"
         and run["status"] == "completed"
+        and run.get("conclusion") != "skipped"
         and run["path"] == ".github/workflows/test.yml"
         and run["repository"]["full_name"].lower() == repository.lower()
     )
