@@ -110,15 +110,16 @@ def remember(raw: str) -> None:
 
 
 def count(payload: dict[str, Any]) -> None:
-    """Leave one row in the swarm's gate log for a check that got no answer."""
-    from scripts.gates import log
-    from scripts.gates.base import Who
+    """Leave one row in the swarm's gate log for a check that got no answer; one that fails costs the row, never the
+    hook's other guards."""
+    with suppress(Exception):
+        from scripts.gates import log
+        from scripts.gates.base import Who
 
-    gates: Any = log
-    who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
-    reason = f"no answer at {payload.get('hook_event_name')}, so the call passed"
-    row = gates.Row.of("claim-fence", "count", who, payload.get("tool_name") or "", reason)
-    with suppress(OSError):
+        gates: Any = log
+        who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+        reason = f"no answer at {payload.get('hook_event_name')}, so the call passed"
+        row = gates.Row.of("claim-fence", "count", who, payload.get("tool_name") or "", reason)
         gates.append(os.environ[SWARM], row)
 
 
