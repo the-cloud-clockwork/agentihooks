@@ -153,6 +153,42 @@ def test_nothing_starts_where_no_login_is_due_or_the_browser_is_elsewhere(starte
 
 
 @pytest.mark.feature("master-login-renewal-clock")
+def test_a_due_slot_whose_browser_lacks_something_here_leaves_one_line_with_the_names(
+    started: Mock, held: set[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lacks = {"n1atexample_com": ["BROWSER_TOKEN", "cmd.exe"], "n3atexample_com": ["cmd.exe"]}
+    monkeypatch.setattr(master_login_browser, "missing", lambda account, environ: lacks.get(account, []))
+    for number, days in ((1, 1), (2, 2), (3, 20)):
+        _stored(number, days)
+    held.clear()
+    assert not login_clock.start()
+    said = capsys.readouterr().err.splitlines()
+    assert len(said) == 1
+    assert "slot 1 " in said[0]
+    assert said[0].endswith("BROWSER_TOKEN, cmd.exe")
+    started.assert_not_called()
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_the_names_of_the_browsers_are_asked_for_the_due_slots_and_reach_the_process(
+    started: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[list[str]] = []
+
+    def fill(accounts: list[str], environ: MutableMapping[str, str]) -> None:
+        asked.append(accounts)
+        environ["BROWSER_TOKEN"] = "made-up-token"
+
+    monkeypatch.setattr(master_login_browser, "fill", fill)
+    _stored(1, 20)
+    _stored(2, 1)
+    assert login_clock.start()
+    assert asked == [["n2atexample_com"]]
+    assert started.call_args.kwargs["env"]["BROWSER_TOKEN"] == "made-up-token"
+    assert "made-up-token" not in str(started.call_args.args)
+
+
+@pytest.mark.feature("master-login-renewal-clock")
 def test_the_hourly_check_warns_first_then_starts_the_clock_and_calls_no_login_service(
     started: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:

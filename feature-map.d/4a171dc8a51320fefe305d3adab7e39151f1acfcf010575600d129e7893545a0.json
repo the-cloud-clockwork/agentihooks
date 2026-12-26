@@ -2,7 +2,7 @@
   "id": "master-login-renewal-clock",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/lr-clock-and-alarm",
-  "behaviour": "The hourly login check starts the renewal of a stored claude ai login from seven days before its end, or as soon as the login was refused, in a process of its own: one slot at a time, at most one try in six hours for each slot, never two at once, and only on a machine that holds the browser of the account. The check itself calls no login service. Each renewal leaves its time and result, also when it was killed; the warning three days before the end gives that result and says when a person is needed, and the login list and the Hives panel show end date, last try and result of each slot. No key, code or link stands in any of them.",
+  "behaviour": "The hourly login check starts the renewal of a stored claude ai login from seven days before its end, or as soon as the login was refused, in a process of its own: one slot at a time, at most one try in six hours for each slot, never two at once, and only on a machine that holds the browser of the account. The check finds that browser from the bare environment of the scheduler service, and writes one line with the slot and the names of what is missing when a table of the machine names the account and the browser cannot start. The check itself calls no login service. Each renewal leaves its time and result, also when it was killed; the warning three days before the end gives that result and says when a person is needed, and the login list and the Hives panel show end date, last try and result of each slot. No key, code or link stands in any of them.",
   "seam": "scripts.routing.login_schedule.main and scripts.routing.login_clock with a fake clock; scripts.master_login_renewal.renew and the last try it leaves; scripts.routing.login_expiry.warn_ahead; agentihooks claude login --list; the login rows of a hive and the login table of the Hives panel",
   "tests": [
     "tests/routing/test_login_clock.py::test_a_login_is_due_from_seven_days_before_its_end",
@@ -31,6 +31,12 @@
     "tests/test_master_login_slots.py::test_listing_shows_the_end_the_last_try_and_its_result_of_each_login",
     "tests/hive/test_master_login_advertisement.py::test_a_login_row_carries_the_end_and_the_last_try_its_slot_has_and_no_key",
     "tests/swarm_ledger/test_logins_table.py::test_the_hives_panel_shows_one_row_for_each_login_slot_with_its_end_and_last_try",
-    "tests/swarm_ledger/test_logins_table.py::test_no_login_table_shows_while_no_hive_reports_an_end_or_a_try"
+    "tests/swarm_ledger/test_logins_table.py::test_no_login_table_shows_while_no_hive_reports_an_end_or_a_try",
+    "tests/routing/test_login_clock.py::test_a_due_slot_whose_browser_lacks_something_here_leaves_one_line_with_the_names",
+    "tests/routing/test_login_clock.py::test_the_names_of_the_browsers_are_asked_for_the_due_slots_and_reach_the_process",
+    "tests/test_master_login_browser.py::test_what_the_browser_of_an_account_lacks_is_named_and_an_account_without_a_row_lacks_nothing",
+    "tests/test_master_login_browser.py::test_the_command_of_the_browser_is_found_in_the_windows_folder_without_a_path_to_it",
+    "tests/test_master_login_browser.py::test_the_session_gets_the_command_by_its_whole_path",
+    "tests/test_master_login_browser.py::test_the_names_a_browser_needs_come_from_the_login_shell_and_only_for_an_account_with_a_row"
   ]
 }
