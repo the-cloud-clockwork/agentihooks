@@ -10,10 +10,6 @@
     }
   },
   "outside_gate": {
-    "equivalence.yml/ledger-equivalence": {
-      "reason": "Replays ledger storage and pages on every pull request that touches the ledger package, its tests or this workflow; the equivalence gate task wires it into the gate.",
-      "owner": "ci-1@rig-grade-swarm"
-    },
     "gate-protected.yml/grade": {
       "reason": "Grades the head's Gate Required wiring from the base branch on pull_request_target and reports its verdict as the Gate Required status, so the aggregator it guards cannot need it.",
       "owner": "ci-2@rig-grade-swarm"
@@ -49,11 +45,6 @@
       "reason": "The lab grades on every pushed head what the Actions test-count job grades; while delivery.yaml lab.authoritative lists test-count, Gate Required reads this check run in place of that job.",
       "owner": "eng-11@rig-grade-swarm",
       "replaces": "test.yml/test-count"
-    },
-    "lab/unit-selected": {
-      "reason": "The lab grades on every pushed head what the Actions unit-selected job grades; while delivery.yaml lab.authoritative lists unit-selected, Gate Required reads this check run in place of that job.",
-      "owner": "eng-11@rig-grade-swarm",
-      "replaces": "test.yml/unit-selected"
     },
     "lab/unit": {
       "reason": "The lab grades on every pushed head what the Actions unit job grades; while delivery.yaml lab.authoritative lists unit, Gate Required reads this check run in place of that job.",
