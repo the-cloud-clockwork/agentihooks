@@ -15,6 +15,7 @@ import yaml
 
 from tests import mutation_run, test_ci_sonar_speed
 from tests.contracts.ci_tiers.test_workflow import enabled
+from tests.test_ci_hosted_lanes import _evaluate
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -133,6 +134,25 @@ def test_the_promotion_code_comes_from_the_run_and_not_from_the_head_it_checks()
 def test_the_run_title_names_the_graded_commit_only_when_it_is_not_the_runs_own() -> None:
     named = "inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base)"
     assert named in _workflow("test.yml")["run-name"]
+
+
+@pytest.mark.feature("gate-reserved-at-the-push")
+@pytest.mark.parametrize(
+    ("ref", "actor", "told"),
+    [
+        ("refs/heads/dev", "nestorcolt", True),
+        ("refs/heads/dev", "agenticore-app[bot]", True),
+        ("refs/heads/dev", CI, False),
+        ("refs/heads/task", "nestorcolt", False),
+    ],
+)
+def test_the_title_of_a_gate_started_by_hand_says_why_it_runs_nothing_and_names_the_way(
+    ref: str, actor: str, told: bool
+) -> None:
+    run = {"event_name": "workflow_dispatch", "ref": ref, "actor": actor, "sha": TIP}
+    title = _evaluate(_workflow("test.yml")["run-name"], {"head": HEAD, "base": BASE}, **run)
+    refused = "Skipped, since only CI starts a gate on dev. Rerun Start the gate in the Dev push run of the commit"
+    assert title == (refused if told else f"Tests of {HEAD} since {BASE}")
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")

@@ -2,7 +2,7 @@
   "id": "gate-reserved-at-the-push",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-reserved-at-push",
-  "behaviour": "Each push to dev reserves its gate at once: a Tests run on dev whose first attempt runs no job and joins no shared group. A green round starts the gate by running that reservation again, so a workflow file that lands on dev meanwhile does not cost the round its gate. A reservation on other workflow files than its head starts nothing, one CI did not start or that ran a job is not used, and without a usable one the start reserves at once while dev still holds the files of the head. A failed reservation reddens no round, and each push deletes the reservations of rounds that ended without a green short set.",
+  "behaviour": "Each push to dev reserves its gate at once: a Tests run on dev whose first attempt runs no job and joins no shared group. A green round starts the gate by running that reservation again, so a workflow file that lands on dev meanwhile does not cost the round its gate. A reservation on other workflow files than its head starts nothing, one CI did not start or that ran a job is not used, and without a usable one the start reserves at once while dev still holds the files of the head. A run started by hand on dev runs nothing, and its title says why and names the way through CI. A failed reservation reddens no round, and each push deletes the reservations of rounds that ended without a green short set.",
   "seam": "scripts.ci_gate_dispatch.reserve and start, the job Reserve the gate of dev-push.yml, test.yml, scripts.feature_checks.gate_newest_proven.kept",
   "tests": [
     "tests/test_ci_gate_dispatch.py::test_a_green_round_gets_its_gate_after_dev_changed_its_workflow_files",
@@ -14,6 +14,7 @@
     "tests/test_ci_gate_dispatch.py::test_a_promoted_or_already_held_head_is_not_reserved",
     "tests/contracts/ci_tiers/test_dev_push.py::test_a_push_reserves_its_gate_at_once_and_a_failure_of_it_never_reddens_the_round",
     "tests/contracts/ci_tiers/test_graded_head.py::test_the_first_attempt_of_a_gate_runs_no_job_and_the_next_one_runs_them",
+    "tests/contracts/ci_tiers/test_graded_head.py::test_the_title_of_a_gate_started_by_hand_says_why_it_runs_nothing_and_names_the_way",
     "tests/contracts/ci_tiers/test_workflow.py::test_a_reserved_gate_waits_in_no_shared_group",
     "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_the_reserved_block_is_weakened",
     "tests/swarm/test_gate_newest_proven.py::test_the_check_fails_once_a_start_overlooks_the_reservation_or_its_workflow_files"
