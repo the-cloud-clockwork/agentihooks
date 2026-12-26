@@ -3786,6 +3786,12 @@ only to one more than twice or less than half of it and over 0.25 seconds away: 
 loses its cached verdict, so the small swings of every run may not reach the cut. Nobody has to refresh
 `.test_durations` for the lab; it answers for a test the lab never measured.
 
+`MeasuredTimes.cut` gives the expander these seconds together with the path of a stored copy of them,
+`lab/cut-times/<owner>--<name>/<copy>.json.gz`, and the grade state keeps that path in `times`. The
+[audit](#reuse-audit) cuts the head again with that copy, so it needs no save, of which only two stay. A copy is written
+when a time moved since the last one and leaves three days after the next one took its place; a closed grade is kept two
+days.
+
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with
 its blob at the manifest's commit. A module that changed runs whole, as one unit whose member is the
@@ -4781,6 +4787,7 @@ PY
 | `lab/grades/<run>/grade.json` | `evidence.record`, write once, called by the scheduler when it closes a grade | One grade run's evidence: its inputs and the units it used |
 | `lab/heads/<head>/<run>` | `evidence.record`, write once | An empty marker naming each grade run of a head commit |
 | `lab/times/<owner>--<name>/<save>.json` | The scheduler, when a grade completes and a kept time moved; the last two saves stay | The seconds the lab measured per test, which cut the next [test units](#test-units) |
+| `lab/cut-times/<owner>--<name>/<copy>.json.gz` | The scheduler, when it cuts a head and a kept time moved since the last copy; a copy stays three days after the next one | The seconds per test a grade was cut with, named by `times` in its state |
 | `lab/uploads/<job>/report.json` and `log.txt` | A worker, through an [upload URL](#worker-uploads) | A leased job's report and log |
 | `lab/uploads/<job>/failed.jsonl` | The scheduler, before a failed test job goes back to pending, replacing earlier rows; removed when the job ends with a result or the scheduler drops it | The failed run's flake rows a [pass on the rerun](#a-pass-on-a-scheduler-rerun) writes |
 
@@ -5354,6 +5361,9 @@ python -m scripts.ci_lab audit \
 
 The adapter checks the original immutable grade evidence, its cached reports and every recorded
 unit. Fresh promotion expansion must reproduce the complete test batch inventory and its inputs.
+That expansion cuts with the [test times the grade names](#test-units), so times that moved since change nothing. A
+grade that names none, such as one stored before grades named them, or whose copy is gone is refused with `audit source
+is not auditable` and exit two, before anything is queued.
 Every recorded unit then receives a new job key in the promotion class, with the original checkout
 and copied manifest. Completed queue jobs and stored verdicts cannot answer those fresh jobs.
 The command captures the original verdicts before enqueueing, so a concurrent reuse disable cannot
