@@ -46,7 +46,7 @@ def graded(tmp_path: Path) -> tuple[Path, dict[str, str]]:
     _git(source, "push", "-q", str(origin), "dev", "head")
     _git(tmp_path, "init", "-q", str(repo))
     _git(repo, "remote", "add", "origin", str(origin))
-    _git(repo, "fetch", "-q", "--no-tags", "origin", head)
+    _git(repo, "fetch", "-q", "--no-tags", "--filter=blob:none", "origin", head)
     _git(repo, "checkout", "-q", "--detach", head)
     return repo, {"fork": fork, "head": head, "tip": tip}
 
@@ -92,6 +92,7 @@ def test_a_base_outside_the_history_of_the_head_is_fetched_with_its_merge_base(
     base = "origin/dev" if named else commits["tip"]
     done = _fetch(repo, base)
     assert done.returncode == 0, done.stderr
+    assert "From " in done.stderr, "the check for the base downloaded it, without the history the checkout holds"
     assert _git(repo, "rev-parse", base) == commits["tip"]
     assert _git(repo, "merge-base", base, "HEAD") == commits["fork"]
 
