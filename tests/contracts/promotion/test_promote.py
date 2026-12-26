@@ -80,4 +80,4 @@ def test_promotion_waits_for_the_required_gate_the_lab_posts() -> None:
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert re.search(r"^# pass 16$", result.stdout, re.MULTILINE), result.stdout
+    assert re.search(r"^# pass 23$", result.stdout, re.MULTILINE), result.stdout

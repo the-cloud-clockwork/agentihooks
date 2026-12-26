@@ -290,6 +290,17 @@ test('never merges a green lab gate over a failed original grade', async () => {
   assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
 });
 
+for (const name of ['sonar', 'unit (3.12, 19)', 'coverage-ratchet', 'swarm-image / smoke', 'helm-kind / kind',
+  'hierarchy-cpu / grade', 'ledger-load']) {
+  test(`the lab gate alone never releases while a job it does not grade is red: ${name}`, async () => {
+    const f = fixture();
+    f.jobs.push({ id: 75, run_id: 42, name, status: 'completed', conclusion: 'failure' });
+    await assert.rejects(promote(f), error => error.message === `Graded run jobs did not pass: ${name} failure`);
+    assert.ok(f.writes.every(([kind]) => kind !== 'merge'));
+    assert.equal(f.outputs.main, undefined);
+  });
+}
+
 for (const conclusion of ['failure', 'cancelled', 'timed_out', 'neutral', 'action_required', 'stale']) {
   test(`fails at once when a job of its own graded run ended ${conclusion}`, async () => {
     const f = fixture();
