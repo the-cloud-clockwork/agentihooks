@@ -19,6 +19,7 @@
     "tests/swarm/health/test_lab_build.py::test_a_reading_without_the_image_keeps_the_hour_running",
     "tests/swarm/health/test_lab_build.py::test_a_roll_while_the_registry_is_silent_clears_the_finding_of_the_old_build",
     "tests/swarm/health/test_lab_build.py::test_a_registry_request_ends_within_the_lab_timeout",
-    "tests/ci_lab/test_own_image.py::test_a_scheduler_built_without_ports_builds_its_load"
+    "tests/ci_lab/test_own_image.py::test_a_scheduler_built_without_ports_builds_its_load",
+    "tests/swarm/health/test_lab_build_check.py::test_the_registered_check_fails_once_an_old_build_is_untold_or_never_clears"
   ]
 }
