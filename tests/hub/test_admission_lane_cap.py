@@ -21,11 +21,6 @@ NOW = 7_000
 CI = {"task": "t2", "lane": "ci"}
 
 
-@pytest.fixture(autouse=True)
-def holding(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(lane_places, "HOLDS", True)
-
-
 def agent(rig: SimpleNamespace, lane: str, task_id: str, state: str = "working", hive: str = "hive-b") -> str:
     name = rig.store.next_name(SLUG, lane)
     record = AgentRecord(name, lane, task_id, seat=f"{name}@{SLUG}", started_at=1, hive=hive)
@@ -205,6 +200,30 @@ def test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that
 
     assert words(rig.admitter.admit(SLUG, ask(**CI))) == "1 of 2 ci agents with 1 kept for handed off or urgent work"
     assert rig.admitter.admit(SLUG, urgent)["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hub-admission-lane-cap")
+def test_a_claim_counts_once_and_its_offer_asked_again_on_a_full_lane_gets_the_same_agent(rig: SimpleNamespace) -> None:
+    offered(rig, "t3")
+    agent(rig, "ci", "a")
+    first = rig.admitter.admit(SLUG, ask(**CI))
+
+    assert words(rig.admitter.admit(SLUG, ask(task="t3", lane="ci"))) == "2 of 2 ci agents"
+    assert rig.rows["t3"]["state"] == "open"
+    assert rig.admitter.admit(SLUG, ask(**CI))["name"] == first["name"]
+    assert len(rig.store.agents(SLUG)) == 2
+
+
+@pytest.mark.feature("hub-admission-lane-cap")
+def test_the_agent_of_a_group_holds_one_place_for_all_its_tasks_and_keeps_it(rig: SimpleNamespace) -> None:
+    for each in ("t3", "t4", "t5", "t6"):
+        offered(rig, each)
+    rig.rows["t2"]["group_members"] = ["t3", "t4"]
+    lead = rig.admitter.admit(SLUG, ask(**CI))["name"]
+
+    assert rig.admitter.admit(SLUG, ask(task="t5", lane="ci"))["hive"] == "hive-a"
+    assert words(rig.admitter.admit(SLUG, ask(task="t6", lane="ci"))) == "2 of 2 ci agents"
+    assert rig.store.claimant(SLUG, "t2") == lead
 
 
 @pytest.mark.feature("hub-admission-lane-cap")
