@@ -83,6 +83,7 @@ from scripts.ci_lab import (
     static_exclusions,
     unbuilt,
     unexpanded,
+    unit_limits,
     unit_reports,
     verdict_bus,
 )
@@ -910,9 +911,9 @@ class Scheduler:
     def load(self, now_ms: int) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
-        leased jobs take, the leased jobs whose stored lease start is more than one estimate ago, and the workers that
-        offered free slots on a lease poll within the ready window with those slots; a leased job frees its slots in
-        one estimate."""
+        leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
+        workers that offered free slots on a lease poll within the ready window with those slots; a leased job frees
+        its slots in one estimate."""
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
@@ -923,11 +924,12 @@ class Scheduler:
                 pending_slots[name] += slots
         running: Counter[str] = Counter()
         running_slots: Counter[str] = Counter()
-        busy = overdue = 0
-        since = now_ms - int(UNIT_ESTIMATE_S * 1000)
+        overdue: Counter[str] = Counter()
+        busy = 0
         for job, (slots, leased_ms) in self.queue.slots(self.queue.leased()).items():
             busy += slots
-            overdue += bool(leased_ms) and leased_ms < since
+            kind = job.split(":")[1]
+            overdue[kind] += unit_limits.overdue(kind, leased_ms, now_ms)
             if job in classes:
                 name = _load_class(job, classes[job])
                 running[name] += 1
@@ -946,7 +948,7 @@ class Scheduler:
             running_slots=dict(running_slots),
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
-            overdue=overdue,
+            overdue=dict(+overdue),
             image=self.image(),
         )
 

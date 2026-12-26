@@ -16,6 +16,7 @@ from scripts.ci_lab import caches, contract
 from scripts.ci_lab.capacity import Load, document, predicted_wait, slots_wanted
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.unit_limits import TAKES
 from scripts.swarm import metrics_outbox
 
 __all__ = [
@@ -80,7 +81,7 @@ HELP = {
     contract.HEADS_GRADED_TOTAL: "Heads graded per class and conclusion.",
     contract.UNITS_REDELIVERED_TOTAL: "Units requeued after an expired lease.",
     contract.UNITS_LOST_TOTAL: "Units lost after a second expired lease.",
-    contract.UNITS_OVERDUE: "Leased units past their estimate.",
+    contract.UNITS_OVERDUE: "Leased units past the limit of their kind, with its measured seconds.",
     contract.WORKERS_READY: "Workers holding a live heartbeat.",
     contract.GITHUB_RATE_REMAINING: "GitHub API calls left in the window.",
     contract.VERDICT_MISMATCH_TOTAL: "Shadow verdicts that differ from Actions.",
@@ -227,7 +228,8 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set("ci_lab_slots_busy", load.slots_busy)
     registry.set(contract.SLOTS_WANTED, slots_wanted(load.running_slots, load.pending_slots))
     registry.set(contract.WORKERS_READY, load.workers_ready)
-    registry.set(contract.UNITS_OVERDUE, load.overdue)
+    for kind, takes in TAKES.items():
+        registry.set(contract.UNITS_OVERDUE, load.overdue.get(kind, 0), takes.labels(kind))
 
 
 @step("observe unit")
