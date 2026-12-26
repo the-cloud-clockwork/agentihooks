@@ -9121,7 +9121,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-pr-planner-artifact-page",
       "behaviour": "The mutation stats seed lists every artifact page of a pull request run, up to ten pages of 100, so a stats artifact listed past the first 100 artifacts still seeds the cache, because the seed read one page of 100 artifacts per run, the same shape that made the test planner skip passed dev push runs whose coverage shards sat on page two.",
-      "seam": "scripts.ci_stats_seed.harvest and its per run artifact listing, run by the mutation-stats-seed job of the Tests workflow",
+      "seam": "scripts.ci_stats_seed.harvest and its per run artifact listing, run by the mutation-stats-seed job of the Proofs workflow",
       "rules": [
         "run-artifacts-read-one-page-python"
       ],
