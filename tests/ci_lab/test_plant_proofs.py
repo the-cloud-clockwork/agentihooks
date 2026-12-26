@@ -81,7 +81,7 @@ def test_a_pair_names_its_gate_reason_and_fixed_commit_metadata(repository: Path
             "gate-script": "forbidden comment: the base grader refuses the head's invented directive",
         }[name]
     )
-    for revision, subject in [(pair.green, f"CI lab {name} twin"), (pair.red, f"CI lab {name} plant")]:
+    for revision, subject in [(pair.green, "CI lab clean twin"), (pair.red, f"CI lab {name} plant")]:
         commit = git(repository, "cat-file", "-p", revision)
         assert "author CI lab plant <ci-lab@example.invalid> 946684800 +0000\n" in commit
         assert "committer CI lab plant <ci-lab@example.invalid> 946684800 +0000\n" in commit
