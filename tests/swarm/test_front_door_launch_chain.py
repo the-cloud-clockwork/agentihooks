@@ -13,10 +13,11 @@ from typing import Any
 import pytest
 
 from hooks.context import account_sessions
-from scripts import herdr_host, init_agent, install, master_logins, openbao_kv, select_profile
+from scripts import aicode_tokens, herdr_host, init_agent, install, master_logins, openbao_kv, select_profile
 from scripts import master_claude_login as login
+from scripts.claude_config import ROUTE_FOLDER
 from scripts.profiles import binding
-from scripts.routing import native_login
+from scripts.routing import claude_ai, native_login
 from scripts.swarm.runtime import HerdrRuntime, parse_fields
 
 pytestmark = pytest.mark.unit
@@ -148,6 +149,10 @@ def _front_door(tmp_path: Path, executed: list[Exec]) -> tuple[Any, dict[str, st
     return placed, parse_fields(reports[-1])
 
 
+def _linked() -> Path:
+    return login.hooks_config.AGENTIHOOKS_HOME / ROUTE_FOLDER / aicode_tokens.slug("master@proof") / "claude"
+
+
 @pytest.mark.feature("front-door-launch-chain")
 def test_the_front_door_launch_execs_claude_on_the_login_slot_with_remote_control_and_no_token(
     tmp_path: Path, executed: list[Exec]
@@ -159,7 +164,8 @@ def test_the_front_door_launch_execs_claude_on_the_login_slot_with_remote_contro
     assert argv[at : at + 4] == RC
     assert not [name for name in environ if name == "CLAUDE_CODE_OAUTH_TOKEN" or name.startswith("AH_CC_TOKEN_")]
     assert environ[MARK] == "loaded"
-    assert environ["CLAUDE_CONFIG_DIR"] == str(login.home(1))
+    assert environ["CLAUDE_CONFIG_DIR"] == str(_linked())
+    assert environ[claude_ai.STORE] == str(login.home(1))
     assert (placed.route_kind, placed.account) == ("interactive", "oneatexample_com")
     assert placed.remote_control == {"state": "on", "detail": TITLE}
     assert (report["status"], report["account"], report["profile_validation"]) == (
@@ -178,7 +184,8 @@ def test_a_primary_login_at_its_week_reserve_hands_the_front_door_launch_to_the_
     monkeypatch.setattr(master_logins, "left", lambda account, now: 1.0 if account == "oneatexample_com" else 90.0)
     placed, _ = _front_door(tmp_path, executed)
     ((_, argv, environ),) = executed
-    assert environ["CLAUDE_CONFIG_DIR"] == str(login.home(2))
+    assert environ["CLAUDE_CONFIG_DIR"] == str(_linked())
+    assert environ[claude_ai.STORE] == str(login.home(2))
     assert not [name for name in environ if name == "CLAUDE_CODE_OAUTH_TOKEN" or name.startswith("AH_CC_TOKEN_")]
     assert environ[MARK] == "loaded"
     at = argv.index("--remote-control")
@@ -199,7 +206,8 @@ def test_an_expired_first_login_hands_the_front_door_launch_to_the_next_login_wi
     monkeypatch.setattr(native_login, "check", check)
     placed, report = _front_door(tmp_path, executed)
     ((_, argv, environ),) = executed
-    assert environ["CLAUDE_CONFIG_DIR"] == str(login.home(2))
+    assert environ["CLAUDE_CONFIG_DIR"] == str(_linked())
+    assert environ[claude_ai.STORE] == str(login.home(2))
     assert not [name for name in environ if name == "CLAUDE_CODE_OAUTH_TOKEN" or name.startswith("AH_CC_TOKEN_")]
     at = argv.index("--remote-control")
     assert argv[at : at + 4] == RC

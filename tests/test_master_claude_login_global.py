@@ -102,70 +102,17 @@ def _doctor_home(rendered):
 def test_a_second_front_door_reuses_the_live_home_and_rehomes_its_own_report(ah, tmp_path, rendered):
     import os
 
+    from scripts.routing import claude_ai
+
     home = _doctor_home(rendered)
     login.claim("master@doctor-1", os.getppid())
     report = tmp_path / "report.json"
     binding.request(report, "master", "claude", rendered)
-    assert login.prepare({**_environ(rendered, "rig"), binding.REPORT: str(report)}, tmp_path)[0] == home
-    assert json.loads(report.read_text())["rendered"] == json.loads((home / binding.FILE).read_text())
-
-
-@pytest.mark.feature("login-folder-current")
-def test_a_master_that_joins_a_held_slot_brings_its_text_to_its_own_render(
-    ah: Path, tmp_path: Path, rendered: Path
-) -> None:
-    import os
-
-    for name in ("kept", "dropped"):
-        (rendered / "skills" / name).mkdir(parents=True)
-        (rendered / "skills" / name / "SKILL.md").write_text("first")
-    (rendered / "rules").mkdir()
-    (rendered / "rules" / "one.md").write_text("first")
-    home = _doctor_home(rendered)
-    login.claim("master@doctor-1", os.getppid())
-    (home / "live-session").write_text("keep")
-    (home / "skills" / "synced").mkdir()
-    (home / "settings.json").write_text('{"modelSettings": {"a": 1}}')
-    login_file, folder = (home / login.CREDENTIALS).read_bytes(), home.stat().st_ino
-    config = {login.ACCOUNT: MASTER_ACCOUNT, "live": "doctor"}
-    (home / login.CONFIG).write_text(json.dumps(config))
-    (rendered / "settings.json").write_text('{"model": "opus"}')
-    (rendered / "rules" / "one.md").write_text("second")
-    (rendered / "skills" / "dropped" / "SKILL.md").unlink()
-    (rendered / "skills" / "dropped").rmdir()
-    (rendered / "skills" / "added").mkdir()
-    (rendered / "skills" / "added" / "SKILL.md").write_text("second")
-    (rendered / "keybindings.json").symlink_to(tmp_path / "keys.json")
-    (tmp_path / "keys.json").write_text("{}")
-
-    assert login.prepare(_environ(rendered, "rig"), tmp_path)[0] == home
-
-    assert (home / "CLAUDE.md").read_bytes() == (rendered / "CLAUDE.md").read_bytes()
-    assert (home / "rules" / "one.md").read_text() == "second"
-    assert sorted(path.name for path in (home / "skills").iterdir()) == ["added", "kept", "synced"]
-    assert (home / "keybindings.json").readlink() == tmp_path / "keys.json"
-    assert json.loads((home / "settings.json").read_text()) == {"model": "opus", "modelSettings": {"a": 1}}
-    assert binding.inspect(home, "master", "claude")["home"] == str(home.resolve())
-    assert (home / login.CREDENTIALS).read_bytes() == login_file
-    assert json.loads((home / login.CONFIG).read_text()) == config
-    assert (home / "live-session").read_text() == "keep"
-    assert home.stat().st_ino == folder
-    assert not (login.root() / "staging").exists()
-
-
-@pytest.mark.feature("login-folder-current")
-def test_a_master_with_other_overlays_leaves_the_text_of_the_slot_it_joins(
-    ah: Path, tmp_path: Path, rendered: Path
-) -> None:
-    import os
-
-    _stamp(rendered, ["brain"])
-    home = _doctor_home(rendered)
-    login.claim("master@doctor-1", os.getppid())
-    before = (home / "CLAUDE.md").read_bytes()
-    _stamp(rendered, ["brain", "swarm-brain"])
-    login.prepare(_environ(rendered, "rig"), tmp_path)
-    assert (home / "CLAUDE.md").read_bytes() == before
+    environ = {**_environ(rendered, "rig"), binding.REPORT: str(report)}
+    target, found = login.prepare(environ, tmp_path)
+    assert target == home
+    linked = Path(claude_ai.session(environ, target, found)["CLAUDE_CONFIG_DIR"])
+    assert json.loads(report.read_text())["rendered"] == json.loads((linked / binding.FILE).read_text())
 
 
 def test_a_launch_waits_out_a_running_login_command(ah, tmp_path, rendered):
@@ -218,6 +165,8 @@ def test_two_front_doors_launch_without_token_fallback_and_share_refreshed_crede
 def test_a_failed_shared_login_check_cannot_overwrite_another_holders_refresh(ah, rendered, monkeypatch):
     import os
 
+    from scripts import aicode_tokens
+    from scripts.claude_config import ROUTE_FOLDER
     from scripts.routing import native_login
 
     _render(rendered, "Master.\n")
@@ -242,7 +191,8 @@ def test_a_failed_shared_login_check_cannot_overwrite_another_holders_refresh(ah
 
     monkeypatch.setattr(native_login, "check", check)
     assert login.checked(home, _environ(rendered, "doctor"), "masteratexample_com")
-    assert checks == [str(home), str(home)]
+    linked = str(ah / ROUTE_FOLDER / aicode_tokens.slug("master@doctor-1") / "claude")
+    assert checks == [linked, linked]
 
 
 def _stamp(rendered, overlays):
@@ -263,6 +213,7 @@ def test_a_front_door_joining_a_live_home_passes_the_overlay_check_on_its_own_re
     import os
     import shutil
 
+    from scripts.routing import claude_ai
     from scripts.swarm import launch_check, live_binding
     from scripts.swarm.store import AgentRecord
 
@@ -272,14 +223,16 @@ def test_a_front_door_joining_a_live_home_passes_the_overlay_check_on_its_own_re
     (home / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {"refreshToken": "r"}}))
     (home / login.CONFIG).write_text(json.dumps({login.ACCOUNT: MASTER_ACCOUNT}))
     login.claim("master@rig-1", os.getppid())
+    rig_linked = claude_ai.session(_environ(rendered, "rig"), home, "masteratexample_com")["CLAUDE_CONFIG_DIR"]
     doctor = tmp_path / "doctor" / "claude"
     shutil.copytree(rendered, doctor)
     shutil.copyfile(rendered.parent / "claude.sources.json", doctor.parent / "claude.sources.json")
     _stamp(doctor, ["brain", "swarm-brain"])
     assert login.prepare(_environ(doctor, "doctor"), tmp_path)[0] == home
+    doctor_linked = claude_ai.session(_environ(doctor, "doctor"), home, "masteratexample_com")["CLAUDE_CONFIG_DIR"]
     proc = tmp_path / "proc"
-    _process(proc, 42, home)
-    _process(proc, 43, home)
+    _process(proc, 42, Path(doctor_linked))
+    _process(proc, 43, Path(rig_linked))
     rig_miss = {"overlay": {"expected": ["brain", "swarm-brain"], "actual": ["brain"]}}
     for pid, name, missed in ((42, "master@doctor-1", {}), (43, "master@rig-1", rig_miss)):
         facts = live_binding.read(AgentRecord(name, "master", "", harness="claude", profile="master"), pid, proc)
@@ -290,6 +243,7 @@ def test_a_joining_master_passes_the_base_check_on_its_own_chain(ah, tmp_path, r
     import os
     import shutil
 
+    from scripts.routing import claude_ai
     from scripts.swarm import launch_check, live_binding
     from scripts.swarm.store import AgentRecord
 
@@ -301,6 +255,7 @@ def test_a_joining_master_passes_the_base_check_on_its_own_chain(ah, tmp_path, r
     (home / login.CREDENTIALS).write_text(json.dumps({login.GRANT: {"refreshToken": "r"}}))
     (home / login.CONFIG).write_text(json.dumps({login.ACCOUNT: MASTER_ACCOUNT}))
     login.claim("master@rig-1", os.getppid())
+    rig_linked = claude_ai.session(_environ(rendered, "rig"), home, "masteratexample_com")["CLAUDE_CONFIG_DIR"]
     doctor = tmp_path / "doctor" / "claude"
     shutil.copytree(rendered, doctor)
     shutil.copyfile(rendered.parent / "claude.sources.json", doctor.parent / "claude.sources.json")
@@ -308,21 +263,22 @@ def test_a_joining_master_passes_the_base_check_on_its_own_chain(ah, tmp_path, r
         json.dumps({"chain": ["doctor-base", "brain", "swarm-brain"], "overlays": ["brain", "swarm-brain"]})
     )
     assert login.prepare(_environ(doctor, "doctor"), tmp_path)[0] == home
+    doctor_linked = claude_ai.session(_environ(doctor, "doctor"), home, "masteratexample_com")["CLAUDE_CONFIG_DIR"]
     proc = tmp_path / "proc"
-    _process(proc, 42, home)
+    _process(proc, 42, Path(doctor_linked))
+    _process(proc, 43, Path(rig_linked))
     joining = AgentRecord("master@doctor-1", "master", "", harness="claude", profile="doctor-base")
     facts = live_binding.read(joining, 42, proc)
     assert launch_check._base(joining, facts, False) == {}
     first = AgentRecord("master@rig-1", "master", "", harness="claude", profile="rig-base")
-    assert launch_check._base(first, live_binding.read(first, 42, proc), False) == {}
+    assert launch_check._base(first, live_binding.read(first, 43, proc), False) == {}
 
 
 def test_a_rebuilt_login_home_drops_the_earlier_holders_render_records(ah, rendered):
-    _stamp(rendered, ["brain", "swarm-brain"])
     login.root().mkdir(parents=True)
     login._write(login.root() / login.RENDERS, {"master@doctor-1": ["brain"]})
-    home = login.build(rendered)
-    assert login.rendered_overlays(home, "master@doctor-1") == ["brain", "swarm-brain"]
+    login.build(rendered)
+    assert not (login.root() / login.RENDERS).exists()
 
 
 def _spawn(tmp_path, lane, seat, kind="interactive"):

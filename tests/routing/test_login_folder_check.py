@@ -11,7 +11,7 @@ from hooks import config
 from scripts import install
 from scripts import master_claude_login as login
 from scripts.profiles import binding, render
-from scripts.routing import login_folder_check, slot_text
+from scripts.routing import login_folder_check
 
 FILES = ("CLAUDE.md", "settings.json", "keybindings.json")
 FOLDERS = ("rules", "commands", "agents", "hooks")
@@ -173,7 +173,13 @@ def rendered(main: Path, tmp_path: Path) -> Path:
 @pytest.fixture(params=[1, 2])
 def master_slot(rendered: Path, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv(login.SLOT_ENV, str(request.param))
-    return login.build(rendered)
+    return _copied(rendered)
+
+
+def _copied(source: Path) -> Path:
+    """The slot folder a version before the linked folders left: a copy of the profile its master launched with."""
+    shutil.copytree(source, login.home(), symlinks=True)
+    return login.home()
 
 
 @pytest.mark.feature("login-folder-current")
@@ -274,7 +280,7 @@ def test_a_master_slot_whose_render_is_gone_is_named(master_slot: Path, rendered
 
 @pytest.mark.feature("login-folder-current")
 def test_a_master_slot_with_no_profile_is_held_against_the_main_folder(main: Path) -> None:
-    home = login.build(main)
+    home = _copied(main)
     assert login_folder_check.differences(_environ(home)) == []
     (main / "CLAUDE.md").write_text("new")
     assert login_folder_check.differences(_environ(home)) == ["CLAUDE.md"]
@@ -289,27 +295,6 @@ def test_the_check_prints_the_names_of_a_master_slot_and_no_content(
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(master_slot))
     assert login_folder_check.main() == 1
     assert capsys.readouterr().out == "CLAUDE.md\n"
-
-
-@pytest.mark.feature("login-folder-current")
-def test_a_refresh_swaps_the_named_entries_whatever_kind_they_are_and_leaves_the_rest(tmp_path: Path) -> None:
-    home, source = _source(tmp_path / "home"), _source(tmp_path / "source")
-    for name in ("agents", "keybindings.json"):
-        (source / name).rename(tmp_path / name)
-        (source / name).symlink_to(tmp_path / name)
-    (home / "rules" / "one" / "text.md").write_text("old")
-    shutil.rmtree(home / "commands")
-    (home / "commands").symlink_to(tmp_path / "gone")
-    (source / "CLAUDE.md").unlink()
-    (home / "skills" / "one" / "text.md").write_text("own")
-    swapped = ["CLAUDE.md", "keybindings.json", "rules", "commands", "agents", "themes"]
-    (tmp_path / "staging").mkdir()
-    slot_text.refresh(home, source, tmp_path / "staging", swapped)
-    assert slot_text.stale(home, source) == ["skills/one"]
-    assert not (home / "CLAUDE.md").exists()
-    assert (home / "agents").readlink() == tmp_path / "agents"
-    assert not (home / "commands").is_symlink()
-    assert not (tmp_path / "staging").exists()
 
 
 @pytest.mark.feature("login-folder-current")

@@ -2,7 +2,7 @@
   "id": "claude-ai-slot-live-smoke",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-slot-only-login",
-  "behaviour": "scripts/claude_slot_smoke.sh starts real claude ai sessions on a stored login in a throwaway home and fails when a slot, a restart from inside it or a quick engineer of a slot master reads anything but the main folder, when a setting saved in a slot stays there, when two slots share an account, or when an old copied folder is not set aside with its conversation resumable. With AGENTIHOOKS_SLOT_SMOKE_NOTIFY set, the reinstall sweep runs it once for each new commit on the watched launch files and each new Claude Code version; a red run sends one inbox item to that address.",
+  "behaviour": "scripts/claude_slot_smoke.sh starts real claude ai sessions on a stored login in a throwaway home and fails when a slot, a restart from inside it or a quick engineer of a slot master reads anything but the main folder, when a setting saved in a slot stays there, when two slots share an account, when an old copied folder is not set aside with its conversation resumable, or when a master launch does not read the main folder through a linked folder of its own or sets entries of its login folder aside; that launch runs while a stand in holds every slot, so nothing in a stored login's folder is rearranged. With AGENTIHOOKS_SLOT_SMOKE_NOTIFY set, the reinstall sweep runs it once for each new commit on the watched launch files and each new Claude Code version; a red run sends one inbox item to that address.",
   "seam": "scripts.claude_slot_smoke.main and watch through scripts.reinstall_cli.main",
   "tests": [
     "tests/test_claude_slot_smoke.py::test_the_sweep_runs_the_smoke_once_for_each_change_and_a_red_run_sends_one_item",
@@ -26,7 +26,7 @@
     "tests/test_claude_slot_smoke_play.py::test_an_old_copied_folder_must_be_set_aside_and_its_conversation_resume",
     "tests/test_claude_slot_smoke_play.py::test_a_first_session_without_a_conversation_cannot_be_resumed",
     "tests/test_claude_slot_smoke_play.py::test_a_quick_engineer_must_not_inherit_the_login_of_its_master",
-    "tests/test_claude_slot_smoke_play.py::test_a_run_plays_its_six_steps_on_the_slot_the_first_session_got",
+    "tests/test_claude_slot_smoke_play.py::test_a_run_plays_its_seven_steps_on_the_slot_the_first_session_got",
     "tests/test_claude_slot_smoke_play.py::test_the_end_of_a_run_ends_its_sessions_and_never_reaches_a_stored_login",
     "tests/test_claude_slot_smoke_play.py::test_a_whole_run_reports_each_step_and_is_red_with_one_red_step",
     "tests/test_claude_slot_smoke_play.py::test_a_run_takes_the_logins_of_the_set_home_and_tests_its_own_checkout",
@@ -36,6 +36,8 @@
     "tests/test_claude_slot_smoke_play.py::test_the_help_of_a_run_names_its_command_what_it_does_and_its_option",
     "tests/test_claude_slot_smoke.py::test_the_tested_name_is_the_last_commit_of_the_checkout_even_without_claude",
     "tests/test_claude_slot_smoke.py::test_the_sweep_starts_the_smoke_of_its_checkout_and_keeps_what_it_printed",
-    "tests/test_claude_slot_smoke.py::test_a_report_line_joins_what_was_printed_and_ends_after_three_hundred_characters"
+    "tests/test_claude_slot_smoke.py::test_a_report_line_joins_what_was_printed_and_ends_after_three_hundred_characters",
+    "tests/test_claude_slot_smoke_play.py::test_a_master_launch_is_started_on_held_slots_as_a_master_and_must_answer_the_new_words",
+    "tests/test_claude_slot_smoke_play.py::test_a_master_launch_must_run_in_links_of_its_own_and_leave_its_login_folder_alone"
   ]
 }

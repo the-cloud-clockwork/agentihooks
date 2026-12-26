@@ -2,12 +2,14 @@
 
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
 
 from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
+from scripts import master_login_chain as chain
 from scripts.claude_config import ROUTE_FOLDER
 from scripts.profiles import binding, render
 from scripts.routing import claude_ai, login_folder_check, native_login
@@ -132,6 +134,113 @@ def test_a_slot_another_master_still_runs_in_is_left_as_it_is(ah: Path, rendered
 
 
 @pytest.mark.feature("master-session-linked-folder")
+def test_an_older_copy_is_set_aside_once_every_other_holder_runs_in_a_folder_of_its_own(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    (slot / "CLAUDE.md").write_text("copied persona")
+    login.claim("master@old-1", 1)
+    with monkeypatch.context() as first:
+        first.setattr(login.os, "getpid", os.getppid)
+        claude_ai._front(_environ(rendered, "master@rig-1"), tmp_path)
+    assert (slot / "CLAUDE.md").read_text() == "copied persona"
+    login._drop(login.root(), "master@old-1", 1)
+    claude_ai._front(_environ(rendered, "master@rig-2"), tmp_path)
+    assert login.holders(login.root()) == {"master@rig-1": os.getppid(), "master@rig-2": os.getpid()}
+    assert _entries(slot) == LOGIN_FILES
+    (aside,) = login.root().glob("copy-*")
+    assert (aside / "CLAUDE.md").read_text() == "copied persona"
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_login_in_progress_on_a_slot_keeps_a_joining_master_from_touching_it(
+    ah: Path, rendered: Path, tmp_path: Path
+) -> None:
+    slot = _slot()
+    (slot / "backups").mkdir()
+    login.claim("master@browser-1", os.getppid(), alone=True)
+    claude_ai._front(_environ(rendered), tmp_path)
+    assert (slot / "backups").is_dir()
+    assert not list(login.root().glob("copy-*"))
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_login_file_is_replaced_whole_so_a_reader_never_meets_half_of_it(
+    ah: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot = _slot()
+    before = (slot / login.CREDENTIALS).read_bytes()
+
+    def torn(path: Path, text: str) -> None:
+        path.write_bytes(text[:5].encode())
+        raise OSError("no space left")
+
+    with monkeypatch.context() as broken, pytest.raises(OSError, match="no space left"):
+        broken.setattr(Path, "write_text", torn)
+        login._write(slot / login.CREDENTIALS, {login.GRANT: {"accessToken": "renewed"}})
+    assert (slot / login.CREDENTIALS).read_bytes() == before
+    assert _entries(slot) == LOGIN_FILES
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_two_writers_of_one_slot_file_each_stage_a_file_of_their_own(ah: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    slot = _slot()
+    real, first = Path.replace, [True]
+
+    def replace(staged: Path, target: Path) -> Path:
+        if first:
+            first.clear()
+            login._write(slot / login.CONFIG, {"writer": "second"})
+        return real(staged, target)
+
+    monkeypatch.setattr(Path, "replace", replace)
+    login._write(slot / login.CONFIG, {"writer": "first"})
+    assert json.loads((slot / login.CONFIG).read_text()) == {"writer": "first"}
+    assert _entries(slot) == LOGIN_FILES
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_what_claude_code_keeps_beside_the_login_and_the_account_file_stays_in_the_slot(
+    ah: Path, rendered: Path, tmp_path: Path
+) -> None:
+    slot = _slot()
+    beside = {f"{login.CREDENTIALS}.lock", f"{login.CONFIG}.backup"}
+    for name in (*beside, "CLAUDE.md"):
+        (slot / name).write_text("{}")
+    login.prepare(_environ(rendered), tmp_path)
+    assert _entries(slot) == LOGIN_FILES | beside
+
+
+@pytest.mark.feature("master-session-linked-folder")
+def test_a_browser_login_inside_a_taken_slot_keeps_a_joining_master_from_touching_it(
+    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slot, own = _slot(), os.getpid()
+    expired, during = [True], list[tuple[set[str], list[Path]]]()
+
+    def check(environ: Mapping[str, str], account: str) -> dict[str, object]:
+        if expired and environ["AGENTIHOOKS_AGENT_NAME"] == "master@a-1":
+            raise native_login.LoginError(native_login.EXPIRED)
+        return dict(native_login.PROOF)
+
+    def authorize(environ: Mapping[str, str], target: Path) -> str:
+        (target / "backups").mkdir()
+        with monkeypatch.context() as second:
+            second.setattr(login.os, "getpid", lambda: own)
+            claude_ai._front(_environ(rendered, "master@rig-2"), tmp_path)
+        during.append((_entries(target), list(login.root().glob("copy-*"))))
+        expired.clear()
+        return "success"
+
+    monkeypatch.setattr(native_login, "check", check)
+    monkeypatch.setattr(chain, "authorize", authorize)
+    monkeypatch.setattr(chain, "notification", lambda *_: None)
+    monkeypatch.setattr(login.os, "getpid", os.getppid)
+    assert login.prepare_launch(_environ(rendered), tmp_path) == (slot, FOUND)
+    assert during == [(LOGIN_FILES | {"backups"}, [])]
+
+
+@pytest.mark.feature("master-session-linked-folder")
 def test_two_masters_on_one_slot_each_read_their_own_profile(
     ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -173,15 +282,19 @@ def test_the_login_check_runs_in_the_linked_folder_and_leaves_nothing_in_the_slo
 
 @pytest.mark.feature("master-session-linked-folder")
 def test_the_profile_report_of_a_master_launch_is_rehomed_onto_its_linked_folder(
-    ah: Path, rendered: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ah: Path, rendered: Path, tmp_path: Path
 ) -> None:
     _slot()
+    (rendered / "CLAUDE.md").write_text(binding.persona("persona"))
+    (rendered.parent / "claude.sources.json").write_text("[]")
+    binding.write(rendered, "master", "claude")
     report = tmp_path / "report.json"
-    report.write_text(json.dumps({"state": "pending"}))
-    seen: list[tuple[Path, Path]] = []
-    monkeypatch.setattr(binding, "rehome", lambda found, home, **_: seen.append((found, home)))
-    claude_ai._front({**_environ(rendered), binding.REPORT: str(report)}, tmp_path)
-    assert set(seen) == {(report, _folder(ah))}
+    binding.request(report, "master", "claude", rendered)
+    child, _, _ = claude_ai._front({**_environ(rendered), binding.REPORT: str(report)}, tmp_path)
+    home, found = Path(child["CLAUDE_CONFIG_DIR"]), json.loads(report.read_text())
+    assert home == _folder(ah)
+    assert found["rendered"] == json.loads((home / binding.FILE).read_text())
+    assert (found["rendered"]["home"], found["state"]) == (str(home.resolve()), "pending")
 
 
 @pytest.mark.feature("master-session-linked-folder")
