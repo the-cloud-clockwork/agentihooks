@@ -216,10 +216,10 @@ def _spelled(entry: object) -> str:
     return _BY_ADDRESS.sub(r"\1localhost", json.dumps(entry, sort_keys=True, default=str))
 
 
-def is_shipped(name: str, entry: object, config: dict[str, Any], home: Path) -> bool:
+def is_shipped(name: str, entry: object, shipped: dict[str, Any], home: Path) -> bool:
     """Whether Claude's entry is the one a profile ships, at the start or the end of an install, however it spells
     this machine."""
-    return _spelled(entry) in (_spelled(config), _spelled(with_home_named(name, config, home)))
+    return _spelled(entry) in (_spelled(shipped), _spelled(with_home_named(name, shipped, home)))
 
 
 def is_own_mcp_entry(entry, own_url: str | None = None) -> bool:
