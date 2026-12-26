@@ -58,7 +58,7 @@ def test_a_unit_and_its_children_import_the_project_from_the_graded_tree(tmp_pat
     assert sorted(path.name for path in purelib.iterdir() if "graded" in path.name) == []
 
 
-NESTED = """import subprocess
+DEEPER = """import subprocess
 import sys
 
 
@@ -75,9 +75,9 @@ def test_a_nested_package_of_a_partial_copy_is_not_filled_from_the_tree(tmp_path
 @pytest.mark.feature("lab-unit-imports-graded-project")
 def test_a_partial_copy_is_filled_no_deeper_than_an_editable_install_fills_it(tmp_path: Path) -> None:
     venv, _ = _venv(tmp_path)
-    test = "tests/test_nested.py"
+    test = "tests/test_deeper.py"
     empty = dict.fromkeys(("scripts/__init__.py", "scripts/graded.py", "scripts/lab/__init__.py"), "")
-    files = {test: NESTED, **empty, "scripts/lab/nested.py": ""}
+    files = {test: DEEPER, **empty, "scripts/lab/nested.py": ""}
 
     verdict = run_tests.run((test,), _tree(tmp_path / "tree", files), venv, 1, _lab(tmp_path, _manifest({}), {}))
 
