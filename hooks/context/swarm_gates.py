@@ -8,6 +8,10 @@ from hooks.common import log
 from scripts.storage.errors import StoreError
 
 
+def _failed(label: str, error: BaseException) -> None:
+    log(f"{label} failed", {"error": str(error)})
+
+
 def _recycle(tool_name: str, tool_input: dict, session_id: str) -> str | None:
     from hooks.context.context_recycle import gate
 
@@ -51,8 +55,7 @@ def tell(payload: dict[str, Any]) -> None:
     try:
         line = front_lease.line(str(payload.get("session_id") or ""))
     except (StoreError, OSError, RuntimeError, ValueError) as e:
-        log("front door lease line failed", {"error": str(e)})
-        return
+        return _failed("front door lease line", e)
     if line:
         inject_context(line, also_log=False, skip_compression=True, kind="alert")
 
@@ -72,7 +75,7 @@ def pretool(tool_name: str, tool_input: dict, session_id: str) -> str | None:
         try:
             block = gate(tool_name, tool_input, session_id)
         except (StoreError, OSError, RuntimeError, ValueError, SystemExit) as e:
-            log(f"{label} failed", {"error": str(e)})
+            _failed(label, e)
             continue
         if block:
             return block

@@ -22,7 +22,7 @@ def answers() -> list[bool]:
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 1, 0))
     seat, now, seen = f"{MASTER}@{SLUG}", [1000.0], list[bool]()
-    name = store.next_name(SLUG, MASTER)
+    name: str = cast(Any, store).next_name(SLUG, MASTER)
     record = AgentRecord(name, MASTER, MASTER, seat=seat, hive=HIVE, runtime_target={"host_id": HIVE})
     store.start_execution(SLUG, record)
     store.seats.occupy(seat, name, 1)
