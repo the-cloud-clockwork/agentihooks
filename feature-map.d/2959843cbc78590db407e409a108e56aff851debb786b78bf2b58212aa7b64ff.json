@@ -1,0 +1,29 @@
+{
+  "id": "login-expired-screen-healed",
+  "origin": "operator",
+  "operator_words": "Why we lost the fucking login in many agents; we cannot have this happenign again man this sia task for the google doc",
+  "ordered_at": "2026-12-26",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
+  "behaviour": "A Claude master or slave whose pane shows Login expired as its whole last reply is seen on its own machine at the next beat of the hive service. The front door seat of its swarm gets one inbox item for the episode, sent under the session's own name with an id fixed by swarm, session and the start of the episode, so a member machine can send it and many beats leave one item. The keeper pass of the master logins is asked for at once instead of waiting for its minute. Once the slot of the session holds an access that has not ended and nothing is typed in its pane, the session is told to go on, at most once a minute, until the screen is gone. The episode is kept in a file of the machine, so a restart of the hive service tells nobody twice. A fault of the step is named and never ends the beat, and the Login expired line never joins the login errors that recycle a master.",
+  "seam": "scripts.swarm.pane.login_expired; scripts.hive.login_screens.sessions, step and beat; scripts.hive.master_login_recovery.start and due; scripts.routing.login_expiry.shown and screen_item; scripts.hive.daemon.beat; scripts.feature_checks.login_expired_screen.main",
+  "semgrep_rule": "feature-login-expired-screen-healed",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.login_expired_screen"
+  ],
+  "tests": [
+    "tests/hive/test_login_screens.py::test_a_session_that_shows_login_expired_tells_the_front_door_once_and_asks_for_the_keeper_at_once",
+    "tests/hive/test_login_screens.py::test_an_undelivered_item_is_sent_again_under_the_same_id_and_a_new_episode_gets_another",
+    "tests/hive/test_login_screens.py::test_the_session_is_told_to_go_on_once_its_slot_holds_a_login_again_at_most_once_a_minute",
+    "tests/hive/test_login_screens.py::test_nothing_is_said_to_a_session_while_something_is_typed_in_its_pane",
+    "tests/hive/test_login_screens.py::test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_ask_for_nothing",
+    "tests/hive/test_login_screens.py::test_only_claude_masters_and_slaves_live_on_this_machine_are_read",
+    "tests/hive/test_login_screens.py::test_a_fault_of_the_step_is_named_and_never_ends_the_beat",
+    "tests/hive/test_login_screens.py::test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over",
+    "tests/hive/test_login_screens.py::test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed",
+    "tests/swarm/test_pane.py::test_login_expired_reports_the_claude_line_as_the_whole_last_reply",
+    "tests/swarm/test_pane.py::test_login_expired_ignores_other_text_an_older_reply_and_other_harnesses",
+    "tests/hive/test_daemon.py::test_each_beat_reads_the_login_screens_of_the_sessions_on_its_machine"
+  ]
+}
