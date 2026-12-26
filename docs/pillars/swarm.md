@@ -1681,7 +1681,19 @@ stored verdict. The fingerprint includes the task title and description.
 A rewrite therefore refreshes the intent judgment and its reason even if
 the plan and phase stay the same. With unchanged inputs, the stored intent
 verdict remains reusable. After the pull request opens, the pull request
-intent check takes over as described in the command reference.
+intent check takes over as described in the command reference. A commit link
+opens no pull request, so a plan can still be judged again after it.
+
+The machine that judges a plan keeps the intent verdict in its own files and
+beside the task in the swarm's shared store, for 30 days. Before the intent gate
+refuses a merge or a close on an older plan refusal of its own machine, it reads
+the shared verdict, and so does `trace-plan`. A newer one counts when it was
+judged on another plan or task text, or on a ruling the refusal was not judged
+on, so [a ruling](#task-scope-authorizations) judged on one machine clears the
+refusal on every machine. A refusal with no ruling holds, whatever another
+machine found. When the store does not answer, each machine goes by its own
+files; a verdict the store did not take is counted in the gate log as `the plan
+verdict stays on this machine`.
 
 Retracing does not withdraw follow ups already filed for earlier cuts. Check
 the existing follow ups when the revised task brings a cut piece into scope;

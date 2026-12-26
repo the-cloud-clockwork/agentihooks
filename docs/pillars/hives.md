@@ -685,6 +685,7 @@ the store refused until all five passed gave the list.
 | `agentihooks swarm <slug> status` | Finding verdicts `swarm:<slug>:findings`, check state `checks:*`, merge stall state `merge-stall` and `merge-stall-notice`, and `hive-placement-waits`. |
 | `agentihooks swarm <slug> wait --on ...` | The prerequisite wait record `swarm:<slug>:prerequisite-waits`, which it clears and writes. A wait without `--on` writes only below the member's own hive key. |
 | `agentihooks swarm <slug> block` | The same claim release, agent records and seat exit mark as `done`, plus `swarm:<slug>:dev-red` and, for a stacked prerequisite or a named open dependency, `prerequisite-waits`. |
+| `agentihooks swarm <slug> trace-plan` | The intent verdict of the task's plan, `swarm:<slug>:plan-verdict:<task>`. |
 | `agentihooks swarm <slug> learned` | The seat's learned notes `seat:<seat>:learned`. |
 | `agentihooks instructions register` | The register's namespace vectors `instruction-register:<namespace>` and their checkpoints `instruction-register:<namespace>:registrations`. |
 | `agentihooks swarm <slug> expert complete` | The expert lineage record `swarm:<slug>:expert-lineages`, the running set `expert-running`, the kept proof `expert-proofs` and the closing set `expert-closing`. The lineage sequence, the saved missions and the launch count stay refused. |
