@@ -5,8 +5,10 @@ import pytest
 
 from tests import mutation_run
 from tests.contracts.ci_tiers.test_workflow import enabled
+from tests.helpers.workflow_yaml import load_yaml
 
 pytestmark = pytest.mark.unit
+_ROOT = Path(__file__).resolve().parents[1]
 FETCHING = ("mutation-plan", "mutation-stats", "mutation-probe", "mutation-shard", "mutation")
 JOBS = ("mutation-stats-seed", *FETCHING)
 LIGHT = ("mutation-plan", "mutation-stats")
@@ -62,7 +64,7 @@ def test_the_plan_of_a_dev_gate_restores_the_coverage_record_the_dev_pushes_keep
     steps = _steps("mutation-plan")
     [restore] = [step for step in steps if step.get("with", {}).get("path") == "~/dep-records"]
     [plan] = [step for step in steps if step.get("id") == "plan"]
-    selector = yaml.safe_load((_ROOT / ".github/jobs/dev-push/select/action.yml").read_text())["runs"]["steps"]
+    selector = load_yaml(_ROOT / ".github/jobs/dev-push/select/action.yml")["runs"]["steps"]
     [saved] = [step for step in selector if step.get("uses", "").startswith("actions/cache/save@")]
     assert restore["with"]["path"] == saved["with"]["path"]
     assert restore["uses"].startswith("actions/cache/restore@")
