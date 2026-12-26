@@ -13226,7 +13226,7 @@
       "id": "ready-urgent-offer-precedes-older-normal-offers",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-urgent-offer-order",
-      "behaviour": "The hub readiness pass moves every waiting offer of a task that is neither urgent nor focused, queued ahead of an urgent or focused offer in its lane, behind that offer whatever its age, so a seat freed by preemption goes to the urgent work. The moved copy goes out under a message id of its own, so the bus dedupe does not drop it, and each offer is taken once. Until a waiting offer is one dedupe window old it stays when a hive holds it, when the better offer was placed before it and was handed back since, and when the bus refuses the better offer. A hive that cannot place the urgent offer still takes the normal one.",
+      "behaviour": "The hub readiness pass moves every waiting offer of a task that is neither urgent nor focused, queued ahead of an urgent or focused offer in its lane, behind that offer whatever its age, so a seat freed by preemption goes to the urgent work. The moved copy goes out under a message id of its own, so the bus dedupe does not drop it. Until a waiting offer is one dedupe window old it stays when a hive holds it, when the better offer was placed before it and was handed back since, and when the bus refuses the better offer. A hive that cannot place the urgent offer still takes the normal one.",
       "seam": "scripts.swarm.readiness.publish through WorkQueue.withdraw, WorkQueue.recall and WorkQueue.offer on the memory and the NATS work queue, read back through take",
       "tests": [
         "tests/swarm/test_readiness.py::test_a_later_urgent_offer_is_taken_before_older_normal_offers_queued_past_the_dedupe_window",
@@ -13239,6 +13239,7 @@
         "tests/hub/test_requeue_line.py::test_a_better_task_goes_ahead_of_offers_placed_inside_the_dedupe_window_and_each_is_taken_once",
         "tests/hub/test_requeue_line.py::test_a_young_offer_a_hive_takes_while_the_hub_moves_it_is_not_offered_to_a_second_hive",
         "tests/hub/test_stale_offers.py::test_recall_names_a_copy_only_for_an_offer_no_hive_has_taken",
+        "tests/hub/test_stale_offers.py::test_an_offer_a_hive_handed_back_counts_as_free_again",
         "tests/swarm/test_readiness.py::test_a_hive_that_cannot_place_the_urgent_offer_still_takes_the_older_normal_offer",
         "tests/swarm/test_readiness.py::test_an_urgent_offer_in_another_lane_leaves_the_older_normal_offers_in_place",
         "tests/swarm/test_readiness.py::test_the_seat_a_preempted_normal_worker_frees_goes_to_the_urgent_offer_not_the_older_normal_one",

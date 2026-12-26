@@ -679,16 +679,20 @@ class NatsWorkQueue:
         copies: dict[str, str] = {}
         delivered = self._consumer.delivered()
         for sequence in self._sequences():
-            named: list[str] = []
-
-            def leaves(event: Envelope, taken: bool = sequence <= delivered, named: list[str] = named) -> bool:
-                named.append(event.id)
-                return moving(event, taken)
-
-            if self._withdrawn(sequence, leaves):
+            offer_id = self._recalled(sequence, sequence <= delivered, moving)
+            if offer_id is not None:
                 delivered = self._consumer.delivered()
-                copies[named[0]] = "" if sequence <= delivered else f"release:{sequence}"
+                copies[offer_id] = "" if sequence <= delivered else f"release:{sequence}"
         return copies
+
+    def _recalled(self, sequence: int, taken: bool, moving: Callable[[Envelope, bool], bool]) -> str | None:
+        read: list[str] = []
+
+        def leaves(event: Envelope) -> bool:
+            read.append(event.id)
+            return moving(event, taken)
+
+        return read[0] if self._withdrawn(sequence, leaves) else None
 
     def _sequences(self) -> range:
         """Every sequence the stream may hold now, last first."""
