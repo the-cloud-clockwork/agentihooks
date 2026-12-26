@@ -19,7 +19,7 @@
     "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_passes_on_the_code_that_dispatches_a_forced_launch",
     "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_a_revive_launches_in_its_own_thread",
     "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_the_night_watch_launches_in_its_own_thread",
-    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_the_dispatch_forgets_the_force"
+    "tests/tick/steps/test_forced_master_launch_check.py::test_the_check_fails_once_a_revive_hands_its_launch_over_without_the_force"
   ],
   "semgrep_rule": "feature-forced-master-launch-detached"
 }
