@@ -23,6 +23,7 @@ ADAPTER_STATUS = {
     "channel": "brain",
     "entry_count": 2,
     "content_hash": "",
+    "refresh_tool_calls": 20,
 }
 ADAPTER_LINES = [
     "  enabled:    True",
@@ -30,7 +31,7 @@ ADAPTER_LINES = [
     "  channel:    brain",
     "  entries:    2",
     "  hash:       (none)",
-    "  refresh:    every None turns",
+    "  refresh:    every 20 tool calls",
 ]
 PUBLISHED = f"{brain_cli.OK} Brain content refreshed and published."
 UNCHANGED = "No changes (content unchanged or source empty)."

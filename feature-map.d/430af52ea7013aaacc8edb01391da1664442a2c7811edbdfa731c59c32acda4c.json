@@ -9,6 +9,7 @@
     "tests/connectors/test_brain_command.py::test_a_refresh_publishes_the_blocks_of_the_connector_and_none_of_the_adapter",
     "tests/connectors/test_brain_command.py::test_the_status_is_the_one_of_the_connector",
     "tests/connectors/test_brain_command.py::test_a_connector_that_fails_is_named_and_the_adapter_stays_out",
-    "tests/connectors/test_brain_command.py::test_a_connector_that_does_not_load_is_named_before_the_adapter_answers"
+    "tests/connectors/test_brain_command.py::test_a_connector_that_does_not_load_is_named_before_the_adapter_answers",
+    "tests/connectors/test_brain_command_check.py::test_the_registered_check_holds_and_fails_on_each_planted_fault"
   ]
 }
