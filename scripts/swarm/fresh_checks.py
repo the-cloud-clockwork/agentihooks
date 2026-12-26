@@ -1189,8 +1189,9 @@ def exits_batched_reads() -> bool:
         ):
             cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
         asked = [args[0] for pipe in pipes for command, args, _ in pipe.method_calls if command == "hgetall"]
-        seated = sum(key.rpartition(":")[2] in holders for key in asked)
-        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
+        seats = [key for key in asked if key.rpartition(":")[2] in holders]
+        whole = len(seats) == count and len(asked) == count + 1
+        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if whole else -count
 
     return requests(8) == requests(1)
 

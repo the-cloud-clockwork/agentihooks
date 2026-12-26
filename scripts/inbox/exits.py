@@ -167,6 +167,7 @@ def _tell_owed(inbox: "InboxStore", owed: dict[str, str]) -> None:
     """Send the notices a silent store kept from their senders. One that any inbox holds was sent, though its answer was
     lost; one the inbox refuses stays owed, and one whose item ended its life is dropped."""
     from scripts.inbox.store import Gone, InboxError
+    from scripts.storage.errors import StoreRefused
 
     for item_id, text in owed.items():
         try:
@@ -177,7 +178,7 @@ def _tell_owed(inbox: "InboxStore", owed: dict[str, str]) -> None:
                 _tell(inbox, item, text)
         except Gone:
             inbox.strike_owed(item_id)
-        except InboxError as exc:
+        except (InboxError, StoreRefused) as exc:
             said = f"agentihooks inbox: the notice of message {item_id} was refused and stays owed: {exc}"
             print(said, file=sys.stderr)
 

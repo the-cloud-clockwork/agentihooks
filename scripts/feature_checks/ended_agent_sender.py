@@ -46,7 +46,7 @@ def _told(answer_lost: bool) -> list[int]:
             exits.settle(inbox, GONE, "", "exited")
         found = [held()]
         for _ in range(2):
-            exits.sweep(inbox, SWARM, store, dict[str, Any])
+            cast(Any, exits).sweep(inbox, SWARM, store, dict[str, Any])
             found.append(held())
     return found
 
