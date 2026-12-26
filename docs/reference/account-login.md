@@ -160,6 +160,51 @@ the latest grant native Claude saved is copied to that slot's record with its
 owner epoch, never replacing a newer copy; a launch whose home has no login
 restores it from there.
 
+### The authorization page in the browser of the account
+
+`scripts/master_login_browser.py` clicks the authorization page of a new sign in
+with nobody at the keyboard. `authorize(link, account, environ)` returns one
+outcome, and so does the command, which reads the link on stdin so that it stands
+in no argument:
+
+```bash
+python -m scripts.master_login_browser operator@example.com < link-file
+```
+
+The table `login-browsers.json` at the root of a bundle names the browser server of
+each account:
+
+```json
+{"operator@example.com": "playwright-ext-operator"}
+```
+
+The server itself is read from the `.mcp.json` of the bundle's profiles, and every
+`${NAME}` it refers to must be set where the command runs.
+
+One short Claude session on a pool token gets that one server and five of its
+tools: navigate, snapshot, find, click and tabs. It has no tool that types, runs
+page code or reads a file. It opens the link in one tab, reads the account the page
+shows, clicks authorize when it is the right one, and closes its tab. It never signs
+in or out and solves no CAPTCHA. It reports what it saw, and code decides:
+
+| Outcome | When |
+|---|---|
+| `success` | The page of the right account was clicked and is gone |
+| `captcha` | A CAPTCHA stands in place of the page or came after the click |
+| `signed_out` | The browser shows a sign in or password page |
+| `wrong_account` | The page shows another account, or none |
+| `browser_not_reachable` | No row or token for the account on this machine, or the browser opened no page |
+| `timeout` | The limit of 300 seconds passed, or the page never came to an authorization |
+
+`browser_not_reachable` and `timeout` are worth another try later. `captcha` and
+`signed_out` need a person.
+
+The session is not saved, its output is read from a pipe, and the page snapshots of
+the browser server go to a folder that is removed with it. A link that returns to
+`localhost` shows no code to anyone. A link that ends on a code page has the session
+click its Copy button, so that code passes through the session's context: prefer the
+first kind.
+
 ### Warning before a login ends
 
 Native Claude stores the date on which a claude ai login ends beside the login
