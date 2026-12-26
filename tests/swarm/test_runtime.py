@@ -786,7 +786,7 @@ def test_resume_relaunches_on_the_profile_the_agent_was_spawned_with(tmp_path, r
 
 def test_a_proof_swarm_agent_launches_into_the_space_named_by_its_slug(tmp_path):
     runtime, config, agent, seen = _resuming(tmp_path, "c0ffee", harness="codex")
-    config.slug = "proof-a1b2c3-dn1-1"
+    config.slug, config.scratch = "proof-a1b2c3-dn1-1", False
     runtime.resume(config, agent, "you were restored")
     argv = seen["runs"][0]
     assert argv[argv.index("--workspace") + 1] == "proof-a1b2c3-dn1-1"

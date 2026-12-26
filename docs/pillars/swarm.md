@@ -9374,6 +9374,22 @@ says where the swarm's keys live, `REDIS_URL` included, empty where the proof na
 fills one, so the live store named in `~/.agentihooks/*.env` is never opened. `init-agent` refuses a proof launch that names no store, or that holds its NATS
 credentials inline instead of naming a file or an OpenBao record, and prints the names of the settings, never a value.
 
+Such a session also works only on the ledger folder its launcher named in `LEDGER_DIR`, with `LEDGER_PORT` and
+`LEDGER_HOST` when they are set. The launcher takes out every other ledger address and database, no env file fills one
+again, and the session leaves this computer's ledger writer and the hosted address alone. `init-agent` refuses a proof
+launch whose `LEDGER_DIR` is missing, is the shared `~/development-ledger` or is the folder the env files name. A proof
+that works on the live ledger on purpose says so with `AGENTIHOOKS_PROOF_LEDGER=served`; the tick sets it, so nobody
+sets it by hand for these:
+
+| Kind of proof | Ledger it uses | What says so |
+|---|---|---|
+| Proof swarm of the controller, listed scratch swarms included | live | the mark the controller writes in the swarm's store |
+| Swarm made on a ledger of `agentihooks ledger proof new` | live | the swarm was made in the shared ledger folder |
+| Seat words, hand start and revive smokes | own, on a throwaway computer | their `LEDGER_DIR` |
+| Scratch swarm an agent makes for a proof | own | its `LEDGER_DIR` |
+| Master drill and night watch drill | the one of the swarm they run on | that swarm's row above |
+| Compose drills, feature checks | own, in a container or a temporary folder | they start no session through `init-agent` |
+
 ## Talking to the swarm
 
 - Operator: the chat on the ledger page, or `agentihooks swarm <id> send-message "<text>"` for every live agent's

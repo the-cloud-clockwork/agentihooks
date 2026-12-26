@@ -7,6 +7,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from scripts import proof_own_ledger
+
 HOSTED_ENV = "AGENTIHOOKS_HOSTED_LEDGER_URL"
 HOSTED_CREDENTIALS = ("AGENTIHOOKS_LEDGER_AGENT_TOKEN", "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL")
 PROBE_S, PROBE_TTL_S = 2, 30
@@ -23,6 +25,8 @@ def hosted(environ=os.environ) -> str:
 
 
 def address(environ=os.environ) -> str:
+    if proof_own_ledger.own(environ):
+        return ""
     return environ.get(HOSTED_ENV, "").strip().rstrip("/")
 
 

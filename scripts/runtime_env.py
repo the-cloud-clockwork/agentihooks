@@ -5,6 +5,7 @@ from io import StringIO
 from pathlib import Path
 from shlex import quote
 
+from scripts import proof_own_ledger
 from scripts.events import config
 
 RETIRED_SETTINGS = Path(__file__).resolve().parents[1] / "profiles" / "_base" / "env.retired.json"
@@ -86,22 +87,24 @@ def seed(seeder: Callable[[], list[str]], destination: Path, settings: dict) -> 
 
 
 def proof_names(environ: Mapping[str, str]) -> frozenset[str]:
-    """The settings that say which store a proof swarm's process opens, which no env file may give it; none for a
-    process of any other swarm."""
+    """The settings that say which store and which ledger a proof swarm's process opens, which no env file may give it;
+    the ledger is left to the env files for a proof that works on the live one. None for any other swarm."""
     from scripts.swarm.naming import PROOF_RE
 
     swarm = environ.get("AGENTIHOOKS_SWARM")
-    return STORE_NAMES if swarm and PROOF_RE.fullmatch(swarm) else frozenset[str]()
+    if not swarm or not PROOF_RE.fullmatch(swarm):
+        return frozenset[str]()
+    served = environ.get(proof_own_ledger.SETTING) == proof_own_ledger.SERVED
+    return STORE_NAMES | ({proof_own_ledger.SETTING} if served else proof_own_ledger.NAMES)
 
 
 def proof_store(environ: Mapping[str, str]) -> dict[str, str]:
     """Every store setting of a proof swarm's session, empty where the proof names none, so nothing fills it later;
     a proof that names no store of its own is refused. Nothing for any other swarm."""
-    names = proof_names(environ)
-    if not names:
+    if not proof_names(environ):
         return {}
     swarm = environ["AGENTIHOOKS_SWARM"]
-    held = {name: environ.get(name, "") for name in sorted(names)}
+    held = {name: environ.get(name, "") for name in sorted(STORE_NAMES)}
     if not config.on_records(held):
         raise ValueError(f"proof swarm {swarm} cannot start: {config.ON_REDIS}")
     if held[config.BACKEND_ENV] != "nats" or not held[config.URL_ENV]:
@@ -121,3 +124,9 @@ def shell_kept(environ: Mapping[str, str]) -> set[str]:
     """The shell values the runtime env files never replace: the launch profile, and the store settings a proof swarm
     launcher exported, so the session it starts opens the proof's store rather than the shared one."""
     return (set(proof_names(environ)) & set(environ)) | ({"AGENTIHOOKS_PROFILE"} & set(environ))
+
+
+def held(environ: Mapping[str, str], shell_wins: bool) -> set[str]:
+    """The names the runtime env files never set: every shell value when the shell wins, else the kept ones, and for a
+    proof swarm also the store and ledger settings the shell does not hold."""
+    return (set(environ) if shell_wins else shell_kept(environ)) | proof_names(environ)
