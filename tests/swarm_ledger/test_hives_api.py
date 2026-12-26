@@ -1,6 +1,7 @@
 import io
 import json
 import re
+import threading
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -79,6 +80,55 @@ def test_one_read_of_the_hives_table_lists_each_swarms_agents_once(
     assert [hive["master"] for hive in before if hive["id"] == "desk"] != [None]
     hives.view(store, NOW_MS)
     assert sorted(listed) == ["empty", "empty", "sw", "sw"]
+
+
+@pytest.mark.feature("hives-table-lists-agents-once")
+def test_one_more_hive_costs_the_hives_table_one_more_store_request(
+    store: "RedisStore", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import registry
+    from scripts.swarm_ledger.api import hives
+    from tests.store_double_client import MemoryRecords
+
+    asked: list[str] = []
+    run = MemoryRecords._run
+
+    def counted(self: MemoryRecords, call: Any) -> Any:
+        asked.append(call.__qualname__)
+        return run(self, call)
+
+    def requests() -> int:
+        asked.clear()
+        hives.view(store, NOW_MS)
+        return len(asked)
+
+    monkeypatch.setattr(MemoryRecords, "_run", counted)
+    hives.view(store, NOW_MS)
+    few = requests()
+    more = [f"more-{number}" for number in range(4)]
+    for hive_id in more:
+        registry.update(store.redis, hive_id, ["ui=no", "max-agents=4", f"name=box {hive_id}"])
+        registry.beat(store.redis, hive_id, {"heartbeat_at": NOW_MS})
+    assert {hive["id"] for hive in hives.view(store, NOW_MS)} == {"desk", "pod", *more}
+    assert requests() == few + len(more)
+
+
+@pytest.mark.feature("hives-table-lists-agents-once")
+def test_the_hives_table_lists_the_swarms_side_by_side(store: "RedisStore", monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm.execution import ExecutionRegistry
+    from scripts.swarm.store import AgentRecord, SwarmConfig
+    from scripts.swarm_ledger.api import hives
+
+    store.create(SwarmConfig("empty", "agentihooks", 1, 1))
+    before = hives.view(store, NOW_MS)
+    both, real = threading.Barrier(2, timeout=5), ExecutionRegistry.agents
+
+    def agents(registered: ExecutionRegistry, slug: str) -> list[AgentRecord]:
+        both.wait()
+        return real(registered, slug)
+
+    monkeypatch.setattr(ExecutionRegistry, "agents", agents)
+    assert hives.view(store, NOW_MS) == before
 
 
 def fake_server(store, calls=None):
