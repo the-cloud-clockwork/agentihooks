@@ -245,6 +245,11 @@ def test_a_stale_target_shows_an_unknown_cap_in_the_texts():
     assert "1/unknown sessions" in qp.render(d, "sess-1", "/tmp")
 
 
+def test_a_week_without_a_reset_time_stops_with_an_unknown_reset() -> None:
+    stop = replace(_decide(98.5, []), week_reset=None)
+    assert "Resets unknown. No other account has room" in qp.render(stop, "sess-1", "/tmp")
+
+
 def test_operator_push_replaces_stop():
     assert _decide(98.5, [], push=True).action == "push"
     assert _decide(98.5, [_c("beta", 10, 40)], push=True).action == "handoff"
