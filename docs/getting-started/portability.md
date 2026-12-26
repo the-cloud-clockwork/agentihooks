@@ -249,7 +249,7 @@ source ~/.bashrc
 | `state.json` | Install metadata — re-derived on init |
 | `active-sessions.json` | Session registry — naturally repopulated |
 | `mcp-tool-cache.json` | MCP cache — repopulated on first MCP call |
-| `broadcast_delivery_state.json` | Per-session delivery tracking (broadcasts themselves survive) |
+| `broadcast_delivery_state.json`, `broadcast_delivery_ended.json` | Per-session delivery tracking of running and ended sessions (broadcasts themselves survive) |
 | `controls_flags/`, `voice_flags/`, `prod_bypass/`, `force_refresh/` | Per-session flags — naturally re-armed by signals |
 | `state/` | Transient state files — re-derived |
 | `*.pid`, `ctx_refresh_*.json` | Stale PIDs + session refresh signals |
