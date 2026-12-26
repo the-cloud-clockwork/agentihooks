@@ -198,6 +198,29 @@ class Worker:
             self.work()
 
 
+class Publisher:
+    def run(self) -> None:
+        # ruleid: endless-loop-catches-nothing
+        while True:
+            self.work()
+
+    def queue(self, item: Any) -> None:
+        with self.queued:
+            if self.worker is None:
+                self.worker = threading.Thread(target=self.run, name="publish", daemon=True)
+                self.worker.start()
+
+
+class Process:
+    def run(self) -> None:
+        # ok: endless-loop-catches-nothing
+        while not self.stopping.is_set():
+            self.work()
+
+    def answer(self) -> None:
+        threading.Thread(target=self.reply, daemon=True).start()
+
+
 def supervise(work: Any) -> None:
     # ruleid: endless-loop-catches-nothing
     while True:
