@@ -271,6 +271,13 @@ The hourly login check starts the renewal by itself, in a process of its own, an
 A refused login comes first, then the one that ends first. One slot is renewed at a time on a machine, one in each
 hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
 
+A slot whose login a live process on the machine reads waits longer, since nobody knows yet whether a new sign in ends
+the login of running sessions. It is due only once the last try of some slot on this machine signed in again, by the
+clock or by hand, or once its login ends within four days. Such a success shows that the sign in works, not that
+running sessions survive it. A refused login has nothing left to lose and is signed in at once, read or not. A slot
+that waits writes one line to `login-check.log` with the latest check that starts it, once for each end date, and
+`$AGENTIHOOKS_HOME/login-waits.json` keeps what was said.
+
 A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
 clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
@@ -279,7 +286,9 @@ check writes one line to `login-check.log` with the slot and the names of what i
 sign in the process takes a newer login another machine stored, and then leaves the slot alone.
 
 The Swarm page shows the end date, the last try and its result for each slot in the Hives panel, from what each hive
-reports, and `--list` shows them for this machine.
+reports, and `--list` shows them for this machine. Both say `in use` for a slot a live process reads, with the number of
+its Claude sessions, and until when its renewal waits for them. `--list` calls a slot `free` only when no master holds
+it and no process of this machine reads it.
 
 ### One renewer at a time
 
