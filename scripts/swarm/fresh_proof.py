@@ -1622,6 +1622,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
     "quiet-dev-chart": quiet_dev_chart.published_once,
     "quiet-flag-over-hives": quiet_flag_hives.reached,
+    "quiet-records-outlive-roll": quiet_flag_hives.outlived,
     "quota-late-look-up": late_look_up.quick,
     "quote-skips-pasted-text": quoted_words.typed_alone,
     "quoted-message-text": quoted_message_text.read_as_text,

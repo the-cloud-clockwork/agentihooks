@@ -2,6 +2,7 @@ import argparse
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from scripts.gates import quiet
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
@@ -172,6 +173,9 @@ def build_parser() -> argparse.ArgumentParser:
     reported = sub.add_parser("progress")
     reported.add_argument("--doing", required=True)
     reported.add_argument("--ends-when", required=True)
+    flags = sub.add_parser("quiet-flags")
+    flags.add_argument("--hours", type=float, default=24.0)
+    flags.set_defaults(handler=quiet.flags_command)
     sub.add_parser("park").add_argument("doc")
     sub.add_parser("ready").add_argument("doc")
     sub.add_parser("restack")
