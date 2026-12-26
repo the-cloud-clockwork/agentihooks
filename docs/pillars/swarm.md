@@ -96,7 +96,7 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   it: `agentihooks cron add --expr "<cron>" --tz UTC --seat <seat>@quick-<id> "<prompt>"`. At each firing the agentihooks
   scheduler of this host posts the text to the room and tells the seat as `agentihooks quick send` does. It needs that
   scheduler and its store, which the rest of a quick swarm does without. An address with no live quick seat is refused.
-  After `quick stop` such a cron delivers nothing; end it with `agentihooks cron cancel <id>`.
+  After `quick stop` such a cron delivers nothing; end it with `agentihooks cron remove <id>`.
 - The quick tick runs inside the hourly safety nudge round (`agentihooks safety-nudge round`, installed by
   `quick up`), because a quick swarm has no Redis for the agentihooks scheduler. It nudges idle engineers whose
   plan has open stages, tells an idle seat of room lines it has not been told about and relaunches a pending seat

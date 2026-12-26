@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from scripts.events.redis_state import RedisStateStore
+from scripts.herdr_host import HerdrError
 from scripts.quick import room, tick
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
@@ -124,6 +125,38 @@ def test_a_busy_seat_keeps_the_line_in_its_room_and_its_pane_is_not_typed_into(
     _armed(scheduler, live_swarm.WORKER)
     scheduler.run_due(now=120)
     assert (room.waiting(folder, "eng-1"), panes.prompts) == (1, [])
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_wake_herdr_does_not_answer_is_logged_and_the_line_waits_in_the_room(
+    scheduler: Scheduler,
+    folder: Path,
+    panes: Panes,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(panes, "bare", lambda pane_id: None)
+    _armed(scheduler, live_swarm.WORKER)
+    scheduler.run_due(now=120)
+    assert (room.waiting(folder, "eng-1"), panes.prompts) == (1, [])
+    assert f"herdr does not answer for eng-1 of {folder}" in caplog.text
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_wake_that_fails_half_way_keeps_one_line_and_the_cron_goes_on(
+    scheduler: Scheduler, folder: Path, panes: Panes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def lost(pane_id: str) -> str:
+        raise HerdrError("herdr pane read: no such pane")
+
+    _armed(scheduler, live_swarm.WORKER)
+    with monkeypatch.context() as broken:
+        broken.setattr(panes, "typed", lost)
+        scheduler.run_due(now=120)
+    scheduler.run_due(now=121)
+    assert room.waiting(folder, "eng-1") == 1
+    assert scheduler.run_due(now=180) == 1
+    assert room.waiting(folder, "eng-1") == 2
 
 
 @pytest.mark.feature("session-cron-block")

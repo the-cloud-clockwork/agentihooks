@@ -31,6 +31,7 @@ def _quick(home: str) -> bool:
     seat cron of their own address, and that address reaches their quick swarm."""
     from scripts.quick import paths, registry
     from scripts.scheduler import commands
+    from scripts.scheduler.slots import QuickSlot
 
     folder = Path(home) / QUICK
     seats = tuple(
@@ -41,11 +42,11 @@ def _quick(home: str) -> bool:
     paths.register(os.environ, QUICK, folder)
     worker = {NAME: f"{QUICK}-eng-1", SEAT: "eng-1", FOLDER: str(folder)}
     try:
-        reached = {commands.target_slot("seat", f"{seat.seat}@{QUICK}").record()["kind"] for seat in seats}
+        reached = all(isinstance(commands.target_slot("seat", f"{seat.seat}@{QUICK}"), QuickSlot) for seat in seats)
     except commands.CommandError:
         return False
     master = _refused("quick", f"--seat master@{QUICK} ", **{PANE: "probe:master"})
-    return reached == {"quick"} and master and _refused("quick", f"--seat eng-1@{QUICK} ", **worker)
+    return reached and master and _refused("quick", f"--seat eng-1@{QUICK} ", **worker)
 
 
 def refused() -> bool:
