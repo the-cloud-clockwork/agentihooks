@@ -27,6 +27,7 @@ def spoke_of(rig: SimpleNamespace, hive: str = "hive-a") -> Spoke:
 
 
 def beating(rig: SimpleNamespace, hive: str = OWNER, pod: str = "") -> None:
+    rig.clock.now = rig.config.policy.ack_wait_ms
     named = {pod_identity.FIELD: pod} if pod else {}
     value = {"heartbeat_ms": rig.clock.now, "expires_ms": rig.clock.now + 10 * presence.TTL_MS, **named}
     rig.bus.state(presence.BUCKET).create(hive, json.dumps(value).encode())

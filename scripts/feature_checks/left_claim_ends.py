@@ -11,6 +11,10 @@ from unittest.mock import MagicMock
 SWARM, LANE, OWNER = "probe", "eng", "owner"
 
 
+def _admits(_task: dict[str, Any]) -> bool:
+    return True
+
+
 def _taken(reserved: bool, waited: bool) -> bool:
     """Whether another hive asks for the task whose beating owner claimed it a whole ack wait ago, or just less, and
     holds the reservation of that claim or not."""
@@ -25,15 +29,15 @@ def _taken(reserved: bool, waited: bool) -> bool:
     age_ms = policy.ack_wait_ms if waited else policy.ack_wait_ms - 1
     row: dict[str, Any] = {"id": "task", "title": "task", "phase": "p", "lane": LANE, "state": "open"}
     doc: dict[str, Any] = {"tasks": [row], "phases": [{"id": "p", "title": "p", "depends_on": []}]}
-    view = readiness.Snapshot(SWARM, {"task": row}, doc, {}, "", lambda _task: False, lambda _task: True)
-    event = Envelope(
+    view = readiness.Snapshot(SWARM, {"task": row}, doc, {}, "", lambda _task: False, _admits)
+    event: Any = Envelope(
         "offer", "task.ready", SWARM, "task", "task", 0, now, "probe", {"lane": LANE, "generation": 0, "quota": {}}
     )
     tasks = MagicMock()
     tasks.request.return_value = None
     config = spoke.SpokeConfig(SimpleNamespace(slug=SWARM), LANE, "other", policy)
     measured = {"cpus": 32, "load5": 0, "available_mb": 60_000, "total_mb": 64_000}
-    bus = memory.open_bus(BusConfig(), clock=lambda: now)
+    bus: Any = memory.open_bus(BusConfig(), clock=lambda: now)
     try:
         scoped = bus.for_swarm(SWARM)
         beat = {"heartbeat_ms": now, "expires_ms": now + presence.TTL_MS}
