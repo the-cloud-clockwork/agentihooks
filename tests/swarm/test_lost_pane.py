@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -73,7 +74,7 @@ def _session(name: str, pid: int) -> terminate_agent.Session:
 
 
 @pytest.fixture
-def seat(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Seat:
+def seat(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Seat:
     monkeypatch.setattr(activity, "default_root", lambda: tmp_path / "activity")
     monkeypatch.delenv("AGENTIHOOKS_MASTER_DOWN_MINUTES", raising=False)
     ledger, runtime, _ = _dying_engineer(store, monkeypatch, lane="master")
