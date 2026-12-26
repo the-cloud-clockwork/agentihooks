@@ -138,6 +138,7 @@ A rerun after another promotion moved `main` ends superseded before any snapshot
 | Situation | Outcome |
 |---|---|
 | `Gate — Required` or any promotion dependency is red or cancelled | The `promote` job is skipped. `main` stays on the last promoted head; `dev` keeps merging. |
+| Sonar refuses the run's analysis as older than the last known one | `sonar-after-unit` ends green with a notice and no analysis, so `Promotion ready` and `promote` are skipped; nothing is merged or tagged. |
 | A newer gate run was dispatched while one was pending | The pending run is replaced and never runs; the running run still finishes and promotes its own revision when green. |
 | The snapshot commit has another tree or parents other than exactly the current `main`, or the pull request conflicts or its head differs from the snapshot commit, or it is not mergeable and `clean` or `unstable` within 30 minutes | The job fails and nothing is merged or tagged. |
 | The graded revision does not descend from the revision `main` names, at the start or after the mergeability wait | The run ends superseded with a green job; nothing is merged or tagged. |

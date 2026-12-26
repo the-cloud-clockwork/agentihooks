@@ -2892,7 +2892,7 @@ jobs:
           done
           if [[ "$status" != SUCCESS ]]; then
             message=$(jq -r '.task.errorMessage // "no message"' <<<"$report")
-            if [[ "$status" == FAILED && "$SONAR_HAND_OFF" == true && "$message" == *"cannot be older than the date of the last known analysis"* ]]; then
+            if [[ "$status" == FAILED && "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/dev && "$message" == *"cannot be older than the date of the last known analysis"* ]]; then
               echo "superseded=true" >> "$GITHUB_OUTPUT"
               echo "::notice::Sonar refused this analysis for a newer dev analysis, so the revision is superseded and not promoted: $message"
               exit 0
