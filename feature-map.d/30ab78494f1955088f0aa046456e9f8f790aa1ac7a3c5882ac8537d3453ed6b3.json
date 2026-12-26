@@ -1,0 +1,16 @@
+{
+  "id": "master-login-clock-waits-in-use",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/lr-clock-and-alarm",
+  "behaviour": "The clock of the stored claude ai logins does not start the renewal of a slot whose login a live process on this machine reads, until one renewal by sign in has succeeded on some slot or the login ends within four days. A refused login and a slot nobody reads keep the rules of the clock. A slot that waits says so once in the log of the hourly check, with the latest time it starts. The login list and the Hives panel say in use for a slot that is read, with the number of its Claude sessions, never free, and until when its renewal waits.",
+  "seam": "scripts.routing.login_clock.due, start and shown with a fake clock; scripts.master_claude_login.readers over a made up process folder; agentihooks claude login --list; the login table of the Hives panel",
+  "tests": [
+    "tests/routing/test_login_clock.py::test_a_slot_sessions_read_waits_until_a_sign_in_succeeded_or_four_days_before_its_end",
+    "tests/routing/test_login_clock.py::test_a_refused_login_is_due_at_once_also_while_sessions_read_it",
+    "tests/routing/test_login_clock.py::test_a_slot_that_waits_says_so_once_with_its_latest_start_and_lets_a_free_slot_go",
+    "tests/routing/test_login_clock.py::test_a_row_shows_the_sessions_that_read_a_slot_and_until_when_its_renewal_waits",
+    "tests/test_master_login_one_store.py::test_the_readers_of_a_slot_are_its_sessions_and_not_what_a_session_started",
+    "tests/test_master_login_slots.py::test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits",
+    "tests/swarm_ledger/test_logins_table.py::test_a_slot_sessions_read_says_in_use_with_their_number_and_until_when_its_renewal_waits"
+  ]
+}
