@@ -18,6 +18,7 @@ from mutmut import configuration
 from mutmut.mutation.pragma_handling import PragmaParseError
 
 from scripts.ci_lab import run_mutation
+from scripts.ci_lab.module_walk import KeptInputs
 from scripts.ci_lab.run_mutation import Recorder, Row, WarmLoop
 from scripts.ci_lab.units import Unit
 from scripts.ci_mutation.killers import KillMemory
@@ -462,7 +463,9 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
         batches: Batches,
     ) -> list[dict[str, Any]]:
         assert (root, cache, changes, files, options) == (Path("root"), Path("cache"), {}, ["tests/test_a.py"], OPTIONS)
-        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side, float("inf"))
+        graph = cast(Any, batches.graph)
+        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side, float("inf"), graph)
+        assert (graph.func, graph.keywords) == (KeptInputs, {"folder": Path("cache")})
         return [{"reused": True}, *collect(["tests/test_a.py"])]
 
     monkeypatch.setattr(run_mutation, "collect_cached_stats", cached)
