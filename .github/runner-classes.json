@@ -9,6 +9,7 @@
   "dev-push.yml/gate": "light",
   "dev-push.yml/short-set": "light",
   "dev-short.yml/base": "light",
+  "dev-short.yml/tests": "standard",
   "equivalence.yml/ledger-equivalence": "standard",
   "events-smoke.yml/smoke": "standard",
   "executor-recipes-proof.yml/admission": "light",
