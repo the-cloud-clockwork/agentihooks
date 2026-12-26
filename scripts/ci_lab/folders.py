@@ -20,6 +20,7 @@ NAMES = (
     "stats",
     "stats-records",
     "test",
+    "times",
     "uploads",
 )
 FOLDERS = tuple(f"{ROOT}{name}/" for name in NAMES)

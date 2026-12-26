@@ -70,6 +70,13 @@ def test_the_times_outlive_the_scheduler_that_measured_them(lab: Callable[..., R
 
 
 @pytest.mark.feature("lab-measured-test-times")
+def test_a_test_of_an_xdist_group_is_kept_by_its_node_id(lab: Callable[..., Run]) -> None:
+    run = lab_run(lab)
+    grade(run, 1, HEAD_A, {f"{FIRST}@store": 40.0})
+    assert run.engine.times.of(SLUG) == {FIRST: 40.0}
+
+
+@pytest.mark.feature("lab-measured-test-times")
 def test_a_failed_unit_gives_no_time(lab: Callable[..., Run]) -> None:
     run = lab_run(lab)
     grade(run, 1, HEAD_A, {FIRST: 40.0}, "failed")
