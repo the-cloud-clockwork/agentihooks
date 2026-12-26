@@ -19278,6 +19278,11 @@
       "id": "protected-grader-accepts-equivalence-scm-pin",
       "reason": "The protected grader no longer grades the old ledger equivalence workflow: the gate to main compares the ledger itself, which ledger-equivalence-holds-the-release holds.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-equivalence-workflow-out"
+    },
+    {
+      "id": "feature-suite-pull-request-tier",
+      "reason": "No pull request run starts the feature suite any more; the gate to main runs it on every release candidate as a job of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
     }
   ]
 }
