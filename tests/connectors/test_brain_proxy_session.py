@@ -10,7 +10,7 @@ from hooks.mcp import _peer, _session, build_server
 from scripts.swarm import brain_binding
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
-from tests.mcp_homes import caller
+from tests.mcp_homes import caller, text_of
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -74,8 +74,8 @@ async def test_a_session_that_was_not_refused_sees_and_calls_every_brain_tool(
     monkeypatch.setenv(brain_binding.VARIABLE, REFUSED)
     async with caller(server, home({"brain": {}, "notes": {}})) as client:
         assert await _seen(client) == _offered("brain") | _offered("notes")
-        assert (await client.call_tool(SEARCH, {"query": "one"})).data == "one"
-        assert (await client.call_tool(FEED)).data == "fed"
+        assert await text_of(client, SEARCH, query="one") == "one"
+        assert await text_of(client, FEED) == "fed"
 
 
 @pytest.mark.feature("brain-proxy-session-parity")
@@ -87,7 +87,7 @@ async def test_a_refused_session_sees_and_calls_no_brain_tool_and_keeps_every_ot
         assert await _seen(client) == _offered("notes")
         assert OWN <= {tool.name for tool in await client.list_tools()}
         assert (await client.call_tool_mcp(SEARCH, {"query": "one"})).is_error
-        assert (await client.call_tool("notes_kb_search", {"query": "one"})).data == "one"
+        assert await text_of(client, "notes_kb_search", query="one") == "one"
         with pytest.raises(Exception, match="(?i)not found|unknown"):
             await client.read_resource("notes://brain/today")
 
