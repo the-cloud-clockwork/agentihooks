@@ -314,7 +314,7 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
         info = await _answered(partial(js.stream_info, name))
     except NotFoundError:
         raise Refused(f"there is no stream {name}") from None
-    with tempfile.TemporaryFile() as file:
+    with await asyncio.to_thread(tempfile.TemporaryFile) as file:
         spool = _Spool(file, info)
         await _filled(js, info, spool)
         after = await _answered(partial(js.stream_info, name))
