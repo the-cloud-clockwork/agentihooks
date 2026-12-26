@@ -51,7 +51,7 @@ def _written(home: Path, general: str) -> str:
     environ |= {"AGENTIHOOKS_HOME": str(home), postgres.URL: general}
     run = partial(subprocess.run, env=environ)
     out = io.StringIO()
-    assert stack_init.init(["--no-start"], environ, run, None, out, SLUG) == 0, out.getvalue()
+    assert stack_init.init(["--no-start"], environ, run, pytest.fail, out, SLUG) == 0, out.getvalue()
     rendered = run(
         stack_init.compose(stack_init.stack_home(environ), "config", "--format", "json"), capture_output=True, text=True
     )

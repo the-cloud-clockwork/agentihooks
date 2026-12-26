@@ -36,7 +36,7 @@ def init(home: Path, general: str, *flags: str) -> str:
     """The database in the stack's settings, the same as in its client file, after an init in a session."""
     environ = {"AGENTIHOOKS_HOME": str(home.parent), URL: general}
     out = io.StringIO()
-    assert stack_init.init([*flags, "--no-start"], environ, Docker(), None, out, "demo-swarm") == 0
+    assert stack_init.init([*flags, "--no-start"], environ, Docker(), pytest.fail, out, "demo-swarm") == 0
     assert not [address for address in (OWN, GENERAL, MOVED) if address in out.getvalue()]
     chosen = stack_env.read_env(home / ".env")[URL]
     assert stack_env.read_env(home / "client.env")[URL] == chosen
