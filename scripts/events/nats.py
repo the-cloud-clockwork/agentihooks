@@ -45,6 +45,7 @@ from .bus import (
     StateEntry,
     StateRefused,
     WorkQueue,
+    calls_within,
 )
 from .config import BusConfig, QueuePolicy
 from .dead import DEAD_STREAM, DEAD_SUBJECT, dead_letter
@@ -88,6 +89,7 @@ ATTEMPT_BASE = "AgentiHooks-Delivery-Base"
 FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
+OPEN_WORKERS = 8
 
 
 def queue_stream(name: str) -> str:
@@ -881,7 +883,7 @@ class NatsBus:
         self._lock = threading.Lock()
         self._queues: dict[str, NatsWorkQueue] = {}
         self._buckets: dict[str, NatsStateStore] = {}
-        self._views: dict[str, Bus] = {}
+        self._views: dict[str, Future[Bus]] = {}
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
@@ -945,6 +947,8 @@ class NatsBus:
         )
 
     def for_swarm(self, swarm: str) -> Bus:
+        """The one view of ``swarm``, opened by the first caller outside the bus lock, so two swarms open side by side;
+        callers that ask meanwhile wait for it. One that fails to open is tried again by the next caller."""
         from .nats_scope import NatsScopedBus
 
         event_subject(swarm, "events")
@@ -954,9 +958,40 @@ class NatsBus:
             return self
         with self._lock:
             view = self._views.get(swarm)
+            opens = view is None
             if view is None:
-                view = self._views[swarm] = NatsScopedBus(self, swarm)
-            return view
+                view = self._views[swarm] = Future[Bus]()
+        if opens:
+            try:
+                view.set_result(NatsScopedBus(self, swarm))
+            except BaseException as error:
+                with self._lock:
+                    del self._views[swarm]
+                view.set_exception(error)
+        return view.result(min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX))
+
+    def open_swarms(self, within_s: float) -> dict[str, str]:
+        """Open the view of every swarm of the account, OPEN_WORKERS side by side and all within one deadline, so a
+        first read finds them open. Returns why each swarm that stayed closed did; the next read tries it again."""
+        from .nats_scope import discover_swarms
+
+        if not self._config.provision:
+            return {}
+        until = time.monotonic() + within_s
+        closed: dict[str, str] = {}
+
+        def opened(swarm: str) -> None:
+            with calls_within(until - time.monotonic()):
+                try:
+                    self.for_swarm(swarm)
+                except Exception as error:
+                    closed[swarm] = f"{type(error).__name__}: {error}"
+
+        with calls_within(within_s):
+            swarms = self._loop.run(discover_swarms(self._js))
+        with ThreadPoolExecutor(OPEN_WORKERS) as pool:
+            list(pool.map(opened, swarms))
+        return closed
 
     def refused(self) -> str:
         """What the server last refused this connection, or empty text."""
@@ -974,7 +1009,7 @@ class NatsBus:
                     print(f"hub: swarm {swarm!r} skipped: {refusal}", file=sys.stderr)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
-            return legacy + [getattr(view, kind) for view in self._views.values()]
+            return legacy + [getattr(view.result(), kind) for view in self._views.values() if view.done()]
 
     def queue(self, name: str, policy: QueuePolicy) -> WorkQueue:
         if self._config.scoped:

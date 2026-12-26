@@ -14,7 +14,7 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 from scripts.ci_lab import lab_records, verdict_bus
-from scripts.events.bus import Bus, Delivery, StateConflict, StateStore
+from scripts.events.bus import Bus, Delivery, OpensSwarms, StateConflict, StateStore
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
@@ -46,6 +46,7 @@ SERVING_ENV = "AGENTIHOOKS_HUB_SERVING_FILE"
 KEEP_S = auth.SERVICE_TTL_S / 3
 COPY_S = 30.0
 WAITING_S = 40.0
+OPEN_S = 20.0
 SAVED_CHANGES = 200
 SWITCH_INTERVAL_S = 0.0005
 DETACHED_THREAD = "hub-detached"
@@ -473,6 +474,25 @@ def _interrupted(*_: object) -> NoReturn:
     sys.exit(0)
 
 
+def report_ready(bus: Bus, serving: str | None) -> None:
+    """Open the bus of every swarm, so the first read waits for none, then create the serving file. A swarm that stays
+    closed is named and never keeps the hub from turning ready."""
+    if isinstance(bus, OpensSwarms):
+        began = monotonic()
+        try:
+            closed = bus.open_swarms(OPEN_S)
+        except Exception:
+            print("hub: the swarms are not opened before the first read", file=sys.stderr)
+            traceback.print_exc()
+        else:
+            for swarm, reason in closed.items():
+                print(f"hub: the bus of swarm {swarm!r} is not open yet: {reason}", file=sys.stderr)
+            which = f"all but {len(closed)} swarms" if closed else "every swarm"
+            print(f"hub: opened the bus of {which} in {monotonic() - began:.1f} seconds", file=sys.stderr)
+    if serving:
+        Path(serving).touch()
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="agentihooks hub")
     parser.add_argument("action", choices=("run",))
@@ -508,8 +528,7 @@ def main(argv: list[str]) -> int:
     slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
-    if serving:
-        Path(serving).touch()
+    report_ready(bus, serving)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
