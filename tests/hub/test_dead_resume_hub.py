@@ -234,8 +234,8 @@ def test_the_new_pod_of_a_one_pod_hive_resumes_a_lost_agent_unless_it_handed_off
     rig.store.put_agent("rig", replace(rig.agent, member="pod-old"))
     if handed:
         rig.store.put_handoff("rig", "task", "what is left", seat=rig.agent.seat)
-    loss = HiveLoss(rig.bus, rig.clock, rig.store)
-    loss._emit = lambda _bus, event: rig.life.handle(event)
+    loss: Any = HiveLoss(rig.bus, rig.clock, rig.store)
+    loss._emit = Mock(side_effect=lambda *sent: rig.life.handle(sent[1]))
     loss._report = Mock()
     loss.handle(replace(rig.started, data={**rig.started.data, "member": "pod-old"}))
 

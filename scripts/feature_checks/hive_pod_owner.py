@@ -135,8 +135,13 @@ def _exit_reason(wanted: int) -> str | None:
     claim = {"claim_key": "claim", "claim_revision": 1}
     data = {**claim, "name": AGENT, "task": "task", "hive": HIVE, pod_identity.FIELD: OWNER}
     started = Envelope("started", "execution.started", SWARM, "execution", "execution", 1, 0, HIVE, data)
-    clock, exits = [0], list[Envelope]()
+    clock = [0]
+    exits: list[Any] = []
     bus: Any = open_bus(BusConfig())
+
+    def emit(_bus: Any, event: Any) -> None:
+        exits.append(event)
+
     with (
         patch.dict(os.environ, {pod_identity.SETTING: "true"}),
         patch.object(registry, "show", return_value={registry.WANTED: wanted}),
@@ -145,7 +150,7 @@ def _exit_reason(wanted: int) -> str | None:
         patch.object(HiveLoss, "_report"),
     ):
         loss: Any = HiveLoss(bus, lambda: clock[0], MagicMock())
-        loss._emit = lambda _bus, event: exits.append(event)
+        loss._emit = emit
         bus.for_swarm(SWARM).state("spoke-work").create("claim", json.dumps({**claim, "state": "started"}).encode())
         loss.handle(started)
         for pod, at in ((OWNER, 0), (READER, presence.TTL_MS), (READER, presence.TTL_MS + GAP_MS)):
@@ -155,7 +160,8 @@ def _exit_reason(wanted: int) -> str | None:
             loss.poll()
     bus.close()
     [exited] = exits
-    return exited.data.get("reason")
+    reason: str | None = exited.data.get("reason")
+    return reason
 
 
 def _resumed(wanted: int, quiet_ms: int) -> bool:
