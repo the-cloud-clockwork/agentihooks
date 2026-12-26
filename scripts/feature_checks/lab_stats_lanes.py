@@ -17,7 +17,7 @@ FILES = ("tests/test_one.py", "tests/test_two.py", "tests/test_three.py")
 FUNCTION = "scripts.probe.x_probe"
 TEST_ONLY = {
     "pytest": ("pytest",),
-    "mutmut": ("mutmut", "mutmut.utils", "mutmut.utils.format_utils"),
+    "mutmut": ("mutmut", "mutmut.utils", "mutmut.utils.format_utils", "scripts.ci_mutation.selection"),
 }
 MEETING_SECONDS = 10.0
 
