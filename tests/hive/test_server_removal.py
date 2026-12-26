@@ -99,6 +99,10 @@ def _another_number(reading: Reading) -> None:
     _meta(reading)["replicas"][-1] |= {"name": GONE, "peer": "AAAAAAAA"}
 
 
+def _other_way_of_numbers(reading: Reading) -> None:
+    _meta(reading)["replicas"][0]["peer"] = "AAAAAAAA"
+
+
 def _no_member(reading: Reading) -> None:
     _meta(reading)["replicas"].pop()
     _meta(reading)["cluster_size"] = 3
@@ -187,6 +191,7 @@ def _backup_by_login(reading: Reading) -> None:
                 f"{GONE} is not current in the group",
             ],
         ),
+        (_other_way_of_numbers, [f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_no_member, [f"{GONE} is no member of the group", f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_another_size, [f"the group would not be {', '.join(KEPT)} afterwards"]),
         (_split, ["the running servers do not name one of them as the group's leader"]),
