@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from scripts import tool_deps
-from scripts.inbox import outbox
+from scripts.inbox import cron_text, outbox
 from scripts.inbox.bus import FeedError, SeatFeed, feed_for
 from scripts.inbox.cli import UNREAD, check_answer, identity, refuse_replaced
 from scripts.inbox.seen import CLAIM_BATCH, claim, from_operator, leave_out
@@ -213,7 +213,7 @@ async def _deliver(store: InboxStore, me: str, write: Any, pushed: Pushed) -> No
     items = [item for item in claimed if item.id not in pushed.shown]
     for index, item in enumerate(items):
         try:
-            note = types.JSONRPCNotification(jsonrpc="2.0", **event(item))
+            note = types.JSONRPCNotification(jsonrpc="2.0", **event(cron_text.shown(store, item)))
         except Exception:
             store.requeue(item.id, me, UNSHOWN)
             leave_out(pushed.poisoned, item.id)

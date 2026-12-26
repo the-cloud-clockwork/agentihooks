@@ -80,6 +80,9 @@ def test_a_new_occupant_gets_the_whole_text_first(store: InboxStore) -> None:
 def test_a_compaction_brings_the_whole_text_once_more(store: InboxStore) -> None:
     _fire(store)
     _seen(store)
+    hook_manager.on_pre_compact({"session_id": "s1", "agent_id": "helper"})
+    _fire(store)
+    assert LINE in _seen(store)
     hook_manager.on_pre_compact({"session_id": "s1"})
     _fire(store)
     assert CHECK in _seen(store)
