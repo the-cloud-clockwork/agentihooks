@@ -4,7 +4,7 @@ import tracemalloc
 import pytest
 
 from scripts.swarm_ledger.repository import sqlite
-from scripts.swarm_ledger.repository.rows import assemble, flatten, load, read_rows, write_rows
+from scripts.swarm_ledger.repository.rows import assemble, flatten, load, placed, read_rows, write_rows
 
 pytestmark = pytest.mark.unit
 
@@ -30,7 +30,7 @@ def stored(value: object) -> sqlite3.Connection:
 )
 def test_load_gives_the_assembled_ledger_in_stored_order(value):
     connection = stored(value)
-    loaded = load(connection, SLUG)
+    loaded = placed(load(connection, SLUG))
     assert loaded == assemble(read_rows(connection, SLUG)) == value
     assert repr(loaded) == repr(value)
 
@@ -41,7 +41,7 @@ def test_load_skips_rows_whose_parent_is_not_stored():
         "INSERT INTO fields (slug, path, parent, key, position, kind, value) VALUES (?, ?, ?, ?, ?, ?, ?)",
         (SLUG, '["gone","x"]', '["gone"]', '"x"', 0, "value", "7"),
     )
-    assert load(connection, SLUG) == {"a": [1]}
+    assert placed(load(connection, SLUG)) == {"a": [1]}
 
 
 def test_load_keeps_stored_table_order_for_children_sharing_a_position():
@@ -49,16 +49,16 @@ def test_load_keeps_stored_table_order_for_children_sharing_a_position():
     insert = "INSERT INTO {} (slug, path, parent, key, position, kind, value) VALUES (?, ?, ?, ?, ?, ?, ?)"
     connection.execute(insert.format("fields"), (SLUG, '["b"]', "[]", '"b"', 0, "value", "1"))
     connection.execute(insert.format("resources"), (SLUG, '["a"]', "[]", '"a"', 0, "value", "2"))
-    loaded = load(connection, SLUG)
+    loaded = placed(load(connection, SLUG))
     assert repr(loaded) == repr(assemble(read_rows(connection, SLUG))) == repr({"b": 1, "a": 2})
 
 
 def test_load_reads_only_the_named_ledger():
     connection = stored({"a": 1})
     write_rows(connection, "other", {}, flatten({"b": [2]}))
-    assert load(connection, SLUG) == {"a": 1}
+    assert placed(load(connection, SLUG)) == {"a": 1}
     with pytest.raises(KeyError):
-        load(connection, "missing")
+        placed(load(connection, "missing"))
 
 
 def test_load_reads_through_the_connection_stream_when_it_has_one():
@@ -73,7 +73,7 @@ def test_load_reads_through_the_connection_stream_when_it_has_one():
         def execute(self, sql, parameters):
             raise AssertionError("buffered read")
 
-    assert load(Streaming(), SLUG) == {"a": [1, {"b": 2}]}
+    assert placed(load(Streaming(), SLUG)) == {"a": [1, {"b": 2}]}
     assert len(streamed) == 6
 
 

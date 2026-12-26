@@ -297,7 +297,7 @@ def _repository(entry: Any, monkeypatch: pytest.MonkeyPatch, paths: set[str] | N
     repository = object.__new__(sqlite.SQLiteLedgerRepository)
     monkeypatch.setattr(repository, "_adopt", lambda slug: None, raising=False)
     monkeypatch.setattr(repository, "connect", connect, raising=False)
-    monkeypatch.setattr(repository, "_entry", lambda connection, slug: entry, raising=False)
+    monkeypatch.setattr(repository, "_entry", lambda connection, slug, reader=False: entry, raising=False)
     monkeypatch.setattr(refresh, "changed_paths", lambda *args: paths)
     return repository
 

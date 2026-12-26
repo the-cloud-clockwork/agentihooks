@@ -198,7 +198,8 @@ class Watched:
         def waited(lock: Any) -> Iterator[None]:
             if hasattr(self.own, "connection"):
                 self.waits.append(within(self.own.connection))
-                self.before_wait()
+                landing, self.before_wait = self.before_wait, lambda: None
+                landing()
                 self.waiting.release()
             with locked(lock):
                 yield
@@ -277,7 +278,6 @@ def test_a_write_landing_while_an_export_waits_leaves_the_export_whole(
     fresh = SQLiteLedgerRepository(path)
     assert (generation, text) == fresh.export_since("ledger", 0, routes.export_text, routes.export_changes)
     assert json.loads(text)["data"]["chat"][-1]["text"] == "message 2"
-    watch.before_wait = lambda: None
     assert watch.export(since) == fresh.export_since("ledger", since, routes.export_text, routes.export_changes)
 
 

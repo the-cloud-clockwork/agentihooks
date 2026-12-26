@@ -40,7 +40,8 @@ def connected(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[Any, Any
     pool.take.return_value = raw
     monkeypatch.setattr(postgres, "pool", lambda address: pool)
     monkeypatch.setattr(sqlite, "load", lambda connection, slug: deepcopy(STATE))
-    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug, held: [])
+    monkeypatch.setattr(sqlite, "placed", lambda found: found)
+    monkeypatch.setattr(sqlite, "read_events", lambda connection, slug, held=None: [])
     copies = host_entries.Copies(tmp_path / "entries", "database")
     repository = postgres.PostgresLedgerRepository("database", copies=copies)
     return repository, postgres.Connection("database"), raw
