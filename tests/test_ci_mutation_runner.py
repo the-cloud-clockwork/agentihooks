@@ -370,7 +370,7 @@ def test_workspace_holds_every_repository_file_a_fresh_session_check_names() -> 
         and isinstance(node.value, str)
         and re.fullmatch(r"[\w.-]+(/[\w.-]+)+", node.value)
     }
-    files = {name for name in named if (root / name).is_file()}
+    files = {name.removeprefix("./") for name in named if (root / name).is_file()}
     copied = tuple(f"{folder}/" for folder in ("hooks", "scripts", "tests", *runner.COPIED))
     assert "deploy/worker/kind-proof.sh" in files
     assert {name for name in files if not name.startswith(copied)} == set()
@@ -439,7 +439,7 @@ def test_workspace_carries_the_repository_root_files_into_the_mutants_copy(tmp_p
         "mutation-clearances/reader.json",
         "data/new-fixture.txt",
         "deploy/compose/.env.example",
-        "deploy/worker/start.sh",
+        "deploy/compose/start.sh",
     ],
 )
 def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(tmp_path, fixture):
@@ -455,7 +455,7 @@ def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(t
     (root / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
     resource = root / fixture
     resource.parent.mkdir(parents=True)
-    content = "printf 'selected fixture'" if fixture == "deploy/worker/start.sh" else "selected fixture"
+    content = "printf 'selected fixture'" if fixture == "deploy/compose/start.sh" else "selected fixture"
     resource.write_text(content)
     (resource.parent / "unrelated.txt").write_text("unrelated")
     (root / "other-data").mkdir()
@@ -464,7 +464,7 @@ def test_selected_test_clean_baseline_reads_only_its_extra_repository_fixtures(t
     (root / "deploy" / "unread.yaml").write_text("unread")
     expression = " / ".join(repr(part) for part in fixture.split("/"))
     read = f"    assert (ROOT / {expression}).read_text() == 'selected fixture'\n"
-    if fixture == "deploy/worker/start.sh":
+    if fixture == "deploy/compose/start.sh":
         read = (
             f"    START = ROOT / {expression}\n"
             "    result = subprocess.run(['bash', str(START)], capture_output=True, text=True)\n"
@@ -700,18 +700,18 @@ def test_workspace_discovers_inputs_read_by_an_imported_test_helper(tmp_path, im
 
     root = tmp_path / "repo"
     (root / "tests/nested").mkdir(parents=True)
-    (root / "deploy/worker").mkdir(parents=True)
-    (root / "deploy/worker/start.sh").write_text("fixture")
+    (root / "deploy/compose").mkdir(parents=True)
+    (root / "deploy/compose/start.sh").write_text("fixture")
     (root / "pyproject.toml").write_text("[tool.pytest.ini_options]\n")
     (root / "tests/nested/helper.py").write_text(
-        'from pathlib import Path\nSTART = Path(__file__).resolve().parents[2] / "deploy/worker/start.sh"\n'
+        'from pathlib import Path\nSTART = Path(__file__).resolve().parents[2] / "deploy/compose/start.sh"\n'
         "def startup():\n    return START.read_text()\n"
     )
     (root / "tests/nested/test_selected.py").write_text(importer)
     work = tmp_path / "work"
     work.mkdir()
     prepare_workspace(root, work, ["hooks/sample.py"], ["tests/nested/test_selected.py::test_selected"])
-    assert (work / "deploy/worker/start.sh").read_text() == "fixture"
+    assert (work / "deploy/compose/start.sh").read_text() == "fixture"
 
 
 def test_workspace_does_not_copy_inputs_referenced_through_repository_parent_traversal(tmp_path):
