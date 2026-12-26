@@ -366,7 +366,7 @@ def _open_master_login(
     return next(
         (
             account
-            for account in master_accounts(hive, harness) or [""] * front
+            for account in master_accounts(hive, harness) or ([""] if front else [])
             if login in ("", account) and account_key(account) not in closed
         ),
         None,
