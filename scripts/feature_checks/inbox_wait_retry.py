@@ -15,17 +15,21 @@ def _heard(step: str, answers: Any) -> Any:
 
     store, refuse, times = MagicMock(), MagicMock(), [0.0]
     store.pending_mail.return_value = [MAIL]
-    calls = {
+    calls: dict[str, Any] = {
         "refuse_replaced": refuse,
         "pubsub": store.redis.pubsub,
         "subscribe": store.redis.pubsub.return_value.subscribe,
         "pending_mail": store.pending_mail,
     }
     calls[step].side_effect = answers
+
+    def pause(seconds: float) -> None:
+        times.append(times[-1] + seconds)
+
     with (
         patch.object(cli, "refuse_replaced", refuse),
         patch.object(receive, "monotonic", lambda: times[-1]),
-        patch.object(receive, "sleep", lambda seconds: times.append(times[-1] + seconds)),
+        patch.object(receive, "sleep", pause),
     ):
         try:
             return receive.receive(store, AGENT, WAIT_S)
