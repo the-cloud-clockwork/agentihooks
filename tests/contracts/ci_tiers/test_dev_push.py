@@ -506,7 +506,10 @@ def test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hid
         for name, text in files.items():
             path = repo / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.unlink() if text is None else path.write_text(text)
+            if text is None:
+                path.unlink()
+            else:
+                path.write_text(text)
         identity = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
         subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(repo), *identity, "commit", "-q", "-m", "change"], check=True)
@@ -523,12 +526,15 @@ def test_a_changed_public_page_with_a_private_word_is_red_and_the_word_stays_hid
         }
     )
     commit(changes)
-    ran = subprocess.run(
-        ["bash", "-e", "-c", scan["run"]],
-        cwd=repo,
-        env={**os.environ, "BASE": base, "RUNNER_TEMP": str(runner), "DOCS_SANITY_KEYWORDS": "quokkahost"},
-        capture_output=True,
-        text=True,
-    )
+
+    def run(words: str) -> subprocess.CompletedProcess[str]:
+        env = {**os.environ, "BASE": base, "RUNNER_TEMP": str(runner), "DOCS_SANITY_KEYWORDS": words}
+        command = ["bash", "-e", "-c", scan["run"]]
+        return subprocess.run(command, cwd=repo, env=env, capture_output=True, text=True)
+
+    ran = run("quokkahost")
     assert (ran.returncode, ran.stdout) == (code, out), ran.stderr
     assert "quokkahost" not in (ran.stdout + ran.stderr).lower()
+    unarmed = run("")
+    assert unarmed.returncode == (0 if out == "No public page changed\n" else 1)
+    assert ("holds no private words" in unarmed.stdout) is (unarmed.returncode == 1)

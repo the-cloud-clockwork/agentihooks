@@ -28,6 +28,7 @@ runs:
         git diff -z --name-only --diff-filter=d "$BASE"...HEAD -- docs evidence changelog.d README.md > "$RUNNER_TEMP/public-changes"
         mapfile -d '' -t changed < "$RUNNER_TEMP/public-changes"
         if (( ${#changed[@]} == 0 )); then echo "No public page changed"; exit 0; fi
+        if [[ -z "$DOCS_SANITY_KEYWORDS" ]]; then echo "::error::This run holds no private words, so its public pages are unchecked"; exit 1; fi
         git show "$BASE:scripts/docs_sanity.py" > "$RUNNER_TEMP/docs_sanity.py"
         git show "$BASE:tests/DOCS_SANITY_BASELINE.json" > "$RUNNER_TEMP/docs-sanity-baseline.json"
         python3 -I "$RUNNER_TEMP/docs_sanity.py" --keywords-env DOCS_SANITY_KEYWORDS --baseline "$RUNNER_TEMP/docs-sanity-baseline.json" -- "${changed[@]}"
