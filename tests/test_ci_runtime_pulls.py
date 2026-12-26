@@ -634,8 +634,11 @@ def test_kind_published_pulls_the_node_before_waiting_for_the_release_image():
 
 
 @pytest.mark.feature("kind-cluster-second-start")
+@pytest.mark.parametrize("flags", [(), ("--wait", "120s", "--retain")])
 @pytest.mark.parametrize("failures", [0, 1, 2])
-def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(tmp_path, failures):
+def test_kind_cluster_that_does_not_start_is_deleted_and_started_once_more(
+    tmp_path: Path, failures: int, flags: tuple[str, ...]
+) -> None:
     tools = tmp_path / "bin"
     tools.mkdir()
     (tools / "kind").write_text(
@@ -647,14 +650,16 @@ if [[ $1 == create ]]; then (( $(grep -c '^create' "$KIND_LOG") > FAILURES )); f
     )
     (tools / "kind").chmod(0o755)
     log = tmp_path / "kind.log"
+    helper = str(ROOT / "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh")
     result = subprocess.run(
-        ["bash", str(ROOT / "deploy/helm/agentihooks-swarm/ci/create-kind-cluster.sh"), "proof", "node@sha256:one"],
+        ["bash", helper, "proof", "node@sha256:one", *flags],
         env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}", "KIND_LOG": str(log), "FAILURES": str(failures)},
         text=True,
         capture_output=True,
         timeout=10,
     )
-    create, delete = "create cluster --name proof --image node@sha256:one", "delete cluster --name proof"
+    create = " ".join(("create cluster --name proof --image node@sha256:one", *flags))
+    delete = "delete cluster --name proof"
     assert result.returncode == (1 if failures == 2 else 0), result.stderr
     assert log.read_text().splitlines() == ([create] if failures == 0 else [create, delete, create])
     assert result.stderr.count("did not start") == (1 if failures else 0)
