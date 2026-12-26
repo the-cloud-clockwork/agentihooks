@@ -8,10 +8,12 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import cache, contract, scheduler
+from scripts.ci_lab import cache, contract, module_walk, scheduler, sources
 from scripts.ci_lab.worktrees import Mirror
 from tests.ci_lab import scheduler_cache_probe
 from tests.ci_lab.test_scheduler import origin as origin
+from tests.ci_lab.test_sources import CHANGED, EDITED, MEASURED, TREE, _units
+from tests.ci_lab.test_sources import hashed as hashed
 
 FIRST_POD = "11111111-1111-4111-8111-111111111111"
 SECOND_POD = "22222222-2222-4222-8222-222222222222"
@@ -348,6 +350,127 @@ def test_an_interrupted_adoption_keeps_the_new_mirror_and_ends_at_the_next_start
     assert {path.name: (path / "description").read_text() for path in store.iterdir()} == {
         "done.git": SECOND_POD,
         "left.git": FIRST_POD,
+    }
+    assert not (root / FIRST_POD).exists()
+
+
+def planned(generation: Path) -> None:
+    """Plan a head in the generation, which keeps the facts of its source files in the walks folder."""
+    _units(TREE, generation / "store/walks")
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+def test_a_replacement_pod_reads_only_the_source_file_that_differs_from_what_the_pod_before_it_read(
+    policy: dict[str, str], hashed: list[str]
+) -> None:
+    store, names = replaced(policy, planned)
+    assert names == ["repo.git", "walks"]
+    assert sorted(hashed) == sorted(MEASURED)
+    hashed.clear()
+    same = _units(TREE, store / "walks")
+    assert hashed == []
+    later = _units(CHANGED, store / "walks")
+    assert hashed == [EDITED]
+    assert (same, later) == (_units(TREE), _units(CHANGED))
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+def test_a_replacement_pod_with_another_reader_reads_every_source_file_again(
+    policy: dict[str, str], hashed: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, names = replaced(policy, planned)
+    assert names == ["repo.git", "walks"]
+    hashed.clear()
+    code = tmp_path / "code.py"
+    code.write_text("another = 1\n")
+    monkeypatch.setattr(sources, "READERS", (code, *sources.READERS))
+    _units(TREE, store / "walks")
+    assert sorted(hashed) == sorted(MEASURED)
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+@pytest.mark.parametrize("kind", ["cut", "zeros", "not text", "empty", "folder"])
+def test_a_replacement_pod_throws_a_broken_copy_of_the_facts_away_and_reads_again(
+    policy: dict[str, str], hashed: list[str], kind: str
+) -> None:
+    def spoil(generation: Path) -> None:
+        planned(generation)
+        file = generation / "store/walks" / sources.SOURCES
+        content = file.read_bytes()
+        if kind == "folder":
+            file.unlink()
+            file.mkdir()
+        else:
+            broken = {"cut": content[:90], "zeros": bytes(len(content)), "not text": b"\xff" + content, "empty": b""}
+            file.write_bytes(broken[kind])
+
+    store, names = replaced(policy, spoil)
+    assert names == (["repo.git"] if kind == "folder" else ["repo.git", "walks"])
+    hashed.clear()
+    assert _units(TREE, store / "walks") == _units(TREE)
+    assert sorted(hashed) == sorted([*MEASURED, *MEASURED])
+    hashed.clear()
+    _units(TREE, store / "walks")
+    assert hashed == []
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+def test_a_replacement_pod_takes_every_whole_fact_file_and_nothing_else_of_the_walks(policy: dict[str, str]) -> None:
+    def leave(generation: Path) -> None:
+        walks = generation / "store/walks"
+        walks.mkdir()
+        for name in (module_walk.FACTS, sources.SOURCES, f"{sources.SOURCES}.5f0c", "tree.walk"):
+            (walks / name).write_text(name)
+
+    store, _ = replaced(policy, leave)
+    assert {path.name: path.read_text() for path in (store / "walks").iterdir()} == {
+        name: name for name in (module_walk.FACTS, sources.SOURCES)
+    }
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+@pytest.mark.parametrize("kind", ["invalid", "folder-link", "file-link"])
+def test_a_replacement_pod_never_takes_facts_of_an_invalid_generation_or_through_a_link(
+    policy: dict[str, str], tmp_path: Path, kind: str
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / sources.SOURCES).write_text("foreign")
+
+    def spoil(generation: Path) -> None:
+        walks = generation / "store/walks"
+        if kind == "folder-link":
+            walks.symlink_to(outside, target_is_directory=True)
+            return
+        walks.mkdir()
+        if kind == "file-link":
+            (walks / sources.SOURCES).symlink_to(outside / sources.SOURCES)
+        else:
+            (walks / sources.SOURCES).write_text("kept")
+            (generation / ".invalid").write_text("damaged")
+
+    _, names = replaced(policy, spoil)
+    assert names == ([] if kind == "invalid" else ["repo.git"])
+    assert (outside / sources.SOURCES).read_text() == "foreign"
+
+
+@pytest.mark.feature("lab-scheduler-facts-adoption")
+def test_an_interrupted_takeover_of_the_facts_keeps_the_new_file_and_ends_at_the_next_start(
+    policy: dict[str, str],
+) -> None:
+    second = policy | {cache.POD_UID: SECOND_POD}
+    cache.run(lambda _found: 0, second)
+    root = Path(policy[cache.ROOT])
+    for pod, names in ((FIRST_POD, [module_walk.FACTS, sources.SOURCES]), (SECOND_POD, [sources.SOURCES])):
+        walks = root / pod / "store/walks"
+        walks.mkdir(parents=True)
+        (root / pod / ".owner").write_text(cache.MARKER)
+        for name in names:
+            (walks / name).write_text(pod)
+    cache.run(lambda _found: 0, second)
+    assert {path.name: path.read_text() for path in (root / SECOND_POD / "store/walks").iterdir()} == {
+        module_walk.FACTS: FIRST_POD,
+        sources.SOURCES: SECOND_POD,
     }
     assert not (root / FIRST_POD).exists()
 
