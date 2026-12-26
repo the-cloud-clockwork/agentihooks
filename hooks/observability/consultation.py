@@ -10,6 +10,7 @@ from functools import wraps
 from pathlib import Path
 from uuid import uuid4
 
+from hooks.connectors import brain
 from hooks.context import project_cache
 from hooks.memory.api.ingest import Grant
 from scripts.swarm_v2.keyspace import Namespace, key
@@ -249,7 +250,7 @@ def _delivered_event(
 
 
 def _search(payload: dict) -> None:
-    server, _, name = str(payload.get("tool_name")).rpartition("__")
+    server, _, name = brain.direct_name(str(payload.get("tool_name"))).rpartition("__")
     if not server.startswith("mcp__") or name not in SEARCH_TOOLS:
         return
     from hooks.context import task_context

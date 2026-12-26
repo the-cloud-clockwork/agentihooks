@@ -126,6 +126,12 @@ who calls. A swarm launch bound to a brain gives its own entry up only when the 
 in its `status` has the bound origin. The answer is part of the render stamp, so the next render after a change brings
 the direct server back or takes it out. Sessions that run keep the list they started with.
 
+The shared server serves the brain connector to no swarm session that was refused a brain, though its home names the
+brain. It reads the refusal from the process that calls, so one decided after the render counts too. A brain tool of the
+shared server is known by its name on the direct one where searches are counted and where a trigger or an enforcement
+names `mcp__agentibrain`: `mcp__agentihooks__brain_kb_search` is `mcp__agentibrain__kb_search` there. `brain_status` and
+`brain_refresh` are the shared server's own tools and stay outside.
+
 ## The example
 
 `project-rules` ships with AgentiHooks, turned off. Where the harness does not read `.claude/rules` itself, it gives a
