@@ -15,6 +15,7 @@ from scripts.ci_lab.manifests import FetchPending
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import GATE, HeadEvent
+from scripts.ci_mutation import stats_cache
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_manifest_cache import _expander, _stored
 from tests.ci_lab.test_manifest_cache import parses as parses
@@ -304,6 +305,101 @@ def test_a_child_that_cannot_read_the_checkout_raises_the_error_that_leaves_a_he
     with pytest.raises(subprocess.CalledProcessError) as failed:
         mutation_build.apart(tmp_path / "absent", ["tests/test_a.py"], [])
     assert isinstance(failed.value, scheduler.MUTATION_BUILD_ERRORS)
+
+
+LOADING = "import importlib\nimport sys\n\nimportlib.import_module(sys.argv[0])\n\n\ndef test_first():\n    pass\n"
+STILL, MOVED, EDITED = "STILL = 1\n", "MOVED = 1\n", "MOVED = 2\n"
+
+
+def _walking_heads(tmp_path: Path) -> tuple[fixtures.Suite, list[GradeRequest]]:
+    """Return the suite and the requests of two heads whose changed test may load any module, so naming its stats
+    record walks them all; the second head changes one module the walk reads."""
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    files = {
+        "scripts/alpha.py": fixtures.ALPHA.replace("return 1", "return 7"),
+        "tests/test_alpha.py": LOADING,
+        "scripts/still.py": STILL,
+        "scripts/moved.py": MOVED,
+    }
+    commits = [fixtures._commit(suite.repo, files), fixtures._commit(suite.repo, {"scripts/moved.py": EDITED})]
+    return suite, [suite.request(Priority.PULL_REQUEST, commit) for commit in commits]
+
+
+def _building(
+    tmp_path: Path, suite: fixtures.Suite, name: str, builds: mutation_build.Builds
+) -> scheduler.MirrorExpander:
+    """Return an expander of its own folder with those builds."""
+    folder = _folder(tmp_path / name)
+    expander = _expander(folder, scheduler.StoredManifests(_stored(folder, suite), unfetched))
+    expander.builds = builds
+    return expander
+
+
+@pytest.mark.feature("lab-scheduler-kept-module-walk")
+@pytest.mark.usefixtures("staticless")
+@pytest.mark.parametrize("tier", [Priority.PULL_REQUEST, Priority.PROMOTION])
+def test_a_second_build_in_place_walks_no_module_again_and_reads_a_changed_one_anew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tier: Priority
+) -> None:
+    suite, asked = _walking_heads(tmp_path)
+    heads = [replace(request, tier=tier) for request in asked]
+    expected = [
+        _building(tmp_path, suite, f"plain-{head.head}", mutation_build.Builds()).expand(head) for head in heads
+    ]
+    assert expected[0].gates["mutation-stats"] != expected[1].gates["mutation-stats"]
+    texts: list[str] = []
+    parse = stats_cache.parsed_source
+
+    def noted(text: str, package: tuple[str, ...]) -> object:
+        texts.append(text)
+        return parse(text, package)
+
+    monkeypatch.setattr(stats_cache, "parsed_source", noted)
+    expander = _building(tmp_path, suite, "kept", mutation_build.Builds(walks=tmp_path / "walks"))
+    read: list[set[str]] = []
+    for head, plan in zip([*heads[:1], *heads], [*expected[:1], *expected], strict=True):
+        texts.clear()
+        assert expander.expand(head) == plan
+        read.append({STILL, MOVED, EDITED}.intersection(texts))
+    assert read == [{STILL, MOVED}, set(), {EDITED}]
+
+
+@pytest.mark.feature("lab-scheduler-kept-module-walk")
+@pytest.mark.usefixtures("staticless")
+def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_path: Path) -> None:
+    suite, heads = _walking_heads(tmp_path)
+    walks = tmp_path / "walks"
+    expander = _building(tmp_path, suite, "beside", mutation_build.Builds(beside=True, walks=walks))
+    kept: list[dict[str, int]] = []
+    for number, head in enumerate([heads[0], heads[0], heads[1]]):
+        with pytest.raises(mutation_build.Preparing):
+            expander.expand(head)
+        _settled(expander.builds)
+        plain = _building(tmp_path, suite, f"plain-{number}", mutation_build.Builds())
+        assert expander.expand(head) == plain.expand(head)
+        expander.builds.drop(head)
+        kept.append({path.name: path.stat().st_mtime_ns for path in walks.iterdir()})
+    assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".walk"]
+    assert kept[1] == kept[0]
+    assert len(kept[2]) == 3
+
+
+@pytest.mark.feature("lab-scheduler-kept-module-walk")
+def test_the_service_keeps_the_walks_of_its_builds_in_its_mirror_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scheduler.MirrorExpander, "trusted", lambda self, repo: frozenset({repo}))
+    monkeypatch.setattr(scheduler.MirrorExpander, "retries", lambda self, repo: fixtures.Policy())
+    monkeypatch.setattr(scheduler, "worker_pods", lambda found: fixtures.FakeKube())
+    environ = {
+        scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
+        scheduler.MIRROR_STORE: str(tmp_path / "stores"),
+        scheduler.REPOSITORY: "repository",
+    }
+    objects = LocalObjects(tmp_path / "objects")
+    built = scheduler.build(environ, fixtures.fake_redis(), objects, fixtures.Consumer([]))
+    assert built.builds.walks == tmp_path / "stores" / "walks"
 
 
 @pytest.mark.feature("lab-mutation-build-off-pass")

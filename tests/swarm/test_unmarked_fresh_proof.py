@@ -30,6 +30,10 @@ TEXT = (
     "changelog.d/t1.fixed.md",
     "feature-map.d/a.json",
     "tests/swarm/test_x.py",
+    ".semgrep/features/probe.yml",
+    ".semgrep-guards/floors.json",
+    ".semgrep-incidents/probe.py",
+    "test-retirements/a.json",
 )
 CHECK = "fresh-receipt-rule"
 NAMED = "registered fresh session check"
@@ -307,6 +311,7 @@ def test_a_visible_file_on_a_later_page_or_behind_a_rename_is_found(github: GitH
         (f"{CHART}/Chart.yaml", True),
         ("profiles/package/templates/ci/promotion.yml", True),
         (CODE, True),
+        ("scripts/ci_mutation/scope.py", True),
         ("CLAUDE.md", True),
         ("profiles/package/rules/durability.md", True),
         ("profiles/_base/settings.base.json", True),

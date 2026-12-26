@@ -254,6 +254,7 @@ def _nats_server_steps() -> dict[str, dict]:
     return {step["name"]: step for step in action["runs"]["steps"]}
 
 
+@pytest.mark.feature("test-legs-reuse-the-installed-message-server")
 @pytest.mark.parametrize("version", ["matching", "different", "broken", "missing"])
 def test_nats_server_reuses_only_the_exact_runner_version(tmp_path, version):
     step = _nats_server_steps()["Resolve the pinned nats server"]
@@ -285,6 +286,7 @@ def test_nats_server_reuses_only_the_exact_runner_version(tmp_path, version):
     assert required.read_text() == "NATS_SERVER_REQUIRED=1\n" if version == "matching" else not required.exists()
 
 
+@pytest.mark.feature("test-legs-reuse-the-installed-message-server")
 def test_nats_server_skips_archive_work_when_the_runner_version_matches():
     steps = _nats_server_steps()
     for name in (
@@ -317,7 +319,7 @@ def test_nats_server_archive_is_cached_on_its_pinned_release_and_checksum():
     assert save["with"] == {"path": restore["with"]["path"], "key": "${{ steps.cache.outputs.cache-primary-key }}"}
 
 
-def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str) -> list[str]:
+def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str, digest: str = "") -> list[str]:
     name = "nats-server-v0-linux-amd64"
     binary = tmp_path / "src" / name / "nats-server"
     binary.parent.mkdir(parents=True)
@@ -351,7 +353,7 @@ def _run_nats_install(tmp_path: Path, cache_hit: str, cached: str) -> list[str]:
         "CACHE_HIT": cache_hit,
         "NATS_SERVER_RELEASE": "v0",
         "NATS_SERVER_NAME": name,
-        "NATS_SERVER_SHA256": hashlib.sha256(good.read_bytes()).hexdigest(),
+        "NATS_SERVER_SHA256": digest or hashlib.sha256(good.read_bytes()).hexdigest(),
         "NATS_SERVER_ARCHIVE": str(archive),
     }
     run = _nats_server_steps()["Install the pinned nats server"]["run"]
@@ -370,6 +372,14 @@ def test_nats_server_install_downloads_on_a_cache_miss(tmp_path):
 
 def test_nats_server_install_downloads_again_when_the_cached_archive_fails_its_checksum(tmp_path):
     assert len(_run_nats_install(tmp_path, "true", "corrupt")) == 1
+
+
+@pytest.mark.feature("test-legs-reuse-the-installed-message-server")
+def test_nats_server_install_refuses_a_download_that_fails_its_checksum(tmp_path: Path) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        _run_nats_install(tmp_path, "", "none", digest="0" * 64)
+    assert "FAILED" in refused.value.stdout
+    assert not (tmp_path / "path").exists()
 
 
 def test_unit_setup_python_restores_no_pip_cache():
@@ -1801,101 +1811,15 @@ def test_the_grader_fetch_gives_a_shallow_leg_the_dev_head(tmp_path):
     )
 
 
-def test_selected_legs_download_the_nats_server_while_setup_runs_and_fall_back_to_the_action():
-    names = [step.get("name") for step in _workflow()["jobs"]["unit-selected"]["steps"]]
-    start = _selected_step("Start the pinned nats server download")
-    use = _selected_step("Use the pinned nats server download")
-    fallback = _selected_step("Install the pinned nats server for the bus backend tests")
-    assert names.index(start["name"]) == 1
-    assert names.index("Adopt latest dev durations") < names.index(use["name"]) < names.index(fallback["name"])
-    assert names.index(fallback["name"]) < names.index("Run the selected tests")
-    assert start["continue-on-error"] is True and use["continue-on-error"] is True
-    assert use["if"] == f"steps.{start['id']}.outcome == 'success'"
-    assert fallback["if"] == f"steps.{use['id']}.outcome != 'success'"
-    assert fallback["uses"] == "./.github/actions/nats-server"
-    assert fallback["timeout-minutes"] == 3
-    assert use["timeout-minutes"] == 3
-
-
-def _run_background_nats(tmp_path: Path, curl_works: bool) -> subprocess.CompletedProcess:
-    name = "nats-server-v0-linux-amd64"
-    binary = tmp_path / "src" / name / "nats-server"
-    binary.parent.mkdir(parents=True)
-    binary.write_text("#!/bin/sh\necho nats-server: v0\n")
-    binary.chmod(0o755)
-    good = tmp_path / "good.tar.gz"
-    with tarfile.open(good, "w:gz") as tar:
-        tar.add(binary.parent, arcname=name)
-    action = (_ROOT / ".github/actions/nats-server/action.yml").read_text()
-    action = re.sub(r"NATS_SERVER_RELEASE: v[0-9.]+", "NATS_SERVER_RELEASE: v0", action)
-    action = re.sub(
-        r"NATS_SERVER_SHA256_AMD64: [0-9a-f]{64}",
-        f"NATS_SERVER_SHA256_AMD64: {hashlib.sha256(good.read_bytes()).hexdigest()}",
-        action,
-    )
-    workspace = tmp_path / "workspace"
-    (workspace / ".github/actions/nats-server").mkdir(parents=True)
-    (workspace / ".github/actions/nats-server/action.yml").write_text(action)
-    stub = tmp_path / "bin" / "curl"
-    stub.parent.mkdir()
-    copy = 'while [[ $# -gt 0 ]]; do [[ "$1" == -o ]] && cp "$GOOD" "$2"; shift; done\n' if curl_works else "exit 22\n"
-    stub.write_text(f'#!/usr/bin/env bash\necho "$@" >> "$CURL_LOG"\n{copy}')
-    stub.chmod(0o755)
-    runner = tmp_path / "runner"
-    runner.mkdir()
-    env = {
-        **os.environ,
-        "PATH": f"{stub.parent}:{os.environ['PATH']}",
-        "CURL_LOG": str(tmp_path / "curl.log"),
-        "GOOD": str(good),
-        "RUNNER_TEMP": str(runner),
-        "GITHUB_PATH": str(tmp_path / "path"),
-        "GITHUB_ENV": str(tmp_path / "env"),
-    }
-    for step in ("Start the pinned nats server download", "Use the pinned nats server download"):
-        result = subprocess.run(
-            ["bash", "-e", "-c", _selected_step(step)["run"]], cwd=workspace, env=env, capture_output=True, text=True
-        )
-        if result.returncode:
-            return result
-    return result
-
-
-def test_the_background_nats_download_puts_the_verified_pinned_server_on_the_path(tmp_path):
-    result = _run_background_nats(tmp_path, curl_works=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    server = tmp_path / "runner/nats-bg/nats-server"
-    assert (
-        subprocess.run([str(server), "--version"], check=True, capture_output=True, text=True).stdout
-        == "nats-server: v0\n"
-    )
-    assert (tmp_path / "path").read_text() == f"{server.parent}\n"
-    assert (tmp_path / "env").read_text() == "NATS_SERVER_REQUIRED=1\n"
-    assert "releases/download/v0/nats-server-v0-linux-amd64.tar.gz" in (tmp_path / "curl.log").read_text()
-
-
-def test_a_failed_background_nats_download_leaves_the_install_to_the_action(tmp_path):
-    result = _run_background_nats(tmp_path, curl_works=False)
-    assert result.returncode != 0
-    assert not (tmp_path / "path").exists()
-    assert not (tmp_path / "env").exists()
-
-
-def test_the_nats_wait_stops_at_once_when_the_background_download_died_without_a_status(tmp_path):
-    dead = subprocess.Popen(["true"])
-    dead.wait()
-    (tmp_path / "nats-bg.pid").write_text(f"{dead.pid}\n")
-    (tmp_path / "nats-bg.log").write_text("")
-    env = {
-        **os.environ,
-        "RUNNER_TEMP": str(tmp_path),
-        "GITHUB_PATH": str(tmp_path / "path"),
-        "GITHUB_ENV": str(tmp_path / "env"),
-    }
-    run = _selected_step("Use the pinned nats server download")["run"]
-    result = subprocess.run(["bash", "-e", "-c", run], env=env, capture_output=True, text=True, timeout=20)
-    assert result.returncode != 0
-    assert not (tmp_path / "path").exists()
+@pytest.mark.feature("test-legs-reuse-the-installed-message-server")
+def test_only_the_shared_action_downloads_the_nats_server_and_the_selected_legs_always_use_it() -> None:
+    action = _ROOT / ".github/actions/nats-server/action.yml"
+    files = [path for pattern in ("*.yml", "*.yaml") for path in (_ROOT / ".github").rglob(pattern)]
+    downloads = [path for path in files if "nats-io/nats-server/releases/download" in path.read_text(encoding="utf-8")]
+    assert downloads == [action]
+    install = _selected_step("Install the pinned nats server for the bus backend tests")
+    assert install["uses"] == "./.github/actions/nats-server"
+    assert "if" not in install and "continue-on-error" not in install
 
 
 def test_every_shard_records_the_hash_of_the_durations_it_splits_on() -> None:

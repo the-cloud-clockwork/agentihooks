@@ -48,6 +48,15 @@ def section_message(doc_id: str, home: Path | None = None) -> str:
     return _message(doc_id, digest, root)
 
 
+def section_told(entry: dict[str, Any]) -> tuple[str, str]:
+    """The record's field for the text a section enforcement is told in this session's home, and that text."""
+    own = str(entry.get("message") or "")
+    try:
+        return "section_digest", section_message(str(entry.get("section", "")))
+    except ValueError as e:
+        return ("section_short_text", own) if own else ("section_unavailable", f"SECTION UNAVAILABLE: {e}")
+
+
 def entries() -> list[dict[str, Any]]:
     """One entry per section with triggers in this session's own home."""
     home = session_home()

@@ -70,13 +70,17 @@ class SpinWatch:
         return int(RUNNING.unpack_from(self.pages.pop(pid))[1])
 
     def end_when_spinning(self, pid: int, page: mmap.mmap) -> None:
-        while (used := used_seconds(pid)) is not None:
-            limit = RUNNING.unpack_from(page)[0]
-            if limit and used > limit:
-                with suppress(ProcessLookupError):
-                    os.kill(pid, signal.SIGXCPU)
-                return
-            time.sleep(POLL_SECONDS)
+        with suppress(ProcessLookupError):
+            child = os.pidfd_open(pid)
+            try:
+                while (used := used_seconds(pid)) is not None:
+                    limit = RUNNING.unpack_from(page)[0]
+                    if limit and used > limit:
+                        signal.pidfd_send_signal(child, signal.SIGXCPU)
+                        return
+                    time.sleep(POLL_SECONDS)
+            finally:
+                os.close(child)
 
 
 @contextmanager

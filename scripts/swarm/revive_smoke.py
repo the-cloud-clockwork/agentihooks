@@ -31,7 +31,7 @@ from scripts.swarm_v2.slave_seats import REVIVE_GRACE_MS
 SLUG = "proof-5ea700-revive-1"
 MODULE = "scripts.swarm.revive_smoke"
 TICK_DID_IT = "so the tick revived the seat itself"
-SEATED_S, WOKEN_S, BACK_S, CLOSED_S = 600, 360, 600, 180
+SEATED_S, WOKEN_S, BACK_S, CLOSED_S = 600, 360, 240, 180
 
 
 def look(store: Any, slug: str) -> dict[str, Any]:

@@ -802,9 +802,11 @@ def _check_proofs(environ: Mapping[str, str], store: RedisStore, proof_swarm: Mo
         proof_swarm.run(environ, store)
 
 
-def _journal_pass(number: int, outcome: str) -> None:
-    """Write the one structured line that marks the end of a controller pass and names its outcome."""
-    sys.stdout.write(json.dumps({"event": "controller_pass_end", "pass": number, "outcome": outcome}) + "\n")
+def _journal_pass(number: int, outcome: str, exc: BaseException | None = None) -> None:
+    """Write the one structured line that marks the end of a controller pass and names its outcome, and the step and the
+    call that ended a failed one."""
+    line = {"event": "controller_pass_end", "pass": number, "outcome": outcome}
+    sys.stdout.write(json.dumps(line | (timing.ended_by(exc) if exc is not None else {})) + "\n")
     sys.stdout.flush()
 
 
@@ -902,7 +904,7 @@ def _passes(
             led = _finishing(store, service, proof_swarm, lock)
         except (LedgerUnreachable, sqlite3.Error) as exc:
             print(f"controller: pass ended, next pass after one tick: {exc}", file=sys.stderr, flush=True)
-            _journal_pass(number, "ledger_unreachable" if isinstance(exc, LedgerUnreachable) else "ledger_storage")
+            _journal_pass(number, "ledger_unreachable" if isinstance(exc, LedgerUnreachable) else "ledger_storage", exc)
             if once:
                 return 1
             _tick_wait(lease.tick_ms() / 1000)
@@ -914,7 +916,7 @@ def _passes(
                 f"controller: pass ended inside the Redis grace window, next pass after one tick: {exc}",
                 file=sys.stderr,
             )
-            _journal_pass(number, "redis_grace")
+            _journal_pass(number, "redis_grace", exc)
             if once:
                 return 1
             _tick_wait(lease.tick_ms() / 1000)

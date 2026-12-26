@@ -2,6 +2,7 @@
 
 import codecs
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -244,6 +245,14 @@ def test_a_password_or_token_like_value_is_flagged(line: str) -> None:
 )
 def test_a_placeholder_reference_or_version_is_not_a_secret(line: str) -> None:
     assert docs_sanity.line_rules(line, ()) == []
+
+
+@pytest.mark.feature("docs-sanity-scan")
+def test_a_long_word_without_a_secret_word_or_an_address_is_read_at_once() -> None:
+    started = time.process_time()
+
+    assert docs_sanity.line_rules("a" * 20000, ()) == []
+    assert time.process_time() - started < 2
 
 
 @pytest.mark.feature("docs-sanity-scan")

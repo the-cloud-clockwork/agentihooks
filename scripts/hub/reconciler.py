@@ -2,6 +2,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import replace
 from typing import Any
 
@@ -58,16 +59,13 @@ def hub_started(slug: str, agents: list[AgentRecord]) -> frozenset[str]:
     if config.backend == "memory" or not agents:
         return frozenset()
     from nats.errors import ConnectionClosedError
-    from nats.errors import TimeoutError as BusTimeout
 
     keys = [execution_events.identity(slug, agent.name, agent.generation) for agent in agents]
-    bus = open_bus(config)
     try:
-        entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
-    except (BusTimeout, ConnectionClosedError) as error:
+        with closing(open_bus(config)) as bus:
+            entries = name_state.read_many(bus.for_swarm(slug).state(execution_events.STARTS), keys)
+    except (TimeoutError, ConnectionClosedError) as error:
         raise StoreSilent(f"nats did not answer: {error}") from error
-    finally:
-        bus.close()
     return frozenset(
         agent.name for agent, entry in zip(agents, entries, strict=True) if _started(slug, agent, entry) is not None
     )

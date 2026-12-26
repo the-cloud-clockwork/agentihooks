@@ -11,6 +11,7 @@
     "tests/ci_lab/test_module_walk.py::test_a_store_of_facts_that_is_no_text_is_made_again",
     "tests/ci_lab/test_module_walk.py::test_two_walks_at_a_time_keep_the_facts_of_both",
     "tests/ci_lab/test_module_walk.py::test_facts_no_walk_used_for_some_days_are_dropped",
-    "tests/ci_lab/test_module_walk.py::test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first"
+    "tests/ci_lab/test_module_walk.py::test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first",
+    "tests/ci_lab/test_module_walk.py::test_the_registered_check_fails_once_facts_are_used_for_another_file_or_never_kept"
   ]
 }

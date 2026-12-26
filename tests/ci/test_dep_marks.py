@@ -121,12 +121,10 @@ def test_a_computed_load_at_import_marks_the_importers_of_that_module_alone(tmp_
 @pytest.mark.feature("dep-marks-what-a-test-does")
 def test_a_test_that_starts_a_process_keeps_its_mark(tmp_path: Path) -> None:
     script = (
-        "import subprocess\n"
-        "def test_starts():\n    subprocess.run(['git', '--version'], check=True)\n"
-        "def test_plain():\n    pass\n"
+        "import subprocess\ndef test_starts():\n    subprocess.run(['true'], check=True)\ndef test_plain():\n    pass\n"
     )
     assert marks(tmp_path, {"test_sample.py": script}) == {
-        "test_starts": [("subprocess.Popen:git", "test_sample.py")],
+        "test_starts": [("subprocess.Popen:true", "test_sample.py")],
         "test_plain": [],
     }
 
@@ -170,12 +168,13 @@ def test_a_listed_repository_folder_is_recorded_by_name_without_a_mark(tmp_path:
         "test_lists": [],
         "test_own": [],
         "test_imports": [],
-        "test_descriptor": [("listing", "test_sample.py")],
+        "test_descriptor": [],
         "test_module": [],
     }
     [report] = (root / "inputs").glob("*.jsonl")
     files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
     assert (files["test_lists"], files["test_module"], files["test_own"]) == (["pages/"], ["./"], [])
+    assert files["test_descriptor"] == ["pages/"]
 
 
 @pytest.mark.feature("dep-marks-what-a-test-does")

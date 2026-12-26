@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -16,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.connectors.brain import NAME
 from hooks.mcp._session import header
+from scripts import tool_deps
 from scripts.profiles import connectors, doctrine
 from scripts.swarm import brain_binding
 from scripts.targets._common import MCP_SERVER_NAME
@@ -28,6 +31,8 @@ HOME = header(doctrine.HOMES[0])
 CALLER_PREFIX = header("")
 FILTERS = ("enabled_tools", "disabled_tools")
 ANSWER_SECONDS = 10
+CHILD_SECONDS = 30
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _names_its_home(shared: Mapping[str, Any]) -> bool:
@@ -67,6 +72,26 @@ async def _ask(url: str, headers: dict[str, str], home: Path, bound: str) -> lis
             return found
 
 
+def _answer(url: str, headers: dict[str, str], home: Path, bound: str) -> list[str]:
+    """The answer, asked from the Python of the installed command where that is another one.
+
+    The Python that renders may hold an MCP client too old for the shared server. The headers can hold a key, so they
+    reach the other process over its standard input.
+    """
+    if not tool_deps.servers_run_elsewhere():
+        return asyncio.run(_ask(url, headers, home, bound))
+    child = subprocess.run(
+        [str(tool_deps.command_python()), "-m", __name__],
+        input=json.dumps([url, headers, str(home), bound]),
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=CHILD_SECONDS,
+        check=True,
+    )
+    return json.loads(child.stdout.splitlines()[-1])
+
+
 def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], state: Path) -> list[str]:
     """The brain tools the shared server lists for a home that names the brain, none where the direct server stays.
 
@@ -86,7 +111,7 @@ def proxied(servers: Mapping[str, dict[str, Any]], environ: Mapping[str, str], s
         index.parent.mkdir()
         index.write_text(json.dumps({"docs": [], "connectors": {NAME: {}}}))
         try:
-            return asyncio.run(_ask(shared["url"], headers, Path(folder), binding.get("mcp", "")))
+            return _answer(shared["url"], headers, Path(folder), binding.get("mcp", ""))
         except Exception as exc:
             log("shared server not asked for the brain", {"fault": type(exc).__name__})
             return []
@@ -111,3 +136,12 @@ def without_direct(servers: dict[str, dict[str, Any]], tools: Sequence[str]) -> 
         return servers
     kept = {name: spec for name, spec in servers.items() if name != brain_binding.SERVER}
     return {**kept, MCP_SERVER_NAME: {**shared, **_policy(servers.get(brain_binding.SERVER, {}), tools)}}
+
+
+def main() -> None:
+    url, headers, home, bound = json.load(sys.stdin)
+    print(json.dumps(asyncio.run(_ask(url, headers, Path(home), bound))))
+
+
+if __name__ == "__main__":
+    main()

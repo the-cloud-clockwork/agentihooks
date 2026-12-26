@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from scripts.ci_lab.worktrees import empty
@@ -98,8 +98,11 @@ class PortRange:
 
 @dataclass(frozen=True)
 class Outcome:
+    """How a run ended, its log and the environment it got, which its repr leaves out."""
+
     code: int | None
     log: Path
+    env: Mapping[str, str] = field(repr=False)
 
 
 class PortAllocator:
@@ -217,6 +220,6 @@ class Sandbox:
                     empty(temporary)
                     temporary.rmdir()
             _PEAK.bytes = max(_PEAK.bytes, peak)
-            return Outcome(code=code, log=log)
+            return Outcome(code=code, log=log, env=env)
         finally:
             self.ports.give(ports)

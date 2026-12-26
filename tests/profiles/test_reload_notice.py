@@ -19,6 +19,7 @@ from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_native_install import _install, _persona
 from tests.profiles.test_native_install import machine as machine
 from tests.test_mcp_http import state, url
+from tests.test_profile_render import _commit
 from tests.test_profile_render import world as world
 
 __all__ = ["state", "url"]
@@ -101,6 +102,52 @@ def test_refresh_rules_renders_the_home_and_tells_each_session_once(
     assert "SECURITY FLOOR MARKER" not in told
     assert _told(capsys, monkeypatch, disclosed) == ""
     assert server == [mcp_daemon.RELOAD_PATH]
+
+
+@pytest.mark.feature("profile-reload-notice")
+def test_a_session_is_told_of_each_content_of_its_home_once(
+    machine: Any,
+    disclosed: Path,
+    doctrine_world: dict[str, Path],
+    server: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    heard: list[bool] = []
+    for changed in (False, False, True, False):
+        if changed:
+            shared = doctrine_world["bundle"] / ".claude" / "CLAUDE.md"
+            shared.write_text(shared.read_text().replace("ICON", "ICON CHANGED"))
+            _commit(doctrine_world["bundle"], "change a rule")
+        _refresh(machine)
+        heard.append("=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed))
+
+    assert heard == [True, False, True, False]
+
+
+@pytest.mark.feature("profile-reload-notice")
+@pytest.mark.parametrize(("source", "again"), [("compact", True), ("resume", False)])
+def test_a_compacted_session_is_told_again(
+    machine: Any,
+    disclosed: Path,
+    server: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+    again: bool,
+) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    _refresh(machine)
+    assert "=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed)
+    hook_manager.on_session_start({"session_id": "s1", "source": source})
+    _refresh(machine)
+
+    assert ("=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed)) is again
 
 
 @pytest.mark.feature("profile-reload-notice")

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from scripts import gate_attempt
 from scripts.swarm import ci_speed, github_reads
 from scripts.swarm.store import SwarmError
 
@@ -74,15 +75,11 @@ def _promotion(run: dict) -> bool:
 
 def _reservation(run: dict[str, Any]) -> bool:
     """A gate's first attempt that ended skipped: it only holds the commit until CI starts the gate as attempt 2."""
-    return run["event"] == "workflow_dispatch" and run["conclusion"] == "skipped"
+    return run["event"] == gate_attempt.EVENT and not gate_attempt.counts(run)
 
 
 def _started_gate(run: dict[str, Any]) -> bool:
-    return (
-        run["event"] == "workflow_dispatch"
-        and run["run_attempt"] == 2
-        and run["triggering_actor"]["login"] == GATE_STARTER
-    )
+    return gate_attempt.starts_gate(run) and run["triggering_actor"]["login"] == GATE_STARTER
 
 
 def _queue_events(pulls: list[dict], since_s: float, until_s: float) -> tuple[int, Counter]:

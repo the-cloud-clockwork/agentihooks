@@ -468,6 +468,7 @@ waits until 15 seconds have passed since the failed one started.
 | `frees_in` | One `UNIT_ESTIMATE_S` entry per busy slot |
 | `running_slots`, `pending_slots` | The slots each leased and each pending job takes, in the class `running` and `pending` count it |
 | `workers_ready` | The workers whose latest lease poll is within `READY_MS` |
+| `image` | The image the scheduler's own pod runs, with its digest, read over the Kubernetes API from the pod `HOSTNAME` names, at most once a minute until it is known and never again after; the document leaves the field out while it is unknown and outside a cluster |
 | `overdue` | The leased jobs whose lease started more than `UNIT_ESTIMATE_S` ago |
 
 A worker's lease poll records the free slots its free memory can fill when the poll starts and what
@@ -609,6 +610,26 @@ Redis as `url`, `at`, `capacity`, `error` and
 and records the error; a changed `lab-url` drops the capacity read from the old address. The
 Doctor reads `capacity.classes.pull_request.predicted_wait_s` from that block while it is
 at most ten minutes old.
+
+### A lab that runs an old build
+
+When the document names the scheduler's `image`, `capture` also stores a `build` in the lab block: `running`, the
+image; `published`, the digest the registry gives the tag that image names, or `dev` when the image is pinned by
+digest alone; `read_at`, when the registry was asked, at most once in five minutes; and `since`, when the running
+build was first seen to be no longer the published one, `0` while they are level. A lab that rolls to another build
+starts `since` anew. A registry that does not answer keeps the last digest, and a reading without an `image` keeps
+the last `build`.
+
+The swarm status holds one `lab build behind` finding while `since` is more than one hour ago and the lab reading is
+at most ten minutes old. It clears by itself once the lab runs the published build. A rise reaches the master seat's
+inbox like every other health finding and goes to no alert topic. Read the scheduler's Argo CD Application when it
+stands: a sync that hangs keeps the old image.
+
+```bash
+agentihooks swarm example-swarm status --json | jq '.lab.build'
+```
+
+The feature map entry `lab-build-behind` lists the regression tests.
 
 ### Verify
 
@@ -2640,6 +2661,12 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 
 ## Scheduler loop
 
+A pass of ten seconds or more (`pass_times.SLOW_S`) ends with one line that names its seconds and those of its steps,
+the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ...`. The number after `in` counts the
+calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
+beside the pass is not counted. Steps under 0.1 seconds are left out. A slow pass that a store error ends prints this
+line too, before the line of the error.
+
 `scripts.ci_lab.scheduler.Scheduler.tick(now_ms)` runs one grading pass:
 
 1. Intake reads new heads from the `ci.lab.head.>` lab heads stream, acknowledges them only once the
@@ -3873,8 +3900,9 @@ its base, the commit and base the worker's mutation executor runs them on. `Mirr
 expansion still reads the mirror with `git ls-tree` and `git show`.
 
 For a hotfix or ordinary pull request head the names of the changed files are read first
-(`mutation_build.may_mutate`). When they hold no Python file but test modules and conftest files under `tests/`, the head has
-no mutation units: it is graded in the same pass, queues no preparation and searches no manifest.
+(`mutation_build.may_mutate`). When they hold no Python file but test modules and conftest files under
+`tests/`, the head has no mutation units: it is graded in the same pass, queues no preparation and
+searches no manifest.
 
 The service prepares the units of any other such head beside its pass, since they
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
@@ -4075,12 +4103,18 @@ A mutant unit's uploaded report holds `collection_seconds`, the `rows` as `name`
 records in place of the rows. A runner that exits non zero, such as on a
 collection error in the chosen tests, uploads no rows and fails the unit.
 
+The report of a failed stats or mutant unit also holds `reason`. Its first line says how the unit's last
+run ended: `exit code N`, `stopped at its limit of 1800 seconds`, or `not killed:` with each
+mutant that lived and its status. The last lines of that run's output follow, at most 4096 characters, with
+the values of the run's environment replaced by `***`; a value of one character, such as `1`, is replaced
+only after its name. A passed unit's report has no `reason`.
+
 #### Mutant units over the sandbox timeout
 
 Each sandbox run of a mutant unit, its stats run and then its graded run, is bounded by
 `executors.UNIT_TIMEOUT_S`, the worker's 1800 second `worker.UNIT_TIMEOUT_SECONDS`. A run past it
-has its process group killed and writes no result, so the unit fails: its report holds no rows,
-and its log stops where the kill landed, with no line naming the timeout. To keep a changed function
+has its process group killed and writes no result, so the unit fails: its report holds no rows
+and its `reason` names the limit, while its log stops where the kill landed. To keep a changed function
 with many mutants under that limit, `MirrorExpander._mutation` passes the timeout to
 `expand_mutation.mutant_units`, which prices each changed function's mutants before it builds
 their units:
@@ -4858,6 +4892,11 @@ What those facts mean in a tree is worked out on every walk. A line that cannot 
 64 MiB (`module_walk.FACTS_BYTES`), the facts of the current walk first, and drops facts no walk used for seven days
 (`module_walk.FACTS_DAYS`). Over 18 commits of dev, five apart, naming the records of eight test files took
 8.7 seconds on average instead of 50.3, measured on GitHub runners on 26 December 2026.
+
+The scheduler names the same records for the [mutation units](#mutation-units) of a head, so it keeps the walks and the
+facts too, in the `walks` folder of `CI_LAB_MIRROR_STORE`, for the builds beside its pass and in it. A replacement Pod
+adopts only the git mirrors, so its first build walks every module once. The folder counts toward
+`CI_LAB_CACHE_LIMIT_BYTES`.
 
 A test file whose batch did not end green has no record. A further batch costs about 0.4 seconds to start, measured on
 25 December 2026, against 8 seconds an average test file takes to trace.

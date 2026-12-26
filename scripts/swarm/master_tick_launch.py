@@ -14,6 +14,7 @@ from scripts.swarm_v2 import masters as master_seats
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.master_tick_launch"
+RUNNING = "a detached launch of the front door master of swarm {slug} already runs, so no second one starts"
 
 
 def key(store: Any, slug: str) -> str:
@@ -27,24 +28,26 @@ def pending(store: Any, slug: str) -> bool:
 def release(store: Any, slug: str, reservation: str, actions: list[str] | None = None) -> None:
     from scripts.storage.errors import Changed
 
+    result = store.key(slug, "master-tick-result")
     with store.redis.pipeline() as pipe:
         try:
             pipe.watch(key(store, slug))
             if pipe.get(key(store, slug)) != reservation:
                 return
+            unread: list[str] = json.loads(pipe.get(result) or "[]") if actions is not None else []
             pipe.multi()
             if actions is not None:
-                pipe.set(store.key(slug, "master-tick-result"), json.dumps(actions), px=LIFETIME_MS)
+                pipe.set(result, json.dumps([*unread, *actions]), px=LIFETIME_MS)
             pipe.delete(key(store, slug))
             pipe.execute()
         except Changed:
             return
 
 
-def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str]:
+def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: bool = False) -> list[str]:
     if config.state in ("stopping", "stopped"):
         return []
-    if result := store.redis.getdel(store.key(slug, "master-tick-result")):
+    if not forced and (result := store.redis.getdel(store.key(slug, "master-tick-result"))):
         return json.loads(result)
     if any(a.state != "finished" and master_seats.is_lead(slug, a) for a in store.agents(slug)):  # pyright: ignore[reportUnknownMemberType]
         return []
@@ -52,9 +55,10 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int) -> list[str
         return []
     held = getattr(runtime, "held", None)
     token = uuid.uuid4().hex
-    reservation = json.dumps({"token": token, "epoch": held.epoch if held else None})
+    asked = {"forced": True, "deployment": getattr(runtime, "deployment", None)} if forced else {}
+    reservation = json.dumps({"token": token, "epoch": held.epoch if held else None, **asked})
     if not store.redis.set(key(store, slug), reservation, nx=True, px=LIFETIME_MS):
-        return []
+        return [RUNNING.format(slug=slug)] if forced else []
     log: Path = SWARM_HOME / slug / "master-tick-launch.log"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -80,11 +84,11 @@ def run(store: Any, slug: str, token: str) -> list[str]:
     reservation: str | None = store.redis.get(key(store, slug))
     if not reservation or json.loads(reservation)["token"] != token:
         return []
+    asked: dict[str, Any] = json.loads(reservation)
     actions: list[str] = []
     try:
         held = lease.current(store, slug)
-        expected = json.loads(reservation)["epoch"]
-        if held is None or held.epoch != expected:
+        if held is None or held.epoch != asked["epoch"]:
             actions = ["master launch refused: the controller lease changed before dispatch"]
         else:
             config = store.config(slug)
@@ -93,10 +97,11 @@ def run(store: Any, slug: str, token: str) -> list[str]:
                 slug,
                 held,
                 routed(herdr=deferring(HerdrRuntime())),
-                controller.deployment_for(config, os.environ),
+                asked.get("deployment") or controller.deployment_for(config, os.environ),
             )
             with lease.held_pass(store, slug, held):
-                actions = tick._master(slug, config, store, runtime, lease.now_ms(store))  # pyright: ignore[reportPrivateUsage]
+                forced = bool(asked.get("forced"))
+                actions = tick._master(slug, config, store, runtime, lease.now_ms(store), forced=forced)  # pyright: ignore[reportPrivateUsage]
         return actions
     except Exception as exc:
         actions = [f"master launch failed: {exc}"]

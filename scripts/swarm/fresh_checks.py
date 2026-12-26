@@ -835,7 +835,7 @@ def master_start_keeps_session() -> bool:
     gone: set[str] = set()
 
     def kept(answer: Any) -> bool:
-        names: dict[str, Any] = {"next_name.return_value": name}
+        names: dict[str, Any] = {"next_name.return_value": name, "agents.return_value": []}
         calls: dict[str, Any] = {"spawn.side_effect": SpawnError("probe"), "live_names.side_effect": [answer]}
         store: Any = Mock(**names)
         runtime: Any = Mock(**calls)

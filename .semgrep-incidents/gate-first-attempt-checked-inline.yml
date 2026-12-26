@@ -1,0 +1,32 @@
+rules:
+  - id: gate-first-attempt-checked-inline
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Ask scripts/gate_attempt.py which attempt of a gate run on dev counts. A first attempt that ends skipped only
+      holds the place of its gate, and six readers each held their own check for it, so the next reader could take a
+      gate that never ran for one that did.
+    options:
+      commutative_boolop: true
+    paths:
+      include:
+        - /scripts/
+        - /hooks/
+        - gate-first-attempt-checked-inline.py
+      exclude:
+        - /scripts/gate_attempt.py
+        - /scripts/ci_gate_dispatch.py
+        - /scripts/ci_lab/shadow_report.py
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $RUN["conclusion"] == "skipped"
+              - pattern: $RUN["conclusion"] != "skipped"
+              - pattern: $RUN.get("conclusion") == "skipped"
+              - pattern: $RUN.get("conclusion") != "skipped"
+          - metavariable-regex:
+              metavariable: $RUN
+              regex: ^(?!(j|job|s|step|check)$).*
+      - pattern: $RUN["event"] == "workflow_dispatch" and $ATTEMPT > 1
+      - pattern: $RUN["event"] == "workflow_dispatch" and $ATTEMPT == 2
+      - pattern: gate_on_dev($RUN) and $ATTEMPT == $NUMBER

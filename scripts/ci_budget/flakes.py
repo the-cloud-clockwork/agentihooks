@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 ARTIFACT = "flake-budget"
 RAISED_TTL_S = 7 * 24 * 3600
 BUDGET_RUNS = 2
+PLANTED = "tests/ci_lab/test_lab_fail_once.py"
 PARAMETERS = re.compile(r"\[.*\]$")
 READ_ERRORS = (*defects.READ_ERRORS, zipfile.BadZipFile)
 
@@ -61,6 +62,7 @@ def read_budget(repo: str, branch: str, run: Callable) -> dict | None:
 def with_lab(found: dict[str, Any], rows: list[dict[str, str]]) -> dict[str, Any]:
     """The Actions budget ``found`` with the runs of the lab's flake rows counted in it, each named lab in the sources
     of its test and each known time of a lab run in its times."""
+    rows = [row for row in rows if row["test"].split("::")[0] != PLANTED]
     if not rows:
         return found
     tests = {test["test"]: test for name in ("over_budget", "retried") for test in found.get(name, [])}

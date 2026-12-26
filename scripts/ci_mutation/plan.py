@@ -49,6 +49,9 @@ SHARD_BUDGET = 1080.0
 EARLY_STAGE_SECONDS = 360.0
 STATS_BUCKET_SECONDS = 240.0
 MAX_STATS_PARTS = 2 * BATCH_RUNNERS
+SHARED_STATS_PARTS = 4
+STATS_JOB_FIXED_SECONDS = 65.0
+STATS_JOB_BUCKET_SECONDS = 160.0
 GATE_STATS_FILL = 0.9
 GATE_SHARD_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
@@ -696,6 +699,8 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
         walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
     parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
+    fewer = [n for n in range(SHARED_STATS_PARTS + 1, parts) if walls[n - 1] <= STATS_JOB_BUCKET_SECONDS]
+    parts = min([parts, *fewer], key=lambda n: (n + 1) * (STATS_JOB_FIXED_SECONDS + walls[n - 1]))
     return parts, walls[parts - 1]
 
 

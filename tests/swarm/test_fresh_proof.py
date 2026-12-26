@@ -175,7 +175,10 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
-        lambda: [{"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."}],
+        lambda: [
+            {"id": "bundle-how-we-work", "message": "The swarm is open, at least 30 agents."},
+            {"id": "bundle-setup", "type": "section", "section": "ANTON-PLATFORM-SETUP#preamble", "message": "Setup."},
+        ],
     )
 
 

@@ -38,8 +38,12 @@ NOT_V6 = re.compile(r"[^0-9A-Fa-f:]+")
 LAB_NAME = re.compile(r"(?<![a-z0-9])(?:homeof)?anton(?:core)?(?![a-z])", re.IGNORECASE)
 CLOUD_ADDRESS_HOST = re.compile(r"(?<![\w-])ip-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})(?![\w-]*\d)")
 INSTANCE_HOST = re.compile(r"(?<![0-9a-z])(?:(?:i|ec2)-[0-9a-f]{17}|i-[0-9a-f]{8})(?![0-9a-z])")
+SECRET_WORD = re.compile(
+    r"(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)",
+    re.IGNORECASE,
+)
 SECRET_ASSIGNMENT = re.compile(
-    r"[\w-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)"
+    rf"[\w-]*{SECRET_WORD.pattern}"
     r"(?![\w-]*?(?:[_-](?:name|ref|file|path|id)|(?-i:Name|Ref|File|Path|Id))[\"']?\s*[:=])"
     r"[\w-]*[\"']?\s*[:=]\s*[\"']?([^\s\"'`,;()\[\]{}<>]+)",
     re.IGNORECASE,
@@ -80,6 +84,8 @@ class Hit:
 def private_ipv4(text: str) -> bool:
     """Return whether the text holds an IPv4 address in a private, shared or link local range."""
     for token in NOT_ADDRESS.split(text):
+        if token.count(".") != 3:
+            continue
         try:
             address = ipaddress.IPv4Address(token)
         except ValueError:
@@ -91,7 +97,7 @@ def private_ipv4(text: str) -> bool:
 
 def real_email(text: str) -> bool:
     """Return whether the text holds an email address outside reserved example domains and no reply mailboxes."""
-    return any(_real_address(token) for token in NOT_EMAIL.split(text))
+    return "@" in text and any(_real_address(token) for token in NOT_EMAIL.split(text))
 
 
 def _real_address(token: str) -> bool:
@@ -110,6 +116,9 @@ def _real_address(token: str) -> bool:
 
 def private_host(text: str) -> bool:
     """Return whether the text names a host under a private or internal suffix; dot files and flags are not hosts."""
+    lowered = text.lower()
+    if not any("." + suffix in lowered for suffix in HOST_SUFFIXES):
+        return False
     for token in NOT_HOST.split(text):
         host = token.lower()
         suffix = next((s for s in HOST_SUFFIXES if host.endswith("." + s)), None)
@@ -129,6 +138,8 @@ def lab_name(text: str) -> bool:
 def private_ipv6(text: str) -> bool:
     """Return whether the text holds an IPv6 address in the unique local or link local range."""
     for token in NOT_V6.split(text):
+        if not token.startswith(("f", "F")) or ":" not in token:
+            continue
         try:
             address = ipaddress.IPv6Address(token)
         except ValueError:
@@ -157,11 +168,15 @@ def secret_like(value: str) -> bool:
 
 
 def secret_value(text: str) -> bool:
-    """Return whether the text assigns, sends or embeds a password or token like value."""
+    """Return whether the text assigns, sends or embeds a password or token like value. A cheap search first leaves out
+    the patterns that cannot match, since two of them try every start of a long word."""
+    patterns = (
+        (SECRET_ASSIGNMENT, SECRET_WORD.search(text) is not None),
+        (BEARER, True),
+        (URL_PASSWORD, "://" in text),
+    )
     return any(
-        secret_like(match.group(1))
-        for pattern in (SECRET_ASSIGNMENT, BEARER, URL_PASSWORD)
-        for match in pattern.finditer(text)
+        secret_like(match.group(1)) for pattern, possible in patterns if possible for match in pattern.finditer(text)
     )
 
 

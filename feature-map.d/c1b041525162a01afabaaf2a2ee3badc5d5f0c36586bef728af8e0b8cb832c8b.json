@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-readers-know-reservation",
   "behaviour": "Readers of gate runs on dev tell a first attempt that ended skipped from a gate, for a gate that is attempt 1 and for one that is attempt 2 of a run created at the push: a gate that lost its runner is rerun at attempts 1 and 2 and cancelled from attempt 3, the newest finished gate is found behind any number of skipped attempts, the untaken watch counts its hour from the start of the attempt, a newer gate is not hidden by skipped attempts, the queue time of a gate leaves out the time before its own attempt, the merge path counts take a skipped attempt for no gate run and the attempt CI starts for no rerun, and the search for a test record spends no request on a skipped attempt.",
-  "seam": "ci_lost_runner.decide, dev_red.latest, promotion_watch.refresh, metrics_ci.rows, merge_path.count and ci_test_plan.find_record",
+  "seam": "ci_lost_runner.decide, dev_red.latest, promotion_watch.refresh, metrics_ci.rows, merge_path.count, ci_test_plan.find_record and the shared gate_attempt",
   "tests": [
     "tests/test_ci_lost_runner.py::test_a_gate_on_dev_is_rerun_at_its_second_attempt_and_cancelled_at_its_third",
     "tests/swarm/test_dev_red.py::test_latest_finds_the_newest_finished_gate_behind_more_skipped_first_attempts_than_a_page_holds",
@@ -12,6 +12,13 @@
     "tests/swarm/test_promotion_watch.py::test_skipped_first_attempts_neither_hide_a_newer_gate_nor_are_read",
     "tests/swarm/test_metrics_ci.py::test_a_gate_counts_no_queue_before_its_own_attempt",
     "tests/swarm/test_merge_path.py::test_a_skipped_first_attempt_is_no_gate_run_and_the_attempt_ci_starts_is_no_rerun",
-    "tests/test_ci_test_plan.py::test_skipped_first_attempts_before_the_record_spend_no_artifact_request"
+    "tests/test_ci_test_plan.py::test_skipped_first_attempts_before_the_record_spend_no_artifact_request",
+    "tests/test_gate_attempt.py::test_the_attempt_of_a_gate_that_counts",
+    "tests/test_gate_attempt.py::test_a_listed_row_without_event_and_attempt_is_read_by_its_conclusion",
+    "tests/swarm/test_gate_attempt_shared_check.py::test_the_registered_check_passes_on_the_installed_readers",
+    "tests/swarm/test_gate_attempt_shared_check.py::test_the_check_fails_when_the_shared_helper_answers_alike_for_every_run"
+  ],
+  "rules": [
+    "gate-first-attempt-checked-inline"
   ]
 }

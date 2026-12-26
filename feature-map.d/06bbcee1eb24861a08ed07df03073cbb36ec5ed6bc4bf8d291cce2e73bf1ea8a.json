@@ -1,0 +1,19 @@
+{
+  "id": "mcp-server-lean-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tool-server-start-time",
+  "behaviour": "A start of the shared MCP server lists every tool without loading a connector's proxy client, holds garbage collection only while it builds, reads package versions from folder names and looks at the machine's scheduler after its first wait. A proxy client that cannot load is logged by the connector's name and takes no other tool away. A worker container starts the server without loading the installer.",
+  "seam": "python -m hooks.mcp and python -m scripts.mcp_daemon",
+  "tests": [
+    "tests/connectors/test_mcp_connectors.py::test_a_start_lists_every_tool_and_loads_no_proxy_client",
+    "tests/connectors/test_mcp_connectors.py::test_a_proxy_client_that_cannot_load_is_logged_by_name_and_takes_no_other_tool_away",
+    "tests/test_mcp_restart.py::test_packages_count_as_changed_by_their_folder_names_and_our_own_version_does_not",
+    "tests/scheduler/test_process_timer.py::test_an_async_wait_sleeps_before_it_looks_at_the_scheduler",
+    "tests/test_swarm_v2_supervision_runtime.py::test_the_mcp_server_starts_without_the_installer",
+    "tests/test_mcp_daemon.py::test_the_module_starts_the_server_without_loading_the_installer",
+    "tests/test_mcp_daemon.py::test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds",
+    "tests/test_mcp_registry.py::TestToolFilters::test_collection_is_held_while_the_server_is_built_and_runs_again_after",
+    "tests/test_mcp_lean_start_check.py::test_the_registered_check_holds",
+    "tests/test_mcp_lean_start_check.py::test_the_registered_check_fails_on_each_planted_fault"
+  ]
+}

@@ -16,7 +16,11 @@
     "tests/hub/test_admission_lane_cap.py::test_the_place_an_urgent_task_asked_for_goes_to_it_and_not_to_the_agent_that_gave_it",
     "tests/hub/test_admission_lane_cap.py::test_a_lane_cap_of_zero_starts_no_agent_and_keeps_no_place",
     "tests/hub/test_claim_one_write_nats.py::test_the_last_place_of_a_lane_goes_to_one_of_two_claims_at_once",
-    "tests/hub/test_admission_lane_cap.py::test_with_the_lane_hold_off_the_offer_is_admitted_and_one_line_names_the_lane_and_the_offer"
+    "tests/hub/test_admission_lane_cap.py::test_with_the_lane_hold_off_the_offer_is_admitted_and_one_line_names_the_lane_and_the_offer",
+    "tests/test_lane_cap_check.py::test_the_registered_check_passes_only_with_the_lane_hold_on",
+    "tests/test_lane_cap_check.py::test_the_check_fails_once_the_hub_counts_no_lane",
+    "tests/hub/test_admission_lane_cap.py::test_a_claim_counts_once_and_its_offer_asked_again_on_a_full_lane_gets_the_same_agent",
+    "tests/hub/test_admission_lane_cap.py::test_the_agent_of_a_group_holds_one_place_for_all_its_tasks_and_keeps_it"
   ],
   "rules": [
     "admission-skips-lane-cap"

@@ -2,9 +2,11 @@
   "id": "hub-starts-silent-bus",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-step-loses-passes",
-  "behaviour": "A message server that does not answer the read of the hub's start records is reported as a silent store, so the verify or reap step that asked is skipped and the tick pass does not end as an error.",
+  "behaviour": "A message server that does not answer the bus open or the read of the hub's start records is reported as a silent store, so the verify or reap step that asked is skipped and the tick pass does not end as an error.",
   "seam": "hub_started in scripts.hub.reconciler",
   "tests": [
-    "tests/tick/steps/test_reap_batch_reads.py::test_a_bus_that_gives_no_answer_to_the_start_records_reads_as_a_silent_store"
+    "tests/tick/steps/test_reap_batch_reads.py::test_a_bus_that_gives_no_answer_to_the_start_records_reads_as_a_silent_store",
+    "tests/hub/test_start_records_open.py::test_a_bus_open_that_gets_no_answer_reads_as_a_silent_store",
+    "tests/hub/test_start_records_open.py::test_the_verify_step_is_skipped_when_the_bus_open_gets_no_answer"
   ]
 }

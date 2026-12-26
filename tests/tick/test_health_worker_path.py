@@ -49,6 +49,7 @@ DETECTORS = (
     "slow_links",
     "restore_wait",
     "fresh_wait",
+    "lab_build",
 )
 
 

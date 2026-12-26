@@ -12,6 +12,7 @@
     "tests/test_ci_split_start.py::test_the_early_answer_never_calls_global_what_the_record_would_not",
     "tests/test_ci_split_start.py::test_the_early_answer_names_a_file_under_tests_only_when_it_reruns_every_test",
     "tests/test_ci_plan_global_first.py::test_the_live_check_is_registered_and_passes",
-    "tests/test_ci_plan_global_first.py::test_the_live_check_fails_once_the_planner_answers_the_same_for_every_change"
+    "tests/test_ci_plan_global_first.py::test_the_live_check_fails_once_the_planner_answers_the_same_for_every_change",
+    "tests/test_ci_plan_global_first.py::test_the_live_check_fails_once_a_changed_conftest_asks_for_the_record"
   ]
 }

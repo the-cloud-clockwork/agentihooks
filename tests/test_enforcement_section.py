@@ -108,6 +108,43 @@ def test_the_trace_names_the_section(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert [row["text"] for row in injection_trace.trace("s1")] == [SECTION]
 
 
+def _tell_at_start(entry: dict[str, Any]) -> None:
+    enforcement.get_session_start_enforcements("s1")
+
+
+def _tell_on_a_tool_call(entry: dict[str, Any]) -> None:
+    enforcement.claim_told({"cwd": ""}, "s1", "Bash", enforcement.format_enforcement_banner(entry))
+
+
+@pytest.mark.feature("told-record-names-section")
+@pytest.mark.parametrize("tell", [_tell_at_start, _tell_on_a_tool_call])
+@pytest.mark.parametrize(
+    ("digest", "own", "field"),
+    [
+        (DIGEST, {"message": "Never live patch."}, "section_digest"),
+        ("", {"message": "Never live patch."}, "section_short_text"),
+        ("", {}, "section_unavailable"),
+    ],
+)
+def test_the_record_names_the_section_and_which_text_was_told(
+    digest: str,
+    own: dict[str, str],
+    field: str,
+    tell: Callable[[dict[str, Any]], None],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", tmp_path)
+    _home(tmp_path / "home", digest)
+    entry = {"id": "e1", "type": "section", "section": SECTION, "ends_at": "2999-01-01T00:00:00Z", **own}
+    (tmp_path / "store.json").write_text(json.dumps({"enforcements": [entry]}))
+    tell(entry)
+    tell(entry)
+    [row] = injection_trace.trace("s1")
+    assert row["locator"] == {"store": str(tmp_path / "store.json"), "id": "e1", field: SECTION}
+    assert row["text"] == own.get("message", SECTION) and DIGEST not in json.dumps(row)
+
+
 @pytest.mark.feature("enforcement-doctrine-section")
 def test_the_command_stores_and_lists_a_section(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

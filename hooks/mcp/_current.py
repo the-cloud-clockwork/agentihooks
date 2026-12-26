@@ -5,7 +5,6 @@ before it restarts one.
 """
 
 import hashlib
-import importlib.metadata
 import sys
 import time
 from collections.abc import Callable
@@ -23,9 +22,13 @@ STARTED = time.time()
 PROJECT = ("hooks", "scripts")
 
 
-def _packages() -> dict[str, str]:
-    """Each installed version, less our own, which an editable install renames with every commit."""
-    return {found.name: found.version for found in importlib.metadata.distributions() if found.name != "agentihooks"}
+def _packages() -> set[str]:
+    """Each installed name and version, less our own, which an editable install renames with every commit.
+
+    The folder names carry both; reading the metadata of every package would hold the start.
+    """
+    found = {path.stem for folder in sys.path for path in Path(folder).glob("*.dist-info")}
+    return {name for name in found if name.partition("-")[0] != "agentihooks"}
 
 
 def _settings() -> dict[str, str]:

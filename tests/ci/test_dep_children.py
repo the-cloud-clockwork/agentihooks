@@ -33,11 +33,11 @@ STARTS = {
     "folder": "start(sys.executable, '-c', READ, '../folder.txt', cwd='pkg')",
 }
 UNFOLLOWED = {
-    "git": ("start('git', '--version')", "git"),
+    "program": ("start('true')", "true"),
     "shell": ("subprocess.run('exit 0', shell=True, check=True)", "sh"),
     "stub": ("start('./python', '-c', 'pass')", "python"),
     "siteless": ("start(sys.executable, '-S', '-c', 'pass')", Path(sys.executable).name),
-    "grandchild": ("child(\"import subprocess; subprocess.run(['git', '--version'], check=True)\")", "git"),
+    "grandchild": ("child(\"import subprocess; subprocess.run(['true'], check=True)\")", "true"),
     "system": ("child(\"import os; os.system('true')\")", "os.system"),
     "exec": ("child(\"import os; os.execvp('true', ['true'])\")", "os.exec"),
     "fork": ("child('import os; os.fork() or os._exit(0)')", "os.fork"),

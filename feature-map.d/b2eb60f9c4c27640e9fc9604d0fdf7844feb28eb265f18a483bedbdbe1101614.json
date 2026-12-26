@@ -2,7 +2,7 @@
   "id": "lab-flakes-reach-tick-budget",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-flake-feed-proof",
-  "behaviour": "A flake the CI lab stored in the last 168 hours reaches the dev flake budget the swarm tick acts on, with its unit key as run and lab as source, and no lab store credential leaves the lab. The lab scheduler answers POST /flakes on its control port with the test, unit key and write time of each flaky row, only to its control token; the refresh asks the lab its swarm names with the token of its host and asks nothing when the swarm names no lab. Lab and Actions runs of one test count together, parameters folded, so two separate runs put it over budget and file its follow up, and one lab run read again counts once. A lab that cannot be read leaves the Actions budget as it is.",
+  "behaviour": "A flake the CI lab stored in the last 168 hours reaches the dev flake budget the swarm tick acts on, with its unit key as run and lab as source, and no lab store credential leaves the lab. The lab scheduler answers POST /flakes on its control port with the test, unit key and write time of each flaky row, only to its control token; the refresh asks the lab its swarm names with the token of its host and asks nothing when the swarm names no lab. Lab and Actions runs of one test count together, parameters folded, so two separate runs put it over budget and file its follow up, and one lab run read again counts once. A lab that cannot be read leaves the Actions budget as it is. Rows of the test module the retry plant adds never count, since it fails its first attempt on purpose.",
   "seam": "scripts.ci_lab.flakes.week behind scripts.ci_lab.lease_api.serve_control as scripts.ci_lab.scheduler.listen binds it, read by scripts.swarm.lab_control.flakes and counted by scripts.ci_budget.flakes.dev_budget and refresh, which scripts.swarm.refresh_job.refreshes calls",
   "tests": [
     "tests/ci_lab/test_flake_feed.py::test_a_flake_the_lab_stored_is_in_the_budget_the_tick_reads_with_source_lab_and_is_filed",
@@ -12,6 +12,8 @@
     "tests/ci_lab/test_flake_feed.py::test_a_branch_with_no_artifact_still_counts_the_lab_rows",
     "tests/ci_lab/test_flake_feed.py::test_the_lab_hands_its_flake_rows_only_to_the_control_token_and_a_swarm_without_a_lab_asks_none",
     "tests/ci_lab/test_flake_feed.py::test_the_week_drops_a_row_that_was_not_flaky",
+    "tests/ci_lab/test_flake_feed.py::test_a_planted_test_flaky_in_two_lab_runs_is_not_filed_and_a_real_one_beside_it_is",
+    "tests/ci_lab/test_flake_feed.py::test_the_planted_module_left_out_of_the_flake_count_is_the_one_the_retry_plants_add",
     "tests/swarm/test_refresh_job_no_checkout.py::test_the_flake_step_reads_the_lab_its_swarm_names_with_the_token_of_this_host",
     "tests/ci_lab/test_lab_flake_feed_check.py::test_the_lab_flake_check_fails_once_a_flake_is_not_exported_not_counted_or_handed_out_without_the_token"
   ]

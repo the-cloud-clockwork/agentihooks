@@ -1,5 +1,6 @@
 """A flake the CI lab stored reaches the flake budget the swarm tick keeps, over the lab's control port."""
 
+import json
 import subprocess
 import threading
 from collections.abc import Iterator
@@ -142,6 +143,25 @@ def test_the_week_drops_a_row_that_was_not_flaky(tmp_path: Path) -> None:
     failed = rows(SECOND, OTHER).replace(b'"flaky"', b'"failed"')
     stored(tmp_path, FIRST, rows(FIRST, TEST) + b"\n" + failed, NOW_S)
     assert flakes.week(objects.LocalObjects(tmp_path), lambda: NOW_MS) == [{"test": TEST, "run": FIRST, "at": NOW}]
+
+
+@pytest.mark.feature("lab-flakes-reach-tick-budget")
+def test_a_planted_test_flaky_in_two_lab_runs_is_not_filed_and_a_real_one_beside_it_is(
+    tmp_path: Path, lab_url: str
+) -> None:
+    planted = "tests/ci_lab/test_lab_fail_once.py::test_a_planted_test_fails_its_first_lab_attempt_and_passes_the_retry"
+    stored(tmp_path, FIRST, rows(FIRST, planted, TEST), NOW_S)
+    stored(tmp_path, SECOND, rows(SECOND, planted, TEST), NOW_S)
+    assert refreshed({}, lab_url) == (
+        [TEXT],
+        ["filed a ledger follow up for a test flaky in 2 dev runs within seven days"],
+    )
+
+
+@pytest.mark.feature("lab-flakes-reach-tick-budget")
+def test_the_planted_module_left_out_of_the_flake_count_is_the_one_the_retry_plants_add() -> None:
+    plants = [json.loads(path.read_text()) for path in (Path(__file__).parent / "plants").glob("*.json")]
+    assert {edit["path"] for plant in plants if plant.get("retry") for edit in plant["edits"]} == {budget.PLANTED}
 
 
 def refreshed_after_repair(lab_url: str) -> tuple[list[str], list[str]]:

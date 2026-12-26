@@ -168,4 +168,5 @@ def command(store: Any, args: argparse.Namespace) -> None:
     print(f"Pass errors, newest first: {len(errors)}")
     for row in errors:
         ended = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(row["end_ms"] / 1000))
-        print(f"{row['pass_id']}  {ended}  {row['error']}")
+        named = "".join(f"  {key} {row[key]}" for key in ("step", "call") if row.get(key))
+        print(f"{row['pass_id']}  {ended}  {row['error']}{named}")

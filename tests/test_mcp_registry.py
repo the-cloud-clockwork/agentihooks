@@ -2,6 +2,8 @@
 
 import json
 from collections.abc import Callable
+from contextlib import nullcontext
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -169,6 +171,35 @@ class TestToolFilters:
             serve()
 
         assert resolve_session_id() == "own-session"
+
+    @pytest.mark.feature("mcp-server-lean-start")
+    @pytest.mark.parametrize("fault", [None, RuntimeError("no state")])
+    def test_collection_is_held_while_the_server_is_built_and_runs_again_after(
+        self, monkeypatch: pytest.MonkeyPatch, serve: Callable[[], None], fault: Exception | None
+    ) -> None:
+        import gc
+
+        from fastmcp import FastMCP
+
+        import hooks.mcp
+
+        seen: list[bool] = []
+        real = hooks.mcp.build_server
+
+        def build(*args: Any) -> FastMCP[Any]:
+            seen.append(gc.isenabled())
+            return real(*args)
+
+        monkeypatch.setattr(hooks.mcp, "build_server", build)
+        monkeypatch.setattr("hooks.mcp._current.serve_state", mock.Mock(side_effect=fault))
+        monkeypatch.setattr(FastMCP, "run", lambda *_, **__: seen.append(gc.isenabled() and gc.get_freeze_count() > 0))
+        try:
+            with pytest.raises(RuntimeError, match="no state") if fault else nullcontext():
+                serve()
+            assert seen == ([False] if fault else [False, True])
+            assert gc.isenabled()
+        finally:
+            gc.unfreeze()
 
 
 class TestServerNetworkSettings:

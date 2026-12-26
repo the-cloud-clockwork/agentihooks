@@ -19,7 +19,7 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from scripts import ci_jobs
+from scripts import ci_jobs, gate_attempt
 from scripts.ci_budget import GATE
 from scripts.inbox.store import InboxStore
 from scripts.swarm import capacity, dev_red, done_gate, fixer_pin, github_reads, naming, promotion_owner, release_wait
@@ -154,7 +154,7 @@ def repaired(repo_dir: str, last: dict, failed: list[str], run: Callable = subpr
     passed: set[str] = set()
     with contextlib.suppress(*dev_red.READ_ERRORS):
         for newer in _read(repo_dir, GATE_RUNS, NEWER_JQ, run, pages=()):
-            if newer["id"] <= last["id"] or newer.get("conclusion") == "skipped" or set(failed) <= passed:
+            if newer["id"] <= last["id"] or not gate_attempt.counts(newer) or set(failed) <= passed:
                 continue
             if newer["head_sha"] != last["head_sha"]:
                 compare = f"repos/{{owner}}/{{repo}}/compare/{last['head_sha']}...{newer['head_sha']}"

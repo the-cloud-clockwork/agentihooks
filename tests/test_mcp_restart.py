@@ -124,6 +124,29 @@ def test_code_rewritten_since_the_start_and_a_new_package_version_count_as_chang
     assert "hooks.mcp._current" in report()["changed"]
 
 
+@pytest.mark.feature("mcp-server-lean-start")
+def test_packages_count_as_changed_by_their_folder_names_and_our_own_version_does_not(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.syspath_prepend(str(tmp_path))
+    kept = tmp_path / "some_client-1.0.dist-info"
+    kept.mkdir()
+    report = _current.watch("streamable-http")
+
+    def changed() -> bool:
+        return "packages" in report()["changed"]
+
+    (tmp_path / "agentihooks-9.9.dist-info").mkdir()
+    (tmp_path / "some_client").mkdir()
+    assert not changed()
+    upgraded = kept.rename(tmp_path / "some_client-1.1.dist-info")
+    assert changed()
+    upgraded.rename(kept)
+    assert not changed()
+    kept.rmdir()
+    assert changed()
+
+
 @pytest.mark.feature("mcp-server-restarts-on-change")
 def test_status_names_the_client_file_it_read(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     home = tmp_path / "seat"

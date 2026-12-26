@@ -11,12 +11,11 @@ from urllib.parse import quote
 
 import yaml
 
-from scripts import ci_jobs
+from scripts import ci_jobs, gate_attempt
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
 GATE = "test.yml"
-GATE_ATTEMPT = 2
 MUTATION = "Mutation of "
 WATCHED = {GATE: "", "proofs.yml": MUTATION}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
@@ -150,7 +149,7 @@ def decide(run: dict[str, Any], jobs: list[dict[str, Any]]) -> tuple[str, str]:
     if failed:
         return "cancel", f"failed on its own: {', '.join(failed)}"
     attempt = run["run_attempt"]
-    if attempt == GATE_ATTEMPT and gate_on_dev(run):
+    if gate_on_dev(run) and gate_attempt.starts_gate(run):
         return "rerun", f"attempt {attempt} of a gate lost its runner"
     if attempt != 1:
         return "cancel", f"attempt {attempt} lost its runner again"

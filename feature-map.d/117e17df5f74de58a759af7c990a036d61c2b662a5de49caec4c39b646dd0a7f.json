@@ -1,0 +1,19 @@
+{
+  "id": "github-rule-hidden-forms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-github-rules-guard-hidden-forms",
+  "behaviour": "The master is refused a change of a ruleset, a branch protection or a repository sent inside eval, at an endpoint split by quotes or variables, or at an address that cannot be read, and that refusal says so; reads, ordinary evals and writes whose resource word is plain pass.",
+  "seam": "The PreToolUse shell guard to hooks.context.master_coding.protection_refusal, and hooks.context.github_endpoint",
+  "tests": [
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_change_inside_eval_or_a_split_endpoint",
+    "tests/test_master_coding.py::test_the_shell_guard_blocks_a_master_change_at_an_address_it_cannot_read_and_says_so",
+    "tests/test_master_coding.py::test_the_shell_guard_leaves_a_master_ordinary_eval_and_writes_with_a_plain_resource",
+    "tests/context/test_github_endpoint.py::test_a_change_at_an_address_that_may_name_a_rule_is_seen",
+    "tests/context/test_github_endpoint.py::test_a_change_at_an_address_whose_resource_is_plain_or_readable_is_no_hidden_one",
+    "tests/context/test_github_endpoint.py::test_an_edit_of_the_settings_of_a_repository_held_in_a_variable_is_no_hidden_change",
+    "tests/context/test_github_endpoint.py::test_an_address_counts_for_the_github_host_or_a_github_path_behind_a_host_in_a_variable",
+    "tests/context/test_github_endpoint.py::test_a_substitution_is_folded_from_the_inside_out_and_the_command_stays_first",
+    "tests/context/test_github_endpoint.py::test_a_deep_nest_of_substitutions_is_folded_ten_times_at_most",
+    "tests/context/test_github_endpoint.py::test_the_fresh_session_check_fails_once_a_hidden_form_passes_or_a_read_is_refused"
+  ]
+}

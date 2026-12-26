@@ -15,6 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from functools import cache
 from itertools import islice
 from pathlib import Path
@@ -22,7 +23,19 @@ from types import FrameType
 
 import pytest
 
-from tests.dep_child import HELPERS, LISTINGS, RUNNING, digesting, entries, extending, started, unfollowed
+from tests.dep_child import (
+    HELPERS,
+    LISTINGS,
+    RUNNING,
+    TRACE,
+    digesting,
+    entries,
+    extending,
+    placed,
+    started,
+    unfollowed,
+)
+from tests.dep_git import untraced
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 SKIPPED = (
@@ -35,6 +48,7 @@ SKIPPED = (
     ".hypothesis/",
     "__editable__.",
 )
+TRACED = ".git-trace"
 WRITTEN = {"durations.json", "reused.json", ".hypothesis"}
 TESTS = "tests/"
 LOADERS = (
@@ -147,6 +161,7 @@ class DepInputs:
         self.stat = os.stat
         extra = os.environ.get("DEP_INPUTS_ROOT")
         self.roots = (self.root,) + ((str(Path(extra).resolve()) + os.sep,) if extra else ())
+        self.places = self.roots + tuple(os.path.join(os.path.realpath(path), "") for path in self.roots)
         self.fixture_reads = {}
         self.fixture_inputs = {}
         self.shared = [set(), set()]
@@ -163,7 +178,7 @@ class DepInputs:
         self.metadata_patches = pytest.MonkeyPatch()
         self.logs = {}
         self.starts: dict[str, list[tuple]] = {}
-        self.trees: dict[str, tuple[tuple[int, int], str]] = {}
+        self.trees: dict[str, tuple[tuple[int, ...], str]] = {}
         self.finished = folder / "finished" / f"{os.getpid()}.jsonl"
         self.own = str(folder) + os.sep
         self.shared_key = None
@@ -245,8 +260,8 @@ class DepInputs:
             self.escape(self.current[1], kind, frame)
 
     def listed(self, path: object, frame: FrameType | None) -> None:
-        """Record a repository folder whose entries the code reads, by its name and a closing separator, and mark a
-        listing through a descriptor, which names no folder."""
+        """Record a repository folder whose entries the code reads, by its name and a closing separator, one listed
+        through a descriptor by the name the system gives it, and mark a listing that has no name."""
         if isinstance(path, os.PathLike):
             path = os.fspath(path)
         if (
@@ -257,6 +272,9 @@ class DepInputs:
             and not self.collecting
         ):
             return
+        if isinstance(path, int):
+            with suppress(OSError):
+                path = placed("", path)
         if isinstance(path, (str, bytes)) or path is None:
             folder = os.path.join(os.path.abspath(os.fsdecode(path or ".")), "")
             if self.kept({folder}):
@@ -302,6 +320,9 @@ class DepInputs:
             environment.pop(self.hint, None)
             environment.pop(os.fsencode(self.hint), None)
             environment[os.fsencode(self.hint) if binary else self.hint] = os.fsencode(log) if binary else str(log)
+            trace = os.fsencode(TRACE) if binary else TRACE
+            if os.fsdecode(environment.get(trace, TRACED)).endswith(TRACED):
+                environment[trace] = os.fsencode(f"{log}{TRACED}") if binary else f"{log}{TRACED}"
             bound.arguments["env"] = environment
             initialize(*bound.args, **bound.kwargs)
 
@@ -374,10 +395,10 @@ class DepInputs:
         return {line for line in lines if not line.startswith("(")}
 
     def unfollowed(self, log: str) -> str:
-        """What keeps the processes a test started from being followed whole, asked again once the log or the starts
-        grew."""
-        starts = self.starts.get(log, [])
-        size = self.stat(log).st_size if self.exists(log) else 0, len(starts)
+        """What keeps the processes a test started from being followed whole, asked again once the log, git's trace or
+        the starts grew."""
+        starts, trace = self.starts.get(log, []), log + TRACED
+        size = *(self.stat(path).st_size if self.exists(path) else 0 for path in (log, trace)), len(starts)
         known = self.trees.get(log)
         if known and known[0] == size:
             return known[1]
@@ -385,6 +406,8 @@ class DepInputs:
         absent = self.kept({entry[1] for entry in found if entry[0] == "missing"}).values()
         failed = min(set(absent) - WRITTEN, default="")
         cause = f"read.failed:{failed}" if failed else unfollowed(found)
+        if not cause and (calls := [tuple(entry[1]) for entry in found if entry[0] == "git"]):
+            cause = untraced(calls, Path(trace).read_text().splitlines() if size[1] else (), self.places)
         if cause != RUNNING:
             self.trees[log] = size, cause
         return cause
@@ -443,7 +466,8 @@ class DepInputs:
             path = os.fspath(path)
         if isinstance(path, (str, bytes)) and (mode is None or not set(str(mode)) & set("wax")):
             opened = read_path(path)
-            if opened is None or opened.startswith((self.own, "/proc/")) or digesting(frame):
+            recorder = frame is not None and frame.f_globals.get("__name__") == "tests.dep_child"
+            if opened is None or opened.startswith(self.own) or recorder or digesting(frame):
                 return
             if (
                 opened.endswith((".py", ".pyc")) or os.path.basename(opened).startswith("<") and opened.endswith(">")
@@ -518,7 +542,7 @@ class DepInputs:
                 self.fixture_reads[fixture][2].add(log)
             if event == "subprocess.Popen" and args:
                 try:
-                    start = started(args, frame)
+                    start = started(args, frame, self.roots)
                 except (OSError, TypeError, ValueError):
                     start = ("lost", event)
                 self.starts.setdefault(str(log), []).append(start)
@@ -772,6 +796,8 @@ class DepInputs:
             self.tests[test][0].update(self.child_reads(log))
         lines = [self.line(test, shared, checked) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
+        for log in self.starts:
+            Path(log + TRACED).unlink(missing_ok=True)
 
 
 def pytest_configure(config: pytest.Config) -> None:

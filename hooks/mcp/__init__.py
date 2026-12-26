@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import importlib
 import os
 import sys
@@ -117,16 +118,10 @@ def network_settings(transport: str) -> dict[str, Any]:
     }
 
 
-def serve() -> None:
-    """Serve every session of this machine until the process is stopped.
-
-    The identity of the shell that started the process names one session, so the process drops it.
-    """
+def _ready(transport: str) -> FastMCP[Any]:
+    """The server with every tool registered and the state question answered."""
     from scripts.mcp_serving.restart import OneCodeState
 
-    set_env_fallback_allowed(False)
-    for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
-        os.environ.pop(name, None)
     mcp = build_server()
     if not tool_names(mcp):
         print(
@@ -134,9 +129,27 @@ def serve() -> None:
             f"(requested categories: {_resolve_categories()}). Check MCP_CATEGORIES.",
             file=sys.stderr,
         )
-    transport = resolve_transport()
     _current.serve_state(mcp, transport)
     mcp.add_middleware(OneCodeState())
+    return mcp
+
+
+def serve() -> None:
+    """Serve every session of this machine until the process is stopped.
+
+    The identity of the shell that started the process names one session, so the process drops it. What the start loads
+    lives as long as the process, so garbage collection waits until then and never walks it again.
+    """
+    set_env_fallback_allowed(False)
+    for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
+        os.environ.pop(name, None)
+    transport = resolve_transport()
+    gc.disable()
+    try:
+        mcp = _ready(transport)
+        gc.freeze()
+    finally:
+        gc.enable()
     mcp.run(transport=transport, show_banner=False, **network_settings(transport))
 
 
