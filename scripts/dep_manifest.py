@@ -205,6 +205,17 @@ def _origins(carried: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
     return {"carried": {origin: sorted(tests) for origin, tests in sorted(carried.items())}} if carried else {}
 
 
+def _ask(asked: dict[str, set[str]], module: str, files: Iterable[str]) -> None:
+    """Add the files a test module asked for while they were missing."""
+    if missing := set(files):
+        asked.setdefault(module, set()).update(missing)
+
+
+def _absent(asked: dict[str, set[str]]) -> dict[str, dict[str, list[str]]]:
+    """Return the record's field of missing files by the test module that asked for them, none when none did."""
+    return {"absent": {module: sorted(files) for module, files in sorted(asked.items())}} if asked else {}
+
+
 def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, environment: str) -> dict[str, Any]:
     executed, lines, loading = _executed(coverage_file, root)
     units = sorted(set[str]().union(*executed.values()))
@@ -215,6 +226,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
     }
     shared: dict[tuple[tuple[Any, ...], ...], list[list[Any]]] = {}
     held: dict[str, set[str] | None] = {}
+    asked: dict[str, set[str]] = {}
     unreported = set(tests)
     carried: dict[str, set[str]] = {}
     for report in inputs:
@@ -225,6 +237,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
                 if "commit" in seen:
                     carried.setdefault(seen["commit"], set()).add(seen["test"])
                 _load(held, _module(seen["test"]), seen.get("loaded"))
+                _ask(asked, _module(seen["test"]), seen.get("absent", ()))
                 test = tests.setdefault(seen["test"], {"units": [], "files": [], "escapes": False})
                 test["files"] = sorted(set(test["files"]) | set(seen["files"]))
                 test["escapes"] = test["escapes"] or seen["escapes"]
@@ -240,6 +253,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "units": units,
         "loading": sorted(loading),
         **({"loaded": _loaded(held)} if inputs else {}),
+        **_absent(asked),
         **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
@@ -266,8 +280,11 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
     tests: dict[str, dict[str, Any]] = {}
     lines: dict[str, dict[str, list[int]]] = {}
     loads: dict[str, set[str] | None] = {}
+    asked: dict[str, set[str]] = {}
     carried: dict[str, set[str]] = {}
     for part in parts:
+        for module, files in part.get("absent", {}).items():
+            _ask(asked, module, files)
         for origin, held_over in part.get("carried", {}).items():
             carried.setdefault(origin, set()).update(held_over)
         for module in set(map(_module, part["tests"])):
@@ -287,6 +304,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
         **({"loaded": _loaded(loads)} if any("loaded" in part for part in parts) else {}),
+        **_absent(asked),
         **_origins(carried),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
@@ -595,6 +613,9 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
     loaded: dict[str, list[str] | None] = manifest.get("loaded", {})
     modules = {_module(test) for test in tests}
     rerun = {module for module in modules if loaded.get(module) is None} if "loaded" in manifest else set[str]()
+    appeared = {path for path, old, _ in changed if old is None}
+    absent: dict[str, list[str]] = manifest.get("absent", {})
+    rerun |= {module for module, files in absent.items() if not appeared.isdisjoint(files)}
     source_changed = False
     for path, old, new in changed:
         if path.startswith(MEASURED):
