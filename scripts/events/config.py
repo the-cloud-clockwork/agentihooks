@@ -168,6 +168,8 @@ def credentials_from(environ: Mapping[str, str]) -> str | None:
         try:
             return Path(reference).read_text()
         except OSError as error:
+            if Path(reference).is_absolute():
+                raise
             told = f"{CREDENTIALS_ENV} names no file that can be read ({error.strerror})"
             raise type(error)(error.errno, told) from None
     from scripts import openbao_kv
