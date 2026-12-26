@@ -122,12 +122,12 @@ The base grader then validates the record's `identity` against the clean base ch
 
 In a dispatched run the `collect` job of Tests hands `split`, the unit legs and `shard-check` the list of every test. Its step `Take the list the push of this commit made` reads the records `dev_record` accepts for the commit it checked out and compares the `identity` of each with a clean worktree of that commit. The first that matches becomes the list. A gate run carries the newest commit of `dev` as its `head_sha` and may grade an older one, so more than one record can stand under a commit; the Git tree in the identity tells them apart.
 
-Without a match, or when GitHub does not answer within two minutes, `Collect the head's tests` lists the tests as before. The step cannot fail the job. A listed test that no unit leg ran still ends the gate red in `shard-check`.
+Without a match, or when GitHub does not answer within two minutes, `Collect the head's tests` lists the tests as before. The step cannot fail the job. The list is trusted as far as its record is: `dev_record` takes only records of runs on `dev` or its merge queue in this repository. The record and the gate's own listing come from two functions, and a test holds that they name the same tests; their order may differ, and nothing in a dispatched run reads it. A listed test that no unit leg ran still ends the gate red in `shard-check`.
 
 | Line in the `collect` job | Meaning |
 |---|---|
 | `Test list reused` with the record's id | The list is the record of this commit; `Collect the head's tests` is skipped. |
-| `Dev kept no list for this commit, so the tests are listed here.` | No record of the commit has the same identity. |
+| `Dev kept no list for this commit, so the tests are listed here.` | None of the newest hundred records is of this commit with the same identity. |
 
 ### Configuration and CI usage
 

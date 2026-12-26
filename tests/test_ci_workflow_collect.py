@@ -129,6 +129,7 @@ def _record(repo: Path, out: Path, nodeids: list[str]) -> bytes:
         (["older-tree"], False),
         (["other-label"], False),
         (["branch"], False),
+        (["expired"], False),
         (["broken"], False),
         ([], False),
         (None, False),
@@ -140,6 +141,7 @@ def _record(repo: Path, out: Path, nodeids: list[str]) -> bytes:
         "another-tree-under-the-label",
         "another-commit",
         "a-branch-run",
+        "an-expired-record",
         "only-a-broken-download",
         "no-record",
         "no-answer-from-github",
@@ -170,13 +172,14 @@ def test_a_gate_takes_only_the_list_dev_kept_for_the_very_commit_it_grades(
         "older-tree": ("dev", sha, older),
         "other-label": ("dev", "f" * 40, graded),
         "branch": ("ci-plant", sha, graded),
+        "expired": ("dev", sha, graded),
         "broken": ("dev", sha, None),
     }
     artifacts = []
     for number, offer in enumerate(offers or [], start=1):
         branch, label, record = kinds[offer]
         run = {"head_branch": branch, "head_sha": label, "repository_id": 1, "head_repository_id": 1}
-        artifacts.append({"id": number, "expired": False, "workflow_run": run})
+        artifacts.append({"id": number, "expired": offer == "expired", "workflow_run": run})
         archive = store / f"{number}.zip"
         if record is None:
             archive.write_text("junk")
@@ -240,3 +243,23 @@ def test_a_gate_lists_the_tests_itself_unless_it_took_a_list() -> None:
     events = ("workflow_dispatch", "merge_group", "pull_request", "push")
     condition = "${{ " + take["if"] + " }}"
     assert [event for event in events if _evaluate(condition, event_name=event)] == ["workflow_dispatch"]
+
+
+@pytest.mark.feature("gate-takes-list-of-graded-commit")
+def test_the_list_dev_keeps_names_the_same_tests_as_the_list_a_gate_makes(tmp_path: Path) -> None:
+    from tests.count_floor import collect_all
+    from tests.duration_coverage import collected_tests
+
+    suites = {
+        "a/test_plain.py": "def test_plain(): pass\n",
+        "a-b/test_group.py": "import pytest\n@pytest.mark.xdist_group('one')\ndef test_group(): pass\n",
+        "test_at.py": "import pytest\n@pytest.mark.parametrize('value', ['x@y', 'z'])\ndef test_at(value): pass\n",
+    }
+    for name, source in suites.items():
+        path = tmp_path / "tests" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source)
+    kept = collect_all({"head": tmp_path}, "tests/")["head"]
+    assert kept is not None
+    assert len(kept) == 4
+    assert sorted(kept) == sorted(collected_tests(tmp_path))
