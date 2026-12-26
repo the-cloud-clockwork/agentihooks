@@ -45,7 +45,7 @@ def host(redis: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Schedul
     return on
 
 
-def email(home: Path, sent: str = "2026-12-24T19:28:00Z", **state: Any) -> Path:
+def email(home: Path, sent: str = "2026-12-24T19:44:40Z", **state: Any) -> Path:
     folder = home / ".swarm-progress-notification-email" / "repo"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "state.json").write_text(json.dumps({"enabled": True, "cadence_hours": 4, **state}))
@@ -77,7 +77,7 @@ def test_an_email_overdue_by_thirty_minutes_reaches_the_front_door_master_once(
 def test_each_missed_email_raises_its_own_item(redis: Any, host: Scheduler, tmp_path: Path) -> None:
     email(tmp_path)
     seat_crons.serve(host, now=at("25T00:13"))
-    email(tmp_path, "2026-12-25T00:20:00Z")
+    email(tmp_path, "2026-12-25T00:44:40Z")
     seat_crons.serve(host, now=at("25T05:12"))
     assert len(alarms(redis)) == 1
     seat_crons.serve(host, now=at("25T05:13"))
@@ -154,7 +154,7 @@ def test_each_email_asks_for_its_own_copy_once(redis: Any, host: Scheduler, tmp_
     email(tmp_path)
     for clock in ("24T23:28", "24T23:58"):
         seat_crons.serve(host, now=at(clock))
-    email(tmp_path, "2026-12-24T23:59:00Z")
+    email(tmp_path, "2026-12-25T00:14:40Z")
     for clock in ("25T03:57", "25T03:58"):
         seat_crons.serve(host, now=at(clock))
     assert ["04:13 UTC" in text for text in alarms(redis)] == [False, True]
