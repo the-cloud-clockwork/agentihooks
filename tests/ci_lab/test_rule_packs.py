@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import time
 from collections.abc import Callable
 from http.client import IncompleteRead
 from pathlib import Path
@@ -96,8 +97,15 @@ def test_a_replaced_pack_stays_a_day_for_the_scans_that_still_read_it(tmp_path: 
     rule_packs.refresh(tmp_path, pack, NOW)
     dated(tmp_path, NOW)
     old = tmp_path / f"{digest(pack('ci'))}.yml"
+
+    rule_packs.refresh(tmp_path, lambda name: pack(name, 2), time.time())
+    assert held(tmp_path, "ci") == pack("ci", 2)
+    assert old.is_file(), "the first renewal after an outage of more than a day dropped the pack it replaced"
+
+    dated(tmp_path, NOW)
     rule_packs.refresh(tmp_path, lambda name: pack(name, 2), NOW + 86400)
     assert old.is_file()
+    dated(tmp_path, NOW)
     rule_packs.refresh(tmp_path, lambda name: pack(name, 2), NOW + 86401)
     assert not old.exists()
     assert held(tmp_path, "ci") == pack("ci", 2)

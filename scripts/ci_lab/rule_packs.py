@@ -45,7 +45,8 @@ def _write(path: Path, data: bytes) -> None:
 
 
 def _keep(folder: Path, name: str, data: bytes) -> str:
-    """Store a pack under its sha256 and point its name at it, refusing data that holds no rules."""
+    """Store a pack under its sha256 and point its name at it, refusing data that holds no rules; the pack it replaces
+    counts its last day from now."""
     try:
         held = yaml.safe_load(data)
     except yaml.YAMLError as error:
@@ -53,8 +54,12 @@ def _keep(folder: Path, name: str, data: bytes) -> str:
     if not (isinstance(held, dict) and cast("dict[str, object]", held).get("rules")):
         raise ValueError("the answer holds no rules")
     digest = hashlib.sha256(data).hexdigest()
+    pointer = folder / name
+    replaced = folder / f"{pointer.read_text().strip()}.yml" if pointer.is_file() else None
+    if replaced and replaced.is_file():
+        replaced.touch()
     _write(folder / f"{digest}.yml", data)
-    _write(folder / name, f"{digest}\n".encode())
+    _write(pointer, f"{digest}\n".encode())
     return digest
 
 
