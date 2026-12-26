@@ -574,6 +574,7 @@ printf 'the controller finished a pass on the bundled NATS with no Redis pod: %s
 
 frozen_pod="$(kubectl get pods "${controller[@]}" -o jsonpath='{.items[0].metadata.name}')"
 frozen_container="$(kubectl get pod "$frozen_pod" -o jsonpath='{.status.containerStatuses[0].containerID}')"
+frozen_uid="$(kubectl get pod "$frozen_pod" -o jsonpath='{.metadata.uid}')"
 frozen_holder="$(kubectl exec "$frozen_pod" -c controller -- python -c 'import json; from scripts.swarm import controller; print(json.dumps({"host": controller._host(), "pid": 1, "start": controller._stat(1)[19]}))')"
 docker exec "$cluster-control-plane" pkill -STOP -f "agentihooks controller run"
 frozen_lock="$(kubectl exec -i "$ledger_pod" -- env SLUG="$slug" HOLDER="$frozen_holder" python - <<'FROZEN'
@@ -715,6 +716,45 @@ if [[ $restarts != 0 ]]; then
   exit 1
 fi
 printf 'controller with the control API on is Ready under the health probes, restarts: 0\n'
+kubectl wait --for=delete "pod/$frozen_pod" --timeout 30s
+dead_token="$(kubectl exec -i "$ledger_pod" -- env SLUG="$slug" POD="$frozen_pod" POD_UID="$frozen_uid" python - <<'DEAD_HOLDER'
+import json
+import os
+import sys
+import time
+import uuid
+
+from scripts.swarm import controller, fencing
+from scripts.swarm.store import connect
+
+store, slug = connect(), os.environ["SLUG"]
+key, token = store.key(slug, "tick-lock"), uuid.uuid4().hex
+pod = {"namespace": "default", "name": os.environ["POD"], "uid": os.environ["POD_UID"]}
+holder = {"host": "deleted-controller", "pid": 1, "start": "1", "pod": pod}
+lock = json.dumps({"epoch": fencing.read(store, slug)["epoch"], "token": token, **holder})
+deadline = time.monotonic() + 90
+while not store.redis.set(key, lock, px=600_000, nx=True):
+    if time.monotonic() > deadline:
+        found = controller._lock_holder(store.redis.get(key))
+        sys.exit(f"the tick lock of {slug} was never free to plant a dead holder in 90s: {found}")
+    time.sleep(0.02)
+print(token[:8])
+DEAD_HOLDER
+)"
+printf 'planted the tick lock %s of the deleted controller pod %s\n' "$dead_token" "$frozen_pod"
+replaced=""
+deadline=$((SECONDS + 60))
+while [[ -z $replaced && $SECONDS -lt $deadline ]]; do
+  sleep 1
+  replaced="$(kubectl logs "deployment/$release-controller" -c controller | grep -F '"outcome": "replaced a dead holder"' | grep -F "token $dead_token" || true)"
+done
+if [[ -z $replaced ]]; then
+  allowed="$(kubectl auth can-i get pods --namespace default --as=system:serviceaccount:default:swarm-controller 2>/dev/null || true)"
+  printf 'the controller never took over the tick lock %s of the deleted pod %s in 60s; it may get pods in its namespace: %s\n' \
+    "$dead_token" "$frozen_pod" "${allowed:-unread}" >&2
+  exit 1
+fi
+printf 'the controller took over the tick lock of a deleted controller pod: %s\n' "$replaced"
 registered="$(kubectl exec -i "deployment/$release-controller" -c controller -- env CONTROL_URL="http://$release-controller:8780" SLUG="$slug" python - <<'EOF'
 import json, os, sys, time, urllib.error, urllib.request
 from pathlib import Path
