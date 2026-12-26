@@ -101,7 +101,7 @@ def choose(text):
 
 
 def confirm(text):
-    if wanted not in text:
+    if f"<p>{{wanted}}</p>" not in text:
         answer("other_account")
     press(google + "/confirm")
 
@@ -371,8 +371,11 @@ def test_only_the_signed_in_google_account_of_the_slot_is_picked(
 
 
 @pytest.mark.feature("master-login-browser-click")
-def test_the_question_of_google_for_another_account_is_not_confirmed(environ: Environ, page: Imitate) -> None:
-    google = (CONFIRM.format("other@example.com"),)
+@pytest.mark.parametrize("other", ["other@example.com", f"my.{EMAIL}"])
+def test_the_question_of_google_for_another_account_is_not_confirmed(
+    environ: Environ, page: Imitate, other: str
+) -> None:
+    google = (CONFIRM.format(other),)
     shown = page(WITH_GOOGLE.format("page"), google=google, then=AUTHORIZE.format(EMAIL))
     assert browser.authorize(shown.link, ACCOUNT, environ) == "wrong_account"
     assert shown.clicks == CHOSEN[:1]
@@ -412,9 +415,9 @@ def test_the_session_is_told_where_the_way_through_google_ends(environ: Environ,
     told = " ".join(session["asked"].split())
     for limit in (
         f"whose address is exactly {EMAIL}",
-        "Never click the entry that uses, adds or removes an account.",
+        "Never click Use another account or Remove an account.",
         "a password, a passkey, a code, a phone or any other proof of who you are: click nothing.",
-        "close each tab and window you opened, and no other",
+        "close your tab and each window Google opened, and no other",
     ):
         assert limit in told
     role = " ".join(session["args"])

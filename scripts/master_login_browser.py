@@ -66,22 +66,23 @@ The way through Google:
 1. Click the button Continue with Google once and never again.
 2. Google opens in your tab or in a small window. Call browser_tabs with the action list: a tab that was not there
    before is that window, go to it with the action select. Touch no other tab.
-3. Take one browser_snapshot before each click, and again, three times at most, while a page still loads. Then:
+3. Take one browser_snapshot before each click. While a page still loads take it again, up to three more times. Then:
    - It asks for a CAPTCHA or a proof that you are human: click nothing. page is captcha.
    - It asks to type an address, or for a password, a passkey, a code, a phone or any other proof of who you are: click
      nothing. page is sign_in.
    - It lists accounts: look for the entry whose address is exactly {email}. Without one, click nothing and page is
      other_account. When it is marked as signed out, click nothing and page is sign_in. Else click that entry once.
-     Never click the entry that uses, adds or removes an account.
+     Never click Use another account or Remove an account.
    - It asks whether to go on to Claude: when it shows another address than {email}, click nothing and page is
      other_account. When it asks for more than the name, the address, the language and the picture of the account, click
-     nothing and page is other. Else click its button to continue once.
+     nothing and page is other. Else click the one button that continues, such as Continue, once.
    - Anything else: click nothing. page is other.
-4. When the window is gone or your tab is back at Claude, go to your tab with browser_tabs, take one browser_snapshot
-   and do what fits the page as above. If it asks to sign in once more, click nothing and page is sign_in.
+4. When the window is gone or your tab is back at Claude, call browser_tabs with the action list and go to the tab that
+   shows Claude with the action select. Take one browser_snapshot. If it asks to sign in once more, click nothing and
+   page is sign_in. Else do what fits the page as above.
 
-Last, in every case, close each tab and window you opened, and no other, with browser_tabs and the action close, and
-answer. Never write the link, a code or a page address in your answer.
+Last, in every case, close your tab and each window Google opened, and no other, with browser_tabs and the action close,
+and answer. Never write the link, a code or a page address in your answer.
 """
 
 
