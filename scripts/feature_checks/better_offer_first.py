@@ -14,6 +14,10 @@ NORMAL: list[dict[str, Any]] = [{"id": name, "phase": "p1", "state": "open", "la
 URGENT: dict[str, Any] = {**NORMAL[0], "id": "urgent", "rank": "urgent"}
 
 
+def _admits(task: dict[str, Any]) -> bool:
+    return True
+
+
 def _view(tasks: list[dict[str, Any]]) -> "readiness.Snapshot":
     from scripts.swarm import readiness
     from scripts.swarm_ledger.repository import hierarchy
@@ -21,7 +25,7 @@ def _view(tasks: list[dict[str, Any]]) -> "readiness.Snapshot":
     doc: dict[str, Any] = {"tasks": tasks, "phases": [{"id": "p1", "depends_on": []}]}
     rows = {task["id"]: task for task in tasks}
     graph: dict[str, Any] = cast(Any, hierarchy).project(doc)[0]
-    return readiness.Snapshot(SLUG, rows, doc, graph, "", lambda _: False, lambda _: True)
+    return readiness.Snapshot(SLUG, rows, doc, graph, "", lambda _: False, _admits)
 
 
 def taken_first() -> bool:
