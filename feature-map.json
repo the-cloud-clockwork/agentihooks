@@ -18359,11 +18359,12 @@
       "id": "nats-loop-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
-      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Healthy results and coroutine errors still propagate.",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Calls made inside scripts.events.bus.calls_within share one deadline under that bound, and a call past it is not sent. Healthy results and coroutine errors still propagate.",
       "seam": "scripts.events.nats._Loop.run and InboxStore.send through SeatPublisher.publish",
       "tests": [
         "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
         "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
+        "tests/events/test_nats_loop_timeout.py::test_calls_under_one_deadline_share_it_and_a_call_past_it_is_not_sent",
         "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
         "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
         "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"

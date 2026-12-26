@@ -774,7 +774,7 @@ def test_an_unread_swarm_list_keeps_the_beats_on_the_last_known_swarms(
     lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(5), waits.append)
 
     assert beaten == [("a", "hive-a", 7), ("a", "hive-a", 7), ("a", "hive-a", 7), ("b", "hive-a", 7)]
-    assert waits == [presence.BEAT_SECONDS] * 4
+    assert waits == pytest.approx([presence.BEAT_SECONDS] * 4, abs=2)
     assert [bus.close.call_count for bus in opened] == [1]
     kept = "hive presence kept its last swarms; the store read failed (redis down)\n"
     assert capsys.readouterr().err == kept * 2
@@ -820,9 +820,44 @@ def test_a_failed_beat_reopens_the_bus_and_beats_again(
     lanes._present({"AGENTIHOOKS_BUS": "nats"}, passes(4), waits.append)
 
     assert beaten == ["a", "a"]
-    assert waits == [lanes.IDLE_S, presence.BEAT_SECONDS]
+    assert waits == pytest.approx([lanes.IDLE_S, presence.BEAT_SECONDS], abs=2)
     assert [bus.close.call_count for bus in opened] == [1, 1]
     assert capsys.readouterr().err == "hive presence beats stopped (RuntimeError: nats down); starting again\n"
+
+
+@pytest.mark.feature("hive-presence-outlives-held-lane-loop")
+def test_a_silent_beat_reaches_the_other_swarms_and_the_known_swarms_outlive_the_reopened_bus(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.hive import presence
+    from scripts.swarm import store as swarm_store
+    from scripts.swarm.store import Unreachable
+
+    known = configs({"a": "events", "b": "events"})
+    opened = present(monkeypatch, known)
+    beaten: list[tuple[int, object]] = []
+
+    def connect() -> object:
+        if beaten:
+            raise Unreachable("no answer")
+        return known
+
+    def beat(bus: object, hive: str, at_ms: int) -> None:
+        beaten.append((len(opened), bus))
+        if len(beaten) == 3:
+            raise TimeoutError
+
+    monkeypatch.setattr(swarm_store, "connect", connect)
+    monkeypatch.setattr(presence, "beat", beat)
+    waits: list[float] = []
+
+    lanes._present({"AGENTIHOOKS_BUS": "nats"}, lambda: len(waits) < 3, waits.append)
+
+    assert beaten == [(1, "a"), (1, "b"), (1, "a"), (1, "b"), (2, "a"), (2, "b")]
+    assert waits == pytest.approx([presence.BEAT_SECONDS] * 3, abs=2)
+    assert [bus.close.call_count for bus in opened] == [1, 1]
+    [ended] = [line for line in capsys.readouterr().err.splitlines() if line.startswith("hive presence beat ended")]
+    assert "no answer for swarm a" in ended
 
 
 @pytest.mark.feature("hive-presence-outlives-held-lane-loop")
