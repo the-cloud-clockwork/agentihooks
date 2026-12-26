@@ -3,8 +3,10 @@
 import copy
 import json
 from collections import Counter
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -14,7 +16,7 @@ from scripts.ci_lab.manifests import Fetcher
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
 from scripts.dep_manifest import _git
-from tests.ci_lab.test_manifests import COMMIT, archive, artifact, github
+from tests.ci_lab.test_manifests import COMMIT, archive, artifact, finished, github
 from tests.ci_lab.test_scheduler import (
     DELIVERY,
     FIRST_TEST,
@@ -202,6 +204,49 @@ def test_a_kept_manifest_holds_each_repeated_number_path_and_reason_once(tmp_pat
     assert first["units"][0] is second["units"][0]
     assert first["files"][0] is second["files"][0]
     assert first["reasons"][0] is second["reasons"][0]
+
+
+@pytest.mark.feature("lab-manifest-memory-let-go")
+@pytest.mark.parametrize("fetched", [True, False], ids=["fetched", "stored"])
+def test_a_kept_manifest_leaves_out_the_lines_each_test_ran(tmp_path: Path, fetched: bool) -> None:
+    lines = {FIRST_TEST: {"scripts/alpha.py": [1, 2]}, OTHER_TEST: {"scripts/alpha.py": [2]}}
+    packed = packed_file({**SUITE_MANIFEST, "lines": lines}, COMMIT)
+    objects = LocalObjects(tmp_path / "objects")
+    fake = github([1], {1: [artifact(2)]}, {2: archive({"packed.json": packed})})
+    if not fetched:
+        objects.write_once(f"{manifest_folder(SLUG)}{COMMIT}.json", packed)
+    stored = scheduler.StoredManifests(objects, Fetcher(lambda repo: fake).nearest)
+    assert stored(REPO, [COMMIT]) == {**SUITE_MANIFEST, "commit": COMMIT}
+    assert objects.read(f"{manifest_folder(SLUG)}{COMMIT}.json") == packed
+
+
+@pytest.mark.feature("lab-manifest-memory-let-go")
+def test_a_finished_search_lets_its_file_go_once_the_file_is_stored_and_not_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packed = packed_file(SUITE_MANIFEST, "near")
+    asked: list[list[str]] = []
+
+    def search(slug: str, commits: Sequence[str]) -> tuple[str, bytes]:
+        asked.append(list(commits))
+        return "near", packed
+
+    background = manifests.Background(search)
+    objects = LocalObjects(tmp_path / "objects")
+    stored = scheduler.StoredManifests(objects, background)
+    with pytest.raises(manifests.FetchPending):
+        stored(REPO, ["head", "near"])
+    finished(background.fetches)
+    with monkeypatch.context() as refused:
+        refused.setattr(LocalObjects, "write_once", Mock(side_effect=OSError("the store refused the write")))
+        with pytest.raises(OSError, match="^the store refused the write$"):
+            stored(REPO, ["head", "near"])
+    assert background(SLUG, ["head"]) == ("near", packed)
+    for _ in range(2):
+        assert stored(REPO, ["head", "near"]) == {**SUITE_MANIFEST, "commit": "near"}
+        assert background(SLUG, ["head"]) == ("near", b"")
+    assert asked == [["head", "near"]]
+    assert objects.read(f"{manifest_folder(SLUG)}near.json") == packed
 
 
 @pytest.mark.feature("lab-manifest-parse-once-per-revision")
