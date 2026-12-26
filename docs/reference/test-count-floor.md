@@ -168,7 +168,7 @@ Find a Tests run and read its job output:
 
 ```bash
 gh run list --workflow test.yml --event workflow_dispatch --limit 10
-gh run view RUN_ID --log | rg 'BASE: |suite count|dev record|head collects'
+gh run view RUN_ID --log | rg 'BASE: |dev record|head collects'
 gh run list --workflow count-record.yml --branch dev --limit 10
 gh api 'repos/the-cloud-clockwork/agentihooks/actions/artifacts?name=count-record-3.12&per_page=100' \
   --jq '.artifacts[] | {id, expired, workflow_run}'
@@ -178,7 +178,6 @@ Replace `RUN_ID` with the selected run's id. Compare the artifact run's `head_sh
 
 | Output or symptom | Meaning and action |
 |---|---|
-| `base count read from the dev record` | Provenance and identity matched; only the head needs collection, subject to its own collection cache. |
 | `no dev record matches the base, so it is collected` | The usual line of every Tests run, since no step hands the floor a record. |
 | `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure with a normal push to `dev`; later grading still collects the base. |
 
