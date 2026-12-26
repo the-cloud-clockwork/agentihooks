@@ -325,6 +325,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Start the disk reader
+        shell: bash -e {0}
+        run: |
+          cp ".github/jobs/proofs/focused-tests/disk-reader.py" /dev/shm/disk-reader.py
+          nohup python3 /dev/shm/disk-reader.py > /dev/shm/disk-reader.out 2>&1 &
+          echo $! > /dev/shm/disk-reader.pid
       - name: Refuse a head that is already on dev
         run: |
           if git merge-base --is-ancestor HEAD origin/dev; then
@@ -366,6 +372,14 @@ jobs:
             cd "$RUNNER_TEMP/grader"
           fi
           python -m scripts.kept_steps --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE"
+      - name: Print what the disk reader saw
+        if: always()
+        shell: bash {0}
+        run: |
+          kill -TERM "$(cat /dev/shm/disk-reader.pid)"
+          for _ in $(seq 60); do kill -0 "$(cat /dev/shm/disk-reader.pid)" 2>/dev/null || break; sleep 1; done
+          echo "DISKREAD runner $RUNNER_NAME"
+          cat /dev/shm/disk-reader.out
 
   branch-dead-code:
     if: inputs.proof == 'type-gate'

@@ -6,6 +6,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Start the disk reader
+      shell: bash -e {0}
+      run: |
+        cp "$GITHUB_ACTION_PATH/disk-reader.py" /dev/shm/disk-reader.py
+        nohup python3 /dev/shm/disk-reader.py > /dev/shm/disk-reader.out 2>&1 &
+        echo $! > /dev/shm/disk-reader.pid
     - name: Export the job environment
       shell: bash -e {0}
       env:
@@ -147,3 +153,11 @@ runs:
         path: test-results/*.png
         if-no-files-found: ignore
         retention-days: 7
+    - name: Print what the disk reader saw
+      if: always()
+      shell: bash {0}
+      run: |
+        kill -TERM "$(cat /dev/shm/disk-reader.pid)"
+        for _ in $(seq 60); do kill -0 "$(cat /dev/shm/disk-reader.pid)" 2>/dev/null || break; sleep 1; done
+        echo "DISKREAD runner $RUNNER_NAME"
+        cat /dev/shm/disk-reader.out
