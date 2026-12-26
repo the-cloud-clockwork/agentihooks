@@ -393,7 +393,7 @@ def _paneless_away(judging: _Reaping, agent: AgentRecord) -> list[str] | None:
     slug, store = judging.slug, judging.store
     if agent.lane != tick.MASTER or not tick.reports.host(agent) or tick._ended(agent, judging.rows):
         return None
-    if tick.deliberate_exit.recorded(store, slug, agent.name):
+    if tick.deliberate_exit.recorded(store, slug, agent.name) or tick._hive_lost(slug, store, agent, judging.now_ms):
         return None
     return tick.timing.timed(lost_pane.away, store, slug, agent, judging.now_ms)
 

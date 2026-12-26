@@ -14,7 +14,7 @@ from hooks.proc import Process
 from scripts import herdr_host, terminate_agent
 from scripts.hive import registry, reports
 from scripts.hive.orders import FAILED, CommandOrder, Consumer, Orders
-from scripts.swarm import idle, lease, master_lock, reaper
+from scripts.swarm import deliberate_exit, idle, lease, master_lock, reaper
 from scripts.swarm.health import activity
 from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -327,6 +327,36 @@ def test_a_resume_order_for_a_master_whose_seat_went_on_is_refused(hives: Hives)
         ack = Consumer(hives.store.redis, THERE, _runtime(hives.machine, master.name)).command(order)
     assert ack.status == FAILED
     assert hives.kept()
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_report_that_ends_while_the_pass_judges_the_master_ends_nobody(
+    hives: Hives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agent_steps.tick, "_remote_gone_reason", lambda *_given: "its hive pane is gone")
+    assert hives.reap(0) == []
+    assert hives.kept()
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_master_whose_hive_is_lost_goes_as_before(hives: Hives) -> None:
+    hives.store.redis.hset(registry.key(THERE), "heartbeat_at", GONE_AT)
+    [said] = hives.reap(61)
+    assert said.startswith(f"retired {hives.master.name}: its hive stopped reporting")
+
+
+@pytest.mark.feature("remote-master-without-pane-resumes")
+def test_a_master_terminated_on_purpose_after_the_order_is_not_reopened(hives: Hives) -> None:
+    hives.passes(0)
+    hives.report(5)
+    hives.reap(5)
+    deliberate_exit.record(hives.store, "sw", hives.master.name, GONE_AT)
+    hives.machine.running.clear()
+    hives.beat(5)
+    assert hives.machine.resumed == []
+    hives.report(6)
+    [said] = hives.reap(6)
+    assert said.startswith(f"retired {hives.master.name}: its hive pane is gone")
 
 
 @pytest.mark.feature("remote-master-without-pane-resumes")
