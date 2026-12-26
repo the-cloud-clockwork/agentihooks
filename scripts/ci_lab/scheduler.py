@@ -108,7 +108,7 @@ from scripts.ci_lab.manifests import (
     load,
     parsed,
 )
-from scripts.ci_lab.measured_times import MeasuredTimes
+from scripts.ci_lab.measured_times import CutTimes, MeasuredTimes
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -1672,6 +1672,7 @@ class Scheduler:
             left_out=list(plan.left_out),
             elsewhere=list(plan.elsewhere),
             ungraded=dict(plan.ungraded),
+            times=plan.times,
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -1679,6 +1680,7 @@ class Scheduler:
         misses: list[Unit] = []
         for gate, units in plan.gates.items():
             if source is not None and gate in source.gates:
+                state.times = source.times
                 state.gates[gate] = list(source.gates[gate])
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
@@ -2187,7 +2189,7 @@ class MirrorExpander:
         self.lab = lab
         self.served: tuple[str, ...] = ()
         self.builds = mutation_build.Builds()
-        self.measured: Callable[[str], Mapping[str, float]] = lambda slug: {}
+        self.measured: Callable[[str], CutTimes] = lambda slug: CutTimes("", {})
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2434,12 +2436,13 @@ class MirrorExpander:
                 gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
-        commit = ""
+        commit = times = ""
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             listed_times: dict[str, float] = json.loads(contents.get(DURATIONS, b"{}"))
-            durations = {**listed_times, **self.measured(_slug(request.repo))}
+            times, measured = self.measured(_slug(request.repo))
+            durations = {**listed_times, **measured}
             former = self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
             with kept_in(self.builds.walks):
@@ -2472,7 +2475,7 @@ class MirrorExpander:
         )
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        return replace(plan, times=times, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
@@ -2791,7 +2794,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
-    expander.measured = scheduler.times.of
+    expander.measured = scheduler.times.cut
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")

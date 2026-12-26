@@ -1,21 +1,40 @@
 """The seconds the lab measured for each test itself, kept per repository, which cut the next head into test units.
 
-The lab object store holds them as lab/times/<repository>/<save>.json, so a new scheduler goes on with them.
+The lab object store holds them as lab/times/<repository>/<save>.json, so a new scheduler goes on with them, and the
+ones a grade was cut with as lab/cut-times/<repository>/<copy>.json.gz, so its audit can cut it again.
 """
 
+import gzip
 import json
 import time
 from collections.abc import Mapping
+from itertools import pairwise
+from pathlib import PurePosixPath
+from typing import NamedTuple
 
+from scripts.ci_lab.grade_expiry import CLOSED_S
 from scripts.ci_lab.objects import ROOT, Objects
 from scripts.ci_lab.pass_times import step
 from scripts.dep_manifest import node
 
-__all__ = ["MeasuredTimes"]
+__all__ = ["CutTimes", "MeasuredTimes", "copied"]
 
 FACTOR = 2.0
 SWING_S = 0.25
 SAVES = 2
+COPY_KEPT_NS = CLOSED_S * 3 // 2 * 10**9
+
+
+class CutTimes(NamedTuple):
+    """The seconds per test a head is cut into units with and the path of their stored copy."""
+
+    copy: str
+    seconds: Mapping[str, float]
+
+
+def copied(objects: Objects, path: str) -> CutTimes:
+    """Return the times stored at the path a grade names."""
+    return CutTimes(path, json.loads(gzip.decompress(objects.read(path))))
 
 
 def _moved(kept: float, newest: float) -> bool:
@@ -32,6 +51,7 @@ class MeasuredTimes:
         self.objects = objects
         self.kept: dict[str, dict[str, float]] = {}
         self.unsaved: set[str] = set()
+        self.copies: dict[str, str] = {}
 
     def of(self, slug: str) -> Mapping[str, float]:
         """Return the kept seconds of each test of a repository the lab ever measured."""
@@ -48,6 +68,25 @@ class MeasuredTimes:
         if moved:
             self.kept[slug].update(moved)
             self.unsaved.add(slug)
+            self.copies.pop(slug, None)
+
+    def cut(self, slug: str) -> CutTimes:
+        """Return the kept seconds with the path of their copy, stored first when they moved since the last one."""
+        if slug not in self.copies:
+            self.copies[slug] = self._copy(slug)
+        return CutTimes(self.copies[slug], self.of(slug))
+
+    @step("test times copy")
+    def _copy(self, slug: str) -> str:
+        """Store the repository's times as a copy and return its path. A copy goes `COPY_KEPT_NS` after the next one
+        took its place, once no closed grade cut with it is kept."""
+        folder, now = f"{ROOT}cut-times/{slug.replace('/', '--')}/", time.time_ns()
+        path = f"{folder}{now:020d}.json.gz"
+        self.objects.write_once(path, gzip.compress(json.dumps(self.of(slug)).encode(), 1))
+        for old, newer in pairwise(self.objects.keys(folder)):
+            if now - int(PurePosixPath(newer).name.split(".")[0]) > COPY_KEPT_NS:
+                self.objects.remove(old)
+        return path
 
     @step("test times")
     def save(self, slug: str) -> None:
