@@ -11,8 +11,8 @@ from typing import Any, cast
 from unittest.mock import Mock, patch
 
 REPO, WORDS = "probe", "words of the doc"
-ITEM = {"paragraph": {"bullet": {}, "elements": [{"textRun": {"content": WORDS}}]}}
-DOC = {"tabs": [{"documentTab": {"body": {"content": [ITEM]}}}]}
+ITEM: dict[str, Any] = {"paragraph": {"bullet": {}, "elements": [{"textRun": {"content": WORDS}}]}}
+DOC: dict[str, Any] = {"tabs": [{"documentTab": {"body": {"content": [ITEM]}}}]}
 
 
 def holds() -> bool:

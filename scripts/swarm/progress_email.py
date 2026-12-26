@@ -43,14 +43,6 @@ class Record(TypedDict):
     set_at: float
 
 
-class Copy(TypedDict):
-    """The operator's doc as a master with the Google sign in last read it, for a sender on any computer."""
-
-    saved_at: float
-    by: str
-    document: dict[str, Any]
-
-
 def _document(path: Path) -> dict[str, Any]:
     try:
         found = json.loads(path.read_text())
@@ -157,8 +149,9 @@ def sent(record: Record, report: dict[str, Any], now: float) -> None:
     record["lock"] = None
 
 
-def save_copy(store: RedisStore, repo: str, copy: Copy) -> None:
-    """Keep the copy as the repository's only one; of two saves at the same time the later write stays."""
+def save_copy(store: RedisStore, repo: str, copy: dict[str, Any]) -> None:
+    """Keep the operator's doc as a master with the Google sign in just read it, for a sender on any computer. It is the
+    repository's only copy; of two saves at the same time the later write stays."""
     states = AtomicStateStore(store.redis, DOC_BUCKET)
     value = json.dumps(copy).encode()
     for _ in range(WRITE_TRIES):
@@ -174,7 +167,7 @@ def save_copy(store: RedisStore, repo: str, copy: Copy) -> None:
     raise StateConflict(f"the doc copy of {repo} kept changing")
 
 
-def newest_copy(store: RedisStore, repo: str) -> Copy | None:
+def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
     entry = AtomicStateStore(store.redis, DOC_BUCKET).get(repo)
     return None if entry is None else json.loads(entry.value)
 
@@ -219,7 +212,7 @@ def main(argv: list[str]) -> int:
     elif args.action != "save-doc":
         code, text = change(store, args.repo, Path.home(), act)
     elif given and isinstance(given, dict):  # pyright: ignore[reportUnnecessaryIsInstance]
-        save_copy(store, args.repo, Copy(saved_at=now, by=by, document=given))
+        save_copy(store, args.repo, {"saved_at": now, "by": by, "document": given})
         code, text = 0, "saved"
     else:
         code, text = 1, "refused"
