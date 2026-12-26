@@ -10,6 +10,7 @@ import pytest
 from scripts.ci_mutation import plan
 from scripts.feature_checks import mutation_traces_reaching
 from scripts.swarm import fresh_proof
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = pytest.mark.unit
 
@@ -31,7 +32,8 @@ def test_the_live_check_passes_in_a_session_without_the_test_packages() -> None:
         "from scripts.feature_checks import mutation_traces_reaching\n"
         "print(mutation_traces_reaching.picked(), 'pytest' in sys.modules)\n"
     )
-    done = subprocess.run([sys.executable, "-c", script], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    plain = tracked(ROOT / "scripts", ROOT).parent
+    done = subprocess.run([sys.executable, "-c", script], cwd=plain, capture_output=True, text=True, timeout=60)
     assert done.stdout == "True False\n", done.stderr
 
 

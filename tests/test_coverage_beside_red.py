@@ -11,6 +11,7 @@ from scripts.feature_checks import coverage_beside_red
 from scripts.swarm.lab_start_check import CannotTell
 from tests import coverage_ratchet as ratchet
 from tests import coverage_summary
+from tests.swarm.hold_discovery import tracked
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30, method="signal")]
 
@@ -186,7 +187,8 @@ def test_a_run_without_any_executed_lines_cannot_be_graded(gate: Gate, capsys: p
 def test_the_fresh_session_check_fails_once_the_repair_is_gone(tmp_path: Path, kept: str, broken: str) -> None:
     (tmp_path / "tests").mkdir()
     changed = 0
-    for module in [ROOT / "tests/__init__.py", *(ROOT / "tests").glob("coverage_*.py")]:
+    plain = tracked(ROOT / "tests", ROOT)
+    for module in [plain / "__init__.py", *plain.glob("coverage_*.py")]:
         text = module.read_text()
         changed += kept in text
         (tmp_path / "tests" / module.name).write_text(text.replace(kept, broken))

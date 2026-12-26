@@ -25,7 +25,9 @@ from scripts.ci_lab.units import Unit
 from scripts.ci_lab.worktrees import Worktrees
 from tests.ci_lab.test_run_mutation import FUNCTION, corpus
 from tests.mutation_self_plant import plant
+from tests.swarm.hold_discovery import tracked
 
+REPOSITORY = Path(__file__).resolve().parents[2]
 GIT = ("git", "-c", "user.name=lab", "-c", "user.email=lab@example.invalid")
 MEMORY = 100 * 1024**3
 NAME = "a" * 64
@@ -568,5 +570,7 @@ def test_the_registered_check_fails_once_batches_run_in_turn_or_lose_a_record(
 @pytest.mark.feature("lab-stats-batches-side-by-side")
 def test_the_registered_check_passes_where_no_test_package_is_installed() -> None:
     code = "import sys; from scripts.feature_checks import lab_stats_lanes as check; check.find_spec = lambda _: None; "
-    done = subprocess.run([sys.executable, "-c", f"{code}sys.exit(not check.played())"], timeout=60, check=False)
+    plain = tracked(REPOSITORY / "scripts", REPOSITORY).parent
+    command = [sys.executable, "-c", f"{code}sys.exit(not check.played())"]
+    done = subprocess.run(command, cwd=plain, timeout=60, check=False)
     assert done.returncode == 0
