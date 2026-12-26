@@ -193,7 +193,7 @@ def _shared_rows(name):
     return sorted(rows, key=lambda row: row["at"], reverse=True)
 
 
-def _shared_match(name, needle, since):
+def _shared_match(name: str, needle: str, since: float | None) -> tuple[str] | None:
     rows = ((row["words"],) for row in _shared_rows(name) if since is None or row["at"] > since)
     return _typed_match(rows, needle)
 
