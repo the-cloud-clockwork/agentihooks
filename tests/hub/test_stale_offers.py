@@ -70,6 +70,38 @@ def test_withdraw_removes_only_the_offers_named_stale_and_counts_them(kind: str,
         assert queue.take(1) is None
 
 
+@pytest.mark.feature("ready-urgent-offer-precedes-older-normal-offers")
+@pytest.mark.parametrize("kind", ["memory", "nats"])
+def test_recall_names_a_copy_only_for_an_offer_no_hive_has_taken(kind: str, tmp_path: Path) -> None:
+    with backend(kind, tmp_path) as bus:
+        queue = bus.queue(readiness.queue_name("rig", "eng"), QueuePolicy())
+        assert queue.recall(lambda event, taken: True) == {}
+        for key in ["held", "waits", "keep"]:
+            assert queue.offer(offered(key, 1))
+        held = queue.take(1000)
+        assert held is not None and held.event.key == "held"
+        asked: list[tuple[str, bool]] = []
+
+        def moving(event: Envelope, taken: bool) -> bool:
+            asked.append((event.key, taken))
+            return event.key != "keep"
+
+        copies = queue.recall(moving)
+        assert asked == [("keep", False), ("waits", False), ("held", True)]
+        assert set(copies) == {"ready:rig:held:1", "ready:rig:waits:1"}
+        assert copies["ready:rig:held:1"] == ""
+        assert copies["ready:rig:waits:1"].startswith("release:")
+        assert not queue.offer(offered("waits", 1))
+        assert not queue.offer(offered("held", 1), copies["ready:rig:held:1"])
+        assert queue.offer(offered("waits", 1), copies["ready:rig:waits:1"])
+        assert not queue.offer(offered("waits", 1), copies["ready:rig:waits:1"])
+        for key in ["keep", "waits"]:
+            delivery = queue.take(1000)
+            assert delivery is not None and delivery.event == offered(key, 1)
+            delivery.ack()
+        assert queue.take(1) is None
+
+
 @pytest.mark.feature("hub-withdraws-stale-offers")
 def test_a_nats_sweep_leaves_an_offer_published_while_it_runs_for_the_next_sweep(tmp_path: Path) -> None:
     with backend("nats", tmp_path) as bus:

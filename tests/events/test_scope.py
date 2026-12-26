@@ -128,7 +128,12 @@ def test_scoped_adapters_forward_owned_work_and_explicit_policy():
     queue = Mock()
     owned = scope.ScopedQueue(queue, "rig", policy)
     assert owned.offer(event) is queue.offer.return_value
-    queue.offer.assert_called_once_with(event)
+    queue.offer.assert_called_once_with(event, "")
+    assert owned.offer(event, "release:7") is queue.offer.return_value
+    queue.offer.assert_called_with(event, "release:7")
+    moving = Mock()
+    assert owned.recall(moving) is queue.recall.return_value
+    queue.recall.assert_called_once_with(moving)
     assert owned.take(123) is queue.take.return_value
     queue.take.assert_called_once_with(123)
     assert scope.scoped_subject("rig", "dead", "dead.>") == "swarm.rig.dead.>"

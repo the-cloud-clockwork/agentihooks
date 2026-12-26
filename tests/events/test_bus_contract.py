@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from itertools import islice
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -58,10 +59,10 @@ def _nats(tmp_path) -> Iterator[Harness]:
     offered: dict[tuple[str, str, str], float] = {}
     publish = nats._publish
 
-    async def recorded(js, subject: str, stream: str, event: Envelope) -> bool:
-        fresh = await publish(js, subject, stream, event)
+    async def recorded(js: Any, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
+        fresh = await publish(js, subject, stream, event, copy)
         if fresh:
-            offered[(subject, stream, event.id)] = time.monotonic()
+            offered[(subject, stream, copy or event.id)] = time.monotonic()
         return fresh
 
     with nats_server.running(tmp_path / "jetstream") as url, patch.object(nats, "_publish", recorded):

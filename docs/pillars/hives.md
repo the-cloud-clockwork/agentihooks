@@ -2166,10 +2166,22 @@ The bus also drops a published offer whose id it saw within its dedupe window, t
 (`dedupe_window_ms` of the bus config). An offer withdrawn and published again under the same id inside that window is
 not queued; a pass after the window queues it.
 
+An offer queued on an earlier pass does not keep its place ahead of a better one. The pass takes every waiting offer
+that sits ahead of a better one off the line and queues a copy of it after that one, however young it is, so a new
+urgent task, or one whose rank was raised, goes out next. The copy goes out under a message id of its own
+(`release:<sequence>`), so the dedupe window does not drop it. Two offers keep their place until they are one window
+old:
+
+- One a hive has already taken, so no second hive gets it.
+- One placed after the better offer. The better one was handed back by a hive that cannot take it, and is last in line
+  again.
+
+A better offer the bus refuses inside the window moves nothing, since it is not in the line.
+
 Two things follow:
 
-- An offer queued on an earlier pass stays ahead of the offers a later pass adds. Raising the rank of a task, or
-  focusing it, does not move an offer already queued; the new order applies to offers published after the change.
+- Raising the rank of a task, or focusing it, takes effect on the next pass. Focus record order alone moves no queued
+  offer.
 - An offer a spoke hands back waits out a delay before any spoke can take it again, so offers queued after it can go
   out first: five seconds for one whose hive pin or needs the hive cannot meet, and `ack_wait_ms` for an unanswered,
   held or busy one (see [Launch failure limits](#launch-failure-limits)).
@@ -2233,7 +2245,7 @@ and its detector with it. `legacy-spawn-events-coverage` is now a retired id in 
 
 | Symptom | Check |
 |---|---|
-| An `urgent` task waits while `normal` tasks of the same lane start | Its offer is queued behind offers from earlier passes, or it was handed back. Read the hub `readiness` line: `placed=0` with `offers` above zero means every offer was already queued, or the bus dropped a repeat inside its dedupe window. |
+| An `urgent` task waits while `normal` tasks of the same lane start | It was handed back by a hive that cannot take it, or the hub has made no pass since its rank changed. Read the hub `readiness` line: `placed=0` with `offers` above zero means every offer was already queued, or the bus dropped a repeat inside its dedupe window. |
 | A focused task starts after a task of a later focus record | The later task has a better rank band; the band decides before the focus position. |
 | A task on the critical chain does not start first at `delegate` or `full` autonomy | Offers ignore the chain guard band. Raise the task's rank, or focus it, before its next offer. |
 | A task outside the focus is offered while the focus has open work | It is a Doctor fix phase task, or a focused task waits on it. Read its `phase`, and the `depends_on` and `parked_on` of the focused tasks. |

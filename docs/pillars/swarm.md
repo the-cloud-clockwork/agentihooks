@@ -188,9 +188,9 @@ agentihooks swarm <slug> set engine=events
    task's `claim_generation` goes up by one.
 2. **Offer.** The hub's `readiness` reactor offers each claimable task of an `events` swarm on every pass. The
    offer is a `task.ready` event, with id `ready:<slug>:<task>:<generation>`, on the lane work queue
-   `swarm.<slug>.ready.<lane>`. The hub offers no event still on the queue, and the bus drops a repeat of the same
-   id that arrives within 120 seconds, so a task whose offer left the queue unclaimed is offered again after that
-   window. Each work queue is its own stream on `agentihooks.queue.<name>`.
+   `swarm.<slug>.ready.<lane>`. The hub offers no event still on the queue, except to move it behind a
+   better one, and the bus drops a repeat of the same id that arrives within 120 seconds, so a task whose offer left
+   the queue unclaimed is offered again after that window. Each work queue is its own stream on `agentihooks.queue.<name>`.
 3. **Pull.** A hive's spoke takes an offer only when it has room. Before it acts, the offer is checked against a
    fresh ledger read: by a master spoke itself, and by the hub when it admits an eng, ci, review or plan offer. The
    hub reads only the task, the rows it names, the running rows, its phase and the ledger overview (the whole

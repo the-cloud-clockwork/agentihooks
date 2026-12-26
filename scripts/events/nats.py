@@ -364,6 +364,11 @@ class NatsConsumer:
     def fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         return self._loop.run(self._fetch(batch, timeout_ms))
 
+    def delivered(self) -> int:
+        """The last stream sequence the consumer delivered; every message still stored up to it was taken once."""
+        info: api.ConsumerInfo = self._loop.run(self._subscription.consumer_info())
+        return info.delivered.stream_seq if info.delivered else 0
+
     async def _fetch(self, batch: int, timeout_ms: int) -> list[NatsDelivery]:
         loop = asyncio.get_running_loop()
         timeout = _seconds(max(timeout_ms, MIN_FETCH_MS))
@@ -407,9 +412,10 @@ class NatsConsumer:
         return []
 
 
-async def _publish(js, subject: str, stream: str, event: Envelope) -> bool:
+async def _publish(js: JetStreamContext, subject: str, stream: str, event: Envelope, copy: str = "") -> bool:
+    headers = {MSG_ID: copy or event.id}
     try:
-        ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers={MSG_ID: event.id})
+        ack = await nats_payload.publish(js, subject, event.encode(), stream=stream, headers=headers)
     except NoStreamResponseError as error:
         raise NoStream(subject) from error
     return not ack.duplicate
@@ -653,10 +659,10 @@ class NatsWorkQueue:
         )
         self._consumer = NatsConsumer(loop, subscription, js, policy, f"queue.{name}", swarm, config.credentials)
 
-    def offer(self, event: Envelope) -> bool:
+    def offer(self, event: Envelope, copy: str = "") -> bool:
         if self._swarm is not None:
             require_owner(self._swarm, event)
-        return self._loop.run(_publish(self._js, self._subject, self._stream, event))
+        return self._loop.run(_publish(self._js, self._subject, self._stream, event, copy))
 
     def take(self, timeout_ms: int) -> NatsDelivery | None:
         deliveries = self._consumer.fetch(1, timeout_ms)
@@ -665,11 +671,30 @@ class NatsWorkQueue:
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
         """Reads each sequence the stream held when the sweep began once, last first, so a hive that takes during it
         gets the head of the line and offers published during it wait for the next sweep."""
+        return sum(self._withdrawn(sequence, stale) for sequence in self._sequences())
+
+    def recall(self, moving: Callable[[Envelope, bool], bool]) -> dict[str, str]:
+        """Reads what the consumer delivered again after each delete, since a hive may take the offer just before it.
+        A copy's id is the one a hand back of the original uses, so the two never make two copies."""
+        copies: dict[str, str] = {}
+        delivered = self._consumer.delivered()
+        for sequence in self._sequences():
+            named: list[str] = []
+
+            def leaves(event: Envelope, taken: bool = sequence <= delivered, named: list[str] = named) -> bool:
+                named.append(event.id)
+                return moving(event, taken)
+
+            if self._withdrawn(sequence, leaves):
+                delivered = self._consumer.delivered()
+                copies[named[0]] = "" if sequence <= delivered else f"release:{sequence}"
+        return copies
+
+    def _sequences(self) -> range:
+        """Every sequence the stream may hold now, last first."""
         info: api.StreamInfo = self._loop.run(self._js.stream_info(self._stream))
         state = info.state
-        if not state.messages:
-            return 0
-        return sum(self._withdrawn(sequence, stale) for sequence in range(state.last_seq, state.first_seq - 1, -1))
+        return range(state.last_seq, state.first_seq - 1, -1) if state.messages else range(0)
 
     def _withdrawn(self, sequence: int, stale: Callable[[Envelope], bool]) -> bool:
         msg: api.RawStreamMsg | None = self._loop.run(self._get(sequence))
