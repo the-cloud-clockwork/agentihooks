@@ -20,6 +20,7 @@ GAP_S = 6 * 3600
 LOCK = "login-clock.lock"
 ROOT = Path(__file__).resolve().parents[2]
 UNCHANGED = "[agenti] master login slot {number} is unchanged: {reason}"
+LACKS = "[agenti] {at} master login slot {number} is due and its browser cannot start here, missing: {lacks}"
 
 
 def due(now: float) -> list[int]:
@@ -39,12 +40,25 @@ def _chosen(environ: Mapping[str, str]) -> int | None:
     return next((number for number in due(time.time()) if master_login_browser.held(named[number], environ)), None)
 
 
+def _say_what_lacks(waiting: list[int], environ: Mapping[str, str]) -> None:
+    """One line, names only, for each due slot whose browser a table of this machine names and that cannot start."""
+    named = login.logins()
+    at = time.strftime(renewal.DATE, time.gmtime(time.time()))
+    for number in waiting:
+        if lacks := master_login_browser.missing(named[number], environ):
+            print(LACKS.format(at=at, number=number, lacks=", ".join(lacks)), file=sys.stderr)
+
+
 def start() -> bool:
     """Start the renewal of a due slot whose browser is on this machine, and wait for nothing."""
-    if not due(time.time()):
+    waiting = due(time.time())
+    if not waiting:
         return False
     environ = dict(os.environ)
     operator_env.fill(environ)
+    named = login.logins()
+    master_login_browser.fill([named[number] for number in waiting], environ)
+    _say_what_lacks(waiting, environ)
     if _chosen(environ) is None:
         return False
     subprocess.Popen(
