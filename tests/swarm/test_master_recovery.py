@@ -640,3 +640,19 @@ def test_master_move_grace_round_trips(store):  # noqa: F811
 
     assert store.config("sw").master_move_grace == 600
     assert cli.setting(store.config("sw"), "master-move-grace") == 600
+
+
+@pytest.mark.feature("front-door-lease")
+def test_a_grace_too_short_for_the_front_door_lease_is_refused(store: RedisStore) -> None:  # noqa: F811
+    from scripts.swarm import cli
+    from scripts.swarm_v2 import lease_file
+
+    store.update("sw", state="paused")
+    least = lease_file.LEAST_GRACE_S
+    with pytest.raises(SwarmError, match=f"at least {least}, not {least - 1}"):
+        cli.cmd_set(store, argparse.Namespace(slug="sw", pairs=[f"master-move-grace={least - 1}"]))
+    assert store.config("sw").master_move_grace == 300
+
+    cli.cmd_set(store, argparse.Namespace(slug="sw", pairs=[f"master-move-grace={least}"]))
+
+    assert store.config("sw").master_move_grace == least
