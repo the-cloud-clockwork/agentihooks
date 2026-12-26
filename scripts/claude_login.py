@@ -51,6 +51,7 @@ NONE_STORED = "no master claude ai login is stored: run agentihooks claude login
 REMOVED = "master login slot {number} ({account}) removed"
 SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
 READ_ONLY = ", read only"
+NO_STORE = "OPENBAO_URL and OPENBAO_TOKEN are not set: the master login has no record to sync with"
 KEPT = "the OpenBao record {record} would restore this login at the next master launch: rerun with --openbao"
 _write = os.write
 
@@ -257,7 +258,7 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     if bao is not None:
         print(term_colors.blue(STEP_RECOVERY))
         try:
-            login.publish(bao, target, epoch)
+            login.publish(bao, target, epoch, replace=True)
         except openbao_kv.OpenBaoError as exc:
             _fail(str(exc))
             return 1
@@ -302,12 +303,15 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     from scripts import master_claude_login as login
 
     number = number or login.slot()
+    if openbao_kv.from_env(environ) is None:
+        _fail(NO_STORE)
+        return 1
     found = login.sync(environ, number, read)
     here, kept = login.marks(openbao_kv.from_env(environ), number)
     account = login.login_account(number) or "unknown"
     mode = READ_ONLY if read else ""
     print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
-    return int(found == login.FAILED)
+    return int(found in (login.FAILED, login.OTHER))
 
 
 def removal(number: int, openbao: bool | None, environ: Mapping[str, str], deps: Deps) -> int:

@@ -35,7 +35,7 @@ def _restored(number: int, copy: Mapping[str, str], name: str) -> None:
         target.mkdir(mode=login.PRIVATE_DIR, exist_ok=True)
         login._aside(folder, target)  # pyright: ignore[reportPrivateUsage]
         if not login.holders(folder):
-            login.restore(copy, target)
+            login.restore(login.for_launch(openbao_kv.from_env(os.environ), number, copy), target)
 
 
 def _home(environ: Mapping[str, str], number: int) -> Path:
