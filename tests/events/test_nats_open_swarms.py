@@ -19,7 +19,6 @@ from tests.hive.test_nats_grant import signer as signer
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "hub-opens-swarms-before-ready"
 LIMIT_S = 20.0
 
 Build = Callable[[nats.NatsBus, str], nats_scope.NatsScopedBus]
@@ -62,7 +61,7 @@ def read_swarms(bus: nats.NatsBus) -> set[str]:
     return {delivery.event.swarm for delivery in deliveries}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_starting_hub_opens_two_swarms_side_by_side(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -77,7 +76,7 @@ def test_a_starting_hub_opens_two_swarms_side_by_side(
 
 
 @pytest.mark.wall_clock
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_swarm_that_hangs_stops_at_the_limit_and_leaves_the_others_open(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -96,7 +95,7 @@ def test_a_swarm_that_hangs_stops_at_the_limit_and_leaves_the_others_open(
         assert built.count("other") == 1
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_swarm_that_stayed_closed_is_opened_by_the_next_read(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,7 +114,7 @@ def test_a_swarm_that_stayed_closed_is_opened_by_the_next_read(
         assert read_swarms(hub) == {"rig"}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_swarm_started_after_the_opening_is_still_read(old: nats.NatsBus, signer: Any) -> None:
     with closing(started(signer)) as hub:
         assert hub.open_swarms(LIMIT_S) == {}
@@ -123,7 +122,7 @@ def test_a_swarm_started_after_the_opening_is_still_read(old: nats.NatsBus, sign
         assert read_swarms(hub) == {"later"}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_threads_that_ask_for_one_swarm_at_once_share_one_view(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -140,7 +139,7 @@ def test_threads_that_ask_for_one_swarm_at_once_share_one_view(
     assert all(view is views[0] for view in views)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_member_opens_no_swarm_of_others(old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     built = built_by(monkeypatch, lambda root, swarm: None)
     with closing(member(signer)) as client:
