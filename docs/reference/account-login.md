@@ -192,7 +192,11 @@ access key and the time that access ends, never a key:
 master login slot 1 (operatoratexample_com): publish, read only; here 3f9a1c0b77d2 access ends 2026-12-26T22:58:08Z; stored 914479f125bb access ends 2026-12-26T15:03:06Z
 ```
 
-Exit 1 with the way `not published` means the record could not be written.
+Exit 1 with the way `not published` means the record could not be written, and
+with `another account, left alone` that the slot here and its record hold logins
+of two accounts: neither replaces the other, and only a sign in with
+`agentihooks claude login --master --slot N` puts another account into a record.
+Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1.
 Without `--slot` the slot `--slot N` last logged in is synced. A slot with no
 login file on the machine is left alone; a launch restores it from the record.
 
@@ -229,6 +233,38 @@ agentihooks claude login: master login slot 1 is unchanged: the browser authoriz
 ```
 
 One renewal runs at a time on a machine. What a killed one left is removed by the next.
+
+### One renewer at a time
+
+Claude Code renews a login by itself when its access ends within five minutes,
+and it empties the login file when the renewal is refused. Two machines that
+send the same renewal key in the same second lose the login of one. So the
+`renewer` of the record is the lock every machine shares: only that machine
+holds the renewal key, and one check-and-set write in OpenBao decides who it
+is. A machine takes the renewal only where no machine holds it: the record
+names no renewer, or the access it stores has ended, which the named renewer
+let happen.
+
+The hive service keeps the logins, one pass a minute over every slot that holds
+a login file on the machine:
+
+1. It syncs the slot with its record, as the command does.
+2. While a session on the machine reads the slot, it takes a renewal no machine
+   holds and restores the whole login.
+3. As the renewer of a slot in use here, or of the hive's current slot, it lets
+   Claude Code renew a login whose access ends within five minutes: one small
+   request from a folder of its own, `renewal` beside the slot's `claude`
+   folder, under Claude Code's own lock. It then publishes the renewed login,
+   and every other machine takes it at its next pass, before its copy ends.
+4. A renewal that was refused leaves no empty file: the pass takes the stored
+   login again and does not send the refused key a second time; the slot's
+   `renewal-refused.json` names the login by its dates.
+
+A launch on a slot nobody on the machine holds takes the renewal first when no
+machine holds it, so a slot that lay idle past the end of its access starts on a
+login its Claude Code can renew. A session on a login without renewal key keeps
+sending its access key up to the real end and never empties the file; it reads a
+replaced file by itself, with no restart.
 
 ### The authorization page in the browser of the account
 
@@ -349,8 +385,8 @@ Codex rotation.
   folder. `CLAUDE_SECURESTORAGE_CONFIG_DIR` points at the slot
   home, so the grant is never copied: every session on that login reads and
   writes one credential store, and a rotated refresh token never leaves a stale
-  second copy behind. Whether native Claude serializes two refreshes that start
-  at the same moment from different config homes is not yet proven live.
+  second copy behind. Two machines never hold the same renewal key; see
+  [One renewer at a time](#one-renewer-at-a-time).
   Conversations are written into the linked folders. A slot folder copied by an
   older version is set aside beside the new one as `copy-<time>`, after its
   session files moved to the linked folders.
