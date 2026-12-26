@@ -8,6 +8,7 @@ from typing import Any
 from hooks.context import worker_mode
 
 WORKERS = frozenset({"eng", "ci"})
+SEAT_LANES = frozenset({"expert", "slave"})
 WAIT_TOOLS = frozenset({"Bash", "Monitor"})
 NATIVE_WAITS = frozenset({"sleep", "wait"})
 NARROW_VIEWS = frozenset({"--json", "--log", "--log-failed", "--job", "-j", "--web", "-w"})
@@ -32,6 +33,7 @@ WORKFLOW_RUNS_RE = re.compile(r"/actions/workflows/[^/\s]+/runs\b")
 WAITED_READ = "waited-run-read"
 RUN_LIST_LOOP = "run-list-loop"
 QUOTED_LOOP = "quoted-check-loop"
+SEAT_WAIT = "seat-github-wait"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
@@ -252,6 +254,33 @@ def _log_open_loop(slug: str, name: str, tool: str, command: str) -> None:
         print(f"loop over GitHub not logged: {error}", file=sys.stderr)
 
 
+def _watch_text(slug: str) -> str:
+    """What a worker reads about its GitHub watch: the wait that replaces it."""
+    return (
+        "Independent GitHub watches spend the shared GitHub hourly quota. "
+        f"Use agentihooks swarm {slug} wait --on checks <pr url> or <run url>. "
+        "The swarm tick resolves these waits centrally."
+    )
+
+
+def _log_seat_wait(slug: str, name: str, tool: str, command: str, found: list[list[str]]) -> None:
+    """Leave one observe row in the gate log for a GitHub watch or check loop of an expert or slave, which still runs."""
+    from scripts.gates.base import Who
+
+    if any(_github_watch(tokens) for tokens in found):
+        reason = _watch_text(slug)
+    elif _check_loop(command) or _counted_check_loop(command):
+        reason = _loop_text(slug)
+    else:
+        return
+    log: Any = import_module("scripts.gates.log")
+    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    try:
+        log.append(slug, log.Row.of(SEAT_WAIT, "observe", who, tool, reason))
+    except OSError as error:
+        print(f"GitHub wait of a seat not logged: {error}", file=sys.stderr)
+
+
 def _loop_lists(found: list[list[str]]) -> dict[str, list[str]]:
     """The words each ``for`` loop of the commands gives its variable."""
     loops = [tokens for tokens in found if tokens[:1] == ["for"] and tokens[2:3] == ["in"]]
@@ -360,11 +389,7 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     command = tool_input.get("command") or tool_input.get("cmd")
     found = commands(command) if command else []
     if lane_of(name) in WORKERS and any(_github_watch(tokens) for tokens in found):
-        raise BlockAction(
-            "Independent GitHub watches spend the shared GitHub hourly quota. "
-            f"Use agentihooks swarm {slug} wait --on checks <pr url> or <run url>. "
-            "The swarm tick resolves these waits centrally."
-        )
+        raise BlockAction(_watch_text(slug))
     if lane_of(name) in WORKERS and command and (_check_loop(command) or _counted_check_loop(command)):
         raise BlockAction(_loop_text(slug))
     if any(_full_run_view(tokens) for tokens in found):
@@ -376,3 +401,5 @@ def check_github_watch(payload: dict[str, Any]) -> None:
     if lane_of(name) in WORKERS:
         _log_waited_reads(slug, name, str(payload["tool_name"]), found)
         _log_open_loop(slug, name, str(payload["tool_name"]), command or "")
+    if lane_of(name) in SEAT_LANES:
+        _log_seat_wait(slug, name, str(payload["tool_name"]), command or "", found)
