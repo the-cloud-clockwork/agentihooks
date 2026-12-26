@@ -5,6 +5,7 @@ import tempfile
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -28,10 +29,11 @@ class _Marks:
         self.lines.setdefault(key, {}).update(scored)
 
     def zremrangebyscore(self, key: str, low: float, high: str) -> None:
-        """Drop the members below the open bound."""
-        self.lines[key] = {line: at for line, at in self.lines[key].items() if at >= float(high.removeprefix("("))}
+        """Drop the members from the low bound to the open high one."""
+        end = float(high.removeprefix("("))
+        self.lines[key] = {line: at for line, at in self.lines[key].items() if not low <= at < end}
 
-    def pexpire(self, key: str, lasts_ms: int) -> None:
+    def pexpire(self, *_: object) -> None:
         """Nothing here lives long enough to lapse."""
 
     def zrangebyscore(self, key: str, low: float, high: float) -> list[str]:
@@ -65,6 +67,11 @@ class _Marks:
         return self.asked
 
 
+def _key(*parts: str) -> str:
+    """The store key of a swarm's record."""
+    return ":".join(parts)
+
+
 @contextmanager
 def _ticked(root: Path) -> Generator[tuple[Any, int, Mock]]:
     """The store and the time of a tick, homed at ``root``/tick, that saw an agent of another hive quiet for 40 minutes
@@ -76,7 +83,7 @@ def _ticked(root: Path) -> Generator[tuple[Any, int, Mock]]:
 
     now = int(time.time() * 1000)
     agent = AgentRecord(AGENT, "eng", TASK, execution_id="run", hive=HIVE, started_at=now - 40 * MINUTE_MS)
-    store = SimpleNamespace(redis=_Marks(), agents=Mock(return_value=[agent]), key=lambda *parts: ":".join(parts))
+    store = SimpleNamespace(redis=_Marks(), agents=Mock(return_value=[agent]), key=_key)
     rows = {TASK: {"id": TASK, "state": "claimed", "claimed_by": AGENT}}
     copied = root / "copied"
     copied.mkdir(parents=True)
@@ -114,8 +121,9 @@ def reached() -> bool:
 
 def outlived() -> bool:
     """Whether the store alone gives back the line the tick wrote to the gate log of its own home."""
-    from scripts.gates import log, quiet
+    from scripts.gates import quiet
 
+    log: Any = import_module("scripts.gates.log")
     with tempfile.TemporaryDirectory() as root, _ticked(Path(root)) as (store, now, _):
         written = log.recent(SLUG, home=Path(root) / "tick")
         return bool(written) and quiet.raised(store, SLUG, now) == written
