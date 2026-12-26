@@ -3719,9 +3719,9 @@ and both passed in
 ### Test units
 
 `scripts.ci_lab.expand_tests.units` turns the dependency manifest into test units of kind `test`:
-one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) from the head's
-`.test_durations`. Each unit's key is `digests.test_key` over its tests' fingerprints on the head
-tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
+one per `expand_tests.batches` batch, with batches cut at `BATCH_SECONDS` (60) by the seconds of each
+test: the ones the lab measured itself, and the head's `.test_durations` for a test it never measured.
+Each unit's key is `digests.test_key` over its tests' fingerprints on the head tree, the blob ids of the files its tests opened outside the manifest (their records' `outside`
 list), the pytest invocation and the toolchain. The expander reads every head file in one
 `git cat-file --batch` for the fingerprints, and `fingerprints` hashes each tree file at most once
 per call, however many tests open, own or reach it.
@@ -3730,19 +3730,24 @@ A batch starts as one test file. A file is split only when its tests' summed dur
 seconds and none of its tests carries an xdist group. `expand_tests._parts` then deals its tests,
 longest first, each to the lightest part, and keeps the smallest part count from two up whose
 parts each fit 60 seconds; when no count below the file's test count fits, every test is its own
-batch. A test that `.test_durations` does not list counts 0 seconds, and a head with no
-`.test_durations` file expands with no durations, so each of its test files is one batch.
+batch. A test with neither time counts 0 seconds, and a head whose tests all lack one expands with no
+durations, so each of its test files is one batch.
 
 On a promotion or backfill head `expand_tests.joined` then puts whole files, in path order, into one unit while their
-summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test that
-`.test_durations` does not list counts the mean of the listed ones, and with no durations nothing is joined. The parts
+summed durations fit 60 seconds; it passes over a split or longer file between them. Here a test with
+neither time counts the mean of the known ones, and with no durations nothing is joined. The parts
 of a split file, a file over 60 seconds and a module that changed since the manifest stay units of their own. A merge
 group or plant head joins nothing, since it picks units by the files they hold. Starting a unit costs about 9 seconds
 beside its tests, measured on 111 units of 26 December 2026 ([issue
 17003](https://github.com/the-cloud-clockwork/agentihooks/issues/17003)), while the median file holds 2.5 seconds of
-tests. Refresh `.test_durations` and `.test_durations-3.12` from the `dev-durations` artifact of a dev Tests run when
-many files are missing from them. Leave out the test names shaped like a credential, which `tests/test_shards.py`
-refuses in a stored file.
+tests.
+
+`scripts.ci_lab.measured_times.MeasuredTimes` keeps the seconds of each test per repository. The scheduler takes them
+from the `durations` of a passed test unit's report, saves them when a grade completes to
+`lab/times/<owner>--<name>/<save>.json`, two saves at most, and reads the last one after a restart. A kept time moves
+only to one more than twice or less than half of it and over 0.25 seconds away: a unit cut anew has another key and
+loses its cached verdict, so the small swings of every run may not reach the cut. Nobody has to refresh
+`.test_durations` for the lab; it answers for a test the lab never measured.
 
 The manifest is older than the head, so it can name tests the head no longer holds, and one such name
 ends pytest before the batch's first test. `units` compares each listed module's blob on the head with

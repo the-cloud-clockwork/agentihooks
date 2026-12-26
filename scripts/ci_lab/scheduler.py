@@ -108,6 +108,7 @@ from scripts.ci_lab.manifests import (
     load,
     parsed,
 )
+from scripts.ci_lab.measured_times import MeasuredTimes
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -853,6 +854,7 @@ class Scheduler:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
+        self.times = MeasuredTimes(objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
@@ -1873,6 +1875,7 @@ class Scheduler:
             if state.tier == Priority.QUEUE and state.conclusion == "success":
                 self.client.set(f"{TREES}{state.repo}|{state.tree}", run)
             evidence.record(self.objects, _evidence(state))
+            self.times.save(_slug(state.repo))
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
             actions += [f"completed {run} {state.conclusion}", *told]
@@ -1929,10 +1932,10 @@ class Scheduler:
     @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
-        rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
-        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
-        on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
-        ones. Return whether the verdict is flaky."""
+        rows once as JSON lines in its flakes object, keep the times a passed test unit measured, and note the files
+        its batch opened outside the repository's manifest under the manifest commit the grade keyed on; a lost or
+        unrun job is no verdict. A job that passes on a rerun after a failed run kept flake rows is flaky, and its
+        report's own flake rows win over the kept ones. Return whether the verdict is flaky."""
         if job.outcome in UNSTORED or uploaded is None:
             return False
         report, log = uploaded
@@ -1941,6 +1944,8 @@ class Scheduler:
         flaky = passed and (bool(report.get("flaky")) or bool(kept))
         verdict = Verdict(job.unit.kind, job.unit.key, passed, flaky, float(report.get("seconds", 0.0)))
         self.store.put(verdict, report, log)
+        if passed and job.unit.kind == expand_tests.KIND:
+            self.times.note(_slug(state.repo), report.get("durations", {}))
         flakes = report.get("flakes") or kept
         if verdict.flaky and flakes:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
@@ -2182,6 +2187,7 @@ class MirrorExpander:
         self.lab = lab
         self.served: tuple[str, ...] = ()
         self.builds = mutation_build.Builds()
+        self.measured: Callable[[str], Mapping[str, float]] = lambda slug: {}
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2432,7 +2438,9 @@ class MirrorExpander:
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
-            durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
+            listed_times: dict[str, float] = json.loads(contents.get(DURATIONS, b"{}"))
+            durations = {**listed_times, **self.measured(_slug(request.repo))}
+            former = self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
             with kept_in(self.builds.walks):
                 suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
@@ -2783,6 +2791,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
+    expander.measured = scheduler.times.of
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
