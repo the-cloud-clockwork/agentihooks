@@ -1,5 +1,6 @@
 import subprocess
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +21,10 @@ PUBLISH = "agentihooks swarm sw publish --message m -- a.py"
 OPEN = PullRequest("OPEN", None, 1, False, head="first")
 QUEUED = PullRequest("OPEN", None, 1, False, head="first", queued=True)
 MERGED = PullRequest("MERGED", 2, 1, False, head="first")
+DRAFT = replace(OPEN, draft=True, resolved=True)
+RED_DRAFT = replace(DRAFT, red=True, failed=("lint",))
 ROWS = {"t1": {"id": "t1", "pr_url": URL}}
+HELD_ROWS = {**ROWS, "t2": {"id": "t2", "state": "open"}}
 UNPULLED = {"t1": {"id": "t1"}}
 LAB = "http://lab.ci:8800"
 SHA = "a" * 40
@@ -338,6 +342,87 @@ def test_an_agent_that_never_runs_swarm_wait_is_woken_on_merge(store):
         f"ended the wait of {ME}: pull request {URL}, now merged"
     ]
     assert any(f"pull request {URL}, now merged has ended" in item.text for item in inbox.inbox("eng-1@sw"))
+
+
+@pytest.fixture
+def confirmed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(waits, "required_green", lambda target, head: True)
+
+
+def notices(store: RedisStore) -> list[str]:
+    return sorted(item.text.split(" has ended.")[0] for item in InboxStore(store.redis).inbox("eng-1@sw"))
+
+
+def push_and_pass(
+    store: RedisStore, view: PullRequest, now: int, fresh: PullRequest | None = None, pushed_at: int = 100
+) -> None:
+    """One push of the agent anywhere, then one waits pass whose view shows ``view`` and whose reread shows
+    ``fresh``."""
+    pr_wait.mark(store.redis, "sw", ME, pushed_at, "o/other", "proof", "")
+    waits.end_pass(store, "sw", HELD_ROWS, InboxStore(store.redis), {URL: view}.get, now, {URL: fresh}.get)
+
+
+@pytest.mark.usefixtures("confirmed")
+@pytest.mark.feature("swarm-push-wait")
+def test_two_passes_over_one_unchanged_green_draft_wake_its_agent_once(store: RedisStore) -> None:
+    push_and_pass(store, DRAFT, 5_000, DRAFT)
+    assert notices(store) == [f"Your wait on checks on {URL}, now green"]
+    assert 0 < store.redis.ttl(idle.key("sw", "told", ME)) <= idle.BEAT_TTL_S
+    own = {"kind": "task", "target": "t2"}
+    idle.declare_wait(store.redis, "sw", ME, 10_000_000, "", 5_500, on=own)
+    push_and_pass(store, DRAFT, 6_000, DRAFT)
+    assert len(notices(store)) == 1
+    held = idle.wait(store.redis, "sw", ME)
+    assert held is not None and held["on"] == own
+    assert pr_wait.read(store.redis, "sw", ME) is None
+
+
+@pytest.mark.parametrize(
+    "first, second, told",
+    [
+        (DRAFT, replace(DRAFT, head="second"), ["green", "green"]),
+        (DRAFT, RED_DRAFT, ["green", "red; failed: lint"]),
+        (RED_DRAFT, DRAFT, ["green", "red; failed: lint"]),
+        (RED_DRAFT, replace(RED_DRAFT, failed=("tests",)), ["red; failed: lint", "red; failed: tests"]),
+        (replace(DRAFT, draft=False), replace(DRAFT, draft=False), ["green", "green"]),
+    ],
+    ids=["new head", "green to red", "red to green", "another failed check", "no draft"],
+)
+@pytest.mark.usefixtures("confirmed")
+@pytest.mark.feature("swarm-push-wait")
+def test_a_changed_draft_and_a_pull_request_that_is_none_wake_again(
+    store: RedisStore, first: PullRequest, second: PullRequest, told: list[str]
+) -> None:
+    push_and_pass(store, first, 5_000, first)
+    assert len(notices(store)) == 1
+    push_and_pass(store, second, 6_000, second)
+    assert notices(store) == [f"Your wait on checks on {URL}, now {result}" for result in told]
+
+
+@pytest.mark.parametrize(
+    "fresh", [replace(DRAFT, head="second", resolved=False), replace(DRAFT, draft=False, resolved=False)]
+)
+@pytest.mark.usefixtures("confirmed")
+@pytest.mark.feature("swarm-push-wait")
+def test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft(store: RedisStore, fresh: PullRequest) -> None:
+    push_and_pass(store, DRAFT, 5_000, DRAFT)
+    push_and_pass(store, DRAFT, 6_000, fresh)
+    held = idle.wait(store.redis, "sw", ME)
+    assert held is not None and held["on"] == {"kind": "checks", "target": URL, "head": fresh.head}
+    assert len(notices(store)) == 1
+
+
+@pytest.mark.parametrize("fresh, pushed_at", [(None, 100), (DRAFT, 6_001)], ids=["unread", "pushed during the pass"])
+@pytest.mark.usefixtures("confirmed")
+@pytest.mark.feature("swarm-push-wait")
+def test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass(
+    store: RedisStore, fresh: PullRequest | None, pushed_at: int
+) -> None:
+    push_and_pass(store, DRAFT, 5_000, DRAFT)
+    push_and_pass(store, DRAFT, 6_000, fresh, pushed_at)
+    assert idle.wait(store.redis, "sw", ME) is None
+    assert pushed(store)["pushed_at"] == str(pushed_at)
+    assert len(notices(store)) == 1
 
 
 @pytest.mark.parametrize("repo", ["o/r", "https://github.com/o/r", "git@github.com:o/r.git"])
