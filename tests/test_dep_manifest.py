@@ -1621,7 +1621,7 @@ def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> No
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    counted = dep_manifest.producers(jobs)
+    counted = dep_manifest.producers(jobs) & set(jobs)
     handed = {name: {key: value for key, value in jobs[name].items() if key not in ("if", "needs")} for name in counted}
     known = "|".join(sorted(counted))
     read = re.compile(rf"\$\{{\{{(?:(?!\}}\}}).)*\bneeds\b(?!\.(?:{known})\.)")
