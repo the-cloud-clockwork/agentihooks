@@ -231,7 +231,7 @@ def build(coverage_file: Path, inputs: list[Path], root: Path, commit: str, envi
         "environment": environment,
         "units": units,
         "loading": sorted(loading),
-        "loaded": _loaded(held),
+        **({"loaded": _loaded(held)} if inputs else {}),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
@@ -274,7 +274,7 @@ def merge(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[st
         "environment": environment,
         "units": units,
         "loading": sorted({str(name) for part in parts for name in part["loading"]}),
-        "loaded": _loaded(loads),
+        **({"loaded": _loaded(loads)} if any("loaded" in part for part in parts) else {}),
         "tests": dict(sorted(tests.items())),
         "lines": lines,
     }
