@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 import scripts.swarm.cli  # noqa: F401
+from scripts.gates import intent_carry
 from scripts.hive import sweep
 from scripts.inbox import relay
 from scripts.storage.errors import StoreSilent
@@ -328,7 +329,10 @@ def test_the_intent_check_keeps_its_judgement_in_its_judging_box(monkeypatch: py
     judging: dict[str, Any] = {"doc": "judged doc", "config": "judged config"}
     state = _pass(box, inbox="inbox", doc="doc", config="config", judging=judging)
     assert _run("wrapper intent", calls, state, monkeypatch) == []
-    assert calls == [("intent", "inbox", STORE, "sw", "judged doc", "ledger", "judged config")]
+    assert calls == [
+        ("intent", "inbox", STORE, "sw", "judged doc", "ledger", "judged config"),
+        ("call", intent_carry.publish, STORE, "sw", "judged doc", 7),
+    ]
     assert judging == {"doc": "judged doc", "config": "judged config", "judged": ("view", "checked")}
     assert box == {}
 

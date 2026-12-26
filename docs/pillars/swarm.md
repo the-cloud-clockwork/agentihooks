@@ -7003,6 +7003,14 @@ pull request gets a `pending` record with the reason `draft pull request, judged
 `persisted_at`; it is judged on the first tick after it leaves draft. Records written before pull request 3575, and
 records kept from them, have no `persisted_at` or a `null` one.
 
+The gate reads the records of its own machine. For an agent on another machine the tick also puts the judged verdict,
+with its pull request and head, on the agent's shared progress mark whenever it changed, and the hive that runs the
+agent copies it to its own `gates/intent-tick/<agent>` on every beat. When a merge, `done` or `ready` passes the
+machine's own records while the copy holds a fail for the same task, pull request and head, the gate writes an
+`observe` row that starts `the tick's verdict would refuse` in that machine's gate log and lets the call through. A
+split pull request with no record on the machine is judged by the copy. A copy not renewed for 3 minutes no longer
+counts, so an unreachable store refuses nothing.
+
 Measure ready to delivered verdict from the task's move to `pr` to `persisted_at`, not to `at`. The pass start
 is earlier than the write by the classifier time for every task judged ahead of it in the same pass:
 
