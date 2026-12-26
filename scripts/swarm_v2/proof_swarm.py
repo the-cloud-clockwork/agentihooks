@@ -75,13 +75,14 @@ def reconcile(
         if slug not in store.slugs():
             lines.append(_create(environ, store, slug, ledger, asked))
         _configured(environ, slug, ledger, asked, require)
+        store.redis.set(store.key(slug, SERVED_KEY), "1")
     for name, entry in listed.items():
         if name not in store.slugs():
             try:
                 lines.append(_create(environ, store, name, ledger, entry, entry["repo"]))
             except SwarmError as error:
                 lines.append(f"controller: scratch swarm {name} is not created: {error}")
-    for name in kept & set(store.slugs()):
+                continue
         store.redis.set(store.key(name, SERVED_KEY), "1")
     return lines
 
