@@ -1,4 +1,5 @@
-"""An operations task that landed by a commit closes through swarm done, and a fix still needs its fresh receipt."""
+"""An operations or tune task that landed by a commit closes through swarm done, and a fix still needs its fresh
+receipt."""
 
 import json
 from typing import Any
@@ -21,14 +22,14 @@ WAYS = pytest.mark.parametrize(
 )
 
 
-@pytest.fixture
-def ops(env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
+@pytest.fixture(params=["ops", "tune"])
+def ops(request: pytest.FixtureRequest, env: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     store, rows, _ = env
     run("sw", "create", "--repo", "/repo")
     seat_agent(store, rows, SLUG, "t1")
     seat_agent(store, rows, SLUG, "t2")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "engineer@a1b2c3-0001")
-    rows.rows["t1"]["kind"] = "ops"
+    rows.rows["t1"]["kind"] = request.param
     rows.on_dev = {COMMIT: "Repair the accounts; task t1"}
 
     def landed(url: str) -> str:
