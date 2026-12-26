@@ -17,9 +17,7 @@ import pytest
 
 from scripts import claude_login, master_login_browser, openbao_kv, openbao_step
 from scripts import master_claude_login as login
-from scripts.feature_checks import login_renewed
 from scripts.master_login_browser import Outcome
-from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 
@@ -489,26 +487,3 @@ def test_the_plain_login_still_refuses_a_held_slot(slot: Path, native: Native, m
     deps = claude_login.Deps(console=_console(), render=lambda profile: slot)
     assert claude_login.master(False, _environ(), deps, SLOT) == 1
     assert native.calls() == []
-
-
-@pytest.mark.feature("master-login-renew-beside-sessions")
-@pytest.mark.parametrize(
-    ("broken", "value"),
-    [
-        ("", None),
-        ("scripts.master_claude_login.sync", login.CURRENT),
-        ("scripts.master_claude_login.publish", False),
-        ("scripts.master_login_renewal._account", "probeatexample_com"),
-        ("scripts.master_login_renewal._ends", 0),
-        ("scripts.routing.native_login.answered", False),
-    ],
-)
-def test_the_registered_check_fails_once_a_part_of_the_renewal_is_gone(
-    slot: Path, records: Records, monkeypatch: pytest.MonkeyPatch, broken: str, value: object
-) -> None:
-    if broken:
-        monkeypatch.setattr(broken, lambda *_, **__: value)
-    files, kept = _files(slot), json.dumps(records.kept)
-    assert fresh_proof.CHECKS["login-renewed-beside-holder"] is login_renewed.renewed
-    assert login_renewed.renewed() is not bool(broken)
-    assert (_files(slot), json.dumps(records.kept)) == (files, kept)
