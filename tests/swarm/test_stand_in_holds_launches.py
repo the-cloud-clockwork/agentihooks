@@ -333,7 +333,7 @@ def test_the_master_down_step_tells_the_operator_nothing(held: RedisStore) -> No
     from scripts.inbox.store import InboxStore
     from scripts.swarm import tick
 
-    InboxStore(held.redis).send("operator", FRONT, "how far along")
+    InboxStore(held.redis, keep_seat=True).send("operator", FRONT, "how far along")
     ledger = tasks()
     box = {"slug": "sw", "config": held.config("sw"), "store": held, "ledger": ledger, "runtime": FakeRuntime()}
     box["now_ms"] = NOW
