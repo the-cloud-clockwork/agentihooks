@@ -31,7 +31,7 @@ rules:
               - pattern: "[$VALUE for $LINE in caplog.$LINES if $CONDITION] == $OTHER"
               - metavariable-regex:
                   metavariable: $CONDITION
-                  regex: (?s)^(?!.*(\.name\s*(==|in\b)|\.name\.startswith\(|\[0\]\s*(==|in\b)))
+                  regex: (?s)^(?!.*(\.name\s*(==|in\b)|\.name\.startswith\(|(^|[\s(])\w+\[0\]\s*(==|in\b)))
           - pattern-regex: \bcaplog\.(?P<LINES>records|messages|record_tuples)\[
       - metavariable-regex:
           metavariable: $LINES

@@ -47,6 +47,8 @@ def test_a_value_of_every_line_is_compared(caplog: pytest.LogCaptureFixture) -> 
     assert [record.getMessage() for record in caplog.records if record.name != "asyncio"] == ["late"]
     # ruleid: captured-log-lines-name-their-logger
     assert [record.getMessage() for record in caplog.records if record.levelno > logging.INFO] == ["late"]
+    # ruleid: captured-log-lines-name-their-logger
+    assert [record.getMessage() for record in caplog.records if record.args[0] == "late"] == ["late"]
 
 
 def test_a_value_of_every_line_is_compared_later(caplog: pytest.LogCaptureFixture) -> None:
@@ -63,7 +65,7 @@ def test_the_lines_of_one_logger_are_compared(caplog: pytest.LogCaptureFixture) 
     # ok: captured-log-lines-name-their-logger
     assert [record.msg for record in caplog.records if record.name in (LOGGER, "scripts.other")] == ["late"]
     # ok: captured-log-lines-name-their-logger
-    assert [record.msg for record in caplog.records if record.name.startswith("scripts")] == ["late"]
+    assert [record.msg for record in caplog.records if record.name.startswith("nats")] == ["late"]
     # ok: captured-log-lines-name-their-logger
     [record] = [record for record in caplog.records if record.name == LOGGER]
     assert record.getMessage() == "late"
