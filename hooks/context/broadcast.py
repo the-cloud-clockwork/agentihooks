@@ -126,8 +126,12 @@ def _delivery_state_path() -> Path:
     return Path(BROADCAST_DELIVERY_STATE_FILE).expanduser()
 
 
-def _load_delivery_state() -> dict:
-    p = _delivery_state_path()
+def _ended_state_path() -> Path:
+    return _delivery_state_path().with_name("broadcast_delivery_ended.json")
+
+
+def _load_delivery_state(path: Path | None = None) -> dict:
+    p = path or _delivery_state_path()
     if not p.exists() or p.stat().st_size == 0:
         return {}
     try:
@@ -137,8 +141,8 @@ def _load_delivery_state() -> dict:
         return {}
 
 
-def _save_delivery_state(state: dict) -> None:
-    p = _delivery_state_path()
+def _save_delivery_state(state: dict, path: Path | None = None) -> None:
+    p = path or _delivery_state_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(f".{os.getpid()}.{uuid.uuid4().hex}.tmp")
     tmp.write_text(json.dumps(state))
@@ -223,6 +227,42 @@ def forget_told(session_id: str) -> None:
         state = _load_delivery_state()
         if state.pop(session_id, None) is not None:
             _save_delivery_state(state)
+
+
+def _told_lately(record: dict[str, Any], now_ts: float) -> bool:
+    return any(now_ts - told.get("ts", 0) <= SESSION_MAX_AGE_SECONDS for told in record.values())
+
+
+def _set_ended_aside(sessions: dict[str, dict[str, Any]]) -> None:
+    """Move the records of closed and dead sessions to the file no tool call reads and drop those the registry forgot.
+
+    A session absent from the registry may still run, so its record goes only after a day without a delivery."""
+    with _file_lock(_delivery_state_path()):
+        told, ended, now_ts = _load_delivery_state(), _load_delivery_state(_ended_state_path()), time.time()
+        kept: dict[str, Any] = {}
+        aside: dict[str, Any] = {}
+        for sid, record in {**ended, **told}.items():
+            info = sessions.get(sid)
+            if info is None and not _told_lately(record, now_ts):
+                continue
+            over = info is not None and info.get("status") in ("closed", "dead")
+            (aside if over or sid not in told else kept)[sid] = record
+        if aside != ended:
+            _save_delivery_state(aside, _ended_state_path())
+        if kept != told:
+            _save_delivery_state(kept)
+
+
+def _bring_back(session_id: str) -> None:
+    """Give a session that registers again the record it had when it ended."""
+    with _file_lock(_delivery_state_path()):
+        ended = _load_delivery_state(_ended_state_path())
+        record = ended.pop(session_id, None)
+        if record is None:
+            return
+        told = _load_delivery_state()
+        _save_delivery_state({**told, session_id: {**record, **told.get(session_id, {})}})
+        _save_delivery_state(ended, _ended_state_path())
 
 
 _DEFAULT_TTL = {"nuclear": 1800, "critical": 1800, "alert": 3600, "warning": 3600, "info": 14400, "resolved": 1800}
@@ -862,6 +902,7 @@ def register_session(
             "process_namespace": _local_namespace(),
         }
         _save_sessions(sessions)
+        _bring_back(session_id)
 
 
 def deregister_session(session_id: str) -> None:
@@ -980,9 +1021,11 @@ def _silent(info: dict, now_dt: datetime) -> bool:
 
 
 def heartbeat_sessions() -> dict:
-    """Daemon tick: update last_seen for live PIDs, flip dead ones, prune 24h-old."""
+    """Update last_seen for live PIDs, flip dead ones, prune 24h-old, then set aside what the ended ones were told."""
     with _file_lock(_sessions_path()):
-        return _heartbeat_locked()
+        summary = _heartbeat_locked()
+        _set_ended_aside(_load_sessions())
+    return summary
 
 
 def _pid_alive(pid: object) -> bool:
@@ -1014,6 +1057,15 @@ def _probe(info: dict, now_iso: str) -> str:
     return info["status"]
 
 
+def _runs_here(info: dict[str, Any], namespace: str) -> bool:
+    return (
+        info.get("status", "alive") in ("alive", "handed_off", "suspect")
+        and info.get("pid") not in (None, 0, INIT_PID)
+        and not foreign_session(info, namespace)
+        and _pid_alive(info["pid"])
+    )
+
+
 def _heartbeat_locked() -> dict:
     sessions = _load_sessions()
     now_dt = datetime.now(timezone.utc)
@@ -1028,7 +1080,7 @@ def _heartbeat_locked() -> dict:
         if ts_str:
             try:
                 ts = _parse_iso(ts_str)
-                if (now_dt - ts).total_seconds() > SESSION_MAX_AGE_SECONDS:
+                if (now_dt - ts).total_seconds() > SESSION_MAX_AGE_SECONDS and not _runs_here(info, here):
                     prune.append(sid)
                     continue
             except ValueError:
