@@ -11,7 +11,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -82,7 +82,7 @@ def by_browser(environ: Mapping[str, str], target: Path, account: str) -> str:
 
 
 @contextmanager
-def _alone() -> Iterator[None]:
+def _alone() -> Generator[None]:
     with (Path(login.hooks_config.AGENTIHOOKS_HOME) / LOCK).open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -92,7 +92,7 @@ def _alone() -> Iterator[None]:
 
 
 @contextmanager
-def _private(number: int) -> Iterator[Path]:
+def _private(number: int) -> Generator[Path]:
     """A new folder for one sign in beside slot ``number``, without what a killed try left there."""
     folder = login.root(number) / FOLDER
     if folder.exists():
