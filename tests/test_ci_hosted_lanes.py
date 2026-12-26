@@ -41,7 +41,6 @@ LANE_USERS = {
     "chaos.yml",
     "queue-retry.yml:retry",
     "protected-execution-proof.yml",
-    "test.yml",
     "test-leaks.yml",
     "swarm-node-image.yml",
     "hive-worker.yml",
@@ -75,6 +74,7 @@ EXCLUDED = {
     "proofs.yml": "each proof dispatch runs in its own focused proof group and never waits behind a Tests dispatch",
     "publish-pypi.yml": "operator release path from main",
     "swarm-image.yml": "a manual dispatch runs no job; its jobs are gated to a dev push or a published release",
+    "test.yml": "a branch dispatch waits in three lanes of its own, so no short job waits behind a full Tests run",
 }
 if (_WORKFLOWS / "access-audit.yml").exists():
     EXCLUDED["access-audit.yml"] = "dev push, weekly and manual, one short read only job, no pull request trigger"
@@ -243,9 +243,9 @@ def test_a_run_on_a_lane_queues_and_is_never_cancelled() -> None:
                 seen.add(where)
                 assert resolved["queue"] == "max", (where, github)
                 assert not resolved["cancel-in-progress"], (where, github)
-            elif (where, str(block.get("group"))) in SERIAL or (where, resolved["group"]) == (
-                "proofs.yml",
-                f"focused-proof-{github['run_id']}",
+            elif (where, str(block.get("group"))) in SERIAL or (where, resolved["group"]) in (
+                ("proofs.yml", f"focused-proof-{github['run_id']}"),
+                *(("test.yml", f"tests-dispatch-lane-{lane}") for lane in "abc"),
             ):
                 assert resolved["queue"] == "max" and not resolved["cancel-in-progress"], (where, github)
             else:
@@ -333,10 +333,42 @@ def test_a_reusable_recovery_keeps_its_ordinary_callers_required_contexts(monkey
     assert list(_contexts("recovery.yml:retry", required_only=True)) == required
 
 
-def test_the_run_id_last_digit_spreads_runs_over_three_lanes() -> None:
-    block = _block("test.yml")
+@pytest.mark.parametrize(("where", "prefix"), [("lost-runner.yml", "hosted-lane"), ("test.yml", "tests-dispatch-lane")])
+def test_the_run_id_last_digit_spreads_runs_over_three_lanes(where: str, prefix: str) -> None:
+    block = _block(where)
     lanes = [_resolve(block, event_name="workflow_dispatch", run_id=run_id)["group"] for run_id in range(1000, 1010)]
-    assert lanes == ["hosted-lane-a"] * 3 + ["hosted-lane-b"] * 3 + ["hosted-lane-c"] * 4
+    assert lanes == [f"{prefix}-a"] * 3 + [f"{prefix}-b"] * 3 + [f"{prefix}-c"] * 4
+
+
+@pytest.mark.feature("hosted-lane-users-pinned")
+def test_a_tests_run_started_by_hand_on_a_branch_shares_no_group_with_another_workflow() -> None:
+    def started(ref: str) -> set[str]:
+        block = _block("test.yml")
+        return {
+            _resolve(
+                block,
+                {"head": "a" * 40},
+                event_name="workflow_dispatch",
+                ref=ref,
+                actor="tcc-main-ci[bot]",
+                triggering_actor="tcc-main-ci[bot]",
+                run_attempt=2,
+                run_id=run_id,
+                event={},
+            )["group"]
+            for run_id in range(1000, 1010)
+        }
+
+    others = {
+        _resolve(block, **github)["group"]
+        for where, block in _blocks()
+        if where.split(":")[0] != "test.yml"
+        for github in _contexts(where)
+    }
+    assert {"hosted-lane-a", "hosted-lane-b", "hosted-lane-c"} <= others
+    assert started("refs/heads/task") == {f"tests-dispatch-lane-{lane}" for lane in "abc"}
+    assert not started("refs/heads/task") & others
+    assert started("refs/heads/dev") == {"promotion-dev"}
 
 
 @pytest.mark.feature("focused-proofs-never-wait-on-a-lane")
@@ -376,14 +408,14 @@ def test_a_pull_request_mutation_job_never_holds_a_lane_that_proofs_or_dispatche
     shared = {
         _resolve(block, **github)["group"]
         for where, block in _blocks()
-        if where in LANE_USERS
+        if where in LANE_USERS | {"test.yml"}
         for github in _contexts(where)
     }
     assert {"hosted-lane-a", "hosted-lane-b", "hosted-lane-c"} <= shared
     assert not mutation & shared
 
 
-@pytest.mark.parametrize(("caller", "held"), [("Tests", "hosted-lane-a"), ("Proofs", "focused-proof-1000")])
+@pytest.mark.parametrize(("caller", "held"), [("Tests", "tests-dispatch-lane-a"), ("Proofs", "focused-proof-1000")])
 def test_a_called_workflow_never_waits_on_its_callers_group(caller: str, held: str) -> None:
     github = {
         "event_name": "workflow_dispatch",
