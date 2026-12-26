@@ -20,7 +20,6 @@ WORK_SECONDS = {
     "tick-pattern-tree": 18,
     "kind-due": 23,
     "coverage-baseline": 46,
-    "mutation-replan": 68,
     "flake-budget": 23,
     "brain-smoke / smoke": 165,
 }

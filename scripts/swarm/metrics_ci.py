@@ -107,7 +107,7 @@ def rows(slug: str, item: dict, jobs: list[dict[str, Any]], logs: dict) -> dict:
             "attempt": attempt,
             "stage": stage,
             "seconds": spent,
-            "budget": ci_budget.budget(stage, jobs) or 0,
+            "budget": ci_budget.budget(stage) or 0,
             "pickup_s": pickups.get(stage, 0.0),
             "runner": runners.get(stage, ""),
         }

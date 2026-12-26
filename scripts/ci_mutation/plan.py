@@ -55,7 +55,8 @@ RECORD_RETRY_SECONDS = 10
 STATEMENT_BODIES = ("body", "orelse", "finalbody", "handlers", "cases")
 TEST_WORKFLOW = ".github/workflows/test.yml"
 COLLECTING_JOBS = {
-    TEST_WORKFLOW: ("unit", "unit-selected", "mutation-stats"),
+    TEST_WORKFLOW: ("unit", "unit-selected"),
+    ".github/workflows/proofs.yml": ("gate-mutation-stats",),
 }
 SCHEDULING_KEYS = {"needs", "if", "timeout-minutes", "outputs"}
 RECORD_ERRORS = (subprocess.SubprocessError, OSError, ValueError, KeyError, zipfile.BadZipFile)

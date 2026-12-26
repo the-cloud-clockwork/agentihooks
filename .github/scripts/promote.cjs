@@ -3,8 +3,8 @@ const { runJobs } = require('./executor_jobs.cjs');
 const GATE_EVENT = 'workflow_dispatch';
 const GRADE = 'Gate — Required';
 const READY = 'Promotion ready';
-const EXEMPT = ['mutation', 'mutation-shard', 'mutation-stats', 'mutation-plan', 'mutation-refine', 'mutation-probe',
-  'mutation-replan', 'mutation-stats-seed', 'mutation-start', 'test-summary'];
+const EXEMPT = ['mutation-start', 'test-summary'];
+const UNGRADED = 'Mutation is not graded here, only in a run of its own.';
 const STATUS_LENGTH = 140;
 const settled = job => EXEMPT.includes(job.name.split(' (')[0]) ||
   (job.status === 'completed' && ['success', 'skipped'].includes(job.conclusion));
@@ -13,15 +13,13 @@ function besideRelease(jobs) {
   const named = held => EXEMPT.filter(name => jobs.some(job => job.name.split(' (')[0] === name && held(job)));
   const red = named(job => job.status === 'completed' && !['success', 'skipped'].includes(job.conclusion));
   const open = named(job => job.status !== 'completed');
-  const graded = named(job => job.conclusion !== 'skipped').some(name => name.startsWith('mutation') && name !== 'mutation-start');
   const said = [...(red.length ? [`Red beside it: ${red.join(', ')}.`] : []), ...(open.length ? [`Not finished: ${open.join(', ')}.`] : []),
-    ...(graded ? [] : ['Mutation is not graded here, only in a run of its own.'])];
+    UNGRADED];
   const text = [`${GRADE} passed.`, ...said].join(' ');
   return {
-    description: !said.length ? 'The integration grade passed for the verified snapshot tree.' :
-      text.length > STATUS_LENGTH ? `${text.slice(0, STATUS_LENGTH - 1)}…` : text,
+    description: text.length > STATUS_LENGTH ? `${text.slice(0, STATUS_LENGTH - 1)}…` : text,
     rows: [['Red beside the release', red.join(', ') || 'none'], ['Not finished beside the release', open.join(', ') || 'none'],
-      ['Mutation in this gate', graded ? 'see its jobs' : 'not graded, only in a run of its own']],
+      ['Mutation in this gate', 'not graded, only in a run of its own']],
   };
 }
 
