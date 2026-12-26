@@ -56,17 +56,17 @@ class KeptInputs(StatsInputs):
         return digest([sys.version, code, sorted(self.modules.items()), content])
 
     def _take(self, file: Path) -> bool:
-        """Read the walk file holds into this object; False without one."""
+        """Read the walk file holds into this object; False without one or when it is broken."""
         try:
             kept = json.loads(file.read_text())
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):
             return False
         paths: list[str] = kept["paths"]
         sets: list[set[str]] = [{paths[index] for index in indexes} for indexes in kept["sets"]]
         every = set(self.modules.values())
         whole: dict[int, set[str]] = {}
         closure: dict[str, str] = {}
-        for path, (fingerprint, reached, dynamic, found) in zip(paths, kept["files"], strict=False):
+        for path, (fingerprint, reached, dynamic, found) in kept["files"].items():
             if dynamic and reached not in whole:
                 whole[reached] = sets[reached] | every
             unresolved: list[ast.AST] = [ast.Pass()] if dynamic else []
@@ -81,14 +81,14 @@ class KeptInputs(StatsInputs):
         """Write the walk whole, since other units of the pod read the folder, and drop all but the newest KEPT."""
         every = set(self.modules.values())
         numbers: dict[frozenset[str], int] = {}
-        rows: list[tuple[str, int, bool, int | None]] = []
-        for path, fingerprint in closure.items():
+        rows: dict[str, tuple[str, int, bool, int | None]] = {}
+        for path, fingerprint in sorted(closure.items()):
             _, reached, unresolved = self.records[False][path]
             own = frozenset(reached - every if unresolved else reached)
             found = self.discovered.get(path)
             place = None if found is None else numbers.setdefault(frozenset(found), len(numbers))
-            rows.append((fingerprint, numbers.setdefault(own, len(numbers)), bool(unresolved), place))
-        paths = list(dict.fromkeys([*closure, *sorted(set[str]().union(*numbers))]))
+            rows[path] = (fingerprint, numbers.setdefault(own, len(numbers)), bool(unresolved), place)
+        paths = sorted(set[str]().union(*numbers))
         index = {path: number for number, path in enumerate(paths)}
         sets = [sorted(index[path] for path in members) for members in numbers]
         staging = file.with_name(f"{file.name}.{uuid.uuid4().hex}")

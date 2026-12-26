@@ -5,9 +5,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts.ci_lab.module_walk import SUFFIX, KeptInputs
 
 from scripts.ci_lab import module_walk, run_mutation
+from scripts.ci_lab.module_walk import SUFFIX, KeptInputs
 from scripts.ci_mutation import stats_cache
 from scripts.ci_mutation.stats_cache import Batches, collect_cached_stats
 
@@ -106,14 +106,18 @@ def test_a_kept_walk_stores_the_same_record_bytes_and_walks_no_module_again(
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")
-def test_a_kept_walk_answers_the_changed_files_and_the_discovery_as_its_own_walk(tree: Path, tmp_path: Path) -> None:
+def test_a_kept_walk_answers_the_changed_files_and_the_discovery_as_its_own_walk(
+    tree: Path, tmp_path: Path, parsed: list[str]
+) -> None:
     changes = {"scripts/loader.py": {"lines": [1]}, "data/unread.txt": {"lines": [1]}}
     plain, first, second = tmp_path / "plain", tmp_path / "first", tmp_path / "second"
     keeping = partial(KeptInputs, folder=tmp_path)
     collect_cached_stats(tree, plain, changes, TESTS, [], traced)
+    parsed.clear()
     for folder in (first, second):
         collect_cached_stats(tree, folder, changes, TESTS, [], traced, Batches(graph=keeping))
         assert records(folder) == records(plain)
+        assert walked(parsed) is (folder == first)
     assert len(list(tmp_path.glob(f"*{SUFFIX}"))) == 1
 
 
@@ -135,7 +139,7 @@ def _python(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _code(tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module_walk, "WALKERS", module_walk.WALKERS[:1])
+    module_walk.WALKERS[0].write_text("another = 1\n")
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")
@@ -147,6 +151,9 @@ def test_a_walk_kept_for_another_content_list_code_or_python_is_never_used(
     parsed: list[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    code = tmp_path / "walker.py"
+    code.write_text("another = 0\n")
+    monkeypatch.setattr(module_walk, "WALKERS", (code, *module_walk.WALKERS))
     run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
     change(tree, monkeypatch)
     parsed.clear()
@@ -169,6 +176,18 @@ def test_a_walk_over_a_file_that_changes_meanwhile_is_not_kept(
     monkeypatch.setattr(KeptInputs, "_content", changing)
     run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
     assert not list((tmp_path / "cache").glob(f"*{SUFFIX}"))
+
+
+@pytest.mark.feature("lab-stats-kept-module-walk")
+def test_a_broken_walk_is_walked_and_kept_again(tree: Path, tmp_path: Path, parsed: list[str]) -> None:
+    run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
+    (file,) = (tmp_path / "cache").glob(f"*{SUFFIX}")
+    whole = file.read_bytes()
+    file.write_bytes(whole[:40])
+    parsed.clear()
+    run_mutation.kept(tree, tmp_path / "cache", TESTS, [])
+    assert walked(parsed)
+    assert file.read_bytes() == whole
 
 
 @pytest.mark.feature("lab-stats-kept-module-walk")

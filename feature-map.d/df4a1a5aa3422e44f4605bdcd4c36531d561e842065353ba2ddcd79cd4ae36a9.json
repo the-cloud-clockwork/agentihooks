@@ -9,6 +9,7 @@
     "tests/ci_lab/test_module_walk.py::test_a_kept_walk_answers_the_changed_files_and_the_discovery_as_its_own_walk",
     "tests/ci_lab/test_module_walk.py::test_a_walk_kept_for_another_content_list_code_or_python_is_never_used",
     "tests/ci_lab/test_module_walk.py::test_a_walk_over_a_file_that_changes_meanwhile_is_not_kept",
+    "tests/ci_lab/test_module_walk.py::test_a_broken_walk_is_walked_and_kept_again",
     "tests/ci_lab/test_module_walk.py::test_a_pod_keeps_its_newest_walks_alone"
   ]
 }
