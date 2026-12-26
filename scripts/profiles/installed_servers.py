@@ -65,7 +65,8 @@ def _settle(servers: Servers, entry: dict[str, Any], served: bool, target: str) 
 
 
 def _claude(home: Path) -> None:
-    """Claude's list holds no tool filter, so a direct brain that carries one stays."""
+    """Claude's list holds no tool filter, so a direct brain that carries one stays. Running sessions write the file
+    too, so it is read again after the shared server was asked."""
     _i = _installer()
     if not _i._CLAUDE_JSON.exists():
         return
@@ -77,7 +78,6 @@ def _claude(home: Path) -> None:
     if direct and any(direct.get(key) for key in brain_server.FILTERS):
         direct = None
     entry, served = _shared("claude", home, direct)
-    # Running sessions write this file too, so it is read again after the shared server was asked.
     doc = _i.load_json(_i._CLAUDE_JSON)
     plain = {key: value for key, value in entry.items() if key not in connectors.CODEX_ONLY}
     _settle(doc["mcpServers"], plain, served, "Claude")

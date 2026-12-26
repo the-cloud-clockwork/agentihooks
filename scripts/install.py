@@ -2817,7 +2817,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
             sys.exit(1)
     settings_profile = (settings_profile_name, settings_profile_dir) if settings_profile_dir else None
     from scripts.native_settings import native_settings
-    from scripts.profiles import installed_servers
 
     rendered = native_settings(install_target, profile_dirs, settings_profile)
     last_profile = profile_chain[-1]
@@ -2914,7 +2913,6 @@ def _install_global_inner(args: argparse.Namespace) -> None:
 
     _install_systemd_user_unit(_mcp_transport)
     _ensure_mcp_daemon(_mcp_transport)
-    installed_servers.finish(install_target)
 
     # --- 11. Seed ~/.agentihooks/.env from .env.example (first run only) ---
     print()
@@ -3197,11 +3195,9 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
                 continue
             config = sanitize_env_and_headers(name, config, str(_CLAUDE_JSON))
         if name in existing_servers:
-            # An identical config is ours by construction — it is what this
-            # profile chain writes. Treating it as the operator's is how a
-            # machine that predates the ledger marks every server foreign,
-            # leaving the ledger permanently empty and prune with nothing to
-            # sweep.
+            # An identical config is ours by construction — it is what this profile chain writes. Treating it as
+            # the operator's is how a machine that predates the ledger marks every server foreign, leaving the
+            # ledger permanently empty and prune with nothing to sweep.
             if (
                 name not in ours
                 and as_registered(existing_servers[name]) != config

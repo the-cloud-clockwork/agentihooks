@@ -1009,6 +1009,9 @@ class CodexAdapter:
         Prune only when this run wrote MCP servers and the full intended chain resolved — a transiently missing profile
         would otherwise shrink the written set and delete that profile's servers.
         """
+        from scripts.profiles import installed_servers
+
+        installed_servers.finish(self.name)
         say: Callable[[str], None] = getattr(_install_module(), "_cprint")
         missing = [p.strip() for p in persisted_profile.split(",") if p.strip() and p.strip() not in profile_chain]
         if missing or not self._written_mcp:
