@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -91,6 +92,31 @@ class InboxSlot:
 
 
 @dataclass(frozen=True)
+class QuickSlot:
+    """A quick swarm seat, which reads its room and no inbox; ``socket`` is the herdr server its pane is on."""
+
+    folder: str
+    seat: str
+    socket: str = ""
+
+    def record(self) -> dict[str, Any]:
+        return {"kind": "quick", **asdict(self)}
+
+    def deliver(self, event: dict[str, Any], delivery_id: str, state: "StateStore") -> None:
+        """Post the text to the seat's room once and wake its idle pane; a stopped quick swarm gets nothing."""
+        from scripts.quick import registry, room, tick
+
+        folder = Path(self.folder)
+        swarm = registry.load(folder)
+        seat = swarm.seat(self.seat) if swarm else None
+        if seat is None or not first_delivery(state, event["owner"], delivery_id):
+            return
+        room.post(folder, event["owner"], self.seat, event["payload"], int(event["fired_at"]))
+        environ = {**os.environ, "HERDR_SOCKET_PATH": self.socket} if self.socket else dict(os.environ)
+        tick.tell(folder, seat, tick.LiveHerdr(environ))
+
+
+@dataclass(frozen=True)
 class BroadcastSlot:
     channel: str | None = None
 
@@ -168,6 +194,7 @@ class WorkflowSlot:
 
 KINDS = {
     "inbox": InboxSlot,
+    "quick": QuickSlot,
     "broadcast": BroadcastSlot,
     "swarm": SwarmSlot,
     "workflow": WorkflowSlot,

@@ -1,5 +1,6 @@
 """Which quick swarm seat a session occupies: by its launch variables, else by its herdr pane."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,6 +11,7 @@ from scripts.quick.layout import MASTER
 QUICK_ENV = "AGENTIHOOKS_QUICK_SWARM"
 SEAT_ENV = "AGENTIHOOKS_QUICK_SEAT"
 DIR_ENV = "AGENTIHOOKS_QUICK_DIR"
+ADDRESS = re.compile(r"[^@]+@quick-[0-9a-f]{8}")
 
 
 @dataclass(frozen=True)
@@ -19,6 +21,11 @@ class Member:
     folder: Path
     swarm: registry.Swarm
     seat: registry.Seat
+
+    @property
+    def address(self) -> str:
+        """The seat address a schedule is aimed at: the seat name and the quick swarm id."""
+        return f"{self.seat.seat}@{self.swarm.quick_id}"
 
 
 def _by_variables(environ: Mapping[str, str]) -> Member | None:
@@ -49,6 +56,17 @@ def master_folder(environ: Mapping[str, str]) -> str:
     """The quick folder of the swarm this session is the master of; empty for every other session."""
     found = find(environ)
     return str(found.folder) if found and found.seat.seat == MASTER else ""
+
+
+def addressed(address: str, environ: Mapping[str, str]) -> Member | None:
+    """The seat of a live quick swarm on this host that ``address`` names, written as ``Member.address`` writes it."""
+    name, _, quick_id = address.partition("@")
+    for folder in paths.folders(environ):
+        swarm = registry.load(folder)
+        seat = swarm.seat(name) if swarm and swarm.quick_id == quick_id else None
+        if swarm and seat:
+            return Member(folder, swarm, seat)
+    return None
 
 
 def bind(environ: Mapping[str, str], session_id: str) -> Member | None:

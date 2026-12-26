@@ -1,3 +1,4 @@
+import os
 import re
 import sys
 import time
@@ -16,6 +17,7 @@ from scripts.scheduler.slots import (
     PLACEMENTS,
     BroadcastSlot,
     InboxSlot,
+    QuickSlot,
     Slot,
     SwarmSlot,
     WorkflowSlot,
@@ -65,7 +67,19 @@ def target_slot(target: str, name: str = "", case: str = "", placement: str = ""
 
     if is_seat(name) != (target == "seat"):
         raise CommandError(f"{name} is not a {target} address")
-    return InboxSlot(name)
+    return _quick_slot(name) or InboxSlot(name)
+
+
+def _quick_slot(address: str) -> QuickSlot | None:
+    """The room and pane of a live quick swarm seat; None for an address of any other kind."""
+    from scripts.quick import member
+
+    if not member.ADDRESS.fullmatch(address):
+        return None
+    found = member.addressed(address, os.environ)
+    if found is None:
+        raise CommandError(f"{address} is no seat of a live quick swarm on this host")
+    return QuickSlot(str(found.folder), found.seat.seat, os.environ.get("HERDR_SOCKET_PATH", ""))
 
 
 def _placement(placement: str, needs: str) -> tuple[str, tuple[str, ...]]:

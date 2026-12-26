@@ -92,6 +92,11 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A quick seat runs without the inbox channel, which needs Redis; seats write to each other through the room.
 - `agentihooks quick send` tells the receiving seat at once when its pane sits idle with nothing typed; a busy
   seat sees the waiting count in its `QUICK SWARM` block at its next tool call, because the block changes with it.
+- A quick seat is refused a recurring session cron, which ends with its session, and is told the command that outlives
+  it: `agentihooks cron add --expr "<cron>" --tz UTC --seat <seat>@quick-<id> "<prompt>"`. At each firing the agentihooks
+  scheduler of this host posts the text to the room and tells the seat as `agentihooks quick send` does. It needs that
+  scheduler and its store, which the rest of a quick swarm does without. An address with no live quick seat is refused.
+  After `quick stop` such a cron delivers nothing; end it with `agentihooks cron cancel <id>`.
 - The quick tick runs inside the hourly safety nudge round (`agentihooks safety-nudge round`, installed by
   `quick up`), because a quick swarm has no Redis for the agentihooks scheduler. It nudges idle engineers whose
   plan has open stages, tells an idle seat of room lines it has not been told about and relaunches a pending seat
