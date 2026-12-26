@@ -462,7 +462,7 @@ def test_stats_read_the_content_keyed_cache_and_collect_its_misses_here(monkeypa
         batches: Batches,
     ) -> list[dict[str, Any]]:
         assert (root, cache, changes, files, options) == (Path("root"), Path("cache"), {}, ["tests/test_a.py"], OPTIONS)
-        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side)
+        assert batches == Batches(run_mutation.BATCH, run_mutation.side_by_side, float("inf"))
         return [{"reused": True}, *collect(["tests/test_a.py"])]
 
     monkeypatch.setattr(run_mutation, "collect_cached_stats", cached)
@@ -559,6 +559,25 @@ def test_no_more_batches_than_lanes_run_at_once(tmp_path: Path, monkeypatch: pyt
     found = dict(run_mutation.side_by_side(trace, [[name] for name in "abcde"]))
     assert sorted(found) == [0, 1, 2, 3, 4]
     assert all(record["beside"] <= 2 and not record["waited"] for [record] in found.values())
+
+
+@pytest.mark.feature("lab-stats-batches-side-by-side")
+def test_the_lanes_go_on_while_the_records_of_a_batch_are_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(run_mutation, "LANES", 1)
+
+    def trace(chosen: list[str]) -> list[dict[str, Any]]:
+        (tmp_path / chosen[0]).touch()
+        return [{"status": 0}]
+
+    ended = run_mutation.side_by_side(trace, [["first"], ["second"]])
+    assert next(ended)[0] == 0
+    until = time.monotonic() + 20
+    while not (tmp_path / "second").exists() and time.monotonic() < until:
+        time.sleep(0.01)
+    assert (tmp_path / "second").exists()
+    assert [index for index, _ in ended] == [1]
 
 
 def test_a_stats_request_returns_its_records(monkeypatch: pytest.MonkeyPatch) -> None:

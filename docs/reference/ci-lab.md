@@ -4827,6 +4827,7 @@ curl -fsS -X PUT --upload-file log.txt "$url"
    It traces them in batches of 8 (`run_mutation.BATCH`), each in a child process of its own and at most 4 side
    by side (`run_mutation.LANES`), and itself keeps the records of a batch in `CI_LAB_MUTATION_CACHE` when that
    batch ends green. After a red batch it starts no other and keeps the green ones that still ran beside it.
+   The lanes go on while it saves, so the saves are bound by the unit's time limit alone.
 4. The worker stores the records that run made and no object held, also when the run failed or was stopped at the
    unit's time limit, so the next worker traces only the files that are left.
 

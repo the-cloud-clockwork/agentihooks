@@ -8,6 +8,7 @@
     "tests/ci_lab/test_shared_stats.py::test_batches_side_by_side_store_the_records_of_batches_in_turn",
     "tests/ci_lab/test_run_mutation.py::test_a_red_batch_lets_the_batches_beside_it_end_and_starts_no_other",
     "tests/ci_lab/test_run_mutation.py::test_no_more_batches_than_lanes_run_at_once",
+    "tests/ci_lab/test_run_mutation.py::test_the_lanes_go_on_while_the_records_of_a_batch_are_stored",
     "tests/test_ci_mutation_stats_cache.py::test_batches_that_end_in_another_order_are_stored_and_answered_in_file_order"
   ]
 }

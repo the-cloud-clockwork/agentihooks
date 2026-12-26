@@ -358,7 +358,10 @@ class Stoppable(Direct):
                 [sys.executable, *argv[1:]], cwd=self.cwd, stdout=output, stderr=output, start_new_session=True
             )
         until = time.monotonic() + 100
-        while runner.poll() is None and not hanging.exists() and time.monotonic() < until:
+        kept = self.root.parent / "cache"
+        while runner.poll() is None and time.monotonic() < until:
+            if hanging.exists() and len(list(kept.glob("*.index"))) >= MANY // 2:
+                break
             time.sleep(0.05)
         code = runner.poll()
         if code is None:

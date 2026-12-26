@@ -1262,6 +1262,11 @@ def test_each_batch_is_stored_before_the_next_one_is_collected(
     assert not list((tmp_path / "late").glob("*.index"))
     assert (out.count("save stopped at"), out.count("phase: test run"), out.count("phase: cache save")) == (1, 1, 1)
 
+    unbound = stats_cache.Batches(2, seconds=float("inf"))
+    stats_cache.collect_cached_stats(root, tmp_path / "unbound", {}, files, [], collect, unbound)
+    assert "save stopped at" not in capsys.readouterr().out
+    assert len(list((tmp_path / "unbound").glob("*.index"))) == len(files)
+
 
 @pytest.mark.feature("lab-stats-batches-side-by-side")
 @pytest.mark.parametrize("red", [False, True])
