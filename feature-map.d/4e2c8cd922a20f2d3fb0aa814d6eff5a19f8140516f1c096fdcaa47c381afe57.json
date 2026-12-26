@@ -21,6 +21,7 @@
     "tests/test_master_login_browser.py::test_the_session_holds_one_browser_and_only_its_tools",
     "tests/test_master_login_browser.py::test_no_value_of_the_login_stands_in_an_argument_or_stays_on_disk",
     "tests/test_master_login_browser.py::test_a_windows_browser_gets_a_folder_it_can_write_to",
-    "tests/test_master_login_browser.py::test_the_command_prints_the_outcome_and_nothing_of_the_link"
+    "tests/test_master_login_browser.py::test_the_command_prints_the_outcome_and_nothing_of_the_link",
+    "tests/test_master_login_browser.py::test_the_registered_check_fails_once_a_part_of_the_click_is_gone"
   ]
 }
