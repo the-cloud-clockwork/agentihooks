@@ -149,6 +149,7 @@ def test_a_word_that_belongs_to_the_file_itself_or_to_another_module_is_no_use_o
         "from unittest import mock\n\nfrom scripts import limits\n\n\ndef test_direct():\n    mock.patch.multiple(limits, run=1)\n",
         "from scripts.table import limits\n\n\ndef test_direct():\n    assert limits.run\n",
         "from scripts import limits\n\n\ndef test_direct():\n    assert vars(limits)\n",
+        "import inspect\n\nfrom scripts import limits\n\n\ndef test_direct():\n    assert inspect.getmembers(limits)\n",
         "from scripts.limits import *\n\n\ndef test_direct():\n    assert run\n",
     ],
     ids=[
@@ -162,6 +163,7 @@ def test_a_word_that_belongs_to_the_file_itself_or_to_another_module_is_no_use_o
         "patched-by-keyword",
         "handed-on",
         "all-names",
+        "members",
         "star",
     ],
 )
@@ -179,7 +181,7 @@ def test_every_way_to_name_a_changed_name_of_another_file_is_a_use(text: str) ->
     ids=["asked-for-names-it-lacks", "replaced-by-another-module"],
 )
 def test_a_module_that_answers_for_another_leads_to_the_changed_name(stands_in: str) -> None:
-    text = "from scripts import front  # limits\n\n\ndef test_direct():\n    assert front.run\n"
+    text = "from scripts import front, limits\n\n\ndef test_direct():\n    assert front.run, limits\n"
     assert _uses(text, "run", front=stands_in)
 
 

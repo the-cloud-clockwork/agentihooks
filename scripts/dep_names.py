@@ -3,9 +3,9 @@
 A constant, a default or a class body is evaluated once per process, while its module loads, so coverage gives it to no
 test. A changed name is followed instead: to each function and module level statement that names it in its own file, or
 in a file that names its module by an import, an attribute or a text its imports allow to mean that module, and from
-such a statement to the names it binds. A statement that binds
-none, such as a call that registers something, can touch every name of its own module and of each module it names.
-Code that names a module and one of ANY_NAME can read any name of it.
+such a statement to the names it binds. A statement that binds none, such as a call that registers something, can touch
+every name of its own module and of each module it names. Code that names a module and one of ANY_NAME can read any
+name of it.
 
 A Reach holds the words by which code can name something of another file, each with the base it is looked up on: a dotted
 name, ANYWHERE when the file's imports do not tell, FIXTURE for a parameter, which only a test file can fill, or all the
@@ -116,10 +116,12 @@ def _reach(nodes: Iterable[ast.AST], imported: dict[str, str]) -> Reach:
     found: set[tuple[str, Base]] = set()
     looked: set[int] = set()
     for node in (part for start in nodes for part in ast.walk(start)):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in ANY_NAME and node.args:
-            looked.add(id(node.func))
-            found.add((node.func.id, _base(node.args[0], imported)))
-        elif id(node) not in looked:
+        if isinstance(node, ast.Call) and node.args:
+            called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if called in ANY_NAME:
+                looked.add(id(node.func))
+                found.add((called, _base(node.args[0], imported)))
+        if id(node) not in looked:
             found |= _named(node, imported)
     return frozenset(found)
 
