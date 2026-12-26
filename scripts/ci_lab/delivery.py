@@ -19,6 +19,7 @@ WORKFLOW_SUFFIXES = (".yml", ".yaml")
 LAB_OFF = "AGENTIHOOKS_LAB_OFF"
 OUTPUT = "GITHUB_OUTPUT"
 ALL_MUTANTS = "all"
+LEFT = "left_to_gate_run"
 PROG = "python -m scripts.ci_lab"
 CLASSES = ("hotfix", "pull_request", "queue", "promotion", "backfill")
 FRACTION = {"type": "number", "minimum": 0, "maximum": 1}
@@ -41,6 +42,7 @@ LAB_SCHEMA = {
         },
         "check_prefix": {"type": "string", "minLength": 1},
         "gate_required": {"type": "boolean"},
+        LEFT: {"type": "object", "additionalProperties": {"type": "string", "pattern": r"\S"}},
         "retry": {
             "type": "object",
             "additionalProperties": False,
@@ -103,7 +105,7 @@ def lab(root: Path) -> Mapping[str, Any]:
         "lab.authoritative": block["authoritative"],
         "lab.queue.authoritative": block.get("queue", {}).get("authoritative", []),
     }
-    for key, names in listed.items():
+    for key, names in {**listed, f"lab.{LEFT}": block.get(LEFT, {})}.items():
         unknown = sorted(set(names) - known)
         if unknown:
             raise DeliveryError(f"{key} names unknown gates: {', '.join(unknown)}")
@@ -134,6 +136,11 @@ def posts_gate(git: Callable[..., str], head: str, graded: str) -> bool:
     revision its branch names, and its own delivery.yaml sets lab.gate_required."""
     trees = set(git("rev-parse", f"{head}^{{tree}}", f"{graded}^{{tree}}").split())
     return len(trees) == 1 and bool(lab_block(git("show", f"{head}:{DELIVERY}")).get("gate_required"))
+
+
+def left_to_gate_run(git: Callable[..., str], head: str) -> frozenset[str]:
+    """Return the jobs the head's own delivery.yaml leaves to GitHub's whole gate run, each with its reason."""
+    return frozenset(lab_block(git("show", f"{head}:{DELIVERY}")).get(LEFT, {}))
 
 
 def _eligible(grader_root: Path, gates: Sequence[str]) -> tuple[str, ...]:

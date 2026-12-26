@@ -2856,9 +2856,19 @@ large unit, the end of the list, another image, a stale worker or the name of th
    promotion builds units for no other group, and GitHub's own run, which the promotion waits for
    too, grades the rest. It keeps `lab-shadow/required` when the list is empty, when a listed group
    has nothing to grade, when the lab cannot run a step of one, or when the graded commit removed
-   a step of one. A
+   a step of one. It also keeps that name while a job `gate-required` needs, in the `test.yml` of
+   the base or of the promoted commit, is neither in that list nor in the optional
+   `lab.left_to_gate_run` of the promoted `delivery.yaml`, a map of job id to the reason GitHub's
+   own run may hold it, and when either workflow has no such needs. The scheduler then prints
+   `the lab does not decide the release <head>: neither graded nor left to GitHub: <jobs>`. The lab
+   block refuses an empty reason and a job no workflow has. A scheduler that does not know the key
+   refuses the whole block, so the map lands only once the scheduler that reads it runs. A
    promotion pull request builds no mutation units, since the gate run on `dev` grades mutation for
-   that tree. The grade state keeps the list and the name, so a restarted scheduler names each
+   that tree. The text of every `required`, relayed ones included, names each job of the grader
+   revision's `test.yml` that the grade holds no unit of: `Not graded by the lab, though Gate —
+   Required needs them (<count>): <jobs>.` and `Not graded by the lab, other jobs (<count>): <jobs>.`,
+   and its title ends in `needed jobs not graded: <count>`. Its conclusion stays that of the graded
+   units, so a green `required` says nothing about the jobs it names. The grade state keeps the list and the name, so a restarted scheduler names each
    check run as it did before. A refused post ends nothing: the pass records
    `held <check> <status> on <head> for a later pass: <error>` and goes on grading, and the first
    pass after a one minute hold (`POST_HOLD_MS`) posts the check run again. A refusal of the App
