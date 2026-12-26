@@ -45,3 +45,25 @@ def test_the_registered_document_check_fails_once_the_asker_is_missed_or_every_t
 
     monkeypatch.setattr(dep_manifest, "invalidated", judged)
     assert not gate_missing_helper.document_noticed()
+
+
+@pytest.mark.feature("second-missing-file-reruns-its-asker")
+def test_the_registered_second_file_check_sees_the_asker_rerun_for_each_file() -> None:
+    assert fresh_proof.CHECKS["gate-notices-second-missing-file"] is gate_missing_helper.second_file_noticed
+    assert gate_missing_helper.second_file_noticed()
+
+
+@pytest.mark.feature("second-missing-file-reruns-its-asker")
+def test_the_registered_second_file_check_fails_once_a_record_keeps_only_the_first_mark(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    merge = dep_manifest.merge
+
+    def first_only(parts: list[dict[str, Any]], commit: str, environment: str) -> dict[str, Any]:
+        record = merge(parts, commit, environment)
+        for found in record["tests"].values():
+            found["reasons"] = found.get("reasons", [])[:1]
+        return record
+
+    monkeypatch.setattr(dep_manifest, "merge", first_only)
+    assert not gate_missing_helper.second_file_noticed()

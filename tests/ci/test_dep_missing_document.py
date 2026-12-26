@@ -35,3 +35,26 @@ def test_a_planted_document_reruns_the_recorded_tests_that_looked_for_it_alone(t
     askers = {"test_looks", "test_opens", "test_looks_for_the_folder", "test_child"}
     assert left_out("spare.json") == askers | {"test_other", "test_none"}
     assert left_out("notes/guide.json") == {"test_other", "test_none"}
+
+
+@pytest.mark.feature("second-missing-file-reruns-its-asker")
+@pytest.mark.parametrize("appeared", ["notes/first.json", "notes/second.json", "notes/third.json"])
+def test_any_missing_file_a_started_process_looked_for_reruns_its_test_alone(tmp_path: Path, appeared: str) -> None:
+    root = tmp_path / "repository"
+    script = (
+        "import subprocess, sys\n"
+        "def start(code):\n    subprocess.run([sys.executable, '-c', 'import os; ' + code], check=True)\n"
+        "def test_asks():\n"
+        "    start(\"[os.path.exists(f'notes/{name}.json') for name in ('second', 'first')]\")\n"
+        "    start(\"os.path.exists('notes/third.json')\")\n"
+        "def test_other():\n    start(\"os.path.exists('notes/other.json')\")\n"
+    )
+    loads(root, {"tests/test_sample.py": script})
+    part = dep_manifest.build(tmp_path / ".coverage", list((root / "inputs").glob("*.jsonl")), root, "c", "e")
+    record = dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(dep_manifest.merge([part], "c", "e")))))
+
+    def left_out(path: str) -> set[str]:
+        return {test.split("::")[1] for test in dep_manifest.plan(record, [(path, None, None)], "41")["tests"]}
+
+    assert left_out("spare.json") == {"test_asks", "test_other"}
+    assert left_out(appeared) == {"test_other"}
