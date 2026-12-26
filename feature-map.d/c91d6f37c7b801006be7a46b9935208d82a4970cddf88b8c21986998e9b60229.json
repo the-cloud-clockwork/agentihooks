@@ -5,7 +5,6 @@
   "behaviour": "The report of a failed stats or mutant unit of the CI lab carries a reason: the exit code of its run, the time limit that stopped it or the mutants not killed, then the last lines of the run's output, with every value of the run's environment masked. A passed unit's report carries none and stays as it was.",
   "seam": "scripts.ci_lab.executors.mutation, observed on the report.json it writes",
   "tests": [
-    "tests/ci_lab/test_mutation_reason.py::test_a",
     "tests/ci_lab/test_mutation_reason.py::test_a_unit_that_fails_in_its_start_names_its_exit_code_and_error",
     "tests/ci_lab/test_mutation_reason.py::test_a_unit_whose_tests_fail_names_the_failed_test_and_its_error",
     "tests/ci_lab/test_mutation_reason.py::test_the_reason_holds_no_value_of_the_run_s_environment",
