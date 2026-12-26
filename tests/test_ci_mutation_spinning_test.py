@@ -15,7 +15,6 @@ pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 KILLER, OTHER = "tests/test_sample.py::killer", "tests/test_sample.py::other"
 PASSED, FAILED, REACHED, ENDED = 0, 1, 24, -24
-# One mutant graded in real child processes, as the engine forks, limits and waits for them.
 GRADE = """
 import json, math, os, resource, subprocess, sys, time
 from pathlib import Path
