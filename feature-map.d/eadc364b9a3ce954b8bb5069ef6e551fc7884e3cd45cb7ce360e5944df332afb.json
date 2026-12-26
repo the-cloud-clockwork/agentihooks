@@ -1,0 +1,15 @@
+{
+  "id": "swarm-lane-row-pick",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-page-row",
+  "behaviour": "Each task row of the ledger page carries a pick with lane 1, 2 and 3 beside the rank pick. It shows the lane of the task, else that of its phase, else 1, and follows a live change of either. A change sends swarm_lane_set for the task. The pick is off while a write of the task is sending and on a done task, and a refusal puts the stored lane back. No other part of the page shows a swarm lane.",
+  "seam": "scripts/swarm_ledger/static/js/render.js lanePick in taskRow, scripts/swarm_ledger/static/js/state.js swarmLane and pendingKey",
+  "tests": [
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_each_task_row_shows_its_own_lane_else_its_phases_else_1",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_no_other_part_of_the_page_shows_a_lane",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_changed_pick_sends_the_lane_of_the_task",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_pick_waits_for_the_server_and_a_refusal_puts_the_stored_value_back",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_phase_that_moves_redraws_only_the_tasks_that_take_its_lane",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_lane_set_is_pending_until_the_server_answers_and_no_lane_is_made_up"
+  ]
+}
