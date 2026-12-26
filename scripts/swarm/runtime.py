@@ -997,7 +997,8 @@ class HerdrRuntime:
             if route_kind == "interactive"
             else (["--route", saved["account"]] if not repick and _slot_room(task, agent, saved.get("account")) else [])
         )
-        rc = remote_control.decision(lane, agent, route_kind, config.slug, login) if front else {}
+        seat = task.get("seat", "")
+        rc = remote_control.decision(lane, agent, route_kind, config.slug, login, seat)
         account = None
         if repick:
             account, routed = self._route_account(agent, saved, task["id"], lane, admitted)
@@ -1037,7 +1038,7 @@ class HerdrRuntime:
             choice=agent_choice.choice_kind(reason),
             overlays=list(decision.overlays),
             route_kind=placed_kind,
-            remote_control=remote_control.decision(lane, agent, placed_kind, config.slug, login) if front else {},
+            remote_control=remote_control.decision(lane, agent, placed_kind, config.slug, login, seat),
             desired_route_kind=None
             if lane != MASTER
             else "interactive"
@@ -1099,7 +1100,7 @@ class HerdrRuntime:
             effort_range.bounds(config, agent.lane, front),
             preserve=preserves_effort(bool(agent.effort), agent.lane),
         )
-        rc = remote_control.decision(agent.lane, agent.harness, kind, config.slug, login) if front else {}
+        rc = remote_control.decision(agent.lane, agent.harness, kind, config.slug, login, agent.seat)
         argv += ["--resume", agent.conversation_id, "--", *route, *remote_control.arguments(rc), *model]
         placed = timing.call(self._launch, config, agent.lane, agent.task, agent.name, argv)
         if not self._holds(placed.pane_id, agent.conversation_id):

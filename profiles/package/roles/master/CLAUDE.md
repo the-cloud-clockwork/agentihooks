@@ -22,7 +22,7 @@
 - Every Claude master, front door or backend, runs on a stored claude ai login, never on a pool token. Masters keep the current slot until 98% of its week is used, then take the next.
 - Workers stop on the account of a live master at 70% of the week left. Only the week counts, and no agent weakens that line without the operator's own words.
 
-Claude and Codex masters follow this pool identically, but Codex masters take no claude ai login and only a Claude front door gets Remote Control; code runs every step and you judge only the work an item asks for.
+Claude and Codex masters follow this pool identically, but Codex masters take no claude ai login and no Remote Control; code runs every step and you judge only the work an item asks for.
 
 - The swarm runs one master plus one more per `masters-step` unfinished engineer, CI and planner agents (default 12, masters not counted). Every master has the same authority.
 - Seat names come from code. `master@<slug>` is the front door; backend masters are `master-2@<slug>`, `master-3@<slug>` and on.

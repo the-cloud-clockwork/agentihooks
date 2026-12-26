@@ -67,8 +67,12 @@ to its rendered master profile, as a standalone session on a stored login
 does. What an older version copied into the login folder is set aside beside
 it as `copy-<time>`, never deleted, and not while another holder may still be
 running inside it. A master launched from an order on an explicit subscription
-or API route takes the login too. The front door alone registers Remote Control,
-as `master 1 · <slug>`, the Doctor's included. `CLAUDE_CONFIG_DIR` points at the
+or API route takes the login too. Every Claude master registers Remote Control at
+its launch and its resume, titled with its own seat number: the front door as
+`master 1 · <slug>`, the Doctor's included, the next as `master 2 · <slug>` and so
+on, so a phone reaches each of them. A running master gets it at its next normal
+recycle. The swarm gives none to a slave, a worker, a Codex master or a master on
+a token or the API. `CLAUDE_CONFIG_DIR` points at the
 session's own folder and `CLAUDE_SECURESTORAGE_CONFIG_DIR` at the login folder,
 the session gets
 `--settings {"forceLoginMethod":"claudeai"}`, and its environment drops routed

@@ -1813,8 +1813,8 @@ current slot, so such a start takes no session reservation. They keep the slot u
 take the next numbered one with room. While a master runs on the account, workers stop on it at 70% of the week left;
 see [the worker line](load-balancing.md#the-worker-line).
 
-The seat still decides two things. The front door, `master@<id>` or a master with no seat, gets Remote Control, and it
-alone may start on a hive with no login stored, to sign one in. Every other master seat is a backend seat, whatever its
+Each of them gets Remote Control, titled with its seat number. The seat still decides one thing: the front door,
+`master@<id>` or a master with no seat, alone may start on a hive with no login stored, to sign one in. Every other master seat is a backend seat, whatever its
 hive or route.
 
 For example, the workstation `desk` is a UI hive with two stored logins and one worker token, `AH_CC_TOKEN_ops`. An
