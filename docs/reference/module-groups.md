@@ -373,7 +373,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/events`: `record_names`
 - `scripts/hub`: `record_sweep`
-- `scripts/inbox`: `hook_records`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
+- `scripts/inbox`: `hook_records`, `old_volume`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
 
 ### Events bus
 

@@ -7,6 +7,7 @@
 {{- $jump := .Values.controller.jump | default dict }}
 {{- $schedulerState := .Values.controller.schedulerState }}
 {{- $replicas := int .Values.controller.replicas }}
+{{- $oldVolume := include "swarm.oldVolumeClaim" . }}
 {{- if lt $replicas 1 }}
 {{- fail "controller.replicas must be at least 1" }}
 {{- end }}
@@ -211,6 +212,7 @@ spec:
             - -c
             - |
               import os, ssl, time, urllib.request
+              from scripts.inbox.old_volume import OldKeys
               from scripts.swarm.store import connect
               for _ in range(120):
                   try:
@@ -219,15 +221,27 @@ spec:
                       urllib.request.urlopen(os.environ["LEDGER_URL"] + "/healthz", timeout=2, context=context).read()
                       break
                   except Exception as exc:
+                      if isinstance(exc.__cause__, OldKeys):
+                          raise SystemExit(str(exc.__cause__)) from None
                       print(f"waiting for the swarm's store and the ledger: {exc}", flush=True)
                       time.sleep(2)
               else:
                   raise SystemExit("the swarm's store or the ledger never came up")
           env:
-            {{- include "swarm.env" (dict "root" .) | nindent 12 }}
+            {{- include "swarm.env" (dict "root" . "opens" true) | nindent 12 }}
+            {{- with $oldVolume }}
+            - name: AGENTIHOOKS_SWARM_OLD_VOLUME
+              value: {{ printf "%s/%s" $.Release.Namespace . | quote }}
+            {{- end }}
           {{- include "swarm.envFrom" . | nindent 10 }}
           resources:
             {{- toYaml .Values.probe.resources | nindent 12 }}
+          {{- if $oldVolume }}
+          volumeMounts:
+            - name: old-volume-token
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+          {{- end }}
         {{- if $jump.enabled }}
         - name: jump-prepare
           image: {{ include "swarm.image" . }}
@@ -457,6 +471,20 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: {{ .Values.controller.cache.sizeLimit | quote }}
+        {{- if $oldVolume }}
+        - name: old-volume-token
+          projected:
+            defaultMode: 0440
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+        {{- end }}
         {{- if $jump.enabled }}
         - name: jump
           emptyDir:

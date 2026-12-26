@@ -11,6 +11,7 @@ NEWEST = ">0.1.0-dev.0 <0.1.0"
 NAMED = "redis.url=redis://keys.example:6379/0"
 REFUSAL = ("redis.url names a Redis", "release 2.17.1581")
 STORE = "AGENTIHOOKS_SWARM_STORE"
+CLAIM = "data-swarm-agentihooks-swarm-redis-0"
 WITHIN_S = 15
 
 
@@ -38,11 +39,11 @@ def published() -> Generator[str]:
 
 
 def refused() -> bool:
-    """Whether a plain install of the published chart renders with no Redis and one that names a Redis is refused with
-    the release that moves its keys."""
+    """Whether a plain install of the published chart renders with no Redis but the claim of an old one it looks for,
+    and one that names a Redis is refused with the release that moves its keys."""
     with published() as chart:
         plain = helm("template", "swarm", chart)
         named = helm("template", "swarm", chart, "--set", NAMED)
-    if plain.returncode or STORE not in plain.stdout or "redis" in plain.stdout.lower():
+    if plain.returncode or STORE not in plain.stdout or "redis" in plain.stdout.replace(CLAIM, "").lower():
         return False
     return named.returncode != 0 and all(text in named.stderr for text in REFUSAL)

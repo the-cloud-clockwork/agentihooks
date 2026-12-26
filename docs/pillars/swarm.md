@@ -9282,8 +9282,9 @@ The swarm's keys live in one store, NATS records or a Redis, and the swarm refus
 `AGENTIHOOKS_SWARM_STORE` decides which: `records` is NATS. Without it a process keeps the Redis it names in
 `AGENTIHOOKS_SWARM_REDIS_URL`, `AGENTIHOOKS_HIVE_REDIS_URL` or `REDIS_URL`, and one that names none uses NATS records,
 which need `AGENTIHOOKS_BUS=nats` and `AGENTIHOOKS_BUS_URL`. Once a store has a gate record, a process on records
-follows it to wherever the keys are. `AGENTIHOOKS_SWARM_STORE_CREATE=1`, which the chart and the Compose stack set, lets a process that
-names no Redis create the store of a fresh NATS. The chart gives the store settings of `controller.env` and `controller.secretEnv`
+follows it to wherever the keys are. `AGENTIHOOKS_SWARM_STORE_CREATE=1`, which the Compose stack sets and the chart sets
+on the controller's first start step alone, lets a process that names no Redis create the store of a fresh NATS. In the chart that
+step first looks for the volume claim of an older chart's own Redis, named in `AGENTIHOOKS_SWARM_OLD_VOLUME`, and stops when it is there. The chart gives the store settings of `controller.env` and `controller.secretEnv`
 to every part that opens the store: controller, hub, ledger, API and join service. Task content (title, lane, state, links) lives in the ledger, not in
 this store.
 

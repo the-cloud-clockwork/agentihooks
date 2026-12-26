@@ -149,6 +149,7 @@ def test_a_process_with_no_way_to_the_api_opens_nothing(server: str, monkeypatch
 @pytest.mark.feature("stack-starts-on-records")
 def test_a_fresh_install_opens_its_store(server: str, cluster: Cluster) -> None:
     StoreClient(open_records).set("agentihooks:swarm:first", "kept")
+    assert cluster.asked == [ASKED]
     assert gate(server) == ON_RECORDS.encode()
     assert StoreClient(lambda: seen(server)).get("agentihooks:swarm:first") == "kept"
 

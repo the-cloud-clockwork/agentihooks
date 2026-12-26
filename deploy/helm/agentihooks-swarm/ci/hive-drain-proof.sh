@@ -35,7 +35,7 @@ values=(
   --set workers.credentialSecret.name=kind-hive-drain-join --set workers.credentialSecret.key=credential
 )
 
-in_store() { kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_BUS_URL="$bus_url" python -c "$1"; }
+in_store() { kubectl exec "$ledger_pod" -- env AGENTIHOOKS_DEPLOYMENT=local AGENTIHOOKS_SWARM_STORE_CREATE=1 AGENTIHOOKS_BUS_URL="$bus_url" python -c "$1"; }
 stored() { in_store "from scripts.swarm.store import connect; print(connect().redis.get('$1') or '')"; }
 holder() { kubectl get lease "$lease" -o jsonpath='{.spec.holderIdentity}' 2>/dev/null || true; }
 rollout_objects() {

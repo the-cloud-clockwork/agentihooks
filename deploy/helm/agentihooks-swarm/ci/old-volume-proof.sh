@@ -48,7 +48,7 @@ CLAIM
 before="$(volume)"
 helm template "$release" "$chart" --namespace "$namespace" -f "$chart/ci/kind-values.yaml" \
   --set ledger.tls.secretName= --set hub.enabled=false | "${swarm[@]}" apply -f - >/dev/null
-"${swarm[@]}" rollout status "statefulset/$full-nats" --timeout 3m
+"${swarm[@]}" rollout status "statefulset/$release-nats" --timeout 3m
 "${swarm[@]}" rollout status "statefulset/$full-ledger" --timeout 3m
 
 refusal=""
