@@ -226,3 +226,22 @@ def test_the_registered_check_needs_the_line_and_the_later_answer(
 ) -> None:
     monkeypatch.setattr(mcp_changed_code, "replayed", lambda: answers)
     assert fresh_proof.CHECKS["mcp-server-changed-code"]() is holds
+
+
+@pytest.mark.feature("mcp-server-one-code-state")
+@pytest.mark.parametrize("notes", [True, False])
+def test_the_registered_link_check_fails_on_a_server_that_notes_no_file(
+    monkeypatch: pytest.MonkeyPatch, notes: bool
+) -> None:
+    copied = mcp_changed_code.copied
+
+    @contextmanager
+    def forgetful() -> Generator[Path]:
+        with copied() as home:
+            with (home / "project/hooks/mcp/_current.py").open("a") as file:
+                file.write("\n\ndef remember() -> None:\n    return None\n")
+            yield home
+
+    if not notes:
+        monkeypatch.setattr(mcp_changed_code, "copied", forgetful)
+    assert fresh_proof.CHECKS["mcp-server-hard-link"]() is notes
