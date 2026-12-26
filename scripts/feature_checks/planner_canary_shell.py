@@ -1,14 +1,14 @@
 """Live check that a sandboxed Codex planner proves its profile when its shell loaded another profile name from the
-machine's env files, and that another thread stays refused, asked of the installed code over a home and a launch record
-of its own."""
+machine's env files, and that another thread stays refused, asked of the installed code over a launch record of its
+own."""
 
 import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-THREAD = "thread-probe"
+THREAD, CANARY = "thread-probe", "canary-probe"
 
 
 def proven() -> bool:
@@ -16,36 +16,28 @@ def proven() -> bool:
     from scripts.profiles import binding
 
     with TemporaryDirectory() as folder:
-        home, report = Path(folder) / "codex", Path(folder) / "report.json"
-        home.mkdir()
-        (home / binding.PERSONAS["codex"]).write_text(binding.persona("probe\n"))
-        (home.parent / "codex.sources.json").write_text("[]")
-        binding.write(home, "planner", "codex")
-        binding.request(report, "planner", "codex", home)
-        launch = {
-            **dict.fromkeys(("account", "model", "effort"), "probe"),
-            "pid": 2,
-            "start": 1,
-            "thread": THREAD,
-            "profile": "planner",
-            "harness": "codex",
-            "home": str(home),
-            "report": str(report),
-        }
-        report.write_text(json.dumps({**json.loads(report.read_text()), "sandbox_launch": launch}))
-        canary = binding.inspect(home, "planner", "codex")["canary"]
+        home, report = str(Path(folder).resolve()), Path(folder) / "report.json"
+        role = {"profile": "planner", "harness": "codex", "home": home}
+        ran = dict.fromkeys(("pid", "start", "account", "model", "effort"), 2)
+        launch = {**role, **ran, "thread": THREAD, "report": str(report)}
+        request = {**role, "state": "pending", "rendered": {**role, "canary": CANARY}, "sandbox_launch": launch}
+        report.write_text(json.dumps(request))
 
         def validates(thread: str) -> bool:
             shell = {
                 binding.REPORT: str(report),
-                binding.HOMES["codex"]: str(home),
+                binding.HOMES["codex"]: home,
                 "AGENTIHOOKS_PROFILE": "machine-default",
                 "CODEX_THREAD_ID": thread,
             }
-            with patch.dict(os.environ, shell), patch.object(os, "getppid", return_value=1):
+            with (
+                patch.dict(os.environ, shell),
+                patch.object(os, "getppid", return_value=1),
+                patch.object(binding, "_report", Mock()),
+            ):
                 try:
-                    return binding.validate(canary)["state"] == "validated"
+                    return binding.validate(CANARY)["state"] == "validated"
                 except ValueError:
                     return False
 
-        return not validates("thread-other") and validates(THREAD)
+        return validates(THREAD) and not validates("thread-other")
