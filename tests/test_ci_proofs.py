@@ -884,7 +884,7 @@ def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports
         "LEGS_RESULT": "${{ needs.tests-one.result == 'skipped' && needs.tests-leg.result || needs.tests-one.result }}",
         "MATRIX": (
             "${{ needs.tests-plan.outputs.matrix || "
-            """format('{{"include": [{{"leg": 1, "paths": {0}}}]}}', toJSON(inputs.tests)) }}"""
+            """format('{{"include":[{{"leg":1,"paths":{0}}}]}}', toJSON(inputs.tests)) }}"""
         ),
         "REQUESTED": "${{ needs.tests-plan.outputs.paths || inputs.tests }}",
     }

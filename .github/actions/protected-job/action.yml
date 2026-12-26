@@ -38,7 +38,7 @@ inputs:
     default: ''
 outputs:
   authoritative:
-    value: ${{ steps.job_dev_push_select.outputs.authoritative || steps.job_proofs_tests_plan.outputs.authoritative }}
+    value: ${{ steps.job_dev_push_select.outputs.authoritative || steps.job_proofs_focused_tests.outputs.authoritative || steps.job_proofs_tests_plan.outputs.authoritative }}
   collected:
     value: ${{ steps.job_protected_execution_proof_carrier.outputs.collected }}
   forwarded:
