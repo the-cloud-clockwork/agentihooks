@@ -123,6 +123,7 @@ def persist(
     herdr: Panes,
     start: Callable[..., str],
     sleep: Callable[[float], None] = time.sleep,
+    name: str = "",
 ) -> str:
     """Start the seat's successor, and again after each wait of RETRY_S while it stays pending; the last outcome."""
     (paths.seat_dir(folder, seat_name) / NOTICE_FILE).unlink(missing_ok=True)
@@ -137,7 +138,7 @@ def persist(
             _announce(found, _reason(found, outcome, base, herdr.bare), herdr)
         if wait is not None:
             sleep(wait)
-            outcome = launch.relaunch(folder, seat_name, base, bare=herdr.bare, wait_s=0.0)
+            outcome = launch.relaunch(folder, seat_name, base, bare=herdr.bare, wait_s=0.0, name=name)
     return outcome
 
 
@@ -176,11 +177,11 @@ def reopen(folder: Path, seat_name: str, environ: dict[str, str], forced: bool) 
     registry.move(folder, seat_name, placed.pane_id)
 
 
-def detach(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool) -> None:
+def detach(folder: Path, seat_name: str, environ: Mapping[str, str], forced: bool, name: str = "") -> None:
     """Run the relaunch outside the pane, so the pane's shell is bare again when the successor starts there."""
     command = [sys.executable, "-m", "scripts.quick.cli", "relaunch", seat_name, "--folder", str(folder)]
     subprocess.Popen(
-        [*command, "--keep-trying", *(["--force"] if forced else [])],
+        [*command, "--keep-trying", *(["--force"] if forced else []), *(["--name", name] if name else [])],
         env=dict(environ),
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,

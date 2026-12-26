@@ -143,7 +143,14 @@ master takes its name at once, unless the master is an agent of a ledger swarm; 
 start. Seat ids, seat folders and `quick send` keep `master`, `eng-1` and so on. Without the options a session is
 named after the quick id and its seat, such as `quick-1a2b3c4d-eng-1`.
 
-`quick up` refuses these names before any pane opens:
+A seat of a crew that already runs gets a name with `quick relaunch <seat> --name publisher`, the master's seat
+included. The session is ended by its old name, or by its session id when its pane is still busy, as the first
+master's session never had the name of its seat. The new one starts under the new name in the same pane, from the
+handoff in the same seat folder. The name is saved once the pane is a bare shell: a start that then fails keeps it for
+the retry, and a session that did not end keeps its old name. Without `--folder` the seat is looked up in the quick
+swarm of the session that runs the command. A quick swarm nobody names keeps its names.
+
+These names are refused, by `quick up` before any pane opens and by `quick relaunch` before a session is ended:
 
 - a list that does not hold one name for each engineer
 - a name given twice

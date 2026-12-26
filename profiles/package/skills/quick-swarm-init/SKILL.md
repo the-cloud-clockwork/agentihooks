@@ -32,6 +32,12 @@ It runs only inside herdr; outside it the command refuses and says why.
    twice, one a live session or another crew has, and one of a swarm agent are
    refused before any pane opens.
 
+   A crew that already runs gets a name one seat at a time:
+   `agentihooks quick relaunch <seat> --name <name>`, your own seat `master`
+   too. It ends the seat's session and starts it again in the same pane under
+   the new name, from the handoff in its seat folder, so have the seat write its
+   handoff first: what stands only in its conversation is lost.
+
    Authentication defaults to `--auth routed`. Use `--auth default` when the
    operator requests each native CLI's local login outside automatic quota
    tiers. Use `--auth named:reference` for an existing account suffix or token

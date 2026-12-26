@@ -1046,6 +1046,7 @@ agentihooks quick room                    # the room lines sent to this seat sin
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
 agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs
+agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # end the seat's session and start it again under this name, kept at every later start
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it

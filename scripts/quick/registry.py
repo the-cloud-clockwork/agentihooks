@@ -95,7 +95,7 @@ def locked(folder: Path) -> Generator[None, None, None]:
         yield
 
 
-def _change(folder: Path, name: str, allowed: Callable[[Seat], bool], **fields: str) -> Seat | None:
+def _change(folder: Path, name: str, allowed: Callable[[Seat], bool], /, **fields: str) -> Seat | None:
     with locked(folder):
         swarm = load(folder)
         found = swarm.seat(name) if swarm else None
@@ -135,6 +135,11 @@ def set_state(folder: Path, name: str, state: str) -> Seat | None:
 def move(folder: Path, name: str, pane_id: str) -> Seat | None:
     """Record the new pane of a seat whose pane was closed; None when the seat is launching or not there."""
     return _change(folder, name, lambda seat: seat.state != LAUNCHING, pane_id=pane_id)
+
+
+def rename(folder: Path, seat: str, name: str) -> Seat | None:
+    """Record the session name a launching seat's new agent starts under; None when the seat is not launching."""
+    return _change(folder, seat, lambda found: found.state == LAUNCHING, name=name)
 
 
 def take(folder: Path, name: str, want: str, then: str) -> Seat | None:

@@ -1,17 +1,20 @@
 """The session names of a quick crew: the ones its master gives, or the quick id and the seat."""
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 
 from scripts import aicode_tokens, herdr_host, terminate_agent
 from scripts.quick import paths, registry
 from scripts.quick.guard import QuickError
 from scripts.swarm import naming
+from scripts.terminate_agent import Session
 
 RULE = (
     "{name!r} cannot name a session: use lowercase letters, digits and dashes, starting with a letter and ending with "
     "a letter or digit, at most 32 characters, and none of {reserved}"
 )
 RESERVED = (*aicode_tokens.RESERVED, naming.OPERATOR)
+NO_SEAT = "quick swarm {quick_id} has no seat {seat}"
 COUNT = "--names holds {given} names for {engineers} engineers"
 TWICE = "the name {name} is given twice; every seat needs its own"
 SWARM_AGENT = "{name} is the name of a swarm agent; choose another"
@@ -22,24 +25,26 @@ SAVED = (
 )
 
 
-def _check(name: str) -> None:
+def _sessions() -> list[Session]:
+    return getattr(terminate_agent, "sessions")()
+
+
+def _writable(name: str) -> None:
     if "@" in name or naming.lane_of(name) or naming.PATTERNS["pane"].fullmatch(name):
         raise QuickError(SWARM_AGENT.format(name=name))
     if name in RESERVED or not name or herdr_host.agent_name(name) != name:
         raise QuickError(RULE.format(name=name, reserved=", ".join(RESERVED)))
 
 
-def _live(name: str, sessions: Sequence[terminate_agent.Session]) -> None:
-    for session in sessions:
-        if session.name and herdr_host.agent_name(session.name) == name:
-            raise QuickError(LIVE.format(name=name, pid=session.process.pid))
-
-
-def _saved(name: str, caller: str, environ: Mapping[str, str]) -> None:
+def _free(name: str, live: Sequence[Session], own_session: str, own_pane: str, environ: Mapping[str, str]) -> None:
+    own = {row.process.pid for row in live if own_session and row.session_id == own_session}
+    for row in live:
+        if row.name and row.process.pid not in own and herdr_host.agent_name(row.name) == name:
+            raise QuickError(LIVE.format(name=name, pid=row.process.pid))
     for folder in paths.folders(environ):
         swarm = registry.load(folder)
         for seat in swarm.seats if swarm else ():
-            if seat.name == name and seat.pane_id != caller and not herdr_host.gone(seat.pane_id, dict(environ)):
+            if seat.name == name and seat.pane_id != own_pane and not herdr_host.gone(seat.pane_id, dict(environ)):
                 raise QuickError(SAVED.format(name=name, seat=seat.seat, quick_id=folder.name, pane=seat.pane_id))
 
 
@@ -59,14 +64,27 @@ def crew(
     if not chosen:
         return names
     names = [chosen.get(position, name) for position, name in enumerate(names)]
-    live = terminate_agent.sessions()
-    own = {
-        row.process.pid for row in live if row.session_id and row.session_id == environ.get("CLAUDE_CODE_SESSION_ID")
-    }
+    live = _sessions()
     for position, name in chosen.items():
         if names.count(name) > 1:
             raise QuickError(TWICE.format(name=name))
-        _check(name)
-        _live(name, [row for row in live if position or row.process.pid not in own])
-        _saved(name, "" if position else caller, environ)
+        _writable(name)
+        own = ("", "") if position else (environ.get("CLAUDE_CODE_SESSION_ID", ""), caller)
+        _free(name, live, *own, environ)
     return names
+
+
+def renamed(folder: Path, seat_name: str, given: str, environ: Mapping[str, str]) -> str:
+    """The new session name of a seat of a crew that is up; one that cannot be used is refused."""
+    swarm = registry.load(folder)
+    seat = swarm.seat(seat_name) if swarm else None
+    if swarm is None or seat is None:
+        raise QuickError(NO_SEAT.format(quick_id=folder.name, seat=seat_name))
+    name = given.strip()
+    if name == seat.name:
+        return name
+    if any(other.name == name for other in swarm.seats):
+        raise QuickError(TWICE.format(name=name))
+    _writable(name)
+    _free(name, _sessions(), seat.session_id, seat.pane_id, environ)
+    return name

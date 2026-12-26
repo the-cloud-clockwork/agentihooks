@@ -8,6 +8,7 @@ import sys
 import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 
 from scripts import herdr_host
@@ -32,6 +33,7 @@ NO_ROUND = (
 NOT_RENAMED = (
     "agentihooks quick: herdr did not take the name {name} for this pane; the master's next session starts under it"
 )
+NAMED_ADOPT = "--name starts the seat's agent again and --adopt keeps the one that runs; use one of them"
 STOP_NOW = ", or run agentihooks quick stop --now when he told you to stop it"
 DETACHED = "{seat} starts in this pane now that this command has ended; if it cannot, the reason is printed here"
 
@@ -65,7 +67,10 @@ def parser() -> argparse.ArgumentParser:
     given.add_argument("document", nargs="?", default="", help="Handoff v2 file; default the seat's handoff")
     again = sub.add_parser("relaunch", help="Start the successor of a seat that handed off")
     again.add_argument("seat")
-    again.add_argument("--folder", required=True)
+    again.add_argument("--folder", default="", help="Quick folder; default the one of this session's quick swarm")
+    again.add_argument(
+        "--name", help="End the seat's live agent as --force does and start it again under this session name, for good"
+    )
     kind = again.add_mutually_exclusive_group()
     kind.add_argument(
         "--force", action="store_true", help="End the seat's live agent with its pane kept, then start again"
@@ -211,21 +216,29 @@ def _handoff(document: str, environ: Mapping[str, str]) -> int:
     return 0
 
 
+def _folder(args: argparse.Namespace, environ: Mapping[str, str]) -> Path:
+    return Path(args.folder) if args.folder else _member(environ).folder
+
+
 def _relaunch(args: argparse.Namespace, environ: dict[str, str]) -> int:
-    seat, folder = args.seat, Path(args.folder)
-    if args.force:
+    seat, folder = args.seat, _folder(args, environ)
+    name = "" if args.name is None else crew_names.renamed(folder, seat, args.name, environ)
+    forced = args.force or bool(name)
+    if forced:
         if seat == layout.MASTER:
             _hold(folder, environ)
         registry.release(folder, seat)
-    if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, args.force):
-        recovery.detach(folder.resolve(), seat, environ, args.force)
+    if not args.keep_trying and recovery.blocks_itself(folder, seat, environ, forced):
+        recovery.detach(folder.resolve(), seat, environ, forced, name)
         print(DETACHED.format(seat=seat))
         return 0
-    recovery.reopen(folder, seat, environ, args.force)
+    recovery.reopen(folder, seat, environ, forced)
     live = tick.LiveHerdr(environ)
-    start = launch.force if args.force else launch.relaunch
+    start = launch.force if forced else launch.relaunch
+    if name:
+        start = partial(launch.force, name=name)
     if args.keep_trying:
-        outcome = recovery.persist(folder, seat, environ, live, start)
+        outcome = recovery.persist(folder, seat, environ, live, start, name=name)
     else:
         outcome = start(folder, seat, environ, bare=live.bare)
     print(outcome)
@@ -298,7 +311,9 @@ def _run(args: argparse.Namespace, environ: dict[str, str]) -> int:
     if args.command == "handoff":
         return _handoff(args.document, environ)
     if args.command == "relaunch" and args.adopt:
-        return _adopt(args.seat, args.folder, environ)
+        if args.name is not None:
+            raise QuickError(NAMED_ADOPT)
+        return _adopt(args.seat, str(_folder(args, environ)), environ)
     if args.command == "relaunch":
         return _relaunch(args, environ)
     if args.command == "send":
