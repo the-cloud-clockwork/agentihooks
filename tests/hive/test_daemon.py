@@ -2420,6 +2420,7 @@ def test_each_beat_closes_dead_tabs_against_the_reported_live_names(redis, monke
     assert seen == [{"engineer@323133-2505"}]
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_each_beat_reads_the_login_screens_of_the_sessions_on_its_machine(redis, monkeypatch):
     from scripts.hive import login_screens, orders
 
