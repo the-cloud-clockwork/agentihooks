@@ -11,7 +11,7 @@ from scripts.swarm import capacity, hash_pages, preempt
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.store import AgentRecord
 
-HOLDS = False
+HOLDS = True
 DECISION = "quota-capacity"
 HISTORY = "history"
 ENDED_ROWS = 100  # pragma: no mutate
