@@ -61,7 +61,9 @@ def _dispatch(base: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("gate-run-graders-come-from-the-promoted-revision")
-@pytest.mark.parametrize("workflow,job,checkouts,grade", GRADES, ids=[job.removeprefix("gate-") for _, job, _, _ in GRADES])
+@pytest.mark.parametrize(
+    "workflow,job,checkouts,grade", GRADES, ids=[job.removeprefix("gate-") for _, job, _, _ in GRADES]
+)
 def test_a_gate_head_whose_grader_passes_itself_is_refused_by_the_promoted_copy(
     tmp_path: Path, workflow: str, job: str, checkouts: tuple[str, ...], grade: str
 ) -> None:
