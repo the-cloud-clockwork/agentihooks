@@ -56,10 +56,16 @@ def test_a_missing_helper_a_loaded_helper_asks_for_is_named(tmp_path: Path) -> N
     assert absent(tmp_path, files) == {"tests/test_a.py": either("tests/gone")}
 
 
-@pytest.mark.feature("missing-helper-reruns-its-askers")
 def test_a_missing_helper_beside_a_test_module_without_a_package_is_named(tmp_path: Path) -> None:
-    files = {"tests/loose/test_a.py": TRIED.format(ask="import near_gone") + TEST}
-    assert absent(tmp_path, files) == {"tests/loose/test_a.py": either("tests/loose/near_gone")}
+    files = {
+        "tests/loose/near/held.py": "VALUE = 1\n",
+        "tests/loose/test_a.py": TRIED.format(ask="import near_gone") + TEST,
+        "tests/loose/test_b.py": "from near import held\n" + TRIED.format(ask="import near.gone") + TEST,
+    }
+    assert absent(tmp_path, files) == {
+        "tests/loose/test_a.py": either("tests/loose/near_gone"),
+        "tests/loose/test_b.py": either("tests/loose/near/gone"),
+    }
 
 
 @pytest.mark.feature("missing-helper-reruns-its-askers")

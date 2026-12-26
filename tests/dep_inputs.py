@@ -160,12 +160,13 @@ def answered(name: str, root: str) -> bool:
     """Whether something loaded holds what an import names: the module itself, a value of its package, or for a name
     outside the trees of the repository the standard library or an installed package."""
     top, parent = name.partition(".")[0], name.rpartition(".")[0]
-    first = sys.modules.get(top)
-    installed = first is not None and not str(getattr(first, "__file__", None)).startswith(root)
-    if top not in TREES and (top in sys.stdlib_module_names or installed):
-        return True
+    if top not in TREES and top in sys.modules:
+        first = sys.modules[top]
+        homes = [str(home) for home in (getattr(first, "__file__", None), *getattr(first, "__path__", ()))]
+        if not any(home.startswith(root) and not home[len(root) :].startswith(SKIPPED) for home in homes):
+            return True
     held = getattr(sys.modules.get(parent), "__dict__", {})
-    return sys.modules.get(name) is not None or name.rpartition(".")[2] in held
+    return top in sys.stdlib_module_names or sys.modules.get(name) is not None or name.rpartition(".")[2] in held
 
 
 class DepInputs:
@@ -711,8 +712,8 @@ class DepInputs:
             fresh = self.helpers(pending.pop()) - seen
             pending.extend(fresh)
             seen |= fresh
-        missing = {found for at in seen & self.placed.keys() for found in self.placed[at][2].items()}
-        absent = {file for name, files in missing if not answered(name, self.root) for file in files}
+        asked = {found for at in seen & self.placed.keys() for found in self.placed[at][2].items()}
+        absent = {file for name, files in asked if not answered(name, self.root) for file in files}
         self.loaded[path] = followed, sorted(seen), sorted(absent)
         return self.loaded[path][1:]
 
