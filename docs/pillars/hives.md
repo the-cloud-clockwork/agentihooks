@@ -5114,6 +5114,10 @@ the environment does not hold is skipped. It leaves out account tokens, which th
 `SWARM_SECRET` and `AGENTIHOOKS_LEDGER_AGENT_TOKEN`, values that are host paths and values that name localhost, a
 loopback, unspecified or link local address, naming each with its reason. It adds the bundle origin as `hive bundle-origin` does and keeps the record's other keys.
 
+A name listed in `profiles/_base/env.retired.json` is a setting no code reads any more. Setup leaves it out with the
+reason retired and takes it out of the record, so no hive gets it back. `hive compare` accepts none of these names: a
+machine that still carries one shows as different until `agentihooks init` or `agentihooks update` has run there.
+
 It also takes the names in `HOME_SETTINGS` of `scripts/hive/setup.py` from the `.env` file of the home folder: the
 agent settings a hive reads that sit outside the agentihooks folder. The value comes from that file, never from the
 agent environment, since an agent launch sets some of these names for itself. The list is fixed, so nothing else of
