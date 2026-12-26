@@ -14,7 +14,7 @@ from scripts.inbox.bus import Message, SeatInbox
 from tests.hive.test_nats_grant import _signed
 from tests.hive.test_nats_grant import signer as signer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("inbox-send-name-ends")]
+pytestmark = pytest.mark.unit
 SEAT = "eng-1@crew"
 
 
@@ -35,6 +35,7 @@ def _names(bus: Any, store: Any) -> list[str]:
     return sorted(name.removeprefix(prefix).split(".")[0] for name in found)
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_send_name_leaves_the_list_and_the_receipt_name_stays(hub: Any) -> None:
     mail = SeatInbox(hub, "crew")
     reader = mail.consumer(SEAT, "session")
@@ -50,6 +51,7 @@ def test_a_send_name_leaves_the_list_and_the_receipt_name_stays(hub: Any) -> Non
     assert [receipt.event.id for receipt in reader.fetch(5, 500)] == ["open"]
 
 
+@pytest.mark.feature("inbox-send-name-ends")
 def test_a_delete_takes_every_revision_of_the_key_and_only_at_the_one_it_names(hub: Any) -> None:
     store = hub.for_swarm("crew").state("inbox")
     first = store.create("key", b"one")
