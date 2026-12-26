@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -16,7 +18,7 @@ DEV = {
 }
 
 
-def _deselect(tmp_path, plan):
+def _deselect(tmp_path: Path, plan: dict[str, Any]) -> dict[str, Any]:
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(plan))
     (tmp_path / "collected.json").write_text(json.dumps(COLLECTED))
