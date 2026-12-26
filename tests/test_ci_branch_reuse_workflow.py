@@ -12,14 +12,11 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci_branch_coverage import ARTIFACT
-from scripts.ci_branch_plan import LEG, LEG_JOB, PREFIX, TEST_STEPS
+from scripts.ci_branch_plan import LEG_JOB, TEST_STEPS
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/test.yml"
-LEG_JOBS = ("unit", "unit-selected")
-WRITER = ("Record this leg's passed tests", "Upload this leg's branch record", "Upload this leg's branch coverage")
 SAME_REPO = {
     "github.event_name": "pull_request",
     "github.base_ref": "dev",
@@ -54,88 +51,21 @@ def _evaluate(expression: str, values: dict) -> bool:
     return _truth(ast.parse(python.replace("&&", " and ").replace("||", " or "), mode="eval").body)
 
 
-def _name(template: str, leg: str = "7", attempt: str = "2") -> str:
-    return (
-        template.replace("${{ matrix.python-version }}", "3.12")
-        .replace("${{ env.LEG }}", leg)
-        .replace("${{ github.run_attempt }}", attempt)
-    )
-
-
-@pytest.mark.parametrize(
-    "job,name", [(job, name) for job in LEG_JOBS for name in WRITER if job != "unit-selected" or name == WRITER[0]]
-)
-def test_the_record_and_its_uploads_run_after_a_cancel_on_same_repo_pull_requests_only(job: str, name: str) -> None:
-    step = _step(job, name)
-    assert step["if"].startswith("always() && ")
-    assert "cancelled()" not in step["if"]
-    condition = re.sub(r" && hashFiles\('[^']+'\) != ''$", "", step["if"].removeprefix("always() && "))
-    ran = {**SAME_REPO, "steps.tests.outcome": "cancelled", "steps.branch-record.outputs.ready": "true"}
-    assert _evaluate(condition, ran)
-    for event in ("merge_group", "push", "workflow_dispatch"):
-        assert not _evaluate(condition, {**ran, "github.event_name": event})
-    assert not _evaluate(condition, {**ran, "github.event.pull_request.head.repo.full_name": "fork/r"})
-
-
-@pytest.mark.parametrize("job", LEG_JOBS)
-@pytest.mark.parametrize(("outcome", "recorded"), [("success", True), ("failure", True), ("cancelled", True)])
-def test_a_leg_records_whenever_its_test_step_ran_even_before_its_first_result(job, outcome, recorded):
-    step = _step(job, "Record this leg's passed tests")
-    assert "hashFiles" not in step["if"]
-    tests = next(item for item in _jobs()[job]["steps"] if item.get("id") == "tests")
-    assert tests["name"] in TEST_STEPS
-    condition = step["if"].removeprefix("always() && ")
-    assert _evaluate(condition, {**SAME_REPO, "steps.tests.outcome": outcome}) is recorded
-    assert not _evaluate(condition, {**SAME_REPO, "steps.tests.outcome": "skipped"})
-
-
-def test_a_leg_uploads_its_coverage_before_the_record_that_points_at_it() -> None:
-    names = [step.get("name") for step in _jobs()["unit"]["steps"]]
-    assert (
-        names.index("Record this leg's passed tests")
-        < names.index("Upload this leg's branch coverage")
-        < names.index("Upload this leg's branch record")
-    )
-
-
 def test_the_planner_names_the_jobs_and_steps_the_workflow_runs():
     jobs = _jobs()
     unit = jobs["unit"]["name"].replace("${{ matrix.python-version }}", "3.12").replace("${{ matrix.shard }}", "4")
     assert LEG_JOB.fullmatch(unit)
-    assert "name" not in jobs["unit-selected"]
-    assert list(jobs["unit-selected"]["strategy"]["matrix"]) == ["python-version", "leg"]
-    assert LEG_JOB.fullmatch("unit-selected (3.12, 4)")
-    assert {_step("unit", "Run tests")["name"], _step("unit-selected", "Run the selected tests")["name"]} == set(
-        TEST_STEPS
-    )
-
-
-def test_both_uploads_survive_a_cancel_and_carry_the_names_the_grader_reads() -> None:
-    record = _step("unit", "Upload this leg's branch record")
-    coverage = _step("unit", "Upload this leg's branch coverage")
-    for upload in (record, coverage):
-        assert upload["uses"] == "./.github/actions/retry-upload"
-        assert upload["with"]["after-cancel"] is True
-        assert upload["if"].startswith("always() && ")
-        assert upload["with"]["retention-days"] == 7
-    assert record["with"]["path"] == "branch-record/record.json"
-    assert _name(record["with"]["name"]).startswith(PREFIX)
-    assert LEG.fullmatch(_name(record["with"]["name"]).removeprefix(PREFIX).rsplit("-", 1)[0])
-    assert ARTIFACT.fullmatch(_name(coverage["with"]["name"]))
-    assert coverage["with"]["path"].split() == [".coverage", ".coverage.*", "elapsed.json", "js-coverage/"]
-    assert coverage["with"]["include-hidden-files"] is True
+    assert _step("unit", "Run tests")["name"] in TEST_STEPS
 
 
 def test_every_leg_is_named_by_plain_digits():
     jobs = _jobs()
     assert jobs["unit"]["env"]["LEG"] == "${{ matrix.shard }}"
-    assert jobs["unit-selected"]["env"]["LEG"] == "${{ matrix.leg }}"
     assert all(isinstance(shard, int) for shard in jobs["unit"]["strategy"]["matrix"]["shard"])
 
 
-@pytest.mark.parametrize("job", LEG_JOBS)
-def test_the_writer_plugins_load_on_the_command_line_with_their_folders(job):
-    run = _step(job, "Run tests" if job == "unit" else "Run the selected tests")
+def test_the_writer_plugins_load_on_the_command_line_with_their_folders():
+    run = _step("unit", "Run tests")
     assert "-p tests.pass_record" in run["run"]
     assert "pass_record" not in run["env"]["PYTEST_ADDOPTS"]
     assert "ci-results" in run["env"]["CI_RESULTS"]
@@ -146,53 +76,6 @@ def test_the_writer_plugins_load_on_the_command_line_with_their_folders(job):
             "matrix.python-version": "3.12",
         },
     )
-    if job == "unit-selected":
-        assert "--cov-context=test -p tests.dep_inputs -p tests.pass_record" in run["run"]
-        assert "dep-inputs" in run["env"]["DEP_INPUTS_DIR"]
-        assert run["env"]["CI_REUSED"] == "${{ steps.reuse.outputs.reused }}"
-
-
-@pytest.mark.parametrize("started", [True, False], ids=["results", "cancelled-before-the-first-test"])
-def test_the_record_step_passes_every_flag_the_writer_parses(tmp_path: Path, started: bool) -> None:
-    step = _step("unit", "Record this leg's passed tests")
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "python").write_text(f'#!/usr/bin/env bash\nexec {sys.executable} "$@"\n')
-    (bin_dir / "python").chmod(0o755)
-    leg = tmp_path / "leg"
-    leg.mkdir()
-    if started:
-        (leg / "ci-results").mkdir()
-        (leg / "dep-inputs").mkdir()
-        line = {"test": "tests/test_a.py::t", "outcome": "passed", "pid": 1}
-        (leg / "ci-results/1.jsonl").write_text(json.dumps(line))
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "PYTHONPATH": str(ROOT),
-        "GITHUB_SHA": "a" * 40,
-        "HEAD_SHA": "b" * 40,
-        "PULL": "12",
-        "GITHUB_RUN_ID": "99",
-        "GITHUB_RUN_ATTEMPT": "2",
-        "LEG": "7",
-        "ENVIRONMENT": "venv-key",
-        "GITHUB_OUTPUT": str(tmp_path / "output"),
-    }
-    result = subprocess.run(["bash", "-e", "-c", step["run"]], cwd=leg, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    record = json.loads((leg / "branch-record/record.json").read_text())
-    assert {key: record[key] for key in ("run", "attempt", "leg", "commit", "head", "pull", "environment")} == {
-        "run": 99,
-        "attempt": 2,
-        "leg": "7",
-        "commit": "a" * 40,
-        "head": "b" * 40,
-        "pull": 12,
-        "environment": "venv-key",
-    }
-    assert "Branch record for leg 7" in result.stdout
-    assert (tmp_path / "output").read_text() == "ready=true\n"
 
 
 def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Path:
@@ -395,116 +278,6 @@ def test_a_dev_plan_file_in_the_head_is_ignored_when_the_dev_planner_reused_noth
     assert chosen["tests"] == chosen["branch"] == ["tests/test_b.py::one"]
 
 
-def _adopt(tmp_path: Path, planner: bool, outputs: str, collection: str = "success") -> dict:
-    workspace = tmp_path / "workspace"
-    (workspace / "scripts").mkdir(parents=True)
-    if planner:
-        (workspace / "scripts/ci_branch_plan.py").write_text("")
-    (workspace / "README").write_text("")
-    git = ["git", "-C", str(workspace), "-c", "user.name=t", "-c", "user.email=t@t"]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "add", "."], check=True)
-    subprocess.run([*git, "commit", "-qm", "dev"], check=True)
-    subprocess.run([*git, "update-ref", "refs/remotes/origin/dev", "HEAD"], check=True)
-    (workspace / "plan-outputs.txt").write_text(outputs)
-    runner = tmp_path / "runner"
-    runner.mkdir()
-    output = tmp_path / "output"
-    output.write_text("")
-    env = {
-        **os.environ,
-        "RUNNER_TEMP": str(runner),
-        "GITHUB_WORKSPACE": str(workspace),
-        "GITHUB_OUTPUT": str(output),
-        "COLLECTION": collection,
-    }
-    run = _step("unit-selected", "Adopt the reused tests from the protected grader")["run"]
-    result = subprocess.run(["bash", "-e", "-c", run], cwd=workspace, env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stdout + result.stderr
-    return dict(line.split("=", 1) for line in output.read_text().splitlines())
-
-
-@pytest.mark.parametrize(
-    ("outputs", "reused"),
-    [("reused=0\nbranch=4\n", True), ("reused=3\nbranch=0\n", True), ("reused=0\nbranch=0\n", False), ("", False)],
-)
-def test_a_selected_leg_skips_tests_only_when_the_grader_planned_reuse(tmp_path, outputs, reused):
-    adopted = _adopt(tmp_path, planner=True, outputs=outputs)
-    assert adopted.get("graded") == "true"
-    assert adopted.get("reused") == (str(tmp_path / "workspace/reused.json") if reused else None)
-
-
-def test_a_selected_leg_runs_everything_when_the_grader_has_no_branch_planner(tmp_path):
-    assert _adopt(tmp_path, planner=False, outputs="reused=3\nbranch=4\n") == {}
-
-
-def test_a_selected_leg_waits_for_the_early_collection_before_it_runs():
-    names = [step.get("name") for step in _jobs()["unit-selected"]["steps"]]
-    wait = _step("unit-selected", "Wait for the early collection")
-    assert wait["uses"] == "./.github/actions/await-download"
-    assert wait["with"] == {"name": "early-collected-${{ matrix.python-version }}"}
-    adopt = _step("unit-selected", "Adopt the reused tests from the protected grader")
-    assert wait["if"] == adopt["if"]
-    assert adopt["env"]["COLLECTION"] == f"${{{{ steps.{wait['id']}.outcome }}}}"
-    assert (
-        names.index("Wait for the early collection")
-        < names.index("Adopt the reused tests from the protected grader")
-        < names.index("Run the selected tests")
-    )
-
-
-def test_a_selected_leg_stops_waiting_for_the_collection_well_inside_its_timeout():
-    wait = _step("unit-selected", "Wait for the early collection")
-    run = _step("unit-selected", "Run the selected tests")
-    assert wait["continue-on-error"] is True
-    assert wait["timeout-minutes"] + run["timeout-minutes"] < _jobs()["unit-selected"]["timeout-minutes"]
-
-
-@pytest.mark.parametrize("collection", ["failure", "cancelled", ""])
-def test_a_selected_leg_whose_collection_never_landed_runs_everything_ungraded(tmp_path, collection):
-    assert _adopt(tmp_path, planner=True, outputs="reused=3\nbranch=4\n", collection=collection) == {}
-
-
-@pytest.mark.parametrize("reused", ["", "/w/reused.json"])
-def test_the_leg_check_grades_only_the_legs_files_from_the_grader(tmp_path, reused):
-    step = _step("unit-selected", "Check every selected test ran once or was reused")
-    assert step["if"] == "steps.reuse.outputs.graded == 'true'"
-    bin_dir, grader = tmp_path / "bin", tmp_path / "runner/grader"
-    bin_dir.mkdir()
-    grader.mkdir(parents=True)
-    calls = tmp_path / "calls.json"
-    (bin_dir / "python").write_text(
-        f"#!{sys.executable}\nimport json, os, sys\n"
-        f"open({str(calls)!r}, 'w').write(json.dumps([os.getcwd(), *sys.argv[1:]]))\n"
-    )
-    (bin_dir / "python").chmod(0o755)
-    env = {
-        **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
-        "RUNNER_TEMP": str(tmp_path / "runner"),
-        "GITHUB_WORKSPACE": "/w",
-        "FILES": "tests/test_a.py tests/test_b.py",
-        "REUSED": reused,
-        "LEG": "3",
-    }
-    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
-    cwd, *argv = json.loads(calls.read_text())
-    assert Path(cwd).resolve() == grader.resolve()
-    assert argv == [
-        "-m",
-        "tests.shard_check",
-        "/w/durations.json",
-        "--within",
-        "tests/test_a.py",
-        "tests/test_b.py",
-        "--collected",
-        "/w/collected.json",
-        *(["--reused", reused] if reused else []),
-        "--leg",
-        "3",
-    ]
-
-
 def test_full_scope_shard_check_grades_and_summarizes_the_branch_plan():
     check = _step("shard-check", "Check every collected test ran in exactly one shard")
     assert "--reused branch-plan/reused-branch.json" in check["env"]["REUSED"]
@@ -514,56 +287,6 @@ def test_full_scope_shard_check_grades_and_summarizes_the_branch_plan():
         "${{ hashFiles('branch-plan/reused-branch.json') != '' && '--branch-plan branch-plan/reused-branch.json' || '' }}"
     )
     assert " $BRANCH_PLAN |" in summary["run"]
-
-
-@pytest.mark.parametrize(
-    ("values", "carried"),
-    [
-        ({}, True),
-        ({"github.event_name": "merge_group"}, False),
-        ({"github.event_name": "push"}, False),
-        ({"github.event.pull_request.head.repo.full_name": "fork/r"}, False),
-        ({"needs.select.outputs.sonar": "skip"}, False),
-    ],
-)
-def test_sonar_carries_the_branch_coverage_only_on_same_repo_pull_requests(
-    values: dict[str, str], carried: bool
-) -> None:
-    base = {
-        **SAME_REPO,
-        "needs.select.result": "success",
-        "needs.select.outputs.scope": "selected",
-        "needs.select.outputs.sonar": "run",
-    }
-    preparation = _jobs()["sonar-prepare"]
-    names = [step.get("name") for step in preparation["steps"]]
-    carry = _step("sonar-prepare", "Carry the pull request runs' coverage of the reused tests")
-    mint = next(step for step in preparation["steps"] if step.get("id") == "app-token")
-    assert mint.get("if") is carry.get("if") is None
-    prefix = "${{ !cancelled() && "
-    suffix = " && fromJSON(needs.lab-verdict.outputs.authoritative || '{}')['sonar'] != true }}"
-    assert preparation["if"].startswith(prefix) and preparation["if"].endswith(suffix)
-    assert _evaluate(preparation["if"][len(prefix) : -len(suffix)], {**base, **values}) is carried
-    assert (
-        names.index(carry["name"])
-        < names.index("Mark carried coverage ready")
-        < names.index("Upload prepared pull request coverage")
-    )
-    analysis = _jobs()["sonar"]
-    analysis_names = [step.get("name") for step in analysis["steps"]]
-    assert "sonar-prepare" in analysis["needs"]
-    assert (
-        analysis_names.index("Download prepared pull request coverage")
-        < analysis_names.index("Take each shard's coverage as it lands")
-        < analysis_names.index("Merge shard coverage")
-    )
-    assert carry["env"] == {
-        "GH_TOKEN": "${{ steps.app-token.outputs.token }}",
-        "GRADER": "${{ github.event.pull_request.base.sha }}",
-    }
-    assert 'cd "$RUNNER_TEMP/grader"' in carry["run"]
-    assert carry["run"].index('cd "$RUNNER_TEMP/grader"') < carry["run"].index("python -m scripts.ci_branch_coverage")
-    assert '--out "$GITHUB_WORKSPACE/.coverage-shards"' in carry["run"]
 
 
 def test_combine_adds_every_carried_branch_database_that_holds_data(tmp_path):
@@ -669,18 +392,3 @@ def test_sonar_takes_a_lone_legs_newest_attempt_when_its_attempts_land_in_their_
     subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, env={**os.environ, "COUNT": "1"}, check=True)
     assert [path.name for path in shards.iterdir()] == ["coverage-3.12-1"]
     assert (shards / "coverage-3.12-1/.coverage").read_text() == "new"
-
-
-@pytest.mark.feature("selected-bundle-review-regressions")
-def test_a_selected_leg_prepares_its_branch_record_for_the_bundle(tmp_path: Path) -> None:
-    upload = _step("unit-selected", "Upload selected test records")
-    prepare = _step("unit-selected", "Prepare selected test records")
-    assert prepare["if"] == upload["if"]
-    names = [step.get("name") for step in _jobs()["unit-selected"]["steps"]]
-    assert names.index(prepare["name"]) + 1 == names.index(upload["name"])
-    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
-    assert not (tmp_path / "record.json").exists()
-    (tmp_path / "branch-record").mkdir()
-    (tmp_path / "branch-record/record.json").write_text('{"attempt":3}')
-    subprocess.run(["bash", "-e", "-c", prepare["run"]], cwd=tmp_path, check=True)
-    assert (tmp_path / "record.json").read_text() == '{"attempt":3}'

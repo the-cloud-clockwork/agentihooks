@@ -3306,7 +3306,7 @@ consumer failures in that same run:
 These task counts assume no earlier task holds the consumer's cause. An unrelated Sonar or shard check failure is
 absent from the alert's consumer list; its separate fixer carries its own failed step and annotation evidence. If
 Sonar reports missing coverage but no job named exactly `unit` before ` (` lost its runner, Sonar keeps its own
-fixer too. A lost `unit-selected` job does not meet that prerequisite.
+fixer too.
 
 To inspect the mixed failure case, use [Checking a run](#checking-a-run) to read both the lost unit job and each
 consumer's annotations, then compare the task titles with the table. A failed step with no useful annotation does

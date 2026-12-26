@@ -33,7 +33,7 @@ Removing the queue tier, so that a pull request merges on its pull request verdi
 
 ## Pull requests into dev
 
-Work on this repository lands on `dev` by direct push, so no pull request starts the Tests workflow and no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Two files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
+Work on this repository lands on `dev` by direct push, so no pull request starts the Tests workflow and no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. One file is a named exception in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
 
 Some pages still describe a pull request run of Tests. They tell how such a run worked; none starts any more.
 
@@ -293,12 +293,12 @@ Dev push run [39064628062](https://github.com/the-cloud-clockwork/agentihooks/ac
 
 ## Suite speed checks on pull requests
 
-On a pull request, the `select` job in `.github/workflows/test.yml` runs `scripts.ci_select` to choose the tests the change reaches. It prints one of three scopes:
+No event starts the Tests workflow for a pull request any more, so its selected tests job is gone and the whole suite runs in the gate. The `select` job in `.github/workflows/test.yml` still runs `scripts.ci_select`, which chooses the tests a change reaches and prints one of three scopes:
 
 | Scope | When | What runs |
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
-| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
+| `selected` | One or more tests were selected | No job of the Tests workflow; the files stand per leg of about 620 stored seconds, at most twenty legs, on the `files_<leg>` lines of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) and no test was selected | no unit tests |
 
 A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
@@ -377,7 +377,7 @@ scope=selected
 files_1=tests/doctor/test_empty_seats.py tests/doctor/test_read.py tests/test_suite_speed.py
 ```
 
-The checks then fail inside `unit-selected` on the pull request instead of in the merge group.
+The checks then failed inside the selected tests job of that time on the pull request instead of in the merge group.
 
 Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered module on the Redis fake of that time, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
 
@@ -385,8 +385,8 @@ Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentiho
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `unit-selected` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
-| `unit-selected` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
+| `unit` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
+| `unit` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
 | The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions the store double, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
 
 ## Rules
@@ -763,11 +763,10 @@ The queue shard planner and the shard budget grade shards against the time their
 |---|---|---|---|---|
 | `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s, of which the planner leaves 240 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
 | `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 16 minutes | 960 s of elapsed test step time |
-| `tests.shard_budget`, a selected leg | `unit-selected` | `Run the selected tests` | 16 minutes | 960 s of elapsed test step time |
 
 ### How a limit is read
 
-`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`, `unit-selected` to `Run the selected tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
+`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
 
 The reader expects the plain form the workflow uses today:
 
@@ -782,12 +781,11 @@ A renamed job or step, a step without `timeout-minutes`, or a timeout written as
 
 ### Elapsed time records
 
-Both test steps time pytest with the shell's `SECONDS` and write `elapsed.json` next to `durations.json`, keeping pytest's exit status, so a failed shard still records its time:
+The test step times pytest with the shell's `SECONDS` and writes `elapsed.json` next to `durations.json`, keeping pytest's exit status, so a failed shard still records its time:
 
 | Job | `elapsed.json` | Uploaded in |
 |---|---|---|
 | `unit` | `{"seconds": <n>}` | `durations-<python>-<shard>`, with `durations.json` and `durations.sha256` |
-| `unit-selected` | `{"seconds": <n>, "job": "unit-selected"}` | `durations-<python>-<leg>`, with `durations.json` |
 
 The budget grades each shard on its `elapsed.json` seconds and picks the step from its `job` field, `unit` when the field is absent. A folder with `durations.json` and no `elapsed.json` is graded on the sum of its test durations against the `Run tests` limit.
 
@@ -809,18 +807,10 @@ A unit leg that did not pass stops none of the job's checks: they grade the repo
 
 A shard folder that holds no `durations.json` fails the step in both modes: `::error::No shard durations at <paths>, so those shards cannot be graded.`
 
-`unit-selected` runs only on pull requests of `selected` scope, and `shard-check` runs on pull requests only at `full` scope, so the workflow never grades a selected leg today. The selected limit applies when a selected leg's artifact is graded by hand. Download it and run the command from a checkout of the same workflow:
-
-```bash
-run="<pull request Tests run id>"
-gh run download "$run" --pattern 'durations-3.12-*' --dir shard-durations
-python -m tests.shard_budget shard-durations/*/durations.json
-```
-
 The first line names the slowest shard and the limit of its own step; one line per shard follows, slowest first:
 
 ```text
-2 shards, slowest 971.0 s of test time against the 16 minute Run the selected tests deadline of 960 s
+2 shards, slowest 971.0 s of test time against the 16 minute Run tests deadline of 960 s
 durations-3.12-1 971.0 s over budget
 durations-3.12-2 120.0 s
 ::error::1 of 2 shards passed the 960 s budget.
@@ -834,8 +824,6 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|
 | `test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 240 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
-| `test_a_selected_leg_is_graded_against_the_selected_tests_step_deadline` in `tests/test_shard_budget.py` | A leg whose `elapsed.json` names `unit-selected` is graded against the `Run the selected tests` timeout |
-| `test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_status` in `tests/test_ci_workflow.py` | The selected step writes `elapsed.json` with its job and keeps pytest's exit status |
 | `test_unit_step_records_elapsed_time_and_preserves_pytest_status` in `tests/test_ci_workflow.py` | The unit step writes `elapsed.json` and keeps pytest's exit status |
 
 ### Troubleshooting step timeout limits
@@ -845,8 +833,7 @@ When shards over budget have different limits, the last line joins them with `or
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
 | The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 16 minutes |
-| A selected leg passes 960 s and nothing turns red | `shard-check` never runs beside `unit-selected` | Grade the leg's artifact by hand as above |
-| `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` or `unit-selected` | Add the job and its step to `STEPS` |
+| `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` | Add the job and its step to `STEPS` |
 
 ### Delivery evidence
 
