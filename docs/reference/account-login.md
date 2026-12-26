@@ -364,7 +364,11 @@ seconds, and acts when that line is the whole last reply:
    until the line is gone.
 
 The episodes are kept in `login-screens.json` under the agentihooks home, so a
-restart of the hive service tells nobody twice. The play of this step runs on a
+restart of the hive service tells nobody twice. Each session is handled on its
+own: a fault for one is printed, keeps its episode and leaves the others their
+beat, and the file is written as the episodes change. An episode of a session
+that one beat does not list is carried on, and an episode ends by itself after a
+day, when a session that still shows the line starts a new one. The play of this step runs on a
 throwaway folder with a made up login and touches no real one:
 
 ```bash
