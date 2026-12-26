@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_changed_pick_sends_the_lane_of_the_task",
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_pick_waits_for_the_server_and_a_refusal_puts_the_stored_value_back",
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_phase_that_moves_redraws_only_the_tasks_that_take_its_lane",
+    "tests/swarm_ledger/test_swarm_lane_pick.py::test_both_picks_show_a_focus_ring_and_fit_a_finger",
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_lane_set_is_pending_until_the_server_answers_and_no_lane_is_made_up"
   ]
 }

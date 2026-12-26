@@ -79,6 +79,7 @@ h1, p, .item-title, .text, .desc, textarea { overflow-wrap: anywhere; }
 .task-meta .rank-pick, .task-meta .lane-pick { padding: 0; background: transparent; border: 0; border-bottom: 1px solid transparent; color: var(--muted); font: inherit; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; field-sizing: content; cursor: pointer; }
 .task-meta .rank-pick option, .task-meta .lane-pick option { background: var(--panel); color: var(--text); text-transform: none; }
 .task-meta .rank-pick:hover, .task-meta .rank-pick:focus, .task-meta .lane-pick:hover, .task-meta .lane-pick:focus { outline: none; border-bottom-color: var(--accent); }
+.task-meta .rank-pick:focus-visible, .task-meta .lane-pick:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .task-meta .rank-pick:disabled, .task-meta .lane-pick:disabled { cursor: default; border-bottom-color: transparent; }
 .task-meta .rank-urgent { color: var(--signal); }
 .task-meta .rank-high { color: var(--warn); }
@@ -825,7 +826,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .prio-link { display: inline-flex; align-items: center; min-height: 32px; }
   .prio-title::after { content: ""; position: absolute; inset: -12px -4px; }
   .jump-menu select { min-height: 44px; }
-  .sw-gate .sw-mode, .sw-ovl-row .sw-mode, .sw-num, .hl-pick, .hl-note, .add { min-height: 32px; }
+  .sw-gate .sw-mode, .sw-ovl-row .sw-mode, .sw-num, .hl-pick, .hl-note, .add, .rank-pick, .lane-pick { min-height: 32px; }
+  .task-meta { align-items: center; }
   .sw-btn.sw-icon { min-width: 32px; min-height: 32px; justify-content: center; }
   input, select, textarea { font-size: 16px; }
   .chat-compose .hint { display: none; }

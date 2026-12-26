@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -50,8 +51,7 @@ def test_each_task_row_shows_its_own_lane_else_its_phases_else_1(page: tuple[Any
 @pytest.mark.browser
 def test_no_other_part_of_the_page_shows_a_lane(page: tuple[Any, dict[str, Any]]) -> None:
     tab, _ = page
-    tab.click("#phases-box > summary")
-    tab.locator("#item-phases-p1").wait_for()
+    assert tab.locator("#phases > li, #phases .plan-phases > li").count() >= len(DOC["phases"])
     assert tab.locator(".lane-pick").count() == tab.locator("#tasks .lane-pick").count() == len(DOC["tasks"])
     assert "lane" not in tab.locator("#phases").inner_text().lower()
 
@@ -91,7 +91,8 @@ def test_a_pick_waits_for_the_server_and_a_refusal_puts_the_stored_value_back(
 @pytest.mark.browser
 def test_a_phase_that_moves_redraws_only_the_tasks_that_take_its_lane(browser: Any) -> None:
     tab = opened(browser, {"title": "Lanes", **DOC})
-    assert apply(tab, {"list": "phases", "id": "p1", "set": {"swarm_lane": 3}}) == ["item-tasks-t1", "item-tasks-t4"]
+    redrawn = apply(tab, {"list": "phases", "id": "p1", "set": {"swarm_lane": 3}})
+    assert redrawn == ["item-phases-p1", "item-tasks-t1", "item-tasks-t4"]
     assert {name: value for name, (value, _) in picks(tab).items()} == {
         "t1": "3",
         "t2": "3",
@@ -100,6 +101,22 @@ def test_a_phase_that_moves_redraws_only_the_tasks_that_take_its_lane(browser: A
         "t5": "1",
     }
     tab.close()
+
+
+@pytest.mark.feature("swarm-lane-row-pick")
+@pytest.mark.browser
+def test_both_picks_show_a_focus_ring_and_fit_a_finger(browser: Any) -> None:
+    context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+    tab = opened(SimpleNamespace(new_page=lambda **_: context.new_page()), {"title": "Lanes", **DOC})
+    tab.focus("#item-tasks-t1 .task-id")
+    for kind in ("rank", "lane"):
+        tab.keyboard.press("Tab")
+        shown = tab.evaluate(
+            "() => { const el = document.activeElement, css = getComputedStyle(el);"
+            " return [el.className.split(' ')[0], css.outlineStyle, css.outlineWidth, el.offsetHeight >= 32]; }"
+        )
+        assert shown == [f"{kind}-pick", "solid", "2px", True]
+    context.close()
 
 
 @pytest.mark.feature("swarm-lane-row-pick")
