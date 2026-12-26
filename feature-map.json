@@ -14626,15 +14626,14 @@
       "id": "lab-manifest-search-outlives-absent-answers",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
-      "behaviour": "The CI lab scheduler keeps the answer of a manifest search that found none for ABSENT_S, one hour after the search started, and searches again on the first call after that, so a head whose passes are 304 seconds apart, the slowest seen when the search restarted for ever on 24 November, reads the answer on its next pass. A search that found a manifest is still forgotten FRESH_S, five minutes, after it started, so the scheduler holds no manifest in memory longer than before, and a failed search still answers once.",
-      "seam": "scripts.ci_lab.manifests.Background over a released fake fetch and a set clock, alone and under scripts.ci_lab.scheduler.StoredManifests over a local object store",
+      "behaviour": "The CI lab scheduler keeps the answer of a manifest search that found none for ABSENT_S, one hour after the search started, and searches again on the first call after that. A search that found a manifest is still forgotten FRESH_S, five minutes, after it started, so the scheduler holds no manifest in memory longer than before, and a failed search still answers once.",
+      "seam": "scripts.ci_lab.manifests.Background over a released fake search and a set clock",
       "rules": [
         "lab-manifest-cache-forgets-absent-answers"
       ],
       "tests": [
         "tests/ci_lab/test_manifests.py::test_background_keeps_an_absent_answer_for_an_hour_and_fetches_it_again_after_it",
-        "tests/ci_lab/test_manifests.py::test_background_forgets_a_found_manifest_on_its_fresh_window_and_an_absent_answer_on_its_own",
-        "tests/ci_lab/test_scheduler_manifest_fetch.py::test_a_base_whose_nearest_manifest_lies_hundreds_of_commits_behind_is_held_for_one_search"
+        "tests/ci_lab/test_manifests.py::test_background_forgets_a_found_manifest_on_its_fresh_window_and_an_absent_answer_on_its_own"
       ]
     },
     {
