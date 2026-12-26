@@ -87,7 +87,7 @@ def serving(root: Path, send: Send) -> Generator[int]:
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(timeout=5)
+        thread.join(timeout=10)
 
 
 def whole(handler: BaseHTTPRequestHandler, content: bytes) -> None:
