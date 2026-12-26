@@ -17,7 +17,8 @@ PROBE = f"from importlib.util import find_spec; print([find_spec(name) is not No
 
 
 def _found(python: Path, cwd: Path) -> str:
-    ran = subprocess.run([str(python), "-c", PROBE], cwd=cwd, capture_output=True, text=True, check=True, timeout=30)
+    command = [str(python), "-c", PROBE]
+    ran = subprocess.run(command, cwd=cwd, env={}, capture_output=True, text=True, check=True, timeout=30)
     return ran.stdout.strip()
 
 
