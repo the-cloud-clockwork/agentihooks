@@ -663,13 +663,13 @@ class NatsWorkQueue:
         return deliveries[0] if deliveries else None
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
-        """Reads each sequence the stream held when the sweep began once, so offers published during it wait for the
-        next sweep."""
+        """Reads each sequence the stream held when the sweep began once, last first, so a hive that takes during it
+        gets the head of the line and offers published during it wait for the next sweep."""
         info: api.StreamInfo = self._loop.run(self._js.stream_info(self._stream))
         state = info.state
         if not state.messages:
             return 0
-        return sum(self._withdrawn(sequence, stale) for sequence in range(state.first_seq, state.last_seq + 1))
+        return sum(self._withdrawn(sequence, stale) for sequence in range(state.last_seq, state.first_seq - 1, -1))
 
     def _withdrawn(self, sequence: int, stale: Callable[[Envelope], bool]) -> bool:
         msg: api.RawStreamMsg | None = self._loop.run(self._get(sequence))

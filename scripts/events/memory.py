@@ -111,7 +111,7 @@ class _Pending:
 
     def withdraw(self, stale: Callable[[Envelope], bool]) -> int:
         with self._runtime.cond:
-            removed = [message for message in self._messages if not message.settled and stale(message.event)]
+            removed = [message for message in self._messages[::-1] if not message.settled and stale(message.event)]
             for message in removed:
                 message.settled = True
             self._messages = [message for message in self._messages if not message.settled]

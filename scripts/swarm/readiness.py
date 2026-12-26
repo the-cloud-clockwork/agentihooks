@@ -5,7 +5,7 @@ An offer's id carries the task's claim generation, so the bus drops a repeat onl
 
 import threading
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
 
@@ -254,11 +254,18 @@ def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     return [offer(task, view, now_ms) for _, task in focus_budget.ordered(ready, focus, band, unfocused)]
 
 
-def publish(bus: Bus, view: Snapshot, now_ms: int, policy: QueuePolicy = QueuePolicy()) -> list[str]:
+def publish(
+    bus: Bus,
+    view: Snapshot,
+    now_ms: int,
+    policy: QueuePolicy = QueuePolicy(),
+    clock: Callable[[], int] | None = None,
+) -> list[str]:
     """Opens every lane queue first, so a hive polling a lane with no offer yet finds its stream provisioned, and
     withdraws the stale offers there before the fresh ones join them; an offer still queued is not offered again, so
     one that waits past the dedupe window stays a single copy, unless it waits ``behind`` an offer the hub would offer
-    before it, when it is withdrawn and offered again after it."""
+    before it, when it is withdrawn and offered again after it. An offer carries the time ``clock`` reads as it is
+    placed, since the bus counts its dedupe window from there and a slow pass places it long after ``now_ms``."""
     events = offers(view, now_ms)
     offered = {event.id for event in events}
     lanes = dict.fromkeys([*LANES, *(event.data["lane"] for event in events)])
@@ -273,7 +280,9 @@ def publish(bus: Bus, view: Snapshot, now_ms: int, policy: QueuePolicy = QueuePo
         queued |= ids - moving
     placed = []
     for event in events:
-        if event.id not in queued and queues[event.data["lane"]].offer(event):
+        if event.id in queued:
+            continue
+        if queues[event.data["lane"]].offer(replace(event, time=clock()) if clock else event):
             placed.append(event.id)
     return placed
 
@@ -289,7 +298,7 @@ def _sweep(queue: WorkQueue, view: Snapshot) -> list[Envelope]:
         return False
 
     queue.withdraw(swept)
-    return kept
+    return kept[::-1]
 
 
 def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: int) -> set[str]:
