@@ -55,8 +55,8 @@ API = "api.github.com"
 )
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_a_change_at_an_address_that_may_name_a_rule_is_seen(path: str) -> None:
-    assert github_endpoint.hides_change(unread(f"https://{API}/{path}"), {"DELETE"})
-    assert not github_endpoint.hides_change(unread(f"https://{API}/{path}"), set())
+    assert github_endpoint.hides_change(f"https://{API}/{path}", {"DELETE"})
+    assert not github_endpoint.hides_change(f"https://{API}/{path}", set())
 
 
 @pytest.mark.parametrize(
@@ -94,14 +94,14 @@ def test_a_change_at_an_address_that_may_name_a_rule_is_seen(path: str) -> None:
 )
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_a_change_at_an_address_whose_resource_is_plain_or_readable_is_no_hidden_one(path: str) -> None:
-    assert not github_endpoint.hides_change(unread(f"https://{API}/{path}"), {"POST"})
+    assert not github_endpoint.hides_change(f"https://{API}/{path}", {"POST"})
 
 
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_an_edit_of_the_settings_of_a_repository_held_in_a_variable_is_no_hidden_change() -> None:
-    assert not github_endpoint.hides_change(unread(f"{API}/repos/$R"), {"PATCH"})
-    assert github_endpoint.hides_change(unread(f"{API}/repos/$R"), {"PATCH", "DELETE"})
-    assert github_endpoint.hides_change(unread(f"{API}/$EP"), {"PATCH"})
+    assert not github_endpoint.hides_change(f"{API}/repos/$R", {"PATCH"})
+    assert github_endpoint.hides_change(f"{API}/repos/$R", {"PATCH", "DELETE"})
+    assert github_endpoint.hides_change(f"{API}/$EP", {"PATCH"})
 
 
 @pytest.mark.parametrize(
@@ -123,7 +123,7 @@ def test_an_edit_of_the_settings_of_a_repository_held_in_a_variable_is_no_hidden
 def test_an_address_counts_for_the_github_host_or_a_github_path_behind_a_host_in_a_variable(
     address: str, hidden: bool
 ) -> None:
-    assert github_endpoint.hides_change(unread(address), {"DELETE"}) is hidden
+    assert github_endpoint.hides_change(address, {"DELETE"}) is hidden
 
 
 @pytest.mark.feature("github-rule-hidden-forms")
