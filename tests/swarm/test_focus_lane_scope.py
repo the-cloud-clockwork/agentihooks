@@ -13,7 +13,7 @@ from tests.swarm import test_stall_blockers as stalls
 from tests.swarm.test_freeze import record, task
 
 store = stalls.store
-pytestmark = [pytest.mark.unit, pytest.mark.feature("swarm-lane-focus-scope")]
+pytestmark = pytest.mark.unit
 
 PLANS = [{"id": "a", "title": "Lab"}, {"id": "b", "title": "Rest"}]
 PHASES: list[dict[str, Any]] = [
@@ -51,6 +51,7 @@ def held(doc: dict[str, Any]) -> set[str]:
 
 
 @pytest.mark.parametrize("target", ["phases/one", "tasks/hot", "plans/a"])
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_with_every_task_in_lane_1_a_focus_holds_all_other_work(target: str) -> None:
     rows = [{**row, "phase": "one" if row["id"] == "hot" else "rest"} for row in ROWS]
     assert held(ledger(target, rows=rows)) == {"cold", "page", "style", "guide"}
@@ -66,35 +67,42 @@ def test_with_every_task_in_lane_1_a_focus_holds_all_other_work(target: str) -> 
         (["phases/one", "phases/two"], {"cold"}),
     ],
 )
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_focus_holds_only_the_lanes_where_it_covers_open_work(targets: list[str], waiting: set[str]) -> None:
     assert held(ledger(*targets)) == waiting
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_one_focus_whose_tasks_sit_in_two_lanes_holds_both() -> None:
     rows = [*ROWS, task("lab-page", phase="one", swarm_lane=2)]
     assert held(ledger("phases/one", rows=rows)) == {"cold", "page", "style"}
 
 
 @pytest.mark.parametrize("end", [{"state": "done"}, {"out_of_scope": True}])
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_lane_whose_focused_work_ended_holds_nothing(end: dict[str, Any]) -> None:
     rows = [{**row, **end} if row["id"] == "hot" else row for row in ROWS]
     assert held(ledger("phases/one", "tasks/page", rows=rows)) - {"hot"} == {"style"}
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_focus_without_the_operators_hand_or_words_holds_no_lane() -> None:
     assert held(ledger("phases/one", by="master")) == set()
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_lane_1_task_that_lane_2_work_waits_on_is_free_under_a_lane_1_focus() -> None:
     rows = [*ROWS, task("base", phase="rest"), task("top", phase="two", state="blocked", depends_on=["base"])]
     assert held(ledger("phases/one", rows=rows)) == {"cold"}
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_task_the_ledger_view_does_not_hold_stays_held() -> None:
     doc = ledger("phases/one")
     assert freeze.claim_gate(task("ghost"), doc, hierarchy.project(doc)[0], "")
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_get_focus_reads_claimable_for_the_free_lane() -> None:
     found = focus_check.read(ledger("phases/one"), "focus/plans/b", "", 0)
     assert isinstance(found, dict)
@@ -106,11 +114,13 @@ def test_get_focus_reads_claimable_for_the_free_lane() -> None:
     }
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_the_time_left_leaves_out_only_the_tasks_of_the_held_lane() -> None:
     doc = ledger("phases/one")
     assert ledger_stats.frozen(doc, {row["id"]: row for row in doc["tasks"]}, {}) == {"cold"}
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_the_drained_notice_names_only_the_focus_that_holds_the_waiting_lane() -> None:
     doc = ledger("phases/one", "tasks/page")
     rows = {row["id"]: row for row in doc["tasks"]}
@@ -123,16 +133,19 @@ def test_the_drained_notice_names_only_the_focus_that_holds_the_waiting_lane() -
     assert freeze.notice(doc, [rows["guide"]], "") == freeze.DRAINED
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_the_page_marks_no_row_whose_work_runs_in_a_free_lane() -> None:
     doc = ledger("phases/one")
     marked = freeze.marks(doc, hierarchy.project(doc)[0], "", False)
     assert set(marked["held"]) == {"phases/rest", "tasks/cold"}
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_the_focused_ids_sent_to_the_seats_leave_out_the_free_lanes() -> None:
     assert focus_push.ids(ledger("phases/one")) == ["hot"]
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_an_urgent_task_in_a_free_lane_counts_as_inside_the_focus() -> None:
     doc = ledger("phases/one")
     assert {row["id"] for row in doc["tasks"] if focused_urgent.focused(doc, row["id"])} == {
@@ -144,6 +157,7 @@ def test_an_urgent_task_in_a_free_lane_counts_as_inside_the_focus() -> None:
 
 
 @pytest.mark.parametrize(("name", "found"), [("cold", []), ("page", [stall_blockers.MERGE_STALL])])
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_a_pull_request_of_a_free_lane_counts_for_the_merge_stall(
     store: RedisStore, name: str, found: list[str]
 ) -> None:
@@ -157,6 +171,7 @@ def test_a_pull_request_of_a_free_lane_counts_for_the_merge_stall(
     assert list(blockers.active(store, stalls.SLUG, now)) == found
 
 
+@pytest.mark.feature("swarm-lane-focus-scope")
 def test_the_rank_worker_copy_reads_the_lanes_the_whole_ledger_reads() -> None:
     rows = [
         task("ended", phase="rest", state="done", swarm_lane=3),
