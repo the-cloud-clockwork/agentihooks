@@ -1607,7 +1607,7 @@ jobs:
           retention-days: 7
 
       - name: Build this shard's part of the test dependency manifest
-        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || failure() && steps.tests.outcome == 'failure' && hashFiles('.coverage') != '')
         env:
           ENVIRONMENT: ${{ steps.day.outputs.key }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
@@ -1622,7 +1622,7 @@ jobs:
             --packed "$RUNNER_TEMP/dep-part/part.json"
 
       - name: Upload this shard's part of the test dependency manifest
-        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'
+        if: matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch' && (success() || failure() && steps.tests.outcome == 'failure' && hashFiles('.coverage') != '')
         uses: ./.github/actions/retry-upload
         with:
           name: dep-part-${{ matrix.python-version }}-${{ matrix.shard }}
@@ -2324,17 +2324,26 @@ jobs:
         run: *dep-manifest-check-parts
 
       - name: Build the test dependency manifest
+        id: record
         env:
           ENVIRONMENT: py3.12-${{ hashFiles('pyproject.toml') }}
           GRADED: ${{ github.event.inputs.head || github.sha }}
-          LEAST: ${{ needs.unit.result == 'success' && '20' || '1' }}
+          LEAST: 20
+          UNIT: ${{ needs.unit.result }}
         run: |
-          mkdir -p "$RUNNER_TEMP/dep-manifest"
+          mkdir -p .dep-parts "$RUNNER_TEMP/dep-manifest"
+          parts=$(find .dep-parts -name '*.json' | wc -l)
+          if [[ "$UNIT" != success && "$parts" -lt "$LEAST" ]]; then
+            echo "::warning::$parts of $LEAST unit shards gave their part of the test dependency manifest, so this gate stores none."
+            exit 0
+          fi
           python -m scripts.dep_manifest merge --parts .dep-parts --least "$LEAST" \
             --commit "$GRADED" --environment "$ENVIRONMENT" \
             --out "$RUNNER_TEMP/dep-manifest/manifest.json" --packed "$RUNNER_TEMP/dep-manifest/packed.json"
+          echo "stored=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload the test dependency manifest
+        if: steps.record.outputs.stored == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: dep-manifest
@@ -2343,6 +2352,7 @@ jobs:
           retention-days: 7
 
       - name: Upload the packed test dependency manifest
+        if: steps.record.outputs.stored == 'true'
         uses: ./.github/actions/retry-upload
         with:
           name: dep-manifest-packed
