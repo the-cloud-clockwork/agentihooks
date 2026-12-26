@@ -629,9 +629,7 @@ class DepInputs:
         cached = self.placed.get(path)
         if cached is None or cached[0] != len(asked):
             names = self.parsed[path][0] | asked | plugin_names((Path(self.root) / path).read_text())
-            places = {
-                folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")
-            }
+            places = {folder + name.replace(".", "/") for name in names for folder in ("", f"{os.path.dirname(path)}/")}
             cached = len(asked), {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
             cached = len(asked), {file for file in cached[1] if file.startswith(TESTS) and self.file(self.root + file)}
             self.placed[path] = cached
