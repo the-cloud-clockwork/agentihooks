@@ -13,8 +13,6 @@ from tests.swarm_ledger.test_ledger_authority import MASTER, SLUG, WORKER, agent
 
 __all__ = ["authority_live", "live"]
 
-pytestmark = pytest.mark.feature("hold-scope-pending-pull-request-checks")
-
 WORDS = "Add the retry of failed sends"
 MARKS = {"relayed_by": MASTER, "relayed_from": "master pane", "quote": WORDS}
 V1 = f"/api/v1/ledgers/{SLUG}"
@@ -64,6 +62,7 @@ def write(ledger: dict[str, Any], method: str, path: str, op: dict[str, Any], ag
 
 @pytest.mark.parametrize("path", PAGE_ROUTES)
 @pytest.mark.parametrize("agent", [WORKER, ""], ids=["agent", "operator"])
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_comment_saved_through_the_page_never_carries_relay_marks(
     ledger: dict[str, Any], path: str, agent: str
 ) -> None:
@@ -73,12 +72,14 @@ def test_a_comment_saved_through_the_page_never_carries_relay_marks(
 
 
 @pytest.mark.parametrize(("method", "path"), [*(("PUT", path) for path in PAGE_ROUTES), ("POST", f"{V1}/operations")])
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_every_write_route_refuses_the_same_marked_comment(ledger: dict[str, Any], method: str, path: str) -> None:
     status, _ = write(ledger, method, path, comment(by=WORKER, **MARKS), WORKER)
     assert entries() == []
     assert status == 400
 
 
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_task_update_through_the_page_drops_the_marks(ledger: dict[str, Any]) -> None:
     held = {"c1": {"by": "operator", "text": WORDS, **MARKS}}
     op = {"op": "task_update", "id": "u1", "by": WORKER, "item": f"tasks/{TASK}", "fields": {"pending_comments": held}}
@@ -88,11 +89,13 @@ def test_a_task_update_through_the_page_drops_the_marks(ledger: dict[str, Any]) 
 
 @pytest.mark.parametrize("mark", sorted(MARKS))
 @pytest.mark.parametrize("kind", ["add", "edit", "delete"])
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_each_mark_alone_is_refused_on_every_change_of_a_comment(kind: str, mark: str) -> None:
     with pytest.raises(ValueError, match="only a relay"):
         core.check_body({"ops": [{**comment(by=WORKER), "op": kind, mark: MARKS[mark]}]})
 
 
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_relay_with_a_verified_quote_keeps_its_marks(ledger: dict[str, Any]) -> None:
     operator_words.record(MASTER, WORDS)
     op = {"op": "relay", "id": "r1", "by": MASTER, "item": f"tasks/{TASK}", "text": WORDS, "quote": WORDS}
@@ -102,6 +105,7 @@ def test_a_relay_with_a_verified_quote_keeps_its_marks(ledger: dict[str, Any]) -
 
 
 @pytest.mark.parametrize("path", PAGE_ROUTES)
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_comment_the_operator_types_on_the_page_is_stored_as_his(ledger: dict[str, Any], path: str) -> None:
     text = "In scope: add the retry"
     assert write(ledger, "PUT", path, comment(text=text))[0] == 200
