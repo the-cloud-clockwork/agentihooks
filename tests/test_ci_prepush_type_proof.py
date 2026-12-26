@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from scripts import ci_prepush
-from scripts.swarm import merge_queue
+from scripts.swarm import merge_queue, run_wait
 from scripts.swarm.store import SwarmError
 from tests.test_ci_prepush import GITHUB, _commit, _git, _Runner, repo
 
@@ -50,6 +50,7 @@ def _github(monkeypatch: pytest.MonkeyPatch, answer: list[dict[str, Any]] | Swar
         return {"resource": None if answer is None else {"runs": {"nodes": answer}}}
 
     monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.setattr(run_wait, "static_findings", lambda target, caller: ("", []))
     return reads
 
 
@@ -85,6 +86,37 @@ def test_a_green_proof_of_the_same_tree_is_silent_whatever_its_branch(
 
     assert _warned(push, capfd) == []
     assert (len(reads), _logged()) == (1, [])
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded(
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    named = "scripts/alpha.py:1: planted-rule: Say why."
+    graded = _git(push, "rev-parse", "HEAD")
+    _github(monkeypatch, [_proof(1, _tree(push), "SUCCESS")])
+    found = (graded, [("scripts/alpha.py", named)])
+    monkeypatch.setattr(run_wait, "static_findings", lambda target, caller: found)
+
+    assert _warned(push, capfd) == [f"::warning::the type proof {RUNS}/1 holds the landing: {named}"]
+
+    _commit(push, {"scripts/alpha.py": "A = 3\n"}, "repair")
+    [line] = _warned(push, capfd)
+    assert line.startswith("::warning::earlier type proof")
+
+
+@pytest.mark.feature("type-proof-names-static-findings")
+def test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished(
+    push: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    def going(target: str, caller: str) -> tuple[str, list[tuple[str, str]]]:
+        raise run_wait.Unfinished(target)
+
+    _github(monkeypatch, [_proof(1, _tree(push), "SUCCESS")])
+    monkeypatch.setattr(run_wait, "static_findings", going)
+
+    [line] = _warned(push, capfd)
+    assert line.startswith(f"::warning::unfinished type proof of tree {_tree(push)[:12]}, {RUNS}/1")
 
 
 @pytest.mark.feature("prepush-type-proof-notice")
