@@ -23,10 +23,13 @@ def kept() -> bool:
         {"id": name, "title": name, "phase": "p", "lane": "eng", "state": "open"} for name in ("first", "second")
     ]
 
+    def admits(_task: dict[str, Any]) -> bool:
+        return True
+
     def snapshot(slug: str) -> readiness.Snapshot:
         doc: dict[str, Any] = {"tasks": rows, "phases": [{"id": "p", "title": "p", "depends_on": []}]}
         found = {row["id"]: row for row in rows}
-        return readiness.Snapshot(slug, found, doc, {}, "", lambda _task: False, lambda _task: True)
+        return readiness.Snapshot(slug, found, doc, {}, "", lambda _task: False, admits)
 
     withdraw, slow = memory.MemoryWorkQueue.withdraw, iter([SLOW_MS])
 
