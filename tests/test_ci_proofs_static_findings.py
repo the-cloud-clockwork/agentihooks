@@ -15,6 +15,8 @@ DEAD_CODE = "Name new dead code in hooks and scripts"
 OWN_RULES = "Name new findings of our own rules"
 HOLD = "Hold the landing on a new finding"
 CLOCK_RULE = ".semgrep-incidents/test-clock-read-at-load.yml"
+WAIT_RULE = ".semgrep-incidents/test-wait-bound-under-ten-seconds.yml"
+FULL_WAIT_STEP = "New test waits keep a bound of ten seconds or more"
 
 
 def _jobs() -> dict[str, Any]:
@@ -174,8 +176,9 @@ def _own_rules(
     (tmp_path / "tests-report").write_text(tests_report)
     for folder in ("grader/.semgrep-incidents", ".semgrep-incidents", "tests"):
         (tmp_path / folder).mkdir()
-    for rule in (tmp_path / "grader" / CLOCK_RULE, tmp_path / CLOCK_RULE):
-        rule.touch()
+    for rule in (CLOCK_RULE, WAIT_RULE):
+        (tmp_path / "grader" / rule).touch()
+        (tmp_path / rule).touch()
     for name in ("tests/test_kept.py", "tests/test_gone.py"):
         (tmp_path / name).write_text("base\n")
 
@@ -206,8 +209,27 @@ def test_the_type_proof_holds_changed_tests_to_the_rules_of_the_full_gate() -> N
     workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
     full = next(step for step in workflow["jobs"]["gates"]["steps"] if "RULES" in step.get("env", {}))
     rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"]
-    assert rules == full["env"]["RULES"]
+    assert rules.split()[:-1] == full["env"]["RULES"].split()
     assert CLOCK_RULE in rules.split()
+
+
+@pytest.mark.feature("type-proof-refuses-short-test-waits")
+def test_the_type_proof_holds_changed_tests_to_the_wait_rule_of_the_full_gate() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/semgrep.yml").read_text())
+    full = next(step for step in workflow["jobs"]["gates"]["steps"] if step.get("name") == FULL_WAIT_STEP)
+    rules = _step("branch-own-rules", OWN_RULES)["env"]["TEST_RULES"].split()
+    assert rules[-1] == full["env"]["RULE"] == WAIT_RULE
+
+
+@pytest.mark.feature("type-proof-refuses-short-test-waits")
+def test_a_short_wait_in_a_changed_test_is_graded_against_the_merge_base_and_holds_the_job(tmp_path: Path) -> None:
+    found = {**_finding("test-wait-bound-under-ten-seconds"), "path": "tests/test_new.py"}
+    report = json.dumps({"results": [found], "errors": []})
+    ran, _ = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_report=report, tests_code=1)
+    assert "title=test-wait-bound-under-ten-seconds::tests/test_new.py:7:" in ran.stdout
+    assert _held(tmp_path)
+    (call,) = _scanned(tmp_path)
+    assert f"--config {WAIT_RULE} --config {tmp_path}/grader/{WAIT_RULE} --baseline-commit" in call
 
 
 @pytest.mark.feature("test-clock-read-at-load-refused")
@@ -225,7 +247,7 @@ def test_a_finding_in_a_changed_test_file_is_named_and_holds_the_job(tmp_path: P
     words = call.split()
     assert words[-1] == "tests/test_new.py"
     assert not {"scripts/a.py", "tests/test_kept.py", "tests/test_gone.py"} & set(words)
-    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} --baseline-commit" in call
+    assert f"--config {CLOCK_RULE} --config {tmp_path}/grader/{CLOCK_RULE} " in call
     assert {"--x-ignore-semgrepignore-files", "--baseline-commit"} <= set(words)
 
 
