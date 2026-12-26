@@ -2,8 +2,8 @@
   "id": "quick-crew-names",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-crew-names",
-  "behaviour": "A quick master names its crew at quick up: --names gives one session name per engineer in pane order and --master-name names the master's seat. The name is saved on the seat, so the start, every handoff, relaunch, forced relaunch and retry gives the agent the same name, while seat ids and seat folders stay as they are. Without the options a seat keeps the quick id and its seat id. A list that does not match the engineers, a name given twice, one a live session or another crew has, a swarm agent's name and one herdr or a folder cannot take are refused before any pane opens.",
-  "seam": "scripts.quick.names.crew, scripts.quick.cli._swarm_for, the saved Seat.name and scripts.quick.launch.argv",
+  "behaviour": "A quick master names its crew at quick up: --names gives one session name per engineer in pane order and --master-name names the master's seat. The name is saved on the seat, so the start, every handoff, relaunch, forced relaunch and retry gives the agent the same name, while seat ids and seat folders stay as they are. Without the options a seat keeps the quick id and its seat id. A list that does not match the engineers, a name given twice, one a live session or another crew has, a swarm agent's name and one herdr or a folder cannot take are refused before any pane opens. quick relaunch SEAT --name names a seat of a crew that already runs, the master's too, with the same refusals: the old session is ended by its old name, by its session id when the pane is still busy, and the new one starts under the new name in the same pane from the same handoff; the new name is saved once the pane is a bare shell, so a failed start keeps it and an agent that did not end keeps the old one.",
+  "seam": "scripts.quick.names.crew and renamed, scripts.quick.cli._swarm_for and _relaunch, scripts.quick.launch.force and relaunch, the saved Seat.name and scripts.quick.launch.argv",
   "tests": [
     "tests/quick/test_names.py::test_up_starts_each_engineer_under_its_given_name_and_keeps_the_seat_ids",
     "tests/quick/test_names.py::test_every_later_start_gives_the_agent_the_same_name",
@@ -19,6 +19,16 @@
     "tests/quick/test_names.py::test_a_name_herdr_or_a_folder_cannot_take_or_that_is_reserved_is_refused",
     "tests/quick/test_names.py::test_the_longest_name_herdr_keeps_is_taken",
     "tests/quick/test_names.py::test_a_master_pane_herdr_does_not_rename_is_said_and_the_crew_still_starts",
-    "tests/quick/test_names.py::test_a_master_that_is_a_swarm_agent_keeps_its_herdr_name"
+    "tests/quick/test_names.py::test_a_master_that_is_a_swarm_agent_keeps_its_herdr_name",
+    "tests/quick/test_relaunch_names.py::test_a_running_seat_is_ended_by_its_old_name_and_starts_under_the_new_one",
+    "tests/quick/test_relaunch_names.py::test_the_first_master_whose_session_has_another_name_is_ended_by_its_session",
+    "tests/quick/test_relaunch_names.py::test_a_master_that_names_its_own_seat_hands_the_name_to_the_detached_start",
+    "tests/quick/test_relaunch_names.py::test_a_failed_start_keeps_the_new_name_for_the_retry",
+    "tests/quick/test_relaunch_names.py::test_a_seat_whose_old_session_does_not_end_keeps_the_old_name_that_ends_it",
+    "tests/quick/test_relaunch_names.py::test_the_tries_after_a_busy_pane_still_give_the_new_name",
+    "tests/quick/test_relaunch_names.py::test_a_refused_new_name_ends_and_starts_nothing",
+    "tests/quick/test_relaunch_names.py::test_a_seat_may_take_the_name_its_own_session_already_has",
+    "tests/quick/test_relaunch_names.py::test_a_new_name_never_goes_with_adopt_nor_to_a_seat_the_crew_lacks",
+    "tests/quick/test_relaunch_names.py::test_a_forced_relaunch_without_a_name_keeps_the_saved_one"
   ]
 }

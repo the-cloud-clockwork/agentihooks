@@ -33,6 +33,7 @@ class Host:
         }
         self.live: list[terminate_agent.Session] = []
         self.splits = 0
+        self.started = 0
         self.closed: set[str] = set()
         self.launched: list[tuple[str, str]] = []
         self.renamed: list[tuple[str, str]] = []
@@ -51,7 +52,8 @@ class Host:
     def start(self, command: list[str], env: dict[str, str]) -> int:
         self.launched.append((env[member.SEAT_ENV], command[command.index("--name") + 1]))
         pane = command[command.index("--pane") + 1]
-        assert registry.bind(self.folder, env[member.SEAT_ENV], pane, f"session-{len(self.launched)}") is not None
+        self.started += 1
+        assert registry.bind(self.folder, env[member.SEAT_ENV], pane, f"session-{self.started}") is not None
         return 0
 
 
@@ -208,7 +210,7 @@ def test_an_engineer_never_takes_the_name_of_the_masters_own_session(
     assert "live session" in _refused(host, capsys, "--names", "marketer,publisher")
 
 
-def _other_crew(host: Host, name: str, pane: str) -> None:
+def other_crew(host: Host, name: str, pane: str) -> None:
     folder = host.directory / "quick-11112222"
     seat = registry.Seat(2, "eng-1", pane, "claude", name, state=registry.PENDING)
     registry.save(folder, registry.Swarm("quick-11112222", "/work", (seat,)))
@@ -219,7 +221,7 @@ def _other_crew(host: Host, name: str, pane: str) -> None:
 def test_a_name_saved_by_another_crew_is_refused_while_its_pane_stands(
     host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _other_crew(host, "marketer", "w2:p2")
+    other_crew(host, "marketer", "w2:p2")
     error = _refused(host, capsys, "--names", "marketer,publisher")
     assert "eng-1 of quick-11112222" in error and "w2:p2" in error
     host.closed.add("w2:p2")
