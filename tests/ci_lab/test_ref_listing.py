@@ -18,7 +18,6 @@ from tests.ci_lab.test_scheduler_uncarried import ejected, expanding
 
 origin = _origin
 
-FEATURE = "lab-release-lists-refs-once"
 CARRIED = ["refs/heads/*", "refs/pull/*/head"]
 
 
@@ -90,7 +89,7 @@ def remote(tmp_path: Path, origin: tuple[Path, str, str], monkeypatch: pytest.Mo
     return made
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-release-lists-refs-once")
 def test_a_pass_that_starts_carried_landed_and_gone_heads_lists_the_refs_once(
     remote: Remote, origin: tuple[Path, str, str]
 ) -> None:
@@ -106,7 +105,7 @@ def test_a_pass_that_starts_carried_landed_and_gone_heads_lists_the_refs_once(
     assert [action for action in actions if action.startswith("retiring ")] == [f"retiring {gone}: {reason}"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-release-lists-refs-once")
 def test_a_head_pushed_while_a_pass_starts_another_is_seen_by_the_next_pass(remote: Remote) -> None:
     first = remote.branch("first")
     late: list[str] = []
@@ -125,7 +124,7 @@ def test_a_head_pushed_while_a_pass_starts_another_is_seen_by_the_next_pass(remo
     assert remote.asked == [[remote.url, *CARRIED]] * 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-release-lists-refs-once")
 @pytest.mark.parametrize("answer", ["", subprocess.CalledProcessError(128, ["git", "ls-remote"])])
 def test_an_empty_or_refused_listing_retires_no_head_and_the_next_head_lists_again(
     remote: Remote, answer: str | Exception
@@ -141,7 +140,7 @@ def test_an_empty_or_refused_listing_retires_no_head_and_the_next_head_lists_aga
     assert remote.asked == [[remote.url, *CARRIED]] * 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("lab-release-lists-refs-once")
 def test_a_call_outside_a_release_lists_for_itself(remote: Remote) -> None:
     head = remote.branch("first")
     assert remote.expander.mirror is not None
