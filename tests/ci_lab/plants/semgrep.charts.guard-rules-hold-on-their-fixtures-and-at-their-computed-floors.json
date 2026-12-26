@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/charts/guard-rules-hold-on-their-fixtures-and-at-their-computed-floors",
+  "reason": "findings above the floor of: a hook runs its command through a shell",
+  "edits": [
+    {
+      "path": "hooks/lifecycle/timer.py",
+      "before": "LIVE = (\"ready\", \"active\", \"pending\")\n",
+      "after": "LIVE = (\"ready\", \"active\", \"pending\")\nsubprocess.getoutput(\"true\")\n"
+    }
+  ]
+}

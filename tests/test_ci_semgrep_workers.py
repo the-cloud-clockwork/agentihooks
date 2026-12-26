@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import signal
@@ -235,6 +236,41 @@ def test_both_workers_read_the_protected_grader_rules_and_the_head_rules(repo: P
     assert f"--config p/ci --config .semgrep-incidents --config {grader}/.semgrep-incidents" in baseline
     assert f"--baseline-commit {_git(repo, 'rev-parse', 'HEAD')}" in baseline
     assert "scan --error --strict --verbose --timeout 30 --metrics off" in baseline
+
+
+def _packs(repo: Path, text: str) -> tuple[Path, str]:
+    folder = repo.parent / "node cache" / "semgrep"
+    folder.mkdir(parents=True)
+    digest = hashlib.sha256(b"rules: [ci]\n").hexdigest()
+    (folder / "ci").write_text(f"{digest}\n")
+    (folder / f"{digest}.yml").write_text(text)
+    return folder, digest
+
+
+@pytest.mark.feature("lab-rule-packs-in-node-cache")
+def test_the_baseline_scan_reads_a_registry_pack_from_the_folder_the_lab_names(repo: Path) -> None:
+    folder, digest = _packs(repo, "rules: [ci]\n")
+    code, output = _run(repo, "baseline", CI_LAB_RULE_PACKS=str(folder))
+    assert code == 0, output
+    assert f"Rule pack p/ci from the node cache: {digest}" in output
+    [baseline] = _calls(repo, "baseline")
+    assert f"--config {folder}/{digest}.yml --config .semgrep-incidents " in baseline
+    assert "p/ci" not in baseline
+    rule = "yaml.github-actions.security.mutable-tag"
+    prefix = str(folder).strip("/").replace("/", ".").replace(" ", "")
+    assert f"--exclude-rule {rule} --exclude-rule {prefix}.{rule} " in baseline
+
+
+@pytest.mark.feature("lab-rule-packs-in-node-cache")
+@pytest.mark.parametrize("fault", ["changed", "unnamed"])
+def test_the_baseline_scan_refuses_a_pack_that_is_missing_or_has_another_sum(repo: Path, fault: str) -> None:
+    folder, _ = _packs(repo, "rules: [other]\n" if fault == "changed" else "rules: [ci]\n")
+    if fault == "unnamed":
+        (folder / "ci").unlink()
+    code, output = _run(repo, "baseline", CI_LAB_RULE_PACKS=str(folder))
+    assert code == 1, output
+    assert f"The node cache holds no whole Semgrep rule pack p/ci under {folder}" in output
+    assert _calls(repo, "baseline") == []
 
 
 @pytest.mark.feature("semgrep-own-scan-names-its-errors")
