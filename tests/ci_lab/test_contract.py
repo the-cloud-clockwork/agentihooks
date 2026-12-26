@@ -44,7 +44,7 @@ EXPECTED_METRICS = {
     "ci_lab_heads_graded_total": ("class", "conclusion"),
     "ci_lab_units_redelivered_total": (),
     "ci_lab_units_lost_total": (),
-    "ci_lab_units_overdue": (),
+    "ci_lab_units_overdue": ("kind", "middle", "slow", "limit"),
     "ci_lab_workers_ready": (),
     "ci_lab_github_rate_remaining": (),
     "ci_lab_verdict_mismatch_total": ("gate",),
