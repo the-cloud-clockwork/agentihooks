@@ -15,8 +15,8 @@ HELD = {
 ON = "nats.enabled=false,hub.enabled=true,api.enabled=true,hive.join.enabled=true,hive.join.tlsSecretName=probe"
 LISTS = {
     "controller.secretEnv": [{"name": name, "secretName": at["name"], "key": at["key"]} for name, at in HELD.items()],
-    "ledger.env": {"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://probe@db/probe"},
-    "hive.join.ingressFrom": [{"ipBlock": {"cidr": "10.0.0.0/24"}}],
+    "ledger.env": {"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://db/probe"},
+    "hive.join.ingressFrom": [{"ipBlock": {"cidr": "192.0.2.0/24"}}],
 }
 NOTHING: dict[str, Any] = {}
 
