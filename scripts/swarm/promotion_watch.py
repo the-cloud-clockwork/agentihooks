@@ -463,7 +463,7 @@ def _green(
 
 def _recover(
     slug: str,
-    redis: Redis,
+    redis: StoreClient,
     ledger: LedgerClient,
     doc: dict[str, Any],
     last: dict[str, Any],
@@ -480,7 +480,7 @@ def _recover(
     return actions
 
 
-def _release(redis: Redis, slug: str, doc: dict[str, Any], left: set[str]) -> None:
+def _release(redis: StoreClient, slug: str, doc: dict[str, Any], left: set[str]) -> None:
     held = left | {t["id"] for t in _promotion_tasks(doc) if t.get("state") in WORKING}
     if gone := [task_id for task_id in redis.hkeys(key(slug, "jobs")) if task_id not in held]:
         redis.hdel(key(slug, "jobs"), *gone)
