@@ -2,11 +2,12 @@
   "id": "split-starts-beside-selection",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-unit-tests-start-sooner",
-  "behaviour": "The split job of the Tests workflow starts beside the selection and the collection. It waits for the selection step that follows every artifact the selection hands it, then downloads the stored test times before it waits for the collection. A selection that ended without them leaves the split on the committed times, and the gate stays red from the selection.",
-  "seam": "the needs of the split job and its Wait for the stored test times step",
+  "behaviour": "The split job of the Tests workflow starts beside the selection and the collection. On a dispatched gate it takes the stored test times from the newest cache an earlier gate saved. Without one, and in a merge group, it waits for the selection step that follows every artifact the selection hands it, then downloads the times before it waits for the collection. A selection that ended without them leaves the split on the committed times, and the gate stays red from the selection.",
+  "seam": "the needs of the split job and its Take the times an earlier gate kept and Wait for the stored test times steps",
   "tests": [
     "tests/test_ci_split_start.py::test_the_split_starts_beside_the_selection_and_the_collection",
     "tests/test_ci_split_start.py::test_the_split_waits_for_the_step_after_every_artifact_the_selection_hands_it",
+    "tests/test_ci_split_start.py::test_a_dispatched_gate_waits_for_the_selection_only_when_no_earlier_gate_kept_its_times",
     "tests/test_ci_split_start.py::test_the_wait_ends_on_the_restored_times_or_on_a_selection_that_ended_without_them"
   ]
 }
