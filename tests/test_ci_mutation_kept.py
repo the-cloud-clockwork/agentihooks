@@ -763,10 +763,64 @@ def test_a_file_with_an_unsettled_mutant_is_graded_again(gate: Gate, status: str
 
 @pytest.mark.feature("mutation-gate-keeps-results")
 def test_a_gate_that_lost_a_shard_is_red_and_keeps_nothing_it_cannot_count(gate: Gate) -> None:
-    gate.run(lost=1)
+    report = gate.run(lost=1)
     assert gate.code == 1
+    named = [{"path": path, "reason": "no report from mutation shards 1"} for path in sorted(CHANGES)]
+    assert report["not_mutated"] == named
     gate.run()
     assert (gate.graded, gate.code) == (sorted(CHANGES), 0)
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+@pytest.mark.usefixtures("one_file")
+def test_a_gate_without_any_report_names_every_file_it_planned_and_left(
+    gate: Gate, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert plan.main() == 0
+    out = gate.root / "none"
+    assert merge.main([str(gate.root / "nothing"), "--shards", "2", "--output", str(out)]) == 1
+    report = json.loads((out / "report.json").read_text())
+    assert report["not_mutated"] == [
+        {"path": "scripts/a.py", "reason": "no report from mutation shards 0, 1"},
+        {"path": "scripts/b.py", "reason": kept.LEFT},
+        {"path": "scripts/c.py", "reason": kept.LEFT},
+    ]
+    assert not (out / "kept.json").exists()
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_file_whose_rows_all_arrived_is_not_named_beside_a_lost_shard(tmp_path: Path) -> None:
+    keys, planned = {"scripts/a.py": "1", "scripts/b.py": "2"}, {"scripts/a.py": 1, "scripts/b.py": 2}
+    rows = {"scripts/a.py": [row("a1")], "scripts/b.py": [row("b1")]}
+    report = shard_report(rows, keys=keys, planned=planned, shard={"expected": 2, "graded": 2})
+    folder = tmp_path / "mutation-report-0"
+    folder.mkdir()
+    (folder / "report.json").write_text(json.dumps(report))
+    assert merge.main([str(tmp_path), "--shards", "2", "--output", str(tmp_path / "out")]) == 1
+    merged = json.loads((tmp_path / "out/report.json").read_text())
+    assert merged["not_mutated"] == [{"path": "scripts/b.py", "reason": "no report from mutation shards 1"}]
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_file_a_shard_graded_in_part_is_named_with_that_shard(tmp_path: Path) -> None:
+    keys, planned = {"scripts/a.py": "1"}, {"scripts/a.py": 2}
+    report = shard_report({"scripts/a.py": [row("a1")]}, keys=keys, planned=planned, shard={"expected": 2, "graded": 1})
+    folder = tmp_path / "mutation-report-0"
+    folder.mkdir()
+    (folder / "report.json").write_text(json.dumps(report))
+    assert merge.main([str(tmp_path), "--shards", "1", "--output", str(tmp_path / "out")]) == 1
+    merged = json.loads((tmp_path / "out/report.json").read_text())
+    reason = "mutation shards 0 graded fewer mutants than they own"
+    assert merged["not_mutated"] == [{"path": "scripts/a.py", "reason": reason}]
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_the_closing_job_reads_the_plan_before_it_merges() -> None:
+    steps = mutation_run.jobs()["mutation"]["steps"]
+    names = [step.get("name") for step in steps]
+    first = names.index("Download planned mutation test selection")
+    assert first < names.index("Merge the shard reports")
+    assert steps[first]["with"]["name"] == "mutation-selection"
 
 
 def owed(names: dict[str, int | list[int]]) -> dict[str, Any]:
