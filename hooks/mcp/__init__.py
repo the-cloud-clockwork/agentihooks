@@ -140,6 +140,7 @@ def serve() -> None:
     The identity of the shell that started the process names one session, so the process drops it. What the start loads
     lives as long as the process, so garbage collection waits until then and never walks it again.
     """
+    _current.remember()
     set_env_fallback_allowed(False)
     for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):
         os.environ.pop(name, None)

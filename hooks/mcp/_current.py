@@ -5,9 +5,11 @@ before it restarts one.
 """
 
 import hashlib
+import os
 import sys
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 
 STARTED = time.time()
 PROJECT = ("hooks", "scripts")
+ROOT = Path(__file__).parents[2]
+FOUND: dict[str, tuple[int, int, int]] = {}
 
 
 def _packages() -> set[str]:
@@ -37,15 +41,33 @@ def _settings() -> dict[str, str]:
     return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in files if path.is_file()}
 
 
+def _content(found: os.stat_result) -> tuple[int, int, int]:
+    return found.st_ino, found.st_size, found.st_mtime_ns
+
+
+def remember(root: Path = ROOT) -> None:
+    """Note each project file as the start of the server finds it, loaded or not."""
+    for package in PROJECT:
+        for path in (root / package).rglob("*.py"):
+            with suppress(OSError):
+                FOUND[str(path)] = _content(path.stat())
+
+
 def _rewritten(file: str) -> bool:
-    """A copy that keeps the date of its source still changes the inode, so both times count. One later than now does
-    not, or a file dated in the future would restart the server at every call."""
+    """A file the start noted changed when its content did; its own change time moves with each hard link as well.
+
+    For any other file a copy that keeps the date of its source still changes the inode, so both times count. One later
+    than now does not, or a file dated in the future would restart the server at every call."""
     try:
         found = Path(file).stat()
     except OSError:
         return True
+    noted = FOUND.get(file)
+    if noted and noted != _content(found):
+        return True
     now = time.time()
-    return any(STARTED < changed <= now for changed in (found.st_mtime, found.st_ctime))
+    times = (found.st_mtime,) if noted else (found.st_mtime, found.st_ctime)
+    return any(STARTED < changed <= now for changed in times)
 
 
 def changed_modules() -> list[str]:

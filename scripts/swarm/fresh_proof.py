@@ -1353,6 +1353,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "memory-packs-by-owner": _memory_packs_by_owner,
     "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
     "mcp-server-changed-code": mcp_changed_code.one_state,
+    "mcp-server-hard-link": mcp_changed_code.linked,
     "mcp-server-lean-start": mcp_lean_start.lean,
     "mcp-server-reload": server_reload.answered,
     "merge-waits-own-gate": merge_own_gate.held,
