@@ -28,11 +28,11 @@ def _title(start: Callable[[], object]) -> str:
     passed: list[str] = []
 
     def handed(*args: Any, **_: Any) -> None:
-        argv: list[str] = args[4]
+        argv: list[str] = args[-1]
         passed.extend(argv[argv.index("--") + 1 :])
         raise _Handed
 
-    with patch.object(HerdrRuntime, "_launch", side_effect=handed), suppress(_Handed):
+    with patch.object(HerdrRuntime, "_launch", handed), suppress(_Handed):
         start()
     if remote_control.FLAG in passed:
         return passed[passed.index(remote_control.FLAG) + 1]
@@ -46,7 +46,8 @@ def _titles(home: Path, lane: str, seat: str) -> tuple[str, str]:
 
     runtime = HerdrRuntime(home=home, run=Mock(), choose=lambda *_: ("claude", "open"), herdr=Mock())
     config, name = SwarmConfig(SLUG, str(home), 1, 1), f"{lane}@abcdef-0001"
-    task = {"id": lane, "title": SLUG, "seat": seat, "launch_assignment": LAUNCH if lane == "slave" else {}}
+    launch = LAUNCH if lane == "slave" else None
+    task: dict[str, Any] = {"id": lane, "title": SLUG, "seat": seat, "launch_assignment": launch}
     agent = AgentRecord(
         name, lane, lane, harness="claude", profile="master", seat=seat, account="probe", conversation_id="probe"
     )
