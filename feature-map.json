@@ -19238,6 +19238,11 @@
       "id": "release-changelog-model-call-hosted",
       "reason": "The country rule of the gateway refused cloud runner nodes that are gone since 16 December 2026; a home runner is admitted, so the explain job left the GitHub machine; release-changelog-model-call-at-home holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-own-jobs-at-home"
+    },
+    {
+      "id": "seat-github-wait-logged",
+      "reason": "The log only step ended: the GitHub watch of an expert or slave is refused instead of written down; seat-github-wait-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts"
     }
   ]
 }
