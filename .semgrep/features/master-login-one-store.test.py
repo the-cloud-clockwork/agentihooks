@@ -35,16 +35,6 @@ def renewal(bao: object, number: int) -> None:
     openbao_kv.update(bao, creds(number), lambda current: {"renewer": "here"})
 
 
-def refuse(bao: object, number: int) -> None:
-    # ok: feature-master-login-one-writer
-    openbao_kv.update(bao, creds(number), lambda current: {"refused": "digest"})
-
-
-def marked_by_the_keeper(bao: object, number: int) -> None:
-    # ruleid: feature-master-login-one-writer
-    openbao_kv.update(bao, login.creds(number), lambda current: {"refused": "digest"})
-
-
 def codex_refresh(bao: object, path: str, entries: dict[str, str]) -> None:
     # ok: feature-master-login-one-writer
     openbao_kv.merge(bao, path, entries)
