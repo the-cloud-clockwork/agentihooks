@@ -1304,7 +1304,7 @@ class Check:
 
         self._save_pull(task, {**previous, "url": task["pr_url"]})
 
-    def _save_pull(self, task, record):
+    def _save_pull(self, task: dict[str, Any], record: dict[str, Any]) -> None:
         fields = {key: value for key, value in record.items() if key not in ("verdict", "reason", "at")}
         Verdicts(self.slug, f"{NAME}-pulls", self.home).write(
             _pull_subject(task["id"], task["pr_url"]),
@@ -1517,7 +1517,7 @@ class IntentGate:
             log.append(state.slug, log.Row.of(NAME, "observe", who, call.tool, reason), state.home)
             return
 
-    def _judge(self, call, who, state, mode):
+    def _judge(self, call: Call, who: Who, state: Verdicts, mode: str) -> Decision:
         if not (who.pinned and who.task) or not any(map(_gated, simple_commands(call.command))):
             return Decision()
         record = state.read(who.task)
@@ -1638,7 +1638,7 @@ class IntentGate:
             return Decision()
         return self._pending(call, who, state, mode, record)
 
-    def _pending(self, call, who, state, mode, record):
+    def _pending(self, call: Call, who: Who, state: Verdicts, mode: str, record: dict[str, Any]) -> Decision:
         if record["reason"] == DRAFT:
             if _pr_field(call.command, "draft", self.run) != "false":
                 return Decision.deny(
