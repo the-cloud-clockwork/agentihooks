@@ -16,5 +16,6 @@
     "tests/swarm/test_ledger_client_task.py::test_a_batch_that_finished_nothing_posts_no_comment",
     "tests/swarm/test_ledger_client_task.py::test_many_comments_go_out_in_plain_words_within_the_limit_of_one_request",
     "tests/test_promotion_close_batch_check.py::test_the_fresh_check_passes_on_this_code_and_fails_once_a_pass_closes_all_or_writes_each_task_alone"
-  ]
+  ],
+  "semgrep_rule": "promotion-batch-closes-pinned"
 }
