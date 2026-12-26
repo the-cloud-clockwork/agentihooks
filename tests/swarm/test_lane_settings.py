@@ -142,7 +142,7 @@ def test_an_empty_intent_clears_only_its_lane(
 def test_status_prints_the_weights_and_one_line_per_lane_with_an_intent(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    store = test_status_member_reads.swarm(monkeypatch, 1)
+    store = test_status_member_reads.swarm(monkeypatch, 3)
     store.update("sw", lane_weights=[50, 30, 20], lane_intents={3: "CI lab", 1: "Doc items"})
     capsys.readouterr()
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
