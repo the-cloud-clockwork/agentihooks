@@ -91,7 +91,7 @@ def _typed(install: Any, *words: str) -> None:
 
 def _prune(install: Any) -> None:
     """A prune that finds a server on record which no source names."""
-    known = json.loads(install._CLAUDE_JSON.read_text()) if install._CLAUDE_JSON.exists() else {}
+    known: dict[str, Any] = json.loads(install._CLAUDE_JSON.read_text()) if install._CLAUDE_JSON.exists() else {}
     known["mcpServers"] = {**known.get("mcpServers", {}), "gone": {"command": "gone"}}
     install._CLAUDE_JSON.write_text(json.dumps(known))
     record = json.loads(install.STATE_JSON.read_text())
