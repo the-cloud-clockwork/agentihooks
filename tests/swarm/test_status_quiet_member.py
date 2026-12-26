@@ -2,11 +2,14 @@
 
 import time
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
+from scripts.feature_checks import status_quiet_member
 from scripts.gates.progress import Progress
-from scripts.hive import auth
+from scripts.hive import auth, scope
+from scripts.swarm import fresh_proof
 from scripts.swarm.status import findings
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
@@ -78,3 +81,11 @@ def test_a_member_measures_its_own_agent_from_its_last_push(swarm: Swarm, monkey
 @pytest.mark.feature("status-quiet-member")
 def test_the_controller_still_counts_the_quiet_agents_of_every_hive(swarm: Swarm) -> None:
     assert sorted(swarm.stale()) == ["other-quiet", "own-quiet"]
+
+
+@pytest.mark.feature("status-quiet-member")
+def test_the_live_check_fails_once_a_member_measures_agents_it_finds_no_marks_of() -> None:
+    assert fresh_proof.CHECKS["status-quiet-member"] is status_quiet_member.own_only
+    assert status_quiet_member.own_only()
+    with patch.object(scope, "found_here", lambda redis, slug, agents: agents):
+        assert not status_quiet_member.own_only()
