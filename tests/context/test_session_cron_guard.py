@@ -3,6 +3,7 @@ crons, one shot wakes, swarm waits and text that only mentions cron pass."""
 
 import io
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +14,8 @@ import pytest
 from hooks.context import master_coding
 from hooks.context.session_cron_guard import refusal
 from hooks.hook_manager import BlockAction
+from scripts.scheduler import commands
+from tests.quick import live_swarm
 
 pytestmark = pytest.mark.unit
 
@@ -260,6 +263,81 @@ def test_a_master_seat_taken_by_hand_is_refused_and_keeps_seat_crons_and_one_sho
     assert str(refused.value) == REFUSAL
     pre_tool_use("claude", "CronCreate", {**NATIVE, "recurring": False})
     pre_tool_use("claude", "Bash", {"command": 'agentihooks cron add --expr "0 * * * *" --seat master@rig check in'})
+
+
+QUICK_REFUSAL = (
+    "A recurring schedule owned by this session is refused because it ends with the session. "
+    'Aim it at your quick swarm seat on the durable scheduler: agentihooks cron add --expr "<cron>" --tz UTC '
+    '--seat {seat} "<prompt>". One shot wakes stay open: agentihooks timer add, ScheduleWakeup or CronCreate with '
+    "recurring false."
+)
+
+
+@pytest.fixture
+def quick_folder(unnamed: None, tmp_path: Path) -> Path:
+    """The folder of a live quick swarm on this host; the session itself holds no seat of it yet."""
+    folder = tmp_path / "quick"
+    live_swarm.up(folder, os.environ)
+    return folder
+
+
+def _sit(monkeypatch: pytest.MonkeyPatch, folder: Path, address: str) -> None:
+    """Make this session the quick seat: a master by the pane it sits in, a worker by its launch variables."""
+    if address == live_swarm.MASTER:
+        monkeypatch.setenv("HERDR_PANE_ID", live_swarm.MASTER_PANE)
+        return
+    for key, value in live_swarm.launched(folder).items():
+        monkeypatch.setenv(key, value)
+
+
+QUICK_SEATS = pytest.mark.parametrize("address", [live_swarm.MASTER, live_swarm.WORKER], ids=["master", "worker"])
+
+
+@pytest.mark.feature("session-cron-block")
+@QUICK_SEATS
+def test_a_quick_swarm_seat_is_refused_with_the_seat_cron_that_reaches_it(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    quick_folder: Path,
+    address: str,
+) -> None:
+    _sit(monkeypatch, quick_folder, address)
+    calls = [
+        ("CronCreate", {**NATIVE, "recurring": True}),
+        ("mcp__agentihooks__cron_add", {**TOOL, "target": "session"}),
+        ("Bash", {"command": SESSION_CRON}),
+    ]
+    for tool_name, tool_input in calls:
+        with pytest.raises(BlockAction) as refused:
+            pre_tool_use("claude", tool_name, tool_input)
+        assert str(refused.value) == QUICK_REFUSAL.format(seat=address)
+    assert commands.target_slot("seat", address).record()["kind"] == "quick"
+
+
+@pytest.mark.feature("session-cron-block")
+@QUICK_SEATS
+def test_a_quick_swarm_seat_keeps_seat_crons_and_one_shot_wakes(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None],
+    monkeypatch: pytest.MonkeyPatch,
+    quick_folder: Path,
+    address: str,
+) -> None:
+    _sit(monkeypatch, quick_folder, address)
+    pre_tool_use("claude", "CronCreate", {**NATIVE, "recurring": False})
+    pre_tool_use("claude", "ScheduleWakeup", {"delaySeconds": 1200, "prompt": "check in", "reason": "waiting"})
+    pre_tool_use("claude", "Bash", {"command": f'agentihooks cron add --expr "0 * * * *" --seat {address} check in'})
+
+
+@pytest.mark.feature("session-cron-block")
+def test_a_session_beside_a_quick_swarm_and_one_whose_quick_swarm_stopped_keep_their_session_crons(
+    pre_tool_use: Callable[[str, str, dict[str, Any]], None], monkeypatch: pytest.MonkeyPatch, quick_folder: Path
+) -> None:
+    monkeypatch.setenv("HERDR_PANE_ID", "w9:p9")
+    pre_tool_use("claude", "CronCreate", NATIVE)
+    live_swarm.stop(quick_folder, os.environ)
+    for address in (live_swarm.MASTER, live_swarm.WORKER):
+        _sit(monkeypatch, quick_folder, address)
+        pre_tool_use("claude", "CronCreate", NATIVE)
 
 
 @pytest.mark.feature("session-cron-block")
