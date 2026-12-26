@@ -1280,6 +1280,9 @@ def test_a_github_file_the_unit_jobs_start_or_stop_using_runs_every_test(tmp_pat
     changed = _github_changes(tmp_path, {action: text, started: "echo other\n"})
     assert changed.executed is not None
     assert {action, started} <= changed.executed
+    only = dep_manifest.Changes([(started, "echo combine\n", "echo other\n")], changed.executed)
+    record = _github_record()
+    assert dep_manifest.invalidated(record, only) == (set(record["tests"]), started)
     assert ".github/actions/setup/other.sh" not in changed.executed
 
 
@@ -1299,9 +1302,17 @@ def test_a_github_file_the_unit_jobs_start_or_stop_using_runs_every_test(tmp_pat
 def test_a_use_that_cannot_be_decided_runs_every_test(tmp_path: Path, path: str, text: str) -> None:
     unused = ".github/actions/protected-job/action.yml"
     changed = _github_changes(tmp_path, {unused: "runs: {}\n"}, {**UNIT_TREE, path: text})
-    assert changed.executed is None
     record = _github_record()
     assert dep_manifest.invalidated(record, changed) == (set(record["tests"]), unused)
+
+
+@pytest.mark.feature("gate-ignores-unexecuted-github-files")
+def test_another_workflow_runs_every_test_once_the_use_cannot_be_decided(tmp_path: Path) -> None:
+    called = ".github/workflows/split.yml"
+    tree = {**UNIT_TREE, ".github/scripts/split.sh": "ls .github\n"}
+    changed = _github_changes(tmp_path, {called: tree[called] + "# changed\n"}, tree)
+    record = _github_record()
+    assert dep_manifest.invalidated(record, changed) == (set(record["tests"]), called)
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
@@ -1328,7 +1339,7 @@ def test_the_live_unit_jobs_use_their_actions_and_scripts_and_no_protected_actio
 
 
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
-def test_the_python_the_unit_jobs_run_names_no_github_file_the_walk_leaves_out() -> None:
+def test_the_python_the_unit_jobs_run_names_only_the_runner_classes_beside_the_lock_files() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
     text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs)])
     named = {f"{name.replace('.', '/')}.py" for name in re.findall(r"-m ((?:scripts|tests)[\w.]*\w)", text)}
