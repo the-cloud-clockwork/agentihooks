@@ -13,7 +13,7 @@ from scripts import install as cli
 from tests.connectors.conftest import Homes, Install
 from tests.connectors.fakes import Fake
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("connector-brain-command")]
+pytestmark = pytest.mark.unit
 
 ADAPTER_STATUS = {
     "enabled": True,
@@ -55,6 +55,7 @@ def _breaks(event: Event) -> Any:
     raise RuntimeError(event.name)
 
 
+@pytest.mark.feature("connector-brain-command")
 def test_a_home_without_a_brain_connector_reads_as_before(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -69,6 +70,7 @@ def test_a_home_without_a_brain_connector_reads_as_before(
     assert _sources() == ["brain-adapter"]
 
 
+@pytest.mark.feature("connector-brain-command")
 def test_a_refresh_publishes_the_blocks_of_the_connector_and_none_of_the_adapter(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -80,6 +82,7 @@ def test_a_refresh_publishes_the_blocks_of_the_connector_and_none_of_the_adapter
     assert _sources() == ["connector:brain"]
 
 
+@pytest.mark.feature("connector-brain-command")
 def test_the_status_is_the_one_of_the_connector(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -98,6 +101,7 @@ def test_the_status_is_the_one_of_the_connector(
     assert said.err == ""
 
 
+@pytest.mark.feature("connector-brain-command")
 def test_a_connector_that_fails_is_named_and_the_adapter_stays_out(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -113,6 +117,7 @@ def test_a_connector_that_fails_is_named_and_the_adapter_stays_out(
     assert _sources() == []
 
 
+@pytest.mark.feature("connector-brain-command")
 def test_a_connector_that_does_not_load_is_named_before_the_adapter_answers(
     home: Homes, install: Install, capsys: pytest.CaptureFixture[str]
 ) -> None:
