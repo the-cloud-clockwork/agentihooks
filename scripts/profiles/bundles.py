@@ -203,8 +203,10 @@ def unlink(user: bool = False, shared: bool = False) -> None:
         bundle_path = bundle["path"]
 
         connectors = state.get("connectors", {})
-        bundled = [name for name, info in connectors.items() if info.get("source") == "bundle"]
-        for name in [] if user or shared else bundled:
+        to_remove = (
+            [] if user or shared else [name for name, info in connectors.items() if info.get("source") == "bundle"]
+        )
+        for name in to_remove:
             del connectors[name]
             _i._cprint(f"  [OK] Removed bundle connector: {name}")
 

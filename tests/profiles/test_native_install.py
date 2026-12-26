@@ -495,7 +495,7 @@ def test_an_update_beside_an_install_loses_no_entry(
 
 
 def _user_bundle(tmp_path: Path) -> Path:
-    folder = tmp_path / "mine"
+    folder = tmp_path.resolve() / "mine"
     (folder / "profiles").mkdir(parents=True)
     return folder
 
@@ -572,16 +572,22 @@ def _ends(command: Callable[[], object]) -> bool:
 
 @pytest.mark.feature("herdr-bundle-record-lock")
 @pytest.mark.parametrize("action", ["list", "layer"])
-def test_a_bundle_command_that_only_reads_waits_for_no_install(machine: Any, action: str) -> None:
+def test_a_bundle_command_that_only_reads_waits_for_no_install(
+    machine: Any, action: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     with machine._sync_lock():
         assert _ends(lambda: bundles.cmd_bundle(action))
+    assert str(machine._get_bundle_path()) in capsys.readouterr().out
 
 
 @pytest.mark.feature("herdr-bundle-record-lock")
-def test_a_herdr_status_waits_for_no_install(machine: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_herdr_status_waits_for_no_install(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.setattr(herdr_setup, "binary", lambda: None)
     with machine._sync_lock():
         assert _ends(lambda: herdr_setup.main(["status"]))
+    assert "binary=missing" in capsys.readouterr().out
 
 
 KILLED_INSTALL = """
@@ -606,5 +612,5 @@ def test_the_lock_of_a_killed_install_holds_no_command(machine: Any, tmp_path: P
     assert _ends(lambda: bundles.cmd_bundle("link", str(_user_bundle(tmp_path)), user=True))
     assert _ends(lambda: herdr_setup.main(["disable"]))
     state = json.loads(machine.STATE_JSON.read_text())
-    assert state["user_bundle"]["path"] == str(tmp_path / "mine")
+    assert state["user_bundle"]["path"] == str(tmp_path.resolve() / "mine")
     assert state["herdr"]["enabled"] is False

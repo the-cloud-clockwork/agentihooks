@@ -41,16 +41,17 @@ def choice(environ: dict[str, str] | None = None) -> bool | None:
     return herdr.get("enabled") if isinstance(herdr, dict) else None
 
 
-def _remember(**fields: object) -> None:
+def _save_herdr_fields(**fields: object) -> None:
     install = _install_module()
     with getattr(install, "_sync_lock")():
         state: dict[str, object] = getattr(install, "_load_state")()
-        state["herdr"] = {**_herdr_state(), **fields}
+        herdr = state.get("herdr")
+        state["herdr"] = {**(herdr if isinstance(herdr, dict) else {}), **fields}
         getattr(install, "_save_state")(state)
 
 
 def record(enabled: bool) -> None:
-    _remember(enabled=enabled, decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    _save_herdr_fields(enabled=enabled, decided_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
 def integration_status() -> dict[str, str]:
@@ -137,7 +138,7 @@ def _released() -> bool:
 
 
 def _mark_released() -> None:
-    _remember(resume_released=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    _save_herdr_fields(resume_released=datetime.now(timezone.utc).isoformat(timespec="seconds"))
 
 
 def _resume(doc: TOMLDocument, changed: list[str]) -> None:
