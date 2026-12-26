@@ -8,6 +8,7 @@
     "tests/ci_lab/test_ref_listing.py::test_a_pass_that_starts_carried_landed_and_gone_heads_lists_the_refs_once",
     "tests/ci_lab/test_ref_listing.py::test_a_head_pushed_while_a_pass_starts_another_is_seen_by_the_next_pass",
     "tests/ci_lab/test_ref_listing.py::test_an_empty_or_refused_listing_retires_no_head_and_the_next_head_lists_again",
-    "tests/ci_lab/test_ref_listing.py::test_a_call_outside_a_release_lists_for_itself"
+    "tests/ci_lab/test_ref_listing.py::test_a_call_outside_a_release_lists_for_itself",
+    "tests/ci_lab/test_ref_listing.py::test_an_empty_listing_outside_a_release_fails_and_never_says_no_ref_carries_the_head"
   ]
 }

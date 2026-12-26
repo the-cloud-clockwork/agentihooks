@@ -149,3 +149,13 @@ def test_a_call_outside_a_release_lists_for_itself(remote: Remote) -> None:
     remote.engine.tick(1000)
     assert remote.expander.mirror.carried(remote.url, head)
     assert remote.asked == [[remote.url, *CARRIED]] * 4
+
+
+@pytest.mark.feature("lab-release-lists-refs-once")
+def test_an_empty_listing_outside_a_release_fails_and_never_says_no_ref_carries_the_head(remote: Remote) -> None:
+    head = remote.branch("first")
+    remote.answers.append("")
+    assert remote.expander.mirror is not None
+    with pytest.raises(subprocess.CalledProcessError):
+        remote.expander.mirror.reachable(remote.url, head)
+    assert remote.expander.mirror.reachable(remote.url, head)
