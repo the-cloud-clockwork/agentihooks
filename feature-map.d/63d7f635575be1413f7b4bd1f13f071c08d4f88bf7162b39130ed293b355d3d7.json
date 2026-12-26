@@ -1,0 +1,20 @@
+{
+  "id": "hub-opens-swarms-before-ready",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-bus-open-before-ready",
+  "behaviour": "A starting hub opens the bus view of every swarm it finds, side by side and within one limit, after its responders subscribe and before it creates its serving file, so its first read waits for no view. A swarm that stays closed is named in the hub log with the reason, the hub becomes ready all the same, and the next read opens that swarm. A swarm started later is found by the next read, and threads that ask for one swarm at once share one view.",
+  "seam": "scripts.hub.runner.main through runner.report_ready, scripts.events.nats.NatsBus.open_swarms and NatsBus.for_swarm",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_hub_is_not_ready_until_its_slowly_opening_bus_is_open",
+    "tests/hub/test_runner.py::test_a_swarm_that_stays_closed_is_named_and_the_hub_becomes_ready",
+    "tests/hub/test_runner.py::test_an_opening_that_fails_as_a_whole_leaves_the_hub_ready",
+    "tests/events/test_nats_open_swarms.py::test_a_starting_hub_opens_two_swarms_side_by_side",
+    "tests/events/test_nats_open_swarms.py::test_a_swarm_that_hangs_stops_at_the_limit_and_leaves_the_others_open",
+    "tests/events/test_nats_open_swarms.py::test_a_swarm_that_stayed_closed_is_opened_by_the_next_read",
+    "tests/events/test_nats_open_swarms.py::test_a_swarm_started_after_the_opening_is_still_read",
+    "tests/events/test_nats_open_swarms.py::test_threads_that_ask_for_one_swarm_at_once_share_one_view",
+    "tests/events/test_nats_open_swarms.py::test_a_member_opens_no_swarm_of_others",
+    "tests/hub/test_bus_open_check.py::test_the_registered_check_sees_the_swarms_open_before_the_hub_is_ready",
+    "tests/hub/test_bus_open_check.py::test_the_registered_check_fails_once_the_hub_is_ready_without_opening"
+  ]
+}

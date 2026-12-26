@@ -1369,6 +1369,70 @@ def test_the_hub_marks_itself_serving_only_after_its_slots_and_exits_responders_
     assert mark.is_file()
 
 
+def _hub_opening(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, opening: Callable[[float], dict[str, str]]
+) -> tuple[Path, list[str]]:
+    """Set up one pass of a hub whose bus opens its swarms through OPENING; the serving file and what subscribed."""
+    mark = tmp_path / "hub.serving"
+    subscribed: list[str] = []
+    opened: Any = memory.open_bus(BusConfig())
+    opened.open_swarms = opening
+    monkeypatch.setenv("AGENTIHOOKS_HUB_SERVING_FILE", str(mark))
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setattr(runner.slots, "serve", lambda bus, admitter, free: subscribed.append("slots"))
+    monkeypatch.setattr(runner.exits, "serve", lambda bus: subscribed.append("exits"))
+    monkeypatch.setattr(runner.master_grants, "serve", lambda bus: subscribed.append("grants"))
+    monkeypatch.setattr(runner.HubRunner, "run_once", lambda self: {"page": ["handled"]})
+    return mark, subscribed
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_a_hub_is_not_ready_until_its_slowly_opening_bus_is_open(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[tuple[list[str], bool, float]] = []
+
+    def slowly(within_s: float) -> dict[str, str]:
+        time.sleep(0.2)
+        seen.append((list(subscribed), mark.exists(), within_s))
+        return {}
+
+    mark, subscribed = _hub_opening(monkeypatch, tmp_path, slowly)
+    assert runner.main(["run", "--once"]) == 0
+    assert seen == [(["slots", "exits", "grants"], False, 20.0)]
+    assert mark.is_file()
+    assert "hub: opened the bus of every swarm in 0." in capsys.readouterr().err
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_a_swarm_that_stays_closed_is_named_and_the_hub_becomes_ready(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mark, _ = _hub_opening(monkeypatch, tmp_path, lambda within_s: {"stuck": "TimeoutError: no answer"})
+    assert runner.main(["run", "--once"]) == 0
+    assert mark.is_file()
+    said = capsys.readouterr().err
+    assert "hub: the bus of swarm 'stuck' is not open yet: TimeoutError: no answer\n" in said
+    assert "every swarm" not in said
+
+
+@pytest.mark.feature("hub-opens-swarms-before-ready")
+def test_an_opening_that_fails_as_a_whole_leaves_the_hub_ready(
+    monkeypatch: pytest.MonkeyPatch, hive: Any, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fails(within_s: float) -> dict[str, str]:
+        raise RuntimeError("the swarms are not listed")
+
+    mark, _ = _hub_opening(monkeypatch, tmp_path, fails)
+    assert runner.main(["run", "--once"]) == 0
+    assert mark.is_file()
+    said = capsys.readouterr().err
+    assert "hub: the swarms are not opened before the first read\n" in said
+    assert "RuntimeError: the swarms are not listed" in said
+
+
 def test_the_hub_command_runs_the_registry_once_on_the_configured_bus(monkeypatch, capsys):
     handler = Recorder()
     declared = registry.Registry([registry.Reactor("lifecycle", "swarm.*.task.>", handler, singleton=True)])
