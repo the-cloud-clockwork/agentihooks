@@ -1687,11 +1687,12 @@ opens no pull request, so a plan can still be judged again after it.
 The machine that judges a plan keeps the intent verdict in its own files and
 beside the task in the swarm's shared store, for 30 days. Before the intent gate
 refuses a merge or a close on an older plan refusal of its own machine, it reads
-the shared verdict, and so does `trace-plan`. A newer one counts when it was
-judged on another plan or task text, or on a ruling the refusal was not judged
-on, so [a ruling](#task-scope-authorizations) judged on one machine clears the
-refusal on every machine. A refusal with no ruling holds, whatever another
-machine found. When the store does not answer, each machine goes by its own
+the shared verdict, and so does `trace-plan`. The shared one counts when it is
+newer and was judged on another plan or task text, or when it was judged on a
+ruling made since the one the refusal was judged on, so
+[a ruling](#task-scope-authorizations) judged on one machine clears the refusal
+on every machine. A refusal with no ruling holds, whatever another machine found
+on the same plan. When the store does not answer, each machine goes by its own
 files; a verdict the store did not take is counted in the gate log as `the plan
 verdict stays on this machine`.
 

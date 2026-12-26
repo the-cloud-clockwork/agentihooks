@@ -12,6 +12,7 @@ from scripts.gates import log
 from scripts.gates.base import Who
 from scripts.gates.verdicts import Verdicts
 from scripts.storage.errors import StoreError, StoreGone
+from scripts.swarm import trace_plan
 
 KEY = "plan-verdict"
 KEPT_S = 30 * 24 * 3600
@@ -49,10 +50,9 @@ def newest(state: Any, task: str, own: dict[str, Any] | None) -> dict[str, Any] 
         return own
     try:
         store = _store()
-        raw = store.redis.get(store.key(state.slug, KEY, task))
-    except StoreError:
+        shared: dict[str, Any] | None = json.loads(store.redis.get(store.key(state.slug, KEY, task)) or "null")
+    except (StoreError, ValueError):
         return own
-    shared: dict[str, Any] | None = json.loads(raw) if raw else None
     if shared is None or (own is not None and not _replaces(shared, own)):
         return own
     fields = {key: value for key, value in shared.items() if key not in ("verdict", "reason", "at")}
@@ -61,12 +61,18 @@ def newest(state: Any, task: str, own: dict[str, Any] | None) -> dict[str, Any] 
 
 
 def _replaces(shared: dict[str, Any], own: dict[str, Any]) -> bool:
-    """Return whether the newer ``shared`` verdict was judged on another plan or text than ``own``, or on a ruling
-    ``own`` was not judged on: a coverage ruling, or a scope ruling where the fault of ``own`` is one it clears."""
-    if shared["at"] <= own["at"]:
-        return False
+    """Return whether ``shared`` counts in place of ``own``: the newer of two verdicts on another plan or text; on the
+    same one never over a pass, and over a refusal only when judged on a newer ruling that can clear its fault. The
+    ledger times the rulings, so the clocks of the machines never decide that."""
     if any(shared.get(field) != own.get(field) for field in JUDGED):
-        return True
-    firm = own.get("weakened") or own.get("missing_work")
-    rulings = ("covered",) if firm else ("covered", "ruled")
-    return any(shared.get(ruling) != own.get(ruling) for ruling in rulings)
+        return shared["at"] > own["at"]
+    if own["verdict"] == trace_plan.PASS:
+        return False
+    coverage_only = bool(own.get("weakened") or own.get("missing_work"))
+    return _ruled(shared, coverage_only) > _ruled(own, coverage_only)
+
+
+def _ruled(record: dict[str, Any], coverage_only: bool) -> int:
+    """Return when the newest ruling ``record`` was judged on was made, 0 for one without a time, -1 for none."""
+    covered, scope = (record.get("covered") or {}).get("at"), record.get("ruled")
+    return max((at for at in (covered, None if coverage_only else scope) if at is not None), default=-1)
