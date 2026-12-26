@@ -101,6 +101,40 @@ def test_a_base_whose_nearest_manifest_lies_hundreds_of_commits_behind_is_held_f
 
 
 @pytest.mark.feature("lab-manifest-one-search")
+@pytest.mark.parametrize("kept", [True, False], ids=["found", "none nearer"])
+def test_a_newer_base_joins_the_search_of_the_base_before_it_until_that_search_is_old(
+    tmp_path: Path, kept: bool
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}older.json", packed_file(STORED_MANIFEST, "older"))
+    release = threading.Event()
+    asked: list[list[str]] = []
+
+    def search(slug: str, ahead: Sequence[str]) -> tuple[str, bytes] | None:
+        asked.append(list(ahead))
+        release.wait(WAIT_S)
+        return ("first", packed_file(STORED_MANIFEST, "first")) if kept else None
+
+    clock = Clock()
+    background = manifests.Background(search, clock=clock)
+    stored = scheduler.StoredManifests(objects, background)
+    for commits in (["first", "older"], ["second", "first", "older"], ["third", "second", "first", "older"]):
+        with pytest.raises(manifests.FetchPending, match=f"^{SLUG} manifest of first is still fetching$"):
+            stored(REPO, commits)
+        clock.now += 40.0
+    release.set()
+    finished(background.fetches)
+    found = {**STORED_MANIFEST, "commit": "first" if kept else "older"}
+    assert stored(REPO, ["fourth", "third", "second", "first", "older"]) == found
+    assert asked == [["first"]]
+    clock.now = manifests.FRESH_S
+    release.clear()
+    with pytest.raises(manifests.FetchPending, match=f"^{SLUG} manifest of fifth is still fetching$"):
+        stored(REPO, ["fifth", "fourth", "third", "second", "first", "older"])
+    release.set()
+
+
+@pytest.mark.feature("lab-manifest-one-search")
 @pytest.mark.parametrize("error", [manifests.FetchRefused("refused"), manifests.FetchUnanswered("unanswered")])
 def test_a_search_github_does_not_answer_leaves_the_nearest_stored_manifest(
     tmp_path: Path, error: manifests.FetchRefused
