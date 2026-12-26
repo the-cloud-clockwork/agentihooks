@@ -392,6 +392,10 @@ class Expander(head_bases.Bases, Protocol):
         """Return the plan of one grade request."""
         ...
 
+    def carried(self, repo: str, head: str) -> bool:
+        """Return whether a ref the repository lists names the head, told without the mirror."""
+        ...
+
     def reachable(self, repo: str, head: str) -> bool:
         """Return whether a ref every node mirror fetches reaches the head."""
         ...
@@ -1223,7 +1227,7 @@ class Scheduler:
         nothing: only a head that names a pull request and is no plant, the heads `_merge_resolution` resolves a
         merge for. The refs that carry each of them are listed ahead too, beside the pass."""
         for request in windowed:
-            self.reach.ask(request.repo, request.head, self.ports.expander.reachable)
+            self.reach.ask(request.repo, request.head, self.ports.expander.carried)
             if request.pull_number and not request.plant:
                 self.ports.ahead(request.repo, request.pull_number, request.head)
 
@@ -2199,11 +2203,9 @@ class MirrorExpander:
             raise ValueError(f"{head} is no dev head after the promoted revision {base}")
         return base
 
-    @pass_times.step("reachable")
-    def reachable(self, repo: str, head: str) -> bool:
-        """Return whether a ref every node mirror fetches reaches the head: a branch or pull request head ref of the
-        repository names it, or the dev branch head, fetched into the mirror, descends from it. The head itself is
-        never fetched, since GitHub may no longer serve a head no ref reaches."""
+    def carried(self, repo: str, head: str) -> bool:
+        """Return whether a branch or pull request head ref of the repository names the head, as the remote lists them
+        within GROUPS_TIMEOUT_S. It leaves the mirror alone, so it may run beside a pass that fetches into it."""
         listing = subprocess.run(
             ["git", "ls-remote", repo, "refs/heads/*", "refs/pull/*/head"],
             env=self._environment(repo),
@@ -2212,7 +2214,14 @@ class MirrorExpander:
             check=True,
             timeout=GROUPS_TIMEOUT_S,
         )
-        if head in {line.split()[0] for line in listing.stdout.splitlines()}:
+        return head in {line.split()[0] for line in listing.stdout.splitlines()}
+
+    @pass_times.step("reachable")
+    def reachable(self, repo: str, head: str) -> bool:
+        """Return whether a ref every node mirror fetches reaches the head: a branch or pull request head ref of the
+        repository names it, or the dev branch head, fetched into the mirror, descends from it. The head itself is
+        never fetched, since GitHub may no longer serve a head no ref reaches."""
+        if self.carried(repo, head):
             return True
         mirror = self._mirror(repo)
         dev = self._dev_head(repo, mirror)

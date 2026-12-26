@@ -12,6 +12,7 @@
     "tests/ci_lab/test_reach.py::test_a_yes_answers_until_it_is_old_and_a_later_ask_lists_the_refs_again",
     "tests/ci_lab/test_reach.py::test_answers_no_head_reads_are_forgotten_once_old_and_a_running_one_is_kept",
     "tests/ci_lab/test_reach.py::test_a_scheduler_not_set_beside_asks_in_the_pass_alone",
-    "tests/ci_lab/test_reach.py::test_the_service_asks_beside_its_pass"
+    "tests/ci_lab/test_reach.py::test_the_service_asks_beside_its_pass",
+    "tests/ci_lab/test_reach.py::test_the_listing_beside_the_pass_fetches_nothing_into_the_mirror_the_pass_uses"
   ]
 }

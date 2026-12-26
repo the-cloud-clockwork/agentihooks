@@ -12,8 +12,11 @@ from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, REPO, Consumer, Run, fake_redis, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
+from tests.ci_lab.test_scheduler import origin as _origin
+from tests.ci_lab.test_scheduler_uncarried import expanding
 
 lab = _lab
+origin = _origin
 QUIET_MS = 1000
 WAIT_S = 20.0
 
@@ -53,6 +56,7 @@ def quiet(lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch) -> tuple[Run
     gates = {"lint": (unit(1),)}
     run = lab({HEAD_A: plan(gates), HEAD_B: plan(gates)}, quiet_ms=QUIET_MS)
     refs = Refs()
+    monkeypatch.setattr(run.lab.expander, "carried", refs)
     monkeypatch.setattr(run.lab.expander, "reachable", refs)
     run.engine.reach = reach.Reach(beside=True)
     return run, refs
@@ -171,3 +175,15 @@ def test_the_service_asks_beside_its_pass(tmp_path: Path, monkeypatch: pytest.Mo
     }
     built = scheduler.build(environ, fake_redis(), LocalObjects(tmp_path / "objects"), Consumer([]))
     assert built.reach.beside
+
+
+@pytest.mark.feature("lab-asks-reach-during-the-quiet-window")
+def test_the_listing_beside_the_pass_fetches_nothing_into_the_mirror_the_pass_uses(
+    tmp_path: Path, origin: tuple[Path, str, str]
+) -> None:
+    repo, base, head = origin
+    expander = expanding(tmp_path)
+    assert expander.carried(f"file://{repo}", head)
+    assert not expander.carried(f"file://{repo}", base)
+    assert not expander.root.exists()
+    assert expander.reachable(f"file://{repo}", base)
