@@ -133,7 +133,7 @@ def test_a_phase_reopened_before_the_message_is_left_out_of_it(swarm: Swarm) -> 
     reopened = "For your information: phase p1 First reopened for t3."
     assert swarm.told() == [reopened]
     swarm.run(TEN_MINUTES)
-    assert sorted(swarm.told()) == ["For your information: phase p2 Second is done, all 1 tasks closed.", reopened]
+    assert sorted(swarm.told()) == [reopened, "For your information: phase p2 Second is done, all 1 tasks closed."]
 
 
 @pytest.mark.feature("phases-told-together")
