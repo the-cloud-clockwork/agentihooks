@@ -1931,6 +1931,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `hierarchy-cpu.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `hive-join.yml` | call | `writer-lock.yml` | keep: join smoke of a pull request into `dev` | [50978203301](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50978203301) |
 | `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
+| `image-cleanup.yml` | weekly, dispatch | own events | keep: lists the container images nothing uses and deletes them when a run by hand asks for it | none yet, new on 26 December 2026 |
 | `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
 | `lab-sandbox.yml` | daily, dispatch | own events, a person or agent | keep: its daily run proves on the newest `dev` head that the lab sandbox refuses writes, and holds neither `dev` nor `main` | none yet, new on 26 December |
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
@@ -1983,6 +1984,7 @@ Hosted lane users share three lanes, the concurrency groups `hosted-lane-a`, `ho
 | Feature suite | `feature-suite.yml` | runs under its own name |
 | Helm chart in kind | `helm-kind.yml` | runs under its own name |
 | Hierarchy CPU proof | `hierarchy-cpu.yml` | runs under its own name |
+| Image cleanup | `image-cleanup.yml` | every run |
 | Lab check | `lab-check.yml`, job `post` | every run |
 | Lab sandbox | `lab-sandbox.yml` | every run |
 | Ledger server load | `ledger-load.yml` | runs under its own name |

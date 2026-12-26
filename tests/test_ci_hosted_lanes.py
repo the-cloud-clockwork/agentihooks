@@ -94,6 +94,8 @@ REQUIRED = ("pull_request", "merge_group", "pull_request_target")
 REFS = ("refs/heads/dev", "refs/heads/main", "refs/heads/diffcheck/plant", "refs/heads/task-branch")
 
 
+if (_WORKFLOWS / "image-cleanup.yml").is_file():
+    LANE_USERS = LANE_USERS | {"image-cleanup.yml"}
 if (_WORKFLOWS / "actions-storage.yml").is_file():
     LANE_USERS = LANE_USERS | {"actions-storage.yml"}
 

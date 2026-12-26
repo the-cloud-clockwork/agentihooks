@@ -26,6 +26,7 @@
   "hierarchy-cpu.yml/input-key": "light",
   "hierarchy-cpu.yml/load": "batch",
   "hive-join.yml/smoke": "standard",
+  "image-cleanup.yml/clean": "light",
   "lab-check.yml/post": "light",
   "lab-sandbox.yml/lab-sandbox": "hosted",
   "ledger-load.yml/compare": "standard",
