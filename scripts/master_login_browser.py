@@ -152,9 +152,8 @@ def _run(command: list[str], env: Mapping[str, str], asked: str, timeout: float)
         except subprocess.TimeoutExpired:
             return None
         finally:
-            if session.poll() is None:
-                with suppress(ProcessLookupError):
-                    os.killpg(session.pid, signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.killpg(session.pid, signal.SIGKILL)
 
 
 def _events(stream: str) -> Iterator[dict[str, Any]]:
@@ -196,8 +195,6 @@ def _decide(seen: Seen, email: str) -> Outcome:
 
 
 def authorize(link: str, account: str, environ: Mapping[str, str], timeout: float = BUDGET.browser) -> Outcome:
-    """The outcome of one try on the page of `link`. An account with no browser on this machine is not reachable, and a
-    page that never came to an authorization reads as timeout: both are tried again later."""
     browser = _browser(account)
     if browser is None or not all(environ.get(name) for name in browser.needs()):
         return Outcome.BROWSER_NOT_REACHABLE
