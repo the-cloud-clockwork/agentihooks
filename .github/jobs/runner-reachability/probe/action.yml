@@ -18,7 +18,7 @@ runs:
         POOL: ${{ fromJSON(inputs.context).pool }}
       run: python -m scripts.ci_runner_reachability --pool "$POOL"
     - name: Probe the same endpoints from a container on the runner's Docker daemon
-      if: contains(fromJSON('["anton-oss", "anton-oss-queue"]'), fromJSON(inputs.context).pool)
+      if: fromJSON(inputs.context).pool == 'anton-oss'
       shell: bash -e {0}
       env:
         POOL: ${{ fromJSON(inputs.context).pool }}

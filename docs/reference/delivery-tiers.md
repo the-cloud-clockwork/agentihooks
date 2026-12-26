@@ -562,7 +562,7 @@ The manifest lists only the tests of the `dev` commit it was stored for, so `scr
 
 ## Queue shard sizing
 
-A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no job sends work to the separate `anton-oss-queue` pool any more; only the frozen `writer-lock.yml` would still route a merge group to it. The merge queue of agentibrain-kernel `dev` follows the same admission.
+A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no workflow names the separate `anton-oss-queue` pool any more. The merge queue of agentibrain-kernel `dev` follows the same admission.
 
 agentihooks `dev` has no merge queue, so the shard sizing below is unused until one returns. Its numbers describe the `anton-oss-queue` pool of 48 runners; `MAX_SHARDS` in `tests/queue_shards.py` is 28 today, where the table and the plan outcomes below say 40. The queue shard planner, `tests.queue_shards`, never plans more shards than the pool holds, so no shard waits for another shard's runner to free up.
 

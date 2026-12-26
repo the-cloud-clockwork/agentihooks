@@ -22,13 +22,12 @@ TRUSTED = (
 )
 
 
-LIGHT, STANDARD, BATCH, QUEUE = "anton-oss-light", "anton-oss", "anton-oss-batch", "anton-oss-queue"
-QUEUED = "(github.event_name == 'merge_group' && 'anton-oss-queue' || 'anton-oss')"
+LIGHT, STANDARD, BATCH = "anton-oss-light", "anton-oss", "anton-oss-batch"
 DOCKER_ROUTED = "(needs.mutation-plan.outputs.docker == 'true' && 'anton-oss' || 'anton-oss-batch')"
 
 
 def pool(label):
-    route = label if label in (QUEUED, DOCKER_ROUTED) else f"'{label}'"
+    route = label if label == DOCKER_ROUTED else f"'{label}'"
     return "${{ " + TRUSTED + " && " + route + " || 'ubuntu-latest' }}"
 
 
@@ -170,7 +169,7 @@ MOVED = {
     ("test.yml", "unit-selected"): STANDARD,
     ("writer-lock.yml", "inputs"): LIGHT,
     ("vm-release.yml", "raise"): LIGHT,
-    ("writer-lock.yml", "scenario"): QUEUED,
+    ("writer-lock.yml", "scenario"): STANDARD,
     ("feature-suite.yml", "features"): STANDARD,
     ("worker-resources.yml", "measure"): BATCH,
 }
@@ -347,7 +346,7 @@ def test_no_job_resolves_a_hosted_runner_for_a_trusted_actor():
         for (name, job), spec in runner_jobs().items()
         if (name, job) not in HOSTED
         for github in TRUSTED_EVENTS
-        if resolve(str(spec.get("runs-on", "")), **github) not in {LIGHT, STANDARD, BATCH, QUEUE}
+        if resolve(str(spec.get("runs-on", "")), **github) not in {LIGHT, STANDARD, BATCH}
     )
     assert hosted == []
 
@@ -456,7 +455,7 @@ def test_jobs_with_service_or_job_containers_run_on_the_docker_pool():
         if (name, job) in HOSTED:
             continue
         if "services" in spec or "container" in spec:
-            assert MOVED.get((name, job)) in {STANDARD, QUEUED}, f"{name}:{job}"
+            assert MOVED.get((name, job)) == STANDARD, f"{name}:{job}"
 
 
 def test_the_expression_reader_tells_trusted_from_untrusted_runs():
@@ -464,21 +463,18 @@ def test_the_expression_reader_tells_trusted_from_untrusted_runs():
     assert resolve(pool(LIGHT), **event("pull_request", head="stranger/agentihooks")) == "ubuntu-latest"
     assert resolve(pool(LIGHT), **event("pull_request_target")) == "ubuntu-latest"
     assert resolve("ubuntu-latest", **event("push")) == "ubuntu-latest"
-    assert resolve(pool(QUEUED), **event("merge_group", actor="github-merge-queue[bot]")) == QUEUE
-    assert resolve(pool(QUEUED), **event("pull_request")) == STANDARD
-    assert resolve(pool(QUEUED), **event("pull_request_target")) == "ubuntu-latest"
+    assert resolve(pool(STANDARD), **event("merge_group", actor="github-merge-queue[bot]")) == STANDARD
 
 
 def test_every_standard_job_the_tests_run_calls_keeps_one_pool_for_every_event() -> None:
     called = {spec["uses"].rsplit("/", 1)[1] for spec in workflows()["test.yml"]["jobs"].values() if "uses" in spec}
     jobs = runner_jobs()
     standard = {key for key, spec in jobs.items() if key[0] in called and "'anton-oss'" in spec["runs-on"]}
-    frozen = {("writer-lock.yml", "scenario")}
-    assert standard > frozen
-    assert {key: MOVED[key] for key in standard - frozen} == dict.fromkeys(standard - frozen, STANDARD)
+    assert standard > {("writer-lock.yml", "scenario")}
+    assert {key: MOVED[key] for key in standard} == dict.fromkeys(standard, STANDARD)
     merge_group = event("merge_group", actor="github-merge-queue[bot]")
     for key in standard:
         runs_on = jobs[key]["runs-on"]
-        assert resolve(runs_on, **merge_group) == (QUEUE if key in frozen else STANDARD), key
+        assert resolve(runs_on, **merge_group) == STANDARD, key
         assert resolve(runs_on, **event("pull_request")) == STANDARD, key
         assert resolve(runs_on, **event("push", actor="github-merge-queue[bot]", ref="refs/heads/dev")) == STANDARD, key

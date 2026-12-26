@@ -161,7 +161,7 @@ def test_the_installed_protected_executor_is_the_rendered_candidate() -> None:
     text = (folder / ci_runner_trust.EXECUTOR_FILE).read_text()
     installed = yaml.safe_load(text)
     rendered = fixture.text({"name": "Protected execution", **ci_executor.candidate_contract()})
-    assert text in (rendered, rendered.replace(authority.TRUSTED, authority.INSTALLED))
+    assert text == rendered
     assert ci_executor.is_candidate(installed)
     workflows = {
         path.name: cast(dict[Any, Any], yaml.safe_load(path.read_text()) or {})
@@ -191,8 +191,8 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
         consumers.setdefault(key.partition("/")[0], set()).update(named)
     consumers = {file: named for file, named in consumers.items() if named}
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
-    assert set().union(*consumers.values()) == set(pools)
-    assert {file for file, named in consumers.items() if "anton-oss-queue" in named} == {"writer-lock.yml"}
+    assert set().union(*consumers.values()) == set(pools) - {"anton-oss-queue"}
+    assert [path.name for path in folder.glob("*.y*ml") if "anton-oss-queue" in path.read_text()] == []
     assert len(consumers) <= 34
     assert len(consumers.keys() | behind) >= 34
 

@@ -4,7 +4,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
-from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, LEVELS, QUEUE_POOLS
+from scripts.ci_runner_trust import ADMITTED_RUNNER, CLASS_POOLS, EXECUTOR_SECRETS, LEVELS
 
 PROFILES: dict[str, dict[str, str]] = {
     "read": {"contents": "read"},
@@ -38,15 +38,11 @@ SECRETS = frozenset(
 TOKEN = "GITHUB_TOKEN"
 ADMISSION = "admission"
 ADMITTED_POOLS = tuple(sorted(set(CLASS_POOLS.values())))
-
-
-def _admits(pools: tuple[str, ...]) -> str:
-    listed = json.dumps(list(pools), separators=(",", ":"))
-    return f"contains(fromJSON('{listed}'), needs.admission.outputs.runner)"
-
-
-TRUSTED = _admits(ADMITTED_POOLS)
-INSTALLED = _admits((*ADMITTED_POOLS, *QUEUE_POOLS.values()))
+TRUSTED = (
+    "contains(fromJSON('"
+    + json.dumps(list(ADMITTED_POOLS), separators=(",", ":"))
+    + "'), needs.admission.outputs.runner)"
+)
 ADMISSION_OUTPUTS = {
     **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
     **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
@@ -162,8 +158,8 @@ def _guarded(condition: object) -> bool:
     if not isinstance(condition, str):
         return False
     body = condition[4:-3] if condition.startswith("${{ ") and condition.endswith(" }}") else condition
-    heads = {trusted: body.removesuffix(" && " + trusted) for trusted in (TRUSTED, INSTALLED)}
-    return body in heads or any(head != body and _enclosed(head) for head in heads.values())
+    head = body.removesuffix(" && " + TRUSTED)
+    return body == TRUSTED or (head != body and _enclosed(head))
 
 
 def _behind_guard(job: Mapping[Any, Any]) -> bool:

@@ -214,7 +214,7 @@ def test_every_pool_must_reach_github_and_the_image_registries() -> None:
 def test_the_docker_pools_repeat_the_probe_inside_a_container_and_the_others_do_not() -> None:
     action = yaml.safe_load((ROOT / ".github/jobs/runner-reachability/probe/action.yml").read_text())
     [nested] = [step for step in action["runs"]["steps"] if "docker run" in step.get("run", "")]
-    assert nested["if"] == 'contains(fromJSON(\'["anton-oss", "anton-oss-queue"]\'), fromJSON(inputs.context).pool)'
+    assert nested["if"] == "fromJSON(inputs.context).pool == 'anton-oss'"
     assert "--network host" not in nested["run"]
     assert nested["run"].rstrip().endswith('python - --pool "$POOL" < scripts/ci_runner_reachability.py')
     assert 'REACHABILITY_ADDRESSES="$(cat scripts/ci_runner_reachability.json)"' in nested["run"]
