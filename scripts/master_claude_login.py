@@ -94,10 +94,13 @@ ENDS = "refreshTokenExpiresAt"
 PUBLISH, TAKE, CURRENT, UNPUBLISHED = "publish", "take", "current", "not published"
 OTHER = "another account, left alone"
 UNREAD = "record not read"
+FAULT = "pass failed"
+TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
+SEND_WITHIN_S = 30
 RENEWING = "renewal"
 POD_ENVS = ("KUBERNETES_SERVICE_HOST", "AGENTIHOOKS_HIVE_CLUSTER_POD")
 Change = Callable[[dict[str, str]], dict[str, str]]
@@ -573,9 +576,9 @@ def marked(stored: Mapping[str, str]) -> bool:
 
 def _resting(stored: Mapping[str, str], now: float) -> bool:
     """Whether a renewal request of this record's login may be under way: the renewal was taken within the time one
-    request takes."""
+    request takes. A value that is no time, or lies further ahead than that, holds nothing back."""
     try:
-        return now - float((stored.get(ASKED) or "").partition(":")[0]) < REQUEST_S
+        return abs(now - float((stored.get(ASKED) or "").partition(":")[0])) < REQUEST_S
     except ValueError:
         return False
 
@@ -667,36 +670,52 @@ def _mirror(number: int, stored: Mapping[str, str]) -> None:
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
-    """One pass of the machine's keeper over slot ``number``, in use or not: sync it; where the stored login is about
-    to end, take its renewal for one request of this pass, only while the record holds the login the pass read; let
-    Claude Code renew that login, whole as the record holds it; then publish the new login, or leave the refused one
-    marked in the record. The mark of the record is kept beside the slot too."""
-    now = time.time() if now is None else now
+    """One pass of the machine's keeper over slot ``number``, in use or not: sync it and keep the mark of its record
+    beside the slot; where the stored login is about to end, take its renewal for one request of this pass, at the
+    time of that write and only while the record holds the login the pass read; let Claude Code renew that login,
+    whole as the record holds it, unless the wait for the slot left too little of the request's time; then publish
+    the new login, or leave the refused one marked in the record."""
+
+    def clock() -> float:
+        return time.time() if now is None else now
+
     found = sync(environ, number)
     bao, target = openbao_kv.from_env(environ), home(number)
-    if bao is None or _private(target) is None or not renews() or found in (UNPUBLISHED, OTHER, UNREAD):
+    if bao is None or _private(target) is None or found in (UNPUBLISHED, OTHER, UNREAD):
         return found
     record = stored(bao, number)
     _mirror(number, record)
     full = stored_grant(record)
     ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
-    if not full or marked(record) or _grant(target) != _wanted(record) or order(full)[1] > (now + ahead) * 1000:
+    idle = not renews() or not full or marked(record) or _grant(target) != _wanted(record)
+    if idle or order(full)[1] > (clock() + ahead) * 1000:
         return found
-    request = _request(now)
-    asked = renewal(bao, number, now, _takes(now, request, full))
+    at = clock()
+    request = _request(at)
+    asked = renewal(bao, number, at, _takes(at, request, full))
     if asked.get(ASKED) != request:
         return found
     with _locked(root(number)):
         restore(asked, target)
-    if _grant(target) != stored_grant(asked):
+    if _grant(target) != stored_grant(asked) or clock() - at > SEND_WITHIN_S:
         return found
-    _renew(environ, bao, number, now)
+    _renew(environ, bao, number, at)
     return sync(environ, number)
 
 
 def tend_all(environ: Mapping[str, str]) -> dict[int, str]:
-    """The keeper's pass over every slot that holds a login file on this machine."""
-    return {number: tend(environ, number) for number in numbers() if _private(home(number)) is not None}
+    """The keeper's pass over every slot that holds a login file on this machine. A fault on one slot is named and
+    leaves the pass to the other slots."""
+    found = dict[int, str]()
+    for number in numbers():
+        if _private(home(number)) is None:
+            continue
+        try:
+            found[number] = tend(environ, number)
+        except (OSError, ValueError, openbao_kv.OpenBaoError) as exc:
+            print(TEND_FAILED.format(number=number, error=exc), file=sys.stderr)
+            found[number] = FAULT
+    return found
 
 
 def publish(
