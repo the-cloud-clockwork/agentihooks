@@ -44,7 +44,7 @@ class Hives:
         slots.serve(cast(Bus, self.bus), admitter=rig.admitter)
         self.store = SimpleNamespace(
             slugs=lambda: [SLUG],
-            config=lambda slug: SwarmConfig(slug, "/repo", 1, 1, engine="events", max_agents=self.max_agents),
+            config=lambda slug: SwarmConfig(slug, "/repo", 9, 9, engine="events", max_agents=self.max_agents),
             agents=Mock(side_effect=rig.store.agents),
             redis=rig.redis,
             key=rig.store.key,
@@ -111,14 +111,14 @@ def test_a_hive_one_below_its_limit_takes_the_offer(hives: Any) -> None:
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
-def test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it(hives: Any) -> None:
+def test_a_hive_with_no_limit_takes_the_offer_and_lists_its_agents_once_for_the_lane(hives: Any) -> None:
     found = hives()
     registry.beat(found.rig.redis, "hive-a", {"heartbeat_at": 6_000})
     found.works("hive-a")
     found.offer(PLAIN)
 
     assert found.run("hive-a") == ["started"]
-    found.store.agents.assert_not_called()
+    found.store.agents.assert_called_once_with(SLUG)
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")

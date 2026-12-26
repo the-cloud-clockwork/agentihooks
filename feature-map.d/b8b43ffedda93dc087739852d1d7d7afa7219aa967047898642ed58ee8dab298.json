@@ -7,7 +7,7 @@
   "tests": [
     "tests/hive/test_hive_cap.py::test_a_hive_at_its_limit_leaves_the_offer_and_the_hive_with_a_slot_starts_it_at_once",
     "tests/hive/test_hive_cap.py::test_a_hive_one_below_its_limit_takes_the_offer",
-    "tests/hive/test_hive_cap.py::test_a_hive_with_no_limit_takes_the_offer_and_lists_no_agents_for_it",
+    "tests/hive/test_hive_cap.py::test_a_hive_with_no_limit_takes_the_offer_and_lists_its_agents_once_for_the_lane",
     "tests/hive/test_hive_cap.py::test_a_launch_that_fills_the_hive_stops_the_next_lane_of_the_same_pass",
     "tests/hive/test_hive_cap.py::test_the_lanes_of_a_pass_share_one_agent_list_per_swarm",
     "tests/hive/test_hive_cap.py::test_root_takes_only_the_task_no_other_hive_may_run_once_its_last_slots_are_kept",
