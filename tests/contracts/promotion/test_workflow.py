@@ -53,6 +53,7 @@ def test_every_graded_job_gates_promotion_or_sits_on_the_promote_script_exempt_l
     )
     exempt = set(json.loads(listed.stdout))
     gating = _needed(jobs, "promotion-ready")
+    assert "semgrep" in gating - exempt
     assert sorted(set(jobs) - gating - exempt - {"promotion-ready", "promote"}) == []
     assert sorted((exempt - set(jobs)) | (exempt & gating)) == []
     assert sorted(name for name in exempt if {"name", "uses"} & set(jobs[name])) == []
@@ -232,6 +233,8 @@ def test_promotion_reuses_the_release_environment_and_never_dispatches_or_publis
     assert mint["with"]["permission-metadata"] == "read"
     assert mint["with"]["permission-contents"] == "write"
     assert mint["with"]["permission-pull-requests"] == "write"
+    assert mint["with"]["permission-checks"] == "read"
+    assert mint["with"]["permission-statuses"] == "read"
 
 
 def test_promotion_publishes_the_verified_tag_through_the_same_app_rest_token():

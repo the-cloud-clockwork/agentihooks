@@ -628,6 +628,6 @@ def test_a_promotion_workflow_that_posts_the_gate_itself_is_a_second_producer(
 
 
 @pytest.mark.feature("promotion-gate-one-producer")
-def test_the_promotion_script_is_the_one_producer_of_the_promotion_gate_in_this_repository() -> None:
+def test_the_lab_is_the_one_producer_of_the_promotion_gate_in_this_repository() -> None:
     lab = yaml.safe_load((_ROOT / "delivery.yaml").read_text())["lab"]
-    assert ci_wiring.promotion_producers(_ROOT, lab) == [".github/scripts/promote.cjs"]
+    assert ci_wiring.promotion_producers(_ROOT, lab) == ["delivery.yaml lab.gate_required"]
