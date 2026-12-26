@@ -70,6 +70,8 @@ def test_the_check_fails_once_a_refused_start_ends_the_same_with_and_without_a_n
         ("refresh-durations", " && needs.admission.result == 'success'", ""),
         ("mutation-probe", "!cancelled() && ", "!cancelled() || "),
         ("admission", NAMES_A_COMMIT, "-n ''"),
+        ("admission", '"$GITHUB_ACTOR" != "tcc-main-ci[bot]"', "-n ''"),
+        ("admission", '"$GITHUB_ACTOR" != "tcc-main-ci[bot]"', "-n x"),
         ("queue-order", "    if: github.event_name == 'merge_group'\n", "    env: {H: '${{ inputs.head }}'}\n"),
         (
             "feature-suite",

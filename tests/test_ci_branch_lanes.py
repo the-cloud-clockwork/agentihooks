@@ -1160,6 +1160,52 @@ def test_only_a_dispatch_on_dev_that_names_a_head_joins_the_gate_group(
     assert (found["group"], found["queue"], found["cancel-in-progress"]) == (group, queue, False)
 
 
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize("change", [None, "actor", "attempt", "queue", "cancel", "push"])
+def test_the_tests_workflow_may_keep_a_gate_started_by_hand_out_of_the_gate_group(change: str | None) -> None:
+    import copy
+
+    baseline = yaml.safe_load((ROOT / lanes.WORKFLOWS / "test.yml").read_text())
+    updated = copy.deepcopy(baseline)
+    block: dict[str, Any] = {**lanes.STARTED_GATE_CONCURRENCY}
+    updated["concurrency"] = block
+    if change == "actor":
+        block["group"] = block["group"].replace("tcc-main-ci[bot]", "nestorcolt")
+    elif change == "attempt":
+        block["queue"] = block["queue"].replace("github.run_attempt != 1", "github.run_attempt == 1")
+    elif change == "queue":
+        block["queue"] = "max"
+    elif change == "cancel":
+        block["cancel-in-progress"] = True
+    elif change == "push":
+        updated["on" if "on" in updated else True]["push"] = {"branches": ["dev"]}
+    assert bool(lanes.problems(updated, baseline)) == (change is not None)
+
+
+@pytest.mark.feature("lane-grader-admits-the-tests-gate-on-dev")
+@pytest.mark.parametrize(
+    ("event", "ref", "actor", "attempt", "group", "queue"),
+    [
+        ("workflow_dispatch", "refs/heads/dev", "tcc-main-ci[bot]", 1, "promotion-dev", "single"),
+        ("workflow_dispatch", "refs/heads/dev", "tcc-main-ci[bot]", 2, "promotion-dev", "max"),
+        ("workflow_dispatch", "refs/heads/dev", "agenticore-app[bot]", 1, "gate-by-hand-42", "single"),
+        ("workflow_dispatch", "refs/heads/dev", "nestorcolt", 2, "gate-by-hand-42", "max"),
+        ("workflow_dispatch", "refs/heads/task", "tcc-main-ci[bot]", 1, "hosted-lane-a", "max"),
+        ("workflow_dispatch", "refs/heads/task", "nestorcolt", 2, "hosted-lane-a", "max"),
+        ("merge_group", "refs/heads/dev", "tcc-main-ci[bot]", 2, "tests-merge_group-42", "single"),
+    ],
+)
+def test_only_a_gate_ci_started_joins_the_gate_group_and_only_its_first_attempt_replaces_a_waiting_run(
+    event: str, ref: str, actor: str, attempt: int, group: str, queue: str
+) -> None:
+    from tests.test_ci_hosted_lanes import _resolve
+
+    block = dict(lanes.STARTED_GATE_CONCURRENCY)
+    found = _resolve(block, event_name=event, ref=ref, actor=actor, run_attempt=attempt, run_id="42", event={})
+    assert (found["group"], found["queue"]) == (group, queue)
+    assert not found["cancel-in-progress"]
+
+
 @pytest.mark.parametrize(("job", "stage", "index"), [("stats", "stats", "part"), ("mutation-shard", "shard", "shard")])
 @pytest.mark.parametrize("change", [None, "runs-on", "queue", "cancel", "stage", "index", "group", "untrusted"])
 def test_a_mutation_leg_grouped_by_its_own_run_is_refused(job: str, stage: str, index: str, change: str | None) -> None:

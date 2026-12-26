@@ -147,6 +147,7 @@ def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     gh.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
     for name, value in {
+        "GITHUB_ACTOR": "tcc-main-ci[bot]",
         "GITHUB_REF": ref,
         "GITHUB_SHA": TIP,
         "GITHUB_REPOSITORY": "o/r",
@@ -160,6 +161,22 @@ def test_the_admission_takes_only_a_dev_commit_with_the_runs_workflow_files(
     ran = subprocess.run([bash, "-e", "-c", admit["run"]], capture_output=True, text=True)
     assert (ran.returncode == 0) == (said == ""), ran.stdout + ran.stderr
     assert said in ran.stdout
+
+
+@pytest.mark.feature("gate-runs-on-dev-one-at-a-time")
+@pytest.mark.parametrize("actor", ["agenticore-app[bot]", "nestorcolt", "tcc-main-ci", ""])
+@pytest.mark.parametrize("head", [HEAD, ""])
+@pytest.mark.parametrize("ref", ["refs/heads/dev", "refs/heads/task"])
+def test_the_admission_ends_a_gate_that_ci_did_not_start_with_its_reason(actor: str, head: str, ref: str) -> None:
+    [_, admit] = _workflow("test.yml")["jobs"]["admission"]["steps"]
+    env = {"GITHUB_ACTOR": actor, "GITHUB_REF": ref, "GITHUB_SHA": TIP, "GITHUB_REPOSITORY": "o/r"}
+    sent = {"GATE_PLANT": "true", "GATE_BASE": BASE, "GATE_HEAD": head}
+    bash = shutil.which("bash")
+    assert bash
+    ran = subprocess.run([bash, "-e", "-c", admit["run"]], env=env | sent, capture_output=True, text=True)
+    by_hand = "Only CI starts a gate on dev" in ran.stdout and "rerun the job Start the gate" in ran.stdout
+    assert by_hand == (ref == "refs/heads/dev")
+    assert ran.returncode == (0 if ref != "refs/heads/dev" and not head else 1), ran.stdout + ran.stderr
 
 
 @pytest.mark.feature("gate-grades-the-commit-whose-short-set-passed")
