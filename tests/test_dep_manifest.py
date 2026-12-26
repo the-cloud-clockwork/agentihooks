@@ -291,6 +291,39 @@ def test_a_part_without_the_map_leaves_its_test_modules_without_a_record() -> No
     assert merged["loaded"] == dict.fromkeys(_record_of_loads()["loaded"])
 
 
+@pytest.mark.feature("missing-helper-reruns-its-askers")
+def test_a_helper_that_appears_reruns_the_modules_that_asked_for_it_alone() -> None:
+    manifest = _record_of_loads()
+    del manifest["loaded"]["tests/test_d.py"], manifest["tests"]["tests/test_d.py::test_it"]
+    paths = ["tests/gone.py", "scripts/gone.py", "tests/test_gone.py"]
+    assert [_hit_modules(manifest, path, old=None) for path in paths] == ["", "", ""]
+    manifest["absent"] = {"tests/test_a.py": paths[:1], "tests/test_c.py": paths[1:]}
+    assert [_hit_modules(manifest, path, old=None) for path in paths] == ["a", "c", "c"]
+    assert _hit_modules(manifest, "tests/deep/gone.py", old=None) == ""
+    planned = dep_manifest.plan(manifest, [("tests/gone.py", None, "x")], "41")
+    assert planned["tests"] == ["tests/test_b.py::test_it", "tests/test_c.py::test_it"]
+
+
+@pytest.mark.feature("missing-helper-reruns-its-askers")
+def test_the_manifest_holds_the_missing_helpers_each_test_module_asked_for(tmp_path: Path) -> None:
+    def built(*asked: list[str] | None) -> dict[str, Any]:
+        rows = [
+            {"test": f"tests/test_a.py::test_{number}", "files": [], "escapes": False, "loaded": []}
+            | ({} if absent is None else {"absent": absent})
+            for number, absent in enumerate(asked)
+        ]
+        report = tmp_path / "part.jsonl"
+        report.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        return dep_manifest.build(tmp_path / ".coverage", [report], tmp_path, "c", "e")
+
+    first, second, none = built(["tests/one.py"], ["tests/late.py"], None), built(["tests/two.py"]), built(None)
+    assert first["absent"] == {"tests/test_a.py": ["tests/late.py", "tests/one.py"]}
+    assert "absent" not in none and "absent" not in dep_manifest.merge([none], "c", "e")
+    merged = dep_manifest.merge([first, second, none], "c", "e")
+    assert merged["absent"] == {"tests/test_a.py": ["tests/late.py", "tests/one.py", "tests/two.py"]}
+    assert dep_manifest.unpack(json.loads(json.dumps(dep_manifest.pack(merged))))["absent"] == merged["absent"]
+
+
 @pytest.mark.feature("lab-verdict-outside-to-manifest")
 def test_a_change_to_a_file_a_test_opened_outside_its_record_invalidates_that_test() -> None:
     manifest = {
