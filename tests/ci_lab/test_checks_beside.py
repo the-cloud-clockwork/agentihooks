@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from scripts.ci_lab import beside
 from scripts.ci_lab import inbox as intake
 from scripts.ci_lab.inbox import BusInbox
 from scripts.ci_lab.webhooks import GATE_JOB, HeadEvent, envelope
@@ -35,7 +36,7 @@ class Recorder:
 
 
 def settle(inbox: BusInbox) -> None:
-    assert not wait(inbox.recording, WAIT_S).not_done
+    assert not wait(inbox.recording.waiting, WAIT_S).not_done
 
 
 def checks(count: int) -> list[Delivery]:
@@ -82,7 +83,7 @@ def test_a_passed_gate_check_still_names_its_commit_in_the_pass_that_reads_it() 
 def test_intake_stops_fetching_while_too_many_checks_wait_and_the_next_pass_reads_on(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(intake, "BESIDE", 4)
+    monkeypatch.setattr(beside, "WAITING", 4)
     recorder, last = Recorder(), head(1)
     pages = Pages([*checks(4), last])
     inbox = BusInbox(pages, batch=2, observe=recorder, beside=True)
