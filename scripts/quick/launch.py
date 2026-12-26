@@ -218,7 +218,8 @@ def relaunch(
         gone = code != 0 or bool(exited([taken], bare, sleep=sleep))
         pending = gone or not ready(folder, taken, sleep=sleep)
         if not pending:
-            herdr_host.rename_agent(taken.pane_id, taken.name, dict(base), timeout=0.0)
+            with contextlib.suppress(OSError):
+                herdr_host.rename_agent(taken.pane_id, taken.name, dict(base), timeout=0.0)
     finally:
         registry.set_state(folder, seat_name, registry.PENDING if pending else registry.READY)
     if code != 0:
