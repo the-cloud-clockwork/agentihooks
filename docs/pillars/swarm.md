@@ -5417,6 +5417,8 @@ The ending outcome is one line, used in the tick action line and the inbox notic
 | A check failed and the gate ended skipped | `checks on <url>, now red; failed: <check names>; Gate — Required never passed` |
 | The pull request merged or closed | `pull request <url>, now merged` or `pull request <url>, now closed` |
 
+A push of the agent, to any repository, makes the tick set a checks wait on the task's pull request. For a draft it sets none when a fresh read shows the head and outcome of the agent's last ended checks wait, so a held draft wakes its agent once and a wait the agent declared stays. A new head, another outcome or a pull request that is no draft gets the wait again. The tick keeps the last head and outcome for a day. `tests/swarm/test_pr_wait.py` pins this under the feature map entry `swarm-push-wait`.
+
 `swarm merge queue <url>` applies the same branch rule reading before it queues and refuses with `required checks on the current pull request head must pass before queueing`, followed by `; failed: <check names>` when any failed. When it grades the repository's own gate it refuses with `the repository's own gate Gate — Required must be green on the current pull request head before merging; <why>` instead; the merge pass keeps the task on that refusal and tries again on a later tick, and a red gate reopens the task through the checks stage. The `ready` merge pass queues a pull request only after its checks end green this way.
 
 ##### When a wait on Actions runs ends

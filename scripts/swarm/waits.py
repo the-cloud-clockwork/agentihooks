@@ -86,10 +86,15 @@ def checks_resolution(held, github, reread=None):
         return ""
     if not current.red and not timing.timed(required_green, target, current.head):
         return ""
-    outcome = f"checks on {target}, now {'red' if current.red else 'green'}"
-    if current.red and current.failed:
-        outcome += f"; failed: {', '.join(current.failed)}"
-    return f"{outcome}; {current.unpassed_gate} never passed" if current.unpassed_gate else outcome
+    return checks_outcome(target, current)
+
+
+def checks_outcome(target: str, pull: PullRequest) -> str:
+    """What the resolved checks of ``pull`` at ``target`` say, naming each failed check."""
+    outcome = f"checks on {target}, now {'red' if pull.red else 'green'}"
+    if pull.red and pull.failed:
+        outcome += f"; failed: {', '.join(pull.failed)}"
+    return f"{outcome}; {pull.unpassed_gate} never passed" if pull.unpassed_gate else outcome
 
 
 def required_green(target: str, head: str) -> bool:
@@ -122,11 +127,21 @@ def _save_wait(redis, slug, name, previous, held, outcome, now_ms):
             pipe.delete(key)
             pipe.set(idle.key(slug, "waited", name, prefix), now_ms, ex=idle.BEAT_TTL_S)
             pipe.set(idle.key(slug, "woke", name, prefix), now_ms, ex=idle.BEAT_TTL_S)
+            on = held.get("on") or {}
+            if on.get("kind") == "checks" and on.get("head"):
+                record = json.dumps([on["target"], on["head"], outcome])
+                pipe.set(idle.key(slug, "told", name, prefix), record, ex=idle.BEAT_TTL_S)
         else:
             pipe.set(key, json.dumps(held), keepttl=True)
         return True
 
     return redis.transaction(update, key, value_from_callable=True)
+
+
+def told(redis: Any, slug: str, name: str, target: str, pull: PullRequest) -> bool:
+    """Whether the last ended checks wait of ``name`` told it of the head and result ``pull`` at ``target`` shows."""
+    raw = redis.get(idle.key(slug, "told", name, scope.readings(redis, slug, name)))
+    return bool(raw) and json.loads(raw) == [target, pull.head, checks_outcome(target, pull)]
 
 
 def target_problem(
@@ -291,7 +306,7 @@ def end_pass(
     ran, as the time of the last completed pass, which the idle count trusts."""
     from scripts.swarm import pr_wait
 
-    ended = timing.timed(pr_wait.enforce_pass, store, slug, rows, github, now_ms)
+    ended = timing.timed(pr_wait.enforce_pass, store, slug, rows, github, now_ms, reread=reread)
     reads = Reads(rows, inbox, github, reread, Verdicts(slug, intent.NAME))
     for agent in store.agents(slug):
         try:

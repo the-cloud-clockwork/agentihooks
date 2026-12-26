@@ -144,6 +144,11 @@ def pull_wait(pull: Any, url: str) -> dict[str, Any]:
     return on
 
 
+def unchanged(redis: Any, slug: str, agent: str, url: str, pull: Any) -> bool:
+    """Whether the pull request is a draft still at the head and check result its agent was last woken for."""
+    return pull.draft and pull.resolved and not pull.queued and waits.told(redis, slug, agent, url, pull)
+
+
 def enforce_pass(
     store: Any,
     slug: str,
@@ -152,8 +157,11 @@ def enforce_pass(
     now_ms: int,
     forge: Callable[[str, str], str] = forge_pull,
     grade: Callable[[str], str] | None = None,
+    reread: Callable[[str], Any] | None = None,
 ) -> list[str]:
-    """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head."""
+    """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head. A draft
+    whose head and result its agent was already woken for gets none, once ``reread`` shows the same; a push that read
+    cannot judge, or one made after ``now_ms``, stays marked for the next pass."""
     lab = grade or (lambda head: lab_grade(store.config(slug).lab_url, head))
     actions: list[str] = []
     for agent in store.agents(slug):
@@ -169,7 +177,15 @@ def enforce_pass(
             pull = github(url) if url and waits.PULL_URL.fullmatch(url) else None
             if pull is None and not (url and lab_wait.GRADE_URL.fullmatch(url)):
                 continue
+            known = pull is not None and unchanged(store.redis, slug, agent.name, url, pull)
+            if known:
+                pull = (reread or github)(url) if int(pushed["pushed_at"]) <= now_ms else None
+                if pull is None:
+                    continue
+                known = unchanged(store.redis, slug, agent.name, url, pull)
             clear(store.redis, slug, agent.name)
+            if known:
+                continue
             on = held.get("on") or {}
             closed = pull is not None and pull.state != "OPEN"
             if closed or (on.get("kind") in COVERS and on.get("target") == url and held["until"] > now_ms):
