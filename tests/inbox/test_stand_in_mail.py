@@ -326,6 +326,21 @@ def test_a_pass_with_nothing_to_move_writes_nothing(swarm: RedisStore) -> None:
 
 
 @pytest.mark.feature("stand-in-seat-mail")
+def test_a_pass_over_seats_that_hold_only_closed_mail_and_a_notice_writes_nothing(swarm: RedisStore) -> None:
+    inbox = InboxStore(swarm.redis)
+    for seat, session in ((FRONT, ONE), (SLAVE, HOME_SLAVE)):
+        inbox.close(inbox.send("operator", seat, "a settled question").id, session, "done", "answered")
+    notice = inbox.send("swarm", ONE, quota_notice.HURRY)
+    opened(swarm)
+    assert passed(swarm) == []
+    seen: set[str] = set()
+    swarm.redis.server.on_command = lambda *command: seen.add(str(command[0]).lower())
+    assert passed(swarm) == []
+    assert seen and seen <= READS
+    assert held(swarm) == {SLAVE: [notice.id]}
+
+
+@pytest.mark.feature("stand-in-seat-mail")
 def test_no_pass_moves_an_item_without_a_record_or_once_the_duties_return(
     swarm: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
