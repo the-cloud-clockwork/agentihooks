@@ -6,8 +6,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 COMMITS = 300
 HANDFUL = 10
@@ -46,16 +45,11 @@ def few() -> bool:
     """Whether every commit but the first, which never shows a note, shows its note and release after a few git calls."""
     from scripts import dev_changelog
 
-    calls: list[object] = []
-
-    def counted(command: list[str], **options: Any) -> Any:
-        calls.append(command)
-        return subprocess.run(command, **options)
-
+    counted = Mock(wraps=subprocess.run)
     with TemporaryDirectory() as folder:
         repo = Path(folder)
         _history(repo)
         with patch.object(dev_changelog, "subprocess", SimpleNamespace(run=counted)):
             entries = dev_changelog.build_entries(repo, "refs/heads/dev")
     shown = [entry for entry in entries if entry.fragment and entry.release]
-    return len(shown) == COMMITS - 1 and len(calls) <= HANDFUL
+    return len(shown) == COMMITS - 1 and counted.call_count <= HANDFUL
