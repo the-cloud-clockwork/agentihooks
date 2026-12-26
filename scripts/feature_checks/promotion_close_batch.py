@@ -25,13 +25,16 @@ def bounded() -> bool:
         closed.extend(ids)
         return {"tasks": [{"id": task_id, "state": "done"} for task_id in ids]}
 
-    pins = fixer_pin.Pins("a" * 40, "https://example.com", lambda *_args: [])
+    def read(_url: str, _jq: str, _pages: tuple[str, ...]) -> list[dict[str, Any]]:
+        return []
+
+    pins = fixer_pin.Pins("a" * 40, "https://example.com", read)
     with patch.object(ledger_client.LedgerClient, "_call", call):
         waiting = True
         while waiting and len(passes) < TASKS:
             found = watch._green(
                 "probe", ledger_client.LedgerClient(), {"tasks": tasks}, last, pins, set(closed), watch.CLOSE_BATCH
             )
-            passes.append(len(found.sent))
+            passes.append(len(found.tried))
             waiting = bool(found.waiting)
     return passes == [50, 50, 20] and writes == [50, 50, 50, 50, 20, 20] and closed == [task["id"] for task in tasks]

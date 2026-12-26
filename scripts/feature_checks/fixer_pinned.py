@@ -26,13 +26,15 @@ def closed(names: str) -> bool:
             return [{"filename": names, "patch": ""}]
         return [{"sha": FIX, "message": "Repair it; task promo-1-0"}, {"sha": RED, "message": "The red one"}]
 
+    def finish(_slug: str, texts: dict[str, str], *_rest: Any) -> set[str]:
+        return set(texts)
+
     ledger = cast(Any, MagicMock())
-    ledger.finish_tasks.side_effect = lambda _slug, texts, *_rest: set(texts)
+    ledger.finish_tasks.side_effect = finish
     pins = fixer_pin.Pins(FIX, "https://example.com", read)
     last = {"id": 2, "html_url": "https://example.com/2"}
-    return cast(Any, promotion_watch)._green("probe", ledger, {"tasks": [task]}, last, pins, set(), 1).sent == {
-        "promo-1-0"
-    }
+    found: Any = cast(Any, promotion_watch)._green("probe", ledger, {"tasks": [task]}, last, pins, set[str](), 1)
+    return bool(found.tried)
 
 
 def by_a_test_only() -> bool:

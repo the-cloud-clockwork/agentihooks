@@ -411,7 +411,7 @@ class LedgerClient:
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
 
     def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
-        """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` comments a write, dropping a refused one."""
+        """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` a write, going on after a refused write."""
         ops = [
             _op("add", by, thread=f"tasks/{task_id}/comments", text=notice_text.plain(text))
             for task_id, text in texts.items()

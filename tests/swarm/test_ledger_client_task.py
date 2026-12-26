@@ -170,7 +170,8 @@ def test_many_comments_go_out_in_plain_words_within_the_limit_of_one_request(
 ) -> None:
     refusal = {"rejected": ["x"], "_meta": {"warnings": ["gone"]}}
     batches = written(monkeypatch, [refusal, {}])
-    texts = {f"t{n}": "It passed; done" for n in range(schemas.MUTATION["properties"]["ops"]["maxItems"] + 1)}
+    request: Any = schemas.MUTATION
+    texts = {f"t{n}": "It passed; done" for n in range(request["properties"]["ops"]["maxItems"] + 1)}
     ledger_client.LedgerClient().comment_tasks("demo", texts, "swarm")
     assert [len(batch) for batch in batches] == [len(texts) - 1, 1]
     assert {op["text"] for batch in batches for op in batch} == {"It passed, done"}

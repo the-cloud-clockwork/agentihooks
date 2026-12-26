@@ -54,23 +54,41 @@ def closes_a_batch_of_the_pinned(ledger, slug, tasks, pins):
         if not verdict.closes:
             print(verdict.text)
             continue
-        # ok: promotion-fixer-closes-pinned
+        # ok: promotion-batch-closes-pinned
         texts[task["id"]] = "passed"
-    # ok: promotion-fixer-closes-pinned
-    ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
+    # ok: promotion-batch-closes-pinned
+    return ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
 
 
 def closes_a_batch_of_every_fixer(ledger, slug, tasks):
     texts: dict[str, str] = {}
     for task in tasks:
-        # ruleid: promotion-fixer-closes-pinned
+        # ruleid: promotion-batch-closes-pinned
         texts[task["id"]] = "passed"
-    # ruleid: promotion-fixer-closes-pinned
+    closed = ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
+    return closed
+
+
+def adds_unjudged_fixers_beside_the_judged(ledger, slug, tasks, pins, others, name):
+    texts: dict[str, str] = {}
+    for task in tasks:
+        verdict = pins.judge(task)
+        if not verdict.closes:
+            continue
+        # ok: promotion-batch-closes-pinned
+        texts[task["id"]] = "passed"
+        # ruleid: promotion-batch-closes-pinned
+        texts[name] = "passed"
+    for other in others:
+        # ruleid: promotion-batch-closes-pinned
+        texts[other["id"]] = "passed"
+    # ruleid: promotion-batch-closes-pinned
+    texts.update(others)
     ledger.finish_tasks(slug, texts, dict(done_gate.DONE), "swarm", ("open",))
 
 
 def closes_a_given_batch(ledger, slug, tasks):
-    # ruleid: promotion-fixer-closes-pinned
+    # ruleid: promotion-batch-closes-pinned
     ledger.finish_tasks(slug, {task["id"]: "passed" for task in tasks}, dict(done_gate.DONE), "swarm", ("open",))
 
 

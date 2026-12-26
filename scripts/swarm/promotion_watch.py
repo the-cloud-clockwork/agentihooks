@@ -2,9 +2,10 @@
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded clears the alert and
-closes the tasks a test pins (`fixer_pin`), a bounded batch a pass until none waits. A run whose only failure is the Sonar job finding dev already moved
-past its commit is reported as superseded and files nothing. A job of an unfinished or cancelled dev gate run that no
-runner took within an hour counts as red too: it files a fixer task naming the job and its runner label.
+closes the tasks a test pins (`fixer_pin`), at most `CLOSE_BATCH` a pass. A run whose only failure is the Sonar job
+finding dev already moved past its commit is reported as superseded and files nothing. A job of an unfinished or
+cancelled dev gate run that no runner took within an hour counts as red too: it files a fixer task naming the job and
+its runner label.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
 """
@@ -439,10 +440,10 @@ def _lane(store, slug: str) -> str:
 
 
 class Closing(NamedTuple):
-    """What one pass did in one ledger: the tasks it wrote, those left open with their words, and those waiting."""
+    """What one pass did in one ledger: the tasks it tried to close, those left open with their words, and the rest."""
 
     actions: list[str]
-    sent: set[str]
+    tried: set[str]
     left: dict[str, str]
     waiting: set[str]
 
@@ -497,12 +498,12 @@ def _recover(
         mark = f"{last['id']}:{owner}:"
         skip = {sent.removeprefix(mark) for sent in redis.smembers(key(slug, "closing")) if sent.startswith(mark)}
         found = _green(owner, ledger, state, last, pins, skip, room)
-        if found.sent:
-            redis.sadd(key(slug, "closing"), *(mark + task_id for task_id in found.sent))
+        if found.tried:
+            redis.sadd(key(slug, "closing"), *(mark + task_id for task_id in found.tried))
         _release(redis, owner, state, {*found.left, *found.waiting})
         actions += found.actions
         left[owner] = {task_id: text for task_id, text in found.left.items() if text}
-        room -= len(found.sent)
+        room -= len(found.tried)
         waiting += len(found.waiting)
     if waiting:
         return [
