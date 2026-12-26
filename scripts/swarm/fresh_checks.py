@@ -2546,7 +2546,7 @@ def shared_inbox_new_swarm() -> bool:
             return {"$KV.inbox.send.m1": nats_batch.Last(b"", {}, 1)}
 
         root: Any = SimpleNamespace(
-            _config=SimpleNamespace(provision=True, replicas=1),
+            _config=SimpleNamespace(provision=True, counts=Mock(return_value=(1, 1))),
             _loop=SimpleNamespace(run=asyncio.run),
             _js=Mock(stream_info=stream_info, add_stream=add_stream, get_msg=get_msg),
         )
