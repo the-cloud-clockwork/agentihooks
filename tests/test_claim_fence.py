@@ -167,16 +167,23 @@ def test_a_check_without_an_answer_leaves_one_count_row(monkeypatch: pytest.Monk
 
 @pytest.mark.feature("claim-check-answers-in-time")
 def test_an_answered_check_leaves_no_count_row(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from hooks.context import claim_fence
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
     bus = _held_claim(monkeypatch)
     assert _rows(monkeypatch, tmp_path, lambda config: bus) == []
+    assert claim_fence.fresh(os.environ["AGENTIHOOKS_CLAIM_FENCE"])
 
 
 @pytest.mark.feature("claim-check-answers-in-time")
-def test_a_count_row_that_cannot_be_written_fails_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    home = tmp_path / "home"
-    home.write_text("")
+@pytest.mark.parametrize("failure", [OSError("no room"), RuntimeError("no such field")], ids=["disk", "code"])
+def test_a_count_row_that_cannot_be_written_fails_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failure: Exception
+) -> None:
     monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 1}))
-    assert _rows(monkeypatch, home, RuntimeError("offline")) == []
+    with patch("scripts.gates.log.append", side_effect=failure) as written:
+        assert _rows(monkeypatch, tmp_path, RuntimeError("offline")) == []
+    written.assert_called_once()
 
 
 def test_a_launch_prompt_passes_when_one_bus_read_fails_before_an_owned_claim(monkeypatch):
