@@ -13301,6 +13301,16 @@
       ]
     },
     {
+      "id": "ready-line-rebuilt-unerased",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3124",
+      "behaviour": "The hub takes a waiting offer off a lane's line with a delete that tells the message server not to erase it, since the erase rewrites and syncs the whole storage block for every offer. A line of 88 waiting offers is rebuilt behind a better one in under 5 seconds on a server that stores on disk, with every offer there once and in the hub's order.",
+      "seam": "scripts.swarm.readiness.publish through NatsWorkQueue.withdraw and NatsWorkQueue.recall, read at the STREAM.MSG.DELETE requests and back through take",
+      "tests": [
+        "tests/hub/test_requeue_line.py::test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one"
+      ]
+    },
+    {
       "id": "ready-ordered-offer-first",
       "origin": "regression",
       "ordered_at": "2026-11-21",
