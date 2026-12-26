@@ -12,6 +12,8 @@
     "tests/test_swarm_v2_supervision_runtime.py::test_the_mcp_server_starts_without_the_installer",
     "tests/test_mcp_daemon.py::test_the_module_starts_the_server_without_loading_the_installer",
     "tests/test_mcp_daemon.py::test_a_start_looks_for_the_port_often_and_gives_up_after_four_seconds",
-    "tests/test_mcp_registry.py::TestToolFilters::test_collection_is_held_while_the_server_is_built_and_runs_again_after"
+    "tests/test_mcp_registry.py::TestToolFilters::test_collection_is_held_while_the_server_is_built_and_runs_again_after",
+    "tests/test_mcp_lean_start_check.py::test_the_registered_check_holds",
+    "tests/test_mcp_lean_start_check.py::test_the_registered_check_fails_on_each_planted_fault"
   ]
 }
