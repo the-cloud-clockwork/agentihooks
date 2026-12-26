@@ -2,11 +2,21 @@ import copy
 import json
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from scripts import ci_gate_queue, ci_queue_order, ci_runner_trust, ci_wiring, gate_protected
+from scripts import (
+    ci_branch_lanes,
+    ci_gate_queue,
+    ci_queue_order,
+    ci_reuse,
+    ci_runner_trust,
+    ci_wiring,
+    gate_protected,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -878,3 +888,77 @@ def test_no_seventh_job_other_workflow_or_swapped_condition_is_taken() -> None:
     assert ci_gate_queue.normalize({**workflows, "other.yml": other})["other.yml"] == other
     assert _refused({"reuse": RESERVED["admission"][1]}) != []
     assert _refused({"gate-required": RESERVED["reuse"][1]}) != []
+
+
+QUEUE_STEPS = {"select": 6, "test-count": 1, "split": 4, "unit": 6, "unit-rerun": 6, "sonar": 1, "sonar-after-unit": 1}
+PROVENANCE = len(ci_reuse.duration_provenance_steps())
+
+
+def _queue_only(step: dict[str, Any]) -> bool:
+    condition = str(step.get("if", ""))
+    return "github.event_name == 'merge_group'" in condition and "== 'workflow_dispatch'" not in condition
+
+
+def _without_queue_steps(workflows: dict[str, dict[Any, Any]]) -> tuple[dict[str, dict[Any, Any]], dict[str, int]]:
+    """A copy without the steps only a merge queue runs, and how many each job lost. The steps the protected grader
+    pins stay: the reuse job, the duration provenance that starts the select job, and the early watcher."""
+    head = copy.deepcopy(workflows)
+    cut: dict[str, int] = {}
+    for name, job in head["test.yml"]["jobs"].items():
+        steps = job.get("steps", [])
+        pinned = {"reuse": len(steps), "queue-fail-fast": len(steps), "select": PROVENANCE}.get(name, 0)
+        kept = steps[:pinned] + [step for step in steps[pinned:] if not _queue_only(step)]
+        if len(kept) != len(steps):
+            job["steps"], cut[name] = kept, len(steps) - len(kept)
+    return head, cut
+
+
+def _problems(base: dict[str, dict[Any, Any]], head: dict[str, dict[Any, Any]]) -> list[str]:
+    config = json.loads((ROOT / ci_wiring.CONFIG).read_text())
+    policy = json.loads((ROOT / ci_runner_trust.ACTORS).read_text())
+    return gate_protected.grade(base, config, head, config, policy) + ci_branch_lanes.problems(
+        head["test.yml"], base["test.yml"]
+    )
+
+
+@pytest.mark.feature("protected-grader-queue-steps-may-leave")
+def test_the_grader_accepts_the_tests_workflow_with_and_without_its_merge_queue_steps() -> None:
+    workflows = ci_wiring.load(ROOT)
+    without, cut = _without_queue_steps(workflows)
+    assert cut == QUEUE_STEPS
+    assert _problems(workflows, workflows) == []
+    assert _problems(workflows, without) == []
+    assert _problems(without, without) == []
+
+
+def _cut_steps(job: str, count: int) -> Callable[[dict[str, Any]], None]:
+    def change(jobs: dict[str, Any]) -> None:
+        jobs[job]["steps"] = jobs[job]["steps"][count:]
+
+    return change
+
+
+@pytest.mark.feature("protected-grader-queue-steps-may-leave")
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda jobs: jobs["gate-required"]["needs"].append("new-required-check"), "reviewed graded inventory"),
+        (lambda jobs: jobs["gate-required"]["needs"].remove("lint"), "reviewed graded inventory"),
+        (lambda jobs: jobs["gate-required"]["needs"].remove("unit-lost"), "reviewed graded inventory"),
+        (_cut_steps("gate-required", 1), "changes its steps"),
+        (_cut_steps("reuse", 1), "changes the protected reuse job"),
+        (_cut_steps("select", 1), "without protected durations provenance"),
+        (_cut_steps("queue-fail-fast", 1), "exact reviewed context pair"),
+    ],
+    ids=["added-need", "dropped-need", "dropped-queue-need", "gate-step", "reuse-step", "provenance", "watcher"],
+)
+def test_every_other_row_is_graded_the_same_without_the_merge_queue_steps(
+    change: Callable[[dict[str, Any]], object], message: str
+) -> None:
+    workflows = ci_wiring.load(ROOT)
+    kept, (without, _) = copy.deepcopy(workflows), _without_queue_steps(workflows)
+    for head in (kept, without):
+        change(head["test.yml"]["jobs"])
+    found = _problems(workflows, without)
+    assert any(message in problem for problem in found), found
+    assert found == _problems(workflows, kept)
