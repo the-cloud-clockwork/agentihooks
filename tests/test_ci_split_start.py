@@ -202,6 +202,23 @@ def test_the_split_waits_for_the_step_after_every_artifact_the_selection_hands_i
     assert _named(split, WAIT) < times < _named(split, "Require successful early collection")
 
 
+@pytest.mark.feature("split-starts-beside-selection")
+def test_a_dispatched_gate_waits_for_the_selection_only_when_no_earlier_gate_kept_its_times() -> None:
+    jobs = _jobs()
+    split = jobs["split"]["steps"]
+    kept = _named(split, "Take the times an earlier gate kept")
+    step = split[kept]
+    assert step["uses"] == "actions/cache/restore@v4"
+    assert step["if"] == "github.event_name == 'workflow_dispatch'"
+    saved = jobs["refresh-durations"]["steps"]
+    saved = saved[_named(saved, "Save merged durations to the cache")]["with"]
+    assert step["with"] == {**saved, "restore-keys": "durations-merged-"}
+    assert saved["key"].startswith(step["with"]["restore-keys"])
+    assert kept < _named(split, WAIT)
+    missed = f"github.event_name == 'workflow_dispatch' && steps.{step['id']}.outputs.cache-matched-key == ''"
+    assert split[_named(split, WAIT)]["if"] == f"github.event_name == 'merge_group' || ({missed})"
+
+
 DONE, HELD, RED = "success", None, "failure"
 
 
