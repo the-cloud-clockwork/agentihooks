@@ -63,8 +63,8 @@ a lease tries it every five seconds. A stopping hub gives each lease back when t
 at work five seconds after the stop keeps its lease, which runs out 15 seconds after its last renewal. A loop that
 handled nothing rests as long as its round took, and at least two seconds. A hub opens the bus view of every swarm
 before it turns ready (see [How the hub marks itself serving](#how-the-hub-marks-itself-serving)), so its first read
-waits for none. Before that, first reads of 3 to 28 seconds were measured on 25 December 2026, and the events waited.
-A swarm started later is opened by the next read.
+waits only for a swarm that did not open in time. Before that, first reads of 3 to 28 seconds were measured on
+25 December 2026, and the events waited. A swarm started later is opened by the next read.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 When a stall split the leases between two hubs, the one with fewer gives its own to the other within about a minute, so
@@ -119,14 +119,14 @@ pod before the new one subscribes and leave the swarm with no slots responder.
    `hub-exits`), then its `grants.*.*` responder (queue group `hub-master-grants`).
 5. On the `nats` backend it opens the bus view of every swarm it finds, up to eight at a time and for at most 20
    seconds, and logs `hub: opened the bus of every swarm in <n> seconds`. A swarm that did not open leaves one
-   `hub: the bus of swarm '<slug>' is not open yet: <reason>` line. The hub goes on, and its next read tries that swarm
-   again.
+   `hub: the bus of swarm '<slug>' is not open yet: <reason>` line, and `hub: swarms not open after <n> seconds: <count>`
+   takes the place of the line above. The hub goes on, and its next read tries those swarms again.
 6. It creates the file, then starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,
-so its file stays absent. Readiness reports only that the hub subscribed and opened the swarms once: the file stays
-while the process runs, so a replica that later loses NATS stays ready.
+so its file stays absent. Readiness reports only that the hub subscribed and tried to open every swarm once: the file
+stays while the process runs, so a replica that later loses NATS stays ready.
 
 #### What the chart sets
 

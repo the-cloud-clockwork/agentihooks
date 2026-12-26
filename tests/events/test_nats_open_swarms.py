@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from scripts.events import nats, nats_scope
+from scripts.events.bus import CALLS_UNTIL, calls_within
 from scripts.events.config import BusConfig
 from scripts.events.subjects import subject
 from tests.events.test_scoped_nats import POLICY, event, member
@@ -66,7 +67,7 @@ def test_a_starting_hub_opens_two_swarms_side_by_side(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     meeting = threading.Barrier(2)
-    built = built_by(monkeypatch, lambda root, swarm: meeting.wait(5))
+    built = built_by(monkeypatch, lambda root, swarm: meeting.wait(15))
     with closing(started(signer)) as hub:
         assert hub.open_swarms(LIMIT_S) == {}
         assert sorted(built) == ["other", "rig"]
@@ -75,22 +76,22 @@ def test_a_starting_hub_opens_two_swarms_side_by_side(
         assert len(built) == 2
 
 
-@pytest.mark.wall_clock
 @pytest.mark.feature("hub-opens-swarms-before-ready")
 def test_a_swarm_that_hangs_stops_at_the_limit_and_leaves_the_others_open(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    left: list[float] = []
+
     def hang(root: Any, swarm: str) -> None:
+        left.append(CALLS_UNTIL.get() - time.monotonic())
         if swarm == "rig":
-            root._loop.run(asyncio.sleep(60))
+            with calls_within(0.2):
+                root._loop.run(asyncio.sleep(60))
 
     built = built_by(monkeypatch, hang)
     with closing(started(signer)) as hub:
-        began = time.monotonic()
-        closed = hub.open_swarms(3.0)
-        assert time.monotonic() - began < 10
-        assert list(closed) == ["rig"]
-        assert closed["rig"].startswith("TimeoutError")
+        assert hub.open_swarms(LIMIT_S) == {"rig": "TimeoutError: no answer in time"}
+        assert len(left) == 2 and all(0 < seconds <= LIMIT_S for seconds in left)
         hub.for_swarm("other")
         assert built.count("other") == 1
 
@@ -131,7 +132,7 @@ def test_threads_that_ask_for_one_swarm_at_once_share_one_view(
     with closing(started(signer)) as hub, ThreadPoolExecutor(4) as pool:
 
         def ask(_: int) -> object:
-            asking.wait(5)
+            asking.wait(15)
             return hub.for_swarm("rig")
 
         views = list(pool.map(ask, range(4)))

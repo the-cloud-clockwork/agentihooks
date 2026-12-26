@@ -985,7 +985,7 @@ class NatsBus:
                 try:
                     self.for_swarm(swarm)
                 except Exception as error:
-                    closed[swarm] = f"{type(error).__name__}: {error}"
+                    closed[swarm] = f"{type(error).__name__}: {str(error) or 'no answer in time'}"
 
         with calls_within(within_s):
             swarms = self._loop.run(discover_swarms(self._js))
@@ -1009,7 +1009,7 @@ class NatsBus:
                     print(f"hub: swarm {swarm!r} skipped: {refusal}", file=sys.stderr)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
-            return legacy + [getattr(view.result(), kind) for view in self._views.values() if view.done()]
+            return legacy + [getattr(view.result(timeout=0), kind) for view in self._views.values() if view.done()]
 
     def queue(self, name: str, policy: QueuePolicy) -> WorkQueue:
         if self._config.scoped:

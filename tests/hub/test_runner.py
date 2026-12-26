@@ -1415,6 +1415,7 @@ def test_a_swarm_that_stays_closed_is_named_and_the_hub_becomes_ready(
     assert mark.is_file()
     said = capsys.readouterr().err
     assert "hub: the bus of swarm 'stuck' is not open yet: TimeoutError: no answer\n" in said
+    assert "hub: swarms not open after " in said and " seconds: 1\n" in said
     assert "every swarm" not in said
 
 

@@ -1,5 +1,5 @@
-"""Live check that a starting hub opens the bus of every swarm before it reports ready, asked of the installed hub with
-a bus made up to open slowly and to leave one swarm closed."""
+"""Check that the installed code opens the swarms before it reports a hub ready. The bus is a stand in that opens slowly
+and leaves one swarm closed, so no server is asked and only the order and the log are judged."""
 
 import io
 from contextlib import redirect_stderr

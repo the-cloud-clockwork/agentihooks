@@ -487,8 +487,11 @@ def report_ready(bus: Bus, serving: str | None) -> None:
         else:
             for swarm, reason in closed.items():
                 print(f"hub: the bus of swarm {swarm!r} is not open yet: {reason}", file=sys.stderr)
-            which = f"all but {len(closed)} swarms" if closed else "every swarm"
-            print(f"hub: opened the bus of {which} in {monotonic() - began:.1f} seconds", file=sys.stderr)
+            took = f"{monotonic() - began:.1f} seconds"
+            said = (
+                f"swarms not open after {took}: {len(closed)}" if closed else f"opened the bus of every swarm in {took}"
+            )
+            print(f"hub: {said}", file=sys.stderr)
     if serving:
         Path(serving).touch()
 
