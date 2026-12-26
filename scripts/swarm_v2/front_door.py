@@ -102,6 +102,11 @@ def chat_write(op: dict) -> bool:
     return op.get("op") in CHAT_WRITES and op.get("thread") == CHAT and "by" in op
 
 
+def shown(doc: dict[str, Any], op: dict[str, Any]) -> bool:
+    """Whether the op adds a chat message the page already shows from the same writer, which changes nothing."""
+    return op["op"] == "add" and any(entry["id"] == op["id"] and entry.get("by") == op["by"] for entry in doc[CHAT])
+
+
 def asks_operator(op: dict) -> bool:
     kind = op.get("op")
     if kind == "priority":
@@ -176,7 +181,7 @@ class Door:
             reason = f"{type(exc).__name__}: {exc}"
             log.append(self.slug, log.Row.of(NAME, "fail-open", Who(name=by), "ledger", reason), self.home)
             return self._inner(doc, op, ctx, apply)
-        if (held or seat(self.slug)) == acting:
+        if (held or seat(self.slug)) == acting or (acting != seat(self.slug) and shown(doc, op)):
             return self._inner(doc, op, ctx, apply)
         return self._deny(by, refusal(self.slug, held or by, acting), ctx)
 
