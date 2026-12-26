@@ -10,7 +10,7 @@ from scripts.inbox import exits
 from scripts.inbox.store import InboxStore, new_item_id
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ended-agent-sender-told")]
+pytestmark = pytest.mark.unit
 CHECK = "ended-agent-sender-told"
 
 
@@ -23,6 +23,7 @@ def sends_again(inbox: InboxStore, owed: dict[str, str]) -> None:
         inbox.send(exits.BY, inbox.get(item_id).sender, text, fyi=True, item_id=new_item_id())
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 @pytest.mark.parametrize(
     ("owner", "name", "broken"), [(InboxStore, "withdraw", owes_nothing), (exits, "_tell_owed", sends_again)]
 )

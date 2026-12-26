@@ -13,7 +13,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_exits import seat_mail
 from tests.inbox.test_exits_batch import Fleet, fleet, leave, occupy
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ended-agent-sender-told")]
+pytestmark = pytest.mark.unit
 _fixture = fleet
 SEAT, GONE, LIVE, SENDER = "eng-1@sw", "sw-eng-1", "sw-eng-2", "sender"
 EXIT = "finished its task and exited"
@@ -79,6 +79,7 @@ def owed(inbox: InboxStore) -> dict[str, str]:
     return found
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 @pytest.mark.parametrize("error", [StoreSilent("no answer"), StoreGone("cut")])
 @pytest.mark.parametrize("place", PLACES)
 def test_a_sender_the_silent_store_kept_untold_is_told_once_by_the_next_sweeps(
@@ -97,6 +98,7 @@ def test_a_sender_the_silent_store_kept_untold_is_told_once_by_the_next_sweeps(
     assert (notice.sender, notice.fyi, owed(inbox)) == (exits.BY, True, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 @pytest.mark.parametrize("place", PLACES)
 def test_a_notice_whose_answer_was_lost_is_not_sent_again(
     redis: Any, monkeypatch: pytest.MonkeyPatch, place: Callable[..., Ended]
@@ -112,6 +114,7 @@ def test_a_notice_whose_answer_was_lost_is_not_sent_again(
     assert (told(inbox, item), owed(inbox)) == (1, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 @pytest.mark.parametrize("place", PLACES)
 def test_a_notice_that_was_sent_leaves_nothing_owed(redis: Any, place: Callable[..., Ended]) -> None:
     inbox, store = InboxStore(redis), RedisStore(redis)
@@ -120,6 +123,7 @@ def test_a_notice_that_was_sent_leaves_nothing_owed(redis: Any, place: Callable[
     assert (told(inbox, item), owed(inbox)) == (1, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 def test_an_item_of_the_swarm_itself_owes_no_notice(redis: Any) -> None:
     inbox = InboxStore(redis)
     item = inbox.send(exits.BY, GONE, "contract")
@@ -127,6 +131,7 @@ def test_an_item_of_the_swarm_itself_owes_no_notice(redis: Any) -> None:
     assert (inbox.get(item.id).state, told(inbox, item), owed(inbox)) == ("cancelled", 0, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 @pytest.mark.parametrize("stored", [False, True])
 def test_a_notice_owed_in_a_hive_is_sent_once_also_when_its_sender_moved(
     fleet: Fleet,  # noqa: F811
@@ -149,6 +154,7 @@ def test_a_notice_owed_in_a_hive_is_sent_once_also_when_its_sender_moved(
     assert (told(inbox, item), owed(member)) == (1, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 def test_a_notice_another_process_is_sending_ends_no_exit_and_is_sent_once(
     redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +169,7 @@ def test_a_notice_another_process_is_sending_ends_no_exit_and_is_sent_once(
     assert [told(inbox, item) for item in (first, second)] == [1, 1]
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 def test_a_refused_notice_stays_owed_and_the_sweep_goes_on(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -183,6 +190,7 @@ def test_a_refused_notice_stays_owed_and_the_sweep_goes_on(
     assert [told(inbox, item) for item in items] == [1, 1]
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 def test_a_notice_of_an_item_whose_life_ended_is_dropped(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     inbox, store = InboxStore(redis), RedisStore(redis)
     item, end = own_mail(inbox, store)
@@ -195,6 +203,7 @@ def test_a_notice_of_an_item_whose_life_ended_is_dropped(redis: Any, monkeypatch
     assert (told(inbox, item), owed(inbox)) == (0, {})
 
 
+@pytest.mark.feature("ended-agent-sender-told")
 def test_a_world_that_goes_silent_while_its_notice_is_sent_leaves_the_pass_once(
     redis: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
