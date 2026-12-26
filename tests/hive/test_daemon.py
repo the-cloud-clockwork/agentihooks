@@ -2420,6 +2420,21 @@ def test_each_beat_closes_dead_tabs_against_the_reported_live_names(redis, monke
     assert seen == [{"engineer@323133-2505"}]
 
 
+def test_each_beat_reads_the_login_screens_of_the_sessions_on_its_machine(redis, monkeypatch):
+    from scripts.hive import login_screens, orders
+
+    herdr = Mock()
+    herdr.live_names.return_value = set()
+    monkeypatch.setattr(orders.Consumer, "local", lambda redis, hive: Mock(runtime=Mock(herdr=herdr)))
+    monkeypatch.setattr(
+        daemon, "observe", lambda **kwargs: {"slots": [], "interactive": {}, "repos": [], "sessions": {}, "quota": {}}
+    )
+    seen = []
+    monkeypatch.setattr(login_screens, "beat", lambda store, runtime, now: seen.append((store, runtime)))
+    daemon.beat(redis, "machine")
+    assert seen == [(redis, herdr)]
+
+
 def test_closing_dead_tabs_asks_the_local_herdr_with_the_beat_time(redis, monkeypatch):
     import os
 

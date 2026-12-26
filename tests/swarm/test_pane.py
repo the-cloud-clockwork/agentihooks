@@ -161,6 +161,37 @@ def test_login_limit_ignores_an_old_error_far_above_the_latest_lines() -> None:
     assert login_limit("claude", recovered) == ""
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Login expired · Please run /login",
+        "  ⎿  Login expired · Please run /login",
+        "\x1b[1mLogin expired · Please run /login\x1b[0m",
+    ],
+)
+def test_login_expired_reports_the_claude_line_as_the_whole_last_reply(text: str) -> None:
+    from scripts.swarm.pane import login_expired, login_limit
+
+    shown = f"● {text}\n\n" + RULE + "\n❯ \n" + RULE + "\n"
+    assert login_expired("claude", shown) == "Login expired · Please run /login"
+    assert login_limit("claude", shown) == ""
+
+
+@pytest.mark.parametrize(
+    ("harness", "text"),
+    [
+        ("claude", "● The slave said Login expired · Please run /login an hour ago\n❯ \n"),
+        ("claude", "● Login expired · Please run /login\n" + "● working on the ledger\n" * 3 + "❯ \n"),
+        ("claude", "● Login reached its time limit · Please run /login\n❯ \n"),
+        ("codex", "● Login expired · Please run /login\n❯ \n"),
+    ],
+)
+def test_login_expired_ignores_other_text_an_older_reply_and_other_harnesses(harness: str, text: str) -> None:
+    from scripts.swarm.pane import login_expired
+
+    assert login_expired(harness, text) == ""
+
+
 FOOTER = [
     "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
     "  ● opus · high effort",

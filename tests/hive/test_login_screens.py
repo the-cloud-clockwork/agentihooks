@@ -1,0 +1,184 @@
+import json
+import os
+from collections.abc import Iterator
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from scripts import master_claude_login as login
+from scripts.feature_checks import login_expired_screen
+from scripts.hive import login_screens, master_login_recovery
+from scripts.inbox import store as inbox_store
+from scripts.swarm.store import AgentRecord
+
+RULE = "─" * 40
+SCREEN = "● Login expired · Please run /login\n\n" + RULE + "\n❯ \n" + RULE + "\n"
+TYPED = "● Login expired · Please run /login\n\n" + RULE + "\n❯ half a sentence\n" + RULE + "\n"
+WORKING = "● Reading the ledger\n\n" + RULE + "\n❯ \n" + RULE + "\n"
+ENDED: dict[str, object] = {
+    "accessToken": "ended-access",
+    "refreshToken": "ended-renewal",
+    "refreshTokenExpiresAt": 9_000_000_000_000,
+    "expiresAt": 1000,
+}
+LIVE: dict[str, object] = {**ENDED, "accessToken": "live-access", "expiresAt": 9_000_000_000_000}
+NOW = 2_000_000.0
+MASTER = AgentRecord(name="master@rig-2", lane="master", task="", pane_id="p1", harness="claude")
+
+
+class Herdr:
+    def __init__(self, tails: dict[str, str], live: set[str] | None = None) -> None:
+        self.tails = tails
+        self.live = {MASTER.name} if live is None else live
+        self.told: list[tuple[str, str]] = []
+
+    def live_names(self, *, others: bool = True) -> set[str]:
+        return self.live
+
+    def pane_tail(self, pane_id: str, lines: int) -> str:
+        return self.tails[pane_id]
+
+    def nudge(self, agent: AgentRecord, text: str) -> str | None:
+        self.told.append((agent.name, text))
+        return None
+
+
+@pytest.fixture
+def item(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Mock]:
+    monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    monkeypatch.setattr(login_screens.socket, "gethostname", lambda: "hive-j5ba")
+    inbox = Mock()
+    monkeypatch.setattr(inbox_store, "connect", Mock(return_value=inbox))
+    master_login_recovery.due.clear()
+    yield inbox.send
+    master_login_recovery.due.clear()
+
+
+def _slot(grant: dict[str, object], holder: str = MASTER.name, number: int = 1) -> None:
+    target = login.home(number)
+    target.mkdir(parents=True, exist_ok=True)
+    (target / login.CONFIG).write_text(json.dumps({login.ACCOUNT: {"emailAddress": "master@example.com"}}))
+    (target / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    (login.root(number) / login.OWNER).write_text(json.dumps({"epoch": 1, "holders": {holder: os.getpid()}}))
+
+
+def test_a_session_that_shows_login_expired_tells_the_front_door_once_and_asks_for_the_keeper_at_once(
+    item: Mock,
+) -> None:
+    _slot(ENDED, number=2)
+    herdr = Herdr({"p1": SCREEN})
+    for beat in range(3):
+        login_screens.step([("rig", MASTER)], herdr, NOW + 15 * beat)
+    item.assert_called_once()
+    sender, address, text = item.call_args.args
+    assert (sender, address) == ("master@rig-2", "master@rig")
+    assert "master@rig-2 on hive-j5ba shows Login expired" in text and "slot 2" in text
+    assert item.call_args.kwargs["ref"].startswith("inbox-escalation:")
+    assert not any(key in text for key in ("ended-access", "ended-renewal"))
+    assert master_login_recovery.due.is_set()
+    assert herdr.told == []
+
+
+def test_an_undelivered_item_is_sent_again_under_the_same_id_and_a_new_episode_gets_another(item: Mock) -> None:
+    _slot(ENDED)
+    herdr = Herdr({"p1": SCREEN})
+    item.side_effect = [inbox_store.InboxError("offline"), None, None]
+    login_screens.step([("rig", MASTER)], herdr, NOW)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 15)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 30)
+    first = [call.kwargs["item_id"] for call in item.call_args_list]
+    assert len(first) == 2 and first[0] == first[1]
+    herdr.tails["p1"] = WORKING
+    login_screens.step([("rig", MASTER)], herdr, NOW + 45)
+    herdr.tails["p1"] = SCREEN
+    login_screens.step([("rig", MASTER)], herdr, NOW + 600)
+    assert item.call_count == 3
+    assert item.call_args.kwargs["item_id"] != first[0]
+
+
+def test_the_session_is_told_to_go_on_once_its_slot_holds_a_login_again_at_most_once_a_minute(item: Mock) -> None:
+    _slot(ENDED)
+    herdr = Herdr({"p1": SCREEN})
+    login_screens.step([("rig", MASTER)], herdr, NOW)
+    assert herdr.told == []
+    _slot(LIVE)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 15)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 30)
+    assert herdr.told == [("master@rig-2", login_screens.GO_ON)]
+    login_screens.step([("rig", MASTER)], herdr, NOW + 15 + login_screens.AGAIN_S)
+    assert len(herdr.told) == 2
+    item.assert_called_once()
+
+
+def test_nothing_is_said_to_a_session_while_something_is_typed_in_its_pane(item: Mock) -> None:
+    _slot(LIVE)
+    herdr = Herdr({"p1": TYPED})
+    login_screens.step([("rig", MASTER)], herdr, NOW)
+    login_screens.step([("rig", MASTER)], herdr, NOW + 120)
+    assert herdr.told == []
+    item.assert_called_once()
+
+
+def test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_ask_for_nothing(item: Mock) -> None:
+    herdr = Herdr({"p1": WORKING})
+    login_screens.step([("rig", MASTER)], herdr, NOW)
+    herdr.tails.clear()
+    login_screens.step([("rig", MASTER)], herdr, NOW + 15)
+    assert item.call_count == 0 and not master_login_recovery.due.is_set()
+    herdr.tails["p1"] = SCREEN
+    login_screens.step([("rig", MASTER)], herdr, NOW + 30)
+    assert "its master login slot" in item.call_args.args[2]
+    login_screens.step([("rig", MASTER)], herdr, NOW + 120)
+    assert herdr.told == []
+
+
+def test_only_claude_masters_and_slaves_live_on_this_machine_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    slave = AgentRecord(name="slave@rig-3", lane="slave", task="", pane_id="p2", harness="claude")
+    others = [
+        AgentRecord(name="engineer@rig-4", lane="engineer", task="t1", pane_id="p3", harness="claude"),
+        AgentRecord(name="master@rig-5", lane="master", task="", pane_id="p4", harness="codex"),
+        AgentRecord(name="master@rig-6", lane="master", task="", pane_id="p5", harness="claude"),
+    ]
+    store = Mock()
+    store.slugs.return_value = ["rig"]
+    store.agents.return_value = [MASTER, slave, *others]
+    monkeypatch.setattr(login_screens, "RedisStore", lambda redis: store)
+    herdr = Herdr({}, live={MASTER.name, slave.name, "engineer@rig-4", "master@rig-5"})
+    assert login_screens.sessions(object(), herdr) == [("rig", MASTER), ("rig", slave)]
+    store.agents.return_value = others[:2]
+    herdr.live_names = Mock(side_effect=AssertionError("no master or slave to look for"))
+    assert login_screens.sessions(object(), herdr) == []
+
+
+def test_a_fault_of_the_step_is_named_and_never_ends_the_beat(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(redis: object, herdr: object) -> list[tuple[str, AgentRecord]]:
+        raise ValueError("no store")
+
+    monkeypatch.setattr(login_screens, "sessions", broken)
+    login_screens.beat(object(), Herdr({}), NOW)
+    assert "hive login screens failed (ValueError: no store)" in capsys.readouterr().err
+
+
+def test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(master_login_recovery.openbao_kv, "from_env", lambda environ: object())
+    started: list[object] = []
+    thread = Mock(side_effect=lambda **kwargs: started.append(kwargs["target"]) or Mock())
+    monkeypatch.setattr(master_login_recovery, "threading", SimpleNamespace(Thread=thread))
+    assert master_login_recovery.start({}, None, 100.0, now=110.0) == (None, 100.0)
+    master_login_recovery.due.set()
+    worker, attempted_at = master_login_recovery.start({}, None, 100.0, now=110.0)
+    assert (started, attempted_at) == ([master_login_recovery.refresh], 110.0)
+    assert not master_login_recovery.due.is_set()
+    assert master_login_recovery.start({}, None, 110.0, now=120.0) == (None, 110.0)
+
+
+def test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert login_expired_screen.main() == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-1] == "ok: the screen was seen, told once, the keeper asked at once and the session told to go on"
+    assert len(printed) == 5
