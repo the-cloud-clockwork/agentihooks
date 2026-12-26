@@ -199,12 +199,13 @@ Changing runner labels, the promotion condition or grading margins requires a
 reviewed workflow change. Current margins and same code records are documented
 under [hierarchy grading](ledger-load-gate.md#current-behavior).
 
-Inspect the latest completed gate run, including jobs beyond the first page:
+Inspect the last attempt of the latest completed gate run, including jobs beyond the first page. A run that ended skipped is passed over: its first attempt only holds the place of a gate, which is attempt 2 of the same run.
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
-gh api --paginate "$R/actions/runs/$RUN/jobs?per_page=100" \
+read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] | "\(.id) \(.run_attempt)"')
+gh api --paginate "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
   --jq '.jobs[] | select(.name | startswith("hierarchy-cpu /") or startswith("promote /")) | {id,name,conclusion,labels,runner_name,created_at,started_at,completed_at}'
 ```
 
@@ -277,8 +278,9 @@ Check which of these jobs the newest gate run ran:
 
 ```bash
 R=repos/the-cloud-clockwork/agentihooks
-RUN=$(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=1" --jq '.workflow_runs[0].id')
-gh api "$R/actions/runs/$RUN/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
+read -r RUN ATTEMPT < <(gh api "$R/actions/workflows/test.yml/runs?event=workflow_dispatch&branch=dev&status=completed&per_page=100" \
+  --jq '[.workflow_runs[] | select(.conclusion != "skipped")][0] | "\(.id) \(.run_attempt)"')
+gh api "$R/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" --jq '.jobs[]|"\(.name) | \(.conclusion)"' \
   | grep -E '^(lint|semgrep|test-count|sonar|Gate)'
 ```
 
@@ -1025,8 +1027,8 @@ for run in sys.argv[1:]:
     print(run, f"missing {missing}/{len(collected)}", f"shards {len(elapsed)}",
           f"slowest {max(elapsed)}", f"median {median}", f"spread {max(elapsed) - median}")
 EOF
-runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=30' \
-  --jq '[.workflow_runs[] | select(.conclusion != "cancelled")][:10][].id')
+runs=$(gh api 'repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&event=workflow_dispatch&status=completed&per_page=100' \
+  --jq '[.workflow_runs[] | select(.conclusion != "cancelled" and .conclusion != "skipped")][:10][].id')
 python coverage_spread.py $runs
 ```
 
