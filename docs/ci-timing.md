@@ -2056,10 +2056,10 @@ Proofs, or renames it, is graded like any other workflow.
 The Tests workflow may drop its push to `dev` and nothing else from its events.
 It then uses one block, `GATE_CONCURRENCY` in `scripts/ci_branch_lanes.py`: a
 dispatch on `dev` joins the single `promotion-dev` group with one pending slot,
-and a dispatch on any other branch stays on a hosted lane.
-The grader also admits every gate block with `hosted-lane` renamed to
-`tests-dispatch-lane`, the form the Tests workflow uses: a dispatch on a branch
-waits in three lanes of its own.
+and a dispatch on any other branch waits in a lane.
+The grader admits every gate block with two lane names: `hosted-lane`, shared
+with other workflows, and `tests-dispatch-lane`, the form the Tests workflow
+uses, where a dispatch on a branch waits in three lanes of its own.
 
 To diagnose the branch grade, inspect its push run:
 

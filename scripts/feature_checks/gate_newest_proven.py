@@ -143,12 +143,12 @@ def _admitted(jobs: dict[str, dict[str, Any]], actor: str) -> tuple[int, str]:
 def _by_hand_refused(root: Path) -> bool:
     """Whether a gate that CI did not start keeps out of the waiting place and ends in admission with the reason, and
     a later attempt of a gate of CI replaces no waiting run."""
-    from scripts.ci_branch_lanes import STARTED_GATE_CONCURRENCY
+    from scripts.ci_branch_lanes import STARTED_GATE_CONCURRENCY, with_dispatch_lanes
 
     workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
     ended, said = _admitted(workflow["jobs"], "nestorcolt")
-    group = STARTED_GATE_CONCURRENCY["group"].replace("hosted-lane", "tests-dispatch-lane")
-    return ended == 1 and BY_HAND in said and workflow["concurrency"] == {**STARTED_GATE_CONCURRENCY, "group": group}
+    expected = with_dispatch_lanes(STARTED_GATE_CONCURRENCY)
+    return ended == 1 and BY_HAND in said and workflow["concurrency"] == expected
 
 
 def kept(root: Path = ROOT) -> bool:

@@ -201,9 +201,13 @@ def takes_head(baseline: dict[Any, Any], workflow: dict[Any, Any]) -> bool:
     )
 
 
+def with_dispatch_lanes(gate: dict[str, str]) -> dict[str, str]:
+    return {**gate, "group": gate["group"].replace("hosted-lane", "tests-dispatch-lane")}
+
+
 def gate_group(block: object, found_events: list[Any]) -> bool:
     hosted = (GATE_CONCURRENCY, NAMED_GATE_CONCURRENCY, STARTED_GATE_CONCURRENCY, RESERVED_GATE_CONCURRENCY)
-    dispatch = [{**gate, "group": gate["group"].replace("hosted-lane", "tests-dispatch-lane")} for gate in hosted]
+    dispatch = [with_dispatch_lanes(gate) for gate in hosted]
     return block in (*hosted, *dispatch) and not any("push" in mapping(on) for on in found_events)
 
 
