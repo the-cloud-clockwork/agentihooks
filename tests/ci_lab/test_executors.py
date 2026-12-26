@@ -219,6 +219,7 @@ def report(finished: Finished, pod: executors.Pod) -> dict[str, Any]:
     record = json.loads(finished.report.read_text())
     peak = record.pop("peak_memory_bytes")
     assert isinstance(peak, int) and peak >= 0
+    assert record.pop("tree_peak_memory_bytes") >= peak
     return record
 
 
