@@ -10,6 +10,9 @@
     "tests/test_dep_manifest.py::test_any_other_github_file_still_runs_every_test",
     "tests/test_dep_manifest.py::test_the_unit_jobs_reach_no_file_called_unexecuted",
     "tests/test_dep_manifest.py::test_the_changes_hand_over_both_sides_of_a_github_file",
-    "tests/test_ci_split_start.py::test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change"
+    "tests/test_ci_split_start.py::test_a_changed_tests_workflow_voids_the_record_only_when_the_unit_jobs_change",
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_sees_the_record_outlive_a_changed_owners_file",
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_every_github_file_voids_the_record",
+    "tests/swarm/test_gate_record_kept_check.py::test_the_registered_check_fails_once_an_installed_file_no_longer_voids_the_record"
   ]
 }
