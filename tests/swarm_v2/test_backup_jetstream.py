@@ -707,6 +707,19 @@ def test_drill_fails_when_a_record_would_land_on_another_sequence(
     }
 
 
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_drill_names_the_reason_when_the_server_refuses_a_message(
+    source: str, target: str, store: archive.ObjectStore
+) -> None:
+    def ending(records: list[dict]) -> list[dict]:
+        return [{**record, "headers": {**record["headers"], "Nats-TTL": "5s"}} for record in records]
+
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    report = backup_jetstream.drill(store, _planted(store, set_id, ending), backup_jetstream.Server(target))
+    assert report["status"] == backup.FAILED
+    assert "TTL" in report["error"]
+
+
 @pytest.mark.feature("jetstream-backup-restore")
 def test_drill_reports_a_chunk_missing_the_first_message_as_partial(
     source: str, target: str, store: archive.ObjectStore

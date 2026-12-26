@@ -20,6 +20,7 @@
     "tests/swarm_v2/test_backup_jetstream.py::test_a_record_rewritten_while_the_reader_sends_is_kept_once_as_its_newest",
     "tests/swarm_v2/test_backup_jetstream.py::test_a_part_of_a_copy_ends_when_its_data_is_large_enough",
     "tests/swarm_v2/test_backup_jetstream.py::test_a_message_id_that_came_again_after_its_window_is_restored_each_time",
+    "tests/swarm_v2/test_backup_jetstream.py::test_drill_names_the_reason_when_the_server_refuses_a_message",
     "tests/swarm_v2/test_backup_jetstream.py::test_a_restored_inbox_delivers_no_message_again_that_was_taken_before_the_copy",
     "tests/swarm_v2/test_backup_jetstream.py::test_each_step_is_told_with_its_stream_before_it_starts",
     "tests/swarm_v2/test_backup_jetstream.py::test_a_session_answers_on_the_inbox_its_login_may_hear",

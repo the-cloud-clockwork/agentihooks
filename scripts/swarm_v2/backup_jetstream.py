@@ -355,22 +355,23 @@ def _landed(ack: api.PubAck, sequence: int) -> None:
 
 class _Flow:
     """Publishes under way to one stream, each with the sequence it must land on; at most WINDOW wait for an answer.
+    Each is written to the connection before the next one starts, so they arrive in order. The client's own
+    publish_async is not used: it never answers for a message the server refuses.
 
     The server drops a message whose id it saw in its last STAGING_S. An id that came again in the stream therefore
     waits FORGET_S after the answer to the one before it."""
 
     def __init__(self, bus: _Bus) -> None:
         self._bus = bus
-        self._under_way: list[tuple[asyncio.Future[api.PubAck], int]] = []
+        self._under_way: list[tuple[asyncio.Task[api.PubAck], int]] = []
         self._sent = 0
         self._ids: set[str] = set()
         self._answered: deque[tuple[float, set[str]]] = deque()
 
     async def settled(self) -> None:
         """Wait until every publish under way was answered with its sequence."""
-        async with asyncio.timeout(SETTLE_S):
-            for answer, sequence in self._under_way:
-                _landed(await answer, sequence)
+        for ack, (_, sequence) in zip(await asyncio.gather(*(task for task, _ in self._under_way)), self._under_way):
+            _landed(ack, sequence)
         self._under_way, self._sent = [], 0
         now = time.monotonic()
         self._answered.append((now, self._ids))
@@ -388,8 +389,9 @@ class _Flow:
     async def publish(self, subject: str, data: bytes, headers: dict[str, str] | None, sequence: int) -> None:
         if name := (headers or {}).get(api.Header.MSG_ID):
             await self._forgotten(name)
-        answer = await self._bus.js.publish_async(subject, data, headers=headers)  # pyright: ignore[reportUnknownMemberType]
-        self._under_way.append((answer, sequence))
+        sent = self._bus.js.publish(subject, data, timeout=SETTLE_S, headers=headers)
+        self._under_way.append((asyncio.create_task(sent), sequence))
+        await asyncio.sleep(0)
         self._sent += 1
         if self._sent >= WINDOW:
             await self.settled()
