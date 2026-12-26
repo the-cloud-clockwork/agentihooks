@@ -9,7 +9,6 @@ from scripts.scheduler import process_interval
 BUCKET = "hive-presence"
 TTL_MS = 45_000
 BEAT_SECONDS = 15
-# One beat's store calls and the close after a silent one fit between two beats.
 BEAT_LIMIT_S = 12.0
 CLOSE_LIMIT_S = 2.0
 
