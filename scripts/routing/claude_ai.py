@@ -19,6 +19,7 @@ NONE = "no usable claude ai login: {reasons}"
 SPENT = "{account} has {left:.0f}% left"
 RESERVED = "{account} is the primary login reserve at {left:.0f}% of the week left"
 SLOT = "--slot"
+NO_SLOT = "{folder} is the login folder of no slot"
 
 
 def _candidates(bao: openbao_kv.OpenBao | None) -> list[tuple[int, str, Mapping[str, str]]]:
@@ -48,7 +49,9 @@ def _home(environ: Mapping[str, str], number: int) -> Path:
 
 
 def session(environ: Mapping[str, str], target: Path, found: str) -> dict[str, str]:
-    number = next(number for number in login.numbers() if login.home(number) == target)
+    number = next((number for number in login.numbers() if login.home(number) == target), None)
+    if number is None:
+        raise login.LoginRefused(NO_SLOT.format(folder=target))
     return {**login.child(environ, _home(environ, number), found), STORE: str(target)}
 
 

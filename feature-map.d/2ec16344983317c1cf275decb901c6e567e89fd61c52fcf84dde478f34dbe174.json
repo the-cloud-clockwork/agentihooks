@@ -27,6 +27,7 @@
     "tests/test_master_login_folder.py::test_a_login_file_is_replaced_whole_so_a_reader_never_meets_half_of_it",
     "tests/test_master_login_folder.py::test_two_writers_of_one_slot_file_each_stage_a_file_of_their_own",
     "tests/test_master_login_folder.py::test_what_claude_code_keeps_beside_the_login_and_the_account_file_stays_in_the_slot",
-    "tests/test_master_login_folder.py::test_a_browser_login_inside_a_taken_slot_keeps_a_joining_master_from_touching_it"
+    "tests/test_master_login_folder.py::test_a_browser_login_inside_a_taken_slot_keeps_a_joining_master_from_touching_it",
+    "tests/test_master_login_folder.py::test_a_folder_that_is_the_login_folder_of_no_slot_is_refused_by_name"
   ]
 }

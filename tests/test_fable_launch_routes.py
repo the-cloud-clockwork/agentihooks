@@ -54,6 +54,7 @@ def launch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[str, li
     monkeypatch.setattr(claude_ai, "_front", lambda *args: (dict(environment), account, 1))
     monkeypatch.setattr(claude_ai.front_door_route, "check", lambda *args: False)
     monkeypatch.setattr(login, "prepare_launch", lambda *args: (tmp_path, account))
+    monkeypatch.setattr(claude_ai, "session", login.child)
     monkeypatch.setattr(login, "trust_launch_folder", lambda *args: None)
     monkeypatch.setattr(login, "_token_lock", lambda *args: nullcontext())
     decision = quota.RouteDecision(quota.Credential("AH_CC_TOKEN_fixture", "fixture-value"), result, "cached")
