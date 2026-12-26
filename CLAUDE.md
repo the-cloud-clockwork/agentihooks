@@ -146,8 +146,8 @@ from `/proc` by `hooks/context/account_sessions.py`, among those with quota left
 `AGENTIHOOKS_HIVE_SESSION_CEILING` (`session_bands.worker_cap`), dropping to zero
 only once its week is exhausted, read alike by the hub admission and the hive
 spawn. `hooks/context/quota_policy.py` is pure code
-deciding HANDOFF / WAIT / STOP / PUSH from the session's statusline quota and the
-router cache; STOP and WAIT are alerts injected at PreToolUse and never block a tool. `init-agent --handoff` runs
+deciding HANDOFF / STOP / PUSH from the session's statusline quota and the
+router cache; STOP is an alert injected at PreToolUse and never blocks a tool. `init-agent --handoff` runs
 the handoff and marks the old session `handed_off`. Register the real agent PID
 (`agent_pid()`), never `os.getppid()` — that is the hook's short-lived shell.
 `AGENTIHOOKS_QUOTA_POOL=false` skips this whole router for the harness's bare login or API key.
