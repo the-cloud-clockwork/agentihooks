@@ -25,8 +25,9 @@
     "tests/ci_lab/test_scheduler_push_lane.py::test_a_live_promotion_grade_that_lost_its_document_is_not_read_as_a_push_with_no_branch",
     "tests/ci_lab/test_scheduler_push_lane.py::test_the_first_pass_holds_one_parsed_promotion_grade_at_a_time_however_many_it_retires",
     "tests/ci_lab/test_scheduler_push_lane.py::test_the_first_pass_reads_each_promotion_grade_it_keeps_once_stored_with_a_revision_or_without",
-    "tests/ci_lab/test_scheduler_push_lane.py::test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_scheduler_saved_during_its_read",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_the_second_pass_reads_again_a_promotion_grade_that_another_scheduler_saved_during_the_first_read",
     "tests/ci_lab/test_scheduler_push_lane.py::test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_request_grades_and_lists_once",
-    "tests/ci_lab/test_scheduler_push_lane.py::test_a_late_repeat_of_an_older_push_replaces_neither_the_waiting_push_nor_the_live_grade"
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_late_repeat_of_an_older_push_replaces_neither_the_waiting_push_nor_the_live_grade",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_waiting_head_stored_under_its_own_head_whose_window_ended_leaves_no_grade_after_the_first_pass"
   ]
 }

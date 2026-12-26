@@ -91,7 +91,8 @@ class Sweep:
         return len(names)
 
     def _list(self) -> None:
-        """Name the grades to look at: the promotion grades whose summary names no branch, and, with a listing port,
+        """Name the grades to look at: the promotion grades whose summary names no branch, one the first pass started
+        from a waiting head of such a push included, since intake takes no new one, and, with a listing port,
         the old pull request grades with no grade ref, by repository and head."""
         origins = self.ports.origins()
         self.pushes = sorted(self.ports.branchless() & origins.keys())
@@ -107,7 +108,11 @@ class Sweep:
         origins = self.ports.origins()
         gone = {run: (origins[run]["repo"], origins[run]["head"]) for run in runs if run in origins}
         dropped, refused = 0, list[str]()
-        for _, units, refusals in self._retire(origins, gone, lambda *_: "the push that asked for it named no branch"):
+
+        def unnamed(repo: str, head: str) -> str:
+            return "the push that asked for it named no branch"
+
+        for _, units, refusals in self._retire(origins, gone, unnamed):
             dropped += units
             refused += refusals
         return [stale_heads.unbranched(waiting, len(gone), dropped), *refused] if waiting or gone else []
@@ -120,11 +125,13 @@ class Sweep:
         in the actions, and each listed repository gets one line counting the heads listed, its grades looked at, the
         grades retired and the pending units dropped."""
         wanted = self.ports.engine.ports.wanted
+        if wanted is None or not runs:
+            return []
         origins = self.ports.origins()
         looked = {run: origins[run] for run in runs if run in origins}
         actions: list[str] = []
         heads: dict[str, frozenset[str]] = {}
-        for repo in stale_heads.repositories(looked) if wanted is not None else []:
+        for repo in stale_heads.repositories(looked):
             try:
                 heads[repo] = wanted(repo)
             except OSError as error:
