@@ -1,9 +1,11 @@
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from hooks.lifecycle import herdr_resume
+from scripts import pane_restore
 
 SESSION = "97f04df2-8214-4ef0-943b-ff8bd10254ca"
 PANE = {"HERDR_ENV": "1", "HERDR_PANE_ID": "w6:p5", "HERDR_BIN_PATH": "/opt/herdr"}
@@ -486,3 +488,135 @@ def test_the_kick_forks_nothing_when_herdr_keeps_its_own_resume(monkeypatch):
     monkeypatch.setattr("hooks._async.fork_and_call", lambda *args, **kwargs: jobs.append(args))
     assert herdr_resume.kick({"session_id": SESSION}, PANE) is False
     assert jobs == []
+
+
+SOCKET = "/run/herdr/herdr.sock"
+LIFE = "4242.1766700000000000"
+RESTORE = ["agentihooks", "pane", "restore", "--agent", "claude", "--conversation", SESSION]
+
+
+def _typed(home: Path, **more: str) -> dict[str, str]:
+    return {
+        **PANE,
+        "HERDR_SOCKET_PATH": SOCKET,
+        "AGENTIHOOKS_HOME": str(home),
+        "AGENTIHOOKS_PANE_RESTORE": "true",
+        "AGENTIHOOKS_PANE_SHELL": f"{SOCKET}|{PANE['HERDR_PANE_ID']}|{LIFE}",
+        **more,
+    }
+
+
+def _typed_run(home: Path) -> Path:
+    path = pane_restore.journal(_typed(home))
+    path.parent.mkdir(parents=True)
+    start = {"event": "start", "at": 1, "shell": LIFE, "hist": 2, "dup": False, "kind": "typed", "cwd": "/work"}
+    path.write_text(json.dumps({**start, "command": "agenti --route work"}) + "\n")
+    return path
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize("more", [{}, {"AH_CC_TOKEN_work": "token-value"}, {"AH_ROUTE_API": "1"}])
+def test_a_session_a_typed_command_started_reports_the_pane_restore_command(
+    tmp_path: Path, more: dict[str, str]
+) -> None:
+    assert herdr_resume.resume_argv(_typed(tmp_path, **more), SESSION, "claude") == RESTORE
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_typed_codex_session_reports_the_pane_restore_command_as_codex(tmp_path: Path) -> None:
+    environ = _typed(tmp_path, AGENTIHOOKS_TARGET="codex", AH_CX_TOKEN_team="token-value")
+    kept = ["agentihooks", "pane", "restore", "--agent", "codex", "--conversation", SESSION]
+    assert herdr_resume.resume_argv(environ, SESSION, "codex") == kept
+    assert herdr_resume.report_command({"session_id": SESSION}, environ)[-len(kept) :] == kept
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_typed_session_on_a_stored_login_reports_the_pane_restore_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(tmp_path))
+    stored = {"AH_ROUTE_INTERACTIVE_work": "1", "CLAUDE_CONFIG_DIR": str(tmp_path / "master-login-3" / "claude")}
+    assert (herdr_resume.resume_argv({**PANE, **stored}, SESSION, "claude") or [""])[0] == "echo"
+    assert herdr_resume.resume_argv(_typed(tmp_path, **stored), SESSION, "claude") == RESTORE
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    ("more", "first"),
+    [
+        ({"AGENTIHOOKS_SWARM": "rig", "AGENTIHOOKS_AGENT_NAME": NAME}, "echo"),
+        ({herdr_resume.LAUNCHER: "smith claude"}, "smith"),
+        ({"AGENTIHOOKS_TERMINAL_LAUNCH": "1", "AH_CC_TOKEN_work": "token-value"}, "agentihooks"),
+        ({"AGENTIHOOKS_PANE_RESTORE": "false", "AH_CC_TOKEN_work": "token-value"}, "agentihooks"),
+        ({"AGENTIHOOKS_PANE_SHELL": "", "AH_CC_TOKEN_work": "token-value"}, "agentihooks"),
+    ],
+)
+def test_a_swarm_a_launcher_and_a_pane_without_the_hook_report_what_they_reported_before(
+    tmp_path: Path, more: dict[str, str], first: str
+) -> None:
+    argv = herdr_resume.resume_argv(_typed(tmp_path, **more), SESSION, "claude") or [""]
+    assert argv[0] == first
+    assert argv[:3] != RESTORE[:3]
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_typed_pane_without_a_route_and_without_the_hook_still_reports_nothing(tmp_path: Path) -> None:
+    assert herdr_resume.resume_argv(_typed(tmp_path, AGENTIHOOKS_PANE_RESTORE=""), SESSION, "claude") is None
+    assert herdr_resume.resume_argv(_typed(tmp_path, AGENTIHOOKS_HERDR_RESUME="off"), SESSION, "claude") is None
+
+
+@pytest.mark.feature("pane-restore")
+def test_the_kick_writes_the_agent_line_with_the_command_reported_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: jobs.append(args))
+    path = _typed_run(tmp_path)
+    environ = _typed(tmp_path, AH_CC_TOKEN_work="token-value", CLAUDE_CONFIG_DIR="/profiles/work")
+    payload = {"session_id": SESSION, "transcript_path": "/t/session.jsonl", "source": "startup"}
+    assert herdr_resume.kick(payload, environ) is True
+    assert len(jobs) == 1
+    run = pane_restore.read(path)
+    assert run is not None
+    assert (run.agent, run.conversation, run.transcript, run.running) == ("claude", SESSION, "/t/session.jsonl", True)
+    assert run.resume == (
+        "env",
+        "CLAUDE_CONFIG_DIR=/profiles/work",
+        "agentihooks",
+        "claude",
+        "--route",
+        "work",
+        "--resume",
+        SESSION,
+    )
+    assert "token-value" not in path.read_text()
+
+
+@pytest.mark.feature("pane-restore")
+def test_the_kick_writes_the_agent_line_even_when_nothing_is_reported_to_herdr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: jobs.append(args))
+    path = _typed_run(tmp_path)
+    assert herdr_resume.kick({"session_id": SESSION}, _typed(tmp_path, AGENTIHOOKS_HERDR_RESUME="off")) is False
+    assert jobs == []
+    run = pane_restore.read(path)
+    assert run is not None
+    assert (run.agent, run.conversation, run.resume) == ("claude", SESSION, ())
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_journal_that_cannot_be_written_never_stops_the_kick(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs = []
+    logged: list[object] = []
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: jobs.append(args))
+    monkeypatch.setattr(herdr_resume, "log", lambda message, data: logged.append(message))
+
+    def refuse(*args: object) -> bool:
+        raise OSError("read only")
+
+    monkeypatch.setattr(pane_restore, "note_agent", refuse)
+    assert herdr_resume.kick({"session_id": SESSION}, _typed(tmp_path, AH_CC_TOKEN_work="token-value")) is True
+    assert len(jobs) == 1
+    assert logged == ["pane restore journal failed"]
