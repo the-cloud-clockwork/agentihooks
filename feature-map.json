@@ -19194,6 +19194,11 @@
       "id": "init-master-login-settings",
       "reason": "A master's session reads its settings through the links of a folder of its own, so no copy in a login folder is left for init to refresh; master-session-linked-folder holds the new rule.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-login-check-reads-master-slots"
+    },
+    {
+      "id": "seat-github-wait-logged",
+      "reason": "The log only step ended: the GitHub watch of an expert or slave is refused instead of written down; seat-github-wait-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-watch-guard-covers-experts"
     }
   ]
 }
