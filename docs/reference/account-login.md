@@ -312,6 +312,30 @@ login its Claude Code can renew. A session on a login without renewal key keeps
 sending its access key up to the real end and never empties the file; it reads a
 replaced file by itself, with no restart.
 
+### A session that shows Login expired
+
+A master or slave whose login ended, or whose login file was emptied, stops at
+`Login expired · Please run /login`. The hive service of its own machine reads
+the pane of every Claude master and slave it runs at each beat, every 15
+seconds, and acts when that line is the whole last reply:
+
+1. The front door seat of the session's swarm gets one inbox item for the
+   episode. It is sent under the session's own name, so a member machine can
+   send it, and its id is fixed by swarm, session and the start of the episode.
+2. The keeper pass of the master logins runs at once instead of waiting for its
+   minute, and takes the stored login again.
+3. Once the slot of the session holds an access that has not ended and nothing
+   is typed in its pane, the session is told to go on, at most once a minute,
+   until the line is gone.
+
+The episodes are kept in `login-screens.json` under the agentihooks home, so a
+restart of the hive service tells nobody twice. The play of this step runs on a
+throwaway folder with a made up login and touches no real one:
+
+```bash
+python -m scripts.feature_checks.login_expired_screen
+```
+
 ### The authorization page in the browser of the account
 
 `scripts/master_login_browser.py` clicks the authorization page of a new sign in

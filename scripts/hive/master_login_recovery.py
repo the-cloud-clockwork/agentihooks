@@ -9,6 +9,7 @@ RETRY_SECONDS = 60.0
 CACHE_SECONDS = 300.0
 _snapshot: tuple[float, dict[int, str]] = (0.0, {})
 _told: set[str] = set()
+due = threading.Event()
 
 
 def refresh(environ: Mapping[str, str]) -> None:
@@ -56,8 +57,10 @@ def start(
     now = monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at
-    if now - attempted_at < RETRY_SECONDS or openbao_kv.from_env(environ) is None:
+    waits = now - attempted_at < RETRY_SECONDS and not due.is_set()
+    if waits or openbao_kv.from_env(environ) is None:
         return worker, attempted_at
+    due.clear()
     worker = threading.Thread(target=refresh, args=(environ,), daemon=True)
     worker.start()
     return worker, now

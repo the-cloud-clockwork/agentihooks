@@ -63,6 +63,7 @@ def _slot(grant: dict[str, object], holder: str = MASTER.name, number: int = 1) 
     (login.root(number) / login.OWNER).write_text(json.dumps({"epoch": 1, "holders": {holder: os.getpid()}}))
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_a_session_that_shows_login_expired_tells_the_front_door_once_and_asks_for_the_keeper_at_once(
     item: Mock,
 ) -> None:
@@ -80,6 +81,7 @@ def test_a_session_that_shows_login_expired_tells_the_front_door_once_and_asks_f
     assert herdr.told == []
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_an_undelivered_item_is_sent_again_under_the_same_id_and_a_new_episode_gets_another(item: Mock) -> None:
     _slot(ENDED)
     herdr = Herdr({"p1": SCREEN})
@@ -97,6 +99,7 @@ def test_an_undelivered_item_is_sent_again_under_the_same_id_and_a_new_episode_g
     assert item.call_args.kwargs["item_id"] != first[0]
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_the_session_is_told_to_go_on_once_its_slot_holds_a_login_again_at_most_once_a_minute(item: Mock) -> None:
     _slot(ENDED)
     herdr = Herdr({"p1": SCREEN})
@@ -111,6 +114,7 @@ def test_the_session_is_told_to_go_on_once_its_slot_holds_a_login_again_at_most_
     item.assert_called_once()
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_nothing_is_said_to_a_session_while_something_is_typed_in_its_pane(item: Mock) -> None:
     _slot(LIVE)
     herdr = Herdr({"p1": TYPED})
@@ -120,6 +124,7 @@ def test_nothing_is_said_to_a_session_while_something_is_typed_in_its_pane(item:
     item.assert_called_once()
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_ask_for_nothing(item: Mock) -> None:
     herdr = Herdr({"p1": WORKING})
     login_screens.step([("rig", MASTER)], herdr, NOW)
@@ -133,6 +138,7 @@ def test_a_session_that_works_or_holds_no_slot_and_a_pane_that_cannot_be_read_as
     assert herdr.told == []
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_only_claude_masters_and_slaves_live_on_this_machine_are_read(monkeypatch: pytest.MonkeyPatch) -> None:
     slave = AgentRecord(name="slave@rig-3", lane="slave", task="", pane_id="p2", harness="claude")
     others = [
@@ -151,6 +157,7 @@ def test_only_claude_masters_and_slaves_live_on_this_machine_are_read(monkeypatc
     assert login_screens.sessions(object(), herdr) == []
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_a_fault_of_the_step_is_named_and_never_ends_the_beat(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -162,6 +169,7 @@ def test_a_fault_of_the_step_is_named_and_never_ends_the_beat(
     assert "hive login screens failed (ValueError: no store)" in capsys.readouterr().err
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(master_login_recovery.openbao_kv, "from_env", lambda environ: object())
     started: list[object] = []
@@ -175,6 +183,7 @@ def test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over(mo
     assert master_login_recovery.start({}, None, 110.0, now=120.0) == (None, 110.0)
 
 
+@pytest.mark.feature("login-expired-screen-healed")
 def test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

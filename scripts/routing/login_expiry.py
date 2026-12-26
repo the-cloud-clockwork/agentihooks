@@ -77,14 +77,14 @@ def _told(path: Path, key: str) -> list[str]:
     return [str(slug) for slug in cast("list[object]", told)] if record.get("key") == key and told else []
 
 
-def _deliver(slug: str, item: str, ref: str, text: str, what: str) -> bool:
+def _deliver(slug: str, item: str, ref: str, text: str, what: str, sender: str = "") -> bool:
     from scripts.swarm_v2 import front_door
     from scripts.swarm_v2.masters_channel import SWARM
 
     seat = front_door.seat(slug)
     try:
         inbox = store.connect(os.environ)
-        inbox.send(SWARM, seat, text, ref=ref, item_id=item)
+        inbox.send(sender or SWARM, seat, text, ref=ref, item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
@@ -105,6 +105,18 @@ def refused(slug: str, number: int, account: str, marked: str) -> bool:
     item = "login-refused-" + hashlib.sha256(repr((slug, number, marked)).encode()).hexdigest()
     text = REFUSED.format(number=number, account=account, marked=marked)
     return _deliver(slug, item, f"inbox-escalation:login-refused:{number}:{marked}", text, "refusal")
+
+
+def screen_item(slug: str, name: str, since: float) -> str:
+    """The id of the one item an episode of a session that shows Login expired leaves, the same on every beat."""
+    return "login-screen-" + hashlib.sha256(repr((slug, name, int(since))).encode()).hexdigest()
+
+
+def shown(slug: str, name: str, since: float, text: str) -> bool:
+    """Leave ``text`` at the front door seat of ``slug`` for the session ``name`` that shows Login expired since
+    ``since``, under the session's own name, which the inbox relay takes from the machine that runs it."""
+    ref = f"inbox-escalation:login-screen:{name}"
+    return _deliver(slug, screen_item(slug, name, since), ref, text, "screen", name)
 
 
 def _date(expires: int | None) -> str:

@@ -169,6 +169,7 @@ def test_login_limit_ignores_an_old_error_far_above_the_latest_lines() -> None:
         "\x1b[1mLogin expired · Please run /login\x1b[0m",
     ],
 )
+@pytest.mark.feature("login-expired-screen-healed")
 def test_login_expired_reports_the_claude_line_as_the_whole_last_reply(text: str) -> None:
     from scripts.swarm.pane import login_expired, login_limit
 
@@ -186,6 +187,7 @@ def test_login_expired_reports_the_claude_line_as_the_whole_last_reply(text: str
         ("codex", "● Login expired · Please run /login\n❯ \n"),
     ],
 )
+@pytest.mark.feature("login-expired-screen-healed")
 def test_login_expired_ignores_other_text_an_older_reply_and_other_harnesses(harness: str, text: str) -> None:
     from scripts.swarm.pane import login_expired
 
