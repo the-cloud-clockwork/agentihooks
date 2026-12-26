@@ -6812,8 +6812,8 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
 
 - Only the three test files in the run step run. A new real bubblewrap test elsewhere is not
   covered until the run step names its file.
-- The unit shards still skip the six real bubblewrap tests. That job and its daily run are the only places they run
-  in CI.
+- The unit shards still skip the six real bubblewrap tests. That job and its daily
+  run are the only places they run in CI.
 - A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
   a module the sandbox or its two runners import does not select it: for example
   `scripts.ci_mutation.runner`, which `Sandbox` runs units through, `scripts.ci_lab.static_gates`, or

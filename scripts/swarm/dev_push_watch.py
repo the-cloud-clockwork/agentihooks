@@ -342,7 +342,7 @@ def _scheduled(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int, r
         ]
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
-        print(f"scheduled run watch skipped, reading scheduled runs failed: {error}", file=sys.stderr)
+        print(f"scheduled run watch skipped, reading {SCHEDULED_REPO} or {REPO} failed: {error}", file=sys.stderr)
         return []
     mail = cast(Any, Mail)(InboxStore(redis), store, slug)
     return [
