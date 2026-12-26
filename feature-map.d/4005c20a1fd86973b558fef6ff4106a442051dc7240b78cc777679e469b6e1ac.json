@@ -1,0 +1,19 @@
+{
+  "id": "compose-bus-login-reference",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-compose-bus-password-reference",
+  "behaviour": "A Compose stack that publishes its message server names the login by AGENTIHOOKS_BUS_CREDENTIALS, as the chart does, and its address holds none: the overlay bus-login.yaml hands the reference and the stack's OpenBao settings to every process, and swarm init uses it when the stack's settings name SWARM_BUS_CREDENTIALS. The credentials a reference names may be user:password, which sign in through the address of the reading process only and stand in no repr or error; one an address cannot carry is refused without its value. A hive that joins gets the address, the store and the reference, opens the message server with nothing written by hand, and neither the answer nor its saved file holds the password.",
+  "seam": "scripts.events.config.BusConfig.from_environ, scripts.hive.server._grant, scripts.hive.join.enroll, scripts.swarm.stack_init.compose, scripts.swarm.stack_env.client_env and scripts.bus_backup.run",
+  "tests": [
+    "tests/hive/test_compose_bus_reference.py::test_a_hive_joins_a_stack_with_a_published_message_server_and_nobody_writes_a_setting",
+    "tests/hive/test_compose_bus_reference.py::test_every_process_of_the_stack_gets_the_reference_and_no_password",
+    "tests/hive/test_compose_bus_reference.py::test_the_overlay_asks_for_each_setting_it_needs",
+    "tests/events/test_config.py::test_a_password_the_reference_names_signs_in_through_the_address",
+    "tests/events/test_config.py::test_a_password_an_address_cannot_carry_is_refused_without_its_value",
+    "tests/events/test_config.py::test_a_password_without_an_address_is_refused",
+    "tests/swarm/test_stack_env.py::test_client_settings_name_the_login_of_a_stack_whose_address_holds_none",
+    "tests/swarm/test_stack_init.py::test_a_stack_that_names_its_bus_login_starts_with_the_overlay_that_hands_it_over",
+    "tests/swarm/test_join_answer_check.py::test_the_login_check_fails_once_the_reader_or_the_overlay_loses_the_login",
+    "tests/test_bus_backup.py::test_a_copy_signs_in_with_a_password_its_setting_only_names"
+  ]
+}

@@ -205,6 +205,18 @@ def test_a_stream_the_server_lost_fails_the_run(
     assert _failed(capsys, "run") == "FAILED: there is no stream KV_lost"
 
 
+@pytest.mark.feature("compose-bus-login-reference")
+def test_a_copy_signs_in_with_a_password_its_setting_only_names(
+    source: str, bucket: Bucket, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    login = tmp_path / "login"
+    login.write_text(f"backup:{LOGIN}\n")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_URL", f"nats://{source}")
+    monkeypatch.setenv("AGENTIHOOKS_BUS_CREDENTIALS", str(login))
+    code, _ = _ended(capsys, "run")
+    assert code == 0
+
+
 @pytest.mark.feature("bus-backup-off-workstation")
 @pytest.mark.parametrize("name", ["KV_swarm-records", "KV_swarm-login-records", "KV_hive-credentials"])
 def test_a_stream_with_logins_never_reaches_the_store(

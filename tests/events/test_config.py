@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from scripts.events import config
@@ -143,3 +145,42 @@ def test_an_openbao_record_without_credentials_is_refused(monkeypatch, record):
     monkeypatch.setattr(openbao_kv, "read", lambda bao, path: (record, 1))
     with pytest.raises(ValueError, match="^the OpenBao record openbao:k8s/nats-hub holds no credentials$"):
         BusConfig.from_environ({"AGENTIHOOKS_BUS_CREDENTIALS": "openbao:k8s/nats-hub", **BAO})
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+@pytest.mark.parametrize("address", ["nats://bus.example:4222", "nats://swarm:old@bus.example:4222"])
+def test_a_password_the_reference_names_signs_in_through_the_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    from scripts import openbao_kv
+
+    monkeypatch.setattr(openbao_kv, "read", lambda bao, path: ({"credentials": "swarm:hidden-word\n"}, 1))
+    login = tmp_path / "login"
+    login.write_text("swarm:hidden-word\n")
+    for reference in ("openbao:k8s/stack-bus", str(login)):
+        environ = {"AGENTIHOOKS_BUS_URL": address, "AGENTIHOOKS_BUS_CREDENTIALS": reference, **BAO}
+        bus = BusConfig.from_environ(environ)
+        assert (bus.url, bus.credentials) == ("nats://swarm:hidden-word@bus.example:4222", None)
+        assert "hidden-word" not in repr(bus)
+        assert environ["AGENTIHOOKS_BUS_URL"] == address
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+@pytest.mark.parametrize("login", ["swarm:hidden/word", "swarm:hidden@word", "swarm:", ":hidden", "swarm:hidden:word"])
+def test_a_password_an_address_cannot_carry_is_refused_without_its_value(tmp_path: Path, login: str) -> None:
+    named = tmp_path / "login"
+    named.write_text(login)
+    environ = {"AGENTIHOOKS_BUS_URL": "nats://bus.example:4222", "AGENTIHOOKS_BUS_CREDENTIALS": str(named)}
+    with pytest.raises(
+        ValueError, match="^the login AGENTIHOOKS_BUS_CREDENTIALS names must be user:password"
+    ) as refused:
+        BusConfig.from_environ(environ)
+    assert "hidden" not in str(refused.value)
+
+
+@pytest.mark.feature("compose-bus-login-reference")
+def test_a_password_without_an_address_is_refused(tmp_path: Path) -> None:
+    named = tmp_path / "login"
+    named.write_text("swarm:hidden-word")
+    with pytest.raises(ValueError, match="so AGENTIHOOKS_BUS_URL must be set$"):
+        BusConfig.from_environ({"AGENTIHOOKS_BUS_CREDENTIALS": str(named)})

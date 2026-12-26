@@ -164,6 +164,19 @@ def test_a_second_run_keeps_the_password_ports_and_edits(home, monkeypatch):
     assert docker.calls[2] == up(home, "42")
 
 
+@pytest.mark.feature("compose-bus-login-reference")
+def test_a_stack_that_names_its_bus_login_starts_with_the_overlay_that_hands_it_over(home: Path) -> None:
+    init(home, Docker())
+    overlay = str(stack(home) / "deploy/compose/bus-login.yaml")
+    assert overlay not in stack_init.compose(stack(home), "up")
+    with (stack(home) / ".env").open("a") as env:
+        env.write("SWARM_BUS_CREDENTIALS=openbao:k8s/stack-bus\n")
+    docker = Docker()
+    assert init(home, docker)[0] == 0
+    assert docker.calls[2][docker.calls[2].index(overlay) - 1] == "--file"
+    assert Path(overlay).read_bytes() == (stack_init.BUNDLED / "deploy/compose/bus-login.yaml").read_bytes()
+
+
 ADOPTED_REDIS = "redis://swarm:" + "pw~x" + "@127.0.0.1:6379/0"
 ADOPTED = {
     "SWARM_ADOPT_LEDGER_DIR": "/srv/ledger",
