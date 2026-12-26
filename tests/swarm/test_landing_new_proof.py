@@ -12,7 +12,7 @@ from tests.swarm.test_landing import Bench, bench, commit, git
 
 __all__ = ["bench"]
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("landing-asks-new-type-proof")]
+pytestmark = pytest.mark.unit
 
 RUN = "https://github.com/team/repo/actions/runs/7"
 HELPER = "def gone() -> None: ...\n" + "\n" * 8 + "def kept() -> None: ...\n"
@@ -68,6 +68,7 @@ def _refusal(bench: Bench) -> str:
     return str(refused.value)
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_a_landing_that_calls_a_function_dev_removed_is_refused_with_the_command_of_a_new_proof(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -83,6 +84,7 @@ def test_a_landing_that_calls_a_function_dev_removed_is_refused_with_the_command
     assert _refusal(bench) == refused
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_one_green_proof_of_the_rebased_head_lands_while_dev_gains_nothing_that_touches_it(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,6 +97,7 @@ def test_one_green_proof_of_the_rebased_head_lands_while_dev_gains_nothing_that_
     assert bench.land()["head"] == bench.dev()
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_a_proven_head_is_refused_again_once_dev_gains_more_that_touches_it(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -107,6 +110,7 @@ def test_a_proven_head_is_refused_again_once_dev_gains_more_that_touches_it(
     assert "helper.py touches caller.py" in _refusal(bench)
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize(("ended", "said"), [(None, "wait for"), ("FAILURE", "repair")])
 def test_no_second_proof_is_asked_for_a_tree_whose_proof_still_runs_or_failed(
     bench: Bench, monkeypatch: pytest.MonkeyPatch, ended: str | None, said: str
@@ -122,6 +126,7 @@ def test_no_second_proof_is_asked_for_a_tree_whose_proof_still_runs_or_failed(
     assert "gh workflow run" not in refused
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize(
     ("mine", "gained", "said"),
     [
@@ -139,6 +144,7 @@ def test_the_refusal_names_the_file_that_came_in_and_what_it_touches(
     assert said in _refusal(bench)
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize(
     ("mine", "gained"),
     [
@@ -157,6 +163,7 @@ def test_a_landing_whose_code_nothing_touched_lands_at_once(
     assert bench.land()["head"] == bench.dev()
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 @pytest.mark.parametrize("answers", [True, False], ids=["no-proofs-workflow", "no-answer"])
 def test_a_landing_github_cannot_be_asked_about_lands(
     bench: Bench, monkeypatch: pytest.MonkeyPatch, answers: bool
@@ -174,6 +181,7 @@ def test_a_landing_github_cannot_be_asked_about_lands(
     assert bench.land()["head"] == bench.dev()
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_a_dev_that_moves_during_the_landing_is_judged_on_the_next_attempt(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,6 +196,7 @@ def test_a_dev_that_moves_during_the_landing_is_judged_on_the_next_attempt(
     assert "write caller.py" not in git(bench.remote, "log", "--format=%s", "dev")
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_a_rebase_finished_by_hand_after_a_conflict_is_judged_too(
     bench: Bench, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -201,6 +210,7 @@ def test_a_rebase_finished_by_hand_after_a_conflict_is_judged_too(
     assert "helper.py touches caller.py" in _refusal(bench)
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_a_landed_worktree_starts_its_next_landing_anew(bench: Bench, monkeypatch: pytest.MonkeyPatch) -> None:
     proofs = _written(bench, monkeypatch)
     bench.move("helper.py", REMOVED)
@@ -213,11 +223,13 @@ def test_a_landed_worktree_starts_its_next_landing_anew(bench: Bench, monkeypatc
     assert bench.land()["head"] == bench.dev()
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_the_registered_check_sees_the_refusal_and_the_landings_that_go() -> None:
     assert fresh_proof.CHECKS["landing-asks-new-type-proof"] is landing_new_proof.asks
     assert landing_new_proof.asks()
 
 
+@pytest.mark.feature("landing-asks-new-type-proof")
 def test_the_registered_check_fails_on_a_landing_that_never_refuses_or_always_does(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
