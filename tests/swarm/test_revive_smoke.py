@@ -3,6 +3,7 @@ which processes it ends. No session, herdr, hive daemon or store server runs her
 
 import json
 import signal
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +17,16 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 ITEM, EPOCH_MS, NEVER = "wake-1", 1_000_000, 10.0**9
-SEATED, JUDGED, STARTS, WHOLE, CLOSES = 60.0, 40.0, 30.0, 60.0, 80.0
+SEATED, JUDGED, WHOLE, CLOSES = 60.0, 40.0, 60.0, 80.0
+GRACE_MS = 120_000
+LATE_MS = {
+    "the tick revives it": 125_000,
+    "the late master stays starting": 125_000,
+    "the start is at the two minutes": GRACE_MS,
+    "the start is one millisecond inside": GRACE_MS - 1,
+    "the master started before the wake": -5_000,
+}
+TICK_DID_IT = "so the tick revived the seat itself"
 DEAD: dict[str, Any] = {
     "name": "master@5ea700-0001",
     "seat": f"master@{revive.SLUG}",
@@ -43,7 +53,7 @@ STAGES = [
 
 class Scene(revive.Swarm):
     """A swarm on a clock of its own: the slave sits, the master is ended, the tick judges it down and wakes the slave,
-    the next master starts, becomes whole and the episode closes; ``wrong`` names what goes wrong."""
+    the next master starts, sits in a pane and the episode closes; ``wrong`` names what goes wrong."""
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, wrong: str = "") -> None:
         self.now, self.wrong, self.killed, self.ended = 0.0, wrong, NEVER, list[str]()
@@ -65,16 +75,16 @@ class Scene(revive.Swarm):
         self.now += 1
         wrong = self.wrong
         woke = self.killed + (NEVER if wrong == "the master is never judged down" else JUDGED)
+        since_ms, late = int(EPOCH_MS + woke * 1000), LATE_MS.get(wrong, 30_000)
         unasked = wrong == "a master comes with no wake"
-        began = self.killed + 20 if unasked else woke + (125.0 if wrong == "the tick revives it" else STARTS)
+        began = self.killed + 20 if unasked else woke + (30.0 if late < 0 else late / 1000)
         back = self.now >= began
-        whole = self.now >= began + WHOLE and wrong != "the next master never becomes whole"
+        stuck = wrong in ("the next master never sits", "the late master stays starting")
+        whole = self.now >= began + WHOLE and not stuck
         closed = whole and self.now >= began + CLOSES
         masters = [dict(DEAD)]
         if back:
-            masters = [
-                {**NEXT, "started_at": int(EPOCH_MS + began * 1000), "state": "working" if whole else "starting"}
-            ]
+            masters = [{**NEXT, "started_at": since_ms + late, "state": "working" if whole else "starting"}]
         if back and wrong == "the next master gets no pane":
             masters[0]["pane_id"] = ""
         if back and wrong == "a second master comes":
@@ -83,8 +93,14 @@ class Scene(revive.Swarm):
         if closed and wrong == "another slave sits":
             slaves[0]["name"] = "slave@5ea700-0002"
         opened = self.now >= woke and not unasked
-        down = {"since_ms": int(EPOCH_MS + woke * 1000), "item": ITEM, "alerted": False, "expired": False}
-        items = {ITEM: "done" if closed and wrong != "the wake item stays open" else "delivered"}
+        down = {"since_ms": since_ms, "item": ITEM, "alerted": False, "expired": False}
+        wakes = {ITEM: "done" if closed and wrong != "the wake item stays open" else "delivered"}
+        if wrong == "the wake item never reaches the inbox" or not opened:
+            wakes = {}
+        if opened and wrong == "a second wake item comes":
+            wakes["wake-2"] = "pending"
+        if wrong == "an older wake stands done":
+            wakes = {"wake-0": "done", **wakes}
         page = {cut.HIVE: len(masters) + len(slaves)}
         if closed and wrong == "the page names another hive":
             page = {cut.HIVE: 1, "worker-9": 1}
@@ -95,20 +111,24 @@ class Scene(revive.Swarm):
             "master": masters,
             "slave": slaves,
             "down": down if opened and not (closed and wrong != "the down record stays open") else {},
-            "items": items if opened and wrong != "the wake item never reaches the inbox" else {},
+            "wakes": wakes,
         }
 
 
+@pytest.mark.parametrize(
+    ("variant", "seconds"),
+    [("", 30), ("the start is one millisecond inside", 119), ("an older wake stands done", 30)],
+)
 @pytest.mark.feature("slave-revives-master-smoke")
-def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
-    scene = Scene(monkeypatch)
+def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatch, variant: str, seconds: int) -> None:
+    scene = Scene(monkeypatch, variant)
     run = revive.Play(scene, lambda text: None)
     run.run()
     assert list(run.times) == STAGES
     assert list(run.times.values()) == sorted(run.times.values())
     assert scene.ended == [DEAD["name"]]
     assert run.stage == ""
-    assert run.last["revived"] == {"dead": DEAD["name"], "back": NEXT["name"], "harness": "codex", "seconds": 30}
+    assert run.last["revived"] == {"dead": DEAD["name"], "back": NEXT["name"], "harness": "codex", "seconds": seconds}
 
 
 @pytest.mark.parametrize(
@@ -117,9 +137,13 @@ def test_the_live_run_passes_every_stage_in_order(monkeypatch: pytest.MonkeyPatc
         ("no slave comes", "master and slave seated"),
         ("the master is never judged down", "slave woken"),
         ("the wake item never reaches the inbox", "slave woken"),
+        ("a second wake item comes", "slave woken"),
         ("a master comes with no wake", "slave woken"),
         ("the tick revives it", "master back by its slave"),
-        ("the next master never becomes whole", "master back by its slave"),
+        ("the start is at the two minutes", "master back by its slave"),
+        ("the late master stays starting", "master back by its slave"),
+        ("the master started before the wake", "master back by its slave"),
+        ("the next master never sits", "master back by its slave"),
         ("the next master gets no pane", "master back by its slave"),
         ("a second master comes", "master back by its slave"),
         ("the down record stays open", "seat held and episode closed"),
@@ -140,19 +164,38 @@ def test_the_live_run_is_red_at_the_stage_that_does_not_come(
     assert scene.ended == ([] if wrong == "no slave comes" else [DEAD["name"]])
 
 
+@pytest.mark.parametrize(
+    ("wrong", "why", "seconds"),
+    [
+        ("the tick revives it", f"125 s after the slave was woken, {TICK_DID_IT}", 125),
+        ("the start is at the two minutes", f"120 s after the slave was woken, {TICK_DID_IT}", 120),
+        ("the late master stays starting", f"125 s after the slave was woken, {TICK_DID_IT}", 125),
+        ("the master started before the wake", "5 s before the slave was woken, so the slave did not start it", -5),
+    ],
+)
 @pytest.mark.feature("slave-revives-master-smoke")
-def test_a_start_after_the_two_minutes_is_named_as_the_tick_s_own_revive(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_start_outside_the_slave_s_two_minutes_is_named_for_what_it_is(
+    monkeypatch: pytest.MonkeyPatch, wrong: str, why: str, seconds: int
+) -> None:
+    run = revive.Play(Scene(monkeypatch, wrong), lambda text: None)
+    with pytest.raises(smoke.Red, match=why):
+        run.run()
+    assert run.last["revived"]["seconds"] == seconds
+
+
+@pytest.mark.feature("slave-revives-master-smoke")
+def test_no_other_starter_of_a_master_acts_inside_the_two_minutes() -> None:
+    from scripts.swarm import tick_master
+    from scripts.swarm.health import night_watch
     from scripts.swarm_v2 import slave_seats
 
-    run = revive.Play(Scene(monkeypatch, "the tick revives it"), lambda text: None)
-    with pytest.raises(smoke.Red, match="125 s after the slave was woken, so the tick revived the seat itself"):
-        run.run()
-    assert slave_seats.REVIVE_GRACE_MS == 120_000
-    assert run.last["revived"]["seconds"] == 125
+    assert revive.REVIVE_GRACE_MS == slave_seats.REVIVE_GRACE_MS == GRACE_MS
+    assert night_watch.SEAT_MS > GRACE_MS
+    assert tick_master.down_minutes({}) * 60_000 > GRACE_MS
 
 
 @pytest.mark.feature("slave-revives-master-smoke")
-def test_a_look_reads_the_down_record_and_the_items_of_the_slave(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_look_reads_the_down_record_and_the_wake_items_of_the_slave(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import slave_seats
     from tests.store_double import StoreDouble, StoreServer
@@ -160,21 +203,22 @@ def test_a_look_reads_the_down_record_and_the_items_of_the_slave(monkeypatch: py
     monkeypatch.setenv("SWARM_HIVE_ID", cut.HIVE)
     store: Any = RedisStore(StoreDouble(StoreServer()))
     store.create(SwarmConfig(revive.SLUG, "/repo", max_eng=0, max_ci=0))
-    front, inbox = f"master@{revive.SLUG}", InboxStore(store.redis)
+    front, seat, inbox = f"master@{revive.SLUG}", f"slave@{revive.SLUG}", InboxStore(store.redis)
     quiet = revive.look(store, revive.SLUG)
-    assert (quiet["down"], quiet["items"]) == ({}, {})
+    assert (quiet["down"], quiet["wakes"]) == ({}, {})
     assert set(cut.look(store, revive.SLUG)) < set(quiet)
     record = {"since_ms": 7, "item": ITEM, "alerted": False, "expired": False}
     store.redis.hset(store.key(revive.SLUG, slave_seats.MASTER_DOWN), front, json.dumps(record))
     slave = store.next_name(revive.SLUG, "slave")
-    store.put_agent(revive.SLUG, AgentRecord(slave, "slave", "slave", started_at=1, seat=f"slave@{revive.SLUG}"))
-    store.seats.occupy(f"slave@{revive.SLUG}", slave, 1)
-    inbox.send("swarm", f"slave@{revive.SLUG}", "wake", item_id=ITEM)
-    inbox.send("operator", front, "not for the slave", item_id="other")
+    store.put_agent(revive.SLUG, AgentRecord(slave, "slave", "slave", started_at=1, seat=seat))
+    store.seats.occupy(seat, slave, 1)
+    inbox.send("swarm", seat, slave_seats.WAKE_ITEM.format(master=front, slug=revive.SLUG), item_id=ITEM)
+    inbox.send("swarm", seat, "a word for the slave that wakes nobody", item_id="other")
+    inbox.send("operator", front, slave_seats.WAKE_ITEM.format(master=front, slug=revive.SLUG), item_id="his")
     woken = revive.look(store, revive.SLUG)
-    assert (woken["down"], woken["items"]) == (record, {ITEM: "pending"})
+    assert (woken["down"], woken["wakes"]) == (record, {ITEM: "pending"})
     inbox.settle(ITEM, "swarm", "done", "held")
-    assert revive.look(store, revive.SLUG)["items"] == {ITEM: "done"}
+    assert revive.look(store, revive.SLUG)["wakes"] == {ITEM: "done"}
 
 
 @pytest.mark.feature("slave-revives-master-smoke")
@@ -222,30 +266,30 @@ def test_master_up_runs_whole_before_the_ticks_start(tmp_path: Path) -> None:
 
 @pytest.mark.feature("slave-revives-master-smoke")
 def test_the_run_is_grounded_and_looked_at_as_its_own_swarm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    done: list[Any] = []
+    done: list[tuple[str, ...]] = []
     rig: Any = SimpleNamespace(folder=tmp_path, environ={"HOME": str(tmp_path / "home")}, started=[])
 
     def run(*command: str, **_named: Any) -> str:
-        done.append(command[1:4:2])
+        done.append(command)
         return '{"round": 1}'
 
     rig.run = run
-    rig.cli = lambda *words, **named: done.append(words[:3])
-    rig.serve = lambda name, *command, **named: done.append((name, *command[2:]))
+    rig.cli = lambda *words, **named: done.append(("cli", *words))
+    rig.serve = lambda name, *command, **named: done.append((name, *command))
     monkeypatch.setattr(smoke, "serve_store", lambda rig: None)
     live = revive.Live(rig)
     live.ground()
+    look = (sys.executable, "-m", revive.MODULE, "look", revive.SLUG)
     assert done == [
-        ("ledger", "serve", "--ensure"),
-        ("-c", revive.SLUG),
-        ("swarm", revive.SLUG, "set"),
-        ("hive", cut.MODULE, "hive"),
-        ("-m", "look"),
+        ("cli", "ledger", "serve", "--ensure"),
+        (sys.executable, "-c", smoke.FOUND, revive.SLUG, str(tmp_path / "project")),
+        ("cli", "swarm", revive.SLUG, "set", "master-agent=codex", "master-effort=medium", "slave-effort=medium"),
+        ("hive", sys.executable, "-m", cut.MODULE, "hive"),
+        look,
     ]
     done.clear()
-    rig.run = lambda *command, **named: done.append(command[1:]) or "{}"
-    assert (live.seen(), cut.Live(rig).seen()) == ({}, {})
-    assert done == [("-m", revive.MODULE, "look", revive.SLUG), ("-m", cut.MODULE, "look", cut.SLUG)]
+    assert (live.seen(), cut.Live(rig).seen()) == ({"round": 1}, {"round": 1})
+    assert done == [look, (sys.executable, "-m", cut.MODULE, "look", cut.SLUG)]
 
 
 @pytest.mark.feature("slave-revives-master-smoke")

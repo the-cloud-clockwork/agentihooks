@@ -13,7 +13,7 @@ rules:
       - pattern-not: |
           def back(...):
               ...
-              if <... REVIVE_GRACE_MS ...>:
+              if $LATE >= REVIVE_GRACE_MS:
                   raise Red(...)
               ...
     paths:
