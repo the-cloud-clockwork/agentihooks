@@ -184,6 +184,7 @@ class Queue:
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
         self._demote = Change(client, queue_steps.demote, self.turn, self.joined)
+        self._defer = Change(client, queue_steps.defer, self.turn, self.joined)
 
     def enqueue(
         self,
@@ -298,6 +299,20 @@ class Queue:
         with self.joined.holds.taken(self.turn, "demote"):
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
+
+    def defer(self) -> list[str]:
+        """Move every stats and mutant job of the hotfix and pull request classes into the backfill class, where it
+        keeps its place by enqueue order, and return the jobs moved. A leased one takes the class into a requeue. They
+        waited from before a scheduler that enqueues them there."""
+        order, read = self._order()
+        self._keep(order, read)
+        known = [read[job][1] for job, _ in order if job in read] + [*filter(None, self.jobs(self.leased()))]
+        ahead = [job.id for job in known if job.rank <= PULL_REQUEST and job.unit.kind in {"stats", "mutant"}]
+
+        def one(job: str, pipe: Any) -> None:
+            self._defer(keys=[_job(job), _key("pending")], args=[job], client=pipe)
+
+        return self._in_steps("defer", ahead, one, transaction=False)
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))

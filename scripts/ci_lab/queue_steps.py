@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
 
 __all__ = [
+    "BACKFILL",
     "BAND",
     "FRONT",
     "GATE",
@@ -28,6 +29,7 @@ __all__ = [
     "Change",
     "claim",
     "crash",
+    "defer",
     "demote",
     "drop",
     "enqueue",
@@ -47,6 +49,7 @@ FRONT = BAND // 4
 GATE = 3 * BAND // 8
 LEAD = 2**13
 QUEUE = CLASSES.index("queue")
+BACKFILL = CLASSES.index("backfill")
 
 
 @dataclass(frozen=True)
@@ -240,6 +243,19 @@ def demote(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     redis.hset(key, "lag", LAG)
     if (placed := redis.zscore(pending, args[0])) is not None:
         redis.zadd(pending, {args[0]: placed + LAG})
+    return 1
+
+
+def defer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending = keys
+    rank, lag = redis.hmget(key, ["rank", "lag"])
+    if rank is None or int(rank) >= QUEUE:
+        return 0
+    redis.hset(key, "rank", BACKFILL)
+    redis.hdel(key, "lag")
+    if (placed := redis.zscore(pending, args[0])) is not None:
+        counter = int(placed) - int(lag or 0) - _score(0, int(rank))
+        redis.zadd(pending, {args[0]: _score(counter, BACKFILL)})
     return 1
 
 
