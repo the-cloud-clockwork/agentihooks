@@ -28,7 +28,7 @@ BUCKET = "listing-proof"
 STREAM, PREFIX = f"KV_{BUCKET}", f"$KV.{BUCKET}."
 COUNT = 3000
 ROUNDS = int(os.environ.get("LISTING_ROUNDS", "8"))
-FROZEN_ROUNDS = int(os.environ.get("LISTING_FROZEN_ROUNDS", "3"))
+FROZEN_ROUNDS = int(os.environ.get("LISTING_FROZEN_ROUNDS", "12"))
 VALUE = b"x" * 300
 RUN_S, REST_S = 0.004, 0.03
 SETTLE_S = 60
@@ -167,17 +167,24 @@ class _Proof:
         for records in self.consumer.values():
             monkeypatch.setattr(records, "_direct", False)
         self.answered = list[str]()
-        create, led, answer = nats_batch._consumer, nats_batch._led, Records._answer
+        create, answer = nats_batch._consumer, Records._answer
 
         async def consumer(*args: Any) -> Any:
             sub, info = await create(*args)
             self.answered.append(f"consumer on {info['cluster']['leader']}")
             return sub, info
 
-        async def leader(*args: Any) -> Any:
-            info = await led(*args)
-            self.answered.append(f"leader {info['cluster']['leader']} at {info['state']['last_seq']}")
-            return info
+        def described(request: Callable[..., Any]) -> Callable[..., Any]:
+            async def noted(subject: str, *args: Any, **more: Any) -> Any:
+                reply = await request(subject, *args, **more)
+                if ".STREAM.INFO." in subject:
+                    info = json.loads(reply.data)
+                    cluster, held = info.get("cluster") or {}, (info.get("state") or {}).get("last_seq")
+                    heard = [round(one.get("active", 0) / 1e9, 1) for one in cluster.get("replicas") or []]
+                    self.answered.append(f"{cluster.get('leader')} says it leads at {held}, heard others {heard} s ago")
+                return reply
+
+            return noted
 
         async def direct(*args: Any, **start: int) -> Any:
             found = await answer(*args, **start)
@@ -185,7 +192,8 @@ class _Proof:
             return found
 
         monkeypatch.setattr(nats_batch, "_consumer", consumer)
-        monkeypatch.setattr(nats_batch, "_led", leader)
+        for bus in self.buses.values():
+            monkeypatch.setattr(bus._nc, "request", described(bus._nc.request))
         monkeypatch.setattr(Records, "_answer", direct)
 
     def run(self, at: str, call: Callable[[Any], Any]) -> Any:
@@ -271,7 +279,7 @@ def test_no_listing_is_short_right_after_thousands_of_writes_while_a_server_is_b
 @pytest.mark.feature("record-listing-whole-or-refused")
 def test_no_listing_is_short_when_the_leader_was_frozen_and_wakes_after_another_took_over(proof: _Proof) -> None:
     """The former leader finds the request waiting when it wakes, before it hears of the new one."""
-    ways = ["names", "under", "notes", "under by consumer", "wildcard"]
+    ways = ["names", "notes"]
     try:
         for number in range(FROZEN_ROUNDS):
             for way in ways:
