@@ -12,7 +12,7 @@ import pytest
 WT = Path(__file__).resolve().parents[1] / "profiles" / "package" / "skills" / "worktree" / "scripts" / "wt.sh"
 BASH = shutil.which("bash")
 
-ISOLATED_TOOLS = ["git", "bash", "basename", "dirname", "mkdir", "awk", "rmdir", "df", "mktemp"]
+ISOLATED_TOOLS = ["git", "basename", "dirname", "mkdir", "awk", "rmdir", "df", "mktemp"]
 
 
 def _isolated_bin(dest):
