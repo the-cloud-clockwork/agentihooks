@@ -19,6 +19,7 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[3]
 JOBS = {
+    "mutation-start",
     "mutation-stats-seed",
     "mutation-plan",
     "mutation-stats",

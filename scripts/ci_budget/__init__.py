@@ -43,6 +43,7 @@ BUDGETS = {
     "queue-fail-fast": 60,
     "mutation-plan": 60,
     "mutation-stats": 210,
+    "mutation-start": 60,
     "mutation-stats-seed": 300,
     "mutation-refine": 60,
     "mutation-probe": 120,

@@ -47,7 +47,8 @@ PULL_REQUEST = (
     | ({"docs"} if "docs" in yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"] else set())
 )
 SELECTED = PULL_REQUEST - {"unit", "shard-check"} | {"unit-selected"}
-PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
+MUTATION = {name for name in PULL_REQUEST if name.startswith("mutation")} | {"mutation-stats-seed"}
+PROMOTION = (PULL_REQUEST - {"sonar-prepare"} - MUTATION) | {
     "split",
     "admission",
     "type-gate",
@@ -61,7 +62,7 @@ PROMOTION = (PULL_REQUEST - {"sonar-prepare"}) | {
     "promote",
     "promotion-ready",
     "refresh-durations",
-    "mutation-stats-seed",
+    "mutation-start",
     "flake-budget",
     "swarm-image",
     "worker-image",
@@ -262,6 +263,97 @@ def test_main_pull_requests_keep_their_nonmutation_checks() -> None:
         "mutation-shard",
         "mutation",
     }
+
+
+TAKEN = {"mutation": "gate-mutation", "mutation-stats": "gate-mutation-stats"}
+
+
+def _beside() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The mutation jobs of the gate, those of Proofs under the names of the gate, and the whole Proofs workflow."""
+    folder = ROOT / ".github/workflows"
+    jobs = yaml.safe_load((folder / "test.yml").read_text())["jobs"]
+    gate = {name: job for name, job in jobs.items() if name in MUTATION}
+    text = (folder / "proofs.yml").read_text()
+    renamed = yaml.safe_load(text.replace("needs.gate-mutation", "needs.mutation"))["jobs"]
+    return gate, {name: renamed[TAKEN.get(name, name)] for name in gate}, yaml.safe_load(text)
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_the_mutation_run_repeats_the_mutation_jobs_of_the_gate_and_leaves_runners_free() -> None:
+    gate, beside, _ = _beside()
+    assert len(beside) == 8
+    outside = {"needs", "if", "strategy"}
+    for name, job in beside.items():
+        assert {key: value for key, value in job.items() if key not in outside} == {
+            key: value for key, value in gate[name].items() if key not in outside
+        }
+        needed = gate[name].get("needs", [])
+        kept = {TAKEN.get(need, need) for need in ([needed] if isinstance(needed, str) else needed) if need in beside}
+        assert set(job.get("needs", [])) == (set() if name == "mutation-stats-seed" else kept)
+        strategy = {key: value for key, value in job.get("strategy", {}).items() if key != "max-parallel"}
+        assert strategy.items() <= gate[name].get("strategy", {}).items()
+    assert beside["mutation-shard"]["strategy"]["max-parallel"] == 8
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_the_mutation_run_never_holds_the_place_of_a_gate_and_starts_only_when_chosen() -> None:
+    _, beside, proofs = _beside()
+    assert proofs["concurrency"]["group"] == "${{ format('focused-proof-{0}', github.run_id) }}"
+    assert not [name for name, job in beside.items() if "concurrency" in job]
+    roots = {name: job["if"] for name, job in beside.items() if not job.get("needs")}
+    assert roots == {
+        "mutation-stats-seed": "${{ inputs.proof == 'mutation-gate' && github.ref == 'refs/heads/dev' }}",
+        "mutation-plan": "${{ !cancelled() && inputs.proof == 'mutation-gate' }}",
+    }
+    assert all(
+        "needs.mutation-plan.result == 'success'" in beside[name]["if"]
+        for name in ("mutation-stats", "mutation-refine", "mutation-probe", "mutation-shard", "mutation")
+    )
+    assert proofs["run-name"] == (
+        "${{ inputs.proof == 'mutation-gate' && "
+        "format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}"
+    )
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+def test_a_gate_on_dev_runs_no_mutation_job_and_starts_their_run_after_a_green_grade() -> None:
+    assert len(MUTATION) == 8
+    assert not MUTATION & jobs_for("workflow_dispatch")
+    jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    start = jobs["mutation-start"]
+    assert set(start["needs"]) == {"gate-required", "promote"}
+    for grade in ("success", "failure", "cancelled", "skipped"):
+        for promoted in ("success", "failure", "skipped"):
+            needs = {"gate-required": SimpleNamespace(result=grade), "promote": SimpleNamespace(result=promoted)}
+            assert enabled(start["if"], "workflow_dispatch", needs) is (grade == "success")
+            assert not enabled(start["if"], "workflow_dispatch", needs, ref="refs/heads/task")
+            assert not enabled(start["if"], "pull_request", needs)
+    assert not [name for name, job in jobs.items() if "mutation-start" in job.get("needs", [])]
+    step = start["steps"][-1]
+    assert (step["env"]["BASE"], step["env"]["HEAD"]) == ("${{ inputs.base }}", "${{ inputs.head || github.sha }}")
+    assert step["run"].endswith('ci_gate_dispatch start-mutation --before "$BASE" --head "$HEAD"')
+
+
+@pytest.mark.feature("mutation-run-beside-the-next-gate")
+@pytest.mark.parametrize("collected", ["true", "false"])
+@pytest.mark.parametrize("stats", ["success", "failure", "cancelled", "skipped"])
+def test_the_closing_mutation_job_runs_and_says_not_graded_when_the_statistics_did_not_end(
+    stats: str, collected: str
+) -> None:
+    _, beside, _ = _beside()
+    closing = beside["mutation"]
+    outputs = SimpleNamespace(shards="[0, 1]", stats_parts="[0, 1]", collected=collected, forwarded="false")
+    needs = {
+        "mutation-plan": SimpleNamespace(result="success", outputs=outputs),
+        "mutation-stats": SimpleNamespace(result=stats),
+        "mutation-shard": SimpleNamespace(result="skipped"),
+    }
+    assert enabled(closing["if"], "workflow_dispatch", needs)
+    last = closing["steps"][-1]
+    assert enabled(last["if"], "workflow_dispatch", needs)
+    assert last["env"]["STATS"] == "${{ needs.mutation-stats.result }}"
+    assert "::error::Not graded:" in last["run"]
+    assert last["run"].rstrip().endswith("exit 1")
 
 
 def test_the_retired_queue_baseline_leaves_the_workflow_and_the_gate_takes_the_promotion_form() -> None:

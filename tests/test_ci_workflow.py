@@ -2315,7 +2315,7 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
             "${{ (github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' }}",
         ),
         (
-            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') }}",
+            "${{ !cancelled() && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev') }}",
             "${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && contains(needs.*.result, 'failure')) && needs.mutation-plan.result == 'success' && (needs.mutation-plan.outputs.shards != '[0]' || needs.mutation-plan.outputs.stats_parts != '[0]') && (needs.mutation-stats.result == 'success' || needs.mutation-plan.outputs.collected == 'true') && (github.event_name != 'workflow_dispatch' || needs.admission.result == 'success') && ((github.event_name == 'pull_request' && github.base_ref == 'dev') || github.event_name == 'workflow_dispatch') && (needs.mutation-refine.result == 'success' || needs.mutation-refine.result == 'skipped' && (needs.mutation-plan.outputs.stats_parts == '[0]' || needs.mutation-plan.outputs.collected == 'true')) && (needs.mutation-replan.result == 'success' || needs.mutation-probe.result == 'skipped') }}",
         ),
     )
@@ -2432,7 +2432,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
         step
         for step in stats["steps"]
         if step.get("with", {}).get("path") != ".mutation-stats-cache"
-        and step.get("name") not in ("Restore latest dev durations", "Fetch the old list a test reads")
+        and step.get("name") != "Restore latest dev durations"
         and "actions/checkout@" not in step.get("uses", "")
     ]
     checkouts = [step for job in (stats, mutation) for step in job["steps"] if "checkout@" in step.get("uses", "")]

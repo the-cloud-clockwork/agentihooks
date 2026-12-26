@@ -19153,6 +19153,11 @@
       "id": "mutation-stats-leave-out-old-file-contents",
       "reason": "The old content a mutation statistics part fetched was the list of the files that may load the Redis fake. The Redis client and its fake are gone, and that list, its gate test and the fetch step went with them, so no test reads an old file content there.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2066"
+    },
+    {
+      "id": "mutation-run-slot",
+      "reason": "No workflow named Mutation was ever added: the mutation jobs of a gate run in Proofs, whose per run group needs no slot; mutation-run-beside-the-next-gate holds the behaviour.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-beside-gate-lane"
     }
   ]
 }

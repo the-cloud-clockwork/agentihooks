@@ -10,6 +10,7 @@
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_repository_read_of_a_ledger_not_stored_is_refused_as_missing",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_of_all_task_rows_assembles_them_after_its_transaction",
     "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_only_read_of_one_ledger_assembles_it_after_its_transaction",
-    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_only_read_of_every_ledger_assembles_them_after_its_transaction"
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_a_read_only_read_of_every_ledger_assembles_them_after_its_transaction",
+    "tests/swarm_ledger/test_read_commits_before_assembly.py::test_the_fresh_check_fails_once_a_read_assembles_inside_its_transaction"
   ]
 }
