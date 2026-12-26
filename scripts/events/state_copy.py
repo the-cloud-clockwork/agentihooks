@@ -268,8 +268,7 @@ class NatsTarget:
 
     def write(self, bucket: str, key: str, value: bytes) -> None:
         if self._config.provision and bucket not in self._provisioned:
-            counts = (self._config.replicas, self._config.new_replicas(bucket))
-            self._loop.run_until_complete(nats_bus.provision_state(self._js, bucket, *counts))
+            self._loop.run_until_complete(nats_bus.provision_state(self._js, bucket, *self._config.counts(bucket)))
             self._provisioned.add(bucket)
         store = self._store(bucket)
         entry = store.get(key)

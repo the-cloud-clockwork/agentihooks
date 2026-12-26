@@ -368,7 +368,7 @@ def test_a_state_store_provisions_its_bucket_at_one_replica_unless_given_a_count
     js: Any = SimpleNamespace(add_stream=AsyncMock(), key_value=AsyncMock())
     loop: Any = SimpleNamespace(run=asyncio.run)
     nats.NatsStateStore(loop, js, "hub-github", True)
-    nats.NatsStateStore(loop, js, "hub-github", True, COUNT)
+    nats.NatsStateStore(loop, js, "hub-github", True, (COUNT, COUNT))
     assert [made.kwargs["num_replicas"] for made in js.add_stream.await_args_list] == [1, COUNT]
 
 

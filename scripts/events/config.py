@@ -108,6 +108,10 @@ class BusConfig:
         """The replica count a missing store is created at; one that exists is only ever raised to ``replicas``."""
         return max(self.replicas, COPIES) if store in self.copied else self.replicas
 
+    def counts(self, store: str) -> tuple[int, int]:
+        """The replica count the store is raised to when it exists, and the one it is created at."""
+        return self.replicas, self.new_replicas(store)
+
 
 def names_redis(environ: Mapping[str, str] = os.environ) -> bool:
     """Whether a process names a Redis that may still hold the swarm's keys."""

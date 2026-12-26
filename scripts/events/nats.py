@@ -706,18 +706,16 @@ class NatsStateStore:
         js: JetStreamContext,
         bucket: str,
         provision: bool,
-        replicas: int = 1,
+        counts: tuple[int, int] = (1, 1),
         refusals: Refusals | None = None,
         chunked: bool = True,
-        new_replicas: int = 1,
     ) -> None:
         self._loop = loop
         self._js = js
         self._bucket = bucket
         self._refusals = refusals
         self._chunked = chunked
-        opened = provision_state(js, bucket, replicas, new_replicas) if provision else js.key_value(bucket)
-        self._kv = self._run(opened)
+        self._kv = self._run(provision_state(js, bucket, *counts) if provision else js.key_value(bucket))
 
     def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         since = time.monotonic()
@@ -968,10 +966,9 @@ class NatsBus:
                     self._js,
                     bucket,
                     config.provision,
-                    config.replicas,
+                    config.counts(bucket),
                     self._refusals if fleet else None,
                     purges(config.credentials, bucket) if fleet else True,
-                    config.new_replicas(bucket),
                 )
             return store
 
