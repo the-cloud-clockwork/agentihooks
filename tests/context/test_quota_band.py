@@ -12,6 +12,7 @@ import pytest
 
 from hooks import hook_manager
 from hooks.context import quota_refresh, quota_usage
+from scripts.feature_checks import week_only_banner
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -87,12 +88,12 @@ def test_a_record_that_still_names_the_five_hours_tells_nothing_again(folder: Pa
 
 @pytest.mark.feature("quota-banner-by-band")
 def test_the_registered_check_passes_on_the_week_only_banner() -> None:
-    assert fresh_proof.CHECKS["week-only-quota-banner"]() is True
+    assert fresh_proof.CHECKS["week-only-quota-banner"] is week_only_banner.told
+    assert week_only_banner.told() is True
 
 
 @pytest.mark.feature("quota-banner-by-band")
 def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monkeypatch: pytest.MonkeyPatch) -> None:
-    check = fresh_proof.CHECKS["week-only-quota-banner"]
     told, band = quota_usage.quota_banner, quota_usage._bands
 
     def with_five_line(session: str) -> str | None:
@@ -110,7 +111,7 @@ def test_the_check_fails_once_the_five_hours_count_or_the_week_stays_silent(monk
     for name, value in changed:
         with monkeypatch.context() as patched:
             patched.setattr(quota_usage, name, value)
-            assert check() is False, name
+            assert week_only_banner.told() is False, name
 
 
 @pytest.mark.feature("quota-banner-by-band")
