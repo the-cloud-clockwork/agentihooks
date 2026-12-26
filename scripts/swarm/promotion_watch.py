@@ -2,10 +2,9 @@
 raises a ledger alert; the failed jobs that failed on CI infrastructure (a lost runner, a fetch timeout, a server
 outage), and the failed jobs whose own error is the missing output of such a unit shard, share one infrastructure
 outage that the alert names and that files no task. The next green run whose promote job succeeded clears the alert and
-closes the tasks a test pins (`fixer_pin`), at most `CLOSE_BATCH` a pass. A run whose only failure is the Sonar job
-finding dev already moved past its commit is reported as superseded and files nothing. A job of an unfinished or
-cancelled dev gate run that no runner took within an hour counts as red too: it files a fixer task naming the job and
-its runner label.
+closes the tasks a test pins (`fixer_pin`), at most `CLOSE_BATCH` a pass. A job of an unfinished or cancelled dev
+gate run that no runner took within an hour counts as red too: it files a fixer task naming the job and its runner
+label.
 
 The tick calls it each pass; CI runners cannot reach the ledger, so the fixer tasks are filed from the machine that can.
 """
@@ -39,8 +38,6 @@ CALLED_JQ = "{referenced_workflows} | @json"
 ANNOTATIONS_JQ = ".[] | {annotation_level, message} | @json"
 FAILED = ("failure", "timed_out")
 CLEAN = ("success", "skipped", "neutral")
-SUPERSEDED_STEP = "Check dev still points at this commit"
-SUPERSEDED = "Dev advanced before Sonar analysis; this unscanned revision cannot be promoted."
 STEP_EXIT = "Process completed with exit code 1."
 OUTAGE = "infrastructure outage"
 OUTAGE_SIGNS = (
@@ -152,15 +149,6 @@ def _jobs(repo_dir: str, run_id: int, jq: str, run: Callable[..., Any]) -> list[
 def listed_step(job: dict[str, Any], step: str) -> str:
     """Return the step GitHub lists for a step of the job: behind the protected executor, the one that carries it."""
     return ci_jobs.CARRIER_STEP if job.get("protected") else step
-
-
-def superseded(repo_dir: str, job: dict, run: Callable = subprocess.run) -> bool:
-    steps = [s["name"] for s in job.get("steps") or [] if s.get("conclusion") in FAILED]
-    if steps != [listed_step(job, SUPERSEDED_STEP)]:
-        return False
-    found = _read(repo_dir, f"{job['check_run_url']}/annotations?per_page=100", ANNOTATIONS_JQ, run)
-    messages = {a["message"] for a in found if a["annotation_level"] == "failure"}
-    return SUPERSEDED in messages and messages <= {SUPERSEDED, STEP_EXIT}
 
 
 def repaired(repo_dir: str, last: dict, failed: list[str], run: Callable = subprocess.run) -> set[str]:
@@ -555,21 +543,18 @@ def _refresh(
         red_names = [j["name"] for j in found if j["conclusion"] not in CLEAN]
         released = dev_red.released(red_names, promoted(found))
         failed = [] if released else failed_jobs(found)
-        stale = bool(failed) and all(superseded(repo, j, run) for j in found if j["name"] in failed)
         named = {j["name"]: j for j in found}
-        red = bool(failed) and not stale and last["conclusion"] == "failure"
+        red = bool(failed) and last["conclusion"] == "failure"
         held = repaired(repo, last, failed, run) if red else set()
         failed = [job for job in failed if job not in held]
-        causes = [] if stale else [(job, cause(repo, named[job], run)) for job in failed]
+        causes = [(job, cause(repo, named[job], run)) for job in failed]
         read = read_tests(redis, slug, last["id"], [named[job] for job, _ in causes], repo, run)
         causes = test_causes(outages(causes, named, read), named, read)
     except dev_red.READ_ERRORS as exc:
         error = getattr(exc, "stderr", None) or str(exc)
         print(f"promotion watch skipped, reading dev gate runs failed: {error}", file=sys.stderr)
         return []
-    if stale:
-        actions = [f"dev gate run {last['id']} was superseded before Sonar analysis"]
-    elif held and not failed:
+    if held and not failed:
         actions = [REPAIRED.format(run_id=last["id"])]
     elif last["conclusion"] == "failure" and not (released or dev_red.only_beside(red_names)):
         actions = _red(slug, store, ledger, doc, last, causes, config.repo)
