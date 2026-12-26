@@ -8,8 +8,17 @@ rules:
       and left the master launch lock standing for its lease of five minutes.
     pattern-either:
       - pattern: tick._master(..., forced=True)
+      - pattern: tick._master($SLUG, $CONFIG, $STORE, $RUNTIME, $NOW, True)
       - pattern: partial(tick._master, forced=True)
+      - pattern: partial(tick._master, ..., True)
+      - patterns:
+          - pattern-inside: |
+              $LAUNCH = tick._master
+              ...
+          - pattern-either:
+              - pattern: $LAUNCH(..., forced=True)
+              - pattern: $LAUNCH($SLUG, $CONFIG, $STORE, $RUNTIME, $NOW, True)
     paths:
       include:
-        - /scripts/tick/steps/masters.py
+        - /scripts/
         - forced-master-launch-detached.test.py

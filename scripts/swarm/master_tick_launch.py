@@ -14,6 +14,7 @@ from scripts.swarm_v2 import masters as master_seats
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.master_tick_launch"
+RUNNING = "a detached launch of the front door master of swarm {slug} already runs, so no second one starts"
 
 
 def key(store: Any, slug: str) -> str:
@@ -27,14 +28,16 @@ def pending(store: Any, slug: str) -> bool:
 def release(store: Any, slug: str, reservation: str, actions: list[str] | None = None) -> None:
     from scripts.storage.errors import Changed
 
+    result = store.key(slug, "master-tick-result")
     with store.redis.pipeline() as pipe:
         try:
             pipe.watch(key(store, slug))
             if pipe.get(key(store, slug)) != reservation:
                 return
+            unread: list[str] = json.loads(pipe.get(result) or "[]") if actions is not None else []
             pipe.multi()
             if actions is not None:
-                pipe.set(store.key(slug, "master-tick-result"), json.dumps(actions), px=LIFETIME_MS)
+                pipe.set(result, json.dumps([*unread, *actions]), px=LIFETIME_MS)
             pipe.delete(key(store, slug))
             pipe.execute()
         except Changed:
@@ -55,7 +58,7 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: boo
     asked = {"forced": True, "deployment": getattr(runtime, "deployment", None)} if forced else {}
     reservation = json.dumps({"token": token, "epoch": held.epoch if held else None, **asked})
     if not store.redis.set(key(store, slug), reservation, nx=True, px=LIFETIME_MS):
-        return []
+        return [RUNNING.format(slug=slug)] if forced else []
     log: Path = SWARM_HOME / slug / "master-tick-launch.log"
     try:
         log.parent.mkdir(parents=True, exist_ok=True)
