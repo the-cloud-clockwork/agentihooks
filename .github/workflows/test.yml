@@ -1215,7 +1215,33 @@ jobs:
           ( (set -e; plan); echo "$?" > "$RUNNER_TEMP/plan.status.tmp"; mv "$RUNNER_TEMP/plan.status.tmp" "$RUNNER_TEMP/plan.status" ) > "$RUNNER_TEMP/plan.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/plan.pid"
 
+      # Dev labels a gate run with its newest commit, not the one it grades: the record's identity decides, never the label alone.
+      - name: Take the list the push of this commit made
+        id: known
+        if: github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RECORD: count-record-${{ matrix.python-version }}
+          COLLECTED: ${{ runner.temp }}/collected.json
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/known" HEAD
+          cd "$RUNNER_TEMP/known"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$RECORD&per_page=100" > "$RUNNER_TEMP/known-records.json" || exit 0
+          ids="$(python -c 'import json, sys; from tests.count_floor import dev_record; print(*(a["id"] for a in json.load(open(sys.argv[1]))["artifacts"] if dev_record({"artifacts": [a]}, sys.argv[2])))' "$RUNNER_TEMP/known-records.json" "$(git rev-parse HEAD)")" || exit 0
+          for id in $ids; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/known.zip" || continue
+            python -c 'import sys, zipfile; sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read("record.json"))' "$RUNNER_TEMP/known.zip" > "$RUNNER_TEMP/known.json" || continue
+            python -c 'import json, sys; from pathlib import Path; from tests.count_floor import recorded_base; ids = recorded_base(Path(sys.argv[1]), Path.cwd(), "tests/"); ids and Path(sys.argv[2]).write_text(json.dumps(ids)); sys.exit(not ids)' "$RUNNER_TEMP/known.json" "$COLLECTED" || continue
+            echo "taken=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Test list reused::The list comes from the record $id dev kept for this commit"
+            exit 0
+          done
+          echo "Dev kept no list for this commit, so the tests are listed here."
+
       - name: Collect the head's tests
+        if: steps.known.outputs.taken != 'true'
         env:
           COLLECTED: ${{ runner.temp }}/collected.json
         run: python -c 'import json, os; from pathlib import Path; from tests.duration_coverage import collected_tests; Path(os.environ["COLLECTED"]).write_text(json.dumps(collected_tests(Path.cwd())))'
