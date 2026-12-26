@@ -609,6 +609,38 @@ def test_coverage_ratchet_downloads_only_the_executed_lines_summaries_a_base_gra
     assert '"$HEAD_INPUT" "$GITHUB_WORKSPACE/head-coverage"' in hold["run"]
 
 
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_the_released_grader_alone_can_pass_the_ratchet() -> None:
+    red = "github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'"
+    hold = _step("coverage-ratchet", "Hold every line the base ran")
+    beside = _step("coverage-ratchet", "Name the lost lines beside the red shards")
+    assert hold["if"] == "github.event_name != 'workflow_dispatch' || needs.unit.result == 'success'"
+    assert beside["if"] == f"${{{{ !cancelled() && {red} && steps.grader.outcome == 'success' }}}}"
+    assert "--beside-red" not in hold["run"]
+    assert '--beside-red "$GITHUB_WORKSPACE/red-shards"' in beside["run"]
+    reports = _step("coverage-ratchet", "Download the red shards' reports")
+    record = _step("coverage-ratchet", "Download the base's per test record")
+    token = _step("coverage-ratchet", "Mint the token that reads the base's per test record")
+    assert reports["if"] == record["if"] == token["if"] == red
+    assert reports["with"]["pattern"] == "{durations,red-executed-lines}-3.12-*"
+    assert record["with"]["run-id"] == "${{ needs.select.outputs.base_run }}"
+    assert _workflow()["jobs"]["select"]["outputs"]["base_run"] == "${{ steps.base-run.outputs.id }}"
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_red_shard_uploads_its_executed_lines_under_a_name_no_reader_of_a_passed_shard_matches() -> None:
+    summarize = _step("unit", "Summarize the executed lines")
+    passed = _step("unit", "Upload the executed lines summary")
+    red = _step("unit", "Upload a red shard's executed lines summary")
+    failed = "failure() && github.event_name == 'workflow_dispatch' && steps.tests.outcome == 'failure'"
+    assert summarize["if"] == (
+        f"matrix.python-version == '3.12' && (success() || {failed} && hashFiles('.coverage') != '')"
+    )
+    assert passed["if"] == "matrix.python-version == '3.12'"
+    assert red["if"] == f"matrix.python-version == '3.12' && {failed} && hashFiles('executed-lines.json') != ''"
+    assert red["with"]["name"] == "red-executed-lines-${{ matrix.python-version }}-${{ matrix.shard }}"
+
+
 def test_every_coverage_baseline_records_all_the_shards_the_unit_job_splits():
     jobs = _workflow()["jobs"]
     record = next(

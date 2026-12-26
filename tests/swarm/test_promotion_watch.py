@@ -1980,6 +1980,44 @@ def test_both_failed_sonar_coverage_steps_fold_with_exit_annotations(store, sona
     )
 
 
+BESIDE_RED = [{"name": "Name the lost lines beside the red shards", "conclusion": "failure"}]
+UNPROVEN = "No lost line is proven beside the red shards 2 and 14 lines are not judged."
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_ratchet_that_proved_no_lost_line_folds_into_the_failed_test(store: RedisStore) -> None:
+    ledger = Ledger()
+    failure = recorded_test_failure(900, [("3.12", 2)], messages=[UNPROVEN], steps=BESIDE_RED, sonar="coverage-ratchet")
+    refresh(store, ledger, failure)
+    assert len(ledger.added) == 1
+    assert "; consequences: coverage-ratchet: " in ledger.added[0][1]["description"]
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+@pytest.mark.parametrize(
+    ("messages", "steps"),
+    [
+        (["1 lines the base ran are no longer run by any head test; see the coverage-ratchet report."], BESIDE_RED),
+        ([UNPROVEN.replace("shards 2", "shards 2, 7")], BESIDE_RED),
+        ([UNPROVEN], [*BESIDE_RED, {"name": "Install coverage", "conclusion": "failure"}]),
+    ],
+    ids=["named-line", "other-shard", "other-step"],
+)
+def test_a_ratchet_that_names_a_lost_line_beside_a_failed_test_files_its_own_fixer(
+    store: RedisStore, messages: list[str], steps: list[dict[str, str]]
+) -> None:
+    ledger = Ledger()
+    failure = recorded_test_failure(900, [("3.12", 2)], messages=messages, steps=steps, sonar="coverage-ratchet")
+    refresh(store, ledger, failure)
+    titles = [fields["title"] for _, fields, _ in ledger.added]
+    assert len(titles) == 2 and "Promotion red: coverage-ratchet" in titles
+
+
+@pytest.mark.feature("coverage-ratchet-names-lost-lines-beside-a-red-shard")
+def test_a_ratchet_that_proved_no_lost_line_joins_the_outage_of_its_lost_shard() -> None:
+    assert promotion_watch.starves(("coverage-ratchet", f"coverage-ratchet: {UNPROVEN}"), True)
+
+
 @pytest.mark.parametrize(
     "sonar,steps",
     [
