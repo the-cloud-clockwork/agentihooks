@@ -182,7 +182,11 @@ def test_an_upgrade_of_the_tool_names_the_checkout_of_a_linked_brain(linked: Cal
 
 
 @pytest.mark.feature("brain-package-kept-in-server-python")
-@pytest.mark.parametrize("project", [PLAIN, None, "not = [toml"], ids=["no connector", "no project file", "broken"])
+@pytest.mark.parametrize(
+    "project",
+    [PLAIN, None, "not = [toml", "project = 1", "[project]\nentry-points = 1"],
+    ids=["no connector", "no project file", "broken", "project is no table", "entry points are no table"],
+)
 def test_a_linked_profile_that_offers_no_connector_leaves_the_install_as_it_is(
     project: str | None, linked: Callable[..., list[Path]], reinstall: Callable[[], list[str]]
 ) -> None:

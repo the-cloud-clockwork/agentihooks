@@ -42,7 +42,8 @@ The shared MCP server loads connectors from the Python of the `agentihooks` comm
 drops every package it does not name. So `agentihooks init` from a source checkout and `agentihooks update` of a uv tool
 install name the checkout of each [linked
 profile](../getting-started/profiles.md#linking-external-profile-dirs-into-the-chain) whose `pyproject.toml` offers a
-connector. The brain comes this way: link its profile from a checkout of its repository and run `agentihooks init`.
+connector; the project file nearest above the profile decides. The brain comes this way: link its profile from a checkout
+of its repository and run `agentihooks init`.
 Nothing changes for a machine with no such link. A command linked from a wheel, as in the hive images, holds what its
 image was built with.
 

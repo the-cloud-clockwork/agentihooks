@@ -49,9 +49,9 @@ def declared(text: str) -> list[str]:
 def _offers_connector(checkout: Path) -> bool:
     try:
         project = tomllib.loads((checkout / "pyproject.toml").read_text()).get("project", {})
-    except (OSError, ValueError):
+        return CONNECTORS in project.get("entry-points", {})
+    except (OSError, ValueError, AttributeError, TypeError):
         return False
-    return CONNECTORS in project.get("entry-points", {})
 
 
 def connector_packages() -> list[str]:
