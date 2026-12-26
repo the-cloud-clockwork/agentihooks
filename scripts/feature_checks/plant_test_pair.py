@@ -3,7 +3,8 @@ checks, since a session's machine holds neither the catalog nor a lab."""
 
 import json
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -31,23 +32,52 @@ REFUSED = (
     (GREEN, {**RED, "test-count": "success"}),
     (GREEN, {**RED, "lint": "failure"}),
 )
+COUNTS = "Units: 0 failed, 0 lost, 1 passed\n"
+RETRIED = "- passed only on its retry test `test-v1-stand-in`\n"
+RETRY_PLANT = {**{key: value for key, value in PLANT.items() if key != "also"}, "retry": True}
+PASSED = {"unit": "success"}
+NAMED = (False, True)
+RETRY_REFUSED = (
+    (PASSED, PASSED, (False, False)),
+    (PASSED, PASSED, (True, True)),
+    (PASSED, {"unit": "failure"}, NAMED),
+    ({}, PASSED, NAMED),
+)
 
 
 def proven() -> bool:
     """Whether a pair whose twin runs its test and whose plant fails on each named gate is proven, and one with a
     missing twin verdict, a named gate that stays green or a failed gate it does not name is refused."""
+    with _planted(PLANT) as root:
+        return graded(root, GREEN, RED) and not any(graded(root, green, red) for green, red in REFUSED)
+
+
+def retry_proven() -> bool:
+    """Whether a pair whose plant passes only on its retry is proven, and one whose lab names no retry, names one on
+    the twin, fails the plant or gives the twin no verdict is refused."""
+    with _planted(RETRY_PLANT) as root:
+        return graded(root, PASSED, PASSED, NAMED) and not any(graded(root, *answer) for answer in RETRY_REFUSED)
+
+
+@contextmanager
+def _planted(plant: Mapping[str, object]) -> Iterator[Path]:
+    """A repository that holds the plant in its catalog."""
     with TemporaryDirectory() as folder:
         root = Path(folder)
         catalog = root / plant_proofs.CATALOG
         catalog.mkdir(parents=True)
-        (catalog / f"{NAME}.json").write_text(json.dumps(PLANT))
+        (catalog / f"{NAME}.json").write_text(json.dumps(plant))
         _git(root, "init", "-q")
         _git(root, "add", ".")
         _git(root, "commit", "-qm", "Seed")
-        return graded(root, GREEN, RED) and not any(graded(root, green, red) for green, red in REFUSED)
+        yield root
 
 
-def graded(root: Path, green: Mapping[str, str], red: Mapping[str, str]) -> bool:
+def graded(
+    root: Path, green: Mapping[str, str], red: Mapping[str, str], retried: tuple[bool, bool] = (False, False)
+) -> bool:
+    """Whether the pair is proven by a lab that answers the twin and the plant with these verdicts, and whose checks
+    name a retry on the twin and on the plant as `retried` says."""
     base = _git(root, "rev-parse", "HEAD").strip()
 
     def fetch(path: str, timeout_s: float) -> Mapping[str, Any]:
@@ -56,8 +86,9 @@ def graded(root: Path, green: Mapping[str, str], red: Mapping[str, str]) -> bool
         planted = bool(module) and _git(root, "show", f"{head}:{MODULE}") == BROKEN
         gates: Mapping[str, str] = red if planted else green if module else {}
         run = grade_key(GradeInputs(REPOSITORY, head, base, "pull_request", base))
-        rows = {**gates, "required": "failure" if planted else "success"}
-        return {"check_runs": [_check(name, conclusion, run) for name, conclusion in rows.items()]}
+        rows = {**gates, "required": "failure" if "failure" in gates.values() else "success"}
+        summary = COUNTS + (RETRIED if retried[planted] else "")
+        return {"check_runs": [_check(name, conclusion, run, summary) for name, conclusion in rows.items()]}
 
     def push(root: Path, pair: plant_proofs.Pair, head: str, repository: str) -> None:
         """The stand in checks read each commit from the repository itself."""
@@ -70,13 +101,13 @@ def graded(root: Path, green: Mapping[str, str], red: Mapping[str, str]) -> bool
     return True
 
 
-def _check(name: str, conclusion: str, run: str) -> dict[str, Any]:
+def _check(name: str, conclusion: str, run: str, summary: str) -> dict[str, Any]:
     return {
         "name": f"lab/{name}",
         "conclusion": conclusion,
         "external_id": run,
         "status": "completed",
-        "output": {"text": PLANT["reason"]},
+        "output": {"text": PLANT["reason"], "summary": summary},
         "html_url": f"{REPOSITORY}/runs/{name}",
     }
 

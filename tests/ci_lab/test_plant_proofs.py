@@ -164,12 +164,13 @@ def test_an_empty_old_text_only_adds_a_new_lab_test_module(repository: Path, pat
 
 @pytest.mark.feature("lab-static-plant-proofs")
 def test_the_fail_once_plant_adds_exactly_one_new_test_module(repository: Path) -> None:
-    [edit] = json.loads((repository / "tests/ci_lab/plants/unit.fail-once.json").read_text())["edits"]
+    plant = json.loads((repository / "tests/ci_lab/plants/unit.fail-once.json").read_text())
+    [edit] = plant["edits"]
     base = git(repository, "rev-parse", "HEAD")
     pair = plant_proofs.prepare(repository, "unit.fail-once", base)
     assert (pair.gate, pair.reason.partition(":")[0]) == ("unit/fail-once", "fail once")
-    assert git(repository, "rev-parse", f"{pair.green}^{{tree}}") == git(repository, "rev-parse", f"{base}^{{tree}}")
-    assert git(repository, "diff", "--name-status", pair.green, pair.red) == f"A\t{edit['path']}"
+    assert git(repository, "diff", "--name-status", base, pair.green) == f"A\t{edit['path']}"
+    assert git(repository, "diff", "--name-status", pair.green, pair.red) == f"M\t{edit['path']}"
     assert git(repository, "ls-tree", pair.red, "--", edit["path"]).startswith("100644 blob ")
     assert git(repository, "show", f"{pair.red}:{edit['path']}") == edit["after"].strip()
     assert Path(edit["path"]).name.startswith("test_")

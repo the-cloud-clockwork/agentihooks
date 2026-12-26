@@ -8,7 +8,19 @@ import pytest
 
 from scripts.ci_lab import plant_grade, plant_proofs
 from scripts.feature_checks import plant_test_pair
-from scripts.feature_checks.plant_test_pair import BROKEN, GREEN, HEALTHY, MODULE, NAME, PLANT, RED, graded
+from scripts.feature_checks.plant_test_pair import (
+    BROKEN,
+    GREEN,
+    HEALTHY,
+    MODULE,
+    NAME,
+    NAMED,
+    PASSED,
+    PLANT,
+    RED,
+    RETRY_PLANT,
+    graded,
+)
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -119,3 +131,72 @@ def test_the_fresh_session_check_fails_once_a_wrong_pair_passes_or_a_right_one_i
         assert not plant_test_pair.proven()
     with patch.object(plant_grade, "_verdict", side_effect=ValueError):
         assert not plant_test_pair.proven()
+
+
+@pytest.mark.feature("lab-plant-retry-pair")
+def test_a_retry_pair_is_proven_when_both_grades_pass_and_only_the_plants_names_a_retry(tmp_path: Path) -> None:
+    root = seeded(tmp_path, RETRY_PLANT)
+    assert plant_proofs.prepare(root, NAME, "HEAD").retry
+    assert graded(root, PASSED, PASSED, NAMED)
+
+
+@pytest.mark.feature("lab-plant-retry-pair")
+@pytest.mark.parametrize(
+    ("green", "red", "retried"),
+    [
+        (PASSED, PASSED, (False, False)),
+        (PASSED, PASSED, (True, True)),
+        (PASSED, PASSED, (True, False)),
+        (PASSED, {"unit": "failure"}, NAMED),
+        (PASSED, {**PASSED, "lint": "failure"}, NAMED),
+        (PASSED, {}, NAMED),
+        ({"unit": "failure"}, PASSED, NAMED),
+        ({}, PASSED, NAMED),
+    ],
+    ids=[
+        "plant without a named retry",
+        "twin with a named retry",
+        "retry named on the twin alone",
+        "plant red on its gate",
+        "plant red on another gate",
+        "plant without a verdict",
+        "red twin",
+        "twin without a verdict",
+    ],
+)
+def test_a_retry_pair_is_refused_on_any_other_answer(
+    tmp_path: Path, green: dict[str, str], red: dict[str, str], retried: tuple[bool, bool]
+) -> None:
+    root = seeded(tmp_path, RETRY_PLANT)
+    assert graded(root, PASSED, PASSED, NAMED)
+    assert not graded(root, green, red, retried)
+
+
+@pytest.mark.feature("lab-plant-retry-pair")
+def test_a_plant_without_the_retry_key_still_has_to_turn_its_gates_red(tmp_path: Path) -> None:
+    root = seeded(tmp_path, PLANT)
+    assert not plant_proofs.prepare(root, NAME, "HEAD").retry
+    assert not graded(root, GREEN, GREEN, NAMED)
+
+
+@pytest.mark.feature("lab-plant-retry-pair")
+def test_the_fail_once_plant_is_the_one_retry_plant_and_its_twin_runs_the_same_test_without_the_fault() -> None:
+    plants = {path.stem: json.loads(path.read_text()) for path in CATALOG.glob("*.json")}
+    assert [name for name, plant in plants.items() if "retry" in plant] == ["unit.fail-once"]
+    plant = plants["unit.fail-once"]
+    [added], [edit] = plant["twin"], plant["edits"]
+    assert plant["retry"] is True
+    assert (added["path"], added["before"], added["after"]) == (edit["path"], "", edit["before"])
+    test = "def test_a_planted_test_fails_its_first_lab_attempt_and_passes_the_retry("
+    assert test in added["after"] and test in edit["after"]
+    assert "fail_once" not in added["after"]
+
+
+@pytest.mark.feature("lab-plant-retry-pair")
+def test_the_fresh_session_check_of_a_retry_pair_fails_once_the_verdict_is_wrong() -> None:
+    assert fresh_proof.CHECKS["lab-plant-retry-pair"] is plant_test_pair.retry_proven
+    assert plant_test_pair.retry_proven()
+    with patch.object(plant_grade, "_verdict", return_value="link"):
+        assert not plant_test_pair.retry_proven()
+    with patch.object(plant_grade, "_verdict", side_effect=ValueError):
+        assert not plant_test_pair.retry_proven()
