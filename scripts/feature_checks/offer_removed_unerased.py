@@ -40,12 +40,15 @@ def marked() -> bool:
             removed.append(json.loads(payload))
         return SimpleNamespace(data=json.dumps(answers[call]).encode())
 
+    def waiting(event: Envelope) -> bool:
+        return event == offer
+
     queue: Any = object.__new__(nats.NatsWorkQueue)
     queue._loop = cast(Any, nats)._Loop()
     try:
         queue._stream = "line"
         queue._js = JetStreamContext(cast(Any, SimpleNamespace(request=request)))
-        taken_off = queue.withdraw(lambda event: event == offer)
+        taken_off = queue.withdraw(waiting)
     finally:
         queue._loop.close()
     return taken_off == 1 and removed == [{"seq": 7, "no_erase": True}]
