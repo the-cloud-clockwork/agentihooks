@@ -76,7 +76,8 @@ def test_a_landed_commit_proves_only_the_task_its_message_names(message: str, pr
     [
         {"id": "t1", "split": ["one", "two"]},
         {"id": "t1", "kind": "ops", "split": ["one", "two"]},
-        {"id": "t1", "kind": "tune"},
+        {"id": "t1", "kind": "tune", "split": ["one", "two"]},
+        {"id": "t1", "kind": "research"},
     ],
 )
 def test_a_split_task_and_a_task_of_another_kind_never_close_on_a_commit(task: dict[str, object]) -> None:

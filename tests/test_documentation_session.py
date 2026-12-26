@@ -169,6 +169,7 @@ def document(
         ("code", OLDER_PULL, {"evidence": LANDED}),
         ("ci", LANDED, {"evidence": LANDED}),
         ("ops", "", {"evidence": LANDED}),
+        ("tune", "", {"evidence": LANDED}),
         ("ops", LANDED, {"command": "apply", "output": "applied"}),
         ("troubleshoot", LANDED, {"evidence": LANDED.replace("a" * 40, "b" * 40)}),
     ],
