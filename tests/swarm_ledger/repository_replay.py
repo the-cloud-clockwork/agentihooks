@@ -8,7 +8,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Sequence
 from contextlib import ExitStack
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -50,17 +50,14 @@ def served() -> tuple[ModuleType, type]:
     return package, type("Replay", (writes.WriteHandler,), {"do_GET": package.Handler.do_GET})
 
 
-def openings(names: Iterable[str]) -> list[str]:
-    """The functions of the replayed tree that open its store: a released tree may hold one the next tree dropped."""
-    found = []
+def opening(names: Sequence[str]) -> str:
+    """The first of the names the replayed tree has: a released tree keeps the one it was replayed with."""
     for name in names:
         module, _, function = name.rpartition(".")
         if module in sys.modules or importlib.util.find_spec(module):
             if hasattr(importlib.import_module(module), function):
-                found.append(name)
-    if not found:
-        raise RuntimeError(f"the replayed tree opens its store through none of {', '.join(names)}")
-    return found
+                return name
+    raise RuntimeError(f"the replayed tree opens its store through none of {', '.join(names)}")
 
 
 def record(root: Path, folder: Path) -> list:
@@ -88,8 +85,7 @@ def record(root: Path, folder: Path) -> list:
         stack.enter_context(patch.object(core, "now_ms", lambda: clock[0]))
         stack.enter_context(patch.object(new_ledger.secrets, "token_hex", lambda n: "1" * (2 * n)))
         stack.enter_context(patch.object(new_ledger.secrets, "token_urlsafe", lambda n: "1" * 64))
-        for opening in openings(STORE_OPENINGS):
-            stack.enter_context(patch(opening, lambda: box.redis))
+        stack.enter_context(patch(opening(STORE_OPENINGS), lambda: box.redis))
         stack.enter_context(patch("scripts.inbox.store.connect", lambda environ=None: box))
         stack.enter_context(patch("scripts.inbox.store.now_ms", lambda: clock[0]))
         stack.enter_context(

@@ -58,10 +58,12 @@ jobs:
           EXCEPTION_OWNER: master-2@rig-grade-swarm
           EXCEPTION_EXPIRES: '2026-12-28T23:59:00Z'
           EXCEPTION_BASE: caaeb5395c5857398d296539f433f880eb8a8897
+          EXCEPTION_FILES: equivalence.sh repository_replay.py
         run: |
-          if [[ "$BASE" == "$EXCEPTION_BASE" && "$(date -u +%Y-%m-%dT%H:%M:%SZ)" < "$EXCEPTION_EXPIRES" ]]; then
+          now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          if [[ "$BASE" == "$EXCEPTION_BASE" && "$now" < "$EXCEPTION_EXPIRES" ]]; then
             cp -a base grader
-            cp head/tests/swarm_ledger/equivalence.sh head/tests/swarm_ledger/repository_replay.py grader/tests/swarm_ledger/
+            for name in $EXCEPTION_FILES; do cp "head/tests/swarm_ledger/$name" grader/tests/swarm_ledger/; done
             echo "::warning::Exception for $EXCEPTION_CONTROL, base $BASE: $EXCEPTION_REASON, so the start of the two sides comes from the graded commit of dev. What counts as a difference stays the released one. Owner $EXCEPTION_OWNER, ends $EXCEPTION_EXPIRES."
             echo "GRADER=$PWD/grader" >> "$GITHUB_ENV"
           else
@@ -83,14 +85,13 @@ jobs:
           UV_CONSTRAINT: head/.github/test-constraints.txt
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: uv pip install --system --excludes head/.github/test-excludes.txt -e './head[dev,all]'
-      - name: Install the released side from its own lock, with the browser client of head
+      - name: Install the released side from its own lock
         if: steps.base.outputs.changed == 'true'
         env:
           SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
         run: |
           uv venv --python 3.12 base-python
           uv pip install --python "$BASE_PYTHON" --constraint base/.github/test-requirements.lock --excludes base/.github/test-excludes.txt -e './base[dev,all]'
-          uv pip install --python "$BASE_PYTHON" "playwright==$(python -c 'from importlib.metadata import version; print(version("playwright"))')"
       - name: Plant a dropped checkbox update and a dropped chat recipient in copies of head
         if: steps.base.outputs.changed == 'true'
         run: bash "$GRADER/tests/swarm_ledger/equivalence.sh" plant

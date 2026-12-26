@@ -120,6 +120,7 @@ EXCEPTION = {
     "EXCEPTION_OWNER": "master-2@rig-grade-swarm",
     "EXCEPTION_EXPIRES": "2026-12-28T23:59:00Z",
     "EXCEPTION_BASE": EXCEPTED,
+    "EXCEPTION_FILES": "equivalence.sh repository_replay.py",
 }
 IN_TIME = "2026-12-28T23:58:59Z"
 START = {"equivalence.sh", "repository_replay.py"}
