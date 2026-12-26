@@ -55,7 +55,10 @@ def _picture(install: ModuleType) -> dict[str, tuple[str, object]]:
     seen: dict[str, tuple[str, object]] = {}
     for root in (install.CLAUDE_HOME, install.AGENTIHOOKS_STATE_DIR):
         for path in sorted(root.rglob("*")):
-            if any(part.startswith("reinstall-") for part in path.parts) or path.name == "state.json.bak":
+            if any(part.startswith("reinstall-") for part in path.parts) or path.name in (
+                "state.json.bak",
+                "sync.lock",
+            ):
                 continue
             if path.is_symlink():
                 seen[str(path)] = ("link", os.readlink(path))

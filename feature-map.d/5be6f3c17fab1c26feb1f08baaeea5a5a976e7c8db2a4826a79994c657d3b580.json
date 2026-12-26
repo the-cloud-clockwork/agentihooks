@@ -1,0 +1,21 @@
+{
+  "id": "every-command-record-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3178",
+  "behaviour": "Every command that changes the install record holds the lock every install takes: connector link and unlink, the tool server lists, prune, migrate, the rule refresh, the profile link and rename of init, and a forced init until its first target is installed or put back. An install beside it waits and keeps its entry. The forced init never deletes the lock file, a command inside an install does not wait for itself, and the lock of a killed process holds nobody.",
+  "seam": "scripts.install._sync_lock and scripts.reinstall_snapshot.run beside scripts.install.install_project on one state.json",
+  "tests": [
+    "tests/profiles/test_command_record_lock.py::test_a_command_beside_an_install_loses_no_entry",
+    "tests/profiles/test_command_record_lock.py::test_a_forced_init_beside_an_install_loses_no_entry",
+    "tests/profiles/test_command_record_lock.py::test_a_failed_forced_init_puts_the_old_install_back_before_the_install_beside_it",
+    "tests/profiles/test_command_record_lock.py::test_the_clean_step_leaves_the_lock_of_a_live_install",
+    "tests/profiles/test_command_record_lock.py::test_a_forced_init_frees_the_lock_before_it_asks_about_herdr",
+    "tests/profiles/test_command_record_lock.py::test_the_lock_of_a_killed_install_holds_no_forced_init",
+    "tests/profiles/test_command_record_lock.py::test_a_command_inside_an_install_does_not_wait_for_itself",
+    "tests/profiles/test_command_record_lock.py::test_a_migration_that_only_shows_waits_for_no_install",
+    "tests/profiles/test_command_record_lock.py::test_the_restore_of_a_killed_forced_init_waits_for_an_install",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_prune_or_a_migrate_takes_no_lock",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_forced_init_takes_no_lock",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_forced_init_deletes_the_lock_file"
+  ]
+}
