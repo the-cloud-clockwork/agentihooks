@@ -90,5 +90,5 @@ def told(home: Path, target: str) -> str:
 def silent() -> bool:
     """Whether each session gets the start text that stays and none of the removed text."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor(len(TARGETS)) as pool:
-        texts = list(pool.map(lambda target: told(Path(folder) / target, target), TARGETS))
+        texts = list(pool.map(told, [Path(folder) / target for target in TARGETS], TARGETS))
     return all(KEPT in text and not any(gone in text for gone in REMOVED) for text in texts)
