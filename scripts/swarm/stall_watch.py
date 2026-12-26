@@ -9,6 +9,7 @@ import base64
 import functools
 import json
 import os
+import sys
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, fields
@@ -16,7 +17,7 @@ from typing import Any, cast
 
 from scripts.hive import join_report
 from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
-from scripts.swarm import capacity, freeze, idle, outage, ready, waits
+from scripts.swarm import capacity, freeze, idle, outage, ready, timing, waits
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.ledger_events import Mail, PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -29,7 +30,7 @@ NTFY_USER, NTFY_PASS = "NTFY_USER", "NTFY_PASS"
 ANTON_ALERTS = "https://ntfy.homeofanton.com/anton-alerts"
 TITLE, AUTHORIZATION, TIMEOUT_S = "Title", "Authorization", 10
 QUEUED, SEEN, ALERTS, ALERTED_KEY = "stall-queued", "stall-seen", "stall-alerts", "stall-alerted"
-ANSWERED = "stall-answered"
+ANSWERED, UNSENT = "stall-answered", "unsent"
 LANES = ("eng", "ci", "review")
 FINISHED, STOPPED, DONE, UNCLAIMED = "finished", "stopped", "done", "unclaimed"
 ENV = {
@@ -128,7 +129,7 @@ def stall_pass(watch: Watch, doc: dict[str, Any]) -> list[str]:
     watch.store.redis.delete(_key(watch, SEEN))
     if seen:
         watch.store.redis.hset(_key(watch, SEEN), mapping=seen)
-    return actions + _escalate(watch, rows)
+    return actions + _escalate(watch, rows, marks)
 
 
 def _keep_alerted(watch: Watch, task: dict[str, Any], marks: dict[str, Any], seen: dict[str, int]) -> None:
@@ -376,8 +377,31 @@ def _unclaimed_moot(watch, rows, row, task, decision):
     return ""
 
 
-def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
-    inbox, key, actions = InboxStore(watch.store.redis), _key(watch, ALERTS), []
+def _lasting(watch: Watch, task: dict[str, Any], case: str, marks: dict[str, Any]) -> bool:
+    """Whether the stall of a refused alert still holds; a pull request that cannot be read ends nothing."""
+    if case == UNCLAIMED:
+        return True
+    if task.get("state") not in HELD or not task.get("pr_url"):
+        return False
+    pull: PullRequest | None = watch.view(task["pr_url"])
+    if pull is None:
+        return True
+    return pull.state == "OPEN" and _stall(watch, task, pull, marks, {}, _owner_record(watch, task))[0] == case
+
+
+def _send(watch: Watch, tid: str, text: str) -> str:
+    """Post one alert to the operator: an accepted one is printed at once, so a pass that ends early keeps its line."""
+    env = os.environ if watch.environ is None else watch.environ
+    refused = str(watch.post(env.get(NTFY) or ANTON_ALERTS, f"Swarm {watch.slug} stall", text, env))
+    if not refused:
+        timing.emit(sys.stdout, f"{watch.slug}: stall alert on task {tid} accepted")
+    return refused
+
+
+def _escalate(watch: Watch, rows: dict[str, Any], marks: dict[str, Any]) -> list[str]:
+    """Raise each alert left unanswered to the operator once, and send a refused one again while its stall lasts. The
+    first refusal ends the sends of the pass, so a receiver that is down never costs it more than one timeout."""
+    inbox, key, actions, refused = InboxStore(watch.store.redis), _key(watch, ALERTS), [], ""
     decision = capacity.read(watch.store, watch.slug)
     for tid, raw in watch.store.redis.hgetall(key).items():
         row = json.loads(raw)
@@ -391,15 +415,23 @@ def _escalate(watch: Watch, rows: dict[str, Any]) -> list[str]:
             if row["case"] != UNCLAIMED:
                 watch.store.redis.hset(_key(watch, ANSWERED), tid, raw)
             continue
-        if row.get("escalated") or _minutes(watch, row["at"]) < 2 * row["limit"]:
+        again = bool(row.get(UNSENT))
+        if again and (refused or not _lasting(watch, task, row["case"], marks)):
+            continue
+        if not again and (row.get("escalated") or _minutes(watch, row["at"]) < 2 * row["limit"]):
             continue
         text = OPERATOR.format(**{**row, "case": CASES[row["case"]]})
-        watch.ledger.priority(watch.slug, f"tasks/{tid}", text)
-        env = os.environ if watch.environ is None else watch.environ
-        refused = watch.post(env.get(NTFY) or ANTON_ALERTS, f"Swarm {watch.slug} stall", text, env)
-        row["escalated"] = watch.now_ms
+        if not again:
+            watch.ledger.priority(watch.slug, f"tasks/{tid}", text)
+            row["escalated"] = watch.now_ms
+        refused = refused or _send(watch, tid, text)
+        row[UNSENT] = bool(refused)
         watch.store.redis.hset(key, tid, json.dumps(row))
-        actions.append(f"stall on task {tid} unanswered, raised to the operator" + (f"; {refused}" if refused else ""))
+        if not again:
+            why = f"; {refused}" if refused else ""
+            actions.append(f"stall on task {tid} unanswered, raised to the operator{why}")
+        elif refused:
+            actions.append(f"stall alert on task {tid} refused again, sent once more on the next pass")
     return actions
 
 

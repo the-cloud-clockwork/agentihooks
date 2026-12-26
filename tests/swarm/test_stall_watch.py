@@ -1288,6 +1288,15 @@ def test_an_alert_raised_before_retries_were_kept_is_not_sent_again() -> None:
     assert swarm.tick(START + 30 * MINUTE) == [] and swarm.posted == []
 
 
+@pytest.mark.feature("stall-alert-logged-and-retried")
+def test_the_fresh_session_check_reads_the_retry_of_the_installed_watchdog(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import stall_alert_retry
+
+    assert stall_alert_retry.kept()
+    monkeypatch.setattr(stall_watch, "_lasting", lambda *_: False)
+    assert not stall_alert_retry.kept()
+
+
 def test_an_alert_whose_item_is_gone_is_dropped():
     swarm = Swarm(RUNNING)
     swarm.store.redis.hset(swarm.store.key(SLUG, "stall-alerts"), "t1", _row("t1", "missing"))

@@ -8430,7 +8430,10 @@ Every case past its limit sends an inbox item from `swarm` to the master seat th
 case, minutes, pull request, owner and action. A new alert on the same task closes the earlier one as superseded; an
 alert-only case is not repeated while its earlier item is open. An alert still open two limits after it was sent
 goes to the operator's Priorities and to ntfy at `AGENTIHOOKS_STALL_NTFY_URL` (default the Anton alerts topic), with
-`NTFY_USER` and `NTFY_PASS` for basic authentication. The open alerts show as `stall` health findings in
+`NTFY_USER` and `NTFY_PASS` for basic authentication. An alert ntfy accepts leaves the line
+`stall alert on task <id> accepted` in the log of the tick and is never sent again. A refused one is sent again on every
+pass until ntfy accepts it, its item is answered or the stall has ended, while Priorities get it once; the first refusal
+ends the sends of that pass. The open alerts show as `stall` health findings in
 `swarm status`.
 
 A pull request case past its limit sends the alert only; its action reads `alert only; lane caps belong to the operator and the master`, the same text the unclaimed case uses. The watchdog never stops the owner or reopens the task. A task whose fresh ledger row has moved to another state or claimant, a green or owner case whose task now awaits a ready merge, and an owner held by an outage are left alone.
