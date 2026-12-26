@@ -23,7 +23,7 @@ def render(task, tail=None):
         "const h = (tag, attrs, ...kids) => ({ tag, attrs: attrs || {}, kids: kids.filter(Boolean), addEventListener() {},"
         " replaceWith(node) { Object.assign(this, node); } });"
         "const itemActions = () => null; const commentsView = (key) => ({ tag: 'comments', attrs: { key }, kids: [] });"
-        "const doc = { pending: {} }; const pendingOf = () => null; const holdClass = () => ''; const holdMark = () => null;"
+        "const doc = { pending: {}, phases: [] }; const pendingOf = () => null; const holdClass = () => ''; const holdMark = () => null;"
         "const ser = (n) => (n && typeof n === 'object' ? [n.tag, n.attrs.class || '', n.attrs.text || '', n.kids.map(ser)] : n);"
         "const lazy = (box, fill) => { box.kids.push(...[fill()].flat().filter(Boolean)); return box; };"
         "const readWorkspace = () => Promise.resolve({ ok: false }); const render = () => null;"
@@ -44,6 +44,8 @@ def render(task, tail=None):
                 "taskRanks",
                 "taskRank",
                 "rankPick",
+                "swarmLane",
+                "lanePick",
                 "difficultyLabel",
                 "awaitingLabel",
                 "taskRow",
@@ -114,6 +116,16 @@ class TaskProofOnThePage(unittest.TestCase):
                                                     ["option", "", "high", []],
                                                     ["option", "", "normal", []],
                                                     ["option", "", "low", []],
+                                                ],
+                                            ],
+                                            [
+                                                "select",
+                                                "lane-pick",
+                                                "",
+                                                [
+                                                    ["option", "", "lane 1", []],
+                                                    ["option", "", "lane 2", []],
+                                                    ["option", "", "lane 3", []],
                                                 ],
                                             ],
                                             ["span", "", "eng", []],
