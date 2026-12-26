@@ -238,14 +238,14 @@ class Background:
     def __call__(self, slug: str, commit: str) -> bytes | None:
         """Return the finished fetch of a dev commit of the owner/name repository, or raise FetchPending while it runs
         and its error once it failed."""
-        key = (slug, commit)
         with self.lock:
             now = self.clock()
             self.fetches = {
-                each: (started, future)
-                for each, (started, future) in self.fetches.items()
+                key: (started, future)
+                for key, (started, future) in self.fetches.items()
                 if not future.done() or now - started < self._kept_s(future)
             }
+            key = (slug, commit)
             if key not in self.fetches:
                 self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commit))
             future = self.fetches[key][1]

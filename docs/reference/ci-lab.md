@@ -3859,8 +3859,8 @@ The service prepares the units of a hotfix or ordinary pull request head beside 
 take about a minute and release gates would wait behind them. `mutation_build.Builds` runs one head at
 a time on its own thread, the most urgent class first, and does the work in two child processes of
 `python -m scripts.ci_lab.mutation_build`, one after the other. `mutants` takes the packed manifest
-file unparsed and names the mutant units, `stats` computes the stats keys, about 1.2 GiB at its peak,
-and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
+file unparsed and names the mutant units, about 1.1 GiB at its peak, `stats` computes the stats keys,
+about 1.2 GiB at its peak, and each gives its memory back when it ends, so the scheduler parses no manifest for such a head. Until the units are there the head keeps waiting and each pass prints
 `holding <head>: the mutation units of <head> are still prepared`. The head is then graded on the
 merge its build began with. A queued build no pass asked for in five minutes (`KEPT_S`), as after a
 newer head took the lane, never begins, and a build that ends the process counts as an unfinished

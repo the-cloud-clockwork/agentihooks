@@ -12,6 +12,7 @@ import itertools
 import json
 import subprocess
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -79,11 +80,11 @@ def in_place(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[
     return expand_mutation.stats_units(root, files, options)
 
 
-def _child(work: str, root: Path, asked: bytes) -> Any:
-    """Return what the named work of this module prints for the root, asked in a child process."""
+def _child(argv: Sequence[str], given: bytes) -> Any:
+    """Return what this module prints for argv in a child process given those bytes on standard input."""
     done = subprocess.run(
-        [sys.executable, "-m", "scripts.ci_lab.mutation_build", work, str(root)],
-        input=asked,
+        [sys.executable, "-m", "scripts.ci_lab.mutation_build", *argv],
+        input=given,
         stdout=subprocess.PIPE,
         check=True,
     )
@@ -92,7 +93,7 @@ def _child(work: str, root: Path, asked: bytes) -> Any:
 
 def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Unit, ...]:
     """Return the same stats units, computed in a child process; a child that fails raises CalledProcessError."""
-    rows = _child(STATS, root, json.dumps({"files": list(files), "options": list(options)}).encode())
+    rows = _child([STATS, str(root)], json.dumps({"files": list(files), "options": list(options)}).encode())
     return tuple(Unit(kind, key, tuple(members)) for kind, key, members in rows)
 
 
@@ -167,7 +168,10 @@ def units_apart(
     ended before the stats are asked for, so the memory of the two never adds up."""
     packed, notes = held
     head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
-    traced, rows = _child(MUTANTS, root, json.dumps(head).encode() + b"\n" + packed)
+    with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
+        json.dump(head, asked)
+        asked.flush()
+        traced, rows = _child([MUTANTS, str(root), asked.name], packed)
     return _both(root, traced, [Unit(kind, key, tuple(members)) for kind, key, members in rows], stats)
 
 
@@ -260,15 +264,17 @@ def _rows(found: Sequence[Unit]) -> list[Any]:
     return [[unit.kind, unit.key, unit.members] for unit in found]
 
 
-def main(argv: Sequence[str], asked: BinaryIO) -> int:
-    """Print as JSON what the work argv names finds under the root it names: the stats units of the asked test files,
-    as rows of kind, key and members, or the traced test files and the rows of the mutant units."""
+def main(argv: Sequence[str], given: BinaryIO) -> int:
+    """Print as JSON what the work argv names finds under the root it names: the stats units of the test files given
+    as JSON, as rows of kind, key and members, or, for the packed manifest given and the question in the file argv
+    names, the traced test files and the rows of the mutant units."""
     work, root = argv[0], Path(argv[1])
-    wanted = json.loads(asked.readline())
     if work == STATS:
-        print(json.dumps(_rows(in_place(root, wanted["files"], wanted["options"]))))
+        listed = json.load(given)
+        print(json.dumps(_rows(in_place(root, listed["files"], listed["options"]))))
         return 0
-    manifest = merged(dep_manifest.unpack(shared_values(load(asked.read()))), wanted["notes"])
+    wanted = json.loads(Path(argv[2]).read_text())
+    manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
     found = contents(Path(wanted["store"]), wanted["files"])
     files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
     print(json.dumps([files, _rows(named)]))
