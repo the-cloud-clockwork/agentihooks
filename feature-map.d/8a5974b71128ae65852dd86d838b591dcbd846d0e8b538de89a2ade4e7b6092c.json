@@ -8,6 +8,7 @@
     "tests/test_mcp_probe.py::test_every_request_is_sent_once_and_each_connection_is_its_own_caller",
     "tests/test_mcp_probe.py::test_an_unanswered_request_is_a_fault",
     "tests/test_mcp_probe.py::test_a_closed_port_answers_nothing",
+    "tests/test_mcp_probe.py::test_the_stub_holds_every_connection_of_a_level_before_it_accepts_one",
     "tests/test_mcp_probe.py::test_memory_over_the_limit_or_unread_is_a_fault",
     "tests/test_mcp_probe.py::test_the_command_probes_both_levels_and_exits_with_the_faults",
     "tests/test_mcp_probe.py::test_the_daemon_command_probes_the_process_its_pidfile_names",
