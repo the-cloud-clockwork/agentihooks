@@ -28,6 +28,7 @@ from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
 from scripts.ci_lab.units import Unit
+from scripts.ci_test_helpers import is_test_file
 
 __all__ = [
     "KEPT_S",
@@ -109,11 +110,13 @@ def apart(root: Path, files: Sequence[str], options: Sequence[str]) -> tuple[Uni
 
 def may_mutate(store: Path, since: str, reading: str) -> bool:
     """Whether the commit reading changes a Python file the mutation may read against since, its ancestor, told from
-    the file names alone: any but a test module under tests. A change git cannot list counts as one."""
+    the file names alone: any but a test module or conftest under tests. A change git cannot list counts as one."""
     argv = ["git", "-C", str(store), "diff", "--name-only", "--no-renames", "-z", since, reading]
     done = subprocess.run(argv, capture_output=True, text=True)
     names = done.stdout.split("\0")
-    return done.returncode != 0 or any(name.endswith(".py") and not expand_tests.is_test_module(name) for name in names)
+    return done.returncode != 0 or any(
+        name.endswith(".py") and not (name.startswith("tests/") and is_test_file(name)) for name in names
+    )
 
 
 def mutates_apart(root: Path, since: str, reading: str) -> bool:

@@ -3873,7 +3873,7 @@ its base, the commit and base the worker's mutation executor runs them on. `Mirr
 expansion still reads the mirror with `git ls-tree` and `git show`.
 
 For a hotfix or ordinary pull request head the names of the changed files are read first
-(`mutation_build.may_mutate`). When they hold no Python file but test modules under `tests/`, the head has
+(`mutation_build.may_mutate`). When they hold no Python file but test modules and conftest files under `tests/`, the head has
 no mutation units: it is graded in the same pass, queues no preparation and searches no manifest.
 
 The service prepares the units of any other such head beside its pass, since they
