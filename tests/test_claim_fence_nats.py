@@ -14,7 +14,7 @@ from scripts.hive import nats_grant
 from tests.events.test_scoped_nats import hub as hub
 from tests.hive.test_nats_grant import signer as signer
 
-pytestmark = [pytest.mark.unit, pytest.mark.wall_clock, pytest.mark.feature("claim-fence-ends-a-stale-worker")]
+pytestmark = [pytest.mark.unit, pytest.mark.wall_clock]
 CALL = {"hook_event_name": "PreToolUse"}
 
 
@@ -52,6 +52,7 @@ def worker(monkeypatch: pytest.MonkeyPatch, folder: Path, signer: Any, granted: 
         monkeypatch.setenv(name, value)
 
 
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
 def test_a_worker_ends_once_its_claim_is_taken_over(
     hub: Any, signer: Any, ended: Mock, rows: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -69,6 +70,7 @@ def test_a_worker_ends_once_its_claim_is_taken_over(
     assert not rows.exists()
 
 
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
 def test_a_read_the_server_refuses_leaves_one_row_and_ends_nobody(
     hub: Any, signer: Any, ended: Mock, rows: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
