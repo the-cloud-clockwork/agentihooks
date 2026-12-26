@@ -210,8 +210,8 @@ def test_a_dispatched_gate_waits_for_the_selection_only_when_no_earlier_gate_kep
     step = split[kept]
     assert step["uses"] == "actions/cache/restore@v4"
     assert step["if"] == "github.event_name == 'workflow_dispatch'"
-    saved = jobs["refresh-durations"]["steps"]
-    saved = saved[_named(saved, "Save merged durations to the cache")]["with"]
+    refresh = jobs["refresh-durations"]["steps"]
+    saved = refresh[_named(refresh, "Save merged durations to the cache")]["with"]
     assert step["with"] == {**saved, "restore-keys": "durations-merged-"}
     assert saved["key"].startswith(step["with"]["restore-keys"])
     assert kept < _named(split, WAIT)
