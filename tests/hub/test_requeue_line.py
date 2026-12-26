@@ -10,9 +10,10 @@ from scripts.events import memory, nats
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
+from scripts.feature_checks import waiting_line_kept
 from scripts.hive import presence
 from scripts.hub.readiness import Readiness
-from scripts.swarm import readiness
+from scripts.swarm import fresh_proof, readiness
 from tests.hub.test_hive_loss import T0, advance, rig  # noqa: F401
 from tests.hub.test_readiness import backend, source
 from tests.swarm.test_readiness import SLUG, doc, snapshot, task
@@ -76,6 +77,20 @@ def test_a_slow_hub_pass_keeps_the_offer_of_a_task_opened_again_after_its_hive_w
         "later-2",
     ]
     bus.close()
+
+
+def test_the_registered_check_fails_once_an_offer_carries_the_start_of_its_pass(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert fresh_proof.CHECKS["waiting-line-kept"] is waiting_line_kept.kept
+    assert waiting_line_kept.kept()
+    publish = readiness.publish
+
+    def stamped_at_the_start(bus: Bus, view: readiness.Snapshot, now_ms: int, clock: Any) -> list[str]:
+        return publish(bus, view, now_ms)
+
+    monkeypatch.setattr(readiness, "publish", stamped_at_the_start)
+    assert not waiting_line_kept.kept()
 
 
 def test_a_hive_that_takes_during_a_hub_pass_gets_the_task_opened_again_not_a_later_one(
