@@ -17,6 +17,7 @@ TWO = {"emailAddress": "two@example.com"}
 def ah(tmp_path, monkeypatch):
     monkeypatch.setattr(login, "MANAGED", tmp_path / "no-managed-settings.json")
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", tmp_path / "ah")
+    monkeypatch.setattr(login, "renewal", lambda bao, number, now: login.stored(bao, number))
     monkeypatch.delenv(login.SLOT_ENV, raising=False)
     return tmp_path / "ah"
 
