@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -50,6 +52,73 @@ def test_clear_priorities_sends_every_clear_as_the_swarm_in_bounded_batches(monk
 def test_clear_priorities_with_nothing_to_clear_writes_nothing(sent: list[tuple[str, dict[str, object]]]) -> None:
     ledger_client.LedgerClient().clear_priorities("demo", [])
     assert sent == []
+
+
+def answered(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[list[dict[str, Any]]], dict[str, Any]], limit: int
+) -> list[list[str]]:
+    """The targets of each write sent, every write answered by ``answer`` and holding at most ``limit`` clears."""
+    writes: list[list[str]] = []
+
+    def call(slug: str, batch: list[dict[str, Any]]) -> dict[str, Any]:
+        writes.append([op["target"] for op in batch])
+        return answer(batch)
+
+    monkeypatch.setattr(ledger_client, "OPS_LIMIT", limit)
+    monkeypatch.setattr(ledger_client, "_ledger", lambda: SimpleNamespace(call=call, Missing=ledger_client.LedgerGone))
+    return writes
+
+
+def refusing(target: str) -> Callable[[list[dict[str, Any]]], dict[str, Any]]:
+    def answer(batch: list[dict[str, Any]]) -> dict[str, Any]:
+        refused = [op["id"] for op in batch if op["target"] == target]
+        return {"rejected": refused, "_meta": {"warnings": ["nothing waits there"] if refused else []}}
+
+    return answer
+
+
+CLEARS = [("pr-0", "its item is done"), ("pr-1", "its item is done"), ("pr-2", "its item is done")]
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+@pytest.mark.parametrize(("limit", "writes"), [(1, [["pr-0"], ["pr-1"], ["pr-2"]]), (2, [["pr-0", "pr-1"], ["pr-2"]])])
+def test_clears_after_a_refused_one_are_still_sent_and_only_it_is_named(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], limit: int, writes: list[list[str]]
+) -> None:
+    sent = answered(monkeypatch, refusing("pr-0"), limit)
+    assert ledger_client.LedgerClient().clear_priorities("demo", CLEARS) == {"pr-0"}
+    assert sent == writes
+    assert capsys.readouterr().err == (
+        "priority pr-0 not cleared, the ledger refused it: ledger demo refused: nothing waits there\n"
+    )
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_a_write_refused_whole_names_each_of_its_clears_and_the_next_write_goes_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def answer(batch: list[dict[str, Any]]) -> dict[str, Any]:
+        if batch[0]["target"] == "pr-0":
+            raise SystemExit("server refused: 403 not yours")
+        return {"rejected": []}
+
+    sent = answered(monkeypatch, answer, 2)
+    assert ledger_client.LedgerClient().clear_priorities("demo", CLEARS) == {"pr-0", "pr-1"}
+    assert sent == [["pr-0", "pr-1"], ["pr-2"]]
+    assert capsys.readouterr().err == (
+        "priority pr-0, pr-1 not cleared, the ledger refused it: ledger demo: server refused: 403 not yours\n"
+    )
+
+
+@pytest.mark.feature("priorities-sweep-past-refusal")
+def test_an_outage_ends_the_clears_at_the_write_that_met_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    def answer(batch: list[dict[str, Any]]) -> dict[str, Any]:
+        raise SystemExit("ledger server not answering on http://ledger: refused")
+
+    sent = answered(monkeypatch, answer, 1)
+    with pytest.raises(ledger_client.LedgerUnreachable, match="not answering"):
+        ledger_client.LedgerClient().clear_priorities("demo", CLEARS)
+    assert sent == [["pr-0"]]
 
 
 def test_comment_item_posts_on_the_item_thread(sent):
