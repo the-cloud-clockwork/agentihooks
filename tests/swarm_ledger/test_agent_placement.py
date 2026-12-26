@@ -173,8 +173,8 @@ def test_enforced_an_unplaced_master_needs_a_master_member_and_an_unplaced_worke
     assert authority.hive_agent(OWNER, SLUG, WORKER) is False
 
 
-def refusals(store: RedisStore, member: str, name: str, times: int = 2) -> None:
-    for _ in range(times):
+def refused_twice(member: str, name: str) -> None:
+    for _ in range(2):
         with pytest.raises(APIError) as refused:
             ask_token(member, SLUG, name)
         assert (refused.value.status, str(refused.value)) == (403, REFUSED)
@@ -187,8 +187,10 @@ def test_enforced_a_token_refused_for_a_missing_placement_prints_one_line(
     monkeypatch.setenv(SWITCH, "enforce")
     run(store, WORKER, OWNER)
     run(store, SECOND, OWNER, seat="eng-2@sw")
-    refusals(store, OWNER, WORKER)
-    refusals(store, OWNER, SECOND)
+    refused_twice(OWNER, WORKER)
+    refused_twice(OWNER, SECOND)
+    placements().place(store, SLUG, WORKER, FORGER)
+    refused_twice(OWNER, WORKER)
     assert capsys.readouterr().err == "".join(
         f"hive agent token: refused {OWNER} the token of {name} in {SLUG}, no placement names its hive\n"
         for name in (WORKER, SECOND)
@@ -206,7 +208,7 @@ def test_a_token_refused_for_a_placement_on_another_hive_prints_one_line_with_th
     assert ask_token(OWNER, SLUG, WORKER) == f"{OWNER} {SLUG} {WORKER}"
     assert capsys.readouterr().err == ""
     rewrite(store, SLUG, WORKER, FORGER)
-    refusals(store, FORGER, WORKER)
+    refused_twice(FORGER, WORKER)
     line = f"hive agent token: refused {FORGER} the token of {WORKER} in {SLUG}, its placement names {OWNER}\n"
     assert capsys.readouterr().err == line
 
@@ -219,7 +221,7 @@ def test_a_refusal_never_prints_a_name_that_is_no_agent_name(
     for name in (f"hive.{OWNER}.probe-token", f"{WORKER}\r\n forged line"):
         row = json.dumps(asdict(AgentRecord(name, "eng", "t1", hive=OWNER)))
         store.redis.hset(store.key(SLUG, "agents"), name, row)
-        refusals(store, OWNER, name)
+        refused_twice(OWNER, name)
     assert capsys.readouterr().err == (
         f"hive agent token: refused {OWNER} the token of an agent with a malformed name in {SLUG}, "
         "no placement names its hive\n"
