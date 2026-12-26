@@ -36,6 +36,7 @@ CONDITION = re.compile(
     r"(?:mcp__agentihooks(?:__|\.)|mcp_agentihooks_|)(?:condition_list|condition_show|condition_set|condition_clear)"
 )
 CANARY_EXIT = ast.dump(ast.parse("sys.exit(main(sys.argv[2]))").body[0])
+EXIT_ECHO = re.compile(r""" *; *echo +(["']?)[\w =:.-]*\$\?\1 *\Z""")
 SHELL_META = "$`<>(){}|;&\n"
 NAME_SAFE = "._-"
 LITERAL = re.compile(r"""(?:[A-Za-z0-9_@%+=:,./-]| |'[^']*'|"'")*""")
@@ -129,9 +130,12 @@ def _sole_command(command: str, text: str) -> bool:
 
 def _canary(command: str) -> bool:
     text = _command(command)
-    if text is None or not _literal(text) or not _sole_command(command, text):
+    if text is None or not _sole_command(command, text):
         return False
-    words = _words(command)
+    text = EXIT_ECHO.sub("", text)
+    if not _literal(text):
+        return False
+    words = _words(text)
     if len(words) != 5 or not re.fullmatch(r"python[0-9.]*", Path(words[0]).name):
         return False
     if words[1] != "-c" or words[3] != "--canary" or not re.fullmatch(r"[0-9a-fA-F]+", words[4]):
