@@ -387,11 +387,14 @@ class InboxStore:
     def put_off_note(self, item_id: str, address: str, until: int) -> None:
         self.redis.zadd(self.key(CLOSED_NAMES), {_ending(item_id, address): until}, xx=True)
 
-    def endings(self, addresses: list[str]) -> dict[str, float]:
-        """The closed items of addresses in the ending index and when each ends."""
+    def endings(self, addresses: list[str]) -> dict[str, dict[str, float]]:
+        """The closed items of addresses in the ending index and in the notes for the hub, by key, each with its time."""
         held = set(addresses)
-        rows: list[tuple[str, float]] = self.redis.zrange(self.key(ENDING), 0, -1, withscores=True)
-        return {member: ends for member, ends in rows if member.partition("\n")[2] in held}
+        found: dict[str, dict[str, float]] = {}
+        for key in (self.key(ENDING), self.key(CLOSED_NAMES)):
+            rows: list[tuple[str, float]] = self.redis.zrange(key, 0, -1, withscores=True)
+            found[key] = {member: at for member, at in rows if member.partition("\n")[2] in held}
+        return found
 
     def _sweep_ended(self, now: int) -> None:
         """Drop the closed items whose life ended from the indexes of their addresses; one that still has a record is
