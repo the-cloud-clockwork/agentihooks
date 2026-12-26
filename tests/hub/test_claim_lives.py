@@ -35,7 +35,7 @@ def test_started_execution_counts_one_life_across_redelivery_and_reactor_restart
     claims.Claims(rig.store).handle(replace(event, id="redelivery"))
 
     assert rig.store.claims(SLUG, "t1") == 1
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
     claims.Claims(rig.store).handle(event)
     assert rig.store.claims(SLUG, "t1") == 0
 
@@ -200,7 +200,7 @@ def test_reset_clears_the_pending_life(rig):
     rig.admitter.admit(SLUG, ask())
     assert rig.store.redis.hget(rig.store.key(SLUG, "pending-lives"), "t1") is not None
 
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
 
     assert rig.store.redis.hget(rig.store.key(SLUG, "pending-lives"), "t1") is None
 
@@ -255,7 +255,7 @@ def test_default_hub_registers_the_started_life_counter():
 
 def test_a_delayed_start_cannot_spend_a_reset_budget(rig):
     event = started(rig.admitter.admit(SLUG, ask()))
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
     claims.Claims(rig.store).handle(event)
     assert rig.store.claims(SLUG, "t1") == 0
 

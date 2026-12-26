@@ -349,10 +349,10 @@ def test_claims_count_agent_lives_per_task_until_reset(store):
     store_seed.count_claim(store, "smoke", "t2")
     store.note_launch_failure("smoke", "t1", "herdr down")
     store.note_launch_failure("smoke", "t2", "canary timeout")
-    assert (store.launch_failure("smoke", "t1"), store.launch_failure("smoke", "t3")) == ("herdr down", "")
-    store.reset_claims("smoke", "t1")
+    assert [store.launch_failures("smoke").get(task, "") for task in ("t1", "t3")] == ["herdr down", ""]
+    store_seed.reset_claims(store, "smoke", "t1")
     assert (store.claims("smoke", "t1"), store.claims("smoke", "t2")) == (0, 1)
-    assert (store.launch_failure("smoke", "t1"), store.launch_failure("smoke", "t2")) == ("", "canary timeout")
+    assert [store.launch_failures("smoke").get(task, "") for task in ("t1", "t2")] == ["", "canary timeout"]
 
 
 def test_legacy_claim_counts_do_not_prove_started_lives(store):
@@ -382,7 +382,7 @@ def test_verified_historical_starts_keep_their_life_budget(store):
     store_seed.count_claim(store, "smoke", "t1")
     store_seed.record_launch(store, "smoke", AgentRecord("next", "eng", "t1"), "started")
     assert store.claims("smoke", "t1") == 2
-    store.reset_claims("smoke", "t1")
+    store_seed.reset_claims(store, "smoke", "t1")
     assert store.claims("smoke", "t1") == 0
 
 
