@@ -14,7 +14,9 @@
     "tests/swarm/test_merge_path.py::test_a_skipped_first_attempt_is_no_gate_run_and_the_attempt_ci_starts_is_no_rerun",
     "tests/test_ci_test_plan.py::test_skipped_first_attempts_before_the_record_spend_no_artifact_request",
     "tests/test_gate_attempt.py::test_the_attempt_of_a_gate_that_counts",
-    "tests/test_gate_attempt.py::test_a_listed_row_without_event_and_attempt_is_read_by_its_conclusion"
+    "tests/test_gate_attempt.py::test_a_listed_row_without_event_and_attempt_is_read_by_its_conclusion",
+    "tests/swarm/test_gate_attempt_shared_check.py::test_the_registered_check_passes_on_the_installed_readers",
+    "tests/swarm/test_gate_attempt_shared_check.py::test_the_check_fails_when_the_shared_helper_answers_alike_for_every_run"
   ],
   "rules": [
     "gate-first-attempt-checked-inline"
