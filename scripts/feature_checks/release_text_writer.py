@@ -1,6 +1,8 @@
 """Live check that only the swarm, a master and a slave write the message the swarm sends when a task is released, asked
 of the installed ledger."""
 
+from typing import Any, cast
+
 from scripts.feature_checks import op_context_typed
 
 CODE = "a1b2c3-0001"
@@ -22,7 +24,7 @@ def _refusal(by: str) -> str:
 
     op = {"op": "task_update", "id": "probe", "by": by, "item": "tasks/probe", "fields": {"pending_release": RELEASE}}
     try:
-        ledger_core.check_body({"ops": [op]})
+        cast(Any, ledger_core).check_body({"ops": [op]})
     except ValueError as error:
         return str(error)
     return ""

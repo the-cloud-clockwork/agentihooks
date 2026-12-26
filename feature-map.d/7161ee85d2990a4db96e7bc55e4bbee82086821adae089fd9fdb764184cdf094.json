@@ -32,6 +32,7 @@
     "tests/tick/steps/test_pending_scope_hardening.py::test_an_error_of_a_release_with_time_left_still_fails_the_pass",
     "tests/swarm_ledger/test_release_text_writer.py::test_the_swarm_sends_no_text_an_engineer_put_on_a_task",
     "tests/swarm_ledger/test_release_text_writer.py::test_every_write_route_refuses_the_release_message_of_an_engineer",
+    "tests/swarm_ledger/test_release_text_writer.py::test_every_write_route_takes_the_release_message_of_a_master",
     "tests/swarm_ledger/test_release_text_writer.py::test_the_release_message_of_the_swarm_arrives_and_clears",
     "tests/swarm_ledger/test_release_text_writer.py::test_the_swarm_a_master_and_a_slave_write_the_release_message",
     "tests/swarm_ledger/test_release_text_writer.py::test_no_other_writer_sets_or_clears_the_release_message",

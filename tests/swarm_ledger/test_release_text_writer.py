@@ -16,7 +16,7 @@ from scripts.tick.adapters.ledger import PassLedger
 from scripts.tick.deadline import Deadline
 from scripts.tick.steps import pending_scope
 from tests.store_double import StoreDouble
-from tests.swarm_ledger.test_api_v1 import authority_live, live
+from tests.swarm_ledger.test_api_v1 import authority_live, live, request
 from tests.swarm_ledger.test_ledger_authority import MASTER, OTHER, SLUG, WORKER, agent_headers, core, send
 
 __all__ = ["authority_live", "live"]
@@ -54,7 +54,10 @@ def update(by: str, **fields: Any) -> dict[str, Any]:
 
 def write(ledger: dict[str, Any], method: str, path: str, op: dict[str, Any]) -> tuple[int, str]:
     """Send one op with the login of the agent that signs it."""
-    body = {"ops": [op]} if method == "PUT" else {"ops": [op], "operation_id": uuid.uuid4().hex}
+    body: dict[str, Any] = {"ops": [op]}
+    if method == "POST":
+        guards = {op["item"]: request(ledger, "GET", op["item"])[1]["revision"]}
+        body |= {"operation_id": uuid.uuid4().hex, "guards": guards}
     headers = {"Content-Type": "application/json", **agent_headers(ledger, op["by"])}
     status, data, _ = send(ledger, method, path, json.dumps(body).encode(), **headers)
     return status, data.decode()
@@ -91,6 +94,15 @@ def test_every_write_route_refuses_the_release_message_of_an_engineer(
     status, answer = write(ledger, method, path, update(WORKER, pending_release=FORGED))
     assert task().get("pending_release", {}) == {}
     assert (status, f"{WORKER} {REFUSED}" in answer) == (400, True)
+
+
+@pytest.mark.parametrize(("method", "path"), ROUTES)
+@pytest.mark.feature("deliver-pending-scope-on-settle")
+def test_every_write_route_takes_the_release_message_of_a_master(
+    ledger: dict[str, Any], method: str, path: str
+) -> None:
+    assert write(ledger, method, path, update(MASTER, pending_release=FORGED))[0] == 200
+    assert task()["pending_release"] == FORGED
 
 
 @pytest.mark.feature("deliver-pending-scope-on-settle")
