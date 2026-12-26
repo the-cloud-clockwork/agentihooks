@@ -81,5 +81,5 @@ def test_a_failed_move_leaves_no_staging_file(
     assert run_wait.hold(RUN) == RESET
     with pytest.raises(OSError, match="no move onto"):
         github_reads.job_log(f"{RUN}/logs", lambda: "the log")
-    left = [path.name for path in github.home.rglob("*") if path.is_file()]
-    assert [name for name in left if not name.endswith((".lock", ".jsonl"))] == []
+    left = [*github_reads.home().iterdir(), *github.home.glob("*github-backoff.json*")]
+    assert [path.name for path in left if path.suffix not in (".lock", ".jsonl")] == []
