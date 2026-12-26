@@ -4,6 +4,7 @@ import os
 import time
 from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,7 +98,7 @@ class KillMemory:
         return ordered
 
     def wrap(self, execute_pytest: Callable[..., int]) -> Callable[..., int]:
-        def execute_remembering_kills(runner, params, **kwargs):
+        def execute_remembering_kills(runner: object, params: list[str], **kwargs: Any) -> int:
             mutant = self.mutant
             if mutant is not None:
                 kwargs["plugins"] = [*kwargs.get("plugins", []), self]
