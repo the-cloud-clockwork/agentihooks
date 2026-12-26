@@ -1,49 +1,37 @@
 name: Runner reachability
+run-name: probe ${{ inputs.role }} ${{ inputs.note }} attempt ${{ github.run_attempt }} file first
 
 on:
   workflow_dispatch:
+    inputs:
+      role:
+        required: true
+        type: choice
+        options: [hold, reserve]
+      note:
+        required: true
+        type: string
   push:
     branches: [dev]
     paths:
       - .github/workflows/runner-reachability.yml
-      - .github/jobs/runner-reachability/**
-      - scripts/ci_runner_reachability.py
-      - scripts/ci_runner_reachability.json
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && format('runner-reachability-{0}', github.ref) || format('hosted-lane-{0}', ((endsWith(github.run_id, '0') || endsWith(github.run_id, '1') || endsWith(github.run_id, '2')) && 'a') || ((endsWith(github.run_id, '3') || endsWith(github.run_id, '4') || endsWith(github.run_id, '5')) && 'b') || 'c') }}
-  queue: max
+  group: ${{ (inputs.role == 'hold' || github.run_attempt != 1) && 'rerun-probe-shared' || format('rerun-probe-own-{0}', github.run_id) }}
+  queue: single
+  cancel-in-progress: false
 
 jobs:
-  standard:
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "runner-reachability/probe", "minutes": 10, "pool": "anton-oss"}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  light:
+  probe:
+    if: ${{ inputs.role == 'hold' || github.run_attempt != 1 }}
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light
       recipe: job
-      command: '{"job": "runner-reachability/probe", "minutes": 10, "pool": "anton-oss-light"}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  batch:
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: batch
-      recipe: job
-      command: '{"job": "runner-reachability/probe", "minutes": 10, "pool": "anton-oss-batch"}'
+      command: ${{ format('{{"job":"runner-reachability/probe","minutes":40,"file":"first","role":{0},"note":{1},"attempt":{2},"sha":{3},"workflow_sha":{4},"actor":{5},"triggering_actor":{6},"group":{7}}}', toJSON(inputs.role), toJSON(inputs.note), toJSON(github.run_attempt), toJSON(github.sha), toJSON(github.workflow_sha), toJSON(github.actor), toJSON(github.triggering_actor), toJSON((inputs.role == 'hold' || github.run_attempt != 1) && 'rerun-probe-shared' || format('rerun-probe-own-{0}', github.run_id))) }}
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
