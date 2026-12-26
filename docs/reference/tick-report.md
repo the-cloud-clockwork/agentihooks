@@ -161,7 +161,8 @@ The report ends with the kept errors of failed passes, newest first, at most 200
 time, the error, `step`, the step that ended the pass, or `run_tick` for the pass itself, and `call`, the call that step
 waited for: the line of our code it was made at and the library function that got no answer. The same fields go to the
 controller's standard error in one `swarm_tick_pass_failed` line, so they are there too when the store takes no write.
-A failed controller pass names its step and call on its `controller_pass_end` line. Entries kept before 26 December 2026
+A controller pass that fails outside a swarm's tick names its call on its `controller_pass_end` line, and its step when
+one ran. Entries kept before 26 December 2026
 hold the error alone.
 
 ## What reads the same records

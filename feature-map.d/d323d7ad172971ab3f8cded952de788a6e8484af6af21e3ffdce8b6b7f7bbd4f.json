@@ -2,11 +2,12 @@
   "id": "swarm-tick-failed-pass-call",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-controller-pass-store-timeouts",
-  "behaviour": "Every tick pass that fails keeps, beside its error, the step that ended it, the innermost one the step wrapper reports or the pass itself, and the call that step waited for: the repository line it was made at and the library function that got no answer, read through a translated error to its first cause. A pass the outage guard ends on a store error is such a failed pass. The same record goes to standard error in one line, so a store that takes no write hides nothing. A step that is safe to skip still leaves its pass a success.",
+  "behaviour": "Every tick pass that fails keeps, beside its error, the step that ended it, the innermost one the step wrapper reports or the pass itself, and the call that step waited for: the repository line it was made at and the library function that got no answer, read through a translated error to its deepest cause. A pass the outage guard ends on a store error is such a failed pass. The same record goes to standard error in one line, so a store that takes no write hides nothing. A step that is safe to skip still leaves its pass a success.",
   "seam": "scripts.swarm.timing.step and timing.pass_record, with scripts.swarm.outage.guard_tick, read back through scripts.swarm.timing.pass_errors and swarm tick-report",
   "tests": [
     "tests/swarm/test_failed_pass_call.py::test_a_pass_ended_by_a_held_step_names_the_step_and_the_call_it_waited_for",
     "tests/swarm/test_failed_pass_call.py::test_a_pass_the_outage_guard_ends_is_a_failed_pass_that_names_its_step_and_call",
+    "tests/swarm/test_failed_pass_call.py::test_an_error_that_is_its_own_cause_still_names_its_call",
     "tests/swarm/test_failed_pass_call.py::test_a_pass_refused_by_the_ping_names_the_pass_itself_and_the_ping",
     "tests/swarm/test_failed_pass_call.py::test_the_step_named_is_the_innermost_one_that_reports_and_never_a_call_timed_inside_it",
     "tests/swarm/test_failed_pass_call.py::test_a_failed_pass_names_its_step_and_call_in_the_log_when_the_store_takes_no_record",

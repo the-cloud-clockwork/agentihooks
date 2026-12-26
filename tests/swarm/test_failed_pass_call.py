@@ -100,6 +100,14 @@ def test_a_pass_the_outage_guard_ends_is_a_failed_pass_that_names_its_step_and_c
 
 
 @pytest.mark.feature("swarm-tick-failed-pass-call")
+def test_an_error_that_is_its_own_cause_still_names_its_call() -> None:
+    with pytest.raises(errors.TimeoutError) as caught:
+        _ask_the_stream()
+    caught.value.__cause__ = caught.value
+    assert timing.ended_by(caught.value) == {"step": "", "call": _call()}
+
+
+@pytest.mark.feature("swarm-tick-failed-pass-call")
 def test_a_pass_refused_by_the_ping_names_the_pass_itself_and_the_ping(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -55,7 +55,7 @@ BUS_RUNNERS = {
 
 
 def _call(exc: BaseException) -> str:
-    """The repository line ``exc`` came from, past the bus loop's own wrappers, and the library function called there."""
+    """The repository line ``exc`` came from, past the bus loop's wrappers, and the library function called there."""
     frames = list(traceback.walk_tb(exc.__traceback__))
     names = [str(frame.f_globals.get("__name__", "")) for frame, _ in frames]
     own = [
@@ -75,10 +75,11 @@ def _call(exc: BaseException) -> str:
 
 
 def ended_by(exc: BaseException) -> dict[str, str]:
-    """The step that ``exc`` ended, empty outside any, and the call it came from, read at its first cause that names
+    """The step that ``exc`` ended, empty outside any, and the call it came from, read at its deepest cause that names
     one."""
-    call, error = "", exc
-    while error is not None:
+    call, error, seen = "", exc, set[int]()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
         call, error = _call(error) or call, error.__cause__
     return {"step": vars(exc).get(ENDED_STEP, ""), "call": call}
 
@@ -284,6 +285,7 @@ def pass_record(store: Any, slug: str) -> Generator[None, None, None]:
             tick_metrics.pass_finished(slug, record)
             finish_pass(store, slug, record)
             if failure:
+                failure["error"] = failure["error"][:PASS_ERROR_CHARS]
                 entry = {"pass_id": record["pass_id"], "end_ms": record["end_ms"], **failure}
                 emit(sys.stderr, json.dumps({"event": "swarm_tick_pass_failed", "slug": slug, **entry}))
                 pass_error(store, slug, entry)
@@ -312,7 +314,7 @@ def pass_error(store: Any, slug: str, entry: dict[str, Any]) -> None:
 
     key = store.key(slug, PASS_ERRORS)
     try:
-        store.redis.lpush(key, json.dumps({**entry, "error": entry["error"][:PASS_ERROR_CHARS]}))
+        store.redis.lpush(key, json.dumps(entry))
         store.redis.ltrim(key, 0, PASS_ERRORS_KEPT - 1)
     except StoreError:
         emit(sys.stderr, json.dumps({"event": "swarm_tick_record_failed", "slug": slug, "stream": PASS_ERRORS}))
