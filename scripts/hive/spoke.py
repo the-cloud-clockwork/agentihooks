@@ -315,7 +315,8 @@ class Spoke:
             return "busy"
         swarm, lane = self.config.swarm.slug, self.config.lane
         print(
-            f"hive spoke for swarm {swarm} lane {lane} ends the claim hive {hive} left on {event.key} with no reservation",
+            f"hive spoke for swarm {swarm} lane {lane} ends the claim hive {hive} left on {event.key} "
+            "with no reservation",
             file=sys.stderr,
         )
         return None

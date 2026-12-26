@@ -11,8 +11,9 @@ from unittest.mock import MagicMock
 SWARM, LANE, OWNER = "probe", "eng", "owner"
 
 
-def _taken(reserved: bool) -> bool:
-    """Whether another hive asks for the task while its beating owner holds the reservation of its claim or not."""
+def _taken(reserved: bool, waited: bool) -> bool:
+    """Whether another hive asks for the task whose beating owner claimed it a whole ack wait ago, or just less, and
+    holds the reservation of that claim or not."""
     from scripts.events import memory
     from scripts.events.config import BusConfig, QueuePolicy
     from scripts.events.envelope import Envelope
@@ -21,6 +22,7 @@ def _taken(reserved: bool) -> bool:
 
     policy = QueuePolicy()
     now = 10 * policy.ack_wait_ms
+    age_ms = policy.ack_wait_ms if waited else policy.ack_wait_ms - 1
     row: dict[str, Any] = {"id": "task", "title": "task", "phase": "p", "lane": LANE, "state": "open"}
     doc: dict[str, Any] = {"tasks": [row], "phases": [{"id": "p", "title": "p", "depends_on": []}]}
     view = readiness.Snapshot(SWARM, {"task": row}, doc, {}, "", lambda _task: False, lambda _task: True)
@@ -36,7 +38,7 @@ def _taken(reserved: bool) -> bool:
         scoped = bus.for_swarm(SWARM)
         beat = {"heartbeat_ms": now, "expires_ms": now + presence.TTL_MS}
         scoped.state(presence.BUCKET).create(OWNER, json.dumps(beat).encode())
-        mark = json.dumps({"owner": OWNER, "state": "claimed"}).encode()
+        mark = json.dumps({"owner": OWNER, "state": "claimed", "at": now - age_ms}).encode()
         scoped.state("spoke-work").create(spoke.claim_key(event), mark)
         if reserved:
             key = spoke.reservation_key([SWARM, LANE, OWNER], "")
@@ -52,4 +54,5 @@ def _taken(reserved: bool) -> bool:
 
 
 def ends() -> bool:
-    return _taken(reserved=False) and not _taken(reserved=True)
+    held = _taken(reserved=True, waited=True) or _taken(reserved=False, waited=False)
+    return _taken(reserved=False, waited=True) and not held
