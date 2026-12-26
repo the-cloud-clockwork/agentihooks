@@ -26,8 +26,8 @@ def _waited_on(seeds: list[str], rows: dict[str, dict[str, Any]]) -> set[str]:
     met, ahead = set(seeds), [*seeds]
     while ahead:
         row = rows[ahead.pop()]
-        named = {*(row.get("depends_on") or []), *(row.get("parked_on") or [])}
-        fresh = (named & rows.keys()) - met
+        named: list[str] = [*(row.get("depends_on") or []), *(row.get("parked_on") or [])]
+        fresh = (rows.keys() & named) - met
         met |= fresh
         ahead += fresh
     return met

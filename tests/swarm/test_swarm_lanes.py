@@ -102,7 +102,7 @@ def test_the_seats_each_wanting_lane_is_owed(
 @pytest.mark.parametrize("lane", [1, 2])
 def test_tasks_of_one_lane_come_back_unchanged(lane: int) -> None:
     tasks: list[Task] = [{"id": "focused", "rank": "high"}, {"id": "hot", "rank": "urgent"}, {"id": "last"}]
-    lane_of = dict.fromkeys(("focused", "hot", "last"), lane)
+    lane_of = {task["id"]: lane for task in tasks}
     assert swarm_lanes.interleave(tasks, lane_of, {1: 4, 2: 1}, WEIGHTS) == tasks
 
 
