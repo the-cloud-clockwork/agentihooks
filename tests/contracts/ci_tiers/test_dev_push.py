@@ -86,9 +86,9 @@ def test_one_short_run_tests_at_a_time_and_only_the_newest_push_waits() -> None:
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
-@pytest.mark.parametrize(("event", "retries"), [("push", ["--reruns", "2"]), ("workflow_dispatch", [])])
+@pytest.mark.parametrize(("trigger", "retries"), [("push", ["--reruns", "2"]), ("workflow_dispatch", [])])
 def test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never(
-    tmp_path: Path, event: str, retries: list[str]
+    tmp_path: Path, trigger: str, retries: list[str]
 ) -> None:
     steps = yaml.safe_load((ROOT / LEG / "action.yml").read_text())["runs"]["steps"]
     [run] = [step["run"] for step in steps if step.get("name") == "Run selected tests"]
@@ -99,7 +99,7 @@ def test_a_short_leg_retries_a_failing_test_as_the_gate_does_and_a_proof_never(
     stub = tmp_path / "python"
     stub.write_text(f'#!/usr/bin/env bash\n[[ "$2" != pytest ]] || echo "$@" > "{tmp_path}/asked"\necho 2\n')
     stub.chmod(0o755)
-    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_EVENT_NAME": event}
+    env = {"PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "GITHUB_EVENT_NAME": trigger}
     subprocess.run(["bash", "-e", "-c", run], env={**env, "TEST_PATHS": "tests/test_a.py"}, check=True)
     asked = (tmp_path / "asked").read_text().split()
     assert asked[: 3 + len(retries)] == ["-m", "pytest", "tests/test_a.py", *retries]
